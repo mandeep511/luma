@@ -2,6 +2,7 @@
 plugins {
     alias(libs.plugins.luma.android.library)
     alias(libs.plugins.luma.android.compose)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -9,6 +10,20 @@ android {
     namespace = "app.luma.designsystem"
     // Resources (app.luma.designsystem.R) are needed for the bundled variable fonts in res/font.
     buildFeatures { androidResources = true }
+    // Robolectric screenshot tests need merged resources (fonts) and the test manifest.
+    testOptions { unitTests.isIncludeAndroidResources = true }
+}
+
+// JVM screenshot tests (Robolectric native graphics, no emulator):
+//   ./gradlew :core:designsystem:recordRoborazziDebug   (re-record goldens)
+//   ./gradlew :core:designsystem:verifyRoborazziDebug   (fail on any pixel diff)
+// Goldens are committed under src/test/snapshots (PNG, covered by LFS).
+roborazzi { outputDir.set(layout.projectDirectory.dir("src/test/snapshots")) }
+
+tasks.withType<Test>().configureEach {
+    // Robolectric SDK 36 reaches into FileDescriptor internals; JDK 17+ needs the package opened.
+    jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED")
+    maxHeapSize = "2g"
 }
 
 // compose-stability.conf in this directory is added automatically by luma.android.compose
@@ -29,4 +44,11 @@ dependencies {
     // ui-tooling-preview / debug ui-tooling come from luma.android.compose.
     // JUnit (plus coroutines-test, turbine) comes from luma.android.library for JVM unit tests.
     testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    // Registers ComponentActivity for createAndroidComposeRule in Robolectric.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
