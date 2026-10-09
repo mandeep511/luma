@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Google Play Services font provider certificates for LumaFonts.Downloadable.
+
+  ACTION REQUIRED: these items must hold the two public certificate strings that Android Studio
+  generates (Downloadable Fonts wizard, or copy font_certs.xml from the official
+  android/compose-samples repo). They were left empty on purpose: we don't hand-type
+  certificate data. While they're empty, the provider rejects requests and every text style
+  falls back to the platform serif / sans faces. Nothing crashes.
+
+  F-Droid / non-GMS builds don't need this file: use LumaFonts.bundledVariable(...).
+-->
+<resources>
+    <array name="luma_gms_fonts_certs">
+        <item>@array/luma_gms_fonts_certs_dev</item>
+        <item>@array/luma_gms_fonts_certs_prod</item>
+    </array>
+    <string-array name="luma_gms_fonts_certs_dev">
+        <item></item>
+    </string-array>
+    <string-array name="luma_gms_fonts_certs_prod">
+        <item></item>
+    </string-array>
+</resources>

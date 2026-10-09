@@ -1,0 +1,259 @@
+package app.luma.designsystem.component
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaTheme
+
+/**
+ * Optional static header light (spec: "faint diagonal light motif confined to the header"). Three
+ * soft diagonal bands drawn once per size from cached brushes. No animation, no blur, never behind
+ * media. Nearly invisible in dark mode by design.
+ */
+fun Modifier.lumaHeaderLight(color: Color, strength: Float = 1f): Modifier = drawWithCache {
+    val band = size.width * 0.18f
+    val bands =
+        listOf(0.52f to 0.55f, 0.70f to 0.35f, 0.86f to 0.45f).map { (pos, a) ->
+            val x = size.width * pos
+            Brush.linearGradient(
+                0f to Color.Transparent,
+                0.5f to color.copy(alpha = color.alpha * a * strength),
+                1f to Color.Transparent,
+                start = Offset(x - band / 2f, 0f),
+                end = Offset(x + band / 2f, 0f),
+            )
+        }
+    onDrawBehind {
+        rotate(degrees = -28f, pivot = Offset(size.width, 0f)) {
+            bands.forEach {
+                drawRect(
+                    it,
+                    topLeft = Offset(0f, -size.height),
+                    size = androidx.compose.ui.geometry.Size(size.width * 1.6f, size.height * 3f),
+                )
+            }
+        }
+    }
+}
+
+/** Header light tuned for the current theme. */
+@Composable
+fun Modifier.lumaHeaderLight(): Modifier {
+    val colors = LumaTheme.colors
+    val light =
+        if (colors.isDark) colors.content.copy(alpha = 0.035f) else Color.White.copy(alpha = 0.75f)
+    return lumaHeaderLight(light)
+}
+
+/**
+ * Root screen header (mocks 01/04/05): serif display title, optional muted subtitle ("12,584
+ * photos"), trailing actions (View options, Edit). No global search here: the dock's AI Search
+ * circle owns it (spec).
+ */
+@Composable
+fun LumaRootHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    windowInsets: WindowInsets = WindowInsets.statusBars,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val type = LumaTheme.typography
+    Row(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(windowInsets)
+            .padding(
+                start = LumaTheme.spacing.screenMargin,
+                end = 8.dp,
+                top = 16.dp,
+                bottom = 8.dp,
+            ),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f)) {
+            LumaText(
+                title,
+                style = type.display,
+                modifier = Modifier.semantics { heading() },
+                maxLines = 1,
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.padding(top = 2.dp))
+                LumaText(
+                    subtitle,
+                    style = type.body,
+                    color = LumaTheme.colors.contentSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+    }
+}
+
+/**
+ * Child task app bar (mocks 06-21): back, serif headline title (optionally with a sans subtitle
+ * such as "1 of 8"), trailing actions. [large] puts the title on its own line in display size (mock
+ * 21 "Review copies", mock 12 "Whose clothes?").
+ */
+@Composable
+fun LumaTopAppBar(
+    title: String,
+    onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    large: Boolean = false,
+    backContentDescription: String = "Back",
+    windowInsets: WindowInsets = WindowInsets.statusBars,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val type = LumaTheme.typography
+    Column(modifier.fillMaxWidth().windowInsetsPadding(windowInsets).padding(vertical = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = LumaTheme.layout.childAppBarHeight)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                LumaIconButton(LumaIcons.ArrowBack, backContentDescription, onClick = onBack)
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
+            if (!large) {
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    LumaText(
+                        title,
+                        style = type.headline,
+                        modifier = Modifier.semantics { heading() },
+                        maxLines = 2,
+                    )
+                    if (subtitle != null)
+                        LumaText(
+                            subtitle,
+                            style = type.body,
+                            color = LumaTheme.colors.contentSecondary,
+                            maxLines = 1,
+                        )
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
+        if (large) {
+            Column(Modifier.padding(horizontal = LumaTheme.spacing.screenMargin)) {
+                LumaText(title, style = type.display, modifier = Modifier.semantics { heading() })
+                if (subtitle != null)
+                    LumaText(subtitle, style = type.body, color = LumaTheme.colors.contentSecondary)
+            }
+        }
+    }
+}
+
+/**
+ * Editor bar (mock 10): Cancel (quiet ink text), centred serif title, Done as a compact sand pill.
+ * Done saves the recipe; export lives elsewhere (spec).
+ */
+@Composable
+fun LumaEditorTopBar(
+    title: String,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    cancelLabel: String = "Cancel",
+    doneLabel: String = "Done",
+    doneEnabled: Boolean = true,
+    doneLoading: Boolean = false,
+    windowInsets: WindowInsets = WindowInsets.statusBars,
+) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(windowInsets)
+            .heightIn(min = LumaTheme.layout.childAppBarHeight)
+            .padding(horizontal = 8.dp)
+    ) {
+        LumaButton(
+            onClick = onCancel,
+            style = LumaButtonStyle.Text,
+            modifier = Modifier.align(Alignment.CenterStart),
+        ) {
+            LumaText(cancelLabel, color = LumaTheme.colors.content)
+        }
+        LumaText(
+            title,
+            style = LumaTheme.typography.headline,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.Center).semantics { heading() },
+            maxLines = 1,
+        )
+        LumaButton(
+            text = doneLabel,
+            onClick = onDone,
+            size = LumaButtonSize.Compact,
+            enabled = doneEnabled,
+            loading = doneLoading,
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
+    }
+}
+
+/** Selection mode bar (mock 03): close and a sans count. Replaces the root header; no dock. */
+@Composable
+fun LumaSelectionTopBar(
+    title: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    closeContentDescription: String = "Cancel selection",
+    windowInsets: WindowInsets = WindowInsets.statusBars,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(windowInsets)
+            .heightIn(min = LumaTheme.layout.childAppBarHeight)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Start,
+    ) {
+        LumaIconButton(LumaIcons.Close, closeContentDescription, onClick = onClose)
+        Spacer(Modifier.width(16.dp))
+        LumaText(
+            title,
+            style =
+                LumaTheme.typography.title.copy(
+                    fontSize = LumaTheme.typography.headline.fontSize * 0.85f
+                ),
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+    }
+}
