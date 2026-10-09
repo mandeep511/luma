@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window/splash only (pre-Compose frames). Compose colours come from :core:designsystem. -->
+    <color name="luma_canvas">#FFF6F2EB</color>
+    <color name="luma_bronze">#FF7A542E</color>
+</resources>

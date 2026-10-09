@@ -1,0 +1,94 @@
+plugins {
+    alias(libs.plugins.luma.android.application)
+    alias(libs.plugins.luma.android.compose)
+    alias(libs.plugins.luma.metro)
+    alias(libs.plugins.androidx.baselineprofile)
+}
+
+android {
+    namespace = "app.luma.app"
+
+    defaultConfig {
+        applicationId = "app.luma.gallery"
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildFeatures { buildConfig = true }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            // Debug builds are for correctness, never for performance judgments.
+        }
+        release {
+            // R8 full mode (android.enableR8.fullMode) + resource shrinking.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Unsigned until a release signing config exists (keystore never in git).
+        }
+        // Release-like, debug-signed, profileable: what Macrobenchmark measures.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+        }
+    }
+}
+
+baselineProfile {
+    // Generate explicitly: ./gradlew :app:generateReleaseBaselineProfile
+    automaticGenerationDuringBuild = false
+    dexLayoutOptimization = true
+}
+
+dependencies {
+    implementation(projects.core.common)
+    implementation(projects.core.data)
+    implementation(projects.core.designsystem)
+    implementation(projects.core.model)
+    // The Metro graph lives here, so every module contributing to AppScope must be a direct dep.
+    implementation(projects.core.database)
+    implementation(projects.core.imageloading)
+    implementation(projects.core.media)
+    implementation(projects.core.ml)
+
+    implementation(projects.feature.all)
+    implementation(projects.feature.editor)
+    implementation(projects.feature.folders)
+    implementation(projects.feature.people)
+    implementation(projects.feature.search)
+    implementation(projects.feature.viewer)
+    implementation(projects.feature.wardrobe)
+
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.profileinstaller)
+    implementation(libs.androidx.tracing)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.core)
+    implementation(libs.metrox.viewmodel)
+    implementation(libs.metrox.viewmodel.compose)
+
+    // JankStats is referenced only behind BuildConfig.DEBUG; R8 strips it from release.
+    implementation(libs.androidx.metrics.performance)
+    debugImplementation(libs.leakcanary.android)
+
+    baselineProfile(projects.baselineprofile)
+
+    testImplementation(libs.robolectric)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+}
