@@ -1,0 +1,271 @@
+package app.luma.feature.all
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import app.luma.core.imageloading.LoadPriority
+import app.luma.core.imageloading.PrefetchHandle
+import app.luma.core.imageloading.ThumbnailKey
+import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.imageloading.ThumbnailRequest
+import app.luma.core.imageloading.ThumbnailResult
+import app.luma.core.imageloading.compose.ThumbnailPainter
+import app.luma.core.imageloading.compose.thumbnail
+import app.luma.core.model.MediaKind
+import app.luma.core.model.TimelineItem
+import app.luma.core.model.TimelineLayout
+import app.luma.designsystem.component.LumaDateHeader
+import app.luma.designsystem.component.LumaMediaBadges
+import app.luma.designsystem.component.LumaMediaTile
+import app.luma.designsystem.component.LumaTileSelection
+
+/** Item kinds, as constants so `contentType` never allocates and cells are recycled per kind. */
+internal object GridContentType {
+    const val TITLE = 0
+    const val HEADER = 1
+    const val MEDIA = 2
+}
+
+/** Per-item behaviour shared by every cell: one instance per screen, not per item. */
+@Stable
+internal class CellActions(
+    val window: TimelineWindow,
+    val selection: SelectionState,
+    val pipeline: ThumbnailPipeline,
+    val onOpen: (TimelineItem) -> Unit,
+    val onToggle: (TimelineItem) -> Unit,
+    val photoLabel: String,
+    val videoLabel: String,
+)
+
+/**
+ * Per-cell retained state: the painter and a click callback bound to whatever item the cell shows.
+ * Created once per item binding (`remember`), never per recomposition or per frame.
+ */
+private class CellBinding(private val actions: CellActions) {
+    val painter = ThumbnailPainter()
+    var item: TimelineItem? = null
+    val onClick: () -> Unit = {
+        item?.let { if (actions.selection.active) actions.onToggle(it) else actions.onOpen(it) }
+    }
+}
+
+/**
+ * The timeline grid: one title item, then for each day a full-width header and that day's cells.
+ * Renderer-specific code is confined here so a RecyclerView/custom-View grid can replace it behind
+ * the same window/layout model if benchmarks require (spec D1).
+ *
+ * Recomposition discipline:
+ * - The item count, keys, spans and content types come from the immutable [TimelineLayout]; the
+ *   lambdas are remembered per layout, so scrolling allocates none.
+ * - A cell recomposes only when its block lands, its selection answer changes (per-cell derived
+ *   state) or the cell size changes (density). Pixels arriving never recompose (painter state is
+ *   read in draw).
+ */
+@Composable
+internal fun TimelineGrid(
+    layout: TimelineLayout,
+    state: LazyGridState,
+    columns: Int,
+    cellPx: Int,
+    actions: CellActions,
+    labels: DateLabels,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+    title: @Composable () -> Unit,
+) {
+    val key = remember(layout) { timelineKey(layout) }
+    val span: LazyGridItemSpanScope.(Int) -> GridItemSpan =
+        remember(layout) {
+            { index -> if (layout.isHeader(index)) GridItemSpan(maxLineSpan) else GridItemSpan(1) }
+        }
+    val type =
+        remember(layout) {
+            { index: Int ->
+                if (layout.isHeader(index)) GridContentType.HEADER else GridContentType.MEDIA
+            }
+        }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        state = state,
+        modifier = modifier.testTag(ALL_GRID_TEST_TAG),
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(GUTTER),
+        verticalArrangement = Arrangement.spacedBy(GUTTER),
+    ) {
+        item(
+            key = TITLE_KEY,
+            span = { GridItemSpan(maxLineSpan) },
+            contentType = GridContentType.TITLE,
+        ) {
+            title()
+        }
+        if (layout.itemCount > 0) {
+            items(count = layout.itemCount, key = key, span = span, contentType = type) { index ->
+                if (layout.isHeader(index)) {
+                    DayHeader(layout.day(layout.dayIndexAtItem(index)), labels)
+                } else {
+                    MediaCell(layout.mediaOrdinalAt(index), cellPx, actions)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayHeader(day: Int, labels: DateLabels) {
+    LumaDateHeader(date = labels.day(day))
+}
+
+/**
+ * Test probe: counts cell compositions so tests can assert recomposition scope. One static null
+ * check per composition in production.
+ */
+internal object GridProbe {
+    @JvmField var onCellComposed: ((ordinal: Int) -> Unit)? = null
+}
+
+@Composable
+private fun MediaCell(ordinal: Int, cellPx: Int, actions: CellActions) {
+    GridProbe.onCellComposed?.invoke(ordinal)
+    val item = actions.window.item(ordinal)
+    val binding = remember { CellBinding(actions) }
+    binding.item = item
+    val id = item?.id?.value ?: 0L
+    val selection = actions.selection
+    val selected by remember(id) { derivedStateOf { id != 0L && selection.isSelected(id) } }
+    val tileSelection =
+        when {
+            !selection.active -> LumaTileSelection.None
+            selected -> LumaTileSelection.Selected
+            else -> LumaTileSelection.Unselected
+        }
+    val failure = binding.painter.failure
+    val badges =
+        if (item == null) LumaMediaBadges.None
+        else
+            LumaMediaBadges.of(
+                video = item.kind == MediaKind.Video,
+                durationSeconds = (item.durationMillis / 1000L).toInt(),
+                unavailable =
+                    failure == ThumbnailResult.Failed.Reason.AccessRevoked ||
+                        failure == ThumbnailResult.Failed.Reason.SourceUnavailable,
+            )
+    LumaMediaTile(
+        painter = binding.painter,
+        onClick = binding.onClick,
+        modifier =
+            Modifier.thumbnail(
+                pipeline = actions.pipeline,
+                painter = binding.painter,
+                mediaId = id,
+                revision = item?.revision ?: 0L,
+                rotationDegrees = 0,
+                uri = item?.uri.orEmpty(),
+                sizePx = cellPx,
+            ),
+        selection = tileSelection,
+        badges = badges,
+        contentDescription =
+            if (item == null) null
+            else if (item.kind == MediaKind.Video) actions.videoLabel else actions.photoLabel,
+    )
+}
+
+/**
+ * Keys are stable for the lifetime of a layout snapshot: the media ordinal for cells and the day
+ * for headers. A snapshot never shifts items (new rows wait for the next snapshot and every
+ * relayout re-positions explicitly by media anchor), so positions are identities here. Media-id
+ * keys would be worse: they are unknown until a block loads, so each cell's key would flip from a
+ * placeholder to the id, and the grid would dispose and recompose every cell of every block as it
+ * landed.
+ */
+private fun timelineKey(layout: TimelineLayout): (Int) -> Any = { index ->
+    val ordinal = layout.mediaOrdinalAt(index)
+    if (ordinal < 0) HEADER_KEY_BASE + layout.day(layout.dayIndexAtItem(index))
+    else ordinal.toLong()
+}
+
+internal val GUTTER = 4.dp
+internal val OUTER_INSET = 8.dp
+private const val TITLE_KEY = Long.MIN_VALUE
+private const val HEADER_KEY_BASE = Long.MIN_VALUE / 2
+
+/**
+ * Warms what the user is about to see: keeps window blocks resident a little beyond the viewport
+ * and asks the pipeline for the next [PREFETCH_ROWS] rows of thumbnails in the scroll direction at
+ * [LoadPriority.Prefetch]. Runs per row change (not per frame); every new window cancels the
+ * previous one, so a fling never queues work for rows it already passed.
+ */
+@Composable
+internal fun PrefetchEffect(
+    grid: LazyGridState,
+    window: TimelineWindow,
+    pipeline: ThumbnailPipeline,
+    columns: Int,
+    cellPx: Int,
+) {
+    LaunchedEffect(grid, window, pipeline, columns, cellPx) {
+        if (cellPx <= 0) return@LaunchedEffect
+        var handle: PrefetchHandle? = null
+        var last = grid.firstVisibleItemIndex
+        try {
+            snapshotFlow { grid.firstVisibleItemIndex }
+                .collect { first ->
+                    val forward = first >= last
+                    last = first
+                    val layout = window.layout
+                    val visible = grid.layoutInfo.visibleItemsInfo
+                    if (visible.isEmpty() || layout.mediaCount == 0) return@collect
+                    val edge =
+                        (if (forward) visible.last().index else visible.first().index) -
+                            AllViewModel.FIRST_TIMELINE_INDEX
+                    val i = edge.coerceIn(0, layout.itemCount - 1)
+                    val o =
+                        layout.mediaOrdinalAt(i).let {
+                            if (it >= 0) it else layout.mediaStart(layout.dayIndexAtItem(i))
+                        }
+                    val span = PREFETCH_ROWS * columns
+                    val from = if (forward) o + 1 else (o - span).coerceAtLeast(0)
+                    val to = if (forward) (o + span).coerceAtMost(layout.mediaCount - 1) else o - 1
+                    window.ensureLoaded(
+                        from - TimelineWindow.BLOCK / 4,
+                        to + TimelineWindow.BLOCK / 4,
+                    )
+                    if (to < from) return@collect
+                    val requests = ArrayList<ThumbnailRequest>(to - from + 1)
+                    for (ordinal in from..to) {
+                        val item = window.peek(ordinal) ?: continue
+                        requests +=
+                            ThumbnailRequest(
+                                ThumbnailKey(item.id, item.revision, 0),
+                                item.uri,
+                                cellPx,
+                                cellPx,
+                                LoadPriority.Prefetch,
+                            )
+                    }
+                    handle?.cancel()
+                    handle = pipeline.prefetch(requests)
+                }
+        } finally {
+            handle?.cancel()
+        }
+    }
+}
+
+private const val PREFETCH_ROWS = 3

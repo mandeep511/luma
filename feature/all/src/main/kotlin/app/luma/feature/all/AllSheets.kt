@@ -1,0 +1,129 @@
+package app.luma.feature.all
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import app.luma.core.model.MediaSort
+import app.luma.core.model.TimelineDay
+import app.luma.core.model.TimelineLayout
+import app.luma.designsystem.component.LumaBottomSheet
+import app.luma.designsystem.component.LumaListRow
+import app.luma.designsystem.component.LumaSegmentedControl
+import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.theme.LumaTheme
+import java.text.NumberFormat
+
+/** Densities offered by pinch and by the View sheet (columns on a phone). */
+internal val DENSITIES = intArrayOf(3, 4, 5, 7)
+
+/** View options (spec: density, sort; later fit, source lenses). Same choices as the gestures. */
+@Composable
+internal fun ViewOptionsSheet(
+    visible: Boolean,
+    columns: Int,
+    sort: MediaSort,
+    onColumns: (Int) -> Unit,
+    onSort: (MediaSort) -> Unit,
+    onDismiss: () -> Unit,
+    debugTools: (@Composable ColumnScope.() -> Unit)?,
+) {
+    LumaBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.all_view_options),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LumaText(
+                stringResource(R.string.all_density),
+                style = LumaTheme.typography.controlSmall,
+            )
+            val densityLabels = remember { DENSITIES.map { it.toString() } }
+            LumaSegmentedControl(
+                labels = densityLabels,
+                selectedIndex = DENSITIES.indexOf(columns).coerceAtLeast(0),
+                onSelect = { onColumns(DENSITIES[it]) },
+            )
+            LumaText(stringResource(R.string.all_sort), style = LumaTheme.typography.controlSmall)
+            val sortLabels =
+                listOf(
+                    stringResource(R.string.all_sort_taken),
+                    stringResource(R.string.all_sort_added),
+                    stringResource(R.string.all_sort_modified),
+                )
+            LumaSegmentedControl(
+                labels = sortLabels,
+                selectedIndex = sort.ordinal,
+                onSelect = { onSort(MediaSort.entries[it]) },
+            )
+            LumaText(
+                stringResource(R.string.all_sort_explainer),
+                style = LumaTheme.typography.caption,
+                color = LumaTheme.colors.contentSecondary,
+            )
+            debugTools?.invoke(this)
+        }
+    }
+}
+
+@Immutable private class MonthEntry(val monthKey: Int, val firstDayIndex: Int, val count: Int)
+
+/**
+ * The accessible alternative to scrubbing (spec): every month that has photos, newest first, with
+ * its real count. Built from the layout's buckets, so it never touches the media table.
+ */
+@Composable
+internal fun DatePickerSheet(
+    visible: Boolean,
+    layout: TimelineLayout,
+    labels: DateLabels,
+    onPick: (dayIndex: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    LumaBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.all_choose_date),
+    ) {
+        val months =
+            remember(layout) {
+                List(layout.monthCount) { m ->
+                    val from = layout.monthStart(m)
+                    val to =
+                        if (m + 1 < layout.monthCount) layout.monthStart(m + 1) else layout.dayCount
+                    var count = 0
+                    for (d in from until to) count += layout.count(d)
+                    MonthEntry(TimelineDay.monthKey(layout.day(from)), from, count)
+                }
+            }
+        val numbers = remember { NumberFormat.getIntegerInstance() }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+            items(months, key = { it.firstDayIndex }, contentType = { 0 }) { month ->
+                LumaListRow(
+                    title = labels.monthYear(month.monthKey),
+                    supporting =
+                        pluralStringResource(
+                            R.plurals.all_count,
+                            month.count,
+                            numbers.format(month.count),
+                        ),
+                    onClick = { onPick(month.firstDayIndex) },
+                )
+            }
+        }
+    }
+}

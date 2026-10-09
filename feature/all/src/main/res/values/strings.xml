@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="all_title">All</string>
+    <plurals name="all_count">
+        <item quantity="one">%s photo</item>
+        <item quantity="other">%s photos</item>
+    </plurals>
+    <string name="all_view_options">View options</string>
+    <string name="all_limited_access">Limited access · Choose more</string>
+    <string name="all_photo">Photo</string>
+    <string name="all_video">Video</string>
+    <string name="all_undated">Undated</string>
+    <string name="all_new_items">New items</string>
+    <string name="all_back_to_where">Back to where you were</string>
+
+    <string name="all_permission_title">Your photos live here</string>
+    <string name="all_permission_body">Gallery shows the photos and videos on this phone, including SD cards. Everything stays on your device.</string>
+    <string name="all_permission_allow">Allow access</string>
+    <string name="all_permission_settings">Open settings</string>
+    <string name="all_permission_denied_body">Access is turned off. You can allow photos and videos for Gallery in Settings.</string>
+    <string name="all_empty_title">No photos yet</string>
+    <string name="all_empty_body">Photos and videos you take or save on this phone will appear here.</string>
+    <string name="all_limited_empty_body">You chose to share only some photos with Gallery, and none are selected yet.</string>
+    <string name="all_choose_photos">Choose photos</string>
+
+    <plurals name="all_selected_count">
+        <item quantity="one">%s selected</item>
+        <item quantity="other">%s selected</item>
+    </plurals>
+    <string name="all_select_all">Select all</string>
+    <string name="all_cancel_selection">Cancel selection</string>
+    <string name="all_share">Share</string>
+
+    <string name="all_density">Density</string>
+    <string name="all_sort">Sort by</string>
+    <string name="all_sort_taken">Taken</string>
+    <string name="all_sort_added">Added</string>
+    <string name="all_sort_modified">Modified</string>
+    <string name="all_sort_explainer">Taken uses the capture time, falling back to the file time when a photo has none. Added is when it arrived on this phone. Modified is the last file change.</string>
+    <string name="all_choose_date">Choose a date</string>
+</resources>

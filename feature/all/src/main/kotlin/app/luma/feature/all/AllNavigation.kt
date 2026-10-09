@@ -1,18 +1,79 @@
 package app.luma.feature.all
 
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.collection.MutableLongSet
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
+import app.luma.core.data.TimelineAnchor
+import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
+import app.luma.core.model.MediaSort
+import app.luma.core.model.TimelineItem
+import app.luma.core.model.TimelineLayout
+import app.luma.designsystem.component.LumaActionBar
+import app.luma.designsystem.component.LumaSelectionTopBar
+import app.luma.designsystem.component.LumaToolbarAction
+import app.luma.designsystem.foundation.LumaSurface
+import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaHapticEvent
+import app.luma.designsystem.theme.LumaTheme
 import dev.zacsweers.metrox.viewmodel.metroViewModel
+import java.text.NumberFormat
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 /** Navigation 3 key: the root All surface. */
@@ -22,20 +83,621 @@ import kotlinx.serialization.Serializable
 const val ALL_GRID_TEST_TAG: String = "all_grid"
 
 /**
- * All: the stable photographic surface. Placeholder grid that only proves the wiring (Metro
- * ViewModel -> repository -> Room). Real cells, date rail and paging come later.
+ * All: every accessible photo and video in one stable, date-sectioned timeline (spec 01/02).
+ *
+ * @param dock the root dock, supplied by `:app`; hidden while selecting (selection replaces root
+ *   chrome with batch actions).
+ * @param debugTools optional extra controls for the View sheet (debug fixture seeding).
  */
 @Composable
 fun AllScreen(
     onOpenMedia: (MediaId) -> Unit,
     modifier: Modifier = Modifier,
+    dock: @Composable () -> Unit = {},
+    debugTools: (@Composable ColumnScope.() -> Unit)? = null,
     viewModel: AllViewModel = metroViewModel(),
 ) {
-    val itemCount by viewModel.itemCount.collectAsStateWithLifecycle()
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(4),
-        modifier = modifier.fillMaxSize().testTag(ALL_GRID_TEST_TAG),
-    ) {
-        items(count = itemCount, key = { it }) { Box(Modifier.aspectRatio(1f)) }
+    val vm = viewModel
+    val window = vm.window
+    val grid = rememberLazyGridState()
+    val selection = rememberSaveable(saver = SelectionState.Saver) { SelectionState() }
+    var columns by rememberSaveable { mutableIntStateOf(DEFAULT_COLUMNS) }
+    val memory =
+        rememberSaveable(saver = ScreenMemory.saver(grid, window, { vm.sort })) { ScreenMemory() }
+    LaunchedEffect(vm) { vm.onScreenStart(memory.sort, memory.anchor) }
+
+    val controller = remember(grid, window) { LazyGridController(grid, window) }
+    DisposableEffect(vm, controller) {
+        vm.attach(controller)
+        onDispose { vm.detach(controller) }
+    }
+    LifecycleResumeEffect(vm) {
+        vm.refreshAccess()
+        onPauseOrDispose {}
+    }
+    val pipeline = vm.thumbnails
+    LaunchedEffect(grid, pipeline) {
+        snapshotFlow { grid.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { pipeline.setInteracting(it) }
+    }
+
+    val status by vm.status.collectAsStateWithLifecycle()
+    val layout = window.layout
+    SideEffect { selection.total = layout.mediaCount }
+
+    var askedPermission by rememberSaveable { mutableStateOf(false) }
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            askedPermission = true
+            vm.refreshAccess()
+        }
+    val requestAccess =
+        remember(permissionLauncher) {
+            { permissionLauncher.launch(vm.requestedPermissions) }
+        }
+    val context = LocalContext.current
+    val openSettings =
+        remember(context) {
+            {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.fromParts("package", context.packageName, null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+
+    val locale = LocalLocale.current.platformLocale
+    val undated = stringResource(R.string.all_undated)
+    val labels = remember(locale, undated) { DateLabels(locale, undated) }
+    val view = LocalView.current
+    val haptics = LumaTheme.haptics
+    val scope = rememberCoroutineScope()
+    val photoLabel = stringResource(R.string.all_photo)
+    val videoLabel = stringResource(R.string.all_video)
+    val currentOpen by rememberUpdatedState(onOpenMedia)
+    val actions =
+        remember(window, selection, pipeline, photoLabel, videoLabel) {
+            CellActions(
+                window = window,
+                selection = selection,
+                pipeline = pipeline,
+                onOpen = { currentOpen(it.id) },
+                onToggle = {
+                    val nowSelected = !selection.isSelected(it.id.value)
+                    selection.set(it.id.value, nowSelected)
+                    haptics.perform(
+                        view,
+                        if (nowSelected) LumaHapticEvent.SelectionOn
+                        else LumaHapticEvent.SelectionOff,
+                    )
+                    if (selection.count == 0) selection.clear()
+                },
+                photoLabel = photoLabel,
+                videoLabel = videoLabel,
+            )
+        }
+
+    var showViewOptions by rememberSaveable { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var returnTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    BackHandler(enabled = selection.active) { selection.clear() }
+
+    // Geometry: cell size from the grid width, recomputed only on rotation or density change.
+    val density = LocalDensity.current
+    var gridWidth by remember { mutableIntStateOf(0) }
+    val cellPx =
+        remember(gridWidth, columns, density) {
+            with(density) {
+                if (gridWidth == 0) 0
+                else
+                    ((gridWidth - 2 * OUTER_INSET.toPx() - (columns - 1) * GUTTER.toPx()) / columns)
+                        .roundToInt()
+            }
+        }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val clearance = LumaTheme.layout.dock.contentClearance
+    val contentPadding =
+        remember(navBottom, clearance) {
+            PaddingValues(start = OUTER_INSET, end = OUTER_INSET, bottom = navBottom + clearance)
+        }
+
+    val pinch = remember { PinchState() }
+    val gestures =
+        remember(grid, window, selection, pinch, view, haptics, scope) {
+            AllGestureHandler(grid, window, selection, pinch, view, haptics, scope) {
+                next,
+                anchorIndex,
+                anchorTop ->
+                columns = next
+                grid.requestScrollToItem(anchorIndex, -anchorTop)
+            }
+        }
+    SideEffect {
+        gestures.layout = layout
+        gestures.columns = columns
+        gestures.gridWidth = gridWidth
+        gestures.density = density.density
+    }
+    // One modifier chain for the life of the screen: recompositions never rebuild gesture nodes.
+    val gridModifier =
+        remember(grid, gestures, pinch) {
+            Modifier.fillMaxSize()
+                .onSizeChanged { gridWidth = it.width }
+                .graphicsLayer {
+                    scaleX = pinch.scale
+                    scaleY = pinch.scale
+                    transformOrigin = pinch.origin
+                }
+                .gridGestures(grid, gestures)
+        }
+
+    val mode by
+        remember(vm) {
+            derivedStateOf {
+                when {
+                    !vm.ready -> ContentMode.Loading
+                    window.layout.mediaCount > 0 -> ContentMode.Grid
+                    status.access == MediaAccessLevel.None -> ContentMode.Permission
+                    status.syncing || !status.discoveryComplete -> ContentMode.Discovering
+                    else -> ContentMode.Empty
+                }
+            }
+        }
+
+    Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+        when (mode) {
+            ContentMode.Loading -> Unit
+            ContentMode.Permission ->
+                PermissionPanel(
+                    denied = askedPermission,
+                    onAllow = requestAccess,
+                    onSettings = openSettings,
+                )
+            else -> {
+                TimelineGrid(
+                    layout = layout,
+                    state = grid,
+                    columns = columns,
+                    cellPx = cellPx,
+                    actions = actions,
+                    labels = labels,
+                    contentPadding = contentPadding,
+                    modifier = gridModifier,
+                    title = {
+                        TitleBlock(
+                            vm = vm,
+                            layout = layout,
+                            onViewOptions = { showViewOptions = true },
+                            onChooseMore = requestAccess,
+                            columns = columns,
+                            showDiscovery = mode,
+                        )
+                    },
+                )
+                if (mode == ContentMode.Grid) {
+                    PrefetchEffect(grid, window, pipeline, columns, cellPx)
+                    DateRail(
+                        layout = layout,
+                        grid = grid,
+                        labels = labels,
+                        pipeline = pipeline,
+                        onDeepJump = { index, offset -> returnTarget = index to offset },
+                        onOpenDatePicker = { showDatePicker = true },
+                        modifier =
+                            Modifier.statusBarsPadding()
+                                .padding(top = 96.dp, bottom = navBottom + clearance),
+                    )
+                    FloatingMonth(
+                        grid = grid,
+                        layout = layout,
+                        labels = labels,
+                        modifier =
+                            Modifier.align(Alignment.TopStart)
+                                .statusBarsPadding()
+                                .padding(start = 16.dp, top = 8.dp),
+                    )
+                }
+            }
+        }
+
+        if (vm.newItemsPending && !selection.active) {
+            FloatingAction(
+                text = stringResource(R.string.all_new_items),
+                onClick = vm::showNewItems,
+                modifier =
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+            )
+        }
+        ReturnPill(
+            target = returnTarget,
+            onReturn = { (index, offset) ->
+                returnTarget = null
+                grid.requestScrollToItem(index, offset)
+            },
+            onExpire = { returnTarget = null },
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = clearance + 8.dp),
+        )
+
+        if (selection.active) {
+            SelectionChrome(
+                selection = selection,
+                onShare = {
+                    scope.launch {
+                        val uris = vm.shareUris(selection.explicitIds())
+                        if (uris.isNotEmpty()) context.share(uris)
+                    }
+                },
+            )
+        } else {
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = LumaTheme.layout.dock.bottomOffset)
+            ) {
+                dock()
+            }
+        }
+
+        ViewOptionsSheet(
+            visible = showViewOptions,
+            columns = columns,
+            sort = vm.sort,
+            onColumns = { next ->
+                val anchorIndex = grid.firstVisibleItemIndex
+                columns = next
+                grid.requestScrollToItem(anchorIndex)
+            },
+            onSort = vm::selectSort,
+            onDismiss = { showViewOptions = false },
+            debugTools = debugTools,
+        )
+        DatePickerSheet(
+            visible = showDatePicker,
+            layout = layout,
+            labels = labels,
+            onPick = { dayIndex ->
+                showDatePicker = false
+                returnTarget = grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+                grid.requestScrollToItem(
+                    AllViewModel.FIRST_TIMELINE_INDEX + layout.headerIndex(dayIndex)
+                )
+            },
+            onDismiss = { showDatePicker = false },
+        )
+        BackHandler(enabled = showViewOptions || showDatePicker) {
+            showViewOptions = false
+            showDatePicker = false
+        }
     }
 }
+
+private enum class ContentMode {
+    Loading,
+    Permission,
+    Discovering,
+    Empty,
+    Grid,
+}
+
+@Composable
+private fun TitleBlock(
+    vm: AllViewModel,
+    layout: TimelineLayout,
+    onViewOptions: () -> Unit,
+    onChooseMore: () -> Unit,
+    columns: Int,
+    showDiscovery: ContentMode,
+) {
+    val status by vm.status.collectAsStateWithLifecycle()
+    androidx.compose.foundation.layout.Column {
+        AllTitle(
+            mediaCount = layout.mediaCount,
+            access = status.access,
+            onViewOptions = onViewOptions,
+            onChooseMore = onChooseMore,
+        )
+        when (showDiscovery) {
+            ContentMode.Discovering -> DiscoveringPlaceholder(columns)
+            ContentMode.Empty ->
+                EmptyPanel(limited = status.access == MediaAccessLevel.Partial, onChooseMore)
+            else -> Unit
+        }
+    }
+}
+
+/** Selection count (its own leaf: the count changes, nothing else recomposes) and actions. */
+@Composable
+private fun SelectionChrome(selection: SelectionState, onShare: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        LumaSurface(
+            modifier = Modifier.align(Alignment.TopCenter),
+            color = LumaTheme.colors.canvas,
+        ) {
+            LumaSelectionTopBar(
+                title = selectionTitle(selection),
+                onClose = selection::clear,
+                closeContentDescription = stringResource(R.string.all_cancel_selection),
+                actions = {
+                    androidx.compose.foundation.layout.Box(Modifier.padding(end = 8.dp)) {
+                        app.luma.designsystem.component.LumaLinkButton(
+                            stringResource(R.string.all_select_all),
+                            onClick = selection::selectAll,
+                        )
+                    }
+                },
+            )
+        }
+        LumaActionBar(
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp)
+        ) {
+            LumaToolbarAction(
+                icon = LumaIcons.Share,
+                label = stringResource(R.string.all_share),
+                onClick = onShare,
+                enabled = !selection.allSelected,
+            )
+        }
+    }
+}
+
+@Composable
+private fun selectionTitle(selection: SelectionState): String {
+    val count = selection.count
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    return pluralStringResource(R.plurals.all_selected_count, count, numbers.format(count))
+}
+
+/** "Back to where you were" after a deep date jump; disappears after a few seconds. */
+@Composable
+private fun ReturnPill(
+    target: Pair<Int, Int>?,
+    onReturn: (Pair<Int, Int>) -> Unit,
+    onExpire: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (target == null) return
+    LaunchedEffect(target) {
+        delay(RETURN_VISIBLE_MILLIS)
+        onExpire()
+    }
+    FloatingAction(
+        text = stringResource(R.string.all_back_to_where),
+        onClick = { onReturn(target) },
+        modifier = modifier,
+    )
+}
+
+private fun android.content.Context.share(uris: List<String>) {
+    val parsed = uris.map(Uri::parse)
+    val intent =
+        if (parsed.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, parsed[0])
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE)
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(parsed))
+        }
+    intent.type = "*/*"
+    intent.clipData =
+        ClipData.newRawUri(null, parsed[0]).apply {
+            parsed.drop(1).forEach { addItem(ClipData.Item(it)) }
+        }
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Bridges the ViewModel to the grid's scroll state (see [GridController]). */
+private class LazyGridController(
+    private val grid: LazyGridState,
+    private val window: TimelineWindow,
+) : GridController {
+    override fun anchor(): GridAnchor? = currentAnchor(grid, window)
+
+    override fun isAtTop(): Boolean =
+        grid.firstVisibleItemIndex <= AllViewModel.FIRST_TIMELINE_INDEX &&
+            grid.firstVisibleItemScrollOffset < 8
+
+    override fun scrollTo(gridIndex: Int, offsetPx: Int) =
+        grid.requestScrollToItem(gridIndex, offsetPx)
+}
+
+/** The media item at (or right after) the first visible grid row, as a sort-independent anchor. */
+internal fun currentAnchor(grid: LazyGridState, window: TimelineWindow): GridAnchor? {
+    val layout = window.layout
+    if (layout.mediaCount == 0) return null
+    val first = grid.firstVisibleItemIndex - AllViewModel.FIRST_TIMELINE_INDEX
+    if (first < 0) return null
+    val index = first.coerceAtMost(layout.itemCount - 1)
+    var ordinal = layout.mediaOrdinalAt(index)
+    if (ordinal < 0) ordinal = layout.mediaStart(layout.dayIndexAtItem(index))
+    val item: TimelineItem = window.peek(ordinal) ?: return null
+    return GridAnchor(
+        TimelineAnchor(item.id.value, item.day, item.sortKey),
+        offsetPx = grid.firstVisibleItemScrollOffset,
+    )
+}
+
+/**
+ * What survives process death: the sort and the photo the user was looking at. The anchor is
+ * computed at save time from the live grid, so nothing is written while scrolling.
+ */
+@Stable
+private class ScreenMemory(val sort: MediaSort? = null, val anchor: GridAnchor? = null) {
+    companion object {
+        fun saver(grid: LazyGridState, window: TimelineWindow, sort: () -> MediaSort) =
+            Saver<ScreenMemory, LongArray>(
+                save = {
+                    val a = currentAnchor(grid, window)
+                    if (a == null) longArrayOf(sort().ordinal.toLong())
+                    else
+                        longArrayOf(
+                            sort().ordinal.toLong(),
+                            a.anchor.mediaId,
+                            a.anchor.day.toLong(),
+                            a.anchor.sortKey,
+                            a.offsetPx.toLong(),
+                        )
+                },
+                restore = { v ->
+                    ScreenMemory(
+                        sort = MediaSort.entries.getOrNull(v[0].toInt()),
+                        anchor =
+                            if (v.size < 5) null
+                            else GridAnchor(TimelineAnchor(v[1], v[2].toInt(), v[3]), v[4].toInt()),
+                    )
+                },
+            )
+    }
+}
+
+/** Live pinch transform, read only in the grid's graphicsLayer. */
+@Stable
+internal class PinchState {
+    var scale by mutableFloatStateOf(1f)
+    var origin by mutableStateOf(TransformOrigin.Center)
+}
+
+/**
+ * Drag-to-select and pinch-to-density. Selection works on ids from the resident window (cells under
+ * a finger are always loaded). Pinch zooms the grid layer continuously and commits a new column
+ * count at thresholds, re-anchoring the photo under the fingers; the layer then eases back to 1
+ * from the equivalent scale, so the change reads as one continuous zoom.
+ */
+private class AllGestureHandler(
+    private val grid: LazyGridState,
+    private val window: TimelineWindow,
+    private val selection: SelectionState,
+    private val pinch: PinchState,
+    private val view: android.view.View,
+    private val haptics: app.luma.designsystem.theme.LumaHaptics,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val commitColumns: (columns: Int, anchorIndex: Int, anchorTop: Int) -> Unit,
+) : GridGestureHandler {
+    var layout: TimelineLayout = TimelineLayout.Empty
+    var columns = DEFAULT_COLUMNS
+    var gridWidth = 0
+    var density = 1f
+
+    private var anchorOrdinal = -1
+    private var lo = -1
+    private var hi = -1
+    private var selecting = true
+    private val touched = MutableLongSet()
+    private val wasSelected = MutableLongSet()
+
+    private var accumulated = 1f
+    private var committed = 1f
+
+    private fun ordinalAt(gridIndex: Int): Int {
+        val i = gridIndex - AllViewModel.FIRST_TIMELINE_INDEX
+        if (i < 0 || i >= layout.itemCount) return -1
+        return layout.mediaOrdinalAt(i)
+    }
+
+    override fun onLongPress(index: Int): Boolean {
+        val ordinal = ordinalAt(index)
+        if (ordinal < 0) return false
+        val item = window.peek(ordinal) ?: return false
+        haptics.perform(view, LumaHapticEvent.SelectionStart)
+        val id = item.id.value
+        selecting = !(selection.active && selection.isSelected(id))
+        if (!selection.active) selection.start(id) else selection.set(id, selecting)
+        anchorOrdinal = ordinal
+        lo = ordinal
+        hi = ordinal
+        touched.clear()
+        wasSelected.clear()
+        return true
+    }
+
+    override fun onDragSelect(index: Int) {
+        val ordinal = ordinalAt(index)
+        if (ordinal < 0 || anchorOrdinal < 0) return
+        val newLo = minOf(anchorOrdinal, ordinal)
+        val newHi = maxOf(anchorOrdinal, ordinal)
+        val from = minOf(lo, newLo)
+        val to = maxOf(hi, newHi)
+        for (o in from..to) {
+            if (o == anchorOrdinal) continue
+            val id = window.peek(o)?.id?.value ?: continue
+            val inRange = o in newLo..newHi
+            if (inRange) {
+                if (touched.add(id) && selection.isSelected(id)) wasSelected.add(id)
+                selection.set(id, selecting)
+            } else if (id in touched) {
+                selection.set(id, id in wasSelected)
+            }
+        }
+        lo = newLo
+        hi = newHi
+    }
+
+    override fun onDragSelectEnd() {
+        anchorOrdinal = -1
+        if (selection.count == 0) selection.clear()
+    }
+
+    override fun onPinchStart(centroid: Offset) {
+        accumulated = 1f
+        committed = 1f
+        setOrigin(centroid)
+    }
+
+    override fun onPinch(zoom: Float, centroid: Offset) {
+        accumulated *= zoom
+        setOrigin(centroid)
+        val visual = accumulated / committed
+        val i = DENSITIES.indexOf(columns)
+        when {
+            visual > COMMIT_RATIO && i > 0 -> commit(DENSITIES[i - 1], centroid)
+            visual < 1f / COMMIT_RATIO && i in 0 until DENSITIES.size - 1 ->
+                commit(DENSITIES[i + 1], centroid)
+        }
+        pinch.scale = (accumulated / committed).coerceIn(MIN_SCALE, MAX_SCALE)
+    }
+
+    override fun onPinchEnd() {
+        val from = pinch.scale
+        if (from == 1f) return
+        // Ease the layer back to rest (transform only; nothing re-lays out).
+        scope.launch { animate(from, 1f) { v, _ -> pinch.scale = v } }
+    }
+
+    private fun setOrigin(centroid: Offset) {
+        val w = grid.layoutInfo.viewportSize.width.coerceAtLeast(1)
+        val h = grid.layoutInfo.viewportSize.height.coerceAtLeast(1)
+        pinch.origin = TransformOrigin(centroid.x / w, centroid.y / h)
+    }
+
+    private fun commit(next: Int, centroid: Offset) {
+        val old = columns
+        val hit = hitTest(grid, centroid)
+        val info = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == hit }
+        if (info != null && gridWidth > 0) {
+            val inset = 8f * density
+            val gutter = 4f * density
+            val newSize = (gridWidth - 2 * inset - (next - 1) * gutter) / next
+            val fy = (centroid.y - info.offset.y) / info.size.height.coerceAtLeast(1)
+            val newTop = centroid.y - fy * newSize
+            commitColumns(next, info.index, newTop.roundToInt())
+        } else {
+            commitColumns(next, grid.firstVisibleItemIndex, 0)
+        }
+        columns = next
+        committed *= old.toFloat() / next
+    }
+}
+
+private const val DEFAULT_COLUMNS = 3
+private const val COMMIT_RATIO = 1.22f
+private const val MIN_SCALE = 0.6f
+private const val MAX_SCALE = 1.7f
+private const val RETURN_VISIBLE_MILLIS = 6_000L
