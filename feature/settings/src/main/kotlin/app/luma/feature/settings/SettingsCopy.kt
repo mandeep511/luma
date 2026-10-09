@@ -1,0 +1,257 @@
+package app.luma.feature.settings
+
+import app.luma.core.preferences.SettingDescriptor
+import app.luma.core.preferences.SettingKey
+import app.luma.core.preferences.SettingKeys
+import app.luma.core.preferences.SettingType
+import java.text.NumberFormat
+import java.util.Locale
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+
+/** Copy helpers and value-derived subtitles (docs/design/settings.md section 8). */
+object SettingsCopy {
+    private val grouping: NumberFormat = NumberFormat.getIntegerInstance(Locale.getDefault())
+
+    fun count(n: Int): String = grouping.format(n)
+
+    fun money(cents: Int?): String =
+        if (cents == null) "No limit"
+        else "$" + (cents / 100) + "." + (cents % 100).toString().padStart(2, '0')
+
+    fun bytes(b: Long): String =
+        when {
+            b >= 1_000_000_000L -> "%.1f GB".format(Locale.US, b / 1e9)
+            b >= 1_000_000L ->
+                if (b >= 100_000_000L) "${b / 1_000_000} MB"
+                else "%.1f MB".format(Locale.US, b / 1e6)
+            b >= 1_000L -> "${b / 1_000} KB"
+            else -> "$b B"
+        }
+
+    fun plural(n: Int, one: String, many: String = one + "s"): String =
+        "${count(n)} ${if (n == 1) one else many}"
+
+    /** Human label for a stored token of [d]: the option label, On/Off, money, list size. */
+    fun valueLabel(d: SettingDescriptor, token: String?): String {
+        val t = token ?: d.key?.defaultToken
+        d.options
+            .firstOrNull { it.token == t }
+            ?.let {
+                return it.label
+            }
+        return when (d.type) {
+            SettingType.Switch -> if (t == "true") "On" else "Off"
+            SettingType.Money ->
+                money(if (t == null || t == SettingKey.NULL_TOKEN) null else t.toIntOrNull())
+            SettingType.List -> if (t.isNullOrEmpty()) "None" else t.split('\u001F').size.toString()
+            else -> if (t == null || t == SettingKey.NULL_TOKEN || t.isEmpty()) "Not set" else t
+        }
+    }
+
+    fun <T> valueLabel(d: SettingDescriptor, key: SettingKey<T>, value: T): String =
+        valueLabel(d, key.encode(value))
+
+    fun batterySentence(floor: Int, chargingOnly: Boolean, firstPassDone: Boolean): String =
+        when {
+            chargingOnly ->
+                "Waits for a charger. Turn off Only while charging to use the battery too."
+            !firstPassDone ->
+                "The first pass waits for a charger. After that, keeps going until $floor%."
+            else -> "Keeps going until $floor%, then waits for a charger."
+        }
+
+    /**
+     * Value-dependent subtitles (registry.js `sub` functions). Null when the descriptor has a
+     * static subtitle or none.
+     */
+    fun dynamicSubtitle(d: SettingDescriptor, c: SettingsController): Flow<String>? {
+        val s = c.env.store
+        val f = c.env.facts
+        return when (d.id) {
+            "appearance.grid_columns" ->
+                s.observe(SettingKeys.AppearanceGridColumns).map {
+                    "$it per row. Pinch the grid to change it any time."
+                }
+            "library.sources" ->
+                combine(s.observe(SettingKeys.LibraryConnectedFolders), f.library) { folders, lib ->
+                    "Internal storage · " +
+                        plural(folders.size, "connected folder") +
+                        if (lib.sdCardAvailable) " · SD card" else " · SD card unavailable"
+                }
+            "library.excluded" ->
+                s.observe(SettingKeys.LibraryExcludedList).map {
+                    if (it.isEmpty()) "None"
+                    else "${it.size} folders hidden from All, search and AI"
+                }
+            "library.trash_days" ->
+                s.observe(SettingKeys.LibraryTrashDays).map {
+                    "$it days on SD cards and connected folders. Android keeps its own trash for 30 days."
+                }
+            "edit.pinned_ratios" ->
+                s.observe(SettingKeys.EditPinnedRatios).map {
+                    if (it.isEmpty()) "None" else it.joinToString(", ") + " · shown first in Crop"
+                }
+            "ai.understanding" ->
+                combine(
+                    s.observe(SettingKeys.AiUnderstandEnabled),
+                    s.observe(SettingKeys.AiChargingOnly),
+                    s.observe(SettingKeys.AiBatteryFloor),
+                ) { on, charging, floor ->
+                    when {
+                        !on -> "Off"
+                        charging -> "Only while charging"
+                        else -> "First pass while charging, then on battery above $floor%"
+                    }
+                }
+            "ai.battery_floor" ->
+                s.observe(SettingKeys.AiBatteryFloor).map {
+                    "After the first pass, keeps going until the battery reaches $it%, then waits for a charger"
+                }
+            "ai.people" ->
+                combine(
+                    s.observe(SettingKeys.AiFaces),
+                    s.observe(SettingKeys.AiThisIsMe),
+                    f.library,
+                ) { faces, me, lib ->
+                    if (!faces) "Off"
+                    else
+                        "On · ${plural(lib.peopleCount, "person", "people")}" +
+                            (me?.let { " · this is you: $it" } ?: "")
+                }
+            "ai.this_is_me" ->
+                s.observe(SettingKeys.AiThisIsMe).map {
+                    if (it != null) "$it · used for Wardrobe and reference suggestions"
+                    else "Not chosen"
+                }
+            "ai.hidden_people" ->
+                s.observe(SettingKeys.AiHiddenPeople).map {
+                    if (it.isEmpty()) "None" else "${it.size} hidden from People"
+                }
+            "ai.provenance" ->
+                s.observe(SettingKeys.AiProvMarker).map {
+                    when (it) {
+                        "labelled" -> "Marked when certain or labelled"
+                        "never" -> "Never marked in the grid"
+                        else -> "Marked when it's certain"
+                    }
+                }
+            "wardrobe.generation" ->
+                combine(
+                    s.observe(SettingKeys.GenEnabled),
+                    f.firstProvider,
+                    f.spentCents,
+                    s.observe(SettingKeys.GenMonthlyCap),
+                ) { on, provider, spent, cap ->
+                    when {
+                        !on -> "Off"
+                        provider == null -> "No provider yet"
+                        else -> "$provider · ${money(spent)} of ${money(cap)} this month"
+                    }
+                }
+            "wardrobe.reference" ->
+                combine(
+                    s.observe(SettingKeys.ReferenceSlots),
+                    s.observe(SettingKeys.ReferenceIncludeDefault),
+                ) { slots, include ->
+                    if ("full" !in slots) "Not added"
+                    else
+                        (if ("face" in slots) "Full body and face" else "Full body") +
+                            if (include) " · included by default" else " · not included by default"
+                }
+            "privacy.diagnostics" ->
+                s.observe(SettingKeys.PrivacyDiagnostics).map {
+                    if (it == "off") "Nothing is recorded"
+                    else "Numbers only, never photos, names or places. Stays on this phone."
+                }
+            "privacy.collector" ->
+                combine(s.observe(SettingKeys.CollectorEndpoint), f.collectorHost) { endpoint, host
+                    ->
+                    when {
+                        endpoint.isEmpty() -> "Off"
+                        host == null -> "Not tested yet"
+                        else -> "Sending every 6 hours to $host"
+                    }
+                }
+            "storage.preview_cap" ->
+                s.observe(SettingKeys.StoragePreviewCap).map {
+                    "Up to ${if (it >= 1000) "1 GB" else "$it MB"}. Saved previews are never removed."
+                }
+            else -> null
+        }
+    }
+
+    /** Root room summaries (section 8 templates). One flow per room, each feeding one leaf text. */
+    fun roomSummary(pageId: String, c: SettingsController): Flow<String> {
+        val s = c.env.store
+        val f = c.env.facts
+        return when (pageId) {
+            "appearance" ->
+                combine(
+                    s.observe(SettingKeys.AppearanceTheme),
+                    s.observe(SettingKeys.AppearanceGridColumns),
+                ) { theme, cols ->
+                    val t =
+                        when (theme) {
+                            "light" -> "Light"
+                            "dark" -> "Dark"
+                            else -> "Match Android"
+                        }
+                    "$t · $cols per row"
+                }
+            "library" ->
+                combine(f.library, s.observe(SettingKeys.LibraryTrashDays)) { lib, days ->
+                    "${lib.sourceCount} sources · trash keeps $days days"
+                }
+            "editing" ->
+                s.observe(SettingKeys.ShareRemoveLocation).map {
+                    "Keeps originals · ${if (it) "removes" else "keeps"} location when sharing"
+                }
+            "ai" ->
+                combine(s.observe(SettingKeys.AiUnderstandEnabled), f.indexing) { on, idx ->
+                    if (!on) "Photo understanding is off"
+                    else "Search ready · ${count(idx.done)} photos indexed"
+                }
+            "wardrobe" ->
+                combine(
+                    s.observe(SettingKeys.GenEnabled),
+                    f.firstProvider,
+                    f.spentCents,
+                    s.observe(SettingKeys.GenMonthlyCap),
+                ) { on, provider, spent, cap ->
+                    when {
+                        !on -> "Previews off"
+                        provider == null -> "No provider yet"
+                        else -> "$provider · ${money(spent)} of ${money(cap)} this month"
+                    }
+                }
+            "privacy" ->
+                combine(
+                    s.observe(SettingKeys.PrivacyDiagnostics),
+                    f.collectorHost,
+                    f.diagnosticsBytes,
+                ) { level, host, size ->
+                    when {
+                        level == "off" -> "Diagnostics off"
+                        host != null -> "Diagnostics also go to your collector"
+                        else -> "Diagnostics stay on this phone · ${bytes(size)}"
+                    }
+                }
+            else -> kotlinx.coroutines.flow.flowOf("Version ${f.versionName}")
+        }
+    }
+
+    /** Status sentence: (first clause, rest). Priority per section 1.3. */
+    fun statusSentence(enabled: Boolean, idx: IndexingFacts): Pair<String, String> =
+        when {
+            !enabled -> "Photo understanding is off." to " Search finds dates, places and folders."
+            idx.left == 0 -> "Every photo is understood." to ""
+            idx.waitingForCharger ->
+                "Search is ready." to
+                    " ${count(idx.done)} photos understood; ${count(idx.left)} wait for a charger."
+            else ->
+                "Search is ready." to
+                    " ${count(idx.done)} photos understood, ${count(idx.left)} more today."
+        }
+}
