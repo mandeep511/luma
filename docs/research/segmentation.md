@@ -1,6 +1,6 @@
 # Segmentation: model decision (Oct 2026)
 
-Luma is personal, non-commercial, open-source. Every licence is acceptable (non-commercial, AGPL, Meta SAM License); the decision rests on popularity, benchmarks and phone feasibility. Nothing was downloaded or run; numbers are cited from vendor pages, papers and repo APIs fetched 2026-10-09.
+Gallery is personal, non-commercial, open-source. Every licence is acceptable (non-commercial, AGPL, Meta SAM License); the decision rests on popularity, benchmarks and phone feasibility. Nothing was downloaded or run; numbers are cited from vendor pages, papers and repo APIs fetched 2026-10-09.
 
 Evidence limits: Reddit (www/old/JSON, search) is blocked from the research tooling and returned no usable threads. Community signal comes from Hacker News (Algolia), GitHub issues, HF download counts and GitHub star counts. Latencies are not comparable across rows (different device, delegate, timing method); read the Source column.
 
@@ -33,7 +33,7 @@ SAM 3 / 3.1 is not used on device: 848M params, gated checkpoints, SAM License, 
 | SlimSAM (Xenova ONNX) | n/a | n/a | n/a | n/a | 65.5k (30) | browser/ONNX | Apache-2.0 |
 | EfficientSAM3 | 691 | 58 | 2026-08-11 | 20 | 0 (26) | none; ONNX/Core ML "planned" | HF card Apache-2.0; derived from SAM 3, GitHub licence unset |
 | BiRefNet | 4.3k | 336 | 2026-09-02 | 32 | 753k (650); lite 404k; matting 26.6k | ONNX in-browser/desktop; Android: 2 hobby repos | MIT |
-| RMBG-2.0 / 1.4 (BRIA) | n/a | n/a | n/a | n/a | 420k (1.5k) / 282k (2.0k) | ISNet TFLite ports | CC BY-NC 4.0 (fine for Luma) |
+| RMBG-2.0 / 1.4 (BRIA) | n/a | n/a | n/a | n/a | 420k (1.5k) / 282k (2.0k) | ISNet TFLite ports | CC BY-NC 4.0 (fine for Gallery) |
 | BEN2 | 289 | 34 | 2026-01-02 | 6 | 93k (249) | none | MIT (base); better model is API-only |
 | InSPyReNet | 788 | 88 | 2025-05-14 | 4 | n/a | rembg backend | MIT |
 | MODNet | 4.4k | 677 | 2024-05-06 | 71 | Xenova ONNX 120k | LiteRT zoo (26 MB, Pixel 8a ~79 ms) | Apache-2.0, people only |

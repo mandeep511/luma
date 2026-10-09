@@ -1,4 +1,4 @@
-# Luma — design-token and motion digest (pearl theme)
+# Gallery — design-token and motion digest (pearl theme)
 
 Stack-agnostic, implementation-ready. Compiled 2026-10-09.
 
