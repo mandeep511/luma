@@ -1,0 +1,65 @@
+package app.luma.core.data.api
+
+import app.luma.core.common.Outcome
+import app.luma.core.model.ExploreSpace
+import app.luma.core.model.ExploreSpaceKind
+import app.luma.core.model.SearchCoverage
+import app.luma.core.model.SearchQuery
+import app.luma.core.model.SearchResult
+import app.luma.core.model.SearchSuggestion
+import app.luma.core.model.SpaceId
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Text and example-image search. Implemented in :core:data: exact/OCR/metadata matching on the
+ * catalog plus semantic retrieval through the `Ml` client in :core:ml (EmbeddingGemma 2 vectors,
+ * tiered flat scan). Features never call the ML runtime directly.
+ *
+ * Streaming contract: [search] is a cold Flow that emits complete, ordered snapshots in phases:
+ * first [app.luma.core.model.SearchPhase.Coarse] (target: under 100 ms on Pixel 9 for a warm index),
+ * then zero or more `Refined`, then exactly one `Final`, after which the flow completes. Emissions
+ * are throttled to at most ~4 Hz. Collect with `collectLatest` on the committed query: cancelling
+ * the collector supersedes the in-flight ML job (the implementation passes a supersession key).
+ * An empty query emits one `Final` with no hits. Hits only ever include accessible, non-excluded,
+ * non-locked items.
+ */
+interface SearchRepository {
+    fun search(query: SearchQuery): Flow<SearchResult>
+
+    /** Suggestions for the query field as the user types; cheap (catalog/name lookups only). */
+    fun suggestions(prefix: String): Flow<List<SearchSuggestion>>
+
+    /** Readiness for the Coverage panel. Coarse updates, at most ~1 Hz. */
+    fun observeCoverage(): Flow<SearchCoverage>
+
+    /** Recent committed queries, newest first (local only). */
+    fun observeRecent(): Flow<List<SearchQuery>>
+
+    suspend fun recordRecent(query: SearchQuery): Outcome<Unit>
+
+    suspend fun clearRecent(): Outcome<Unit>
+
+    /**
+     * Warm the text encoder because a search is likely (press-down on the search circle). Cheap,
+     * idempotent, never forces work over the memory budget.
+     */
+    fun prewarm()
+}
+
+/** Explore's task spaces. Implemented in :core:data (space prefs + counts from each repository). */
+interface ExploreRepository {
+    /** Pinned spaces first by order, then the rest. Unconfigured/unavailable spaces are omitted. */
+    fun observeSpaces(): Flow<List<ExploreSpace>>
+
+    /** Kinds offered by "Add a space" that are available and not yet added. */
+    fun observeAddableKinds(): Flow<List<ExploreSpaceKind>>
+
+    suspend fun addSpace(kind: ExploreSpaceKind): Outcome<SpaceId>
+
+    suspend fun removeSpace(id: SpaceId): Outcome<Unit>
+
+    suspend fun setPinned(id: SpaceId, pinned: Boolean): Outcome<Unit>
+
+    /** [ordered] is the complete pinned list in its new order. */
+    suspend fun reorder(ordered: List<SpaceId>): Outcome<Unit>
+}

@@ -1,0 +1,179 @@
+package app.luma.core.model
+
+/** Example-image query: a whole photo or a region of it (point-to-find). */
+public data class ImageQuery(val mediaId: MediaId, val region: NormBox? = null)
+
+/** AI provenance filter chip in Search (ai-image-provenance.md §6.3). */
+public enum class AiFilter {
+    MadeWithAi,
+    EditedWithAi,
+    HasContentCredentials,
+    /** Any of AI_VERIFIED, AI_EDITED, AI_WATERMARK_USER, AI_TAGGED (and AI_LUMA). */
+    AnyAi,
+}
+
+/** Editable scope chips and filters. Empty sets mean "any". */
+public data class SearchScope(
+    val people: Set<PersonId> = emptySet(),
+    val time: TimeRange? = null,
+    val sources: Set<SourceId> = emptySet(),
+    val folders: Set<FolderId> = emptySet(),
+    val kinds: Set<MediaKind> = emptySet(),
+    val favoritesOnly: Boolean = false,
+    val ai: AiFilter? = null,
+    /** Include LIKELY_AI_CLASSIFIER estimates in [ai] matches. */
+    val includeAiEstimates: Boolean = false,
+)
+
+/**
+ * A search request. At least one of [text] or [image] is set. [text] is the committed text (no IME
+ * composing span). [moreLike]/[lessLike] are example refinements (experimental).
+ */
+public data class SearchQuery(
+    val text: String? = null,
+    val image: ImageQuery? = null,
+    val scope: SearchScope = SearchScope(),
+    val moreLike: List<MediaId> = emptyList(),
+    val lessLike: List<MediaId> = emptyList(),
+) {
+    public val isEmpty: Boolean
+        get() = text.isNullOrBlank() && image == null
+}
+
+/** Confidence wording tiers; never shown as a percentage. */
+public enum class MatchStrength {
+    Strong,
+    Good,
+    Weak,
+}
+
+/** Why a result matched. Results always carry at least one piece of evidence. */
+public sealed interface SearchEvidence {
+    /** Visual (embedding) similarity to the query. */
+    public data class Visual(val strength: MatchStrength) : SearchEvidence
+
+    /** Exact text/OCR match; [snippet] is the matched line and [ranges] index into it. */
+    public data class Text(val snippet: String, val ranges: List<IntRange>) : SearchEvidence
+
+    public data class Person(val personId: PersonId, val faceBox: NormBox?) : SearchEvidence
+
+    /** A detected object; [box] lets the viewer outline it. */
+    public data class Thing(val label: String, val box: NormBox?) : SearchEvidence
+
+    public data class Place(val placeName: String) : SearchEvidence
+
+    /** Matched a date phrase ("August 2026"). */
+    public data class Date(val range: TimeRange) : SearchEvidence
+
+    /** File name, folder or caption metadata. */
+    public data class Metadata(val field: String, val value: String) : SearchEvidence
+}
+
+public data class SearchHit(
+    val mediaId: MediaId,
+    val uri: String,
+    val kind: MediaKind,
+    val revision: Long,
+    val orientationDegrees: Int,
+    /** 0 for stills. */
+    val durationMillis: Long,
+    /** Ranking score, higher first; only for ordering, never displayed. */
+    val score: Float,
+    val evidence: List<SearchEvidence>,
+)
+
+public enum class SearchPhase {
+    /** Fast first pass (exact text, metadata, coarse vectors). */
+    Coarse,
+    /** Re-ranked with full-precision vectors; may still grow. */
+    Refined,
+    /** Nothing more will arrive for this query. */
+    Final,
+}
+
+/** Index readiness per space, shown as Coverage ("Search ready for 8,240 of 12,300"). */
+public data class SearchCoverage(
+    val total: Int,
+    val visualIndexed: Int,
+    val textIndexed: Int,
+    val facesIndexed: Int,
+) {
+    public val complete: Boolean
+        get() = visualIndexed >= total && textIndexed >= total
+
+    public companion object {
+        public val Empty: SearchCoverage = SearchCoverage(0, 0, 0, 0)
+    }
+}
+
+/**
+ * One emission of a streaming search: always a complete replacement snapshot of the ordered hits,
+ * never a delta. Hits already shown keep their relative order when possible so items under the
+ * finger don't jump.
+ */
+public data class SearchResult(
+    val query: SearchQuery,
+    val phase: SearchPhase,
+    val hits: List<SearchHit>,
+    val coverage: SearchCoverage,
+    /** True when the result may be incomplete because indexing is partial (distinct from none). */
+    val partial: Boolean,
+    /** Set when visual search is unavailable (model missing, consent off); text still works. */
+    val unavailableReason: SearchUnavailable?,
+)
+
+public enum class SearchUnavailable {
+    ModelMissing,
+    IndexNotStarted,
+    DeviceUnsupported,
+}
+
+public enum class SuggestionKind {
+    Person,
+    Place,
+    Thing,
+    Date,
+    Recent,
+    Collection,
+}
+
+/** Query-field suggestion. Excluded/locked sources never contribute suggestions. */
+public data class SearchSuggestion(
+    val kind: SuggestionKind,
+    val label: String,
+    /** The query to run when chosen. */
+    val query: SearchQuery,
+)
+
+@JvmInline public value class SpaceId(public val value: String)
+
+public enum class ExploreSpaceKind {
+    People,
+    Wardrobe,
+    Documents,
+    Things,
+    Collections,
+    /** A saved live collection pinned as its own space. */
+    LiveCollection,
+    Cleanup,
+    Places,
+}
+
+/** A task space in Explore. Unconfigured or unavailable spaces are not listed as empty cards. */
+public data class ExploreSpace(
+    val id: SpaceId,
+    val kind: ExploreSpaceKind,
+    val title: String,
+    /** One-line caption ("Items and outfits", "412 photos"). */
+    val subtitle: String?,
+    val pinned: Boolean,
+    /** Order among pinned spaces, ascending. */
+    val order: Int,
+    /** Up to 4 preview items. */
+    val previewMediaIds: List<MediaId>,
+    /** For [ExploreSpaceKind.People]: preview people (Asha/Rohan/Meera). */
+    val previewPeople: List<PersonId>,
+    val count: Int?,
+    /** For [ExploreSpaceKind.LiveCollection]. */
+    val collectionId: CollectionId?,
+)
