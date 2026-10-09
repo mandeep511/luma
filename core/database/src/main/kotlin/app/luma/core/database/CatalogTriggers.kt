@@ -5,26 +5,41 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
 /**
- * Keeps `date_buckets` exactly in step with `media`: every insert, delete, scope change or re-dated
- * row adjusts three counters (one per sort mode) in O(log buckets), inside the same transaction as
- * the row change. Nothing ever rebuilds the buckets by scanning the library, and a reader can never
- * see counts that disagree with the rows (both come from one snapshot).
+ * The catalog's derived state, kept exactly in step with `media` by SQLite triggers inside the same
+ * transaction as each row change, so nothing ever rebuilds a summary by scanning the library and a
+ * reader never sees counts that disagree with the rows (both come from one snapshot):
+ *
+ * - `date_buckets`: three counters per day (one per sort mode) for timeline-visible rows
+ *   (`accessible = 1 AND hidden = 0`). O(log buckets) per change.
+ * - `folders`: item count, cover and latest sort time for rows in scope and not in Trash. A cover
+ *   that leaves is replaced with one index probe on `(folder_id, accessible, sort_taken, id)`.
+ * - `media_fts`: file name and folder path follow the row; place/OCR are written by the data layer.
+ * - `collections.item_count` and the mirrored sort keys of `collection_members` and `faces`.
+ * - Cascades: deleting a media row deletes its side rows (favorites, trash, metadata, overrides,
+ *   OCR text, vectors, provenance, faces, candidate observations, edits, memberships).
  *
  * Room has no declarative triggers, so they are created on every open with `IF NOT EXISTS`
- * (idempotent, microseconds). Room's schema validation covers tables and indices only; the
- * `CatalogTriggersTest` asserts the trigger semantics instead.
+ * (idempotent, microseconds). Changing a trigger body means dropping it in a migration (see
+ * [Migrations]). Room's schema validation covers tables and indices only; the catalog tests assert
+ * the trigger semantics instead.
  *
  * Sort ordinals: 0 = Taken (`day_taken`), 1 = Added (`day_added`), 2 = Modified (`day_modified`).
  */
 internal object CatalogTriggers {
-    private fun increment(row: String) =
+    /** Timeline-visible. */
+    private fun visible(row: String) = "($row.accessible = 1 AND $row.hidden = 0)"
+
+    /** Counted in its folder: in scope and not in Trash (excluded folders still count). */
+    private fun inFolder(row: String) = "($row.accessible = 1 AND ($row.hidden & 1) = 0)"
+
+    private fun bucketIncrement(row: String) =
         """
         INSERT INTO date_buckets(sort, day, count)
         VALUES (0, $row.day_taken, 1), (1, $row.day_added, 1), (2, $row.day_modified, 1)
         ON CONFLICT(sort, day) DO UPDATE SET count = count + 1;
         """
 
-    private fun decrement(row: String) =
+    private fun bucketDecrement(row: String) =
         """
         UPDATE date_buckets SET count = count - 1
         WHERE (sort = 0 AND day = $row.day_taken)
@@ -36,40 +51,187 @@ internal object CatalogTriggers {
            OR (sort = 2 AND day = $row.day_modified));
         """
 
-    private const val WATCHED = "accessible, day_taken, day_added, day_modified"
+    private fun folderIncrement(row: String) =
+        """
+        UPDATE folders SET
+          item_count = item_count + 1,
+          cover_media_id = CASE
+            WHEN latest_sort_time IS NULL OR $row.sort_taken > latest_sort_time
+              OR ($row.sort_taken = latest_sort_time AND $row.id > IFNULL(cover_media_id, -1))
+            THEN $row.id ELSE cover_media_id END,
+          latest_sort_time = CASE
+            WHEN latest_sort_time IS NULL OR $row.sort_taken > latest_sort_time
+            THEN $row.sort_taken ELSE latest_sort_time END
+        WHERE id = $row.folder_id;
+        """
+
+    private fun folderDecrement(row: String) =
+        """
+        UPDATE folders SET item_count = MAX(item_count - 1, 0) WHERE id = $row.folder_id;
+        UPDATE folders SET (cover_media_id, latest_sort_time) = (
+          SELECT id, sort_taken FROM media
+          WHERE folder_id = $row.folder_id AND accessible = 1 AND (hidden & 1) = 0
+          ORDER BY sort_taken DESC, id DESC LIMIT 1)
+        WHERE id = $row.folder_id AND cover_media_id = $row.id;
+        """
+
+    private const val BUCKET_WATCHED = "accessible, hidden, day_taken, day_added, day_modified"
 
     /**
      * Room's @Update rewrites every column, so UPDATE OF fires even when nothing that affects the
      * buckets changed (a revision-only update). Only real moves touch the bucket table.
      */
-    private const val MOVED =
-        "(OLD.accessible IS NOT NEW.accessible OR OLD.day_taken IS NOT NEW.day_taken " +
+    private const val BUCKET_MOVED =
+        "(OLD.accessible IS NOT NEW.accessible OR OLD.hidden IS NOT NEW.hidden " +
+            "OR OLD.day_taken IS NOT NEW.day_taken " +
             "OR OLD.day_added IS NOT NEW.day_added OR OLD.day_modified IS NOT NEW.day_modified)"
+
+    private const val FOLDER_WATCHED = "folder_id, accessible, hidden, sort_taken"
+
+    private val FOLDER_MOVED =
+        "(OLD.folder_id IS NOT NEW.folder_id OR OLD.sort_taken IS NOT NEW.sort_taken " +
+            "OR ${inFolder("OLD")} IS NOT ${inFolder("NEW")})"
+
+    /** Every trigger name this version creates; migrations drop older definitions by name. */
+    val names: List<String> =
+        listOf(
+            "media_buckets_insert",
+            "media_buckets_delete",
+            "media_buckets_moved_old",
+            "media_buckets_moved_new",
+            "media_folder_insert",
+            "media_folder_moved_old",
+            "media_folder_moved_new",
+            "media_fts_insert",
+            "media_fts_update",
+            "media_collections_visibility",
+            "media_sort_key_sync",
+            "media_cascade_delete",
+            "collection_member_insert",
+            "collection_member_delete",
+        )
 
     val statements: List<String> =
         listOf(
             """
             CREATE TRIGGER IF NOT EXISTS media_buckets_insert AFTER INSERT ON media
-            WHEN NEW.accessible = 1 BEGIN ${increment("NEW")} END
+            WHEN ${visible("NEW")} BEGIN ${bucketIncrement("NEW")} END
             """,
             """
             CREATE TRIGGER IF NOT EXISTS media_buckets_delete AFTER DELETE ON media
-            WHEN OLD.accessible = 1 BEGIN ${decrement("OLD")} END
+            WHEN ${visible("OLD")} BEGIN ${bucketDecrement("OLD")} END
             """,
             // An UPDATE OF any watched column moves the row out of its old buckets and into its
             // new ones; unchanged values net to zero.
             """
-            CREATE TRIGGER IF NOT EXISTS media_buckets_moved_old AFTER UPDATE OF $WATCHED ON media
-            WHEN OLD.accessible = 1 AND $MOVED BEGIN ${decrement("OLD")} END
+            CREATE TRIGGER IF NOT EXISTS media_buckets_moved_old AFTER UPDATE OF $BUCKET_WATCHED ON media
+            WHEN ${visible("OLD")} AND $BUCKET_MOVED BEGIN ${bucketDecrement("OLD")} END
             """,
             """
-            CREATE TRIGGER IF NOT EXISTS media_buckets_moved_new AFTER UPDATE OF $WATCHED ON media
-            WHEN NEW.accessible = 1 AND $MOVED BEGIN ${increment("NEW")} END
+            CREATE TRIGGER IF NOT EXISTS media_buckets_moved_new AFTER UPDATE OF $BUCKET_WATCHED ON media
+            WHEN ${visible("NEW")} AND $BUCKET_MOVED BEGIN ${bucketIncrement("NEW")} END
+            """,
+            // Folders. Delete is folded into media_cascade_delete (one trigger per event keeps the
+            // order of side effects explicit).
+            """
+            CREATE TRIGGER IF NOT EXISTS media_folder_insert AFTER INSERT ON media
+            WHEN NEW.folder_id IS NOT NULL AND ${inFolder("NEW")} BEGIN ${folderIncrement("NEW")} END
+            """,
+            // Whichever of old/new fires first, the cover is re-derived from the table when the
+            // moved row was the cover, so the end state is the same.
+            """
+            CREATE TRIGGER IF NOT EXISTS media_folder_moved_old AFTER UPDATE OF $FOLDER_WATCHED ON media
+            WHEN OLD.folder_id IS NOT NULL AND ${inFolder("OLD")} AND $FOLDER_MOVED
+            BEGIN ${folderDecrement("OLD")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_folder_moved_new AFTER UPDATE OF $FOLDER_WATCHED ON media
+            WHEN NEW.folder_id IS NOT NULL AND ${inFolder("NEW")} AND $FOLDER_MOVED
+            BEGIN ${folderIncrement("NEW")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_fts_insert AFTER INSERT ON media BEGIN
+              INSERT INTO media_fts(rowid, display_name, folder_path, place, ocr)
+              VALUES (NEW.id, NEW.display_name, IFNULL(NEW.relative_path, ''), '', '');
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_fts_update AFTER UPDATE OF display_name, relative_path ON media
+            WHEN OLD.display_name IS NOT NEW.display_name OR OLD.relative_path IS NOT NEW.relative_path
+            BEGIN
+              UPDATE media_fts SET display_name = NEW.display_name,
+                folder_path = IFNULL(NEW.relative_path, '') WHERE rowid = NEW.id;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_collections_visibility AFTER UPDATE OF accessible, hidden ON media
+            WHEN ${visible("OLD")} IS NOT ${visible("NEW")} BEGIN
+              UPDATE collections SET item_count = MAX(0, item_count +
+                  (CASE WHEN ${visible("NEW")} THEN 1 ELSE -1 END))
+              WHERE id IN (SELECT collection_id FROM collection_members WHERE media_id = NEW.id);
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_sort_key_sync AFTER UPDATE OF sort_taken ON media
+            WHEN OLD.sort_taken IS NOT NEW.sort_taken BEGIN
+              UPDATE collection_members SET sort_key = NEW.sort_taken WHERE media_id = NEW.id;
+              UPDATE faces SET sort_key = NEW.sort_taken WHERE media_id = NEW.id;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_cascade_delete AFTER DELETE ON media BEGIN
+              UPDATE folders SET item_count = MAX(item_count - 1, 0)
+                WHERE id = OLD.folder_id AND ${inFolder("OLD")};
+              UPDATE folders SET (cover_media_id, latest_sort_time) = (
+                SELECT id, sort_taken FROM media
+                WHERE folder_id = OLD.folder_id AND accessible = 1 AND (hidden & 1) = 0
+                ORDER BY sort_taken DESC, id DESC LIMIT 1)
+                WHERE id = OLD.folder_id AND cover_media_id = OLD.id;
+              UPDATE collections SET item_count = MAX(0, item_count - 1)
+                WHERE ${visible("OLD")}
+                  AND id IN (SELECT collection_id FROM collection_members WHERE media_id = OLD.id);
+              DELETE FROM collection_members WHERE media_id = OLD.id;
+              DELETE FROM media_fts WHERE rowid = OLD.id;
+              DELETE FROM favorites WHERE media_id = OLD.id;
+              DELETE FROM trash WHERE media_id = OLD.id;
+              DELETE FROM media_metadata WHERE media_id = OLD.id;
+              DELETE FROM media_overrides WHERE media_id = OLD.id;
+              DELETE FROM media_text WHERE media_id = OLD.id;
+              DELETE FROM media_vectors WHERE media_id = OLD.id;
+              DELETE FROM ai_provenance WHERE media_id = OLD.id;
+              DELETE FROM edit_recipes WHERE media_id = OLD.id;
+              DELETE FROM wardrobe_scans WHERE media_id = OLD.id;
+              DELETE FROM garment_observations WHERE media_id = OLD.id AND status = 0;
+              DELETE FROM face_constraints
+                WHERE face_id IN (SELECT id FROM faces WHERE media_id = OLD.id);
+              DELETE FROM faces WHERE media_id = OLD.id;
+            END
+            """,
+            // Members only count while their media is visible. The cascade above deletes members
+            // after the media row is gone, so these EXISTS checks never double-count it.
+            """
+            CREATE TRIGGER IF NOT EXISTS collection_member_insert AFTER INSERT ON collection_members
+            WHEN EXISTS (SELECT 1 FROM media WHERE id = NEW.media_id AND accessible = 1 AND hidden = 0)
+            BEGIN
+              UPDATE collections SET item_count = item_count + 1 WHERE id = NEW.collection_id;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS collection_member_delete AFTER DELETE ON collection_members
+            WHEN EXISTS (SELECT 1 FROM media WHERE id = OLD.media_id AND accessible = 1 AND hidden = 0)
+            BEGIN
+              UPDATE collections SET item_count = MAX(0, item_count - 1) WHERE id = OLD.collection_id;
+            END
             """,
         )
 
     fun create(connection: SQLiteConnection) {
         statements.forEach { connection.execSQL(it.trimIndent()) }
+    }
+
+    /** Drops every trigger this or an earlier version may have created (used by migrations). */
+    fun dropAll(connection: SQLiteConnection) {
+        names.forEach { connection.execSQL("DROP TRIGGER IF EXISTS $it") }
     }
 
     val callback: RoomDatabase.Callback =

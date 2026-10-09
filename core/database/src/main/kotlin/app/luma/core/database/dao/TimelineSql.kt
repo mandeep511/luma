@@ -5,7 +5,7 @@ import androidx.room3.RoomRawQuery
 /**
  * Timeline statements per sort mode (ordinal 0 = Taken, 1 = Added, 2 = Modified). Raw queries
  * because the column set depends on the mode and because they use SQLite row values (`(day, key,
- * id) < (?, ?, ?)`), which SQLite turns into a single index range on `(accessible, day, key, id)`
+ * id) < (?, ?, ?)`), which SQLite turns into a single index range on `(accessible, hidden, day, key, id)`
  * (asserted by `TimelineQueryPlanTest`).
  *
  * All statements also filter `id <= ?` (ids are the ingest sequence) so a timeline snapshot can
@@ -24,19 +24,19 @@ object TimelineSql {
 
     private val seek =
         Array(3) {
-            "${select(it)} WHERE accessible = 1 AND id <= ? AND ${dayColumns[it]} <= ? " +
+            "${select(it)} WHERE accessible = 1 AND hidden = 0 AND id <= ? AND ${dayColumns[it]} <= ? " +
                 "${order(it)} LIMIT ? OFFSET ?"
         }
 
     private val after =
         Array(3) {
-            "${select(it)} WHERE accessible = 1 AND id <= ? " +
+            "${select(it)} WHERE accessible = 1 AND hidden = 0 AND id <= ? " +
                 "AND (${dayColumns[it]}, ${keyColumns[it]}, id) < (?, ?, ?) ${order(it)} LIMIT ?"
         }
 
     private val rank =
         Array(3) {
-            "SELECT COUNT(*) FROM media WHERE accessible = 1 AND id <= ? " +
+            "SELECT COUNT(*) FROM media WHERE accessible = 1 AND hidden = 0 AND id <= ? " +
                 "AND ${dayColumns[it]} = ? AND (${keyColumns[it]}, id) > (?, ?)"
         }
 

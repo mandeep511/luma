@@ -1,0 +1,528 @@
+package app.luma.core.data.people
+
+import androidx.room3.withWriteTransaction
+import app.luma.core.common.Dispatcher
+import app.luma.core.common.LumaDispatcher
+import app.luma.core.common.LumaError
+import app.luma.core.common.Outcome
+import app.luma.core.data.api.PeopleRepository
+import app.luma.core.data.library.PageSql
+import app.luma.core.data.ml.FaceAnalysis
+import app.luma.core.data.ml.MlGateway
+import app.luma.core.data.toItem
+import app.luma.core.data.util.Clock
+import app.luma.core.data.util.UndoRegistry
+import app.luma.core.data.util.guarded
+import app.luma.core.database.LumaDatabase
+import app.luma.core.database.dao.PersonRow
+import app.luma.core.database.dao.ReviewRow
+import app.luma.core.database.dao.TimelineRow
+import app.luma.core.database.model.FaceClusterEntity
+import app.luma.core.database.model.FaceConstraintEntity
+import app.luma.core.database.model.FaceEntity
+import app.luma.core.database.model.KvEntity
+import app.luma.core.database.model.PersonEntity
+import app.luma.core.model.Face
+import app.luma.core.model.FaceAssignment
+import app.luma.core.model.FaceCluster
+import app.luma.core.model.FaceClusterId
+import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.FaceId
+import app.luma.core.model.FaceQuality
+import app.luma.core.model.FaceReviewCandidate
+import app.luma.core.model.MediaId
+import app.luma.core.model.NormBox
+import app.luma.core.model.Person
+import app.luma.core.model.PersonCorrection
+import app.luma.core.model.PersonId
+import app.luma.core.model.TimelineItem
+import app.luma.core.model.UndoToken
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+/** Face-grouping consent, stored in `kv_state` (read by People, Explore and the reference store). */
+object PeopleConsent {
+    const val KEY = "people.consent"
+
+    fun parse(value: String?): FaceGroupingConsent =
+        FaceGroupingConsent.entries.firstOrNull { it.name == value } ?: FaceGroupingConsent.NotAsked
+}
+
+/**
+ * People with user decisions as hard constraints. Every correction is one local transaction that
+ * snapshots the rows it touches, so its [UndoToken] restores the exact previous assignment; counts
+ * and covers are refreshed for the affected people only. Re-clustering (in the ML runtime) arrives
+ * through [ingest] and never moves a face the user decided about.
+ *
+ * Without consent the flows are empty and commands fail with `AccessRevoked`; nothing is analyzed.
+ */
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+class CatalogPeopleRepository(
+    private val db: LumaDatabase,
+    private val ml: MlGateway,
+    private val undo: UndoRegistry,
+    private val clock: Clock,
+    @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
+) : PeopleRepository {
+    private val dao = db.peopleDao()
+    private val kv = db.searchDao()
+
+    override val consent: Flow<FaceGroupingConsent> =
+        kv.observeKv(PeopleConsent.KEY).map(PeopleConsent::parse).distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> gated(empty: T, source: () -> Flow<T>): Flow<T> =
+        consent.flatMapLatest { if (it == FaceGroupingConsent.Granted) source() else flowOf(empty) }.distinctUntilChanged()
+
+    override suspend fun setConsent(consent: FaceGroupingConsent, purge: Boolean): Outcome<Unit> =
+        withContext(io) {
+            guarded {
+                db.withWriteTransaction {
+                    kv.putKv(KvEntity(PeopleConsent.KEY, consent.name))
+                    if (consent != FaceGroupingConsent.Granted && purge) {
+                        dao.purgeConstraints()
+                        dao.purgeClusters()
+                        dao.purgeFaces()
+                        dao.purgePersons()
+                    }
+                }
+            }
+        }
+
+    override fun observePeople(includeHidden: Boolean): Flow<List<Person>> =
+        gated(emptyList<Person>()) { dao.observePeople(includeHidden).map { rows -> rows.map { it.toModel() } } }.flowOn(io)
+
+    override fun observePerson(id: PersonId): Flow<Person?> =
+        gated<Person?>(null) { dao.observePerson(id.value).map { it?.toModel() } }.flowOn(io)
+
+    override fun observeMe(): Flow<Person?> = gated<Person?>(null) { dao.observeMe().map { it?.toModel() } }.flowOn(io)
+
+    override fun observeFacesIn(mediaId: MediaId): Flow<List<Face>> =
+        gated(emptyList<Face>()) { dao.observeFacesIn(mediaId.value).map { rows -> rows.map { it.toModel() } } }.flowOn(io)
+
+    override fun observeClusters(person: PersonId): Flow<List<FaceCluster>> =
+        gated(emptyList<FaceCluster>()) {
+                dao.observeClusters(person.value).map { rows ->
+                    rows.map { c ->
+                        FaceCluster(
+                            id = FaceClusterId(c.id),
+                            personId = c.personId?.let(::PersonId),
+                            faceCount = c.faceCount,
+                            representatives =
+                                c.representatives.split(',').mapNotNull { it.trim().toLongOrNull()?.let(::FaceId) }.take(8),
+                        )
+                    }
+                }
+            }
+            .flowOn(io)
+
+    override fun observeReviewQueue(person: PersonId?): Flow<List<FaceReviewCandidate>> =
+        gated(emptyList<FaceReviewCandidate>()) { dao.observeReview(person?.value, REVIEW_LIMIT).map { rows -> rows.map { it.toModel() } } }.flowOn(io)
+
+    override suspend fun mediaPage(person: PersonId, after: TimelineItem?, limit: Int): List<TimelineItem> =
+        withContext(io) {
+            if (!granted()) return@withContext emptyList()
+            dao.page(PageSql.person(person.value, after, limit)).map(TimelineRow::toItem)
+        }
+
+    override suspend fun rename(person: PersonId, name: String?): Outcome<UndoToken> =
+        mutate { tx ->
+            val p = tx.person(person.value) ?: throw NotFound()
+            tx.savePerson(p.copy(name = name?.trim()?.takeIf { it.isNotEmpty() }, updatedAtMillis = clock.now()))
+        }
+
+    override suspend fun setCover(person: PersonId, face: FaceId?): Outcome<Unit> =
+        withContext(io) {
+            if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
+            val p = dao.person(person.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            guarded {
+                db.withWriteTransaction {
+                    dao.updatePerson(p.copy(coverFaceId = face?.value, coverPinned = face != null))
+                    dao.refreshPersons(listOf(p.id), clock.now())
+                }
+            }
+        }
+
+    override suspend fun setHidden(person: PersonId, hidden: Boolean): Outcome<UndoToken> =
+        mutate { tx ->
+            val p = tx.person(person.value) ?: throw NotFound()
+            tx.savePerson(p.copy(hidden = hidden, updatedAtMillis = clock.now()))
+        }
+
+    override suspend fun setMe(person: PersonId?): Outcome<Unit> =
+        withContext(io) {
+            if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
+            guarded {
+                db.withWriteTransaction {
+                    dao.clearMe()
+                    if (person != null) {
+                        val p = dao.person(person.value) ?: throw NotFound()
+                        dao.updatePerson(p.copy(isMe = true))
+                    }
+                }
+            }
+        }
+
+    override suspend fun correct(correction: PersonCorrection): Outcome<UndoToken> =
+        mutate { tx ->
+            when (correction) {
+                is PersonCorrection.Confirm -> tx.assign(correction.face.value, correction.person.value, confirm = true)
+                is PersonCorrection.MoveFace -> tx.assign(correction.face.value, correction.to.value, confirm = true)
+                is PersonCorrection.MoveFaceToNewPerson -> {
+                    val p = tx.createPerson(correction.name)
+                    tx.assign(correction.face.value, p, confirm = true)
+                }
+                is PersonCorrection.NotThisPerson -> {
+                    val f = tx.face(correction.face.value) ?: throw NotFound()
+                    tx.constraint(f.id, correction.person.value, FaceConstraintEntity.CANNOT_LINK)
+                    if (f.personId == correction.person.value) {
+                        tx.saveFace(f.copy(personId = null, assignment = FaceAssignment.None.ordinal, ambiguous = false))
+                    }
+                }
+                is PersonCorrection.Stranger -> {
+                    val f = tx.face(correction.face.value) ?: throw NotFound()
+                    tx.saveFace(f.copy(personId = null, assignment = FaceAssignment.Stranger.ordinal, ambiguous = false))
+                }
+                is PersonCorrection.NotAFace -> {
+                    val f = tx.face(correction.face.value) ?: throw NotFound()
+                    tx.saveFace(f.copy(personId = null, assignment = FaceAssignment.NotAFace.ordinal, ambiguous = false))
+                }
+                is PersonCorrection.Tag -> {
+                    if (tx.person(correction.person.value) == null) throw NotFound()
+                    val media = db.mediaDao().byId(correction.mediaId.value) ?: throw NotFound()
+                    tx.insertFace(manualTag(media.id, correction.box, correction.person.value, media.sortTakenMillis))
+                }
+                is PersonCorrection.Merge -> tx.merge(correction.from.map { it.value }, correction.into.value)
+                is PersonCorrection.Split -> {
+                    val p = tx.createPerson(correction.newName)
+                    for (face in correction.faces) {
+                        tx.assign(face.value, p, confirm = true)
+                        tx.constraint(face.value, correction.from.value, FaceConstraintEntity.CANNOT_LINK)
+                    }
+                }
+            }
+        }
+
+    override suspend fun undo(token: UndoToken): Outcome<Unit> = withContext(io) { undo.undo(OWNER, token) }
+
+    override suspend fun analyzeNow(mediaId: MediaId): Outcome<Unit> =
+        withContext(io) {
+            if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
+            val faces = ml.detectFaces(mediaId) ?: return@withContext Outcome.Failure(LumaError.Io("face analysis unavailable"))
+            guarded { ingest(listOf(FaceAnalysis(mediaId, faces, faces.map { null }, faces.map { false }))) }
+        }
+
+    /**
+     * Commits face analysis from the ML runtime. User-decided faces (Confirmed, ManualTag,
+     * Stranger, NotAFace) are matched by overlap and keep their decision; other faces of the photo
+     * are replaced. Cluster proposals assign Suggested faces to the cluster's person unless a
+     * cannot-link constraint forbids it; clusters become (unnamed) people only once they hold
+     * [MIN_CLUSTER_FACES] faces, so one-off strangers never fill the People grid.
+     */
+    suspend fun ingest(batch: List<FaceAnalysis>) {
+        if (batch.isEmpty() || !granted()) return
+        val touched = HashSet<Long>()
+        val now = clock.now()
+        db.withWriteTransaction {
+            for (analysis in batch) {
+                val media = db.mediaDao().byId(analysis.mediaId.value) ?: continue
+                val existing = dao.facesIn(media.id)
+                val constraints = if (existing.isEmpty()) emptyList() else dao.constraintsFor(existing.map { it.id })
+                val constrained = constraints.mapTo(HashSet()) { it.faceId }
+                // A face carries a user decision when its assignment says so or a constraint exists.
+                val (decided, replaceable) =
+                    existing.partition { it.assignment >= FaceAssignment.Confirmed.ordinal || it.id in constrained }
+                replaceable.mapNotNullTo(touched) { it.personId }
+                if (replaceable.isNotEmpty()) dao.deleteFaces(replaceable.map { it.id })
+                analysis.faces.forEachIndexed { i, d ->
+                    val box = d.box
+                    val match = decided.firstOrNull { iou(it, box) > 0.5f }
+                    if (match != null) {
+                        dao.upsertFaces(listOf(match.copy(quality = d.quality, embedding = d.embedding ?: match.embedding)))
+                        return@forEachIndexed
+                    }
+                    val clusterKey = analysis.clusterKeys.getOrNull(i)
+                    var personId: Long? = null
+                    if (clusterKey != null) {
+                        val cluster = ensureCluster(clusterKey, now)
+                        personId = cluster.personId
+                        if (personId == null && cluster.faceCount + 1 >= MIN_CLUSTER_FACES) {
+                            personId = dao.insertPerson(newPerson(null, now))
+                            dao.upsertClusters(listOf(cluster.copy(personId = personId)))
+                        }
+                        val forbidden = constraints.any { c -> c.kind == FaceConstraintEntity.CANNOT_LINK && c.personId == personId }
+                        if (forbidden) personId = null
+                    }
+                    dao.insertFace(
+                        FaceEntity(
+                            mediaId = media.id,
+                            boxLeft = box.left,
+                            boxTop = box.top,
+                            boxRight = box.right,
+                            boxBottom = box.bottom,
+                            quality = d.quality,
+                            sizePx = d.sizePx,
+                            frontal = d.frontal,
+                            sharp = d.sharp,
+                            occluded = d.occluded,
+                            personId = personId,
+                            clusterId = clusterKey,
+                            assignment = (if (personId != null) FaceAssignment.Suggested else FaceAssignment.None).ordinal,
+                            ambiguous = analysis.ambiguous.getOrNull(i) == true,
+                            sortKey = media.sortTakenMillis,
+                            embedding = d.embedding,
+                            createdAtMillis = now,
+                        )
+                    )
+                    personId?.let(touched::add)
+                }
+                if (clusterKeysChanged(analysis)) refreshClusters(analysis.clusterKeys.filterNotNull().toSet(), now)
+            }
+            if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), now)
+        }
+    }
+
+    private fun clusterKeysChanged(a: FaceAnalysis) = a.clusterKeys.any { it != null }
+
+    private suspend fun ensureCluster(key: Long, now: Long): FaceClusterEntity {
+        val found = clusterById(key)
+        if (found != null) return found
+        val c = FaceClusterEntity(id = key, personId = null, faceCount = 0, representatives = "", updatedAtMillis = now)
+        dao.upsertClusters(listOf(c))
+        return c
+    }
+
+    private suspend fun clusterById(id: Long): FaceClusterEntity? =
+        dao.clustersOfIds(listOf(id)).firstOrNull()
+
+    private suspend fun refreshClusters(keys: Set<Long>, now: Long) {
+        for (key in keys) {
+            val c = clusterById(key) ?: continue
+            val faces = dao.facesInCluster(key)
+            val reps = faces.sortedByDescending { it.quality ?: 0f }.take(8).joinToString(",") { it.id.toString() }
+            dao.upsertClusters(listOf(c.copy(faceCount = faces.size, representatives = reps, updatedAtMillis = now)))
+        }
+    }
+
+    // ---- transactional mutation with snapshot undo ----
+
+    private class NotFound : RuntimeException()
+
+    /** Collects the before-image of everything a correction touches. */
+    private inner class Tx {
+        val facesBefore = HashMap<Long, FaceEntity>()
+        val personsBefore = HashMap<Long, PersonEntity>()
+        val clustersBefore = HashMap<Long, FaceClusterEntity>()
+        val constraintsBefore = HashMap<Long, FaceConstraintEntity>()
+        val createdPersons = ArrayList<Long>()
+        val insertedFaces = ArrayList<Long>()
+        val insertedConstraints = ArrayList<Long>()
+        val touched = HashSet<Long>()
+
+        suspend fun face(id: Long): FaceEntity? = dao.face(id)
+
+        suspend fun person(id: Long): PersonEntity? = dao.person(id)
+
+        suspend fun saveFace(f: FaceEntity) {
+            val before = dao.face(f.id)
+            if (before != null) {
+                facesBefore.putIfAbsent(f.id, before)
+                before.personId?.let(touched::add)
+            }
+            f.personId?.let(touched::add)
+            dao.upsertFaces(listOf(f))
+        }
+
+        suspend fun insertFace(f: FaceEntity) {
+            insertedFaces += dao.insertFace(f)
+            f.personId?.let(touched::add)
+        }
+
+        suspend fun savePerson(p: PersonEntity) {
+            dao.person(p.id)?.let { personsBefore.putIfAbsent(p.id, it) }
+            dao.updatePerson(p)
+            touched += p.id
+        }
+
+        suspend fun createPerson(name: String?): Long {
+            val id = dao.insertPerson(newPerson(name?.trim()?.takeIf { it.isNotEmpty() }, clock.now()))
+            createdPersons += id
+            touched += id
+            return id
+        }
+
+        suspend fun constraint(faceId: Long, personId: Long, kind: Int) {
+            insertedConstraints += dao.insertConstraints(listOf(FaceConstraintEntity(faceId = faceId, personId = personId, kind = kind, createdAtMillis = clock.now()))).first()
+        }
+
+        /** Confirmed assignment plus must-link; a previous person gets a cannot-link. */
+        suspend fun assign(faceId: Long, personId: Long, confirm: Boolean) {
+            val f = face(faceId) ?: throw NotFound()
+            if (person(personId) == null) throw NotFound()
+            val previous = f.personId
+            saveFace(
+                f.copy(
+                    personId = personId,
+                    assignment = if (confirm) FaceAssignment.Confirmed.ordinal else f.assignment,
+                    ambiguous = false,
+                )
+            )
+            constraint(faceId, personId, FaceConstraintEntity.MUST_LINK)
+            if (previous != null && previous != personId) constraint(faceId, previous, FaceConstraintEntity.CANNOT_LINK)
+        }
+
+        suspend fun merge(from: List<Long>, into: Long) {
+            val target = person(into) ?: throw NotFound()
+            val sources = dao.persons(from.filter { it != into })
+            if (sources.isEmpty()) return
+            for (f in dao.facesOf(sources.map { it.id })) saveFace(f.copy(personId = into))
+            for (c in dao.clustersOf(sources.map { it.id })) {
+                clustersBefore.putIfAbsent(c.id, c)
+                dao.upsertClusters(listOf(c.copy(personId = into)))
+            }
+            for (c in dao.constraintsOf(sources.map { it.id })) {
+                constraintsBefore.putIfAbsent(c.id, c)
+                dao.upsertConstraints(listOf(c.copy(personId = into)))
+            }
+            val adoptedName = target.name ?: sources.firstNotNullOfOrNull { it.name }
+            savePerson(target.copy(name = adoptedName, isMe = target.isMe || sources.any { it.isMe }, updatedAtMillis = clock.now()))
+            for (s in sources) personsBefore.putIfAbsent(s.id, s)
+            dao.deletePersons(sources.map { it.id })
+        }
+    }
+
+    private suspend fun mutate(block: suspend (Tx) -> Unit): Outcome<UndoToken> =
+        withContext(io) {
+            if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
+            try {
+                val tx = Tx()
+                db.withWriteTransaction {
+                    block(tx)
+                    dao.refreshPersons(tx.touched.toList(), clock.now())
+                }
+                Outcome.Success(undo.register(OWNER) { revert(tx) })
+            } catch (_: NotFound) {
+                Outcome.Failure(LumaError.NotFound)
+            }
+        }
+
+    private suspend fun revert(tx: Tx) {
+        db.withWriteTransaction {
+            if (tx.insertedConstraints.isNotEmpty()) dao.deleteConstraints(tx.insertedConstraints)
+            if (tx.constraintsBefore.isNotEmpty()) dao.upsertConstraints(tx.constraintsBefore.values.toList())
+            if (tx.personsBefore.isNotEmpty()) dao.upsertPersons(tx.personsBefore.values.toList())
+            if (tx.facesBefore.isNotEmpty()) dao.upsertFaces(tx.facesBefore.values.toList())
+            if (tx.insertedFaces.isNotEmpty()) dao.deleteFaces(tx.insertedFaces)
+            if (tx.clustersBefore.isNotEmpty()) dao.upsertClusters(tx.clustersBefore.values.toList())
+            if (tx.createdPersons.isNotEmpty()) dao.deletePersons(tx.createdPersons)
+            val touched = (tx.touched + tx.personsBefore.keys) - tx.createdPersons.toSet()
+            if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), clock.now())
+        }
+    }
+
+    private suspend fun granted(): Boolean = PeopleConsent.parse(kv.kv(PeopleConsent.KEY)) == FaceGroupingConsent.Granted
+
+    private fun manualTag(mediaId: Long, box: NormBox, personId: Long, sortKey: Long): FaceEntity =
+        FaceEntity(
+            mediaId = mediaId,
+            boxLeft = box.left,
+            boxTop = box.top,
+            boxRight = box.right,
+            boxBottom = box.bottom,
+            quality = null,
+            sizePx = 0,
+            frontal = false,
+            sharp = false,
+            occluded = false,
+            personId = personId,
+            clusterId = null,
+            assignment = FaceAssignment.ManualTag.ordinal,
+            ambiguous = false,
+            sortKey = sortKey,
+            embedding = null,
+            createdAtMillis = clock.now(),
+        )
+
+    private fun newPerson(name: String?, now: Long) =
+        PersonEntity(
+            name = name,
+            coverFaceId = null,
+            coverPinned = false,
+            photoCount = 0,
+            isMe = false,
+            hidden = false,
+            pendingReview = 0,
+            createdAtMillis = now,
+            updatedAtMillis = now,
+        )
+
+    private fun iou(f: FaceEntity, b: NormBox): Float {
+        val l = maxOf(f.boxLeft, b.left)
+        val t = maxOf(f.boxTop, b.top)
+        val r = minOf(f.boxRight, b.right)
+        val btm = minOf(f.boxBottom, b.bottom)
+        val inter = maxOf(0f, r - l) * maxOf(0f, btm - t)
+        val union = (f.boxRight - f.boxLeft) * (f.boxBottom - f.boxTop) + b.width * b.height - inter
+        return if (union <= 0f) 0f else inter / union
+    }
+
+    private fun PersonRow.toModel() =
+        Person(
+            id = PersonId(id),
+            name = name,
+            coverFaceId = coverFaceId?.let(::FaceId),
+            coverMediaId = coverMediaId?.let(::MediaId),
+            coverPinned = coverPinned,
+            photoCount = photoCount,
+            isMe = isMe,
+            hidden = hidden,
+            pendingReviewCount = pendingReview,
+        )
+
+    private fun FaceEntity.toModel() =
+        Face(
+            id = FaceId(id),
+            mediaId = MediaId(mediaId),
+            box = NormBox(boxLeft, boxTop, boxRight, boxBottom),
+            quality = quality?.let { FaceQuality(it, sizePx, frontal, sharp, occluded) },
+            personId = personId?.let(::PersonId),
+            clusterId = clusterId?.let(::FaceClusterId),
+            assignment = FaceAssignment.entries.getOrElse(assignment) { FaceAssignment.None },
+        )
+
+    private fun ReviewRow.toModel() =
+        FaceReviewCandidate(
+            face =
+                Face(
+                    id = FaceId(id),
+                    mediaId = MediaId(mediaId),
+                    box = NormBox(boxLeft, boxTop, boxRight, boxBottom),
+                    quality = quality?.let { FaceQuality(it, sizePx, frontal, sharp, occluded) },
+                    personId = personId?.let(::PersonId),
+                    clusterId = clusterId?.let(::FaceClusterId),
+                    assignment = FaceAssignment.entries.getOrElse(assignment) { FaceAssignment.None },
+                ),
+            mediaUri = uri,
+            mediaRevision = revision,
+            suggestedPersonId = personId?.let(::PersonId),
+        )
+
+    private companion object {
+        const val OWNER = "people"
+        const val REVIEW_LIMIT = 50
+        const val MIN_CLUSTER_FACES = 3
+    }
+}

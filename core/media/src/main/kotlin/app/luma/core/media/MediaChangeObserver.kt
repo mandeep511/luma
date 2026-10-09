@@ -65,11 +65,11 @@ class MediaStoreChangeObserver(private val context: Context) : MediaChangeObserv
                 addDataScheme("file")
             }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    // Mount broadcasts are protected system broadcasts; nothing else may send them.
-                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-                } else {
-                    context.registerReceiver(receiver, filter)
-                }
+            // Mount broadcasts are protected system broadcasts; nothing else may send them.
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
 
         awaitClose {
             resolver.unregisterContentObserver(observer)

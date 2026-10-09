@@ -21,15 +21,20 @@ import androidx.room3.PrimaryKey
  *
  * `accessible = 0` hides a row that the current grant (partial access, detached SD card) cannot
  * reach. Reduced scope is never treated as deletion; rows come back when access does.
+ *
+ * `hidden` is a Gallery-side visibility bit set ([HIDDEN_TRASHED], [HIDDEN_EXCLUDED]), separate
+ * from scope so sync never clobbers it. A row is on the timeline only when `accessible = 1 AND
+ * hidden = 0`; both columns lead every timeline index, so the filter stays an index range.
  */
 @Entity(
     tableName = "media",
     indices =
         [
-            Index("accessible", "day_taken", "sort_taken", "id"),
-            Index("accessible", "day_added", "date_added", "id"),
-            Index("accessible", "day_modified", "date_modified", "id"),
-            Index("folder_id", "sort_taken", "id"),
+            Index("accessible", "hidden", "day_taken", "sort_taken", "id"),
+            Index("accessible", "hidden", "day_added", "date_added", "id"),
+            Index("accessible", "hidden", "day_modified", "date_modified", "id"),
+            // Folder pages and the trigger-maintained folder cover probe.
+            Index("folder_id", "accessible", "sort_taken", "id"),
             Index("source_id", "source_item_key", unique = true),
             // (source_id, rowid): per-source keyset pages (reconcile, re-stamp) without sorting.
             Index("source_id"),
@@ -69,4 +74,14 @@ data class MediaEntity(
     val accessible: Int = 1,
     /** 1 = EXIF capture time not read yet (only items whose source had no capture time). */
     @ColumnInfo(name = "exif_pending") val exifPending: Int = 0,
-)
+    /** Bit flags, see [HIDDEN_TRASHED] / [HIDDEN_EXCLUDED]; 0 = visible. */
+    @ColumnInfo(name = "hidden", defaultValue = "0") val hidden: Int = 0,
+) {
+    companion object {
+        /** In Trash (system or Gallery-managed). Hidden at once, before the provider confirms. */
+        const val HIDDEN_TRASHED: Int = 1
+
+        /** In a folder the user excluded from view (also removed from search and AI). */
+        const val HIDDEN_EXCLUDED: Int = 2
+    }
+}

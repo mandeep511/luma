@@ -32,6 +32,8 @@ data class ExistingRow(
     @ColumnInfo(name = "sort_taken") val sortTakenMillis: Long,
     @ColumnInfo(name = "day_taken") val dayTaken: Int,
     @ColumnInfo(name = "exif_pending") val exifPending: Int,
+    val hidden: Int,
+    @ColumnInfo(name = "folder_id") val folderId: Long?,
 )
 
 data class KeyRow(val id: Long, @ColumnInfo(name = "source_item_key") val sourceItemKey: String)
@@ -77,7 +79,7 @@ interface MediaDao {
     @Query(
         """
         SELECT id, source_item_key, revision, accessible, date_source, sort_taken,
-               day_taken, exif_pending
+               day_taken, exif_pending, hidden, folder_id
         FROM media WHERE source_id = :sourceId AND source_item_key IN (:keys)
         """
     )
@@ -100,15 +102,27 @@ interface MediaDao {
 
     @Query("DELETE FROM media WHERE source_id = :sourceId") suspend fun deleteSource(sourceId: Long)
 
+    /**
+     * Reconcile page. Rows in the *system* trash are skipped: MediaStore no longer reports them, and
+     * that is Trash, not deletion (the trash mirror purges them at expiry).
+     */
     @Query(
         """
         SELECT id, source_item_key FROM media
-        WHERE source_id = :sourceId AND id > :afterId ORDER BY id LIMIT :limit
+        WHERE source_id = :sourceId AND id > :afterId
+          AND id NOT IN (SELECT media_id FROM trash WHERE system = 1)
+        ORDER BY id LIMIT :limit
         """
     )
     suspend fun keysPage(sourceId: Long, afterId: Long, limit: Int): List<KeyRow>
 
-    @Query("SELECT COUNT(*) FROM media WHERE source_id = :sourceId AND accessible = 1")
+    /** What the source should report as present: accessible rows minus the system trash. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM media WHERE source_id = :sourceId AND accessible = 1
+          AND id NOT IN (SELECT media_id FROM trash WHERE system = 1)
+        """
+    )
     suspend fun accessibleCount(sourceId: Long): Int
 
     @Query(
@@ -149,6 +163,65 @@ interface MediaDao {
         """
     )
     suspend fun restampDays(id: Long, dayTaken: Int, dayAdded: Int, dayModified: Int)
+
+    @Query("SELECT * FROM media WHERE id IN (:ids)")
+    suspend fun byIds(ids: List<Long>): List<MediaEntity>
+
+    /** Folder backfill (after the v2 migration): rows with a path but no folder yet. */
+    @Query(
+        """
+        SELECT id, source_id, relative_path FROM media
+        WHERE folder_id IS NULL AND relative_path IS NOT NULL AND id > :afterId
+        ORDER BY id LIMIT :limit
+        """
+    )
+    suspend fun folderlessPage(afterId: Long, limit: Int): List<FolderlessRow>
+
+    @Query("UPDATE media SET folder_id = :folderId, hidden = :hidden WHERE id = :id")
+    suspend fun assignFolder(id: Long, folderId: Long, hidden: Int)
+
+    @Query("UPDATE media SET hidden = hidden | :bit WHERE id IN (:ids) AND (hidden & :bit) = 0")
+    suspend fun setHiddenBit(ids: List<Long>, bit: Int)
+
+    @Query("UPDATE media SET hidden = hidden - :bit WHERE id IN (:ids) AND (hidden & :bit) = :bit")
+    suspend fun clearHiddenBit(ids: List<Long>, bit: Int)
+
+    @Query("UPDATE media SET hidden = hidden | 2 WHERE folder_id = :folderId AND (hidden & 2) = 0")
+    suspend fun excludeFolder(folderId: Long): Int
+
+    @Query("UPDATE media SET hidden = hidden - 2 WHERE folder_id = :folderId AND (hidden & 2) = 2")
+    suspend fun includeFolder(folderId: Long): Int
+
+    /**
+     * Ids of timeline-visible rows above [afterId], ascending: pages for the semantic index's
+     * visibility bitmap. A covering scan of the leading `(accessible, hidden, ...)` index range.
+     */
+    @Query(
+        "SELECT id FROM media WHERE accessible = 1 AND hidden = 0 AND id > :afterId ORDER BY id LIMIT :limit"
+    )
+    suspend fun visibleIdsPage(afterId: Long, limit: Int): List<Long>
+
+    /** Visible count (the sum of the Taken buckets equals it; this reads the small table). */
+    @Query("SELECT IFNULL(SUM(count), 0) FROM date_buckets WHERE sort = 0")
+    suspend fun visibleCount(): Int
+
+    @Query("SELECT IFNULL(SUM(count), 0) FROM date_buckets WHERE sort = 0")
+    fun observeVisibleCount(): kotlinx.coroutines.flow.Flow<Int>
+
+    @Query(
+        """
+        SELECT id, uri, kind, duration_ms, revision, orientation_degrees, sort_taken AS sort_key,
+               day_taken AS day
+        FROM media WHERE id IN (:ids) AND accessible = 1 AND hidden = 0
+        """
+    )
+    suspend fun visibleRows(ids: List<Long>): List<TimelineRow>
 }
+
+data class FolderlessRow(
+    val id: Long,
+    @ColumnInfo(name = "source_id") val sourceId: Long,
+    @ColumnInfo(name = "relative_path") val relativePath: String,
+)
 
 data class DayCount(val day: Int, val count: Int)

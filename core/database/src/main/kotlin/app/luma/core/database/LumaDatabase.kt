@@ -7,14 +7,50 @@ import androidx.room3.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
+import app.luma.core.database.dao.DetailsDao
 import app.luma.core.database.dao.FolderDao
+import app.luma.core.database.dao.LibraryDao
 import app.luma.core.database.dao.MediaDao
+import app.luma.core.database.dao.PeopleDao
+import app.luma.core.database.dao.SearchDao
 import app.luma.core.database.dao.SourceDao
+import app.luma.core.database.dao.WardrobeDao
+import app.luma.core.database.model.CollectionEntity
+import app.luma.core.database.model.CollectionMemberEntity
+import app.luma.core.database.model.CutoutEntity
 import app.luma.core.database.model.DateBucketEntity
+import app.luma.core.database.model.EditRecipeEntity
+import app.luma.core.database.model.ExploreSpaceEntity
+import app.luma.core.database.model.FaceClusterEntity
+import app.luma.core.database.model.FaceConstraintEntity
+import app.luma.core.database.model.FaceEntity
+import app.luma.core.database.model.FavoriteEntity
 import app.luma.core.database.model.FolderEntity
+import app.luma.core.database.model.FolderPrefsEntity
+import app.luma.core.database.model.GarmentObservationEntity
+import app.luma.core.database.model.GeneratedRenderEntity
+import app.luma.core.database.model.KvEntity
 import app.luma.core.database.model.MediaEntity
 import app.luma.core.database.model.MediaFtsEntity
+import app.luma.core.database.model.MediaMetadataEntity
+import app.luma.core.database.model.MediaOverrideEntity
+import app.luma.core.database.model.MediaTextEntity
+import app.luma.core.database.model.MediaVectorEntity
+import app.luma.core.database.model.MoveItemEntity
+import app.luma.core.database.model.MoveOpEntity
+import app.luma.core.database.model.OutfitEntity
+import app.luma.core.database.model.OutfitPieceEntity
+import app.luma.core.database.model.OutfitPreviewEntity
+import app.luma.core.database.model.PersonEntity
+import app.luma.core.database.model.ProvenanceEntity
+import app.luma.core.database.model.ReferencePhotoEntity
+import app.luma.core.database.model.SearchRecentEntity
 import app.luma.core.database.model.SourceEntity
+import app.luma.core.database.model.TrashEntity
+import app.luma.core.database.model.VectorSpaceEntity
+import app.luma.core.database.model.WardrobeItemEntity
+import app.luma.core.database.model.WardrobeScanEntity
+import app.luma.core.database.model.WardrobeViewEntity
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
@@ -26,8 +62,8 @@ import kotlinx.coroutines.CoroutineDispatcher
  * The catalog. Holds metadata only; EXIF, edit recipes, OCR, identity vectors and semantic vectors
  * get their own tables/stores so each can be invalidated and purged independently.
  *
- * Version 1 is still pre-release: its exported schema is edited in place until the first release
- * ships. From then on every change bumps [Database.version] and ships a migration.
+ * Every schema change bumps [Database.version] and ships a migration in [Migrations]; exported
+ * schemas are committed under `core/database/schemas`.
  */
 @Database(
     entities =
@@ -37,8 +73,39 @@ import kotlinx.coroutines.CoroutineDispatcher
             SourceEntity::class,
             FolderEntity::class,
             MediaFtsEntity::class,
+            FolderPrefsEntity::class,
+            CollectionEntity::class,
+            CollectionMemberEntity::class,
+            FavoriteEntity::class,
+            TrashEntity::class,
+            MoveOpEntity::class,
+            MoveItemEntity::class,
+            MediaMetadataEntity::class,
+            MediaOverrideEntity::class,
+            EditRecipeEntity::class,
+            ProvenanceEntity::class,
+            GeneratedRenderEntity::class,
+            MediaTextEntity::class,
+            MediaVectorEntity::class,
+            VectorSpaceEntity::class,
+            SearchRecentEntity::class,
+            ExploreSpaceEntity::class,
+            KvEntity::class,
+            PersonEntity::class,
+            FaceEntity::class,
+            FaceClusterEntity::class,
+            FaceConstraintEntity::class,
+            CutoutEntity::class,
+            WardrobeItemEntity::class,
+            WardrobeViewEntity::class,
+            GarmentObservationEntity::class,
+            WardrobeScanEntity::class,
+            OutfitEntity::class,
+            OutfitPieceEntity::class,
+            OutfitPreviewEntity::class,
+            ReferencePhotoEntity::class,
         ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {
@@ -47,6 +114,16 @@ abstract class LumaDatabase : RoomDatabase() {
     abstract fun sourceDao(): SourceDao
 
     abstract fun folderDao(): FolderDao
+
+    abstract fun libraryDao(): LibraryDao
+
+    abstract fun detailsDao(): DetailsDao
+
+    abstract fun searchDao(): SearchDao
+
+    abstract fun peopleDao(): PeopleDao
+
+    abstract fun wardrobeDao(): WardrobeDao
 
     companion object {
         /**
@@ -58,6 +135,7 @@ abstract class LumaDatabase : RoomDatabase() {
                 // Bundled SQLite: same version, row values and FTS5 on every device, independent
                 // of the OEM build.
                 .setDriver(BundledSQLiteDriver())
+                .addMigrations(*Migrations.ALL)
                 .addCallback(CatalogTriggers.callback)
     }
 }
@@ -80,4 +158,14 @@ object DatabaseProviders {
     @Provides fun provideSourceDao(db: LumaDatabase): SourceDao = db.sourceDao()
 
     @Provides fun provideFolderDao(db: LumaDatabase): FolderDao = db.folderDao()
+
+    @Provides fun provideLibraryDao(db: LumaDatabase): LibraryDao = db.libraryDao()
+
+    @Provides fun provideDetailsDao(db: LumaDatabase): DetailsDao = db.detailsDao()
+
+    @Provides fun provideSearchDao(db: LumaDatabase): SearchDao = db.searchDao()
+
+    @Provides fun providePeopleDao(db: LumaDatabase): PeopleDao = db.peopleDao()
+
+    @Provides fun provideWardrobeDao(db: LumaDatabase): WardrobeDao = db.wardrobeDao()
 }

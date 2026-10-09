@@ -1,0 +1,286 @@
+package app.luma.core.database
+
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
+
+/**
+ * Schema migrations. Each one is additive and keeps the catalog (no forced rescan): new columns
+ * get defaults, new tables start empty, derived tables are rebuilt from `media` in SQL.
+ *
+ * The CREATE statements mirror what Room generates for the entities (column affinity, nullability,
+ * primary keys, defaults and index names are what Room's open-time validation compares). The
+ * exported `schemas/.../2.json` is written by the Room compiler on the next build.
+ */
+object Migrations {
+    /**
+     * v1 -> v2: library, details, search, people and wardrobe tables; `media.hidden` (Trash and
+     * excluded folders hide rows without touching scope); visibility leads the timeline indices;
+     * `folders.has_nomedia`; `media_fts` gains place/OCR columns and is filled from `media`.
+     * Folder ids are backfilled by the first sync pass after the upgrade (triggers then maintain
+     * counts and covers).
+     */
+    val MIGRATION_1_2: Migration =
+        object : Migration(1, 2) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                // Old trigger bodies reference v1 semantics; onOpen recreates the v2 set.
+                CatalogTriggers.dropAll(connection)
+                V2.forEach { connection.execSQL(it) }
+            }
+        }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+
+    private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"
+
+    private fun index(table: String, vararg columns: String, unique: Boolean = false): String {
+        val name = "index_${table}_${columns.joinToString("_")}"
+        val cols = columns.joinToString(", ") { "`$it`" }
+        return "CREATE ${if (unique) "UNIQUE " else ""}INDEX IF NOT EXISTS `$name` ON `$table` ($cols)"
+    }
+
+    private const val AI = "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL"
+
+    private val V2: List<String> =
+        listOf(
+            // media: Gallery-side visibility, and visibility-leading indices.
+            "ALTER TABLE `media` ADD COLUMN `hidden` INTEGER NOT NULL DEFAULT 0",
+            "DROP INDEX IF EXISTS `index_media_accessible_day_taken_sort_taken_id`",
+            "DROP INDEX IF EXISTS `index_media_accessible_day_added_date_added_id`",
+            "DROP INDEX IF EXISTS `index_media_accessible_day_modified_date_modified_id`",
+            "DROP INDEX IF EXISTS `index_media_folder_id_sort_taken_id`",
+            index("media", "accessible", "hidden", "day_taken", "sort_taken", "id"),
+            index("media", "accessible", "hidden", "day_added", "date_added", "id"),
+            index("media", "accessible", "hidden", "day_modified", "date_modified", "id"),
+            index("media", "folder_id", "accessible", "sort_taken", "id"),
+            // folders
+            "ALTER TABLE `folders` ADD COLUMN `has_nomedia` INTEGER NOT NULL DEFAULT 0",
+            table(
+                "folder_prefs",
+                "`folder_id` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `pin_order` INTEGER NOT NULL, " +
+                    "`excluded` INTEGER NOT NULL, `custom_label` TEXT, PRIMARY KEY(`folder_id`)",
+            ),
+            // FTS: rebuilt with place/OCR columns, filled from the catalog.
+            "DROP TABLE IF EXISTS `media_fts`",
+            "CREATE VIRTUAL TABLE IF NOT EXISTS `media_fts` USING FTS5(`display_name`, `folder_path`, " +
+                "`place`, `ocr`, tokenize=`unicode61`)",
+            "INSERT INTO media_fts(rowid, display_name, folder_path, place, ocr) " +
+                "SELECT id, display_name, IFNULL(relative_path, ''), '', '' FROM media",
+            // collections and favorites
+            table(
+                "collections",
+                "$AI, `kind` INTEGER NOT NULL, `name` TEXT NOT NULL, `item_count` INTEGER NOT NULL, " +
+                    "`cover_media_id` INTEGER, `cover_pinned` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, `query_json` TEXT, `pinned` INTEGER NOT NULL",
+            ),
+            index("collections", "pinned", "updated_at"),
+            table(
+                "collection_members",
+                "`collection_id` INTEGER NOT NULL, `media_id` INTEGER NOT NULL, `added_at` INTEGER NOT NULL, " +
+                    "`sort_key` INTEGER NOT NULL, PRIMARY KEY(`collection_id`, `media_id`)",
+            ),
+            index("collection_members", "media_id"),
+            index("collection_members", "collection_id", "sort_key", "media_id"),
+            table(
+                "favorites",
+                "`media_id` INTEGER NOT NULL, `favorited_at` INTEGER NOT NULL, PRIMARY KEY(`media_id`)",
+            ),
+            index("favorites", "favorited_at", "media_id"),
+            // trash and the move journal
+            table(
+                "trash",
+                "`media_id` INTEGER NOT NULL, `source_id` INTEGER NOT NULL, `original_relative_path` TEXT, " +
+                    "`trashed_at` INTEGER NOT NULL, `expires_at` INTEGER NOT NULL, `system` INTEGER NOT NULL, " +
+                    "`confirmed` INTEGER NOT NULL, PRIMARY KEY(`media_id`)",
+            ),
+            index("trash", "trashed_at", "media_id"),
+            index("trash", "expires_at"),
+            table(
+                "move_ops",
+                "$AI, `created_at` INTEGER NOT NULL, `dest_source_id` INTEGER NOT NULL, " +
+                    "`dest_path` TEXT NOT NULL, `copy` INTEGER NOT NULL, `state` INTEGER NOT NULL, " +
+                    "`finished_at` INTEGER",
+            ),
+            index("move_ops", "state"),
+            table(
+                "move_items",
+                "`op_id` INTEGER NOT NULL, `media_id` INTEGER NOT NULL, `state` INTEGER NOT NULL, " +
+                    "`source_uri` TEXT NOT NULL, `source_path` TEXT, `source_name` TEXT NOT NULL, " +
+                    "`mime_type` TEXT NOT NULL, `video` INTEGER NOT NULL, `size_bytes` INTEGER NOT NULL, " +
+                    "`dest_uri` TEXT, `dest_name` TEXT, `error` TEXT, PRIMARY KEY(`op_id`, `media_id`)",
+            ),
+            index("move_items", "state"),
+            // details, overrides, edits
+            table(
+                "media_metadata",
+                "`media_id` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `read_at` INTEGER NOT NULL, " +
+                    "`ok` INTEGER NOT NULL, `make` TEXT, `model` TEXT, `lens` TEXT, `focal_mm` REAL, " +
+                    "`focal_35` INTEGER, `f_number` REAL, `exposure_s` REAL, `iso` INTEGER, `bias` REAL, " +
+                    "`flash` INTEGER, `white_balance` TEXT, `software` TEXT, `taken_millis` INTEGER, " +
+                    "`taken_has_offset` INTEGER NOT NULL, `utc_offset` INTEGER, `file_meta_millis` INTEGER, " +
+                    "`latitude` REAL, `longitude` REAL, `altitude` REAL, `accuracy` REAL, " +
+                    "`color_space` TEXT, `ultra_hdr` INTEGER NOT NULL, `motion_photo` INTEGER NOT NULL, " +
+                    "`has_exif` INTEGER NOT NULL, `truncated_bytes` INTEGER, `place_name` TEXT, " +
+                    "PRIMARY KEY(`media_id`)",
+            ),
+            table(
+                "media_overrides",
+                "`media_id` INTEGER NOT NULL, `date_millis` INTEGER, `date_offset` INTEGER, " +
+                    "`date_set_at` INTEGER, `latitude` REAL, `longitude` REAL, `location_set_at` INTEGER, " +
+                    "`strip_location` INTEGER, PRIMARY KEY(`media_id`)",
+            ),
+            table(
+                "edit_recipes",
+                "$AI, `media_id` INTEGER NOT NULL, `recipe_json` TEXT NOT NULL, " +
+                    "`source_fingerprint` TEXT NOT NULL, `step_count` INTEGER NOT NULL, " +
+                    "`saved_at` INTEGER NOT NULL, `active` INTEGER NOT NULL",
+            ),
+            index("edit_recipes", "media_id", "saved_at"),
+            index("edit_recipes", "media_id", "active"),
+            // provenance
+            table(
+                "ai_provenance",
+                "`media_id` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `state` INTEGER NOT NULL, " +
+                    "`evidence_mask` INTEGER NOT NULL, `source_type` TEXT, `generator` TEXT, " +
+                    "`signals_json` TEXT NOT NULL, `checked_at` INTEGER NOT NULL, " +
+                    "`parser_version` TEXT NOT NULL, `user_check_found` INTEGER, " +
+                    "`user_check_service` INTEGER, `user_check_at` INTEGER, PRIMARY KEY(`media_id`)",
+            ),
+            index("ai_provenance", "state"),
+            table(
+                "generated_renders",
+                "`render_key` TEXT NOT NULL, `media_id` INTEGER, `provider` TEXT NOT NULL, " +
+                    "`model` TEXT NOT NULL, `feature` TEXT NOT NULL, `created_at` INTEGER NOT NULL, " +
+                    "`source_items` TEXT NOT NULL, `reference_revision` INTEGER, `cost_micros` INTEGER, " +
+                    "`provider_signals` INTEGER, PRIMARY KEY(`render_key`)",
+            ),
+            index("generated_renders", "media_id"),
+            // search
+            table(
+                "media_text",
+                "`media_id` INTEGER NOT NULL, `ocr_text` TEXT NOT NULL, `version` TEXT NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`media_id`)",
+            ),
+            table(
+                "media_vectors",
+                "`media_id` INTEGER NOT NULL, `space` TEXT NOT NULL, `model` TEXT NOT NULL, " +
+                    "`seq` INTEGER NOT NULL, `bits` BLOB NOT NULL, `quant` BLOB NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`media_id`)",
+            ),
+            index("media_vectors", "seq", unique = true),
+            table(
+                "vector_spaces",
+                "`space` TEXT NOT NULL, `model` TEXT NOT NULL, `dims` INTEGER NOT NULL, " +
+                    "`scales` BLOB NOT NULL, `active` INTEGER NOT NULL, PRIMARY KEY(`space`, `model`)",
+            ),
+            table(
+                "search_recent",
+                "$AI, `query_key` TEXT NOT NULL, `query_json` TEXT NOT NULL, `used_at` INTEGER NOT NULL",
+            ),
+            index("search_recent", "query_key", unique = true),
+            index("search_recent", "used_at"),
+            table(
+                "explore_spaces",
+                "`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `pinned` INTEGER NOT NULL, `ord` INTEGER NOT NULL, " +
+                    "`collection_id` INTEGER, `added_at` INTEGER NOT NULL, PRIMARY KEY(`id`)",
+            ),
+            table("kv_state", "`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`)"),
+            // people
+            table(
+                "persons",
+                "$AI, `name` TEXT, `cover_face_id` INTEGER, `cover_pinned` INTEGER NOT NULL, " +
+                    "`photo_count` INTEGER NOT NULL, `is_me` INTEGER NOT NULL, `hidden` INTEGER NOT NULL, " +
+                    "`pending_review` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL",
+            ),
+            index("persons", "is_me"),
+            table(
+                "faces",
+                "$AI, `media_id` INTEGER NOT NULL, `box_l` REAL NOT NULL, `box_t` REAL NOT NULL, " +
+                    "`box_r` REAL NOT NULL, `box_b` REAL NOT NULL, `quality` REAL, `size_px` INTEGER NOT NULL, " +
+                    "`frontal` INTEGER NOT NULL, `sharp` INTEGER NOT NULL, `occluded` INTEGER NOT NULL, " +
+                    "`person_id` INTEGER, `cluster_id` INTEGER, `assignment` INTEGER NOT NULL, " +
+                    "`ambiguous` INTEGER NOT NULL, `sort_key` INTEGER NOT NULL, `embedding` BLOB, " +
+                    "`created_at` INTEGER NOT NULL",
+            ),
+            index("faces", "media_id"),
+            index("faces", "person_id", "sort_key", "media_id"),
+            index("faces", "cluster_id"),
+            table(
+                "face_clusters",
+                "$AI, `person_id` INTEGER, `face_count` INTEGER NOT NULL, `representatives` TEXT NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL",
+            ),
+            index("face_clusters", "person_id"),
+            table(
+                "face_constraints",
+                "$AI, `face_id` INTEGER NOT NULL, `person_id` INTEGER NOT NULL, `kind` INTEGER NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL",
+            ),
+            index("face_constraints", "face_id"),
+            index("face_constraints", "person_id"),
+            // wardrobe
+            table(
+                "cutouts",
+                "`key` TEXT NOT NULL, `revision` INTEGER NOT NULL, `width` INTEGER NOT NULL, " +
+                    "`height` INTEGER NOT NULL, `media_id` INTEGER NOT NULL, `box_l` REAL NOT NULL, " +
+                    "`box_t` REAL NOT NULL, `box_r` REAL NOT NULL, `box_b` REAL NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, PRIMARY KEY(`key`)",
+            ),
+            index("cutouts", "media_id"),
+            table(
+                "wardrobe_items",
+                "$AI, `name` TEXT NOT NULL, `category` TEXT NOT NULL, `custom_label` TEXT, " +
+                    "`ownership` TEXT NOT NULL, `cover_key` TEXT, `color_argb` INTEGER, `notes` TEXT, " +
+                    "`seen_in` INTEGER NOT NULL, `vector` BLOB, `created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL",
+            ),
+            index("wardrobe_items", "category"),
+            index("wardrobe_items", "updated_at"),
+            table(
+                "wardrobe_views",
+                "$AI, `item_id` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `cutout_key` TEXT NOT NULL, " +
+                    "`observation_id` INTEGER",
+            ),
+            index("wardrobe_views", "item_id"),
+            table(
+                "garment_observations",
+                "$AI, `media_id` INTEGER NOT NULL, `box_l` REAL NOT NULL, `box_t` REAL NOT NULL, " +
+                    "`box_r` REAL NOT NULL, `box_b` REAL NOT NULL, `category` TEXT, `person_id` INTEGER, " +
+                    "`status` INTEGER NOT NULL, `item_id` INTEGER, `suggested_item_id` INTEGER, " +
+                    "`cutout_key` TEXT, `score` REAL NOT NULL, `vector` BLOB, `created_at` INTEGER NOT NULL",
+            ),
+            index("garment_observations", "status", "score"),
+            index("garment_observations", "item_id"),
+            index("garment_observations", "media_id"),
+            table(
+                "wardrobe_scans",
+                "`media_id` INTEGER NOT NULL, `scanned_at` INTEGER NOT NULL, PRIMARY KEY(`media_id`)",
+            ),
+            table(
+                "outfits",
+                "$AI, `name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL",
+            ),
+            index("outfits", "updated_at"),
+            table(
+                "outfit_pieces",
+                "`outfit_id` INTEGER NOT NULL, `item_id` INTEGER NOT NULL, `cx` REAL NOT NULL, " +
+                    "`cy` REAL NOT NULL, `w` REAL NOT NULL, `h` REAL NOT NULL, `z` INTEGER NOT NULL, " +
+                    "`pinned` INTEGER NOT NULL, PRIMARY KEY(`outfit_id`, `item_id`)",
+            ),
+            index("outfit_pieces", "item_id"),
+            table(
+                "outfit_previews",
+                "`outfit_id` INTEGER NOT NULL, `render_key` TEXT NOT NULL, `created_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`outfit_id`, `render_key`)",
+            ),
+            table(
+                "reference_photos",
+                "$AI, `slot` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `width` INTEGER NOT NULL, " +
+                    "`height` INTEGER NOT NULL, `file_name` TEXT NOT NULL, `checks_json` TEXT, " +
+                    "`blocked` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, " +
+                    "`removed_at` INTEGER",
+            ),
+            index("reference_photos", "slot"),
+        )
+}

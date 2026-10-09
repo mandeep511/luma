@@ -1,0 +1,182 @@
+package app.luma.core.database.dao
+
+import androidx.room3.ColumnInfo
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.Query
+import androidx.room3.RawQuery
+import androidx.room3.RoomRawQuery
+import androidx.room3.Upsert
+import app.luma.core.database.model.ExploreSpaceEntity
+import app.luma.core.database.model.KvEntity
+import app.luma.core.database.model.MediaTextEntity
+import app.luma.core.database.model.MediaVectorEntity
+import app.luma.core.database.model.SearchRecentEntity
+import app.luma.core.database.model.VectorSpaceEntity
+import kotlinx.coroutines.flow.Flow
+
+/** An exact/literal match: the cell fields plus what matched, for evidence. */
+data class TextHitRow(
+    val id: Long,
+    val uri: String,
+    val kind: Int,
+    @ColumnInfo(name = "duration_ms") val durationMillis: Long?,
+    val revision: Long,
+    @ColumnInfo(name = "orientation_degrees") val orientationDegrees: Int,
+    @ColumnInfo(name = "display_name") val displayName: String,
+    @ColumnInfo(name = "relative_path") val relativePath: String?,
+    val place: String?,
+    /** FTS5 `snippet()` of the best column, with \u0001/\u0002 around matched terms. */
+    val snippet: String?,
+)
+
+/** A cell for a ranked hit (vector or filter-only), fetched by id. */
+data class HitCellRow(
+    val id: Long,
+    val uri: String,
+    val kind: Int,
+    @ColumnInfo(name = "duration_ms") val durationMillis: Long?,
+    val revision: Long,
+    @ColumnInfo(name = "orientation_degrees") val orientationDegrees: Int,
+)
+
+data class VectorRow(
+    @ColumnInfo(name = "media_id") val mediaId: Long,
+    val seq: Long,
+    val bits: ByteArray,
+    val quant: ByteArray,
+)
+
+data class LabelRow(val label: String, val n: Int)
+
+@Dao
+interface SearchDao {
+    @RawQuery suspend fun textHits(query: RoomRawQuery): List<TextHitRow>
+
+    @RawQuery suspend fun ids(query: RoomRawQuery): List<Long>
+
+    @Query(
+        """
+        SELECT id, uri, kind, duration_ms, revision, orientation_degrees FROM media
+        WHERE id IN (:ids) AND accessible = 1 AND hidden = 0
+        """
+    )
+    suspend fun cells(ids: List<Long>): List<HitCellRow>
+
+    // ---- OCR / place text ----
+
+    @Upsert suspend fun upsertText(row: MediaTextEntity)
+
+    @Query("UPDATE media_fts SET ocr = :text WHERE rowid = :mediaId")
+    suspend fun setFtsOcr(mediaId: Long, text: String)
+
+    @Query("UPDATE media_fts SET place = :place WHERE rowid = :mediaId")
+    suspend fun setFtsPlace(mediaId: Long, place: String)
+
+    @Query("SELECT COUNT(*) FROM media_text") fun observeTextCount(): Flow<Int>
+
+    // ---- vectors ----
+
+    @Query("SELECT * FROM vector_spaces WHERE space = :space AND active = 1 LIMIT 1")
+    suspend fun activeSpace(space: String): VectorSpaceEntity?
+
+    @Upsert suspend fun upsertSpace(row: VectorSpaceEntity)
+
+    @Query("UPDATE vector_spaces SET active = 0 WHERE space = :space AND model != :model")
+    suspend fun deactivateOtherModels(space: String, model: String)
+
+    @Query("SELECT IFNULL(MAX(seq), 0) FROM media_vectors") suspend fun maxSeq(): Long
+
+    @Query(
+        """
+        SELECT media_id, seq, bits, quant FROM media_vectors
+        WHERE space = :space AND model = :model AND seq > :afterSeq ORDER BY seq LIMIT :limit
+        """
+    )
+    suspend fun vectorsAfter(space: String, model: String, afterSeq: Long, limit: Int): List<VectorRow>
+
+    @Query("SELECT media_id, seq, bits, quant FROM media_vectors WHERE media_id = :mediaId")
+    suspend fun vectorOf(mediaId: Long): VectorRow?
+
+    @Upsert suspend fun upsertVectors(rows: List<MediaVectorEntity>)
+
+    @Query("DELETE FROM media_vectors WHERE space = :space AND model != :model")
+    suspend fun deleteOtherModelVectors(space: String, model: String)
+
+    @Query("SELECT COUNT(*) FROM media_vectors") fun observeVectorCount(): Flow<Int>
+
+    // ---- suggestions ----
+
+    @Query(
+        """
+        SELECT place_name AS label, COUNT(*) AS n FROM media_metadata
+        WHERE place_name IS NOT NULL AND place_name LIKE :prefix || '%' ESCAPE '\'
+        GROUP BY place_name ORDER BY n DESC LIMIT :limit
+        """
+    )
+    suspend fun placesLike(prefix: String, limit: Int): List<LabelRow>
+
+    @Query(
+        """
+        SELECT name AS label, photo_count AS n FROM persons
+        WHERE hidden = 0 AND name IS NOT NULL AND name LIKE :prefix || '%' ESCAPE '\'
+        ORDER BY photo_count DESC LIMIT :limit
+        """
+    )
+    suspend fun peopleLike(prefix: String, limit: Int): List<LabelRow>
+
+    @Query("SELECT id FROM persons WHERE name = :name AND hidden = 0 LIMIT 1")
+    suspend fun personNamed(name: String): Long?
+
+    @Query(
+        """
+        SELECT name AS label, item_count AS n FROM collections
+        WHERE name LIKE :prefix || '%' ESCAPE '\' ORDER BY updated_at DESC LIMIT :limit
+        """
+    )
+    suspend fun collectionsLike(prefix: String, limit: Int): List<LabelRow>
+
+    // ---- recents ----
+
+    @Query("SELECT * FROM search_recent ORDER BY used_at DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<SearchRecentEntity>>
+
+    @Query("SELECT * FROM search_recent WHERE query_key = :key") suspend fun recent(key: String): SearchRecentEntity?
+
+    @Insert suspend fun insertRecent(row: SearchRecentEntity): Long
+
+    @Query("UPDATE search_recent SET used_at = :now, query_json = :json WHERE id = :id")
+    suspend fun touchRecent(id: Long, json: String, now: Long)
+
+    @Query(
+        """
+        DELETE FROM search_recent WHERE id NOT IN
+          (SELECT id FROM search_recent ORDER BY used_at DESC LIMIT :keep)
+        """
+    )
+    suspend fun trimRecent(keep: Int)
+
+    @Query("DELETE FROM search_recent") suspend fun clearRecent()
+
+    // ---- explore ----
+
+    @Query("SELECT * FROM explore_spaces ORDER BY pinned DESC, ord ASC, added_at ASC")
+    fun observeSpaces(): Flow<List<ExploreSpaceEntity>>
+
+    @Query("SELECT * FROM explore_spaces ORDER BY pinned DESC, ord ASC, added_at ASC")
+    suspend fun spaces(): List<ExploreSpaceEntity>
+
+    @Upsert suspend fun upsertSpace(row: ExploreSpaceEntity)
+
+    @Upsert suspend fun upsertSpaces(rows: List<ExploreSpaceEntity>)
+
+    @Query("DELETE FROM explore_spaces WHERE id = :id") suspend fun deleteSpace(id: String)
+
+    // ---- small durable state ----
+
+    @Query("SELECT value FROM kv_state WHERE `key` = :key") suspend fun kv(key: String): String?
+
+    @Query("SELECT value FROM kv_state WHERE `key` = :key") fun observeKv(key: String): Flow<String?>
+
+    @Upsert suspend fun putKv(row: KvEntity)
+}

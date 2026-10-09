@@ -8,7 +8,11 @@ import app.luma.core.common.Outcome
 import app.luma.core.data.CatalogVersion
 import app.luma.core.data.LibraryStatus
 import app.luma.core.data.LibrarySync
+import app.luma.core.data.library.CatalogTrashRepository
+import app.luma.core.data.library.MoveEngine
+import app.luma.core.data.ml.MlResultsBridge
 import app.luma.core.database.LumaDatabase
+import app.luma.core.database.model.KvEntity
 import app.luma.core.database.model.SourceEntity
 import app.luma.core.media.MediaChangeObserver
 import app.luma.core.media.MediaPermissions
@@ -16,6 +20,7 @@ import app.luma.core.media.SyncToken
 import app.luma.core.media.date.ExifDateReader
 import app.luma.core.media.mediastore.MediaStoreVolumeAdapter
 import app.luma.core.media.mediastore.MediaStoreVolumes
+import app.luma.core.media.mediastore.MediaStoreWriter
 import app.luma.core.media.synthetic.SyntheticMediaSource
 import app.luma.core.model.Capabilities
 import app.luma.core.model.MediaAccessLevel
@@ -64,6 +69,10 @@ class CatalogLibrarySync(
     private val permissions: MediaPermissions,
     private val observer: MediaChangeObserver,
     exifReader: ExifDateReader,
+    private val writer: MediaStoreWriter,
+    private val moves: MoveEngine,
+    private val trash: CatalogTrashRepository,
+    private val mlResults: MlResultsBridge,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
     @ApplicationScope private val scope: CoroutineScope,
 ) : LibrarySync {
@@ -92,6 +101,9 @@ class CatalogLibrarySync(
     @OptIn(FlowPreview::class)
     override fun start() {
         if (!started.compareAndSet(false, true)) return
+        mlResults.start()
+        // Durable moves interrupted by process death finish first (never losing a source).
+        scope.launch(io) { moves.recover() }
         scope.launch(io) { for (request in requests) runPass() }
         scope.launch { observer.changes.debounce(OBSERVER_DEBOUNCE).collect { requestSync() } }
         requestSync()
@@ -195,7 +207,9 @@ class CatalogLibrarySync(
                             ?: insertVolume(volume.name, volume.description, volume.removable)
                     complete = syncVolume(row, level, zone) && complete
                 }
+                backfillFoldersOnce()
                 syncer.backfillExif(zone)
+                trash.purgeExpired()
             }
         } finally {
             _status.update {
@@ -206,6 +220,14 @@ class CatalogLibrarySync(
                 )
             }
         }
+    }
+
+    /** Rows from catalog v1 have no folder yet; one paged pass after the upgrade assigns them. */
+    private suspend fun backfillFoldersOnce() {
+        val kv = db.searchDao()
+        if (kv.kv(FOLDERS_BACKFILLED) != null) return
+        syncer.backfillFolders()
+        kv.putKv(KvEntity(FOLDERS_BACKFILLED, "1"))
     }
 
     /** Returns false when the volume could not be read completely this pass. */
@@ -223,13 +245,14 @@ class CatalogLibrarySync(
             row.lastSyncMillis == 0L ||
                 row.syncVersion != token.version ||
                 row.access != access.ordinal
+        val systemTrash = writer.supportsSystemTrash
         val outcome =
             if (needsFull) {
-                syncer.fullScan(adapter, row.id, zone, fullAccess, exifEligible = true)
+                syncer.fullScan(adapter, row.id, zone, fullAccess, exifEligible = true, systemTrash = systemTrash)
             } else {
                 val since = SyncToken(row.locator, row.syncVersion.orEmpty(), row.syncGeneration)
-                syncer.incremental(adapter, since, row.id, zone, fullAccess, exifEligible = true)
-                    ?: syncer.fullScan(adapter, row.id, zone, fullAccess, exifEligible = true)
+                syncer.incremental(adapter, since, row.id, zone, fullAccess, exifEligible = true, systemTrash = systemTrash)
+                    ?: syncer.fullScan(adapter, row.id, zone, fullAccess, exifEligible = true, systemTrash = systemTrash)
             }
         return when (outcome) {
             is Outcome.Success -> {
@@ -281,6 +304,7 @@ class CatalogLibrarySync(
     private companion object {
         const val SYNTHETIC = SyntheticMediaSource.LOCATOR
         const val SYNTHETIC_BATCH = 2_000
+        const val FOLDERS_BACKFILLED = "catalog.folders.backfilled.v2"
         val OBSERVER_DEBOUNCE = 400.milliseconds
     }
 }

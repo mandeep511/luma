@@ -1,0 +1,198 @@
+package app.luma.core.database.dao
+
+import androidx.room3.ColumnInfo
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.Query
+import androidx.room3.RawQuery
+import androidx.room3.RoomRawQuery
+import androidx.room3.Update
+import androidx.room3.Upsert
+import app.luma.core.database.model.FaceClusterEntity
+import app.luma.core.database.model.FaceConstraintEntity
+import app.luma.core.database.model.FaceEntity
+import app.luma.core.database.model.PersonEntity
+import kotlinx.coroutines.flow.Flow
+
+/** A person with the cover face's photo resolved (one query for the People grid). */
+data class PersonRow(
+    val id: Long,
+    val name: String?,
+    @ColumnInfo(name = "cover_face_id") val coverFaceId: Long?,
+    @ColumnInfo(name = "cover_media_id") val coverMediaId: Long?,
+    @ColumnInfo(name = "cover_pinned") val coverPinned: Boolean,
+    @ColumnInfo(name = "photo_count") val photoCount: Int,
+    @ColumnInfo(name = "is_me") val isMe: Boolean,
+    val hidden: Boolean,
+    @ColumnInfo(name = "pending_review") val pendingReview: Int,
+)
+
+/** A review candidate: the face plus the cell fields of its photo. */
+data class ReviewRow(
+    val id: Long,
+    @ColumnInfo(name = "media_id") val mediaId: Long,
+    @ColumnInfo(name = "box_l") val boxLeft: Float,
+    @ColumnInfo(name = "box_t") val boxTop: Float,
+    @ColumnInfo(name = "box_r") val boxRight: Float,
+    @ColumnInfo(name = "box_b") val boxBottom: Float,
+    val quality: Float?,
+    @ColumnInfo(name = "size_px") val sizePx: Int,
+    val frontal: Boolean,
+    val sharp: Boolean,
+    val occluded: Boolean,
+    @ColumnInfo(name = "person_id") val personId: Long?,
+    @ColumnInfo(name = "cluster_id") val clusterId: Long?,
+    val assignment: Int,
+    val uri: String,
+    val revision: Long,
+)
+
+private const val PERSON_SELECT =
+    """
+    SELECT p.id, p.name, p.cover_face_id,
+           (SELECT f.media_id FROM faces f WHERE f.id = p.cover_face_id) AS cover_media_id,
+           p.cover_pinned, p.photo_count, p.is_me, p.hidden, p.pending_review
+    FROM persons p
+    """
+
+@Dao
+interface PeopleDao {
+    /** Named first by name, then unnamed by photo count. */
+    @Query(
+        "$PERSON_SELECT WHERE (:includeHidden = 1 OR p.hidden = 0) AND p.photo_count > 0 " +
+            "ORDER BY (p.name IS NULL) ASC, p.name COLLATE NOCASE ASC, p.photo_count DESC, p.id ASC"
+    )
+    fun observePeople(includeHidden: Boolean): Flow<List<PersonRow>>
+
+    @Query("$PERSON_SELECT WHERE p.id = :id") fun observePerson(id: Long): Flow<PersonRow?>
+
+    @Query("$PERSON_SELECT WHERE p.is_me = 1 LIMIT 1") fun observeMe(): Flow<PersonRow?>
+
+    @Query("SELECT * FROM persons WHERE is_me = 1 LIMIT 1") suspend fun me(): PersonEntity?
+
+    @Query("SELECT * FROM persons WHERE id = :id") suspend fun person(id: Long): PersonEntity?
+
+    @Query("SELECT * FROM persons WHERE id IN (:ids)") suspend fun persons(ids: List<Long>): List<PersonEntity>
+
+    @Insert suspend fun insertPerson(row: PersonEntity): Long
+
+    @Update suspend fun updatePerson(row: PersonEntity)
+
+    @Upsert suspend fun upsertPersons(rows: List<PersonEntity>)
+
+    @Query("DELETE FROM persons WHERE id IN (:ids)") suspend fun deletePersons(ids: List<Long>)
+
+    @Query("UPDATE persons SET is_me = 0 WHERE is_me = 1") suspend fun clearMe()
+
+    /**
+     * Recomputes photo count, review count and (unless pinned) the cover for [ids]. Counts visible
+     * photos only; runs per affected person at correction time (index `(person_id, sort_key,
+     * media_id)`), never over the whole library.
+     */
+    @Query(
+        """
+        UPDATE persons SET
+          photo_count = (SELECT COUNT(DISTINCT f.media_id) FROM faces f
+                         JOIN media m ON m.id = f.media_id
+                         WHERE f.person_id = persons.id AND f.assignment IN (1, 2, 3)
+                           AND m.accessible = 1 AND m.hidden = 0),
+          pending_review = (SELECT COUNT(*) FROM faces f
+                            WHERE f.person_id = persons.id AND f.assignment = 1 AND f.ambiguous = 1),
+          cover_face_id = CASE WHEN cover_pinned = 1 AND cover_face_id IS NOT NULL
+                                AND EXISTS (SELECT 1 FROM faces c WHERE c.id = persons.cover_face_id
+                                            AND c.person_id = persons.id)
+                               THEN cover_face_id
+                               ELSE (SELECT f.id FROM faces f JOIN media m ON m.id = f.media_id
+                                     WHERE f.person_id = persons.id AND f.assignment IN (1, 2, 3)
+                                       AND m.accessible = 1 AND m.hidden = 0
+                                     ORDER BY IFNULL(f.quality, 0) DESC, f.sort_key DESC LIMIT 1)
+                          END,
+          updated_at = :now
+        WHERE id IN (:ids)
+        """
+    )
+    suspend fun refreshPersons(ids: List<Long>, now: Long)
+
+    // ---- faces ----
+
+    @Query("SELECT * FROM faces WHERE media_id = :mediaId AND assignment != 5 ORDER BY box_t, box_l")
+    fun observeFacesIn(mediaId: Long): Flow<List<FaceEntity>>
+
+    @Query("SELECT * FROM faces WHERE media_id = :mediaId") suspend fun facesIn(mediaId: Long): List<FaceEntity>
+
+    @Query("SELECT * FROM faces WHERE id = :id") suspend fun face(id: Long): FaceEntity?
+
+    @Query("SELECT * FROM faces WHERE id IN (:ids)") suspend fun faces(ids: List<Long>): List<FaceEntity>
+
+    @Query("SELECT * FROM faces WHERE person_id IN (:personIds)")
+    suspend fun facesOf(personIds: List<Long>): List<FaceEntity>
+
+    @Insert suspend fun insertFace(row: FaceEntity): Long
+
+    @Insert suspend fun insertFaces(rows: List<FaceEntity>): List<Long>
+
+    @Upsert suspend fun upsertFaces(rows: List<FaceEntity>)
+
+    @Query("DELETE FROM faces WHERE id IN (:ids)") suspend fun deleteFaces(ids: List<Long>)
+
+    @Query(
+        """
+        SELECT f.id, f.media_id, f.box_l, f.box_t, f.box_r, f.box_b, f.quality, f.size_px,
+               f.frontal, f.sharp, f.occluded, f.person_id, f.cluster_id, f.assignment,
+               m.uri, m.revision
+        FROM faces f JOIN media m ON m.id = f.media_id
+        WHERE f.assignment = 1 AND f.ambiguous = 1
+          AND (:personId IS NULL OR f.person_id = :personId)
+          AND m.accessible = 1 AND m.hidden = 0
+        ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT :limit
+        """
+    )
+    fun observeReview(personId: Long?, limit: Int): Flow<List<ReviewRow>>
+
+    /** Person photo page; built by the data layer with row-value keyset SQL. */
+    @RawQuery suspend fun page(query: RoomRawQuery): List<TimelineRow>
+
+    // ---- clusters ----
+
+    @Query("SELECT * FROM face_clusters WHERE person_id = :personId ORDER BY face_count DESC, id ASC")
+    fun observeClusters(personId: Long): Flow<List<FaceClusterEntity>>
+
+    @Query("SELECT * FROM face_clusters WHERE person_id IN (:personIds)")
+    suspend fun clustersOf(personIds: List<Long>): List<FaceClusterEntity>
+
+    @Query("SELECT * FROM face_clusters WHERE id IN (:ids)")
+    suspend fun clustersOfIds(ids: List<Long>): List<FaceClusterEntity>
+
+    @Query("SELECT * FROM faces WHERE cluster_id = :clusterId")
+    suspend fun facesInCluster(clusterId: Long): List<FaceEntity>
+
+    @Upsert suspend fun upsertClusters(rows: List<FaceClusterEntity>)
+
+    @Insert suspend fun insertCluster(row: FaceClusterEntity): Long
+
+    // ---- constraints ----
+
+    @Query("SELECT * FROM face_constraints WHERE face_id IN (:faceIds)")
+    suspend fun constraintsFor(faceIds: List<Long>): List<FaceConstraintEntity>
+
+    @Query("SELECT * FROM face_constraints WHERE person_id IN (:personIds)")
+    suspend fun constraintsOf(personIds: List<Long>): List<FaceConstraintEntity>
+
+    @Insert suspend fun insertConstraints(rows: List<FaceConstraintEntity>): List<Long>
+
+    @Upsert suspend fun upsertConstraints(rows: List<FaceConstraintEntity>)
+
+    @Query("DELETE FROM face_constraints WHERE id IN (:ids)") suspend fun deleteConstraints(ids: List<Long>)
+
+    // ---- purge (consent withdrawn with purge) ----
+
+    @Query("DELETE FROM face_constraints") suspend fun purgeConstraints()
+
+    @Query("DELETE FROM face_clusters") suspend fun purgeClusters()
+
+    @Query("DELETE FROM faces") suspend fun purgeFaces()
+
+    @Query("DELETE FROM persons") suspend fun purgePersons()
+
+    @Query("UPDATE faces SET embedding = NULL") suspend fun purgeEmbeddings()
+}

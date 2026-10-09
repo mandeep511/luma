@@ -1,0 +1,148 @@
+package app.luma.core.data.ml
+
+import app.luma.core.model.IndexSpace
+import app.luma.core.model.IndexingPhase
+import app.luma.core.model.MediaId
+import app.luma.core.model.NormBox
+import app.luma.core.model.SearchUnavailable
+import app.luma.core.model.WaitReason
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
+/**
+ * The data layer's only view of the ML runtime (`:core:ml`, docs/architecture/ml-runtime.md §8).
+ * Repositories talk to this small adapter, never to `Ml` directly, so the runtime's exact names can
+ * change in one file ([CoreMlGateway]). All calls are main-safe; none blocks a gesture.
+ *
+ * Results that the runtime produces in bulk (image vectors, OCR text, faces) arrive through the
+ * `*Updates` flows and are committed to the catalog by [MlResultsBridge].
+ */
+interface MlGateway {
+    /**
+     * Query text to a 256-D, L2-normalized embedding (EmbeddingGemma 2, Matryoshka-truncated).
+     * [supersede] cancels an older in-flight job with the same key (search-as-you-type).
+     */
+    suspend fun embedText(text: String, supersede: String?): Embedding
+
+    /** Example-image or region query vector; falls back to the stored vector when [region] is null. */
+    suspend fun embedRegion(mediaId: MediaId, region: NormBox?, supersede: String?): Embedding
+
+    /** "Search is likely" (press-down on the search circle). Cheap, idempotent. */
+    fun hintSearchLikely()
+
+    /** Faces in one photo at Visible priority ("Understand this photo now"). */
+    suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>?
+
+    /** Garment observations in one photo, Bulk priority unless [visible]. */
+    suspend fun detectGarments(mediaId: MediaId, visible: Boolean): List<GarmentDetection>?
+
+    /** Embedding for a garment region (wardrobe retrieval); null when unavailable. */
+    suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray?
+
+    /** Coverage per analysis space from the runtime's durable ledger; null when unknown. */
+    fun coverage(space: IndexSpace): Flow<SpaceProgress>
+
+    /** Coarse runtime state for indexing status. */
+    val runtime: Flow<RuntimeSnapshot>
+
+    /** Durable library indexing for every enabled space. Idempotent. */
+    suspend fun enqueueLibraryIndex()
+
+    /** "Finish now": the only foreground-service path. */
+    suspend fun finishNow(): Boolean
+
+    suspend fun pause(): Boolean
+
+    suspend fun resume(): Boolean
+
+    /** Image vectors committed by bulk indexing, in commit order. */
+    fun imageVectorUpdates(): Flow<List<VectorUpdate>> = emptyFlow()
+
+    /** OCR text committed by bulk indexing. */
+    fun ocrUpdates(): Flow<List<OcrUpdate>> = emptyFlow()
+
+    /** Face observations (with identity vectors and cluster proposals) committed by bulk indexing. */
+    fun faceUpdates(): Flow<List<FaceAnalysis>> = emptyFlow()
+}
+
+sealed interface Embedding {
+    class Ok(val vector: FloatArray, val model: String) : Embedding
+
+    data class Unavailable(val reason: SearchUnavailable) : Embedding
+}
+
+data class SpaceProgress(val done: Int, val total: Int)
+
+data class RuntimeSnapshot(
+    val phase: IndexingPhase,
+    val waitingFor: WaitReason?,
+    val etaMinutes: Int?,
+) {
+    companion object {
+        val Idle = RuntimeSnapshot(IndexingPhase.Idle, null, null)
+    }
+}
+
+class FaceDetection(
+    val box: NormBox,
+    /** 0..1, detector usefulness for identity. */
+    val quality: Float,
+    val sizePx: Int,
+    val frontal: Boolean,
+    val sharp: Boolean,
+    val occluded: Boolean,
+    /** Identity vector (int8 512-D per ml-runtime §15), when computed. */
+    val embedding: ByteArray?,
+)
+
+class GarmentDetection(
+    val box: NormBox,
+    /** `GarmentCategory` name, null when the detector abstained. */
+    val category: String?,
+    val score: Float,
+    /** Face/person instance attribution, when the runtime could tell. */
+    val wearerFaceBox: NormBox?,
+    val vector: FloatArray?,
+)
+
+class VectorUpdate(val mediaId: MediaId, val model: String, val vector: FloatArray)
+
+class OcrUpdate(val mediaId: MediaId, val text: String, val version: String)
+
+class FaceAnalysis(
+    val mediaId: MediaId,
+    val faces: List<FaceDetection>,
+    /** Cluster proposal per face (same order), runtime-local cluster keys; null = unclustered. */
+    val clusterKeys: List<Long?>,
+    /** Per-face "unsure" flags for the review queue (same order). */
+    val ambiguous: List<Boolean>,
+)
+
+/** A gateway for tests and for builds where the ML runtime is not wired yet. */
+class UnavailableMlGateway : MlGateway {
+    override suspend fun embedText(text: String, supersede: String?): Embedding =
+        Embedding.Unavailable(SearchUnavailable.ModelMissing)
+
+    override suspend fun embedRegion(mediaId: MediaId, region: NormBox?, supersede: String?): Embedding =
+        Embedding.Unavailable(SearchUnavailable.ModelMissing)
+
+    override fun hintSearchLikely() = Unit
+
+    override suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>? = null
+
+    override suspend fun detectGarments(mediaId: MediaId, visible: Boolean): List<GarmentDetection>? = null
+
+    override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
+
+    override fun coverage(space: IndexSpace): Flow<SpaceProgress> = emptyFlow()
+
+    override val runtime: Flow<RuntimeSnapshot> = kotlinx.coroutines.flow.flowOf(RuntimeSnapshot.Idle)
+
+    override suspend fun enqueueLibraryIndex() = Unit
+
+    override suspend fun finishNow(): Boolean = false
+
+    override suspend fun pause(): Boolean = false
+
+    override suspend fun resume(): Boolean = false
+}
