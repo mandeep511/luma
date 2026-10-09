@@ -1,19 +1,19 @@
-# AI-image provenance: detection signals and Luma design
+# AI-image provenance: detection signals and Gallery design
 
-Status: research, 9 October 2026. Nothing here is built. Facts are tagged **[V]** verified in a source fetched this session, **[S]** reported by secondary or press sources only (primary page blocked or unavailable), **[K]** background knowledge not re-checked today, **[?]** unverified or conflicting. Re-check **[S]/[K]/[?]** rows before code depends on them. Read with `../architecture/ml-runtime.md` (scheduler, DAG, ledger), `../architecture/generation-providers.md` (Luma's own generated images) and `../spec.md` (viewer Details).
+Status: research, 9 October 2026. Nothing here is built. Facts are tagged **[V]** verified in a source fetched this session, **[S]** reported by secondary or press sources only (primary page blocked or unavailable), **[K]** background knowledge not re-checked today, **[?]** unverified or conflicting. Re-check **[S]/[K]/[?]** rows before code depends on them. Read with `../architecture/ml-runtime.md` (scheduler, DAG, ledger), `../architecture/generation-providers.md` (Gallery's own generated images) and `../spec.md` (viewer Details).
 
 ## 1. Summary
 
-- **No single signal answers "is this AI-generated?".** Every reliable signal only proves *positive* provenance from a cooperating generator. Absence proves nothing. Luma shows evidence and its strength, never a verdict on "real".
+- **No single signal answers "is this AI-generated?".** Every reliable signal only proves *positive* provenance from a cooperating generator. Absence proves nothing. Gallery shows evidence and its strength, never a verdict on "real".
 - **On-device today:** C2PA manifest read and signature validation (c2pa-android), IPTC/XMP `DigitalSourceType` and EXIF/XMP generator tags (own parser), and an optional open classifier (weak, not recommended as a label).
 - **Needs a remote service or is closed:** SynthID. Google opened the SynthID Detector web portal to everyone on 7 Oct 2026, but it is upload-only, quota-limited, with no public API. The Google Cloud detection API is a trusted-partner preview. There is no offline SynthID detector.
 - **OpenAI** now embeds C2PA *and* a SynthID watermark in ChatGPT, Codex and API images (announced May 2026), so one detector covers Google, OpenAI, NVIDIA and Kakao, but only Google holds it.
 - **Open watermark decoders exist** (Adobe TrustMark MIT, Meta Video Seal/PixelSeal MIT) but detect only images marked with *that exact system*. No major image generator is confirmed to use them for AI labeling, so they add little to a gallery today.
-- **C2PA survives only when the file is untouched.** Social apps, screenshots and most re-encodes strip it. SynthID is designed to survive those, which is why the two are complementary, and why Luma can only see SynthID through the user.
+- **C2PA survives only when the file is untouched.** Social apps, screenshots and most re-encodes strip it. SynthID is designed to survive those, which is why the two are complementary, and why Gallery can only see SynthID through the user.
 
 ## 2. Invisible watermarks
 
-| System | Who uses it for AI images | Public detector? | Open weights/code, license | Mobile-feasible for Luma | Source |
+| System | Who uses it for AI images | Public detector? | Open weights/code, license | Mobile-feasible for Gallery | Source |
 |---|---|---|---|---|---|
 | **Google SynthID (image)** | Google (Gemini/Imagen/Nano Banana, Photos Magic Editor edits [S]); since May 2026 also OpenAI, NVIDIA, Kakao; Apple announced as upcoming [S] | **Web only:** synthid.com, opened to all 7 Oct 2026, English, images/video/audio, daily quota enforced via 24 h upload signature, ToS forbids scraping and quota evasion, binary "watermark detected / not detected", uploaded media deleted after result. **Gemini app** can also check an uploaded image for Google SynthID. **No public API.** | **No.** Detector and keys are held by Google DeepMind and are not an open standard. SynthID-Text was open-sourced (text only, irrelevant here) [K] | **No** on-device. Remote only, and only through Google's own UI | [Unite.ai on 7 Oct launch](https://www.unite.ai/google-opens-synthid-detector-globally-with-partner-ai-content-checks/) [S], [Google: Gemini app verification](https://blog.google/innovation-and-ai/products/ai-image-verification-gemini-app/) [V], [C2PA Viewer: adopters, detector not open](https://c2paviewer.com/articles/openai-google-c2pa-synthid-2026) [S] |
 | **Google Cloud Content Detection API** | Business customers | **Preview, trusted partners only** (Shutterstock, Snap, Canva and others); REST, JPEG/PNG/WebP; early-access request form; described as ML analysis of pixel artifacts, i.e. possibly a classifier, not only a SynthID reader. Status after May 2026 unconfirmed | No | Remote; a hobby app is unlikely to qualify. Apply only if the user wants, treat as optional future | [InfoQ](https://www.infoq.com/news/2026/05/google-synthid-content-detection/) [V] |
@@ -24,14 +24,14 @@ Status: research, 9 October 2026. Nothing here is built. Facts are tagged **[V]*
 | **Microsoft, Digimarc, Steg.AI, IMATAG** | Microsoft attaches C2PA in Designer/Azure OpenAI [K]; others are commercial watermark vendors | Vendor APIs / paid SDKs | Closed | No, and not integrable for a hobby app | [K] |
 | **Midjourney, Stability, Black Forest Labs, ByteDance** | No credible primary source found for invisible watermarks. Hosted Stability API reportedly adds C2PA; local SD/Flux installs add none [?] | n/a | n/a | n/a | [Search results were SEO blogs; no primary source] |
 
-**Terms for a third-party app.** Automating synthid.com or Verify (headless upload, scraping, multiple accounts) violates the quota and anti-scraping terms and uploads the user's private photos to a third party. Luma must not do it. The acceptable pattern is **user-initiated hand-off**: share/Open-with the image to the Gemini app, or open synthid.com in a browser, with a clear "this uploads the photo to Google" notice, and let the user record the outcome as a manual, user-attested note.
+**Terms for a third-party app.** Automating synthid.com or Verify (headless upload, scraping, multiple accounts) violates the quota and anti-scraping terms and uploads the user's private photos to a third party. Gallery must not do it. The acceptable pattern is **user-initiated hand-off**: share/Open-with the image to the Gemini app, or open synthid.com in a browser, with a clear "this uploads the photo to Google" notice, and let the user record the outcome as a manual, user-attested note.
 
 ## 3. Provenance metadata
 
 | Signal | Who writes it | On-device read | Strength | Notes |
 |---|---|---|---|---|
 | **C2PA Content Credentials** (signed manifest, JUMBF in JPEG APP11, PNG caBX, HEIF/AVIF boxes, WebP, MP4) | OpenAI (since 2024 [K]; now conformant [S]), Google (Nano Banana Pro images in Gemini app, Vertex AI, Ads [V]), Adobe Firefly [K], Microsoft [K], **Pixel 10 Camera** (every photo, hardware-backed, C2PA Assurance Level 2, with on-device timestamps), **Samsung Galaxy S25** (AI-edited photos only: Generative Edit, Sketch to Image, Portrait Studio and similar) | **c2pa-android** (Kotlin/JNI over c2pa-rs): Apache-2.0 or MIT, minSdk 28, JitPack `com.github.contentauth:c2pa-android:1.0.0`, `C2PA.readFile(path)` or `Reader.fromStream(mime, stream).json()`. Trust-list and offline-validation config is **not documented in the README**, so confirm in the API reference and c2pa-rs `Settings` (trust anchors, OCSP, timestamp). README mentions building against unreleased c2pa-rs, so treat as young | **Highest** when signature validates and signer is on a trust list. A valid but untrusted signer is "signed, signer unknown" | Metadata is lost on re-encode/screenshot/social upload. Midjourney C2PA support is [?] |
-| **IPTC `Iptc4xmpExt:DigitalSourceType`** (XMP) | Many tools incl. Google Photos AI edits [S], reportedly Midjourney [?], Luma | Own XMP packet parser (cheap) | Unsigned, trivially forged or stripped. Evidence, not proof | Values (vocabulary `http://cv.iptc.org/newscodes/digitalsourcetype/`): `trainedAlgorithmicMedia` (fully AI), `compositeWithTrainedAlgorithmicMedia` (partly AI), `algorithmicMedia`, `digitalCapture`, `computationalCapture` (phone computational photo, **not** AI-generated). URIs [K]; the IPTC guide fetch truncated before them, verify against `cv.iptc.org` |
+| **IPTC `Iptc4xmpExt:DigitalSourceType`** (XMP) | Many tools incl. Google Photos AI edits [S], reportedly Midjourney [?] | Own XMP packet parser (cheap) | Unsigned, trivially forged or stripped. Evidence, not proof | Values (vocabulary `http://cv.iptc.org/newscodes/digitalsourcetype/`): `trainedAlgorithmicMedia` (fully AI), `compositeWithTrainedAlgorithmicMedia` (partly AI), `algorithmicMedia`, `digitalCapture`, `computationalCapture` (phone computational photo, **not** AI-generated). URIs [K]; the IPTC guide fetch truncated before them, verify against `cv.iptc.org` |
 | **XMP / EXIF / PNG text chunks** | Local tools: A1111/ComfyUI/InvokeAI write `parameters`, `prompt`/`workflow` PNG text chunks; EXIF `Software`, `ImageDescription`, `UserComment`; XMP `CreatorTool` | Own parser | Weak-to-medium: a `parameters` chunk with sampler/seed strongly implies local SD generation but is user-removable | Cheap and high yield for hobbyist libraries |
 | **Android platform** | Pixel/Samsung camera apps and Google Photos write credentials | No Android 16 platform C2PA API found. Google's own guidance is a sample app (`c2pa-android-example`), not an OS API | n/a | Google Photos shows credential info for Pixel 10 captures and AI edits; exact UI strings unverified, test on a Pixel 10 |
 
@@ -53,7 +53,7 @@ Sources: [CAI c2pa-android](https://opensource.contentauthenticity.org/docs/c2pa
 |---|---|---|---|---|
 | Copy/move/rename | Yes | Yes | Yes | Yes |
 | Lossless transfer (SAF, cable, Drive file) | Yes | Yes | Yes | Yes |
-| Re-save by Luma editor/export | **Lost unless Luma re-signs** (hard binding breaks) | Lost unless copied | Mostly yes | Degrades |
+| Re-save by Gallery editor/export | **Lost** (hard binding breaks; Gallery does not re-sign) | Lost unless copied | Mostly yes | Degrades |
 | Resize / crop / recompress | Lost | Usually lost | Designed to survive; vendor benchmark 99.72% TPR at 0.1% FPR across transformations [S]; 300 recompress/resize iterations still detected in one test [S] | Degrades |
 | Screenshot | Lost (no manifest in a screenshot) | Lost | Designed to survive [S] | Degrades |
 | Instagram/WhatsApp/X upload and re-download | Stripped by 7 of 8 platforms in a Washington Post test [S]; WhatsApp business flow kept it [?] | Stripped | Expected to survive, but no controlled platform test found [?] | Degrades |
@@ -61,11 +61,11 @@ Sources: [CAI c2pa-android](https://opensource.contentauthenticity.org/docs/c2pa
 
 Implication: a screenshot or social-media copy of a Gemini or ChatGPT image has **no readable signal on device**. Only the SynthID portal can flag it, via user hand-off.
 
-## 6. Design for Luma
+## 6. Design for Gallery
 
 ### 6.1 Signal precedence and states
 
-Precedence (highest wins; lower signals never override a higher one, they only add detail):
+Gallery's own generated images are known first-hand from the database (§6.5) and never go through detection. For everything else, precedence (highest wins; lower signals never override a higher one, they only add detail):
 
 1. Signed **C2PA**, validated, with `digitalSourceType` in the actions or assertions
 2. **Invisible watermark** result (today only user-attested SynthID; later a decoder if a generator adopts an open one)
@@ -74,16 +74,17 @@ Precedence (highest wins; lower signals never override a higher one, they only a
 
 | State (stored enum) | Trigger | Grid cue | Details panel wording (calm, evidence-first) |
 |---|---|---|---|
+| `AI_LUMA` | Database record: Gallery generated this image (§6.5) | Same glyph as `AI_VERIFIED` | "Generated in Gallery with {provider} · {model} on {date}. Recorded by Gallery, not stored in the file." |
 | `AI_VERIFIED` | Valid C2PA, source type `trainedAlgorithmicMedia` | Small quiet glyph, on grid optional per setting | "Made with AI. Content Credentials from {issuer}, signature valid. Tool: {generator}. Signed {date}." |
 | `AI_EDITED` | Valid C2PA with AI edit action, or `compositeWithTrainedAlgorithmicMedia` | Same glyph, edited variant | "Edited with AI. {tool} changed parts of this photo. See edit history." |
-| `AI_WATERMARK_USER` | User recorded a SynthID/Verify positive | Glyph | "SynthID watermark detected (you checked this on {date} using {Google/OpenAI}). Luma cannot verify this itself." |
+| `AI_WATERMARK_USER` | User recorded a SynthID/Verify positive | Glyph | "SynthID watermark detected (you checked this on {date} using {Google/OpenAI}). Gallery cannot verify this itself." |
 | `AI_TAGGED` | Unsigned IPTC/XMP/EXIF/PNG-chunk claims AI | Glyph, lighter | "Labelled as AI-generated by the file's metadata ({field}: {value}). Metadata is not signed and can be edited." |
 | `CAMERA_CREDENTIALED` | Valid C2PA from a camera claim (Pixel 10, Leica etc.), no AI action | None on grid | "Captured by {device}. Content Credentials valid. No AI edits recorded." |
 | `LIKELY_AI_CLASSIFIER` (optional) | Classifier above calibrated threshold, nothing above | None on grid | "No credentials found. Visual patterns resemble AI-generated images. This is an estimate and can be wrong." |
 | `SIGNED_UNTRUSTED` | Manifest parses, signer not on trust list or validation failed | Glyph, outline style | "Has Content Credentials, but the signer could not be verified." (Validation failures say what failed.) |
 | `NO_SIGNALS` (default) | Nothing found | None | "No provenance information found. This does not mean the image is real or unedited." Never "Not AI". |
 
-Rules: one line of summary plus "Show evidence" disclosure listing each signal, its source, validity, confidence tier (Verified / Tagged / Estimated) and a checked-at date with detector version. No percentages for anything except the classifier, and even there prefer words. Never red, never warnings; use the neutral tokens from `../design-tokens.md` provenance tags. Details is the home (viewer info sheet); the grid glyph is a setting, default off except `AI_VERIFIED/AI_EDITED`.
+Rules: one line of summary plus "Show evidence" disclosure listing each signal, its source, validity, confidence tier (Verified / Tagged / Estimated) and a checked-at date with detector version. No percentages for anything except the classifier, and even there prefer words. Never red, never warnings; use the neutral tokens from `../design-tokens.md` provenance tags. Details is the home (viewer info sheet); the grid glyph is a setting, default off except `AI_LUMA`, `AI_VERIFIED` and `AI_EDITED`.
 
 "Check with Google/OpenAI" action in Details (for `NO_SIGNALS` and `AI_TAGGED`): sheet explains the photo will be uploaded to that service, then hands off through the share intent or browser. The user may then tap "Mark as checked: watermark found / not found". Not-found is stored but shown as "You checked on {date}: no SynthID watermark found" and does not change the state.
 
@@ -95,7 +96,7 @@ Rules: one line of summary plus "Show evidence" disclosure listing each signal, 
 - **Opportunistic, C4:** classifier node (if enabled, decoding at original resolution, maintenance window only); re-validation when the trust list changes.
 - `node_key = H(prov.meta, parser_version, c2pa_lib_version, trust_list_version, fp)`. A trust-list or library update invalidates only validity, not parsed claims (early-cutoff: unchanged output keeps downstream keys).
 - Files without a head-readable manifest because the image is a downscaled thumbnail are never analysed from thumbnails. The node always reads the original via MediaStore/SAF. No network access in this job, ever. The remote hand-off exists only as an explicit user action.
-- Provenance of **edited versions in Luma**: when the user exports a version, either carry forward as a new manifest with the original as ingredient plus `c2pa.edited`, or, if signing is off, store lineage in the DB (`origin_asset_fp`, inherited state "Based on an image with Content Credentials") so the original's evidence is not silently dropped.
+- Provenance of **edited versions in Gallery**: Gallery writes no manifest on export, so it stores lineage in the DB (`origin_asset_fp`, inherited state "Based on an image with Content Credentials") so the original's evidence is not silently dropped.
 
 ### 6.3 Database (Room, new migration)
 
@@ -117,7 +118,7 @@ Table `ai_provenance`, one row per content fingerprint (survives moves; keyed li
 | `parser_ver`, `trust_ver`, `checked_at` | | invalidation |
 | `skip_reason` | text null | per ml-runtime ledger convention |
 
-Indexes: `(state)` for the filter; a partial index on `state IN (AI_*)`. Add `generated_render.provenance` link for Luma's own images (they are `AI_VERIFIED` by construction).
+Indexes: `(state)` for the filter; a partial index on `state IN (AI_*)`. Add a `generated_render.provenance` link for Gallery's own images (they are `AI_LUMA` by construction).
 
 ### 6.4 Search and filter
 
@@ -125,22 +126,21 @@ Indexes: `(state)` for the filter; a partial index on `state IN (AI_*)`. Add `ge
 - Natural-language search ("AI images") maps to the same filter, not to embeddings, so results show their evidence tier.
 - Empty state: "Only images that carry credentials or labels can be found. Screenshots and shared copies often lose them."
 
-### 6.5 Labelling Luma's own generated images
+### 6.5 Gallery's own generated images
 
-Already decided in `generation-providers.md` (DG7): no visible mark, metadata only. Concretely, on save and on export/share (not necessarily on the internal cache):
+Gallery adds **no visible mark and no embedded metadata** to generated images: no C2PA manifest, and no IPTC or XMP written by Gallery (`generation-providers.md`, G7). The file Gallery saves, exports or shares contains exactly the bytes the provider returned.
 
-1. **C2PA manifest** via c2pa-android signing: action `c2pa.created` with `digitalSourceType = trainedAlgorithmicMedia` (or `compositeWithTrainedAlgorithmicMedia` when a real photo is partly regenerated), `generator`/software agent "Luma", provider and model in an assertion, source asset hashes as ingredients for edits.
-2. **IPTC/XMP:** `Iptc4xmpExt:DigitalSourceType` with the same URI, plus `xmp:CreatorTool = Luma`, and the provider/model in a Luma-namespaced field.
-3. **Preserve** provider-added credentials: when the provider returns a C2PA manifest or SynthID pixels, keep the file bytes or add Luma as a later claim with the provider's as ingredient; never strip. SynthID lives in pixels, so avoid lossy re-encode where possible.
-4. Signing certificate caveat: a self-generated key is **not on any C2PA trust list**, so other validators will show "unknown signer" until Luma obtains a conformant certificate. The label still serves its disclosure purpose, and Luma's own reader recognises its own key as `AI_VERIFIED (Luma)`. Keep the key in Android Keystore, hardware-backed where available. Whether the trust-list process is realistic for a personal AGPL app is an open question.
-5. EU AI Act transparency obligations reportedly apply from August 2026 and do not mandate C2PA specifically [?]. Luma is personal and non-commercial, so not a design driver, but the metadata approach is consistent.
+1. **Database only.** Gallery records "generated by Gallery" (provider, model, settings, source items, time) in its own database (`generated_render`, linked from `ai_provenance`, state `AI_LUMA`). It appears through the in-app AI-info indicator and Details (§6.1), not in the file.
+2. **Provider signals are left as returned.** If the provider embeds a signal Gallery does not control, such as SynthID in the pixels or a C2PA manifest in the returned bytes, Gallery neither adds to it nor strips it. Details can say the provider's signal is present when Gallery's reader finds it. Any lossy re-encode would damage a pixel watermark, so Gallery does not re-encode generated results.
+3. **Consequence.** Once a generated image leaves Gallery, only the provider's own signals identify it. This is an accepted trade-off for a personal, non-commercial app; the in-app record is the only Luma-specific provenance.
+4. EU AI Act transparency obligations reportedly apply from August 2026 and do not mandate C2PA specifically [?]. Gallery is personal and non-commercial, so this is not a design driver.
 
 ### 6.6 Phasing
 
 | Phase | Scope |
 |---|---|
-| P1 | `prov.meta` cheap pass (XMP/EXIF/PNG text/IPTC), `ai_provenance` table, Details row, filter, own-image labelling via IPTC/XMP |
-| P1.5 | c2pa-android read and validation with a bundled trust list (decide on offline trust refresh), states `AI_VERIFIED`, `AI_EDITED`, `CAMERA_CREDENTIALED`, `SIGNED_UNTRUSTED`; C2PA signing of own exports |
+| P1 | `prov.meta` cheap pass (XMP/EXIF/PNG text/IPTC), `ai_provenance` table, Details row, filter, `AI_LUMA` state for own images from the database |
+| P1.5 | c2pa-android read and validation with a bundled trust list (decide on offline trust refresh), states `AI_VERIFIED`, `AI_EDITED`, `CAMERA_CREDENTIALED`, `SIGNED_UNTRUSTED` |
 | P2 | User hand-off to synthid.com / Gemini / Verify with attested result |
 | Later, only if measured | Classifier slot, opt-in; TrustMark decoder if a real corpus shows hits; Google Cloud API only if access is granted and the user opts into remote checks |
 

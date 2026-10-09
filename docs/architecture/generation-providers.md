@@ -1,6 +1,6 @@
-# Luma generation providers: architecture
+# Gallery generation providers: architecture
 
-Status: proposed design, 9 October 2026. Nothing here is built. API facts below were read from vendor docs on this date; model IDs and prices drift monthly, so every ID is *(verify at build time)* and the app never hard-codes one (it discovers models at runtime, §2.4). Where only third-party pages were found, the table says so.
+Status: proposed design, 9 October 2026; decisions DG1–DG9 are settled (§7). Nothing here is built. API facts below were read from vendor docs on this date; model IDs and prices drift monthly, so every ID is *(verify at build time)* and the app never hard-codes one (it discovers models at runtime, §2.4). Where only third-party pages were found, the table says so.
 
 Read with: `ml-runtime.md` (§1 job model, §9 failures, §11 cloud generation, §15 D6), `../spec.md` (Wardrobe, screens 19/20, "Local indexing consent and deliberate cloud generation are separate controls"), `../research/wardrobe-research.md`, `../research/model-research.md`.
 
@@ -12,14 +12,14 @@ Product frame (unchanged by this doc): generation is an **optional presentation 
 
 | # | Decision | Why |
 |---|---|---|
-| G1 | Generation goes through one `ImageGenProvider` interface with three adapter families: **OpenAI-compatible Images**, **OpenRouter**, **LocalOnDevice**. | Covers hosted APIs, self-hosted servers and the ≥12 GB local path (D6) behind one contract. |
-| G2 | MVP = OpenAI-compatible adapter (`/v1/images/generations` + `/v1/images/edits`) **and** OpenRouter (`/api/v1/images`, same family of shape but its own JSON). | OpenAI shape is the de facto standard; OpenRouter gives many models behind one key. |
+| G1 | Generation goes through one `ImageGenProvider` interface with four adapter families: **OpenAI-compatible Images**, **OpenRouter**, **Gemini native**, **LocalOnDevice**. | Covers hosted APIs, self-hosted servers and the ≥12 GB local path (D6) behind one contract. |
+| G2 | MVP = OpenAI-compatible adapter (`/v1/images/generations` + `/v1/images/edits`), OpenRouter (`/api/v1/images`, same family of shape but its own JSON) **and** Gemini native (`generateContent`, up to 14 reference images). | OpenAI shape is the de facto standard; OpenRouter gives many models behind one key; Gemini is the best-documented multi-reference API. |
 | G3 | Wardrobe outfit/ghost-mannequin needs **multi-reference edit**. Capability-gate it per provider+model; never assume. | Many "OpenAI-compatible" servers only do text-to-image. |
-| G4 | All network code lives in one module `:core:generation-remote`. It is the only module that declares `INTERNET`. A `noNetwork` build flavour omits it entirely. | Today the app has no network permission. Keep that provable. |
+| G4 | All network code lives in one module `:core:generation-remote`, the only module that declares `INTERNET`. There is **no** separate no-network build flavour: network-dependent features degrade gracefully at runtime and self-heal (§2.7). | One build to test and ship; the network boundary is a code boundary (§3.3). |
 | G5 | Keys: Android Keystore AES-GCM key wrapping a DataStore/Tink blob. **Not** `EncryptedSharedPreferences` (deprecated). Never logged, never in backups. | See §5.1. |
 | G6 | Remote jobs run on the existing **Net lane**; same priorities, supersession and cancellation as local jobs, no accelerator, no residency. | `ml-runtime.md` §1.1, §11. |
-| G7 | A mandatory **disclosure sheet** per request (what leaves, where, estimated cost). Default upload set = garment cutouts only; faces/full photos need a separate explicit opt-in. | Spec screen 19. |
-| G8 | Fallback is **offered, never silent** when it changes where data goes (remote -> remote ok within a user-ordered chain; remote -> local is a pure privacy gain and can be one tap; local -> remote always asks). | Privacy and trust. |
+| G7 | A detailed **disclosure** shown once per provider (what is uploaded, to whom, why), then a small non-bloating **indicator** on every request (§4.7). Default upload set = garment cutouts **plus the original photo** they came from (face/body reference). | Spec screen 19; fidelity needs the real person and garment context. |
+| G8 | On provider failure the app **asks** by default; switching from on-device to remote always asks by default. The setting **Switch automatically** (off by default) allows automatic fallback along the user's own chain. | Privacy and trust. |
 
 ---
 
@@ -33,8 +33,8 @@ Product frame (unchanged by this doc): generation is an **optional presentation 
 | **OpenAI Responses API** `image_generation` tool | yes | yes (URLs, base64, file IDs) | yes | `input_image_mask` | base64 `result` | partial images | Multi-turn editing; needs a "mainline" model + tool. Skip for MVP |
 | **OpenRouter Images API** `POST /api/v1/images` | yes | yes via `input_references` (URL or base64 data URL) | **yes if model's `supported_parameters` lists `input_references`**; count varies by provider | not documented | `data[].b64_json` + `media_type`, optional `usage.cost` | SSE `image_generation.partial_image/completed` when `supports_streaming` (n must be 1) | JSON body, not multipart. Models: `GET /api/v1/images/models` (+ `/{author}/{slug}/endpoints` for per-provider caps, passthrough, pricing). Examples named in docs: `openai/gpt-image-2`, `black-forest-labs/flux.2-pro`, `google/gemini-2.5-flash-image`, `bytedance-seed/seedream-4.5`. Failures return 502 and are **not billed**; paid calls need balance > $1 pre-auth else 402 |
 | **OpenRouter chat completions** (`modalities:["image","text"]`, `image_config`, images in `message.images`) | yes | yes (image parts in messages) | yes (several image parts) | no | data-URL in message | normal chat SSE | Older path, still the way Gemini-style models are reached. I could not re-read its docs page today (the current docs now document `/images`), so treat as secondary and verify before implementing. Not in MVP |
-| **Gemini API native** (`generateContent`, newer Interactions API) | yes | yes | **yes, up to 14 reference images** (Flash: 10 objects + 5 characters; Pro: 6 objects + 3 style) | conversational edit, no mask | inline base64 | stream | Model IDs on docs today: `gemini-nano-banana-2.1`, `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-image`, `gemini-3-pro-image`; all output carries **SynthID**. Best multi-reference fit for outfit composition |
-| **Gemini OpenAI-compat** `https://generativelanguage.googleapis.com/v1beta/openai/` | `images.generate` only (`prompt, model, n, size, response_format`; unknown params **silently ignored**) | **not documented** | n/a | n/a | b64/url | no | Beta. Usable as a text->image preset only; for wardrobe use OpenRouter or native later |
+| **Gemini API native** (`generateContent`, newer Interactions API) | yes | yes | **yes, up to 14 reference images** (Flash: 10 objects + 5 characters; Pro: 6 objects + 3 style) | conversational edit, no mask | inline base64 | stream | Model IDs on docs today: `gemini-nano-banana-2.1`, `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-image`, `gemini-3-pro-image`; all output carries **SynthID**. Best multi-reference fit for outfit composition; supported from the start (G2) |
+| **Gemini OpenAI-compat** `https://generativelanguage.googleapis.com/v1beta/openai/` | `images.generate` only (`prompt, model, n, size, response_format`; unknown params **silently ignored**) | **not documented** | n/a | n/a | b64/url | no | Beta. Usable as a text->image preset only; for wardrobe use Gemini native or OpenRouter |
 | **Together** `/v1/images/generations` | yes | FLUX Kontext via single `image_url` | single in docs | no | url or b64 | no | Edit is single-image in the docs found |
 | **fal.ai** queue API (`queue.fal.run/{model}`; status; result; cancel) | yes | per-model schema | per-model | per-model | **public CDN URLs** (expiring) | status polling/webhook | Non-OpenAI shape. Cancel only before start. Post-MVP adapter |
 | **Replicate** predictions API | yes | per-model schema | per-model (some `images[]`) | per-model | URL | poll / sync (60 s default) | Non-OpenAI shape. Post-MVP adapter |
@@ -54,7 +54,7 @@ Product frame (unchanged by this doc): generation is an **optional presentation 
 | LocalAI `ref_images`, vLLM-Omni edits | Yes on some models | Medium (docs vary by version) |
 | Gemini OpenAI-compat, Ollama, Together (docs found) | No / single only | Medium-High |
 
-### 1.3 Consequences for Luma
+### 1.3 Consequences for Gallery
 
 - The wardrobe jobs map to shapes as: **outfit preview** = N cutouts -> one image (multi-reference edit, prompt "arrange as a studio flat-lay / on a neutral mannequin, keep each garment unchanged"); **ghost mannequin** = 1-3 views of one garment -> one flat product shot (single or few-reference edit); **text-only restyle/background** = text->image or single edit.
 - Fidelity ("a render that changes a shirt is a failure", wardrobe research) is a model property, not an API property. Keep `fidelity: High` as a request hint: OpenAI `input_fidelity` exists for `gpt-image-1`/`1.5`-era models and is not supported on mini; the newer models may apply it implicitly (vendor claims only). The adapter passes it only if the model advertises it.
@@ -94,7 +94,7 @@ data class GenCapabilities(
 ```kotlin
 interface ImageGenProvider {
     val id: ProviderId                      // stable, user-visible name via ProviderConfig
-    val kind: ProviderKind                  // OpenAiCompat | OpenRouter | OnDevice (| Gemini | Fal | Replicate later)
+    val kind: ProviderKind                  // OpenAiCompat | OpenRouter | Gemini | OnDevice (| Fal | Replicate later)
 
     /** Cheap, no billing. Used by chain ordering and settings. */
     suspend fun health(): Health            // Ok(latency) | AuthFailed | NoCredit | Offline | Degraded(reason) | Unverified
@@ -130,7 +130,8 @@ data class GenRequest(
     val seed: Long? = null,
 )
 data class GenInput(val assetFp: ContentFingerprint, val variant: UploadVariant, val role: InputRole)
-// UploadVariant = Cutout(maxEdge, background: Transparent|Neutral) | FullPhoto(maxEdge) -- Full* needs explicit opt-in
+// UploadVariant = Cutout(maxEdge, background: Transparent|Neutral) | OriginalPhoto(maxEdge)
+// Default outfit request = Garment cutouts + Base = the original photo (face/body reference); all re-encoded, metadata stripped (§3.4)
 
 data class GenResult(
     val image: ImageHandle,
@@ -170,10 +171,9 @@ data class ProviderConfig(
 data class GenerationPolicy(
     val preferRemote: Boolean,                        // the "prefer over on-device" toggle
     val chain: Map<GenFeature, List<ProviderId>>,     // ordered, per feature; LocalOnDevice may appear
-    val askBeforeFallbackToRemote: Boolean = true,    // locked on; not user-disableable in MVP
-    val autoFallbackWithinRemote: Boolean = false,    // opt-in later
-    val monthlyCapUsd: Money? = null,
-    val askAboveUsd: Money = Money(0.25),             // always confirm if estimate exceeds
+    val switchAutomatically: Boolean = false,         // setting "Switch automatically"; off = always ask on failure and before on-device -> remote
+    val monthlyCapUsd: Money? = null,                 // offered on first use; user-changeable
+    val askAboveUsd: Money = Money(0.25),             // confirm if estimate exceeds; user-changeable
 )
 
 interface GenerationRouter {
@@ -188,7 +188,7 @@ Resolution rules for `plan()`:
 1. Start from `chain[feature]` (or the global default order). If `preferRemote` and a healthy remote exists, remotes come first, else local first when `LocalOnDevice.available` (>= 12 GB, calibration pass, model present, D6).
 2. Drop candidates whose `capabilities` cannot satisfy the request (e.g. 3 references but `maxReferenceImages = 1`); keep them in `plan` with a `blockedReason` so the UI can say "Sandals need a model that accepts several images".
 3. Mark `Offline` candidates (see §4.2) rather than hiding them.
-4. Fallback is only a **suggestion** in the plan, executed after a failure and per G8.
+4. Fallback is only a **suggestion** in the plan, executed after a failure, and only after asking unless `switchAutomatically` is on (G8).
 
 ### 2.4 Resilience: health, timeouts, retries, cancel, cache
 
@@ -205,7 +205,7 @@ Resolution rules for `plan()`:
 
 ```
 :core:generation              interfaces, GenRequest/Event/Error, Router, chain policy, cache key (JVM)
-:core:generation-remote       OkHttp client, OpenAiCompatibleImages, OpenRouterImages, SecretStore, NetworkPolicy
+:core:generation-remote       OkHttp client, OpenAiCompatibleImages, OpenRouterImages, GeminiNativeImages, SecretStore, NetworkPolicy
                               (the ONLY module with INTERNET; contributes bindings via Metro @ContributesBinding)
 :core:ml (existing)           LocalOnDevice adapter wraps Ml.run(MlTask.Generate(local))
 :feature:wardrobe             UI; depends on :core:generation only (never on -remote directly)
@@ -216,8 +216,9 @@ Resolution rules for `plan()`:
 |---|---|---|---|---|
 | `OpenAiCompatibleImages` | `{base}/images/generations`, `{base}/images/edits`, `{base}/models` | JSON for text->image; **multipart** `image[]`, `mask`, `prompt`, `model`, `size`, `quality`, `n` for edits | `data[].b64_json` (preferred) or `data[].url` (download over same HTTPS rules, size-capped) | Presets for OpenAI; for `custom`, **probe-and-remember** + user toggles ("This server accepts several images") because `/models` does not advertise it |
 | `OpenRouterImages` | `{base}/images` (POST JSON), `{base}/images/models`, `{base}/images/models/{slug}/endpoints`, `{base}/key` | JSON with `input_references` (data URLs), `resolution`/`aspect_ratio`/`quality`/`output_format` only if in `supported_parameters` | `data[].b64_json`, `media_type`, `usage.cost` | `supported_parameters` per endpoint: authoritative. Also `provider.sort/only/allow_fallbacks` exposed as "Prefer cheapest / fastest" later |
+| `GeminiNativeImages` | `{base}/models`, `{base}/models/{model}:generateContent` | JSON with inline base64 image parts (up to 14 references; Flash 10 objects + 5 characters, Pro 6 objects + 3 style) and a text prompt | `inlineData` image parts; output carries SynthID, recorded as observed | Static table per model id plus the models listing; reference limits enforced in `capabilities()` |
 | `LocalOnDevice` | in-process | `MlTask.Generate(GenRequest, GenTarget.Local)` | Flow of previews from latent decode | Calibration (§ml-runtime 4.6): feasible only if >= 12 GB and predicted time acceptable (D6); estimate shown before start |
-| *Later:* `GeminiNative`, `FalQueue`, `ReplicatePredictions` | per vendor | per vendor | per vendor | adapters are small once the contract exists |
+| *Later:* `FalQueue`, `ReplicatePredictions` | per vendor | per vendor | per vendor | adapters are small once the contract exists |
 
 OpenAI-compat dialect quirks to absorb in the adapter (config switches, not code forks): `response_format` accepted vs rejected (GPT Image rejects it), `size` as WxH vs aspect tier, `n` limits, URL-only responses on some servers, `Authorization` optional on LAN servers, silent-ignore of unknown params (Gemini compat, Ollama) -> verify result size/aspect after receipt and warn if a parameter was ignored.
 
@@ -238,6 +239,18 @@ The Conductor already models a **Net lane** and has `MlTask.Generate(request, ta
 | Observability | Perfetto track `ml/net`; counters: bytes up/down, latency, retries, cost; all local telemetry per D3, **no prompts, images, URLs or keys**. |
 | Failure table | Replaces the one-row "Cloud generation failure / offline" in `ml-runtime.md` §9 with §4.2 below. |
 
+### 2.7 Self-healing instead of a no-network build
+
+There is one build and one network module. Every module that needs the network (generation, model downloads, the optional telemetry exporter) detects network or provider unavailability itself, shows a calm state and recovers without the user doing anything where it safely can.
+
+| Behaviour | Rule |
+|---|---|
+| Detect | Validated-network state from `ConnectivityManager` plus the health signals of §2.4; a failed call is classified into the closed `GenError` set. |
+| Show | One plain sentence in place (for example "You're offline"), never a modal or an error wall. The exact collage, cutouts and every non-network feature keep working. |
+| Retry | Idempotent-safe retries with backoff (§2.4). Provider health is re-probed when connectivity returns or the app returns to the foreground. |
+| Resume | Queued previews and model downloads resume when the network (and, for queued previews, the Wi-Fi-only constraint) is available. A resume never uploads more than the confirmed disclosure covers (§4.2). |
+| Ask when it matters | Anything that changes where data goes (another provider, on-device to remote) asks first unless the user turned on **Switch automatically** (G8). |
+
 ---
 
 ## 3. Security and privacy
@@ -257,33 +270,34 @@ The Conductor already models a **Net lane** and has `MlTask.Generate(request, ta
 |---|---|
 | Public host | HTTPS only; system trust store; no user-CA trust unless the user enables "Trust my own CA" per provider (certificate pin of leaf SPKI, TOFU, shown in settings). |
 | `localhost` / `127.0.0.1` / `[::1]` | HTTP allowed. |
-| LAN (RFC1918, `*.local`, Tailscale CGNAT 100.64/10) | HTTP allowed only after an explicit "This is a server on my network, not encrypted" confirmation, stored per provider; warn on every first use per session that images travel unencrypted on that network. |
+| LAN (RFC1918, `*.local`, Tailscale CGNAT 100.64/10) | HTTP allowed only after a one-time "This is a server on my network, not encrypted" confirmation, stored per provider. The provider row keeps a quiet "not encrypted" note. |
 | Redirects | Same-host only; never follow https -> http; never forward the `Authorization` header cross-host. |
 | Result `url` downloads | Only from the same host/scheme rules; size cap (e.g. 30 MB); content-sniff for image magic bytes; decode with bounded dimensions (guards decompression bombs). |
-| Enforcement | Android's `network_security_config.xml` cannot whitelist arbitrary user-entered LAN IPs (domain rules are static) *(verify)*. MVP: allow cleartext at the platform level and make our own `NetworkPolicy` OkHttp interceptor (plus a `Dns` guard that resolves the host and checks the address class) the **sole gate**, with an instrumented test asserting that `http://` to a public host is refused. Alternative is HTTPS-only (decision DG2). |
+| Enforcement | Android's `network_security_config.xml` cannot whitelist arbitrary user-entered LAN IPs (domain rules are static) *(verify)*. MVP: allow cleartext at the platform level and make our own `NetworkPolicy` OkHttp interceptor (plus a `Dns` guard that resolves the host and checks the address class) the **sole gate**, with an instrumented test asserting that `http://` to a public host is refused. The telemetry exporter uses the same policy (`telemetry.md` §9). HTTPS-only was considered and rejected (DG2). |
 
 ### 3.3 Permission and module isolation
 
-- The app currently declares no `INTERNET` permission. Add it **only** in `:core:generation-remote`'s manifest; manifest merger will put it in the app, so isolation is by code boundary, not OS. Enforce with: (a) a Gradle check/ArchUnit-style test that no module except `-remote` depends on OkHttp/URLConnection; (b) `lint` rule banning `java.net.*`/`okhttp3.*` imports elsewhere; (c) a `noNetwork` product flavour that excludes the module and the permission (the "airgapped" and F-Droid-purist build); `Ml`'s `GenTarget.Provider` then resolves to `Unavailable`.
-- Network permission is also a trust signal: Settings > Generation has a visible "Network use" line ("Luma only goes online for generation and model downloads you start"). Model downloads (ml-runtime Net lane) share the same module and the same policy; they never send user data.
+- `INTERNET` is declared once, in `:core:generation-remote`'s manifest (the merged app manifest carries it), and is shared by model downloads, generation and the optional telemetry exporter. Isolation is by code boundary, not OS. Enforce with: (a) a Gradle check/ArchUnit-style test that no module except `-remote` depends on OkHttp/URLConnection; (b) a `lint` rule banning `java.net.*`/`okhttp3.*` imports elsewhere. There is no no-network build flavour (G4); with the network off, `GenTarget.Provider` resolves to `Unavailable` at runtime and the app self-heals when it returns (§2.7).
+- Network permission is also a trust signal: Settings > Generation has a visible "Network use" line ("Gallery only goes online for generation and model downloads you start, plus a telemetry exporter only if you configure one"). Model downloads (ml-runtime Net lane) share the same module and the same policy; they never send user data.
 
 ### 3.4 What leaves the device (disclosure)
 
 | Rule | Detail |
 |---|---|
-| Default upload set | Garment **cutouts** (transparent PNG or neutral background), resized to `maxEdge` (default 1024) and re-encoded: **no EXIF, no GPS, no filenames, no color-profile identifiers beyond sRGB**. Recompression always (we never forward original bytes). |
-| Never by default | Faces, full photos, background context, person masks of the wearer. A cutout whose mask includes skin/face region is flagged at inventory time. |
-| Opt-in extras | "Include a reference of me" (separately consented reference image per wardrobe research), "Include original photo for better fidelity" (per request, off by default, red-tinted disclosure). |
-| Prompt | Built from templates + item names/categories the user sees. Free-text user notes are shown verbatim in the disclosure. Never auto-include captions, OCR text, album names or locations. |
-| Disclosure sheet | Required before the **first** request to each provider, and on any request whose upload set, provider or estimated cost changed since the last confirmed one. Shows: thumbnails of exactly what is sent, count and total size, provider name + host, model, estimated cost, "provider may keep data per their policy" with link. Mirrors spec screen 19 ("Only these 3 item cutouts will be uploaded"). Remembered as "Don't ask again for these cutouts with this provider" (per-item-set, expires 30 days), never globally. |
-| Local/LAN servers | Same sheet, with "stays on your network" wording. |
+| Default upload set | Garment **cutouts** (transparent PNG or neutral background) **and the original photo** they came from, which the provider needs as a face/body reference for a faithful result. Everything is resized to `maxEdge` (default 1024) and re-encoded: **no EXIF, no GPS, no filenames, no color-profile identifiers beyond sRGB**. Recompression always (we never forward original bytes). |
+| Never | Photos the user did not choose for this item or outfit, other library photos, album names, captions, OCR text and locations. |
+| Extra references | A separately chosen reference image can be added per request. It appears in the indicator like any other input. |
+| Prompt | Built from templates + item names/categories the user sees. Free-text user notes are shown verbatim in the details. |
+| Detailed disclosure, **once** | Before the first request to each provider the user sees one clear sheet: **what** is uploaded (thumbnails of the cutouts and the original photo, count, total size), **to whom** (provider name + host, model, "the provider may keep data per their policy" with link) and **why** (the original is a face/body reference so the result looks like them and the real garments). Includes the estimated cost. It is shown again only if the kind of data or the destination changes (a new provider or host, a new input class), or when the user opens it from Settings > Generation. |
+| Every request | A small, tasteful indicator of what is happening and being sent (§4.7). Never a repeated blocking sheet. |
+| Local/LAN servers | Same disclosure, with "stays on your network" wording. |
 | Records | The job row stores: provider, host, model, hashes of uploaded variants, settings, estimate and actual cost, time. Enough to answer "what did I send, when" in Settings > Generation > Activity (local only, deletable). |
 | Provider-side | Docs link to each provider's data-retention page; for OpenRouter surface its per-provider routing option `data_collection`/ZDR filters later *(verify field names)*. |
 
 ### 3.5 Content and trust
 
 - Refusal (`ContentRefused`) is shown plainly; no auto-retry on another provider (would route around a safety filter and send data again).
-- Outputs carry an in-app "Generated" label (UI chip, never burned into pixels); if the provider/model watermarks (Gemini SynthID), keep that in provenance. We also write our own sidecar provenance (never claim an image is real).
+- Outputs carry an in-app "Generated" label (UI chip, never burned into pixels). Gallery adds **no visible mark and no embedded metadata** (no C2PA manifest, no IPTC/XMP written by us). "Generated by Gallery" is tracked only in Gallery's database and shown through the in-app AI-info indicator and details. Signals the provider embeds in the returned bytes (for example SynthID or C2PA) are left as returned: Gallery neither adds nor strips them, and notes their presence in the details (`../research/ai-image-provenance.md` §6.5).
 - Treat downloaded images as untrusted input (decode limits, no EXIF trust).
 
 ---
@@ -305,21 +319,25 @@ Image generation
     3  This phone   · Unavailable on this device (grey)
     + Add provider
   Spending
-    Monthly limit  $5.00   ·  Ask when a preview costs more than $0.25
+    Monthly limit  $5.00   ·  Ask when a preview costs more than $0.25   (both changeable)
   Privacy
-    What gets uploaded: Garment cutouts only  (change)
+    What gets uploaded: Cutouts and the original photo  (see disclosure)
+    Switch automatically when a provider fails   [off]
+    Send queued previews: Wi-Fi only  (change)
     Activity: 14 previews this month · $0.84   >
-  Network use: Luma goes online only when you generate or download a model.
+  Network use: Gallery goes online only when you generate or download a model.
 ```
 
-Add provider (bottom sheet, three presets + custom):
+Add provider (bottom sheet). A compact segmented toggle at the top chooses the **API format**: *OpenAI-compatible* · *OpenRouter* · *Gemini*. The choice selects the adapter and the fields below it.
 
-| Preset | Prefills | Needs |
+| Format | Prefills | Needs |
 |---|---|---|
-| OpenAI | `https://api.openai.com/v1`, kind OpenAiCompat | API key; note "requires organization verification on OpenAI" |
-| OpenRouter | `https://openrouter.ai/api/v1`, kind OpenRouter | API key; shows key balance/limit from `/key` |
-| Custom (OpenAI-compatible) | blank base URL | URL, optional key, checkboxes: "Supports editing with images", "Accepts several images" |
-| (later) Gemini, fal, Replicate | | |
+| OpenAI-compatible | Preset **OpenAI** (`https://api.openai.com/v1`) or **Custom** (blank base URL) | API key (optional on LAN servers); OpenAI note "requires organization verification"; Custom adds checkboxes "Supports editing with images", "Accepts several images" |
+| OpenRouter | `https://openrouter.ai/api/v1` | API key; shows key balance/limit from `/key` |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta` | API key from Google AI Studio |
+| (later) fal, Replicate | | |
+
+The sheet shows a short schema note under the format toggle and a link to the expected API shape, so self-hosters know what to implement: for *OpenAI-compatible*, "Your server should accept `POST /images/generations` and `POST /images/edits` (multipart `image[]`) and return `b64_json`", linking the OpenAI Images guide (https://developers.openai.com/api/docs/guides/image-generation); for *OpenRouter*, the OpenRouter images docs (https://openrouter.ai/docs/guides/overview/multimodal/image-generation); for *Gemini*, https://ai.google.dev/gemini-api/docs/image-generation. Plain HTTP to localhost or a LAN address is allowed after the one-time confirmation of §3.2.
 
 Provider detail screen: name, base URL (read-only for presets), key (masked, replace/remove), **Test connection**, **Model** picker (from `/models` or `/images/models`; filter chips: *Edits images*, *Several images*, *Cheapest*; each row shows capability badges + price/est. time; "Recommended for outfit previews" tag only when `maxReferenceImages >= 3` was verified), network class (HTTPS / this device / my network), spending limit, enable/disable, delete (removes the key).
 
@@ -331,7 +349,7 @@ Screen 19 gains three quiet states without changing its structure: the method li
 |---|---|---|
 | Normal, remote preferred and healthy | "Use online generation" selected; line: "OpenRouter · about $0.04 · ~20 s" | Generate preview |
 | Phone capable and `preferRemote` off | "On this phone" selected; line: "Free · about 3 min, uses battery" ; remote listed below | Generate preview |
-| **Offline before start** | Online row: "You're offline" (disabled). If local eligible: "On this phone" enabled and **auto-selected with a one-line note** "Switched because you're offline". If not: primary button becomes **Queue for when I'm online** | Queue (see below) or Cancel |
+| **Offline before start** | Online row: "You're offline" (disabled). If local eligible: "On this phone" is offered with a one-line note "You're offline. Make this one on this phone?" (selected automatically only when **Switch automatically** is on). If not: primary button becomes **Queue for when I'm online** | Queue (see below) or Cancel |
 | **Offline mid-job** (connection lost during upload/wait) | Inline banner on progress: "Connection lost." | **Use this phone instead** (if eligible, restarts locally, nothing else uploaded) / **Try again** / **Wait for connection** (auto-resume once online, then asks nothing new if the upload set is unchanged) |
 | Endpoint fails (5xx/timeout) after retries | "OpenRouter didn't respond." | **Try <next provider>** (one tap, shows its disclosure only if host differs), **Use this phone**, **Try again later** |
 | Auth failed | "OpenRouter rejected the key." | **Open provider settings** (deep link), Cancel |
@@ -340,9 +358,9 @@ Screen 19 gains three quiet states without changing its structure: the method li
 | Content refused | "This provider declined this image set." Doesn't suggest other providers automatically | Edit selection / Cancel |
 | Model can't take several images | Row note: "Pick a model that accepts several images" | Open model picker |
 | Slow (>20 s) | "Still working. This can take a minute." + elapsed | Keep waiting / Cancel / Dismiss (continue in background) |
-| Over per-request threshold or monthly cap | Confirm card with cost | Generate anyway / Cancel |
+| Estimate above the ask threshold (default $0.25) or monthly cap reached | Confirm card with cost | Generate anyway / Change limit / Cancel |
 
-Offline queue ("queue-and-notify"): the collage stays on screen; a chip on the outfit shows "Preview queued · waits for Wi-Fi". Constraint choice offered once: *Any network* / *Wi-Fi only* (default, matches uploads of several MB). Runs via WorkManager `NetworkType.CONNECTED/UNMETERED` plus a short foreground-only variant; completes with a quiet in-app notice and optional notification ("Your Beach evening preview is ready"), tapping opens screen 20. Queue items store the confirmed disclosure; if provider, upload set or estimated cost rose >25%, they ask again instead of sending.
+Offline queue ("queue-and-notify"): the collage stays on screen and the preview waits. Queued previews send on **Wi-Fi only** by default, changeable in Settings > Generation (*Wi-Fi only* / *Any network*). Runs via WorkManager `NetworkType.UNMETERED` (or `CONNECTED` when the user chose any network) plus a short foreground-only variant. While a preview is queued or sending, a quiet indicator is shown: a chip on the outfit ("Preview queued · waits for Wi-Fi") and, when the app is in the background, a low-importance notification. Both carry a **direct shortcut to the network setting** ("Change" on the chip, a "Network settings" action on the notification). Completion arrives as a quiet in-app notice and optional notification ("Your Beach evening preview is ready"); tapping opens screen 20. Queue items store the confirmed disclosure; if provider, upload set or estimated cost rose >25%, they ask again instead of sending.
 
 Extra UX that follows from the same principles:
 
@@ -351,7 +369,7 @@ Extra UX that follows from the same principles:
 3. **Free retry framing.** Retry shows its cost again if the provider bills per attempt; shows "No charge for failed attempts" only on OpenRouter-kind (documented).
 4. **Preview first, then upgrade.** If a provider streams partial images, show them as soft-blurred frames under the existing collage; never replace the collage until Done. Otherwise an indeterminate quiet progress bar (screen 19's calm style), no fake percentages.
 5. **Compare.** Press-and-hold on the AI preview shows the collage (already in wardrobe-research); "Details may change" line stays.
-6. **Label.** Screen 20 chip becomes "Generated · OpenRouter · gemini-3.1-flash-image" (long press / "Details" expands: date, settings, cost, source items, "Watermarked (SynthID)"). On share/export, provenance is written as metadata only: a C2PA manifest, IPTC DigitalSourceType `trainedAlgorithmicMedia` and XMP. No visible mark is ever added to pixels. Detection of AI images from other sources: `docs/research/ai-image-provenance.md`.
+6. **Label.** Screen 20 chip becomes "Generated · OpenRouter · gemini-3.1-flash-image" (long press / "Details" expands: date, settings, cost, source items, and "Provider watermark present (SynthID), left as returned" when applicable). Gallery adds no visible mark and no embedded metadata on save, export or share; the record lives in its database and appears through the in-app AI-info indicator (G7, `../research/ai-image-provenance.md` §6.5).
 7. **Sources.** "Source items" strip stays; tapping opens item detail with its source photos (no change). Provenance rows persist after the provider is deleted.
 8. **Retry options.** Retry sheet: *Same settings (new variation)* · *Different provider* · *Different model* · *Higher fidelity*. Variation count is explicit and each is a priced attempt.
 9. **Provider memory.** If the last two successful jobs for a feature used provider X, suggest making X first in the chain (one-time card).
@@ -371,6 +389,7 @@ Extra UX that follows from the same principles:
 
 ### 4.4 Quotas and spend
 
+- First use offers a monthly cap (never silently on). Both the ask threshold (default $0.25) and the cap are user-changeable in Settings > Generation.
 - Per provider: monthly cap and per-job ask threshold; counters kept locally from `usage.cost` (OpenRouter) or estimates (others, labelled "about").
 - Batch: running total and a "Stop at $X" cap; hitting any cap pauses (not fails) the queue and says so.
 - Provider-side limits: surface OpenRouter per-key `limit`/`limit_remaining`; 429s respect `Retry-After`.
@@ -389,6 +408,12 @@ All status text is plain, one sentence, no jargon ("endpoint", "502"). Details e
 | Results | Each result lands as a *candidate* under the item (Studio preview tab), not replacing the cutout cover. A review tray "12 new previews" lets the user keep/discard; consistent with "AI results show source evidence and conservative review". |
 | Failures | Item failures don't stop the batch except Auth/NoCredit/cap (stop all, explain once). Failed items list with one "Retry failed". |
 | Fairness | Interactive single generations pre-empt batch items at admission. |
+
+### 4.7 Per-request upload indicator
+
+After the one-time disclosure (§3.4), each request shows only a small indicator of what is happening and what is being sent, for example a subtle line in the generation sheet or progress chip ("Sending 3 cutouts and 1 photo to OpenRouter"), expandable on tap to the thumbnails and size.
+
+**Rule:** if the indicator would clutter the UI, use a lighter mechanism instead of adding chrome: a status line inside the existing progress, or details behind a long-press. Never add a new bar, banner or permanent control for it, and never a blocking sheet per request.
 
 ---
 
@@ -412,25 +437,27 @@ Schema changes bump the Room version and ship a migration (CLAUDE.md). Keys are 
 | Phase | Scope | Exit check |
 |---|---|---|
 | **P0 Contract** | `:core:generation` interfaces/types, router `plan()`, cache key, fake provider (returns bundled image after delay, injectable failures) driving screens 19/20 and all §4.2 states | UI states reviewed with fake; unit tests for chain resolution and retry policy |
-| **P1 MVP** | `:core:generation-remote`, `SecretStore`, `NetworkPolicy`, **`OpenAiCompatibleImages`** (generations + edits multipart, b64), **`OpenRouterImages`** (`/images`, `/images/models`, `/key`), settings (presets OpenAI/OpenRouter/Custom, test connection, model picker), disclosure sheet, cost/time estimate, cancel, retry/backoff, cache, provenance label, outfit preview + single ghost-mannequin | Real outfit preview from 3 cutouts via OpenRouter and via a self-hosted server; INTERNET only via module; key never in logcat (test grep); airgap flavour builds |
-| **P2 Resilience UX** | Offline queue (WorkManager), mid-job fallback card, remote->remote one-tap fallback, spend caps, activity log, streaming previews where supported, `LocalOnDevice` adapter wired to the exclusive-lease generation job on >=12 GB (D6) | Offline/fault-injection matrix passes; local fallback works on an eligible device |
+| **P1 MVP** | `:core:generation-remote`, `SecretStore`, `NetworkPolicy`, **`OpenAiCompatibleImages`** (generations + edits multipart, b64), **`OpenRouterImages`** (`/images`, `/images/models`, `/key`), **`GeminiNativeImages`** (`generateContent`, up to 14 references), settings (API-format toggle OpenAI-compatible/OpenRouter/Gemini with schema note and links, presets, test connection, model picker), one-time disclosure plus per-request indicator, cost/time estimate, spend threshold and first-use cap, cancel, retry/backoff, cache, provenance label, outfit preview + single ghost-mannequin | Real outfit preview from 3 cutouts via OpenRouter and via a self-hosted server; INTERNET only via module; key never in logcat (test grep); with the network off the app degrades calmly and recovers when it returns |
+| **P2 Resilience UX** | Offline queue (WorkManager, Wi-Fi only by default, status indicator with settings shortcut), mid-job fallback card, remote->remote one-tap fallback, spend caps, activity log, streaming previews where supported, `LocalOnDevice` adapter wired to the exclusive-lease generation job on >=12 GB (D6) | Offline/fault-injection matrix passes; local fallback works on an eligible device |
 | **P3 Batch** | Wardrobe batch with review tray, concurrency, caps, durable `gen_job` | 24-item batch survives process death without double spend |
-| **P4 More providers** | Gemini native, fal queue, Replicate, optional provider routing prefs (cheapest/fastest, data-collection filters), ComfyUI via documented shim, pinned-cert / own-CA support | Per-provider adapter < ~300 LOC against the contract |
+| **P4 More providers** | fal queue, Replicate, optional provider routing prefs (cheapest/fastest, data-collection filters), ComfyUI via documented shim, pinned-cert / own-CA support | Per-provider adapter < ~300 LOC against the contract |
 
-Out of scope here: choosing the local model (ml-runtime §11), a Luma-hosted proxy, any telemetry content beyond D3.
+Out of scope here: choosing the local model (ml-runtime §11), a Gallery-hosted proxy, any telemetry content beyond D3.
 
 ---
 
-## 7. Open decisions for the user
+## 7. Decisions
 
-| ID | Question | Recommendation |
+All decided on 9 October 2026 (rationale in `../decisions.md` D10–D13).
+
+| ID | Topic | Decision |
 |---|---|---|
-| DG1 | Is one network module acceptable given Android's all-or-nothing `INTERNET` permission, plus a `noNetwork` flavour? | Yes. |
-| DG2 | Cleartext policy: allow HTTP to localhost + LAN with per-provider confirmation, or HTTPS only (self-hosted users must front with TLS/Tailscale)? | Allow LAN/localhost HTTP with confirmation; public hosts HTTPS only. |
-| DG3 | Default fallback aggressiveness: always ask (G8) vs. auto-fallback remote->remote within the user's own chain? | Ask by default; add "Switch automatically between my providers" as an opt-in. |
-| DG4 | Default upload set: cutouts only (recommended) with "include original photo" per request as opt-in? | Yes. |
-| DG5 | Add Gemini native adapter in P1 (best documented multi-reference: up to 14) or leave to P4 behind OpenRouter? | P4; OpenRouter already reaches Gemini image models. |
-| DG6 | Offline queue default network: Wi-Fi only or any? | Wi-Fi only, changeable. |
-| DG7 | Visible "Generated" mark on shared images? | Decided: no visible mark. Metadata provenance (C2PA + IPTC + XMP) always. |
-| DG8 | Spend defaults: ask above $0.25, monthly cap off until set? | Yes; first-run prompts for a cap. |
-| DG9 | Willing to rely on the deprecation-safe Keystore+Tink path (new dependency) vs raw Keystore AES-GCM? | Tink + DataStore. |
+| DG1 | Network module | One module, `:core:generation-remote`. No no-network flavour; features degrade gracefully and self-heal (§2.7). |
+| DG2 | Cleartext policy | HTTP allowed to localhost and LAN with a one-time confirmation per provider; public hosts HTTPS only. The add-provider UI includes a schema note and link to the expected API shape (§4.1). |
+| DG3 | Fallback | Ask by default on provider failure; on-device to remote always asks. The setting **Switch automatically** (off by default) allows automatic fallback. |
+| DG4 | Upload set | Cutouts plus the original photo (face/body reference). Detailed disclosure once, then a light per-request indicator (§3.4, §4.7). |
+| DG5 | Gemini native | In the MVP, alongside OpenAI-compatible and OpenRouter. |
+| DG6 | Offline queue network | Wi-Fi only by default, changeable; status indicator with a shortcut to the setting (§4.2). |
+| DG7 | Generated-image marking | No visible mark and no embedded metadata from Gallery; provenance only in Gallery's database; provider-embedded signals left as returned (§3.5). |
+| DG8 | Spend defaults | Ask above $0.25 and offer a monthly cap on first use; both user-changeable (§4.4). |
+| DG9 | Key storage | Android Keystore + Tink + DataStore (§3.1). |

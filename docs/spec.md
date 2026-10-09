@@ -1,6 +1,6 @@
-# Luma specification
+# Gallery specification
 
-Source of truth for the product. Luma is an open-source, native Android gallery (primarily personal use initially) with on-device AI. When sources disagree: this spec, then `../design/mocks/`, then `../design/system/`.
+Source of truth for the product. Gallery is an open-source, native Android gallery (primarily personal use initially) with on-device AI. When sources disagree: this spec, then `../design/mocks/`, then `../design/system/`.
 
 ## Summary
 
@@ -255,7 +255,7 @@ Failure fixtures: partial/revoked grant; SD card removed; corrupt file; huge pan
 
 Initial midrange targets: warm usable grid p95 <400 ms; cold useful viewport with existing catalog p95 <1 s; known warm folder metadata <150 ms; date target metadata <100 ms. Warm scrolling seeks p95 frame overrun ≤0 ms and <1% missed frames. These targets require ratification on named physical devices; cold decode/first discovery are separate conditions. Proposed non-AI PSS ceilings begin around 180 MiB entry / 250 MiB midrange, subject to actual renderer/format profiling.
 
-Test release/R8 builds with Baseline Profiles, Macrobenchmark, Perfetto, memory/accelerator inspection, thermal/energy measurements and 20-minute interaction loops. Cover 4/6/8/12 GB devices, varied SoCs, 60/90/120 Hz, SD/SAF sources and contemporary Android versions. Compare against specified current competitor builds on identical datasets. A still mock cannot establish touch feel, accessibility, speed or memory management.
+Test release/R8 builds with Baseline Profiles, Macrobenchmark, Perfetto, memory/accelerator inspection, thermal/energy measurements and 20-minute interaction loops. The primary test device is a Google Pixel 9 (Tensor G4, 12 GB). Cover 4/6/8/12 GB devices, varied SoCs, 60/90/120 Hz, SD/SAF sources and contemporary Android versions. Compare against specified current competitor builds on identical datasets. A still mock cannot establish touch feel, accessibility, speed or memory management.
 
 ## Primary references
 
@@ -635,13 +635,13 @@ Choose how an optional preview is made.
 - Review exactly3 item cutouts and their names
 - On this phone unavailable on this device (disabled)
 - Use online generation explicit selectable method
-- Only these3 item cutouts will be uploaded; source library stays on phone
+- Upload summary: the item cutouts and the original photo they come from (needed as a face/body reference) are uploaded; the rest of the library stays on phone
 - Generate preview / Cancel
 
 **Behaviour and placement**
 
-- Only the chosen item references are involved; source library photos and faces are not silently uploaded.
-- Local availability is explicit. Remote generation requires a deliberate method choice and review of what is sent.
+- Only the chosen items and the original photos they come from are involved; other library photos are never uploaded. A detailed disclosure (what, to whom, why) is shown once per provider; each later request shows only a small, expandable indicator of what is being sent, never a repeated blocking sheet.
+- Local availability is explicit. Remote generation requires a deliberate method choice and the one-time disclosure. When a provider fails the app asks before switching, unless the user turned on "Switch automatically" (off by default). Queued previews send on Wi-Fi only by default.
 - Cancel keeps the saved collage; progress can be dismissed while the gallery remains usable.
 
 ### 20. Generated preview
