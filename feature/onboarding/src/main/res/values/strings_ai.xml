@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI awakening copy (docs/design/first-run.md §8, §9, §10). Owner: onboarding/ai. -->
+<resources>
+    <!-- Ring content description (§9.1). Announced on focus only, never a live region. -->
+    <string name="onb_ai_ring_search">Search</string>
+    <string name="onb_ai_ring_waiting_wifi">Search. Waiting for Wi-Fi</string>
+    <string name="onb_ai_ring_waiting_offline">Search. Waiting to be back online</string>
+    <string name="onb_ai_ring_waiting_space">Search. Waiting for free space</string>
+    <string name="onb_ai_ring_downloading">Search. Downloading · %1$d%%</string>
+    <string name="onb_ai_ring_understanding">Search. Understanding · %1$d%%</string>
+    <string name="onb_ai_ring_paused_user">Search. Paused by you · %1$d%%</string>
+    <string name="onb_ai_ring_paused_thermal">Search. Paused to keep your phone cool · %1$d%%</string>
+    <string name="onb_ai_ring_paused_saver">Search. Paused while battery saver is on · %1$d%%</string>
+    <string name="onb_ai_ring_paused_charger">Search. Waiting for the charger (first pass) · %1$d%%</string>
+    <string name="onb_ai_ring_paused_battery">Search. Waiting for %2$d%% battery · %1$d%%</string>
+
+    <!-- Invitation callout (§8.1). -->
+    <string name="onb_ai_invite_body">Gallery can understand what\'s in your photos, so you can find any of them by describing it. It all happens on this phone.</string>
+    <string name="onb_ai_invite_not_now">Not now</string>
+    <string name="onb_ai_invite_set_up">Set up</string>
+    <string name="onb_ai_not_now_snackbar">Turn it on anytime from Search.</string>
+
+    <!-- Sheet 1 of 2: search (§8.2). -->
+    <string name="onb_ai_search_count">1 of 2</string>
+    <string name="onb_ai_search_headline">Find photos by describing them</string>
+    <string name="onb_ai_search_body">Gallery looks at each photo once and remembers what\'s in it, so a few words find it later.</string>
+    <string name="onb_ai_search_examples_label">Examples</string>
+    <string name="onb_ai_search_example_1">mum\'s birthday cake</string>
+    <string name="onb_ai_search_example_2">receipt from the dentist</string>
+    <string name="onb_ai_search_example_3">red bicycle</string>
+    <string name="onb_ai_fact_download_title">One download, %1$s MB</string>
+    <string name="onb_ai_fact_download_wifi">Over Wi-Fi, in the background</string>
+    <string name="onb_ai_fact_download_mobile">Waits for Wi-Fi, unless you choose mobile data</string>
+    <string name="onb_ai_fact_download_offline">Starts when you\'re back online</string>
+    <string name="onb_ai_fact_space_title">Needs %1$s MB free</string>
+    <string name="onb_ai_fact_space_body">%1$s MB free now. Browsing works as usual.</string>
+    <string name="onb_ai_fact_power_title">The first pass waits for a charger</string>
+    <string name="onb_ai_fact_power_body">After that, new photos are added above %1$d%% battery. Pauses when your phone is warm or saving battery</string>
+    <string name="onb_ai_fact_privacy_title">Your photos stay on this phone</string>
+    <string name="onb_ai_fact_privacy_link">What leaves this phone</string>
+    <string name="onb_ai_how_it_works">How it works</string>
+    <string name="onb_ai_how_newest">Newest photos first, so recent ones are searchable soonest. Dates, places and file names work straight away.</string>
+    <string name="onb_ai_how_background">When you leave Gallery it keeps going quietly while charging. Nothing pops up; to watch progress from the notification shade, use Finish now.</string>
+    <string name="onb_ai_how_threshold">After the first pass, keep going on battery above %1$d%%</string>
+    <string name="onb_ai_how_space">Once done, it takes about 3 MB of space for every 10,000 photos.</string>
+    <string name="onb_ai_turn_on">Turn on</string>
+    <string name="onb_ai_turn_on_wait_wifi">Turn on (waits for Wi-Fi)</string>
+    <string name="onb_ai_turn_on_mobile">Turn on and use mobile data</string>
+    <string name="onb_ai_free_up_space">Free up space</string>
+    <string name="onb_ai_turn_on_when_room">Turn on when there\'s room</string>
+    <string name="onb_ai_not_now">Not now</string>
+
+    <!-- Sheet 2 of 2: faces (§8.3). -->
+    <string name="onb_ai_face_count">2 of 2</string>
+    <string name="onb_ai_face_headline">Group photos by face?</string>
+    <string name="onb_ai_face_body">Gallery can notice the same face across photos, so you can find the people you love. Face groups are made and kept on this phone. Names are only the ones you type, and you can delete face data anytime.</string>
+    <string name="onb_ai_face_fact_title">About %1$s MB more</string>
+    <string name="onb_ai_face_fact_body">Downloads with the search pack</string>
+    <string name="onb_ai_face_decline">Don\'t use faces</string>
+    <string name="onb_ai_face_accept">Turn on face groups</string>
+    <string name="onb_ai_face_caption">Wardrobe asks on its own, the first time you open it.</string>
+
+    <!-- Snackbars after the sheets (§8.3). -->
+    <string name="onb_ai_snack_downloading">Downloading now. Keep browsing; nothing waits for it.</string>
+    <string name="onb_ai_snack_wifi">The download starts on Wi-Fi. Browse as usual.</string>
+    <string name="onb_ai_snack_offline">The download starts when you\'re back online. Browse as usual.</string>
+    <string name="onb_ai_snack_space">The download starts when there\'s room for it.</string>
+
+    <!-- Ready and done pills (§9.3, §9.5, §10). -->
+    <plurals name="onb_ai_ready_title">
+        <item quantity="one">Search is ready for your newest photo</item>
+        <item quantity="other">Search is ready for your newest %1$s photos</item>
+    </plurals>
+    <string name="onb_ai_ready_caption">Still learning the rest. Try “beach at sunset”.</string>
+    <string name="onb_ai_ready_action">Try it</string>
+    <string name="onb_ai_done_title">Your photos are ready to search</string>
+    <plurals name="onb_ai_done_caption">
+        <item quantity="one">All %1$s understood.</item>
+        <item quantity="other">All %1$s understood.</item>
+    </plurals>
+    <plurals name="onb_ai_done_people">
+        <item quantity="one">including %1$s person. Name them whenever you like.</item>
+        <item quantity="other">including %1$s people. Name them whenever you like.</item>
+    </plurals>
+    <string name="onb_ai_done_caption_people">All %1$s understood, %2$s</string>
+    <string name="onb_ai_done_action">Search</string>
+
+    <!-- Coverage line (§9.4). %1$s and %2$s are live-count slots, filled in place. -->
+    <string name="onb_ai_status_off">Dates, places and file names work now.</string>
+    <string name="onb_ai_status_turn_on">Turn on describe to find</string>
+    <string name="onb_ai_status_waiting_wifi">The %1$s MB download starts on Wi-Fi. Dates, places and file names work now.</string>
+    <string name="onb_ai_status_waiting_offline">The %1$s MB download starts when you\'re back online.</string>
+    <string name="onb_ai_status_waiting_space">The download needs %1$s MB free. There\'s %2$s MB free now.</string>
+    <string name="onb_ai_status_downloading">Downloading the search pack: %1$s of %2$s MB. Dates, places and file names work now.</string>
+    <plurals name="onb_ai_status_understanding">
+        <item quantity="one">%1$s of %2$s photo searchable. Still learning, newest first.</item>
+        <item quantity="other">%1$s of %2$s photos searchable. Still learning, newest first.</item>
+    </plurals>
+    <string name="onb_ai_pause_user">Paused by you.</string>
+    <string name="onb_ai_pause_thermal">Paused to keep your phone cool.</string>
+    <string name="onb_ai_pause_saver">Paused while battery saver is on.</string>
+    <string name="onb_ai_pause_charger">Waiting for the charger (first pass).</string>
+    <string name="onb_ai_pause_battery">Waiting for %1$d%% battery (after it).</string>
+    <plurals name="onb_ai_status_paused">
+        <item quantity="one">%3$s %1$s of %2$s photo is searchable.</item>
+        <item quantity="other">%3$s %1$s of %2$s photos are searchable.</item>
+    </plurals>
+    <plurals name="onb_ai_status_done">
+        <item quantity="one">All %1$s photo searchable.</item>
+        <item quantity="other">All %1$s photos searchable.</item>
+    </plurals>
+    <string name="onb_ai_status_upgrade">Improving search with the new model: %1$s of %2$s. Search works fully meanwhile.</string>
+</resources>
