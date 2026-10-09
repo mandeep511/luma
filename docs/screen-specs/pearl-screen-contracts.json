@@ -235,12 +235,14 @@
       "Asha selected, Rohan alternative, Choose manually",
       "Photos to use: Goa · 86 photos; Change",
       "Review items before adding them",
-      "Small truthful source examples; Find Asha’s items"
+      "Small truthful source examples; Find Asha’s items",
+      "Quiet optional row: Show outfits on you (optional), Add / Skip; never blocks Find Asha’s items"
     ],
     "avoid": [
       "Auto-scanning before Start",
       "Cloud permission conflated with face consent",
-      "Wardrobe items automatically owned"
+      "Wardrobe items automatically owned",
+      "Reference photo required or conflated with face-recognition consent"
     ],
     "primaryAction": "Find Asha’s items",
     "sampleData": "Fictional Asha, dark wavy shoulder-length hair, white linen shirt; Goa warm beach evening, 24 Aug 2026 and 23 Aug 2026."
@@ -311,13 +313,15 @@
       "Large faithful collage of the same3 items",
       "Preview with AI optional; Swap jeans / Pin item",
       "Tray shows shirt pinned, jeans selected unpinned, sandals pinned; Add item",
-      "Save available without generation"
+      "Save available without generation",
+      "When generation is enabled, the AI row carries the reference chip (Avatar variant)"
     ],
     "avoid": [
       "3 items count with4 garments",
       "All tray items marked selected inconsistently",
       "AI preview required to save",
-      "Different sandal style between tray/canvas"
+      "Different sandal style between tray/canvas",
+      "Reference chip shown when generation is off, or a permanent reference bar"
     ],
     "primaryAction": "Save outfit",
     "sampleData": "Exactly 3 items everywhere: same white linen shirt, straight blue jeans, tan double-buckle sandals. Beach evening, saved 24 Aug 2026."
@@ -370,18 +374,23 @@
       "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
       "Create preview",
       "Review exactly3 item cutouts and their names",
+      "Reference row (chip, Row variant): avatar, Show it on you, Using your reference photo, include switch; or Add a reference to see it on you when none is set",
       "On this phone unavailable on this device (disabled)",
       "Use online generation explicit selectable method",
-      "Only these3 item cutouts will be uploaded; source library stays on phone",
+      "Upload summary follows the switch. Included: These 3 item cutouts and your reference photo will be uploaded to <provider>. The rest of your library stays on your phone. Excluded: Only these 3 item cutouts will be uploaded. Your photo library stays on your phone.",
+      "Result line: On you (included) or Flat-lay / Ghost mannequin (excluded)",
       "Generate preview / Cancel"
     ],
     "avoid": [
       "Background upload implied before choice",
-      "Whole library or faces uploaded",
+      "Whole library or original library photos uploaded",
+      "Reference photo uploaded when the switch is off, or implied by cutouts-only copy",
+      "Silently dropping the reference when the model cannot take it",
       "Phone-local option enabled without known support"
     ],
     "primaryAction": "Generate preview",
-    "sampleData": "Exactly 3 items everywhere: same white linen shirt, straight blue jeans, tan double-buckle sandals. Beach evening, saved 24 Aug 2026."
+    "sampleData": "Exactly 3 items everywhere: same white linen shirt, straight blue jeans, tan double-buckle sandals. Beach evening, saved 24 Aug 2026.",
+    "note": "design/mocks/19-generation-choice.png is outdated: it shows only the cutouts-only upload copy and no reference row. This contract and spec.md screen 19 win."
   },
   "20": {
     "title": "Generated preview",
@@ -392,12 +401,15 @@
       "Details may change. Fit is not guaranteed.",
       "Source items / View source items; exactly3 correct thumbnails",
       "Save preview and secondary Retry",
-      "Collage returns to exact evidence"
+      "Collage returns to exact evidence",
+      "On-you previews note the reference date; previews made with an earlier reference say so, with Redo with current",
+      "Retry opens a sheet with the reference chip (Row variant) to retry with or without the reference"
     ],
     "avoid": [
       "Missing generated label",
       "New garment added or fit guarantee",
-      "Save overwrites original/source evidence"
+      "Save overwrites original/source evidence",
+      "Listing the reference photo among source items"
     ],
     "primaryAction": "Save preview",
     "sampleData": "Exactly 3 items everywhere: same white linen shirt, straight blue jeans, tan double-buckle sandals. Beach evening, saved 24 Aug 2026."
@@ -422,5 +434,65 @@
     ],
     "primaryAction": "Move 1 copy to trash",
     "sampleData": "Exact same pixel-identical Asha portrait displayed twice; copies differ physicalsourceonly."
+  },
+  "22": {
+    "title": "Reference picker",
+    "status": "specified; no mock yet",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Your reference; Used only when you choose to see an outfit on you.",
+      "Suggested for you: up to six photos from the user's own face group, grouped Full body / Face close-up, each with a reason line and quality badge",
+      "Choose from gallery; Take a photo (framing card first)",
+      "Slots: Full body (required), Face close-up, Second angle; Replace / Remove per slot",
+      "Gentle fixes: Crop to you, Retake, Use anyway",
+      "Done enabled once a usable full-body photo is chosen"
+    ],
+    "avoid": [
+      "Suggestions without face-recognition consent",
+      "Blocking on warnings (only no-person or unusably small images block)",
+      "Camera capture saved to the gallery",
+      "Modifying or moving the original photo"
+    ],
+    "primaryAction": "Done",
+    "sampleData": "Fictional Asha: full-body Goa beach photo, 24 Aug 2026, facing camera, well lit; face close-up from the same evening."
+  },
+  "23": {
+    "title": "Settings > Wardrobe > Reference photo",
+    "status": "specified; no mock yet",
+    "mustHave": [
+      "Back; Reference photo",
+      "Slots with thumbnails and Replace / Remove; Add",
+      "Include in previews by default (switch)",
+      "Suggest updating after: Never / 6 / 12 / 24 months",
+      "What gets uploaded (disclosure summary)",
+      "Stored privately on this phone, encrypted, not backed up; Remove reference; separate Also delete previews made on you"
+    ],
+    "avoid": [
+      "Remove without separate confirmation and Undo",
+      "Reference used by any feature other than a generation the user starts with it included",
+      "Cluttered empty state: with no reference show one Add action only"
+    ],
+    "primaryAction": "Add",
+    "sampleData": "Reference set Mar 2026; Include by default on; update reminder 12 months."
+  },
+  "reference-chip": {
+    "title": "Reference chip (LumaReferenceChip) and sheet",
+    "status": "component to build; contract for screens 16, 19, 20",
+    "mustHave": [
+      "Variants: Avatar (builder AI row), Chip, Row (screen 19, retry sheet)",
+      "Compact avatar plus label: You · reference / No reference; include switch for this generation; tap opens the sheet",
+      "States: None, Set included, Set excluded, Needs update, Preparing/sending (progress ring is the per-request indicator), Model can't use it, Unavailable",
+      "State never conveyed by colour alone: label and switch change too",
+      "Sheet: preview of the photo, Include in this preview, Change photo, Retake, Add another, Remove (labelled, separately confirmed, Undo), Manage in Settings (opens screen 23 and returns), What gets uploaded",
+      "Long-press shows what would be uploaded: reference photo, size, no location or filename",
+      "At least 48dp targets; switch and body are separate targets"
+    ],
+    "avoid": [
+      "Shown on Collage, Items, the gallery or when generation is off",
+      "New bar, banner or blocking sheet per request",
+      "Reference silently dropped or silently included"
+    ],
+    "primaryAction": "Include in this preview",
+    "sampleData": "Asha reference photo; label You · reference; included for Beach evening."
   }
 }

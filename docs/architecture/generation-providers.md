@@ -1,6 +1,6 @@
 # Gallery generation providers: architecture
 
-Status: proposed design, 9 October 2026; decisions DG1–DG9 are settled (§7). Nothing here is built. API facts below were read from vendor docs on this date; model IDs and prices drift monthly, so every ID is *(verify at build time)* and the app never hard-codes one (it discovers models at runtime, §2.4). Where only third-party pages were found, the table says so.
+Status: proposed design, 9 October 2026; decisions DG1–DG10 are settled (§7; DG10 revises DG4). Nothing here is built. API facts below were read from vendor docs on this date; model IDs and prices drift monthly, so every ID is *(verify at build time)* and the app never hard-codes one (it discovers models at runtime, §2.4). Where only third-party pages were found, the table says so.
 
 Read with: `ml-runtime.md` (§1 job model, §9 failures, §11 cloud generation, §15 D6), `../spec.md` (Wardrobe, screens 19/20, "Local indexing consent and deliberate cloud generation are separate controls"), `../research/wardrobe-research.md`, `../research/model-research.md`.
 
@@ -18,7 +18,8 @@ Product frame (unchanged by this doc): generation is an **optional presentation 
 | G4 | All network code lives in one module `:core:generation-remote`, the only module that declares `INTERNET`. There is **no** separate no-network build flavour: network-dependent features degrade gracefully at runtime and self-heal (§2.7). | One build to test and ship; the network boundary is a code boundary (§3.3). |
 | G5 | Keys: Android Keystore AES-GCM key wrapping a DataStore/Tink blob. **Not** `EncryptedSharedPreferences` (deprecated). Never logged, never in backups. | See §5.1. |
 | G6 | Remote jobs run on the existing **Net lane**; same priorities, supersession and cancellation as local jobs, no accelerator, no residency. | `ml-runtime.md` §1.1, §11. |
-| G7 | A detailed **disclosure** shown once per provider (what is uploaded, to whom, why), then a small non-bloating **indicator** on every request (§4.7). Default upload set = garment cutouts **plus the original photo** they came from (face/body reference). | Spec screen 19; fidelity needs the real person and garment context. |
+| G7 | A detailed **disclosure** shown once per provider (what is uploaded, to whom, why), then a small non-bloating **indicator** on every request (§4.7). Default upload set = garment cutouts **plus the user's reference photo when included** (G10); original library photos are not part of it. | Spec screen 19; fidelity needs the real person, but the person image is one the user chose for this purpose. Revised by G10 (was: the original photo the cutouts came from). |
+| G10 | The person image is an explicit, private **reference** (spec, "Your reference"), not the source photo of the garments. Per request the user includes or excludes it. Included: `OutfitOnYou`. Excluded: `OutfitFlatLay` / `GhostMannequin`. The provider must be capability-checked for garments + reference before the call (§2.8). | Privacy (no implicit upload of library photos), a better face/body source than whatever photo a garment came from, and a visible per-request choice. |
 | G8 | On provider failure the app **asks** by default; switching from on-device to remote always asks by default. The setting **Switch automatically** (off by default) allows automatic fallback along the user's own chain. | Privacy and trust. |
 
 ---
@@ -121,7 +122,7 @@ sealed interface GenEvent {
 data class GenRequest(
     val feature: GenFeature,                // OutfitPreview | GhostMannequin | Restyle | ...
     val prompt: String,                     // built from templates, never raw user photos' captions
-    val references: List<GenInput>,         // ordered; role = Garment | Pose | Style | Base
+    val references: List<GenInput>,         // ordered; role = Garment | Person | Pose | Style | Base
     val mask: MaskInput? = null,
     val size: GenSize,
     val quality: Quality = Quality.Auto,
@@ -130,8 +131,8 @@ data class GenRequest(
     val seed: Long? = null,
 )
 data class GenInput(val assetFp: ContentFingerprint, val variant: UploadVariant, val role: InputRole)
-// UploadVariant = Cutout(maxEdge, background: Transparent|Neutral) | OriginalPhoto(maxEdge)
-// Default outfit request = Garment cutouts + Base = the original photo (face/body reference); all re-encoded, metadata stripped (§3.4)
+// UploadVariant = Cutout(maxEdge, background: Transparent|Neutral) | Reference(maxEdge) | OriginalPhoto(maxEdge, only for an explicitly chosen extra reference)
+// Default outfit request = Garment cutouts, plus Person = the user's reference (only when included, §2.8); all re-encoded, metadata stripped (§3.4)
 
 data class GenResult(
     val image: ImageHandle,
@@ -251,6 +252,22 @@ There is one build and one network module. Every module that needs the network (
 | Resume | Queued previews and model downloads resume when the network (and, for queued previews, the Wi-Fi-only constraint) is available. A resume never uploads more than the confirmed disclosure covers (§4.2). |
 | Ask when it matters | Anything that changes where data goes (another provider, on-device to remote) asks first unless the user turned on **Switch automatically** (G8). |
 
+### 2.8 Request composition with a reference image
+
+`GenFeature` gains `OutfitOnYou` next to `OutfitFlatLay` (outfit, no person) and `GhostMannequin` (single item, no person). `InputRole.Person` marks the reference. The reference is a private app file (`wardrobe_reference`, §5), never an `assetFp` of a library photo; `GenInput` carries a `ReferenceId` and its `revision` for it.
+
+| Step | Rule |
+|---|---|
+| Choose feature | Include on and a usable reference exists: `OutfitOnYou` (outfit) or single garment worn on the person (item). Include off: `OutfitFlatLay` / `GhostMannequin`. No reference: flat-lay or ghost mannequin, with the Add row (spec screen 19). |
+| Compose references | Order: `Person` first (primary full-body, then face close-up if the user set one), then `Garment` cutouts in outfit order. Every image is re-encoded at the request `maxEdge`, EXIF/GPS/filenames stripped (§3.4). The reference is decrypted in memory only for the resize and never written back to disk unencrypted. |
+| Prompt template | Dress the person in image 1 in the garments in the following images; keep the person's face, body shape, skin tone and hair unchanged; keep garment colour, pattern and proportions; neutral background; no text or logos added. Item names and categories appear as in §3.4. Never include the person's name or any caption. |
+| Capability check | Required count = `personRefs + garmentRefs`. `GenerationRouter.plan()` compares it with `maxReferenceImages` before showing the method. Pass: normal. Fail: apply the ladder below. |
+| Fallback ladder | 1. Send only the primary full-body reference (drop the face close-up and second angle). 2. If still over the limit, merge the garment cutouts into the one exact collage image (already built for the outfit) and send `Person` + collage (2 references). 3. If the model takes one image, or ignores references: **ask** (never silent, even with Switch automatically on): *Choose another model* / *Make a flat-lay instead* / *Cancel*. Steps 1 and 2 are shown in the details line ("Used one reference photo" / "Used the collage") and logged. |
+| Refusal | `ContentRefused` on a request with a person image offers *Try without reference* in addition to Edit selection / Cancel; still no automatic provider switch (§3.5). |
+| Cache and redo | `request_hash` includes `include_reference`, `reference_id` and `reference_revision`. Changing or removing the reference never rewrites an existing render; it only marks it "made with an earlier reference" and offers a redo. |
+| Disclosure | A new input class (the reference) re-opens the one-time disclosure for that provider the first time it is included (§3.4). Later requests use the indicator (§4.7). |
+| Tests | Fakes assert: reference present iff included; the ladder steps; no reference bytes in any request with include off; EXIF stripped; the request hash changes with the reference revision. |
+
 ---
 
 ## 3. Security and privacy
@@ -284,11 +301,11 @@ There is one build and one network module. Every module that needs the network (
 
 | Rule | Detail |
 |---|---|
-| Default upload set | Garment **cutouts** (transparent PNG or neutral background) **and the original photo** they came from, which the provider needs as a face/body reference for a faithful result. Everything is resized to `maxEdge` (default 1024) and re-encoded: **no EXIF, no GPS, no filenames, no color-profile identifiers beyond sRGB**. Recompression always (we never forward original bytes). |
-| Never | Photos the user did not choose for this item or outfit, other library photos, album names, captions, OCR text and locations. |
+| Default upload set | Garment **cutouts** (transparent PNG or neutral background) **and, only when the user includes it for this request, the user's reference photo** (spec, "Your reference"; G10). The photo a garment was cut from is not uploaded. Excluding the reference uploads cutouts only. Everything is resized to `maxEdge` (default 1024) and re-encoded: **no EXIF, no GPS, no filenames, no color-profile identifiers beyond sRGB**. Recompression always (we never forward original bytes). |
+| Never | Photos the user did not choose for this item or outfit, original library photos, other library photos, album names, captions, OCR text and locations. The reference is never uploaded outside a request that includes it, and never used for anything else. |
 | Extra references | A separately chosen reference image can be added per request. It appears in the indicator like any other input. |
 | Prompt | Built from templates + item names/categories the user sees. Free-text user notes are shown verbatim in the details. |
-| Detailed disclosure, **once** | Before the first request to each provider the user sees one clear sheet: **what** is uploaded (thumbnails of the cutouts and the original photo, count, total size), **to whom** (provider name + host, model, "the provider may keep data per their policy" with link) and **why** (the original is a face/body reference so the result looks like them and the real garments). Includes the estimated cost. It is shown again only if the kind of data or the destination changes (a new provider or host, a new input class), or when the user opens it from Settings > Generation. |
+| Detailed disclosure, **once** | Before the first request to each provider the user sees one clear sheet: **what** is uploaded (thumbnails of the cutouts and, if included, the reference photo, count, total size), **to whom** (provider name + host, model, "the provider may keep data per their policy" with link) and **why** (the reference lets the result show the outfit on them; without it only the garments are used). Includes the estimated cost. It is shown again only if the kind of data or the destination changes (a new provider or host, a new input class: the first time the reference is included for a provider counts as one), or when the user opens it from Settings > Generation. |
 | Every request | A small, tasteful indicator of what is happening and being sent (§4.7). Never a repeated blocking sheet. |
 | Local/LAN servers | Same disclosure, with "stays on your network" wording. |
 | Records | The job row stores: provider, host, model, hashes of uploaded variants, settings, estimate and actual cost, time. Enough to answer "what did I send, when" in Settings > Generation > Activity (local only, deletable). |
@@ -357,6 +374,9 @@ Screen 19 gains three quiet states without changing its structure: the method li
 | Rate limited | "Busy. Retrying in 12 s." (auto, visible, cancelable) | Cancel |
 | Content refused | "This provider declined this image set." Doesn't suggest other providers automatically | Edit selection / Cancel |
 | Model can't take several images | Row note: "Pick a model that accepts several images" | Open model picker |
+| Reference included but model can't take garments + reference (after the §2.8 ladder) | Reference row: "This model can't use a reference" | Choose another model / Make a flat-lay instead / Cancel |
+| Reference unusable (file missing, key lost) | Reference row treated as None: "Reference unavailable. Add it again." | Add / continue without |
+| Reference older than the update interval or low quality | Chip state "Update reference?"; does not block | Update / Generate anyway |
 | Slow (>20 s) | "Still working. This can take a minute." + elapsed | Keep waiting / Cancel / Dismiss (continue in background) |
 | Estimate above the ask threshold (default $0.25) or monthly cap reached | Confirm card with cost | Generate anyway / Change limit / Cancel |
 
@@ -411,7 +431,7 @@ All status text is plain, one sentence, no jargon ("endpoint", "502"). Details e
 
 ### 4.7 Per-request upload indicator
 
-After the one-time disclosure (§3.4), each request shows only a small indicator of what is happening and what is being sent, for example a subtle line in the generation sheet or progress chip ("Sending 3 cutouts and 1 photo to OpenRouter"), expandable on tap to the thumbnails and size.
+After the one-time disclosure (§3.4), each request shows only a small indicator of what is happening and what is being sent, for example a subtle line in the generation sheet or progress chip ("Sending 3 cutouts and your reference to OpenRouter"), expandable on tap to the thumbnails and size. The reference chip's sending state (progress ring on the avatar) is the indicator for the reference part, so no extra element is added; with the reference excluded the line reads "Sending 3 cutouts to OpenRouter".
 
 **Rule:** if the indicator would clutter the UI, use a lighter mechanism instead of adding chrome: a status line inside the existing progress, or details behind a long-press. Never add a new bar, banner or permanent control for it, and never a blocking sheet per request.
 
@@ -426,7 +446,9 @@ After the one-time disclosure (§3.4), each request shows only a small indicator
 | `generated_render` | cache_key (PK), feature, provider_id, model, settings_json, request_hash, result_path, cost_usd, duration_ms, saved (bool), created_at |
 | `generated_render_source` | render_key, asset_fp / item_id (links; deleting a render doesn't touch sources) |
 | `gen_job` | durable queue for batch/offline: key, state, attempts, next_try_at, confirmed_disclosure_hash, estimate_usd |
-| `gen_activity` | local-only log of uploads (hashes, host, bytes, cost) |
+| `gen_activity` | local-only log of uploads (hashes, host, bytes, cost; a reference upload is a hash and revision, never pixels) |
+| `wardrobe_reference` | id, slot (Full body / Face / Angle2), file_ref (encrypted file under `noBackupFilesDir/reference/`), source_asset_fp (nullable; informational only, never read back), quality_json, revision, created_at, updated_at. Max 3 rows. Not in the Room export; excluded from backup and device transfer. |
+| `generated_render` (add) | `include_reference` (bool), `reference_id`, `reference_revision` (nullable), `composition_note` ("one reference", "collage") |
 
 Schema changes bump the Room version and ship a migration (CLAUDE.md). Keys are not in Room.
 
@@ -461,3 +483,4 @@ All decided on 9 October 2026 (rationale in `../decisions.md` D10–D13).
 | DG7 | Generated-image marking | No visible mark and no embedded metadata from Gallery; provenance only in Gallery's database; provider-embedded signals left as returned (§3.5). |
 | DG8 | Spend defaults | Ask above $0.25 and offer a monthly cap on first use; both user-changeable (§4.4). |
 | DG9 | Key storage | Android Keystore + Tink + DataStore (§3.1). |
+| DG10 | Reference photo | The person image is an explicit, private reference the user can include or exclude per request; the source photo of a garment is no longer uploaded. Revises DG4 (§2.8, §3.4). Capability-gated with a fallback ladder that asks before degrading. |

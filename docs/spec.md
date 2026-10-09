@@ -24,6 +24,16 @@ Primary actions use pale sand and dark text; secondary actions use a fine outlin
 
 Default, pressed, selected, focus, disabled and optional pointer-hover variants have distinct semantics. Colour alone must not communicate state. Serif is reserved for editorial titles and dates; item labels, controls, source names and status text use sans-serif.
 
+### Components to build: reference
+
+| Component | Job | Status |
+|---|---|---|
+| `LumaReferenceChip` (Avatar, Chip and Row variants) | Shows whether the user's reference photo is part of a generation, toggles it for this request, opens the reference sheet | To build |
+| `LumaReferenceSheet` | Bottom sheet from the chip: change, retake, add, remove, manage in Settings, what is uploaded | To build |
+| `LumaReferencePicker` | Gallery picker with suggestions, a reason per suggestion and quality badges; camera entry with framing guidance | To build |
+
+Specified under "Your reference" in the Wardrobe section and in screens 19, 20, 22 and 23. They take semantic tokens only and hoist state like the rest of the family; none depends on a feature module.
+
 ### Colour tokens (light theme)
 
 | Role | Value |
@@ -178,6 +188,7 @@ The release phases below are global priorities; local P0 labels in specialist re
 | Trip capsule | Select outfits; obtain a deduplicated packing set | Inventory graph and user constraints | Outfit collection | 3 |
 | Studio garment preview | Request optional catalog reconstruction | Image-conditioned edit / inverse try-off | Item display mode | Experimental |
 | Generated outfit preview | Visualize a selected real item combination | Multi-reference edit / licensed try-on | Outfit preview | Experimental |
+| Outfit on you | Optionally see the outfit worn by you, using your chosen reference photo | Multi-reference edit (garment cutouts + reference); capability-gated, flat-lay/ghost-mannequin fallback | Outfit preview, Generation choice | Experimental |
 | Video moments | Describe a moment and seek the frame/time | Frame embeddings; optional audio modality | Search/video | Later |
 
 Low-cost creative additions: temporary source lens in All; bookmarked date jumps; selected-subject comparisons; share-size presets; manually approved meaningful object collections; source-evidence strip for any generated derivative. These strengthen the same product rather than adding unrelated dashboards.
@@ -483,6 +494,39 @@ Remove sensitive details only from the exported copy.
 **Behaviour and placement**
 
 - The preview makes exactly what will be shared visible. Masks remain adjustable.
+### Your reference (optional)
+
+A reference lets a generated outfit show the user wearing the clothes. It is optional everywhere: the exact collage, cutouts and flat-lay or ghost-mannequin previews work without it, and nothing prompts for it twice after a skip.
+
+| Aspect | Specification |
+|---|---|
+| What it is | One to three private photos of the user: a **full-body** photo with the face visible (required for "on you"), plus optional **face close-up** and a second full-body angle. Maximum three. |
+| Choose from the gallery | Smart suggestions come from the user's own face group (the person chosen in setup or marked "This is me"). Ranked on-device: single person, face large and frontal, sharp, evenly lit, head to feet in frame, recent, enough resolution. Each suggestion states why: "Full body · facing camera · well lit · Aug 2026". Without face-recognition consent there are no suggestions; the picker is an ordinary gallery browse with the same quality checks (detection only, no identity). |
+| Take a new one | A framing card before the camera: stand about two metres back, head to toe, even light, relaxed pose, one person. v1 uses the system camera with that card; an in-app guide overlay (silhouette) is later. The capture goes to app-private storage only and never appears in the gallery. |
+| Quality checks (on-device, async) | Face visible and not covered; whole body in frame; one person (or the chosen person clearly dominant); minimum resolution (short edge 768 px for full body, 384 px face for a close-up); not heavily filtered. Results are gentle badges with a fix: "Crop to you", "Try a brighter photo", "Retake". Only no-person or unusably small images block; everything else is "Use anyway". |
+| Storage | A re-encoded copy (JPEG, long edge up to 2048 px, no EXIF/GPS) in app-private `noBackupFilesDir`, encrypted at rest (Tink streaming AEAD under the Keystore-wrapped key used for provider keys). Originals are never modified, moved or linked by path. |
+| Removal | Remove is a labelled destructive action with a short Undo (the file is purged after the snackbar). Removing offers "Also delete N previews made on you" (off by default). Deletion cannot recall what a provider already received; the copy says so plainly. |
+| Consent and scope | The reference is used only in a generation the user starts with the reference included. It is never used by People, search, face matching, sharing, telemetry or any other feature. |
+| Staleness | A reference older than the chosen interval (default 12 months, can be Never) or failing re-checks shows a quiet "Update?" state. Previews record the reference revision, so an older one is labelled "Made with an earlier reference" with a one-tap redo. |
+
+**Where it is set.** (a) Wardrobe setup (screen 12): one quiet optional row, "Show outfits on you (optional)", Add or Skip; skipped is remembered. (b) Settings > Wardrobe > Reference photo (screen 23). (c) Inline anywhere it is used, through the reference chip and sheet (screens 16, 19, 20), without leaving the task: the sheet opens the picker (screen 22) and returns to the same place.
+
+**Reference chip.** Compact avatar plus label ("You · reference" / "No reference"), an include switch for this generation, and a sheet. Long-press shows what would be uploaded.
+
+| State | Look | Tap on body | Switch |
+|---|---|---|---|
+| None | Dashed outline avatar, "No reference" | Opens picker (or the setup card) | Absent |
+| Set, included | Avatar, "You · reference" | Sheet | On |
+| Set, excluded | Avatar dimmed, "Not included" | Sheet | Off |
+| Needs update (old or low quality) | Avatar with a small bronze mark, "Update reference?" | Sheet opens on the reason and a fix | Still usable |
+| Preparing / sending | Progress ring on avatar, "Sending reference…" (this is the per-request indicator for the reference) | Sheet (read-only while sending) | Disabled |
+| Model can't use it | Avatar dimmed, "This model can't use a reference" | Sheet with "Choose another model" | Off, disabled |
+| Unavailable (file or key lost) | Treated as None, one-line "Reference unavailable. Add it again." | Picker | Absent |
+
+State is never colour alone: each state changes the label and the switch. The chip appears only where generation is enabled: the builder's AI row (avatar variant), Generation choice (row variant), the retry sheet and the preview details. It never shows on Collage, Items or the gallery.
+
+**Generation behaviour.** Include on: an "on you" preview. Include off: a flat-lay for outfits and a ghost-mannequin image for single items. Default for a new generation comes from Settings (include when a usable reference exists); a changed choice is remembered per outfit for its retries. If the chosen provider and model cannot take the garments plus the reference, the app asks before degrading (screen 19 states); it never drops the reference silently. Details: `architecture/generation-providers.md` §2.8.
+
 - Location and selected redactions apply to a flattened share copy; originals remain available.
 - More options holds quality, size and additional metadata choices. Review precedes the system share destination.
 
@@ -498,11 +542,12 @@ Choose whose clothes and which photos to inspect.
 - Photos to use: Goa · 86 photos; Change
 - Review items before adding them
 - Small truthful source examples; Find Asha’s items
+- A quiet optional row, Show outfits on you (optional): Add / Skip. It sits below the source examples and never blocks Find Asha’s items
 
 **Behaviour and placement**
 
 - Start with one chosen person or a manual set. Select a source scope before analysis.
-- Face recognition consent and optional remote image generation are separate decisions.
+- Face recognition consent, optional remote image generation and the optional reference photo are three separate decisions. Add opens the reference picker (screen 22); Skip is remembered and the row then lives only in Settings.
 - Dismissing setup leaves ordinary gallery browsing fully usable.
 
 ### 13. Wardrobe review
@@ -574,6 +619,7 @@ Build immediately from faithful cutouts.
 - 3 items / Exact cutouts
 - Large faithful collage of the same3 items
 - Preview with AI optional; Swap jeans / Pin item
+- When generation is enabled, the AI row carries the reference chip (Avatar variant) so the choice to show it on you is visible before the sheet
 - Tray shows shirt pinned, jeans selected unpinned, sandals pinned; Add item
 - Save available without generation
 
@@ -582,6 +628,7 @@ Build immediately from faithful cutouts.
 - Faithful cutouts make the builder useful immediately, even with generation disabled.
 - Select a garment to reveal Pin or Swap; Add opens inventory. Pin rest supports one-piece alternatives.
 - Save remains available during optional generation. Cancel or failure preserves the collage and selected items.
+- The chip is hidden when generation is off. No reference yet shows the None state only until the user skips it once; after that the row stays plain and the option lives in Generation choice and Settings.
 
 ### 17. Saved outfit
 
@@ -599,7 +646,7 @@ Review an exact outfit and choose optional creative preview.
 
 **Behaviour and placement**
 
-- The exact collage is the saved reference. AI preview is an optional derivative.
+- The exact collage is the saved collage; it is unrelated to the user's reference photo. AI preview is an optional derivative.
 - Method selection explains local eligibility or server use; only selected references are sent after explicit choice.
 - Generated previews retain a label and source links. Outfit collections expose trip capsule and packing views.
 
@@ -628,19 +675,27 @@ Understand partial access, paused analysis and safe recovery.
 
 Choose how an optional preview is made.
 
+> Note: `design/mocks/19-generation-choice.png` is outdated. It shows only "Only these 3 item cutouts will be uploaded. Your photo library stays on your phone." and has no reference row. The corrected copy and the reference row below win (D20).
+
 **Required visible features**
 
 - Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.
 - Create preview
 - Review exactly3 item cutouts and their names
+- Reference row (chip, Row variant) between the cutouts and the method list: avatar, "Show it on you", the line "Using your reference photo" and an include switch. No reference: "Add a reference to see it on you" with Add; the switch is absent
 - On this phone unavailable on this device (disabled)
 - Use online generation explicit selectable method
-- Upload summary: the item cutouts and the original photo they come from (needed as a face/body reference) are uploaded; the rest of the library stays on phone
+- Upload summary, written from the current choices:
+  - Included: "These 3 item cutouts and your reference photo will be uploaded to OpenRouter. The rest of your library stays on your phone."
+  - Excluded: "Only these 3 item cutouts will be uploaded. Your photo library stays on your phone." (the outdated mock's copy, now valid for this state)
+- Result line under the switch: "On you" when included; "Flat-lay" (outfit) or "Ghost mannequin" (single item) when excluded
 - Generate preview / Cancel
 
 **Behaviour and placement**
 
-- Only the chosen items and the original photos they come from are involved; other library photos are never uploaded. A detailed disclosure (what, to whom, why) is shown once per provider; each later request shows only a small, expandable indicator of what is being sent, never a repeated blocking sheet.
+- Only the chosen items and, if included, the reference photo are involved. Original library photos and other library photos are never uploaded. A detailed disclosure (what, to whom, why) is shown once per provider, and again once when the reference is first included for that provider (a new kind of data). Each later request shows only a small, expandable indicator of what is being sent (the chip's sending state and a status line), never a repeated blocking sheet.
+- The chip opens the reference sheet (change, retake, add, remove, Manage in Settings > Wardrobe > Reference photo) and returns here with the choice intact.
+- Capability states: the model takes garments plus reference: normal. It does not: the reference row shows "This model can't use a reference" and offers Choose another model, Make a flat-lay instead, or Cancel. The app asks; it never drops the reference silently, even with "Switch automatically" on (that setting covers provider failure, not changes to the result).
 - Local availability is explicit. Remote generation requires a deliberate method choice and the one-time disclosure. When a provider fails the app asks before switching, unless the user turned on "Switch automatically" (off by default). Queued previews send on Wi-Fi only by default.
 - Cancel keeps the saved collage; progress can be dismissed while the gallery remains usable.
 
@@ -655,6 +710,7 @@ Enjoy a derivative without mistaking it for the real wardrobe.
 - Generated preview label on derivative
 - Details may change. Fit is not guaranteed.
 - Source items / View source items; exactly3 correct thumbnails
+- For an on-you preview, the details line adds "On you · reference from 12 Mar 2026"; a preview made with an earlier reference says "Made with an earlier reference" with Redo with current
 - Save preview and secondary Retry
 - Collage returns to exact evidence
 
@@ -663,6 +719,7 @@ Enjoy a derivative without mistaking it for the real wardrobe.
 - Generated image is a visible label, not hidden in an information menu.
 - The exact collage and source item details stay one action away. Details may change and fit is not guaranteed.
 - Retry is secondary; Save preview creates a derivative without replacing source photos or inventory evidence.
+- Retry opens a small sheet with the reference chip (Row variant) so the user can retry with or without their reference. On-you and flat-lay previews keep the same label and source links; the reference is not a source item and is not listed among them.
 
 ### 21. Duplicate review
 
@@ -685,3 +742,46 @@ Review copies without confusing similarity with identity.
 - The two source locations and chosen keeper are visible together. Review precedes trash.
 - The product checks actual content and source capabilities; this mock does not demonstrate a duplicate algorithm.
 
+### 22. Reference picker
+
+Choose or take the photos used to show outfits on you.
+
+> No mock yet. This contract is the source until one is drawn.
+
+**Required visible features**
+
+- Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.
+- Your reference; one-line purpose: "Used only when you choose to see an outfit on you."
+- Suggested for you: up to six photos from the user's own face group, two groups (Full body, Face close-up), each tile with a reason line and a quality badge
+- Choose from gallery; Take a photo (opens the framing card first)
+- Selected slots: Full body (required), Face close-up, Second angle (optional); Replace and Remove per slot
+- Gentle fixes per result: Crop to you, Retake, Use anyway
+- Done (primary, enabled once a usable full-body photo is chosen)
+
+**Behaviour and placement**
+
+- Reached from screen 12, the reference chip sheet and Settings; returns to the caller with its state intact.
+- Suggestions need face-recognition consent; without it the screen opens on the gallery browse and says why suggestions are absent.
+- Quality checks run after the tiles appear; gestures never wait for them.
+- Taking a photo saves to app-private storage, not the gallery.
+
+### 23. Settings > Wardrobe > Reference photo
+
+Manage the reference and its defaults in one place.
+
+> No mock yet. This contract is the source until one is drawn.
+
+**Required visible features**
+
+- Back; Reference photo
+- Slots with thumbnails: Full body, Face close-up, Second angle; Replace / Remove each; Add
+- Include in previews by default (switch; on when a usable reference exists)
+- Suggest updating after: Never / 6 / 12 / 24 months
+- What gets uploaded: opens the disclosure summary (reference photo plus garment cutouts, only when included)
+- Stored privately on this phone, encrypted, not backed up; Remove reference and, separately, "Also delete previews made on you"
+
+**Behaviour and placement**
+
+- A child of Settings > Wardrobe next to Image generation; reachable from the reference sheet with Manage in settings.
+- No reference yet: one empty state with Add; nothing else is shown.
+- Remove is separately confirmed and has Undo.
