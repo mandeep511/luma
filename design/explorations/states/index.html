@@ -103,6 +103,13 @@
   .fade-frames { -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0,0,0,.65) 40%, transparent 78%); mask-image: linear-gradient(180deg, #000 0%, rgba(0,0,0,.65) 40%, transparent 78%); }
 
   /* The Plate state block: left-aligned, lower third, thumb-reachable */
+  .endcard { margin: 28px 16px 120px; padding-top: 16px; border-top: 1px solid var(--divider); display: grid; grid-template-columns: 4px 1fr; gap: 0 14px; }
+  .endcard::before { content: ""; grid-row: 1 / span 4; background: var(--selection-stroke); border-radius: 2px; }
+  .endcard[hidden] { display: none; }
+  .endcard h4 { grid-column: 2; font: var(--type-title); margin: 0 0 6px; text-wrap: balance; }
+  .endcard p { grid-column: 2; font: var(--type-body); color: var(--secondary); margin: 0 0 4px; }
+  .endcard p.cap { font: var(--type-caption); }
+  .endcard .acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 14px; }
   .plate { position: absolute; left: 0; right: 0; bottom: 92px; padding: 0 24px; }
   .plate.notdock { bottom: 40px; }
   .plate h4 { font: var(--type-headline); margin: 0 0 8px; letter-spacing: -0.005em; max-width: 15em; text-wrap: balance; }
@@ -436,20 +443,36 @@ add({ id: 'first_sync', group: 'Library and access', name: 'First sync in progre
   } });
 
 add({ id: 'access_limited', group: 'Library and access', name: 'Limited access (selected photos)', kind: 'Partial',
-  trigger: 'Android 14+ "Allow limited access"; READ_MEDIA_VISUAL_USER_SELECTED only.',
-  surface: 'All. One status line above the grid (dismissible, then lives in Sources). Grid shows exactly what is visible.',
-  copy: 'Line: "Showing 48 photos you chose". If 0 chosen, panel: "No photos shared with Gallery yet" / "Gallery sees only the photos you pick."',
-  primary: 'Choose more (system picker)', secondary: 'Allow all (overflow)', material: 'Real photos; no ghosts (we must not imply hidden ones exist)', tel: 'access_limited × all',
-  sim: [['Choose more', 'more']],
+  trigger: 'Android 14+ "Select photos"; READ_MEDIA_VISUAL_USER_SELECTED only, 1 or more items chosen.',
+  surface: 'All. The subtitle says it is a selection ("48 photos you chose · Show more"). After the last tile, one invitation card (Plate voice: hairline, bronze bar, serif title). No status line above the grid. After "Not now" the card is replaced by the plain placard, and returns only at the end of the grid, no sooner than 30 days later, at most 3 times.',
+  copy: 'Card: "That’s the whole guest list" / "Gallery can see the 48 photos you invited. Allow all photos and the rest can join too." / "Fine either way. The rest stay untouched on your phone." Plain placard: "That’s everything you’ve shared". If 0 chosen, panel: "No photos shared with Gallery yet".',
+  primary: 'Allow all photos (system permission dialog; Settings if Android will not ask)', secondary: 'Not now (the subtitle keeps "Show more" for the picker)', material: 'Real photos only; no ghosts (we must not imply hidden ones exist)', tel: 'access_limited × all; permission.card_shown, permission.card_action[allow_all | not_now]',
+  sim: [['Not now', 'later'], ['Allow all photos', 'allow'], ['Show more', 'more'], ['30 days later', 'again']],
   render: (el, st) => {
-    st.count = st.count || 48;
-    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', `${st.count} photos`)}<div class="scroll">
-    ${line(`<span class="well16">${ic('image','s16')}</span>`, `Showing <b><span class="num" data-c>${st.count}</span> photos you chose</b>`, `<button class="link" data-act="more">Choose more</button>`)}
-    <div class="datehdr">24 Aug 2026 <small>· Goa</small></div><div class="grid" data-g>${Array.from({ length: 9 }, (_, k) => tile(k + 3)).join('')}</div></div>${dock()}${home()}</div>`;
+    st.count = st.count || 48; st.dis = st.dis || 0;
+    /* built once; every simulation below toggles hidden or writes text nodes */
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', `<span data-subtxt><span class="num" data-c>${st.count}</span> photos you chose · <button class="link" data-act="more">Show more</button></span>`)}<div class="scroll">
+    <div class="datehdr">24 Aug 2026 <small>· Goa</small></div><div class="grid" data-g>${Array.from({ length: 9 }, (_, k) => tile(k + 3)).join('')}</div>
+    <section class="endcard" data-card aria-labelledby="ecT"><h4 id="ecT">That’s the whole guest list</h4>
+      <p>Gallery can see the <span class="num" data-c>${st.count}</span> photos you invited. Allow all photos and the rest can join too.</p>
+      <p class="cap">Fine either way. The rest stay untouched on your phone.</p>
+      <div class="acts">${btn('Allow all photos', 'primary', 'data-act="allow"')}${btn('Not now', 'quiet', 'data-act="later"')}</div></section>
+    <section class="endcard" data-plain hidden aria-label="About limited access"><h4>That’s everything you’ve shared</h4>
+      <p>Gallery can see the <span class="num" data-c>${st.count}</span> photos you picked. The rest are still on your phone, untouched.</p>
+      <p class="cap">New photos you take won’t appear here until you add them.</p>
+      <div class="acts">${btn('Show more photos', 'outline', 'data-act="more"')}</div></section>
+    </div>${dock()}${home()}</div>`;
   },
-  on: { more: (st, rr, el) => { if (st.more) return; st.more = true; // in place: two counts plus six appended tiles
-    el.querySelectorAll('[data-c]').forEach(n => setText(n, '71')); setText(el.querySelector('[data-sub]'), '71 photos');
-    el.querySelector('[data-g]').insertAdjacentHTML('beforeend', Array.from({ length: 6 }, (_, k) => tile(k + 12, 'arrive')).join('')); } } });
+  on: {
+    later: (st, rr, el) => { st.dis++; el.querySelector('[data-card]').hidden = true; el.querySelector('[data-plain]').hidden = false; },
+    again: (st, rr, el) => { if (st.dis >= 3 || st.full) return; el.querySelector('[data-card]').hidden = false; el.querySelector('[data-plain]').hidden = true; },
+    allow: (st, rr, el) => { if (st.full) return; st.full = true; // in place: counts, subtitle, end note, appended tiles
+      el.querySelector('[data-card]').hidden = true; el.querySelector('[data-plain]').hidden = true;
+      setText(el.querySelector('[data-sub]'), '12,584 photos');
+      el.querySelector('[data-g]').insertAdjacentHTML('beforeend', Array.from({ length: 9 }, (_, k) => tile(k + 12, 'arrive')).join('')); },
+    more: (st, rr, el) => { if (st.more || st.full) return; st.more = true; // in place: counts plus six appended tiles
+      el.querySelectorAll('[data-c]').forEach(n => setText(n, '71'));
+      el.querySelector('[data-g]').insertAdjacentHTML('beforeend', Array.from({ length: 6 }, (_, k) => tile(k + 12, 'arrive')).join('')); } } });
 
 add({ id: 'access_revoked', group: 'Library and access', name: 'Permission revoked', kind: 'Unavailable',
   trigger: 'Photo permission removed in Android settings while the catalog exists.',
