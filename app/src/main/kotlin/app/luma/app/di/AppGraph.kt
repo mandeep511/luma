@@ -1,6 +1,8 @@
 package app.luma.app.di
 
 import android.content.Context
+import app.luma.core.data.LibrarySync
+import app.luma.core.imageloading.ThumbnailPipeline
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
@@ -13,6 +15,10 @@ import dev.zacsweers.metrox.viewmodel.ViewModelGraph
  */
 @DependencyGraph(AppScope::class)
 interface AppGraph : ViewModelGraph {
+    val librarySync: LibrarySync
+
+    val thumbnailPipeline: ThumbnailPipeline
+
     @DependencyGraph.Factory
     fun interface Factory {
         /** [context] is the Application context. */

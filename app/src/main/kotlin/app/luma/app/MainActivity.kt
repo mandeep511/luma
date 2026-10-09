@@ -4,11 +4,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import app.luma.app.navigation.LumaNavDisplay
 import app.luma.designsystem.theme.LumaTheme
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
+import kotlinx.coroutines.launch
 
 /** Single activity. Edge-to-edge; predictive back is enabled in the manifest. */
 class MainActivity : ComponentActivity() {
@@ -18,11 +24,33 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DebugHooks.onActivityCreate(this)
 
-        val viewModelFactory = (application as LumaApplication).graph.metroViewModelFactory
+        val graph = (application as LumaApplication).graph
+        if (savedInstanceState == null && FixtureHooks.enabled) {
+            // Benchmarks and manual testing: `adb shell am start ... --ei luma.seedSynthetic
+            // 30000`.
+            val count = intent.getIntExtra(FixtureHooks.EXTRA_SEED, 0)
+            if (count > 0) lifecycleScope.launch { graph.librarySync.seedSynthetic(count) }
+        }
         setContent {
-            CompositionLocalProvider(LocalMetroViewModelFactory provides viewModelFactory) {
-                LumaTheme { LumaNavDisplay() }
+            CompositionLocalProvider(
+                LocalMetroViewModelFactory provides graph.metroViewModelFactory
+            ) {
+                LumaTheme {
+                    Box(Modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+                        LumaNavDisplay(
+                            fixtures = if (FixtureHooks.enabled) graph.librarySync else null
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+/** Synthetic-library tooling: debug builds and the benchmark build only, never release. */
+internal object FixtureHooks {
+    const val EXTRA_SEED = "luma.seedSynthetic"
+
+    val enabled: Boolean
+        get() = BuildConfig.DEBUG || BuildConfig.BUILD_TYPE.startsWith("benchmark")
 }
