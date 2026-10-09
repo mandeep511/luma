@@ -1,10 +1,12 @@
 package app.luma.benchmark
 
 import androidx.benchmark.macro.CompilationMode
+import androidx.benchmark.macro.ExperimentalMetricApi
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
+import androidx.benchmark.macro.TraceSectionMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -36,11 +38,22 @@ class AllGridBenchmarks {
             startActivityAndWait()
         }
 
+    /**
+     * Frame overrun plus the hot sections inside it. The trace sections stay empty until the app
+     * installs a real tracer (`LumaTrace.install`), see docs/architecture/performance-audit.md.
+     */
+    @OptIn(ExperimentalMetricApi::class)
     @Test
     fun scrollAllGrid() =
         rule.measureRepeated(
             packageName = TARGET_PACKAGE,
-            metrics = listOf(FrameTimingMetric()),
+            metrics =
+                listOf(
+                    FrameTimingMetric(),
+                    TraceSectionMetric("Grid.bindThumbnail", TraceSectionMetric.Mode.Sum),
+                    TraceSectionMetric("Thumb.loadThumbnail", TraceSectionMetric.Mode.Sum),
+                    TraceSectionMetric("Timeline.mapBlock", TraceSectionMetric.Mode.Sum),
+                ),
             compilationMode = CompilationMode.Partial(),
             startupMode = StartupMode.WARM,
             iterations = 10,
