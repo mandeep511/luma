@@ -1,6 +1,6 @@
-# Luma
+# Gallery
 
-Luma is an open-source native Android gallery: fast, memory-frugal and beautifully crafted, with on-device AI (embeddings, YOLO detection, segmentation) for search, people, cleanup and a wardrobe/outfit builder. Primarily for personal use initially. "Luma" is a working name.
+Gallery is an open-source native Android gallery: fast, memory-frugal and beautifully crafted, with on-device AI (embeddings, YOLO detection, segmentation) for search, people, cleanup and a wardrobe/outfit builder. Primarily for personal use initially. Product name: Gallery. Internal codename/package prefix: Luma (`app.luma.*`); applicationId `app.luma.gallery`. The repo is private until v0.1, then public.
 
 Built with Kotlin and Jetpack Compose (Room/SQLite catalog, Paging, LiteRT). Ships in light (pearl) and dark themes. The repo holds the design and research package; app code is starting.
 
@@ -54,4 +54,6 @@ Requires JDK 21 and Android SDK platform 37. Put `sdk.dir=…` in `local.propert
 ./gradlew assembleDebug testDebugUnitTest :app:lintDebug
 ```
 
-Performance is measured only on the `benchmark` build type on a physical device. Code is AGPL-3.0-only; model weights are downloaded separately under their own licences.
+Performance is measured only on the `benchmark` build type on a physical device. The primary test device is a Google Pixel 9.
+
+License: not chosen yet (repo is private until v0.1). Model weights keep their own terms. Ultralytics YOLO is AGPL-3.0, a consideration for when a license is chosen.

@@ -2,9 +2,11 @@
 
 ## Project
 
-Luma (working name) is an open-source native Android gallery app, primarily for personal use initially. Goals: the smoothest, best-crafted gallery UX; aggressive speed and memory optimization; and useful on-device AI (EmbeddingGemma 2 embeddings, YOLO detection, a segmentation model) placed carefully across All, Folders, Explore/Search, People, Viewer/Editor and Wardrobe.
+Gallery is an open-source native Android gallery app, primarily for personal use initially. Goals: the smoothest, best-crafted gallery UX; aggressive speed and memory optimization; and useful on-device AI (EmbeddingGemma 2 embeddings, YOLO detection, a segmentation model) placed carefully across All, Folders, Explore/Search, People, Viewer/Editor and Wardrobe.
 
 Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded image pipeline, MediaStore/SAF adapters, LiteRT for models. The grid renderer is behind an interface so a RecyclerView/custom-View grid can replace it if benchmarks require. iOS via Kotlin Multiplatform shared logic is a possible future direction only.
+
+Product name: Gallery. Internal codename/package prefix: Luma (app.luma.*); applicationId app.luma.gallery.
 
 Status: build phase. Gradle multi-module scaffold and design system exist; features are placeholders.
 
@@ -42,7 +44,7 @@ The HTML prototype is very large and has its images embedded. Do not read or edi
 
 ## Conventions
 
-- **Build:** `./gradlew assembleDebug testDebugUnitTest :app:lintDebug`. Run `./gradlew spotlessApply` before committing (ktfmt, all `**/*.kt`). Judge performance only on the `benchmark` build type on a physical device, never debug.
+- **Build:** `./gradlew assembleDebug testDebugUnitTest :app:lintDebug`. Run `./gradlew spotlessApply` before committing (ktfmt, all `**/*.kt`). Judge performance only on the `benchmark` build type on a physical device (primary: Google Pixel 9, Tensor G4), never debug.
 - **Versions:** only in `gradle/libs.versions.toml`, stable releases only. Kotlin, KSP and Metro move together.
 - **Build config:** in `build-logic` convention plugins, not module build files. Namespaces derive from the module path (`app.luma.core.media`); exceptions: `app.luma.app`, `app.luma.designsystem`.
 - **Modules:** one job each. Features depend only on core modules, never on each other; each exposes a `@Serializable …Route : NavKey` and a `…Screen` composable, wired in `app/navigation/LumaNavDisplay.kt`.
@@ -50,5 +52,5 @@ The HTML prototype is very large and has its images embedded. Do not read or edi
 - **Database:** Room 3 schemas are committed in `core/database/schemas`; every schema change bumps the version and ships a migration.
 - **Compose stability:** `app.luma.core.model` types stay deeply immutable (`compose-stability.conf` relies on it). Design-system components consume semantic tokens only.
 - **Models:** weights (`*.tflite`, `*.litertlm`, `*.onnx`, `*.pt`, `*.bin`) never go in normal git. Every model sits behind a swappable slot (see `ml-runtime.md`).
-- **License:** code is AGPL-3.0-only (Ultralytics YOLO). Weights keep their own terms, some non-commercial.
+- **License:** not chosen yet (repo is private until v0.1). Model weights keep their own terms, some non-commercial. Ultralytics YOLO is AGPL-3.0, a consideration for when a license is chosen.
 - Do not delete design or research content without need; when moving or renaming, fix links.
