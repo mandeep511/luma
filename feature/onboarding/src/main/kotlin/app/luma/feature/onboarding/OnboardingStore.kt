@@ -23,6 +23,10 @@ data class OnboardingPrefs(
     val aiInviteShown: Boolean = false,
     val searchConsent: Boolean? = null,
     val faceConsent: Boolean? = null,
+    /** The "Search is ready" pill was delivered once (first-run.md §9.3). */
+    val readyDelivered: Boolean = false,
+    /** The "Your photos are ready to search" pill was delivered once (§9.5). */
+    val doneDelivered: Boolean = false,
 )
 
 /**

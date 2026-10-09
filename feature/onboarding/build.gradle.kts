@@ -23,6 +23,9 @@ dependencies {
     // Permission request launcher, BackHandler.
     implementation(libs.androidx.activity.compose)
 
+    // Consent sink writes the Photo understanding settings (SettingKeys.Ai*).
+    implementation(projects.core.preferences)
+
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)

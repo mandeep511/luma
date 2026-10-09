@@ -138,7 +138,9 @@ fun WelcomeScreen(
             modifier
                 .fillMaxSize()
                 .then(ground)
-                .blockTouches()
+                // During the hand-off the grid underneath is live ("the ninth tile onward have been
+                // touchable since 0 ms", first-run.md §6.1): nothing here may consume touches.
+                .then(if (step is OnboardingStep.Handoff) Modifier else Modifier.blockTouches())
                 .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars)),
         content = {
             if (showWall) WelcomeWall(Modifier.layoutId(WALL))
