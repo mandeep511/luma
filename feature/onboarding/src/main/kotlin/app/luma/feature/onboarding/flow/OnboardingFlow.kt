@@ -18,8 +18,8 @@ enum class StartupVariant {
 }
 
 /**
- * Decides the variant from what survived. Preferences ride Auto Backup; the install marker lives
- * in `noBackupFilesDir`, so "prefs say done, marker missing" means a restored reinstall.
+ * Decides the variant from what survived. Preferences ride Auto Backup; the install marker lives in
+ * `noBackupFilesDir`, so "prefs say done, marker missing" means a restored reinstall.
  */
 fun startupVariant(
     completed: Boolean,
@@ -51,9 +51,9 @@ enum class AccessOutcome {
 }
 
 /**
- * Classifies a permission result. A denial is permanent when the result is denied and the
- * rationale flag is false after at least one prior denial (Android auto-blocks after the second
- * denial; verify on device).
+ * Classifies a permission result. A denial is permanent when the result is denied and the rationale
+ * flag is false after at least one prior denial (Android auto-blocks after the second denial;
+ * verify on device).
  */
 fun classifyPermissionResult(
     level: MediaAccessLevel,

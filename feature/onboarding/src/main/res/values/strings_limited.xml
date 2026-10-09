@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Limited-access card, first-run.md §7 (D25). -->
+    <string name="onb_limited_invite_title">That\'s the whole guest list</string>
+    <plurals name="onb_limited_invite_body_photos">
+        <item quantity="one">Gallery can see the 1 photo you invited. Allow all photos and the rest can join too.</item>
+        <item quantity="other">Gallery can see the %1$s photos you invited. Allow all photos and the rest can join too.</item>
+    </plurals>
+    <plurals name="onb_limited_invite_body_videos">
+        <item quantity="one">Gallery can see the 1 video you invited. Allow all photos and the rest can join too.</item>
+        <item quantity="other">Gallery can see the %1$s videos you invited. Allow all photos and the rest can join too.</item>
+    </plurals>
+    <plurals name="onb_limited_invite_body_items">
+        <item quantity="one">Gallery can see the 1 item you invited. Allow all photos and the rest can join too.</item>
+        <item quantity="other">Gallery can see the %1$s items you invited. Allow all photos and the rest can join too.</item>
+    </plurals>
+    <string name="onb_limited_invite_caption">Fine either way. The rest stay untouched on your phone.</string>
+    <string name="onb_limited_allow_all">Allow all photos</string>
+    <string name="onb_limited_allow_all_a11y">opens Android\'s photo access choices</string>
+    <string name="onb_limited_not_now">Not now</string>
+    <string name="onb_limited_not_now_a11y">hides this note for 30 days</string>
+
+    <string name="onb_limited_plain_title">That\'s everything you\'ve shared</string>
+    <plurals name="onb_limited_plain_body_photos">
+        <item quantity="one">Gallery can see the 1 photo you picked. The rest are still on your phone, untouched.</item>
+        <item quantity="other">Gallery can see the %1$s photos you picked. The rest are still on your phone, untouched.</item>
+    </plurals>
+    <plurals name="onb_limited_plain_body_videos">
+        <item quantity="one">Gallery can see the 1 video you picked. The rest are still on your phone, untouched.</item>
+        <item quantity="other">Gallery can see the %1$s videos you picked. The rest are still on your phone, untouched.</item>
+    </plurals>
+    <plurals name="onb_limited_plain_body_items">
+        <item quantity="one">Gallery can see the 1 item you picked. The rest are still on your phone, untouched.</item>
+        <item quantity="other">Gallery can see the %1$s items you picked. The rest are still on your phone, untouched.</item>
+    </plurals>
+    <string name="onb_limited_plain_caption">New photos you take won\'t appear here until you add them.</string>
+    <string name="onb_limited_show_more">Show more photos</string>
+</resources>

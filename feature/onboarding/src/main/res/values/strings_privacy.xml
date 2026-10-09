@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Privacy promise, first-run.md §11. -->
+    <string name="onb_privacy_appbar">Privacy</string>
+    <string name="onb_privacy_title">What stays, and what leaves</string>
+    <string name="onb_privacy_lede">Gallery is built to work without the internet. Here is everything, in plain words.</string>
+
+    <string name="onb_privacy_stays">Stays on this phone</string>
+    <string name="onb_privacy_photos_title">Your photos and videos</string>
+    <string name="onb_privacy_photos_body">Gallery reads them where they already are. It never copies them to a server.</string>
+    <string name="onb_privacy_learns_title">What Gallery learns</string>
+    <string name="onb_privacy_learns_body">Descriptions for search, text it reads in photos, and face groups if you turn them on. Delete any of it in Settings, anytime.</string>
+    <string name="onb_privacy_searches_title">Your searches and names</string>
+    <string name="onb_privacy_searches_body">Names exist only because you typed them.</string>
+    <string name="onb_privacy_stats_title">Speed and battery stats</string>
+    <string name="onb_privacy_stats_body">Gallery keeps numbers like \"how fast the grid opened\" so it can stay fast. They hold no photos, names or places, and they\'re never sent anywhere.</string>
+
+    <string name="onb_privacy_leaves">Leaves this phone</string>
+    <string name="onb_privacy_packs_title">Downloading the learning packs</string>
+    <string name="onb_privacy_packs_body">Gallery fetches its models from a download server, like any app update. That server sees your phone\'s internet address. It learns nothing about your photos.</string>
+    <string name="onb_privacy_ask_title">Only if you ask, later</string>
+    <string name="onb_privacy_ask_body">Some extras, like making a picture of an outfit, can use an online service. Before anything goes, Gallery shows exactly which pictures will be sent and asks every time.</string>
+
+    <string name="onb_privacy_never">Never</string>
+    <string name="onb_privacy_never_title">No account, no ads, no tracking</string>
+    <string name="onb_privacy_never_body">There\'s nothing to sign in to and nobody to sell to.</string>
+</resources>
