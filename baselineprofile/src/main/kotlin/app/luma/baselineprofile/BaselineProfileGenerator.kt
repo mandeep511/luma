@@ -33,7 +33,8 @@ internal const val TARGET_PACKAGE = "app.luma.gallery"
 
 /** Keep in sync with `ALL_GRID_TEST_TAG` in :feature:all and the copy in :benchmark. */
 internal fun MacrobenchmarkScope.scrollAllGrid() {
-    // Fail loudly: a silent return here produced a profile without the grid, thumbnail and Room paths.
+    // Fail loudly: a silent return here produced a profile without the grid, thumbnail and Room
+    // paths.
     val grid =
         checkNotNull(device.wait(Until.findObject(By.res("all_grid")), 5_000)) {
             "All grid (resource id all_grid) not found; the baseline profile would miss the grid journey"

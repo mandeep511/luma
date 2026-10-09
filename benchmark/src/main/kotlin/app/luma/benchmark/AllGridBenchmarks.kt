@@ -77,8 +77,8 @@ internal const val FIXTURE_SIZE = 30_000
 private var fixtureSeeded = false
 
 /**
- * Launches with the seed extra once, then waits until the grid shows cells, so the scroll is measured
- * over a known 30k library instead of whatever the device happens to hold.
+ * Launches with the seed extra once, then waits until the grid shows cells, so the scroll is
+ * measured over a known 30k library instead of whatever the device happens to hold.
  */
 internal fun MacrobenchmarkScope.seedFixtureOnce() {
     if (fixtureSeeded) return
