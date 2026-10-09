@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
 @Inject
 @ContributesBinding(AppScope::class)
 class SyntheticEditorSource(
-    @Dispatcher(LumaDispatcher.Default) private val cpu: CoroutineDispatcher,
+    @Dispatcher(LumaDispatcher.Default) private val cpu: CoroutineDispatcher
 ) : EditorSource {
     override suspend fun info(id: MediaId): EditorSourceInfo =
         EditorSourceInfo(
@@ -64,8 +64,16 @@ class SyntheticEditorSource(
             // Sky.
             p.shader =
                 LinearGradient(
-                    0f, -h * 0.1f, 0f, horizon,
-                    intArrayOf(0xFF3E4A6B.toInt(), 0xFFB76E6A.toInt(), 0xFFF2A65A.toInt(), 0xFFFFD08A.toInt()),
+                    0f,
+                    -h * 0.1f,
+                    0f,
+                    horizon,
+                    intArrayOf(
+                        0xFF3E4A6B.toInt(),
+                        0xFFB76E6A.toInt(),
+                        0xFFF2A65A.toInt(),
+                        0xFFFFD08A.toInt(),
+                    ),
                     floatArrayOf(0f, 0.45f, 0.8f, 1f),
                     Shader.TileMode.CLAMP,
                 )
@@ -73,7 +81,9 @@ class SyntheticEditorSource(
             // Sun.
             p.shader =
                 RadialGradient(
-                    w * 0.62f, horizon - h * 0.05f, h * 0.22f,
+                    w * 0.62f,
+                    horizon - h * 0.05f,
+                    h * 0.22f,
                     intArrayOf(0xFFFFF4D6.toInt(), 0xAAFFC37A.toInt(), 0x00FFC37A),
                     floatArrayOf(0f, 0.18f, 1f),
                     Shader.TileMode.CLAMP,
@@ -82,7 +92,10 @@ class SyntheticEditorSource(
             // Sea.
             p.shader =
                 LinearGradient(
-                    0f, horizon, 0f, h * 0.8f,
+                    0f,
+                    horizon,
+                    0f,
+                    h * 0.8f,
                     intArrayOf(0xFFE59A62.toInt(), 0xFF5C6E86.toInt(), 0xFF2F3B4E.toInt()),
                     floatArrayOf(0f, 0.4f, 1f),
                     Shader.TileMode.CLAMP,
@@ -95,7 +108,13 @@ class SyntheticEditorSource(
             var i = 0
             while (y < h * 0.78f) {
                 val spread = (y - horizon) * 0.35f + w * 0.01f
-                c.drawRect(w * 0.62f - spread * ((i % 3) + 1) / 3f, y, w * 0.62f + spread * ((i % 2) + 1) / 2f, y + h * 0.004f, p)
+                c.drawRect(
+                    w * 0.62f - spread * ((i % 3) + 1) / 3f,
+                    y,
+                    w * 0.62f + spread * ((i % 2) + 1) / 2f,
+                    y + h * 0.004f,
+                    p,
+                )
                 y += h * 0.018f
                 i++
             }
@@ -103,7 +122,10 @@ class SyntheticEditorSource(
             // Sand.
             p.shader =
                 LinearGradient(
-                    0f, h * 0.76f, 0f, h.toFloat(),
+                    0f,
+                    h * 0.76f,
+                    0f,
+                    h.toFloat(),
                     intArrayOf(0xFF8A6A54.toInt(), 0xFF5B4637.toInt()),
                     null,
                     Shader.TileMode.CLAMP,
@@ -121,7 +143,13 @@ class SyntheticEditorSource(
             for (k in 0 until 7) {
                 val a = Math.toRadians((200.0 + k * 24.0))
                 val len = w * 0.11f
-                c.drawLine(topX, topY, topX + (len * kotlin.math.cos(a)).toFloat(), topY + (len * kotlin.math.sin(a)).toFloat() * 0.6f + len * 0.15f, p)
+                c.drawLine(
+                    topX,
+                    topY,
+                    topX + (len * kotlin.math.cos(a)).toFloat(),
+                    topY + (len * kotlin.math.sin(a)).toFloat() * 0.6f + len * 0.15f,
+                    p,
+                )
             }
             // Figure on the left third.
             p.color = 0xFF3B2B24.toInt()
@@ -186,8 +214,8 @@ class FileEditRecipeStore(
 
 /**
  * Stub export: walks the real stages with plausible timing and reports success without writing
- * pixels. The size cap is real arithmetic: 4 bytes per output pixel plus the decoded source
- * region must stay within a quarter of the heap.
+ * pixels. The size cap is real arithmetic: 4 bytes per output pixel plus the decoded source region
+ * must stay within a quarter of the heap.
  */
 @Inject
 @ContributesBinding(AppScope::class)
@@ -219,6 +247,9 @@ class StubExportEngine : ExportEngine {
                 ExportFormat.Png -> "png"
                 ExportFormat.Webp -> "webp"
             }
-        return ExportProgress.Done(uri = "content://stub/${request.source.id.value}", displayName = "$base-edit.$ext")
+        return ExportProgress.Done(
+            uri = "content://stub/${request.source.id.value}",
+            displayName = "$base-edit.$ext",
+        )
     }
 }

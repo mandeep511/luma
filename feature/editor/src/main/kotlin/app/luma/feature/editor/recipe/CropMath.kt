@@ -130,9 +130,9 @@ object CropMath {
     }
 
     /**
-     * Ratio switch. The new crop keeps the current focal centre and the current *relative* zoom:
-     * an unzoomed crop becomes the largest crop of the new shape (as much content as possible),
-     * and a tight crop stays equally tight instead of jumping back out. Then the centre is clamped.
+     * Ratio switch. The new crop keeps the current focal centre and the current *relative* zoom: an
+     * unzoomed crop becomes the largest crop of the new shape (as much content as possible), and a
+     * tight crop stays equally tight instead of jumping back out. Then the centre is clamped.
      */
     fun reproject(
         box: CropBox,
@@ -267,7 +267,13 @@ object CropMath {
     fun orientedToBase(g: Geometry, srcW: Int, srcH: Int, out: Affine): Affine =
         orientedToBase(g.quarterTurns, g.flipH, srcW, srcH, out)
 
-    fun orientedToBase(quarterTurns: Int, flipH: Boolean, srcW: Int, srcH: Int, out: Affine): Affine {
+    fun orientedToBase(
+        quarterTurns: Int,
+        flipH: Boolean,
+        srcW: Int,
+        srcH: Int,
+        out: Affine,
+    ): Affine {
         out.reset()
         when (Math.floorMod(quarterTurns, 4)) {
             1 -> out.postRotate(90f).postTranslate(srcH.toFloat(), 0f)
@@ -281,8 +287,8 @@ object CropMath {
     }
 
     /**
-     * Oriented source pixels -> output pixels, where the output is the crop scaled by [scale]
-     * (1 = full resolution). Preview and export both use this, so they agree by construction.
+     * Oriented source pixels -> output pixels, where the output is the crop scaled by [scale] (1 =
+     * full resolution). Preview and export both use this, so they agree by construction.
      */
     fun orientedToOutput(g: Geometry, srcW: Int, srcH: Int, scale: Float, out: Affine): Affine {
         val bw = baseWidth(srcW, srcH, g.quarterTurns).toFloat()

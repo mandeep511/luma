@@ -24,9 +24,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -174,13 +174,21 @@ fun CropCanvas(
                     computeView(w, h)
                     if (settle.isRunning) scope.launch { settle.snapTo(1f) }
                     s.frozen.set(s.view)
-                    val edges = HandleDrag.hitTest(down.position.x, down.position.y, s.frame, handleSlop)
+                    val edges =
+                        HandleDrag.hitTest(down.position.x, down.position.y, s.frame, handleSlop)
                     session.beginManipulation()
                     try {
                         if (edges != 0) {
                             s.drag.start(
-                                edges, s.frame, s.view, session.straighten, session.baseW,
-                                session.baseH, session.lockedRatio(), s.viewport, minFrame,
+                                edges,
+                                s.frame,
+                                s.view,
+                                session.straighten,
+                                session.baseW,
+                                session.baseH,
+                                session.lockedRatio(),
+                                s.viewport,
+                                minFrame,
                             )
                             s.dragging = true
                             val start = down.position
@@ -206,11 +214,24 @@ fun CropCanvas(
                                     val centroid = ev.calculateCentroid(useCurrent = false)
                                     computeView(w, h)
                                     session.readBox(box)
-                                    val fx = if (centroid == Offset.Unspecified) 0f else centroid.x - w / 2f
-                                    val fy = if (centroid == Offset.Unspecified) 0f else centroid.y - h / 2f
+                                    val fx =
+                                        if (centroid == Offset.Unspecified) 0f
+                                        else centroid.x - w / 2f
+                                    val fy =
+                                        if (centroid == Offset.Unspecified) 0f
+                                        else centroid.y - h / 2f
                                     CropMath.pinch(
-                                        box, session.straighten, session.baseW, session.baseH,
-                                        s.view.k, zoom, fx, fy, pan.x, pan.y, maxK = 6f,
+                                        box,
+                                        session.straighten,
+                                        session.baseW,
+                                        session.baseH,
+                                        s.view.k,
+                                        zoom,
+                                        fx,
+                                        fy,
+                                        pan.x,
+                                        pan.y,
+                                        maxK = 6f,
                                     )
                                     session.writeBox(box)
                                     ev.changes.forEach { if (it.positionChanged()) it.consume() }
@@ -236,7 +257,8 @@ fun CropCanvas(
         modifier
             .fillMaxSize()
             .semantics {
-                contentDescription = "Photo crop. Drag corners or edges to resize; drag the photo to move it; pinch to zoom."
+                contentDescription =
+                    "Photo crop. Drag corners or edges to resize; drag the photo to move it; pinch to zoom."
                 if (interactive) {
                     customActions =
                         listOf(
@@ -257,7 +279,9 @@ fun CropCanvas(
                 val handleRing = Stroke(1.dp.toPx())
                 val edgeLen = 18.dp.toPx()
                 val edgeThick = 4.dp.toPx()
-                val scrim = if (colors.isDark) Color.Black.copy(alpha = 0.62f) else Color(0xFF1A140E).copy(alpha = 0.46f)
+                val scrim =
+                    if (colors.isDark) Color.Black.copy(alpha = 0.62f)
+                    else Color(0xFF1A140E).copy(alpha = 0.46f)
                 val frameColor = Color(0xFFFFFCF6)
                 val handleShadow = Color.Black.copy(alpha = 0.22f)
                 onDrawBehind {
@@ -270,7 +294,11 @@ fun CropCanvas(
                     val geomScale = session.srcW.toFloat() / bitmap.width
                     s.affine.reset().postScale(geomScale)
                     CropMath.orientedToBase(
-                        session.quarterTurns, session.flipH, session.srcW, session.srcH, s.toBase,
+                        session.quarterTurns,
+                        session.flipH,
+                        session.srcW,
+                        session.srcH,
+                        s.toBase,
                     )
                     s.affine.postConcat(s.toBase)
                     s.view.baseToScreen(deg, s.toBase)
@@ -307,24 +335,85 @@ fun CropCanvas(
                                 for (i in 1..2) {
                                     val x = f[0] + fw * i / 3f
                                     val y = f[1] + fh * i / 3f
-                                    drawLine(frameColor, Offset(x, f[1]), Offset(x, f[3]), gridStroke, alpha = 0.7f * g)
-                                    drawLine(frameColor, Offset(f[0], y), Offset(f[2], y), gridStroke, alpha = 0.7f * g)
+                                    drawLine(
+                                        frameColor,
+                                        Offset(x, f[1]),
+                                        Offset(x, f[3]),
+                                        gridStroke,
+                                        alpha = 0.7f * g,
+                                    )
+                                    drawLine(
+                                        frameColor,
+                                        Offset(f[0], y),
+                                        Offset(f[2], y),
+                                        gridStroke,
+                                        alpha = 0.7f * g,
+                                    )
                                 }
                             }
-                            drawRect(frameColor, Offset(f[0], f[1]), Size(fw, fh), alpha = chrome, style = Stroke(stroke))
+                            drawRect(
+                                frameColor,
+                                Offset(f[0], f[1]),
+                                Size(fw, fh),
+                                alpha = chrome,
+                                style = Stroke(stroke),
+                            )
                             // Edge grips (free crop) and corner handles.
                             if (!session.aspect.locked) {
-                                drawEdgeGrip(frameColor, (f[0] + f[2]) / 2f, f[1], edgeLen, edgeThick, true, chrome)
-                                drawEdgeGrip(frameColor, (f[0] + f[2]) / 2f, f[3], edgeLen, edgeThick, true, chrome)
-                                drawEdgeGrip(frameColor, f[0], (f[1] + f[3]) / 2f, edgeLen, edgeThick, false, chrome)
-                                drawEdgeGrip(frameColor, f[2], (f[1] + f[3]) / 2f, edgeLen, edgeThick, false, chrome)
+                                drawEdgeGrip(
+                                    frameColor,
+                                    (f[0] + f[2]) / 2f,
+                                    f[1],
+                                    edgeLen,
+                                    edgeThick,
+                                    true,
+                                    chrome,
+                                )
+                                drawEdgeGrip(
+                                    frameColor,
+                                    (f[0] + f[2]) / 2f,
+                                    f[3],
+                                    edgeLen,
+                                    edgeThick,
+                                    true,
+                                    chrome,
+                                )
+                                drawEdgeGrip(
+                                    frameColor,
+                                    f[0],
+                                    (f[1] + f[3]) / 2f,
+                                    edgeLen,
+                                    edgeThick,
+                                    false,
+                                    chrome,
+                                )
+                                drawEdgeGrip(
+                                    frameColor,
+                                    f[2],
+                                    (f[1] + f[3]) / 2f,
+                                    edgeLen,
+                                    edgeThick,
+                                    false,
+                                    chrome,
+                                )
                             }
                             for (i in 0..3) {
                                 val x = if (i % 2 == 0) f[0] else f[2]
                                 val y = if (i < 2) f[1] else f[3]
-                                drawCircle(handleShadow, handleR + 1.5f, Offset(x, y + 1f), alpha = chrome)
+                                drawCircle(
+                                    handleShadow,
+                                    handleR + 1.5f,
+                                    Offset(x, y + 1f),
+                                    alpha = chrome,
+                                )
                                 drawCircle(frameColor, handleR, Offset(x, y), alpha = chrome)
-                                drawCircle(handleShadow, handleR, Offset(x, y), alpha = chrome * 0.5f, style = handleRing)
+                                drawCircle(
+                                    handleShadow,
+                                    handleR,
+                                    Offset(x, y),
+                                    alpha = chrome * 0.5f,
+                                    style = handleRing,
+                                )
                             }
                         }
                     }
@@ -375,7 +464,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawEdgeGrip(
 private fun zoomBy(session: EditorSession, zoom: Float): Boolean {
     val box = session.readBox(CropBox())
     session.beginManipulation()
-    CropMath.pinch(box, session.straighten, session.baseW, session.baseH, 1f, zoom, 0f, 0f, 0f, 0f, maxK = Float.MAX_VALUE)
+    CropMath.pinch(
+        box,
+        session.straighten,
+        session.baseW,
+        session.baseH,
+        1f,
+        zoom,
+        0f,
+        0f,
+        0f,
+        0f,
+        maxK = Float.MAX_VALUE,
+    )
     session.writeBox(box)
     session.endManipulation()
     return true

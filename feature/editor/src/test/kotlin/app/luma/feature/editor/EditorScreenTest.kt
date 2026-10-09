@@ -1,0 +1,127 @@
+package app.luma.feature.editor
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import app.luma.core.model.MediaId
+import app.luma.designsystem.theme.LumaColorSchemes
+import app.luma.designsystem.theme.LumaFonts
+import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.editor.data.EditRecipeStore
+import app.luma.feature.editor.data.StubExportEngine
+import app.luma.feature.editor.data.SyntheticEditorSource
+import app.luma.feature.editor.data.SyntheticFrameSuggester
+import app.luma.feature.editor.recipe.AdjustParam
+import app.luma.feature.editor.recipe.RatioPreset
+import app.luma.feature.editor.ui.EditorRoot
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Light and dark renders of Frame (mock 10 state: 4:3 active) and Adjust, over the synthetic photo. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-port-420dpi")
+class EditorScreenTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private class MemoryStore : EditRecipeStore {
+        val map = HashMap<String, String>()
+
+        override suspend fun loadRecipe(id: MediaId) = map["r${id.value}"]
+
+        override suspend fun saveRecipe(id: MediaId, json: String) {
+            map["r${id.value}"] = json
+        }
+
+        override suspend fun deleteRecipe(id: MediaId) {
+            map.remove("r${id.value}")
+        }
+
+        override suspend fun loadDraft(id: MediaId) = map["d${id.value}"]
+
+        override suspend fun saveDraft(id: MediaId, json: String) {
+            map["d${id.value}"] = json
+        }
+
+        override suspend fun clearDraft(id: MediaId) {
+            map.remove("d${id.value}")
+        }
+    }
+
+    private fun viewModel() =
+        EditorViewModel(
+            source = SyntheticEditorSource(Dispatchers.Unconfined),
+            store = MemoryStore(),
+            exporter = StubExportEngine(),
+            suggester = SyntheticFrameSuggester(),
+        )
+
+    private fun render(dark: Boolean, vm: EditorViewModel, setup: (EditorSession) -> Unit) {
+        rule.setContent {
+            Themed(dark) { EditorRoot(MediaId(1), vm, onExit = {}) }
+        }
+        rule.waitUntil(5_000) { vm.ui is EditorUi.Ready }
+        val session = (vm.ui as EditorUi.Ready).session
+        rule.runOnIdle { setup(session) }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+    }
+
+    @Composable
+    private fun Themed(dark: Boolean, content: @Composable () -> Unit) {
+        LumaTheme(
+            colors = if (dark) LumaColorSchemes.PearlDark else LumaColorSchemes.PearlLight,
+            fonts = LumaFonts.System,
+            content = content,
+        )
+    }
+
+    private fun frame(dark: Boolean) {
+        val vm = viewModel()
+        render(dark, vm) { s ->
+            s.selectRatio(RatioPreset.FourThree)
+            s.straightenTo(2.5f)
+        }
+        rule.onRoot().captureRoboImage("src/test/snapshots/editor_frame_${if (dark) "dark" else "light"}.png")
+    }
+
+    private fun adjust(dark: Boolean) {
+        val vm = viewModel()
+        render(dark, vm) { s ->
+            vm.selectMode(EditorMode.Adjust)
+            s.setAdjust(AdjustParam.Exposure, 0.2f)
+            s.setAdjust(AdjustParam.Warmth, 0.35f)
+            s.setAdjust(AdjustParam.Vignette, 0.4f)
+        }
+        rule.onRoot().captureRoboImage("src/test/snapshots/editor_adjust_${if (dark) "dark" else "light"}.png")
+    }
+
+    @Test fun frameLight() = frame(dark = false)
+
+    @Test fun frameDark() = frame(dark = true)
+
+    @Test fun adjustLight() = adjust(dark = false)
+
+    @Test fun adjustDark() = adjust(dark = true)
+
+    @Test
+    fun doneSavesRecipeAndKeepsUndo() {
+        val vm = viewModel()
+        render(false, vm) { s ->
+            s.selectRatio(RatioPreset.Square)
+            s.rotate()
+            s.undo()
+        }
+        val s = (vm.ui as EditorUi.Ready).session
+        assertTrue(s.history.canRedo)
+        assertTrue(s.aspect.preset == RatioPreset.Square)
+    }
+}

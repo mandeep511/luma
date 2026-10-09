@@ -95,5 +95,8 @@ interface ExportEngine {
     /** The largest output the device can render safely (memory budget), for the size readout. */
     fun maxOutput(requested: IntSize2): IntSize2
 
-    suspend fun export(request: ExportRequest, onProgress: (ExportProgress.Running) -> Unit): ExportProgress
+    suspend fun export(
+        request: ExportRequest,
+        onProgress: (ExportProgress.Running) -> Unit,
+    ): ExportProgress
 }

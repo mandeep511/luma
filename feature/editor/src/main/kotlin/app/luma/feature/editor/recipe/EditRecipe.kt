@@ -22,8 +22,8 @@ data class NormRect(val cx: Float, val cy: Float, val w: Float, val h: Float) {
 }
 
 /**
- * Geometry nodes in their canonical order: orient (EXIF, applied by the decoder) -> quarter turns ->
- * horizontal flip -> straighten about the crop centre -> crop.
+ * Geometry nodes in their canonical order: orient (EXIF, applied by the decoder) -> quarter turns
+ * -> horizontal flip -> straighten about the crop centre -> crop.
  */
 @Immutable
 @Serializable
@@ -31,7 +31,9 @@ data class Geometry(
     /** Clockwise quarter turns, 0..3. */
     val quarterTurns: Int = 0,
     val flipH: Boolean = false,
-    /** Degrees, positive turns the photo clockwise under the frame. Range ±[CropMath.MaxStraighten]. */
+    /**
+     * Degrees, positive turns the photo clockwise under the frame. Range ±[CropMath.MaxStraighten].
+     */
     val straighten: Float = 0f,
     val crop: NormRect = NormRect.Full,
 ) {
@@ -124,8 +126,8 @@ data class EditRecipe(
 
 /**
  * The persisted form: an ordered node graph (the shape docs/research/android-performance.md
- * describes). Neutral nodes are omitted. Unknown future node types fail closed (the decoder
- * ignores them) so an older build never applies half of a newer recipe silently: see [decode].
+ * describes). Neutral nodes are omitted. Unknown future node types fail closed (the decoder ignores
+ * them) so an older build never applies half of a newer recipe silently: see [decode].
  */
 @Serializable
 sealed interface EditNode {
@@ -200,11 +202,10 @@ object RecipeCodec {
         )
 
     /** Null when the text is not a recipe this build understands (newer schema, corrupt). */
-    fun decode(text: String): Pair<EditRecipe, String>? =
-        runCatching {
-                val doc = json.decodeFromString(RecipeDocument.serializer(), text)
-                if (doc.schema > RecipeDocument.SCHEMA) null
-                else recipeOf(doc.nodes) to doc.sourceFingerprint
-            }
-            .getOrNull()
+    fun decode(text: String): Pair<EditRecipe, String>? = runCatching {
+        val doc = json.decodeFromString(RecipeDocument.serializer(), text)
+        if (doc.schema > RecipeDocument.SCHEMA) null
+        else recipeOf(doc.nodes) to doc.sourceFingerprint
+    }
+        .getOrNull()
 }

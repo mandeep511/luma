@@ -10,8 +10,8 @@ import kotlin.math.sin
  * How base space lands on screen: `screen = T + k·R(θ)·base`. At rest the view is *derived* from
  * the crop (the frame is fitted and centred in the viewport), so pinch, pan, straighten and ratio
  * animations only change the crop and the view follows. Only a handle drag freezes the view (the
- * photo must stay still under the finger while the frame changes); on release the view settles
- * from the frozen pose back to the derived one, carrying photo and frame together.
+ * photo must stay still under the finger while the frame changes); on release the view settles from
+ * the frozen pose back to the derived one, carrying photo and frame together.
  */
 class CropView(var k: Float = 1f, var tx: Float = 0f, var ty: Float = 0f) {
     fun set(o: CropView): CropView = apply {

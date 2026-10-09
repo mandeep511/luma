@@ -156,7 +156,12 @@ class HandleDrag {
         }
     }
 
-    private fun maxExtentH(top: Boolean, bottom: Boolean, horizontal: Boolean, vertical: Boolean): Float {
+    private fun maxExtentH(
+        top: Boolean,
+        bottom: Boolean,
+        horizontal: Boolean,
+        vertical: Boolean,
+    ): Float {
         val cy = (start[1] + start[3]) / 2f
         return when {
             top && horizontal -> start[3] - vp[1]
@@ -253,7 +258,9 @@ class HandleDrag {
     }
 
     companion object {
-        /** Edge flags for a touch at ([x],[y]) on frame l,t,r,b with touch radius [slop]; 0 = none. */
+        /**
+         * Edge flags for a touch at ([x],[y]) on frame l,t,r,b with touch radius [slop]; 0 = none.
+         */
         fun hitTest(x: Float, y: Float, frame: FloatArray, slop: Float): Int {
             val l = frame[0]
             val t = frame[1]

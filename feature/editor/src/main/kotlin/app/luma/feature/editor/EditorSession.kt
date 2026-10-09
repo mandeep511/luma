@@ -26,7 +26,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Carry spring (docs/design/motion.md: stiffness 600, critically damped) for ratio changes. */
-internal val CarrySpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 600f)
+internal val CarrySpring =
+    spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 600f)
 
 /**
  * Live editing state for one photo. Two layers:
@@ -44,7 +45,8 @@ class EditorSession(
     val srcW: Int,
     val srcH: Int,
     initial: EditHistory,
-    private val scope: CoroutineScope,
+    /** Frame-clocked scope for animations; set by the composable that shows the session. */
+    var animationScope: CoroutineScope? = null,
     private val onCommitted: (EditHistory) -> Unit = {},
 ) {
     var history: EditHistory by mutableStateOf(initial)
@@ -74,9 +76,13 @@ class EditorSession(
     private val comparingState = mutableStateOf(false)
 
     /**
-     * Visual-only quarter-turn animation, degrees still to turn (90 -> 0). Read in draw by the canvas.
+     * Visual-only quarter-turn animation, degrees still to turn (90 -> 0). Read in draw by the
+     * canvas.
      */
     val turnAnimation = Animatable(0f)
+
+    /** Reduced motion: ratio changes and quarter turns snap. Set by the composable. */
+    var reducedMotion: Boolean = false
 
     private var ratioJob: Job? = null
     private val scratch = CropBox()
@@ -179,7 +185,11 @@ class EditorSession(
 
     // ---- discrete operations ----
 
-    fun selectRatio(preset: RatioPreset, customW: Int = aspect.customW, customH: Int = aspect.customH) {
+    fun selectRatio(
+        preset: RatioPreset,
+        customW: Int = aspect.customW,
+        customH: Int = aspect.customH,
+    ) {
         val next =
             if (preset == aspect.preset && preset != RatioPreset.Custom) aspect
             else
@@ -216,10 +226,11 @@ class EditorSession(
         quarterTurns = Math.floorMod(quarterTurns + if (clockwise) 1 else -1, 4)
         if (aspect.canSwap || aspect.preset == RatioPreset.Original) aspect = aspect.swapped()
         writeBox(box)
-        scope.launch {
-            turnAnimation.snapTo(if (clockwise) -90f else 90f)
-            turnAnimation.animateTo(0f, CarrySpring)
-        }
+        if (!reducedMotion)
+            animationScope?.launch {
+                turnAnimation.snapTo(if (clockwise) -90f else 90f)
+                turnAnimation.animateTo(0f, CarrySpring)
+            }
         commit()
     }
 
@@ -259,8 +270,8 @@ class EditorSession(
     }
 
     /** Applies a suggested or restored recipe as one undo step. */
-    fun applyRecipe(recipe: EditRecipe) {
-        applyStep(EditStep(recipe, aspect))
+    fun applyRecipe(recipe: EditRecipe, lock: AspectChoice = AspectChoice()) {
+        applyStep(EditStep(recipe, lock))
         commit()
     }
 
@@ -274,21 +285,24 @@ class EditorSession(
     private fun animateBox(from: CropBox, to: CropBox) {
         ratioJob?.cancel()
         val box = CropBox()
-        ratioJob =
-            scope.launch {
-                val a = Animatable(0f)
-                a.animateTo(1f, CarrySpring) {
-                    val t = value
-                    box.set(
-                        from.cx + (to.cx - from.cx) * t,
-                        from.cy + (to.cy - from.cy) * t,
-                        from.w + (to.w - from.w) * t,
-                        from.h + (to.h - from.h) * t,
-                    )
-                    writeBox(box)
-                }
-                writeBox(to)
+        if (animationScope == null || reducedMotion) {
+            writeBox(to)
+            return
+        }
+        ratioJob = animationScope?.launch {
+            val a = Animatable(0f)
+            a.animateTo(1f, CarrySpring) {
+                val t = value
+                box.set(
+                    from.cx + (to.cx - from.cx) * t,
+                    from.cy + (to.cy - from.cy) * t,
+                    from.w + (to.w - from.w) * t,
+                    from.h + (to.h - from.h) * t,
+                )
+                writeBox(box)
             }
+            writeBox(to)
+        }
     }
 
     private fun currentStep(boxOverride: CropBox? = null): EditStep {
@@ -328,6 +342,7 @@ class EditorSession(
         flipH = g.flipH
         straightenState.floatValue = g.straighten
         writeBox(CropMath.fromNorm(g.crop, baseW, baseH))
-        for (p in AdjustParam.entries) adjustStates[p.ordinal].floatValue = step.recipe.adjustments[p]
+        for (p in AdjustParam.entries) adjustStates[p.ordinal].floatValue =
+            step.recipe.adjustments[p]
     }
 }
