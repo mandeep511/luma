@@ -1,0 +1,79 @@
+package app.luma.core.imageloading
+
+import android.graphics.Bitmap
+import app.luma.core.model.MediaId
+
+/**
+ * Admission order. Lower ordinal always wins: a visible cell never waits behind prefetch, and
+ * prefetch never waits behind bulk work (AI preprocessing, cache warming).
+ */
+enum class LoadPriority {
+    /** On screen now, or under the user's finger (open, scrub target). */
+    Visible,
+    /** Near-future viewport and viewer neighbors. Dropped first under pressure. */
+    Prefetch,
+    /** Idle-time work. Paused while the user is interacting. */
+    Bulk,
+}
+
+/** Cache identity. Any change to source bytes, rotation or edit recipe yields a new key. */
+data class ThumbnailKey(
+    val mediaId: MediaId,
+    val revision: Long,
+    val rotationDegrees: Int,
+    val recipeHash: Long = 0L,
+)
+
+/** Size is the on-screen cell size in pixels, never the camera resolution. */
+data class ThumbnailRequest(
+    val key: ThumbnailKey,
+    val uri: String,
+    val widthPx: Int,
+    val heightPx: Int,
+    val priority: LoadPriority,
+)
+
+sealed interface ThumbnailResult {
+    data class Ready(val bitmap: Bitmap, val fromMemory: Boolean) : ThumbnailResult
+
+    /** Typed so the cell can show a specific, retryable state instead of a black square. */
+    data class Failed(val reason: Reason) : ThumbnailResult {
+        enum class Reason {
+            NotFound,
+            AccessRevoked,
+            SourceUnavailable,
+            Corrupt,
+            Unsupported,
+        }
+    }
+}
+
+/**
+ * The only way UI gets pixels.
+ *
+ * Contract:
+ * - [peek] is synchronous, allocation-free and safe on the main thread (memory cache only), so a
+ *   cell can draw a cached bitmap in the same frame it is composed.
+ * - [load] suspends; cancelling the caller's coroutine cancels the decode (CancellationSignal for
+ *   provider thumbnails) before it consumes more resources.
+ * - Concurrency is bounded per lane (thumbnail decode, full decode); excess requests queue by
+ *   [LoadPriority], newest first within a priority.
+ */
+interface ThumbnailPipeline {
+    fun peek(key: ThumbnailKey, widthPx: Int, heightPx: Int): Bitmap?
+
+    suspend fun load(request: ThumbnailRequest): ThumbnailResult
+
+    /** Fire-and-forget warmup. The handle cancels everything not yet started. */
+    fun prefetch(requests: List<ThumbnailRequest>): PrefetchHandle
+
+    /** Promote or demote queued work (e.g. prefetch becoming visible). No-op if already done. */
+    fun reprioritize(key: ThumbnailKey, priority: LoadPriority)
+
+    /** Respond to ComponentCallbacks2 levels: drop prefetch, then shrink memory cache. */
+    fun onTrimMemory(level: Int)
+}
+
+fun interface PrefetchHandle {
+    fun cancel()
+}
