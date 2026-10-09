@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Format, build, unit tests, lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false # design binaries are not needed to build
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Requires gradle/wrapper/gradle-wrapper.jar + gradlew to be committed (`gradle wrapper`).
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Format check
+        run: ./gradlew spotlessCheck
+
+      - name: Assemble debug
+        run: ./gradlew assembleDebug
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest :core:model:test :core:common:test
+
+      - name: Lint (app lints all dependencies against app/lint-baseline.xml)
+        run: ./gradlew :app:lintDebug
+
+      - name: Release + benchmark builds (R8 full mode, keep rules, lintVital)
+        run: ./gradlew :app:assembleRelease :app:assembleBenchmark
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            **/build/reports/
+            **/build/test-results/
+          retention-days: 7
