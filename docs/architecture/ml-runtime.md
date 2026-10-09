@@ -473,7 +473,7 @@ Why not the alternatives:
 ## 8. Kotlin API
 
 ```kotlin
-/** The one entry point features use. Process-scoped singleton (Hilt). */
+/** The one entry point features use. Process-scoped singleton (Metro, `@SingleIn(AppScope::class)`). */
 interface Ml {
     /** One result. Cancelling the caller's coroutine cancels/abandons the job (structured concurrency). */
     suspend fun <R> run(
