@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
  * pen as the humanist sans. Filled variants are used only for the active dock destination and
  * on-media badges. Each icon is built lazily once and cached.
  *
- * Kept in-house (no material-icons-extended): about 40 glyphs instead of a multi-megabyte
+ * Kept in-house (no material-icons-extended): about 70 glyphs instead of a multi-megabyte
  * dependency, and stroke weights tuned to the type.
  */
 object LumaIcons {
@@ -623,6 +623,172 @@ object LumaIcons {
             }
         }
     }
+    val Camera by lazy {
+        icon("Camera") {
+            stroke {
+                moveTo(8.2f, 7f)
+                lineTo(9.6f, 4.8f)
+                horizontalLineTo(14.4f)
+                lineTo(15.8f, 7f)
+                roundRect(3.5f, 7f, 17f, 12.5f, 2f)
+                circle(12f, 13.2f, 3.3f)
+            }
+        }
+    }
+
+    // Editor (mock 10)
+
+    /** Free ratio: four short corner brackets (mock 10 "Free"). */
+    val RatioFree by lazy {
+        icon("RatioFree") {
+            stroke {
+                moveTo(5f, 9f)
+                verticalLineTo(5f)
+                horizontalLineTo(9f)
+                moveTo(15f, 5f)
+                horizontalLineTo(19f)
+                verticalLineTo(9f)
+                moveTo(19f, 15f)
+                verticalLineTo(19f)
+                horizontalLineTo(15f)
+                moveTo(9f, 19f)
+                horizontalLineTo(5f)
+                verticalLineTo(15f)
+            }
+        }
+    }
+    val Ratio169 by lazy { icon("Ratio169") { stroke { roundRect(3f, 7f, 18f, 10f, 1.5f) } } }
+    val Ratio32 by lazy { icon("Ratio32") { stroke { roundRect(3.75f, 6.5f, 16.5f, 11f, 1.5f) } } }
+    /** Original ratio: the photo itself (mock 10 "Original"). */
+    val RatioOriginal by lazy {
+        icon("RatioOriginal") {
+            stroke {
+                roundRect(4f, 5f, 16f, 14f, 1.8f)
+                moveTo(6.8f, 16f)
+                lineTo(10.2f, 11.6f)
+                lineTo(13f, 14.6f)
+                lineTo(14.8f, 12.8f)
+                lineTo(17.2f, 16f)
+            }
+        }
+    }
+    /** Rotate 90 degrees counter-clockwise: a square under a leftward-turning arrow. */
+    val Rotate90 by lazy {
+        icon("Rotate90") {
+            stroke {
+                roundRect(4f, 11f, 9f, 9f, 1.5f)
+                moveTo(19f, 15f)
+                arcTo(7.5f, 7.5f, 0f, false, false, 11.5f, 7.5f)
+                moveTo(14f, 5f)
+                lineTo(11.5f, 7.5f)
+                lineTo(14f, 10f)
+            }
+        }
+    }
+    /** Mirror left to right: two facing triangles across a dashed axis. */
+    val FlipHorizontal by lazy {
+        icon("FlipHorizontal") {
+            stroke {
+                moveTo(9.5f, 6.5f)
+                lineTo(3.5f, 17.5f)
+                horizontalLineTo(9.5f)
+                close()
+                moveTo(14.5f, 6.5f)
+                lineTo(20.5f, 17.5f)
+                horizontalLineTo(14.5f)
+                close()
+                moveTo(12f, 3.5f)
+                verticalLineTo(5f)
+                moveTo(12f, 8.5f)
+                verticalLineTo(10f)
+                moveTo(12f, 13.5f)
+                verticalLineTo(15f)
+                moveTo(12f, 18.5f)
+                verticalLineTo(20f)
+            }
+        }
+    }
+    val Undo by lazy {
+        icon("Undo") {
+            stroke {
+                moveTo(8.5f, 14f)
+                lineTo(4f, 9.5f)
+                lineTo(8.5f, 5f)
+                moveTo(4f, 9.5f)
+                horizontalLineTo(14.5f)
+                arcTo(5.25f, 5.25f, 0f, false, true, 14.5f, 20f)
+                horizontalLineTo(9f)
+            }
+        }
+    }
+    val Redo by lazy {
+        icon("Redo") {
+            stroke {
+                moveTo(15.5f, 14f)
+                lineTo(20f, 9.5f)
+                lineTo(15.5f, 5f)
+                moveTo(20f, 9.5f)
+                horizontalLineTo(9.5f)
+                arcTo(5.25f, 5.25f, 0f, false, false, 9.5f, 20f)
+                horizontalLineTo(15f)
+            }
+        }
+    }
+    /** Before/after compare: a square split down the middle, the "after" half filled. */
+    val Compare by lazy {
+        icon("Compare") {
+            fill {
+                moveTo(12f, 4.5f)
+                horizontalLineTo(17.5f)
+                arcTo(2f, 2f, 0f, false, true, 19.5f, 6.5f)
+                verticalLineTo(17.5f)
+                arcTo(2f, 2f, 0f, false, true, 17.5f, 19.5f)
+                horizontalLineTo(12f)
+                close()
+            }
+            stroke {
+                roundRect(4.5f, 4.5f, 15f, 15f, 2f)
+                moveTo(12f, 2.5f)
+                verticalLineTo(21.5f)
+            }
+        }
+    }
+
+    // Viewer
+
+    /** Verified provenance: scalloped seal with a check. */
+    val SealCheck by lazy {
+        icon("SealCheck") {
+            stroke {
+                seal()
+                moveTo(8.6f, 12.2f)
+                lineTo(11f, 14.6f)
+                lineTo(15.5f, 9.9f)
+            }
+        }
+    }
+    /** Unknown provenance: scalloped seal with a question mark. */
+    val SealQuestion by lazy {
+        icon("SealQuestion") {
+            stroke {
+                seal()
+                moveTo(9.8f, 9.9f)
+                curveTo(10f, 8.6f, 11f, 7.9f, 12.1f, 7.9f)
+                curveTo(13.4f, 7.9f, 14.3f, 8.8f, 14.3f, 9.9f)
+                curveTo(14.3f, 11.4f, 12.1f, 11.7f, 12.1f, 13.4f)
+            }
+            fill { circle(12.1f, 16.1f, 0.95f) }
+        }
+    }
+    /** Fit to screen / reset zoom: frame corners around the whole picture. */
+    val FitScreen by lazy {
+        icon("FitScreen") {
+            stroke {
+                frameCorners()
+                roundRect(8.5f, 8.5f, 7f, 7f, 1.2f)
+            }
+        }
+    }
 }
 
 // Builders
@@ -708,6 +874,31 @@ private fun PathBuilder.folder() {
     arcTo(1.5f, 1.5f, 0f, false, true, 19f, 19f)
     horizontalLineTo(5f)
     arcTo(1.5f, 1.5f, 0f, false, true, 3.5f, 17.5f)
+    close()
+}
+
+/** Eight-lobed seal outline centred in the 24dp grid (outer radius about 8.5). */
+private fun PathBuilder.seal() {
+    val lobes = 8
+    val step = (2.0 * Math.PI / lobes)
+    val valley = 7.4
+    val control = 10.2
+    for (i in 0..lobes) {
+        val a = step * i - Math.PI / 2.0
+        val vx = (12.0 + valley * kotlin.math.cos(a)).toFloat()
+        val vy = (12.0 + valley * kotlin.math.sin(a)).toFloat()
+        if (i == 0) {
+            moveTo(vx, vy)
+        } else {
+            val c = a - step / 2.0
+            quadTo(
+                (12.0 + control * kotlin.math.cos(c)).toFloat(),
+                (12.0 + control * kotlin.math.sin(c)).toFloat(),
+                vx,
+                vy,
+            )
+        }
+    }
     close()
 }
 

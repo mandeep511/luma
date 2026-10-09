@@ -28,6 +28,8 @@ class LumaFontFamilies(
     val serifDisplay: FontFamily,
     val serifText: FontFamily,
     val sans: FontFamily,
+    /** The wordmark (48sp and up): the largest optical size. Defaults to [serifDisplay]. */
+    val serifBrand: FontFamily = serifDisplay,
 )
 
 /**
@@ -46,6 +48,9 @@ object LumaFonts {
 
     /** Newsreader `opsz` for section titles and dates (18 to 21sp); the font's own default. */
     const val SERIF_TEXT_OPSZ = 18f
+
+    /** Newsreader `opsz` for the brand wordmark (48sp, first-run Welcome): the axis maximum. */
+    const val SERIF_BRAND_OPSZ = 72f
 
     /** Default: the bundled variable fonts. */
     val Bundled: LumaFontFamilies by lazy { bundledVariable() }
@@ -111,6 +116,8 @@ object LumaFonts {
                     sans(FontWeight.Normal, FontStyle.Italic),
                     sans(FontWeight.Medium, FontStyle.Italic),
                 ),
+            // One face: the wordmark is Regular only.
+            serifBrand = FontFamily(serif(SERIF_BRAND_OPSZ, FontWeight.Normal, FontStyle.Normal)),
         )
     }
 }
@@ -141,6 +148,8 @@ class LumaTypography(
     val caption: TextStyle,
     /** 11/14 sans medium, tabular figures: on-media duration and count badges. */
     val badge: TextStyle,
+    /** 48/52 serif, opsz 72, tracking -1.5%: the wordmark on first-run Welcome. */
+    val brand: TextStyle,
 ) {
     // Derived variants, built once per typography so components never call TextStyle.copy() in
     // composition (list items, readouts and live counts recompose often).
@@ -270,5 +279,14 @@ fun lumaTypography(fonts: LumaFontFamilies): LumaTypography =
                 letterSpacing = 0.02.em,
                 lineHeightStyle = Balanced,
                 fontFeatureSettings = "tnum",
+            ),
+        brand =
+            TextStyle(
+                fontFamily = fonts.serifBrand,
+                fontWeight = FontWeight.Normal,
+                fontSize = 48.sp,
+                lineHeight = 52.sp,
+                letterSpacing = (-0.015).em,
+                lineHeightStyle = Balanced,
             ),
     )

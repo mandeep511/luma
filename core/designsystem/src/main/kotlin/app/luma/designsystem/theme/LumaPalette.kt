@@ -31,6 +31,12 @@ object LumaPalette {
     val Ivory400 = Color(0xFFE9E3DA)
     /** BOARD 07 skeleton bar / shimmer trough. */
     val Ivory500 = Color(0xFFDFD9D0)
+    /** FIRST-RUN unexposed tile ground and empty-frame mat (first-run.md 3). */
+    val Ivory450 = Color(0xFFECE4D7)
+    /** FIRST-RUN inner mat of an empty frame on the welcome wall. */
+    val Ivory250 = Color(0xFFEFE7DA)
+    /** FIRST-RUN develop flash layer (fades from 55% to 0). */
+    val Ivory25 = Color(0xFFFFF8EC)
 
     /** SPEC ink, "dark taupe". */
     val Taupe900 = Color(0xFF30261B)
@@ -90,6 +96,12 @@ object LumaPalette {
     val Night780 = Color(0xFF2F2A25)
     /** DARK decorative hairline. */
     val Night760 = Color(0xFF332D27)
+    /** FIRST-RUN DARK unexposed tile ground and empty-frame mat. */
+    val Night880 = Color(0xFF1E1B17)
+    /** FIRST-RUN DARK inner mat of an empty frame. */
+    val Night920 = Color(0xFF1A1714)
+    /** FIRST-RUN DARK develop flash layer. */
+    val Night740 = Color(0xFF3A3229)
 
     /** DARK content: warm ivory, not pure white, to avoid halation next to bright photos. */
     val Parchment100 = Color(0xFFF1E9DD)

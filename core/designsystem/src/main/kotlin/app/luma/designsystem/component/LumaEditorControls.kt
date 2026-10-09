@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -57,25 +58,66 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Tracks a detent: the value sticks to [neutral] inside a window and fires one haptic tick on
- * entry. Plain class (no Compose state) because it's touched from gesture callbacks.
+ * An editor detent at [boundary]: the de-clicked warp ([LumaDetentWarp], motion.md 5) plus a
+ * haptic latch that ticks only on approach ([LumaDetentLatch]). Plain fields, no Compose state and
+ * no allocation per event, because it's touched from gesture callbacks. Configured after each
+ * composition via [configure].
  */
-private class Detent(private val neutral: Float) {
-    var inside = false
+private class EditorDetent(private val boundary: Float) {
+    private val latch = LumaDetentLatch(fireDistance = 0f, rearmDistance = 0f)
+    private var halfWidth = 0f
+    private var depth = 0f
+    private var strength = 0f
+    private var active = false
 
-    fun apply(raw: Float, window: Float, enabled: Boolean, onEnter: () -> Unit): Float {
-        if (!enabled) return raw
-        val near = abs(raw - neutral) <= window
-        if (near && !inside) onEnter()
-        inside = near
-        return if (near) neutral else raw
+    /** Unwarped finger coordinate of the current relative drag; NaN before the first drag. */
+    var raw = Float.NaN
+
+    /** Set by [map]: the detent haptic should fire for the value just mapped. */
+    var ticked = false
+        private set
+
+    fun configure(active: Boolean, halfWidth: Float, depth: Float, strength: Float, rearm: Float) {
+        this.active = active
+        this.halfWidth = halfWidth
+        this.depth = depth
+        this.strength = strength
+        latch.fireDistance = halfWidth * LumaDetentWarp.LINGER_ONSET
+        latch.rearmDistance = rearm
+    }
+
+    /** Starts an edit from the shown [current] value (which may itself be warped). */
+    fun begin(current: Float) {
+        raw = if (active) LumaDetentWarp.unwarp(current, boundary, halfWidth, depth, strength) else current
+        latch.reset(current, boundary)
+    }
+
+    /**
+     * Maps the clamped finger value [v] to the value to emit. [assisted] is false for absolute
+     * targets (accessibility, double-tap reset), which are never warped but still tick.
+     */
+    fun map(v: Float, assisted: Boolean): Float {
+        raw = v
+        val out =
+            if (active && assisted) LumaDetentWarp.warp(v, boundary, halfWidth, depth, strength)
+            else v
+        ticked = active && latch.update(out, boundary)
+        return out
     }
 }
 
 /**
  * Adjustment slider with a neutral point (spec: "one selected parameter at a time with a
- * neutral-point slider"). Fill grows from the neutral point; at neutral the value sticks within
- * [app.luma.designsystem.theme.LumaDetentTokens.neutralWindowFraction] with one soft tick.
+ * neutral-point slider"). Fill grows from the neutral point. Around neutral the drag passes
+ * through the de-clicked warp ([LumaDetentWarp], half-width
+ * [app.luma.designsystem.theme.LumaDetentTokens.neutralWindowFraction] of the range): the value
+ * lingers at neutral, then catches up, and one soft tick fires on approach. The tick re-arms once
+ * the value has left by [app.luma.designsystem.theme.LumaDetentTokens.neutralRearmFraction] of the
+ * range. Reduced motion keeps the tick and drops the warp. [detentEnabled] turns both off for this
+ * instance (the theme's `detents.enabled` turns them off everywhere).
+ *
+ * [onValueChangeStarted] and [onValueChangeFinished] bracket every edit: a drag, a double-tap reset
+ * and an accessibility `setProgress`.
  *
  * [value] is a lambda read only in draw, so dragging recomposes nothing here; hoist the state and
  * read it where it's needed (the preview shader). The value readout updates in whole units:
@@ -90,27 +132,45 @@ fun LumaAdjustmentSlider(
     valueRange: ClosedFloatingPointRange<Float> = -100f..100f,
     neutral: Float = 0f,
     enabled: Boolean = true,
+    detentEnabled: Boolean = true,
+    onValueChangeStarted: () -> Unit = {},
+    onValueChangeFinished: () -> Unit = {},
     valueText: (Float) -> String = { v -> (if (v > 0f) "+" else "") + v.roundToInt() },
 ) {
     val colors = LumaTheme.colors
-    val detents = LumaTheme.motion.detents
+    val motion = LumaTheme.motion
+    val detents = motion.detents
     val haptics = LumaTheme.haptics
     val view = LocalView.current
-    val detent = remember(neutral) { Detent(neutral) }
+    val detent = remember(neutral) { EditorDetent(neutral) }
     val span = valueRange.endInclusive - valueRange.start
-    val widthPx = remember { floatArrayOf(1f) }
-    val raw = remember { floatArrayOf(Float.NaN) }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    // Gesture blocks outlive recompositions; always call the latest callback.
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    fun emit(v: Float) {
-        val clamped = v.coerceIn(valueRange.start, valueRange.endInclusive)
-        raw[0] = clamped
-        currentOnValueChange(
-            detent.apply(clamped, span * detents.neutralWindowFraction, detents.enabled) {
-                haptics.perform(view, LumaHapticEvent.Detent)
-            }
+    SideEffect {
+        detent.configure(
+            active = detentEnabled && detents.enabled,
+            halfWidth = span * detents.neutralWindowFraction,
+            depth = detents.depth,
+            strength = if (motion.reduced) 0f else 1f,
+            rearm = span * detents.neutralRearmFraction,
         )
+    }
+    val widthPx = remember { floatArrayOf(1f) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Gesture blocks outlive recompositions; always call the latest callbacks.
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentValue by rememberUpdatedState(value)
+    val currentOnStarted by rememberUpdatedState(onValueChangeStarted)
+    val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
+    fun emit(v: Float, assisted: Boolean) {
+        val out = detent.map(v.coerceIn(valueRange.start, valueRange.endInclusive), assisted)
+        if (detent.ticked) haptics.perform(view, LumaHapticEvent.Detent)
+        currentOnValueChange(out)
+    }
+    /** An absolute edit (double-tap reset, accessibility): bracketed, never warped. */
+    fun emitAbsolute(target: Float) {
+        currentOnStarted()
+        detent.begin(currentValue())
+        emit(target, assisted = false)
+        currentOnFinished()
     }
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -128,28 +188,27 @@ fun LumaAdjustmentSlider(
                     stateDescription = valueText(value())
                     progressBarRangeInfo = ProgressBarRangeInfo(value(), valueRange)
                     setProgress { target ->
-                        emit(target)
+                        emitAbsolute(target)
                         true
                     }
                 }
                 .pointerInput(enabled, valueRange, neutral) {
                     if (!enabled) return@pointerInput
-                    detectTapGestures(
-                        onDoubleTap = {
-                            emit(neutral)
-                            detent.inside = true
-                        }
-                    )
+                    detectTapGestures(onDoubleTap = { emitAbsolute(neutral) })
                 }
                 .draggable(
                     orientation = Orientation.Horizontal,
                     enabled = enabled,
-                    onDragStarted = { raw[0] = value() },
+                    onDragStarted = {
+                        currentOnStarted()
+                        detent.begin(value())
+                    },
+                    onDragStopped = { currentOnFinished() },
                     state =
                         rememberDraggableState { delta ->
                             val dir = if (rtl) -1f else 1f
-                            val base = if (raw[0].isNaN()) value() else raw[0]
-                            emit(base + dir * delta / widthPx[0] * span)
+                            if (detent.raw.isNaN()) detent.begin(value())
+                            emit(detent.raw + dir * delta / widthPx[0] * span, assisted = true)
                         },
                 )
                 .drawWithCache {
@@ -204,7 +263,12 @@ fun LumaAdjustmentSlider(
 /**
  * Straighten ruler dial (board 05, mock 10): ticks every degree, majors every 5, a fixed accent
  * centre indicator, reset on the left and a tappable degree readout (numeric entry, spec).
- * Restrained 0 degree detent with a single tick; can be disabled via the detent tokens.
+ * The 0 degree detent is the de-clicked warp (motion.md 5): the angle is the coordinate, the
+ * half-width is [app.luma.designsystem.theme.LumaDetentTokens.straightenWindowDegrees] (0.6) and the
+ * depth 0.8, so the dial lingers at zero instead of trapping. One tick fires on approach and re-arms
+ * once the angle is 1.2 degrees away. Reduced motion keeps the tick and drops the warp.
+ * [detentEnabled] turns the detent off for this instance; the theme tokens turn it off everywhere.
+ * [onValueChangeStarted] and [onValueChangeFinished] bracket each drag and accessibility edit.
  */
 @Composable
 fun LumaStraightenRuler(
@@ -215,24 +279,34 @@ fun LumaStraightenRuler(
     modifier: Modifier = Modifier,
     label: String = "Straighten",
     range: ClosedFloatingPointRange<Float> = -45f..45f,
+    detentEnabled: Boolean = true,
+    onValueChangeStarted: () -> Unit = {},
+    onValueChangeFinished: () -> Unit = {},
 ) {
     val colors = LumaTheme.colors
-    val detents = LumaTheme.motion.detents
+    val motion = LumaTheme.motion
+    val detents = motion.detents
     val haptics = LumaTheme.haptics
     val view = LocalView.current
-    val detent = remember { Detent(0f) }
-    val raw = remember { floatArrayOf(Float.NaN) }
+    val detent = remember { EditorDetent(0f) }
+    SideEffect {
+        detent.configure(
+            active = detentEnabled && detents.enabled,
+            halfWidth = detents.straightenWindowDegrees,
+            depth = detents.depth,
+            strength = if (motion.reduced) 0f else 1f,
+            rearm = detents.straightenRearmDegrees,
+        )
+    }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val pxPerDegree = with(density) { 9.dp.toPx() }
     val currentOnDegreesChange by rememberUpdatedState(onDegreesChange)
-    fun emit(v: Float) {
-        val clamped = v.coerceIn(range.start, range.endInclusive)
-        raw[0] = clamped
-        currentOnDegreesChange(
-            detent.apply(clamped, detents.straightenWindowDegrees, detents.enabled) {
-                haptics.perform(view, LumaHapticEvent.Detent)
-            }
-        )
+    val currentOnStarted by rememberUpdatedState(onValueChangeStarted)
+    val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
+    fun emit(v: Float, assisted: Boolean) {
+        val out = detent.map(v.coerceIn(range.start, range.endInclusive), assisted)
+        if (detent.ticked) haptics.perform(view, LumaHapticEvent.Detent)
+        currentOnDegreesChange(out)
     }
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -254,17 +328,24 @@ fun LumaStraightenRuler(
                         stateDescription = "${degrees().roundToInt()} degrees"
                         progressBarRangeInfo = ProgressBarRangeInfo(degrees(), range)
                         setProgress { target ->
-                            emit(target)
+                            currentOnStarted()
+                            detent.begin(degrees())
+                            emit(target, assisted = false)
+                            currentOnFinished()
                             true
                         }
                     }
                     .draggable(
                         orientation = Orientation.Horizontal,
-                        onDragStarted = { raw[0] = degrees() },
+                        onDragStarted = {
+                            currentOnStarted()
+                            detent.begin(degrees())
+                        },
+                        onDragStopped = { currentOnFinished() },
                         state =
                             rememberDraggableState { delta ->
-                                val base = if (raw[0].isNaN()) degrees() else raw[0]
-                                emit(base - delta / pxPerDegree)
+                                if (detent.raw.isNaN()) detent.begin(degrees())
+                                emit(detent.raw - delta / pxPerDegree, assisted = true)
                             },
                     )
                     .drawBehind {

@@ -92,6 +92,13 @@ class LumaColors(
     val edgeHighlight: Color,
     /** Warm shadow color for light-theme elevation. */
     val shadow: Color,
+    // First run (docs/design/first-run.md section 3)
+    /** Tile ground before pixels arrive, and the empty-frame mat. */
+    val tileUnexposed: Color,
+    /** Inner mat of an empty frame on the welcome wall. */
+    val wallMat: Color,
+    /** Develop flash layer over a revealing tile (drawn from 55% alpha to 0). */
+    val exposure: Color,
 ) {
 
     fun copy(
@@ -133,6 +140,9 @@ class LumaColors(
         skeletonHighlight: Color = this.skeletonHighlight,
         edgeHighlight: Color = this.edgeHighlight,
         shadow: Color = this.shadow,
+        tileUnexposed: Color = this.tileUnexposed,
+        wallMat: Color = this.wallMat,
+        exposure: Color = this.exposure,
     ) =
         LumaColors(
             isDark,
@@ -173,6 +183,9 @@ class LumaColors(
             skeletonHighlight,
             edgeHighlight,
             shadow,
+            tileUnexposed,
+            wallMat,
+            exposure,
         )
 
     /**
@@ -257,6 +270,9 @@ object LumaColorSchemes {
             skeletonHighlight = P.Ivory300,
             edgeHighlight = Color.Transparent,
             shadow = P.Taupe900,
+            tileUnexposed = P.Ivory450,
+            wallMat = P.Ivory250,
+            exposure = P.Ivory25,
         )
 
     /**
@@ -304,6 +320,9 @@ object LumaColorSchemes {
             skeletonHighlight = P.Night780,
             edgeHighlight = P.Parchment100.copy(alpha = 0.07f),
             shadow = P.Black,
+            tileUnexposed = P.Night880,
+            wallMat = P.Night920,
+            exposure = P.Night740,
         )
 
     val LightStateAlphas = LumaStateAlphas(pressed = 0.09f, hovered = 0.045f, dragged = 0.12f)
