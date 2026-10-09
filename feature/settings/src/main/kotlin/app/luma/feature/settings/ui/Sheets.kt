@@ -141,9 +141,13 @@ fun ResetSheetContent(
 /** Sheet, dialog and snackbar hosts for the whole Settings task. */
 @Composable
 fun SettingsOverlays(c: SettingsController) {
-    val sheet = c.sheet
+    val current = c.sheet
+    // Keep the last sheet composed while it animates out, so it does not blank first.
+    var shown by remember { mutableStateOf(current) }
+    if (current != null) shown = current
+    val sheet = shown
     LumaBottomSheet(
-        visible = sheet != null,
+        visible = current != null,
         onDismissRequest = c::dismissSheet,
         title = sheet?.title,
     ) {
@@ -161,6 +165,7 @@ fun SettingsOverlays(c: SettingsController) {
                 d.onConfirm()
             },
             onDismissRequest = c::dismissDialog,
+            details = d.details,
         )
     }
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 72.dp)) {

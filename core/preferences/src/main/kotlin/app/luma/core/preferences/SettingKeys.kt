@@ -113,7 +113,7 @@ object SettingKeys {
     val ShareSize: SettingKey<String> = SettingKey.string("share.size", "original", setOf("original", "large", "medium"))
 
     /** Understand my photos */
-    val AiUnderstandEnabled: SettingKey<Boolean> = SettingKey.boolean("ai.understand_enabled", true)
+    val AiUnderstandEnabled: SettingKey<Boolean> = SettingKey.boolean("ai.understand_enabled", false)
 
     /** Keep going after you leave Gallery */
     val AiKeepGoingAway: SettingKey<Boolean> = SettingKey.boolean("ai.keep_going_away", true)

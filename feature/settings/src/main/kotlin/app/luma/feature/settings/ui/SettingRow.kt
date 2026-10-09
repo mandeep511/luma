@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ fun SettingRow(
     staticSubtitle: String? = null,
     changed: State<Boolean> = NoChange,
     leadingIcon: ImageVector? = null,
+    leadingSwatch: androidx.compose.ui.graphics.Color? = null,
     danger: Boolean = false,
     enabled: Boolean = true,
     role: Role? = Role.Button,
@@ -90,6 +92,14 @@ fun SettingRow(
             if (leadingIcon != null) {
                 LumaIconWell(leadingIcon, size = 40.dp)
                 Spacer(Modifier.width(16.dp))
+            }
+            if (leadingSwatch != null) {
+                Spacer(
+                    Modifier.size(10.dp).drawBehind {
+                        drawRoundRect(leadingSwatch, cornerRadius = CornerRadius(2.dp.toPx()))
+                    }
+                )
+                Spacer(Modifier.width(12.dp))
             }
             Column(
                 Modifier.weight(1f).drawBehind {

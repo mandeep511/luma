@@ -51,6 +51,7 @@ import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.settings.CustomRows
 import app.luma.feature.settings.SettingsController
 import app.luma.feature.settings.SettingsDestination
+import app.luma.feature.settings.wardrobe.wardrobePageCollapsed
 import kotlinx.coroutines.flow.map
 
 /** One lazy-list item of a page. Keys are stable registry ids; content types are per kind. */
@@ -71,10 +72,19 @@ sealed class PageItem(val key: String, val contentType: Any) {
     class Body(val page: SettingsPage) : PageItem("body:" + page.id, "body:" + page.id)
 }
 
-fun buildPageItems(page: SettingsPage, expanded: Set<Int>): List<PageItem> = buildList {
+/**
+ * [collapsed] keeps only the first section: AI previews off (the master switch), or no reference
+ * photo yet (the empty state). It is a structural change, so this is the one place a page rebuilds.
+ */
+fun buildPageItems(
+    page: SettingsPage,
+    expanded: Set<Int>,
+    collapsed: Boolean = false,
+): List<PageItem> = buildList {
     add(PageItem.Header(page))
     if (CustomRows.pageBodies.containsKey(page.id)) add(PageItem.Body(page))
     page.sections.forEachIndexed { i, s ->
+        if (collapsed && i > 0) return@forEachIndexed
         if (s.collapsible) {
             val open = i in expanded
             add(PageItem.More(s, open, i))
@@ -96,16 +106,19 @@ fun SettingsChildPage(c: SettingsController, dest: SettingsDestination, onLeave:
         val i = page.sections.indexOfFirst { it.collapsible && highlight in it.keys }
         if (i >= 0 && i !in expanded) expanded = expanded + i
     }
-    val items = remember(page, expanded) { buildPageItems(page, expanded) }
+    val collapsed = wardrobePageCollapsed(page.id, c)
+    val items = remember(page, expanded, collapsed) { buildPageItems(page, expanded, collapsed) }
     val listState = rememberLazyListState()
     var activeHighlight by remember(dest) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(dest, items) {
         val target = dest.highlight ?: return@LaunchedEffect
-        val index = items.indexOfFirst { it.key == target }
+        var index = items.indexOfFirst { it.key == target }
+        // Hidden by a master switch: highlight the master row instead (docs section 11).
+        if (index < 0 && collapsed) index = items.indexOfFirst { it is PageItem.Row }
         if (index < 0) return@LaunchedEffect
         listState.centreOn(index)
-        activeHighlight = target
+        activeHighlight = items[index].key
         c.consumeHighlight()
     }
 

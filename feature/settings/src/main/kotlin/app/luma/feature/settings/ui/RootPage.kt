@@ -136,7 +136,12 @@ private fun StatusSentence(c: SettingsController) {
             SettingsCopy.statusSentence(on, idx)
         }
     }
-        .collectAsState(SettingsCopy.statusSentence(true, c.env.facts.indexing.value))
+        .collectAsState(
+            SettingsCopy.statusSentence(
+                c.observe(SettingKeys.AiUnderstandEnabled).value,
+                c.env.facts.indexing.value,
+            )
+        )
     val text =
         remember(sentence, content) {
             buildAnnotatedString {

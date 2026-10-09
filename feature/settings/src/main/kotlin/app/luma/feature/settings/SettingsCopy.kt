@@ -30,6 +30,22 @@ object SettingsCopy {
             else -> "$b B"
         }
 
+    /** "6 minutes", "1 hour 5 min". */
+    fun duration(minutes: Int): String =
+        when {
+            minutes <= 1 -> "a minute"
+            minutes < 60 -> "$minutes minutes"
+            else -> "${minutes / 60} hour${if (minutes / 60 == 1) "" else "s"}" + (if (minutes % 60 > 0) " ${minutes % 60} min" else "")
+        }
+
+    /** Ids whose registry subtitle is a mock value; [dynamicSubtitle] supplies the live one. */
+    val liveIds: Set<String> =
+        setOf(
+            "library.photo_access", "library.trash_open", "library.internal", "library.include_sd",
+            "ai.finish_now", "ai.delete_faces", "ai.models", "gen.activity",
+            "privacy.delete_diagnostics", "privacy.clear_searches",
+        )
+
     fun plural(n: Int, one: String, many: String = one + "s"): String =
         "${count(n)} ${if (n == 1) one else many}"
 
@@ -178,6 +194,44 @@ object SettingsCopy {
                 s.observe(SettingKeys.StoragePreviewCap).map {
                     "Up to ${if (it >= 1000) "1 GB" else "$it MB"}. Saved previews are never removed."
                 }
+            "library.photo_access" ->
+                f.library.map {
+                    if (it.limitedAccess) "Selected photos · Android shows Gallery ${count(it.photosVisible)} photos"
+                    else "All photos"
+                }
+            "library.trash_open" ->
+                f.library.map {
+                    if (it.trashItems == 0) "Trash is empty"
+                    else "${plural(it.trashItems, "item")} · ${bytes(it.trashBytes)} still on this phone"
+                }
+            "library.internal" ->
+                f.library.map {
+                    "${bytes(it.internalFreeBytes)} available of ${bytes(it.internalTotalBytes)} · ${plural(it.internalPhotos, "photo")}"
+                }
+            "library.include_sd" ->
+                f.library.map {
+                    if (it.sdCardAvailable) "${plural(it.sdPhotos, "photo")} on the card"
+                    else "Unavailable now. Its ${count(it.sdPhotos)} photos stay listed."
+                }
+            "ai.finish_now" ->
+                f.indexing.map {
+                    if (it.left == 0) "Every photo is understood"
+                    else "${plural(it.left, "photo")} left · about ${duration(it.minutesLeft)}"
+                }
+            "ai.delete_faces" ->
+                f.library.map { "Removes face groups and names for ${plural(it.peopleCount, "person", "people")}. Photos stay." }
+            "ai.models" ->
+                c.env.ai.models.map { ms -> "${plural(ms.size, "model")} · ${bytes(ms.sumOf { it.sizeBytes })}" }
+            "gen.activity" ->
+                combine(c.env.wardrobe.activity, f.spentCents) { rows, spent ->
+                    "${plural(rows.size, "preview")} this month · ${money(spent)}"
+                }
+            "privacy.delete_diagnostics" ->
+                f.diagnosticsBytes.map {
+                    bytes(it) + " recorded" + (f.diagnosticsSinceLabel.takeIf { s -> s.isNotEmpty() }?.let { s -> " since $s" } ?: "")
+                }
+            "privacy.clear_searches" ->
+                c.env.privacy.recentSearchCount.map { plural(it, "search", "searches") }
             else -> null
         }
     }

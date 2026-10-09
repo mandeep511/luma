@@ -66,6 +66,11 @@ const NULL = "\\u0000";
 //   ai.precision: the recall gate passed (256-D int8 keeps 99.3% of 768-D fp32 recall@20 against
 //   97%), so 512-D is an internal fallback only, not a setting (settings.md section 10.5).
 const REMOVED = new Set(["ai.precision"]);
+
+// Consent defaults: no AI work runs before the person says yes in the onboarding consent sheets,
+// which then write true. (ai.faces is already false in registry.js.)
+const DEFAULT_OVERRIDES = { "ai.understand_enabled": false, "ai.faces": false };
+for (const s of R.SETTINGS) if (s.k in DEFAULT_OVERRIDES) s.d = DEFAULT_OVERRIDES[s.k];
 R.SETTINGS = R.SETTINGS.filter((s) => !REMOVED.has(s.k));
 
 const pages = {};

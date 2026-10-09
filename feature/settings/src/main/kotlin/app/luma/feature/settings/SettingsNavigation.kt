@@ -39,7 +39,12 @@ import kotlinx.serialization.Serializable
  * "Back to {from}" pill. In-app only; never exported as a URL scheme.
  */
 @Serializable
-data class SettingsRoute(val highlightKey: String? = null, val from: String? = null) : NavKey
+data class SettingsRoute(
+    val highlightKey: String? = null,
+    val from: String? = null,
+    /** `settingId=token` applied before the page opens (section 1.5.6), for example `ai.charging_only=true`. */
+    val applyChange: String? = null,
+) : NavKey
 
 @Inject
 @ViewModelKey
@@ -52,7 +57,13 @@ class SettingsViewModel(store: SettingsStore, secrets: SecretStore) : ViewModel(
     fun controller(route: SettingsRoute): SettingsController =
         controller
             ?: SettingsController(env, viewModelScope, route.initialDestination(), route.from)
-                .also { controller = it }
+                .also { c ->
+                    controller = c
+                    val change = route.applyChange
+                    if (change != null && '=' in change) {
+                        c.applyDeepLinkChange(change.substringBefore('='), change.substringAfter('='))
+                    }
+                }
 }
 
 /** First page for a route: the setting's own page (ancestors are not stacked), or the root. */

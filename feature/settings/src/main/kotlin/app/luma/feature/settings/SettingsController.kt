@@ -48,6 +48,8 @@ class DialogSpec(
     val confirmLabel: String,
     val destructive: Boolean,
     val onConfirm: () -> Unit,
+    /** Optional extra content, for example a checkbox for a second consequence. */
+    val details: (@Composable ColumnScope.() -> Unit)? = null,
 )
 
 /**
@@ -89,6 +91,26 @@ class SettingsController(
             env.store.reset(key)
             val result = snackbar.show("$label reset to $defaultLabel", actionLabel = "Undo")
             if (result == LumaSnackbarResult.ActionPerformed) env.store.set(key, before)
+        }
+    }
+
+    /**
+     * A deep link whose intent is itself a change (the indexing notification's "Only while
+     * charging"): apply it first, then the page opens on it and the snackbar offers Undo.
+     */
+    fun applyDeepLinkChange(settingId: String, token: String) {
+        val d = SettingsRegistry.descriptor(settingId) ?: return
+        @Suppress("UNCHECKED_CAST") val key = d.key as? SettingKey<Any?> ?: return
+        val value = key.decode(token)
+        if (!key.isValid(value)) return
+        val before = observe(key).value
+        scope.launch {
+            env.store.set(key, value)
+            val text =
+                if (settingId == "ai.charging_only" && token == "true") "Now works only while charging"
+                else "${d.label} changed"
+            val r = snackbar.show(text, actionLabel = "Undo")
+            if (r == LumaSnackbarResult.ActionPerformed) env.store.set(key, before)
         }
     }
 
@@ -140,9 +162,10 @@ class SettingsController(
         body: String?,
         confirmLabel: String,
         destructive: Boolean = true,
+        details: (@Composable ColumnScope.() -> Unit)? = null,
         onConfirm: () -> Unit,
     ) {
-        dialog = DialogSpec(title, body, confirmLabel, destructive, onConfirm)
+        dialog = DialogSpec(title, body, confirmLabel, destructive, onConfirm, details)
     }
 
     fun dismissDialog() {

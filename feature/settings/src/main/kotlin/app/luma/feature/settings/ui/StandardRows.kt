@@ -43,7 +43,7 @@ fun SettingsController.changedState(key: SettingKey<*>?, d: SettingDescriptor): 
 /** Subtitle state: dynamic flow, else the current option label for sheet rows, else static. */
 @Composable
 fun SettingsController.subtitleState(d: SettingDescriptor, arg: String?): State<String?>? {
-    if (d.dynamicSubtitle) {
+    if (d.dynamicSubtitle || d.id in SettingsCopy.liveIds) {
         val flow = remember(d.id) { SettingsCopy.dynamicSubtitle(d, this) } ?: return null
         return flow.collectAsState(null)
     }
