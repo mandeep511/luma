@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery · Empty and edge states</title>
+<link rel="stylesheet" href="../tokens.css">
+<style>
+  /* ---------- Page shell (not part of the product) ---------- */
+  body { min-height: 100dvh; }
+  .shell { display: grid; grid-template-rows: auto 1fr; min-height: 100dvh; }
+  .topbar { display: flex; align-items: center; gap: 24px; padding: 20px 32px; border-bottom: 1px solid var(--divider); }
+  .topbar h1 { font: var(--type-headline); margin: 0; letter-spacing: -0.01em; }
+  .topbar p { margin: 0; color: var(--secondary); font: var(--type-body); }
+  .topbar .spacer { flex: 1; }
+  .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-pill); padding: 3px; }
+  .seg button { font: 500 14px/20px var(--font-sans); color: var(--content); background: none; border: 0; padding: 7px 14px; border-radius: var(--r-pill); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--sand); font-weight: 600; }
+  .seg button:hover:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .view { display: none; }
+  .view.on { display: block; }
+  .catalog.on { display: grid; }
+
+  /* Directions view */
+  .directions { padding: 28px 32px 48px; }
+  .dir-head { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 24px; margin-bottom: 20px; }
+  .dir-head p { max-width: 70ch; color: var(--secondary); margin: 6px 0 0; }
+  .dir-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+  .dir-col h2 { font: var(--type-title); margin: 0 0 4px; }
+  .dir-col .note { color: var(--secondary); margin: 0 0 14px; min-height: 40px; max-width: 46ch; }
+  .dir-col.pick h2::after { content: "Recommended"; font: 500 12px/16px var(--font-sans); color: var(--accent); margin-left: 10px; vertical-align: 2px; }
+  .phone-slot { width: calc(var(--phone-w) * .78); height: calc(var(--phone-h) * .78); }
+  .phone-slot .phone { transform: scale(.78); transform-origin: top left; }
+  .reco { margin-top: 36px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; border-top: 1px solid var(--divider); padding-top: 28px; }
+  .reco h3 { font: var(--type-section); margin: 0 0 10px; }
+  .reco ol, .reco ul { margin: 0; padding-left: 20px; color: var(--content); }
+  .reco li { margin: 0 0 8px; max-width: 70ch; }
+  .reco li span { color: var(--secondary); }
+
+  /* Catalog view */
+  .catalog { display: grid; grid-template-columns: 280px var(--phone-w) minmax(320px, 1fr); gap: 36px; padding: 28px 32px 48px; align-items: start; }
+  .statelist { position: sticky; top: 16px; max-height: calc(100dvh - 120px); overflow: auto; padding-right: 6px; }
+  .statelist h4 { font: 500 12px/16px var(--font-sans); color: var(--secondary); margin: 18px 0 6px; }
+  .statelist h4:first-child { margin-top: 0; }
+  .statelist button { display: block; width: 100%; text-align: left; font: 400 14px/20px var(--font-sans); color: var(--content); background: none; border: 0; padding: 7px 10px; border-radius: 10px; cursor: pointer; }
+  .statelist button:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .statelist button[aria-current="true"] { background: var(--sand); font-weight: 600; }
+  .specpanel h2 { font: var(--type-headline); margin: 0 0 4px; }
+  .specpanel .kindtag { display: inline-block; font: 500 12px/16px var(--font-sans); color: var(--secondary-on-tint); background: var(--sand); border-radius: var(--r-pill); padding: 3px 10px; margin-bottom: 18px; }
+  .specpanel dl { display: grid; grid-template-columns: 120px 1fr; gap: 10px 18px; margin: 0; }
+  .specpanel dt { color: var(--secondary); }
+  .specpanel dd { margin: 0; max-width: 60ch; }
+  .specpanel code { font: 12px/16px ui-monospace, "Cascadia Mono", monospace; background: var(--surface); border: 1px solid var(--divider); padding: 1px 6px; border-radius: 6px; }
+  .sim { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--divider); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .sim span { color: var(--secondary); margin-right: 4px; }
+  .sim button { font: 500 14px/20px var(--font-sans); color: var(--content); background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-pill); padding: 7px 14px; cursor: pointer; }
+  .sim button:active { transform: scale(.98); }
+
+  /* ---------- Product UI inside the phone ---------- */
+  .phone { flex: none; isolation: isolate; }
+  .status { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font: 500 14px/20px var(--font-sans); color: var(--content); position: relative; z-index: 3; }
+  .status i { display: inline-block; width: 46px; height: 10px; border-radius: 3px; background: currentColor; opacity: .8; -webkit-mask: linear-gradient(90deg, #000 0 30%, transparent 30% 38%, #000 38% 66%, transparent 66% 74%, #000 74%); }
+  .screen { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .scroll { flex: 1; overflow: hidden; position: relative; }
+  .root-h { padding: 14px 16px 10px; display: flex; align-items: flex-start; justify-content: space-between; }
+  .root-h h3 { font: 400 40px/44px var(--font-serif); margin: 0; letter-spacing: -0.015em; }
+  .root-h .sub { color: var(--secondary); font: var(--type-body); margin-top: 2px; display: flex; align-items: center; gap: 8px; min-height: 20px; }
+  .iconbtn { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: none; border: 0; color: var(--content); cursor: pointer; }
+  .iconbtn.well { background: var(--surface); box-shadow: inset 0 0 0 1px var(--chrome-edge); }
+  .iconbtn:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  svg.ic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  svg.ic.s16 { width: 16px; height: 16px; }
+  svg.ic.s20 { width: 20px; height: 20px; }
+  .appbar { height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 4px; }
+  .appbar h3 { font: var(--type-section); margin: 0; flex: 1; }
+  .appbar .sub { font: var(--type-caption); color: var(--secondary); }
+  .datehdr { display: flex; align-items: center; gap: 12px; padding: 12px 16px 8px; font: var(--type-title); }
+  .datehdr::after { content: ""; flex: 1; height: 1px; background: var(--divider); }
+  .datehdr small { font: inherit; color: var(--secondary); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--grid-gutter); padding: 0 var(--grid-inset); }
+  .tile { aspect-ratio: 1; border-radius: var(--r-tile); position: relative; overflow: hidden; }
+  .tile.ph { background: var(--g); transition: opacity 260ms var(--ease-standard); }
+  .tile::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--canvas); opacity: 0; transition: opacity 180ms var(--ease-standard); pointer-events: none; }
+  .tile.frame { box-shadow: inset 0 0 0 1px var(--divider); }
+  .tile.frame.first { box-shadow: inset 0 0 0 1px var(--selection-stroke); }
+  .tile.ghost::after { opacity: .6; }
+  html.dark .tile.ghost::after { opacity: .66; }
+  .tile .badge { transition: opacity 180ms var(--ease-standard); z-index: 1; }
+  .tile:not(.ghost) .badge.sdb { opacity: 0; }
+  .tile.faint { opacity: .72; }
+  .tile .badge { position: absolute; left: 6px; bottom: 6px; width: 22px; height: 22px; border-radius: 6px; background: var(--surface); color: var(--content); display: grid; place-items: center; opacity: .96; }
+  .tile .badge svg { width: 14px; height: 14px; }
+  .tile.arrive { animation: arrive 320ms var(--ease-standard) both; }
+  @keyframes arrive { from { opacity: 0; } to { opacity: 1; } }
+  .tile.unread { background: var(--surface); box-shadow: inset 0 0 0 1px var(--divider); display: grid; place-items: center; color: var(--secondary); }
+  .tile.unread small { position: absolute; bottom: 8px; left: 8px; right: 8px; font: var(--type-caption); color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+  .tile .chk { z-index: 1; position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); color: var(--content); display: grid; place-items: center; }
+  .tile.sel { box-shadow: inset 0 0 0 2px var(--selection-stroke); }
+  .tile.sel::before { content: ""; position: absolute; inset: 4px; border-radius: 5px; background: inherit; }
+
+  .fade-frames { -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0,0,0,.65) 40%, transparent 78%); mask-image: linear-gradient(180deg, #000 0%, rgba(0,0,0,.65) 40%, transparent 78%); }
+
+  /* The Plate state block: left-aligned, lower third, thumb-reachable */
+  .plate { position: absolute; left: 0; right: 0; bottom: 92px; padding: 0 24px; }
+  .plate.notdock { bottom: 40px; }
+  .plate h4 { font: var(--type-headline); margin: 0 0 8px; letter-spacing: -0.005em; max-width: 15em; text-wrap: balance; }
+  .plate p { margin: 0 0 20px; color: var(--secondary); max-width: 34ch; text-wrap: pretty; }
+  .plate .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; }
+  .btn { font: var(--type-control); height: 48px; padding: 0 22px; border-radius: var(--r-pill); border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; color: var(--content); transition: transform var(--t-press) var(--ease-standard); }
+  .btn.primary { background: var(--sand); }
+  .btn.primary:hover { background: color-mix(in srgb, #6B4423 4.5%, var(--sand)); }
+  .btn.primary:active { background: var(--sand-pressed); transform: scale(.98); }
+  .btn.quiet { background: none; padding: 0 14px; }
+  .btn.quiet:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .btn.outline { background: none; box-shadow: inset 0 0 0 1px var(--outline); }
+  .btn.small { height: 36px; padding: 0 14px; font: 500 14px/20px var(--font-sans); }
+  .btn.loading { color: var(--secondary); }
+  .btn:disabled { color: var(--secondary); cursor: default; opacity: .7; }
+  .link { color: var(--accent); font: 500 14px/20px var(--font-sans); background: none; border: 0; padding: 12px 8px; cursor: pointer; }
+
+  /* Status line: the lightest state surface */
+  .line { display: flex; align-items: center; gap: 10px; padding: 8px 16px; min-height: 40px; color: var(--secondary); }
+  .line .txt { flex: 1; }
+  .line .txt b { font-weight: 500; color: var(--content); }
+  .line .well16 { width: 28px; height: 28px; border-radius: 50%; background: var(--sand); display: grid; place-items: center; color: var(--content); flex: none; }
+  .ring { width: 18px; height: 18px; flex: none; }
+  .ring circle { fill: none; stroke-width: 2.2; }
+  .ring .bg { stroke: var(--divider); }
+  .ring .fg { stroke: var(--success); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; }
+  .ring.bronze .fg { stroke: var(--accent); }
+  .bar { height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; background: var(--accent); border-radius: 2px; transform-origin: left center; }
+
+  /* Dock */
+  .dock { position: absolute; left: 0; right: 0; bottom: 24px; display: flex; justify-content: center; gap: var(--dock-gap); z-index: 4; }
+  .dock .bar2 { height: var(--dock-h); min-width: var(--dock-w); background: var(--surface); border-radius: var(--r-pill); display: flex; align-items: center; padding: 6px; gap: 2px; box-shadow: 0 6px 20px rgba(80,55,30,.10), inset 0 0 0 1px var(--chrome-edge); }
+  .dock .d { height: 40px; padding: 0 14px; border-radius: var(--r-pill); display: flex; align-items: center; gap: 8px; font: 500 14px/20px var(--font-sans); color: var(--secondary); }
+  .dock .d.on { background: var(--sand); color: var(--content); }
+  .dock .ai { width: var(--ai-search); height: var(--ai-search); border-radius: 50%; background: var(--surface); display: grid; place-items: center; box-shadow: 0 6px 20px rgba(80,55,30,.10), inset 0 0 0 1px var(--chrome-edge); }
+  html.dark .dock .bar2, html.dark .dock .ai { box-shadow: inset 0 0 0 1px var(--chrome-edge); background: var(--surface-raised); }
+  .homebar { position: absolute; bottom: 8px; left: 50%; width: 108px; height: 4px; margin-left: -54px; border-radius: 2px; background: var(--content); opacity: .35; z-index: 5; }
+
+  /* Snackbar */
+  .snack { position: absolute; left: 12px; right: 12px; bottom: 28px; background: var(--surface-raised); border-radius: var(--r-card); display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 14px; box-shadow: 0 10px 30px rgba(80,55,30,.14), inset 0 0 0 1px var(--chrome-edge); z-index: 6; animation: snackin 200ms var(--ease-standard) both; }
+  html.dark .snack { background: var(--surface-overlay); }
+  .snack .txt { flex: 1; }
+  .snack .txt small { display: block; color: var(--secondary); font: var(--type-caption); }
+  .snack .div { width: 1px; align-self: stretch; background: var(--divider); }
+  .snack.err .txt::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--error); margin-right: 8px; vertical-align: 2px; }
+  @keyframes snackin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  /* Sheet */
+  .scrim { position: absolute; inset: 0; background: rgba(48,38,27,.32); z-index: 6; }
+  html.dark .scrim { background: rgba(0,0,0,.56); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 10px 24px 36px; z-index: 7; animation: sheetin var(--t-sheet) var(--ease-standard) both; box-shadow: inset 0 1px 0 var(--chrome-edge); }
+  html.dark .sheet { background: var(--surface-overlay); }
+  .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--divider); margin: 0 auto 18px; }
+  .sheet h4 { font: var(--type-section); margin: 0 0 8px; }
+  .sheet p { color: var(--secondary); margin: 0 0 16px; }
+  .sheet .row { display: flex; align-items: center; gap: 14px; min-height: 64px; border-top: 1px solid var(--divider); }
+  .sheet .row .t { flex: 1; }
+  .sheet .row .t small { display: block; color: var(--secondary); font: var(--type-body); }
+  @keyframes sheetin { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* Chips */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px; }
+  .chip { height: 36px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: var(--r-pill); background: var(--surface); box-shadow: inset 0 0 0 1px var(--outline); font: 500 14px/20px var(--font-sans); color: var(--content); border: 0; cursor: pointer; }
+  .chip.scope { background: var(--sand); box-shadow: none; }
+  .chip small { color: var(--secondary); font: 400 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
+  .chip:hover { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+  .chip:active { transform: scale(.98); }
+  .query { margin: 4px 12px 12px; height: 52px; border-radius: var(--r-pill); background: var(--surface); display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; box-shadow: inset 0 0 0 1px var(--chrome-edge); }
+  .query .q { flex: 1; font: 400 16px/20px var(--font-sans); }
+  .sect { font: 500 13px/16px var(--font-sans); color: var(--secondary); padding: 18px 16px 8px; display: flex; align-items: center; gap: 10px; }
+  .sect::after { content: ""; flex: 1; height: 1px; background: var(--divider); }
+
+  /* Rows (Sources-style) */
+  .rows { padding: 0 16px; }
+  .srow { display: flex; align-items: center; gap: 14px; min-height: 72px; border-bottom: 1px solid var(--divider); }
+  .srow .w { width: 44px; height: 44px; border-radius: 50%; background: var(--sand); display: grid; place-items: center; flex: none; }
+  .srow .t { flex: 1; }
+  .srow .t small { display: block; color: var(--secondary); }
+
+  /* Viewer + editor (always on near-black stage) */
+  .stage { background: #12100D; color: #F1E9DD; }
+  .stage .status { color: #F1E9DD; }
+  .vimg { position: absolute; inset: 0; background: var(--g); }
+  .fade-in { transition: opacity 220ms var(--ease-standard); }
+  .hidden { display: none !important; }
+  .num { font-variant-numeric: tabular-nums; }
+  .vtop { position: absolute; top: 40px; left: 0; right: 0; height: 64px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 4px; z-index: 3; color: #F1E9DD; }
+  .vtop h3 { font: var(--type-title); margin: 0; flex: 1; }
+  .vtop .iconbtn { color: inherit; }
+  .vbottom { position: absolute; bottom: 0; left: 0; right: 0; height: 104px; display: flex; justify-content: space-around; align-items: center; padding-bottom: 16px; background: linear-gradient(0deg, rgba(18,16,13,.72), transparent); z-index: 3; }
+  .vbottom div { display: grid; justify-items: center; gap: 4px; font: var(--type-caption); color: #F1E9DD; }
+  .vnote { position: absolute; left: 12px; right: 12px; bottom: 112px; background: rgba(35,31,27,.92); color: #F1E9DD; border-radius: var(--r-card); padding: 14px 16px; z-index: 4; box-shadow: inset 0 0 0 1px rgba(255,252,246,.07); }
+  .vnote b { font-weight: 500; display: block; }
+  .vnote span { color: #A99B8A; }
+  .vnote .acts { display: flex; gap: 4px; margin-top: 8px; margin-left: -8px; }
+  .vnote .link { color: #CFA373; }
+  .loupe { position: absolute; right: 16px; top: 116px; display: flex; align-items: center; gap: 8px; background: rgba(35,31,27,.82); border-radius: var(--r-pill); padding: 6px 12px 6px 8px; font: var(--type-caption); color: #F1E9DD; z-index: 4; }
+
+  .editor { background: var(--canvas); }
+  .ebar { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 16px; }
+  .ebar h3 { font: var(--type-headline); margin: 0; }
+  .ecanvas { margin: 0; height: 450px; background: #1B1815; position: relative; overflow: hidden; }
+  .ecanvas .img { position: absolute; inset: 0; background: var(--g); filter: brightness(.55); }
+  .ecanvas .crop { position: absolute; left: 6%; right: 6%; top: 16%; bottom: 14%; background: var(--g); background-size: 412px 450px; background-position: -25px -72px; box-shadow: 0 0 0 1.5px rgba(255,252,246,.9); }
+  .ecanvas .crop::before, .ecanvas .crop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 33.1%, rgba(255,252,246,.45) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,252,246,.45) 66.7%, transparent 66.9%); }
+  .ecanvas .crop::after { background: linear-gradient(0deg, transparent 33.1%, rgba(255,252,246,.45) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,252,246,.45) 66.7%, transparent 66.9%); }
+  .etools { background: var(--surface); border-radius: var(--r-sheet) var(--r-sheet) 0 0; margin-top: -20px; position: relative; padding: 16px; flex: 1; }
+  .modes { display: flex; background: var(--canvas); border-radius: var(--r-pill); padding: 4px; }
+  .modes div { flex: 1; height: 44px; border-radius: var(--r-pill); display: flex; align-items: center; justify-content: center; gap: 8px; font: var(--type-control); color: var(--secondary); }
+  .modes div.on { background: var(--sand); color: var(--content); }
+  .ratios { display: flex; gap: 8px; margin: 14px 0; }
+  .ratios div { flex: 1; height: 64px; border-radius: 12px; background: var(--canvas); display: grid; place-items: center; font: var(--type-caption); color: var(--content); }
+  .ratios div.on { background: var(--sand); box-shadow: inset 0 -3px 0 var(--accent); }
+  .ruler { height: 32px; background: repeating-linear-gradient(90deg, var(--outline) 0 1px, transparent 1px 10px); opacity: .5; border-radius: 2px; margin-top: 8px; -webkit-mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
+  .restored { position: absolute; left: 12px; right: 12px; top: 112px; z-index: 5; background: var(--surface-raised); border-radius: var(--r-card); display: flex; align-items: center; gap: 12px; padding: 8px 6px 8px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.18), inset 0 0 0 1px var(--chrome-edge); animation: snackin 220ms var(--ease-standard) both; }
+  .restored .txt { flex: 1; }
+  .restored .txt small { display: block; color: var(--secondary); font: var(--type-caption); }
+  .death { position: absolute; inset: 0; background: var(--canvas); z-index: 9; display: grid; place-items: center; color: var(--secondary); animation: arrive 140ms both; }
+
+  /* Selection toolbar */
+  .seltop { height: 64px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 4px; }
+  .seltop h3 { font: var(--type-section); margin: 0; flex: 1; }
+  .selbar { position: absolute; left: 12px; right: 12px; bottom: 24px; height: 64px; background: var(--surface-raised); border-radius: var(--r-pill); display: flex; align-items: center; justify-content: space-around; z-index: 4; box-shadow: 0 6px 20px rgba(80,55,30,.12), inset 0 0 0 1px var(--chrome-edge); }
+  .selbar button { background: none; border: 0; display: grid; justify-items: center; gap: 2px; font: var(--type-caption); color: var(--content); min-width: 64px; min-height: 48px; cursor: pointer; border-radius: 12px; }
+  .selbar button.off { color: var(--secondary); opacity: .55; }
+  .selbar button:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .explain { position: absolute; left: 12px; right: 12px; bottom: 100px; z-index: 5; background: var(--surface-raised); border-radius: var(--r-card); padding: 14px 16px; box-shadow: 0 8px 24px rgba(80,55,30,.14), inset 0 0 0 1px var(--chrome-edge); animation: snackin 200ms both; }
+  .explain p { margin: 0 0 6px; }
+  .explain small { color: var(--secondary); }
+
+  /* Direction-specific variants */
+  .ink { position: absolute; left: 24px; right: 24px; top: 210px; }
+  .ink .num { font: 300 64px/64px var(--font-serif); color: var(--divider); letter-spacing: -0.03em; margin-bottom: 18px; font-variant-numeric: lining-nums; }
+  .ink h4 { font: 400 32px/38px var(--font-serif); margin: 0 0 14px; letter-spacing: -0.01em; max-width: 12em; }
+  .ink p { color: var(--secondary); margin: 0 0 22px; max-width: 32ch; }
+  .lineart { position: absolute; left: 0; right: 0; top: 190px; display: grid; justify-items: center; text-align: center; padding: 0 40px; }
+  .lineart svg.art { width: 132px; height: 132px; fill: none; stroke: var(--accent); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 26px; }
+  .lineart h4 { font: var(--type-headline); margin: 0 0 8px; }
+  .lineart p { color: var(--secondary); margin: 0 0 20px; max-width: 30ch; }
+
+  @media (max-width: 1200px) {
+    .catalog { grid-template-columns: 220px var(--phone-w); }
+    .specpanel { grid-column: 1 / -1; }
+    .dir-grid { grid-template-columns: 1fr; justify-items: start; }
+    .reco { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    .topbar { flex-wrap: wrap; padding: 16px; gap: 12px; }
+    .topbar .spacer { display: none; }
+    .catalog, .directions { grid-template-columns: 1fr; padding: 16px 4px; gap: 20px; }
+    .statelist { position: static; max-height: 180px; }
+    .specpanel { padding: 0 12px; }
+    .dir-head { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { .tile.arrive, .snack, .sheet, .restored { animation: none; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div>
+      <h1>Empty and edge states</h1>
+      <p>Every non-happy path, designed. Tokens from <code>../tokens.css</code>; phone is 412 × 915 dp.</p>
+    </div>
+    <div class="spacer"></div>
+    <div class="seg" role="group" aria-label="View">
+      <button data-view="directions" aria-pressed="false">Directions</button>
+      <button data-view="catalog" aria-pressed="true">Catalog</button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme">
+      <button data-theme="light" aria-pressed="true">Pearl</button>
+      <button data-theme="dark" aria-pressed="false">Umber night</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="view directions" id="v-directions">
+      <div class="dir-head">
+        <div>
+          <h2 style="font: var(--type-headline); margin:0">Three voices for the same four moments</h2>
+          <p>Each column renders the same state in a different visual voice. Switch the state to compare them on no photos, SD card removed, search with no results and a failed export.</p>
+        </div>
+        <div class="seg" role="group" aria-label="State to compare" id="dir-state">
+          <button data-s="library_empty" aria-pressed="true">No photos</button>
+          <button data-s="source_unavailable" aria-pressed="false">SD removed</button>
+          <button data-s="search_no_results" aria-pressed="false">No results</button>
+          <button data-s="export_failed" aria-pressed="false">Export failed</button>
+        </div>
+      </div>
+      <div class="dir-grid">
+        <div class="dir-col"><h2>A. Ink</h2><p class="note">Typography alone. A large serif line, one sentence, the action. Nothing drawn.</p><div class="phone-slot"><div class="phone" id="dirA"></div></div></div>
+        <div class="dir-col"><h2>B. Line</h2><p class="note">A single-weight bronze drawing in the icon stroke, centred above the copy. The familiar approach, done finely.</p><div class="phone-slot"><div class="phone" id="dirB"></div></div></div>
+        <div class="dir-col pick"><h2>C. Plate</h2><p class="note">The grid's own geometry and the person's own photos are the material. Copy sits low, left-aligned, within thumb reach.</p><div class="phone-slot"><div class="phone" id="dirC"></div></div></div>
+      </div>
+      <div class="reco">
+        <div>
+          <h3>Recommendation: Plate, written in Ink's voice</h3>
+          <ol>
+            <li><b>Nothing moves when content arrives.</b> <span>The empty frames are the real grid cells (3 columns, 4dp gutter, 8dp inset). The first photo lands in the first frame, so empty to full has no layout jump, and tiles are tappable while discovery continues.</span></li>
+            <li><b>Honesty lives on the items.</b> <span>An unplugged SD card dims its own photos in place and badges them. Nothing vanishes, so nothing can look deleted. Partial access shows exactly the photos Gallery can see.</span></li>
+            <li><b>The photos stay the colour.</b> <span>Line art adds a second illustrative language beside the photos. Plate adds none: hairlines from the divider token, ghosts of real thumbnails, and serif type.</span></li>
+            <li><b>Calm, not sad.</b> <span>No characters, no drawn faces, no apology. A headline states what is true, one sentence says what still works, and one action fixes it.</span></li>
+            <li><b>Reachable.</b> <span>Copy and actions sit in the lower third, left-aligned at the 24dp text margin, never as a dead-centre poster.</span></li>
+          </ol>
+        </div>
+        <div>
+          <h3>Where the others still win</h3>
+          <ul>
+            <li><b>Ink</b> <span>is the fallback whenever there is no geometry to borrow: Trash empty, export failures and settings-like screens. Plate degrades into Ink.</span></li>
+            <li><b>Line</b> <span>is not used. The existing 64dp icon well in <code>LumaStatePanel</code> is kept only for compact inline panels such as cards and side panes, where a glyph is the clearest signal.</span></li>
+            <li><b>Escalation ladder</b> <span>(lightest first): status line, tile state, panel, snackbar, sheet. A state uses the lightest surface that can still carry its action. Dialogs are only for destructive confirmation.</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="view catalog on" id="v-catalog">
+      <nav class="statelist" id="statelist" aria-label="States"></nav>
+      <div class="phone" id="phone"></div>
+      <aside class="specpanel" id="spec" aria-live="polite"></aside>
+    </section>
+  </main>
+</div>
+
+<script>
+/* ---------------- Icons (24dp grid, 1.6 stroke, mirrors LumaIcons) ---------------- */
+const I = {
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  more: '<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16l4.5-4.5 4 4 2.5-2.5 4 4"/><circle cx="15.5" cy="9.5" r="1.4"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>',
+  explore: '<circle cx="12" cy="12" r="8"/><path d="M15 9l-1.8 4.2L9 15l1.8-4.2z"/>',
+  aisearch: '<circle cx="10.5" cy="11.5" r="5.5"/><path d="M15 16l4.5 4.5"/><path d="M18.5 3.5v3M17 5h3"/>',
+  sd: '<path d="M8 3.5h7.5L19 7v12a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 015 19V6.5z"/><path d="M10 3.5v3M12.5 3.5v3M15 3.5v3"/>',
+  camera: '<path d="M4 8.5A1.5 1.5 0 015.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0120 8.5v9a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 17.5z"/><circle cx="12" cy="13" r="3.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  share: '<circle cx="17" cy="6" r="2.2"/><circle cx="7" cy="12" r="2.2"/><circle cx="17" cy="18" r="2.2"/><path d="M9 11l6-3.8M9 13l6 3.8"/>',
+  organize: '<path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>',
+  trash: '<path d="M5 7h14M10 4h4M7 7l.8 12a1.5 1.5 0 001.5 1.4h5.4a1.5 1.5 0 001.5-1.4L17 7"/>',
+  heart: '<path d="M12 19s-7-4.3-7-9.2A3.8 3.8 0 0112 7.6a3.8 3.8 0 017 2.2C19 14.7 12 19 12 19z"/>',
+  edit: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="17.5" cy="17" r="1.6"/>',
+  people: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><circle cx="16.5" cy="8" r="2.6"/><path d="M15.5 13.6c2.4-.2 4.4 1.4 5 4.4"/>',
+  hanger: '<path d="M12 8.5a2 2 0 112-2c0 1-1 1.5-2 2.2v1.3l8 5.5a1 1 0 01-.6 1.8H4.6a1 1 0 01-.6-1.8l8-5.5"/>',
+  cloudoff: '<path d="M8 18h9.5a3.5 3.5 0 00.9-6.9A5.5 5.5 0 008.6 8.2M4 4l16 16"/><path d="M6.4 9.8A4 4 0 007.5 18"/>',
+  download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>',
+  alert: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4.5M12 15.6v.2"/>',
+  pause: '<path d="M9.5 6.5v11M14.5 6.5v11"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+  wifioff: '<path d="M3.5 8.5a13 13 0 0117 0M6.5 12a8.5 8.5 0 0111 0M9.5 15.3a4 4 0 015 0M4 4l16 16"/><circle cx="12" cy="18.6" r=".6"/>',
+  file: '<path d="M7 3.5h6.5L18 8v11a1.5 1.5 0 01-1.5 1.5h-9.5A1.5 1.5 0 015.5 19V5A1.5 1.5 0 017 3.5z"/><path d="M13 3.5V8h5"/>',
+  storage: '<rect x="4" y="5" width="16" height="6" rx="2"/><rect x="4" y="13" width="16" height="6" rx="2"/><path d="M7.5 8h.01M7.5 16h.01"/>',
+  info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.2"/>',
+  sparkle: '<path d="M12 4l1.6 4.8L18.5 10.5l-4.9 1.6L12 17l-1.6-4.9-4.9-1.6 4.9-1.7z"/>',
+  restore: '<path d="M5 12a7 7 0 102.1-5"/><path d="M5 4.5V8h3.5"/>',
+  pano: '<path d="M3.5 7c5.5 1.5 11.5 1.5 17 0v10c-5.5-1.5-11.5-1.5-17 0z"/>',
+};
+const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+
+/* ---------------- Placeholder photographs (gradients, never hotlinked) ---------------- */
+const PAL = [
+  ['#ffe2a8','#f6b46b','#d9774f','#4a3328'], ['#fff1d6','#a7c7cf','#e2b48a','#5c4636'],
+  ['#ffd497','#ee9d55','#7b5547','#2a221d'], ['#f6e8cf','#c4d3bb','#7d9674','#38452f'],
+  ['#fae0cf','#e0ae96','#a46c56','#3c2a21'], ['#e7f0f0','#a6c3cf','#5d8aa0','#233844'],
+  ['#fff0dc','#f1c9a0','#c48867','#674737'], ['#f2e4d4','#d6bf9f','#8b765f','#383027'],
+  ['#ffe7c2','#f7c27b','#bd6b4c','#3a2620'], ['#eef0e2','#cdd5b5','#97a27a','#4a4c35'],
+];
+function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); return ((n ^ (n >>> 15)) >>> 0) / 4294967295; }
+function photo(i) {
+  const p = PAL[i % PAL.length]; const x = 20 + hash(i * 7 + 1) * 60, y = 22 + hash(i * 13 + 2) * 30, hz = 52 + hash(i * 3 + 5) * 18;
+  return `radial-gradient(circle at ${x}% ${y}%, ${p[0]} 0 5%, transparent 14%), linear-gradient(180deg, ${p[0]} 0%, ${p[1]} ${hz - 18}%, ${p[2]} ${hz}%, ${p[3]} 100%)`;
+}
+const tile = (i, extra = '', inner = '') => `<div class="tile ph ${extra}" style="--g:${photo(i)}">${inner}</div>`;
+const frames = (n, firstHi = false) => Array.from({ length: n }, (_, k) => `<div class="tile frame ${firstHi && k === 0 ? 'first' : ''}"></div>`).join('');
+const ring = (p, cls = '') => { const c = 2 * Math.PI * 7; return `<svg class="ring ${cls}" viewBox="0 0 18 18" aria-hidden="true"><circle class="bg" cx="9" cy="9" r="7"/><circle class="fg" cx="9" cy="9" r="7" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p)}"/></svg>`; };
+const fmt = n => n.toLocaleString('en-GB');
+/* Performance rule: live values update only their own leaf (attribute or textContent), at <= 4 Hz. No container rebuilds on timers or events. */
+const RC = 2 * Math.PI * 7;
+const setRing = (svg, p) => svg.querySelector('.fg').setAttribute('stroke-dashoffset', RC * (1 - p));
+const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+
+/* ---------------- Chrome builders ---------------- */
+const statusBar = () => `<div class="status"><span>9:30</span><i></i></div>`;
+const dock = (on = 'All') => `<div class="dock"><div class="bar2">${['All','Folders','Explore'].map(d => `<div class="d ${d === on ? 'on' : ''}">${d === on ? ic(d === 'All' ? 'image' : d === 'Folders' ? 'folder' : 'explore', 's20') : ''}${d}</div>`).join('')}</div><div class="ai">${ic('aisearch')}</div></div>`;
+const home = () => `<div class="homebar"></div>`;
+const rootHeader = (title, sub) => `<div class="root-h"><div><h3>${title}</h3><div class="sub" data-sub>${sub}</div></div><button class="iconbtn well" aria-label="View options">${ic('grid')}</button></div>`;
+const appbar = (title, sub = '', right = ic('more')) => `<div class="appbar"><button class="iconbtn" aria-label="Back">${ic('back')}</button><div style="flex:1"><h3>${title}</h3>${sub ? `<div class="sub">${sub}</div>` : ''}</div><button class="iconbtn" aria-label="More">${right}</button></div>`;
+const plate = (h, p, acts, cls = '') => `<div class="plate ${cls}"><h4>${h}</h4>${p ? `<p>${p}</p>` : ''}<div class="acts">${acts}</div></div>`;
+const btn = (t, k = 'primary', attrs = '') => `<button class="btn ${k}" ${attrs}>${t}</button>`;
+const line = (lead, txt, act = '') => `<div class="line">${lead}<div class="txt">${txt}</div>${act}</div>`;
+const snack = (txt, sub, act, err = false, thumbs = '') => `<div class="snack ${err ? 'err' : ''}" role="status">${thumbs}<div class="txt">${txt}${sub ? `<small>${sub}</small>` : ''}</div>${act ? `<div class="div"></div><button class="link">${act}</button>` : ''}</div>`;
+
+/* ---------------- State catalog (mirrors docs/design/empty-edge-states.md) ---------------- */
+const S = [];
+const add = s => S.push(s);
+
+/* Library and access */
+add({ id: 'library_empty', group: 'Library and access', name: 'No photos at all', kind: 'Empty',
+  trigger: 'Full access granted, MediaStore returns 0 items and no connected folders.',
+  surface: 'All, panel over 12 hairline frames. Dock stays.',
+  copy: '"The first photo goes here" / "Photos you take or save on this phone appear here by themselves. Photos on an SD card or in another app\'s folder can be added too."',
+  primary: 'Open camera', secondary: 'Add a folder', material: 'Plate: 12 frames, first frame in selection stroke', tel: 'library_empty × all',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', 'No photos yet')}<div class="scroll"><div class="grid fade-frames">${frames(12, true)}</div>
+    ${plate('The first photo goes here', 'Photos you take or save on this phone appear here by themselves. Photos on an SD card or in another app’s folder can be added too.', btn(ic('camera','s20') + 'Open camera') + btn('Add a folder', 'quiet'))}</div>${dock()}${home()}</div>`;
+  } });
+
+add({ id: 'first_sync', group: 'Library and access', name: 'First sync in progress', kind: 'Partial',
+  trigger: 'First launch after access is granted; catalog is being built from MediaStore.',
+  surface: 'All. Header subtitle becomes a live status line. No panel; tiles fill frames top-down in date order and are tappable at once.',
+  copy: 'Subtitle: "Gathering photos · 3,412 of 12,584". On completion it cross-fades to "12,584 photos".',
+  primary: 'None (nothing to do)', secondary: 'None', material: 'Plate: frames fill in place', tel: 'first_sync × all; sync.run_us',
+  sim: [['Restart', 'restart']],
+  render: (el, st) => {
+    const total = 12584; let n = 0;
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', '')}<div class="scroll"><div class="datehdr">24 Aug 2026 <small>· Goa</small></div><div class="grid" id="fs">${frames(18)}</div></div>${dock()}${home()}</div>`;
+    const sub = el.querySelector('[data-sub]'), cells = [...el.querySelectorAll('#fs .tile')];
+    sub.innerHTML = `${ring(0)}<span>Gathering photos · <span class="num" data-n></span> of ${fmt(total)}</span>`; // built once
+    const rg = sub.querySelector('.ring'), num = sub.querySelector('[data-n]'); let filled = 0;
+    const tick = () => {
+      n = Math.min(total, n + 311 + Math.floor(hash(n) * 400));
+      const want = Math.min(cells.length, Math.floor(n / 520));
+      for (; filled < want; filled++) { const c = cells[filled]; c.className = 'tile ph arrive'; c.style.setProperty('--g', photo(filled)); }
+      setRing(rg, n / total); setText(num, fmt(n));
+      if (n >= total) { clearInterval(st.timer); setText(sub, `${fmt(total)} photos`); }
+    };
+    tick(); st.timer = setInterval(tick, 380); // about 2.6 Hz
+  } });
+
+add({ id: 'access_limited', group: 'Library and access', name: 'Limited access (selected photos)', kind: 'Partial',
+  trigger: 'Android 14+ "Allow limited access"; READ_MEDIA_VISUAL_USER_SELECTED only.',
+  surface: 'All. One status line above the grid (dismissible, then lives in Sources). Grid shows exactly what is visible.',
+  copy: 'Line: "Showing 48 photos you chose". If 0 chosen, panel: "No photos shared with Gallery yet" / "Gallery sees only the photos you pick."',
+  primary: 'Choose more (system picker)', secondary: 'Allow all (overflow)', material: 'Real photos; no ghosts (we must not imply hidden ones exist)', tel: 'access_limited × all',
+  sim: [['Choose more', 'more']],
+  render: (el, st) => {
+    st.count = st.count || 48;
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', `${st.count} photos`)}<div class="scroll">
+    ${line(`<span class="well16">${ic('image','s16')}</span>`, `Showing <b><span class="num" data-c>${st.count}</span> photos you chose</b>`, `<button class="link" data-act="more">Choose more</button>`)}
+    <div class="datehdr">24 Aug 2026 <small>· Goa</small></div><div class="grid" data-g>${Array.from({ length: 9 }, (_, k) => tile(k + 3)).join('')}</div></div>${dock()}${home()}</div>`;
+  },
+  on: { more: (st, rr, el) => { if (st.more) return; st.more = true; // in place: two counts plus six appended tiles
+    el.querySelectorAll('[data-c]').forEach(n => setText(n, '71')); setText(el.querySelector('[data-sub]'), '71 photos');
+    el.querySelector('[data-g]').insertAdjacentHTML('beforeend', Array.from({ length: 6 }, (_, k) => tile(k + 12, 'arrive')).join('')); } } });
+
+add({ id: 'access_revoked', group: 'Library and access', name: 'Permission revoked', kind: 'Unavailable',
+  trigger: 'Photo permission removed in Android settings while the catalog exists.',
+  surface: 'All. Panel over frames. Cached thumbnails are not shown (privacy follows the grant). Albums, edits, people and collections are kept.',
+  copy: '"Gallery can\'t see your photos right now" / "Photo access was turned off in Android settings. Nothing was deleted. Your collections, edits and people come back with access."',
+  primary: 'Turn on photo access', secondary: 'Why Gallery asks', material: 'Plate: frames, no thumbnails; count kept as "12,584 photos waiting"', tel: 'access_revoked × all',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', '12,584 photos waiting')}<div class="scroll"><div class="grid fade-frames">${frames(12)}</div>
+    ${plate('Gallery can’t see your photos right now', 'Photo access was turned off in Android settings. Nothing was deleted. Your collections, edits and people come back with access.', btn('Turn on photo access') + btn('Why Gallery asks', 'quiet'))}</div>${dock()}${home()}</div>`;
+  } });
+
+/* Sources and files */
+add({ id: 'source_unavailable', group: 'Sources and files', name: 'SD card removed', kind: 'Unavailable',
+  trigger: 'Volume detached (MEDIA_EJECT / volume not mounted). Items keep their identities; never tombstoned.',
+  surface: 'Tile state on every affected photo (ghost + SD badge) plus one status line on All. Folders: card captioned "Unavailable". Viewer: cached preview with a note.',
+  copy: 'Line: "SD card removed · 1,630 photos stay listed". On reinsert: "SD card back · 1,630 photos available" (auto-dismiss 4 s).',
+  primary: 'Hide until reconnected (line action)', secondary: 'Open Sources', material: 'Plate: real cached thumbnails under a 60% canvas veil (opacity-only animation), SD badge', tel: 'source_unavailable × all; sync.volume[detached]',
+  sim: [['Reinsert card', 'toggle'], ['Open a photo', 'open']],
+  render: (el, st) => {
+    const sd = new Set([1, 2, 5, 7, 8, 10, 13]);
+    const cells = Array.from({ length: 15 }, (_, k) => sd.has(k) ? tile(k, 'ghost', `<span class="badge sdb" aria-hidden="true">${ic('sd')}</span>`) : tile(k));
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', '12,584 photos')}<div class="scroll">
+      <div data-out>${line(`<span class="well16">${ic('sd','s16')}</span>`, `<b>SD card removed</b> · 1,630 photos stay listed`, `<button class="link">Hide</button>`)}</div>
+      <div data-back class="hidden">${line(`<span class="well16">${ic('check','s16')}</span>`, `<b>SD card back</b> · 1,630 photos available`)}</div>
+      <div class="datehdr">24 Aug 2026 <small>· Goa</small></div><div class="grid">${cells.join('')}</div></div>${dock()}${home()}</div>`;
+    el.querySelectorAll('.tile.ghost').forEach(t => { t.dataset.sd = 1; t.setAttribute('aria-label', '24 Aug 2026, on SD card, unavailable'); t.addEventListener('click', () => { if (t.classList.contains('ghost')) st.api.run('open'); }); });
+  },
+  on: { toggle: (st, rr, el) => { st.back = !st.back; // in place: class toggles on affected tiles, and two prebuilt lines
+    el.querySelectorAll('[data-sd]').forEach(t => { t.classList.toggle('ghost', !st.back); t.setAttribute('aria-label', st.back ? '24 Aug 2026' : '24 Aug 2026, on SD card, unavailable'); });
+    el.querySelector('[data-out]').classList.toggle('hidden', st.back); el.querySelector('[data-back]').classList.toggle('hidden', !st.back); }, open: (st, rr, el) => {
+    el.innerHTML = `<div class="screen stage">${statusBar()}<div class="vimg" style="--g:${photo(2)}; opacity:.9"></div>
+      <div class="vtop"><button class="iconbtn" data-act="close" aria-label="Back">${ic('back')}</button><h3>24 Aug 2026</h3><button class="iconbtn">${ic('more')}</button></div>
+      <div class="vnote" role="status"><b>On the SD card</b><span>This is the saved preview. Reconnect the card to see full detail, edit or share.</span><div class="acts"><button class="link">Open Sources</button></div></div>
+      <div class="vbottom"><div style="opacity:.45">${ic('share')}Share</div><div style="opacity:.45">${ic('edit')}Edit</div><div>${ic('heart')}Favorite</div><div>${ic('more')}More</div></div></div>`;
+    el.querySelector('[data-act=close]').onclick = rr;
+  } } });
+
+add({ id: 'folder_empty', group: 'Sources and files', name: 'Folder empty', kind: 'Empty',
+  trigger: 'A physical folder with 0 photos/videos (after moves, or contains only non-media files).',
+  surface: 'Folder screen, panel over 6 frames. Task app bar, no dock.',
+  copy: '"Nothing in Receipts" / "Downloads/Receipts has no photos or videos. Its other files are untouched."',
+  primary: 'Move photos here', secondary: 'Hide this folder', material: 'Plate: 6 frames', tel: 'folder_empty × folder',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('Receipts', 'Internal · Downloads/Receipts')}<div class="scroll"><div class="grid fade-frames" style="margin-top:8px">${frames(9)}</div>
+    ${plate('Nothing in Receipts', 'Downloads/Receipts has no photos or videos. Its other files are untouched.', btn('Move photos here') + btn('Hide this folder', 'quiet'), 'notdock')}</div>${home()}</div>`;
+  } });
+
+add({ id: 'file_corrupt', group: 'Sources and files', name: 'Corrupt or unsupported file', kind: 'Error',
+  trigger: 'Decoder fails (truncated, bad header) or format unsupported (e.g. CR3 without embedded preview).',
+  surface: 'Tile: quiet file tile with name. Viewer: dark stage, note card. Never removed from the timeline.',
+  copy: 'Corrupt: "This photo can\'t be opened" / "IMG_2214.HEIC ends early (1.2 of 3.4 MB). The file is unchanged." Unsupported: "Gallery can\'t show CR3 raw files yet."',
+  primary: 'Open with another app', secondary: 'Details · Move to trash', material: 'File glyph tile; no broken-image icon', tel: 'file_corrupt × viewer; error.raised[decode × truncated]',
+  sim: [['Open it', 'open']],
+  render: (el, st) => {
+    const cells = Array.from({ length: 12 }, (_, k) => k === 4 ? `<div class="tile unread" data-act="open">${ic('file')}<small>IMG_2214.HEIC</small></div>` : tile(k + 20));
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', '12,584 photos')}<div class="scroll"><div class="datehdr">22 Aug 2026</div><div class="grid">${cells.join('')}</div></div>${dock()}${home()}</div>`;
+  },
+  on: { open: (st, rr, el) => {
+    el.innerHTML = `<div class="screen stage">${statusBar()}<div class="vtop"><button class="iconbtn" data-act="close" aria-label="Back">${ic('back')}</button><h3>22 Aug 2026</h3><button class="iconbtn">${ic('info')}</button></div>
+      <div style="position:absolute; left:24px; right:24px; top:320px"><div style="font: var(--type-headline); margin-bottom:10px">This photo can’t be opened</div><div style="color:#A99B8A; max-width:32ch; margin-bottom:22px">IMG_2214.HEIC ends early (1.2 of 3.4 MB), so there is nothing past that point to show. The file is unchanged.</div>
+      <div style="display:flex; gap:4px; flex-wrap:wrap"><button class="btn primary" style="background:#3B3127; color:#F1E9DD">Open with another app</button><button class="btn quiet" style="color:#F1E9DD">Details</button></div></div>
+      <div class="vbottom"><div>${ic('share')}Share file</div><div style="opacity:.45">${ic('edit')}Edit</div><div>${ic('trash')}Trash</div><div>${ic('more')}More</div></div></div>`;
+    el.querySelector('[data-act=close]').onclick = rr;
+  } } });
+
+add({ id: 'huge_media', group: 'Sources and files', name: '200 MP / huge panorama loading', kind: 'Partial',
+  trigger: 'Source over 50 MP or aspect over 4:1. Region decoding in tiles.',
+  surface: 'Viewer. The cached thumbnail appears instantly at fit; detail tiles stream in under the viewport only. A small ring pill top-end, gone on completion. Panorama opens fitted to height with a position strip.',
+  copy: 'Pill: "Loading full detail · 200 MP". Panorama strip has no text. If memory refuses full detail: "Showing at 50 MP to stay smooth" in Details only.',
+  primary: 'None (gestures never wait)', secondary: 'None', material: 'The photo itself', tel: 'huge_media × viewer; viewer.detail_ready_us',
+  sim: [['Replay', 'restart'], ['Panorama', 'pano']],
+  render: (el, st) => {
+    let p = 0;
+    el.innerHTML = `<div class="screen stage">${statusBar()}<div class="vimg" style="--g:${photo(5)}; filter: blur(0.8px)"></div><div class="vimg fade-in" id="hv" style="--g:${photo(5)}; opacity:0"></div>
+      <div class="vtop"><button class="iconbtn">${ic('back')}</button><h3>24 Aug 2026</h3><button class="iconbtn">${ic('more')}</button></div>
+      <div class="loupe" id="lp">${ring(0, 'bronze')}<span>Loading full detail · 200 MP</span></div>
+      <div class="vbottom"><div>${ic('share')}Share</div><div>${ic('edit')}Edit</div><div>${ic('heart')}Favorite</div><div>${ic('more')}More</div></div></div>`;
+    const lp = el.querySelector('#lp'), hv = el.querySelector('#hv'), rg = lp.querySelector('.ring');
+    lp.classList.add('fade-in');
+    st.timer = setInterval(() => { p = Math.min(1, p + .12); setRing(rg, p); if (p >= 1) { clearInterval(st.timer); hv.style.opacity = 1; lp.style.opacity = 0; } }, 260); // the sharp layer cross-fades in: opacity only
+  },
+  on: { pano: (st, rr, el) => { clearTimers();
+    el.innerHTML = `<div class="screen stage">${statusBar()}<div style="position:absolute; inset:0; overflow:hidden"><div id="pv" style="position:absolute; top:0; bottom:0; left:0; width:340%; background:var(--g); --g:${photo(1)}; transform: translateX(-20%); transition: transform 600ms var(--ease-standard); will-change: transform"></div></div>
+      <div class="vtop"><button class="iconbtn" data-act="close">${ic('back')}</button><h3>Anjuna, 21 Aug</h3><button class="iconbtn">${ic('more')}</button></div>
+      <div style="position:absolute; left:96px; right:96px; bottom:122px; height:22px; border-radius:6px; background:var(--g); --g:${photo(1)}; opacity:.85; box-shadow: inset 0 0 0 1px rgba(255,252,246,.25); z-index:4"><div id="pw" style="position:absolute; top:-2px; bottom:-2px; left:0; width:30%; border-radius:6px; box-shadow: 0 0 0 1.5px #F1E9DD; transform: translateX(73%); transition: transform 600ms var(--ease-standard)"></div></div>
+      <div class="vbottom"><div>${ic('share')}Share</div><div>${ic('edit')}Edit</div><div>${ic('heart')}Favorite</div><div>${ic('more')}More</div></div></div>`;
+    el.querySelector('[data-act=close]').onclick = rr;
+    const pv = el.querySelector('#pv'), pw = el.querySelector('#pw'); let k = 0; // the pan is transform-only
+    st.timer = setInterval(() => { k = (k + 1) % 3; pv.style.transform = `translateX(${[-20, -42, -64][k]}%)`; pw.style.transform = `translateX(${[73, 140, 220][k]}%)`; }, 1400);
+  } } });
+
+add({ id: 'trash_empty', group: 'Sources and files', name: 'Trash empty', kind: 'Empty',
+  trigger: 'Trash has 0 items across all sources.',
+  surface: 'Trash screen. Ink fallback (no grid geometry worth borrowing).',
+  copy: '"Trash is empty" / "Photos you trash stay here for 30 days, then go for good. Photos on an SD card use that card\'s own trash."',
+  primary: 'None', secondary: 'Recent file activity', material: 'Ink: type only', tel: 'trash_empty × trash',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('Trash', '', '')}<div class="scroll">
+      <div class="ink" style="top:300px"><h4>Trash is empty</h4><p>Photos you trash stay here for 30 days, then go for good. Photos on an SD card use that card’s own trash.</p>${btn(ic('clock','s20') + 'Recent file activity', 'outline')}</div></div>${home()}</div>`;
+  } });
+
+/* Search */
+add({ id: 'search_no_results', group: 'Search', name: 'Search: no results', kind: 'Empty',
+  trigger: 'Query returns no result above the relevance floor, index complete.',
+  surface: 'Search results. Headline in place of results, reformulation chips with live counts, then "Closest" weaker matches dimmed below a rule.',
+  copy: '"No photos of a red umbrella in Goa" / "These searches do find something:" Chips: "Without Goa  14", "umbrella  31", "parasol  6", "Text in photos: umbrella  2".',
+  primary: 'Reformulation chips (tap applies)', secondary: 'Closest matches (dimmed, tappable)', material: 'Plate: user\'s nearest photos as ghosts', tel: 'search_no_results × search; search.reformulate[kind]',
+  render: (el, st) => {
+    const applied = st.applied;
+    el.innerHTML = `<div class="screen">${statusBar()}<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div>
+      <div class="query">${ic('aisearch','s20')}<div class="q">${applied ? applied.q : 'red umbrella'}</div><button class="iconbtn" aria-label="Clear">${ic('close','s20')}</button></div>
+      <div class="chips">${applied && applied.drop ? '' : '<span class="chip scope">Goa ' + ic('close','s16') + '</span>'}<span class="chip">Filter</span></div>
+      <div class="scroll" style="margin-top:8px">${applied ? `<div class="sect">${applied.n} photos</div><div class="grid">${Array.from({ length: Math.min(12, applied.n) }, (_, k) => tile(k * 3 + 1, 'arrive')).join('')}</div>` : `
+        <div style="padding: 24px 24px 0"><div style="font: var(--type-headline); margin-bottom:8px; max-width:14em">No photos of a red umbrella in Goa</div><div style="color:var(--secondary); margin-bottom:14px">These searches do find something:</div></div>
+        <div class="chips" id="refs">
+          <button class="chip" data-r='{"q":"red umbrella","n":14,"drop":1}'>Without Goa <small>14</small></button>
+          <button class="chip" data-r='{"q":"umbrella","n":31}'>umbrella <small>31</small></button>
+          <button class="chip" data-r='{"q":"parasol","n":6}'>parasol <small>6</small></button>
+          <button class="chip" data-r='{"q":"“umbrella” in text","n":2}'>Text in photos: umbrella <small>2</small></button>
+        </div>
+        <div class="sect" style="margin-top:20px">Closest</div><div class="grid">${[3, 9, 14, 6, 11, 17].map(k => tile(k, 'faint')).join('')}</div>`}
+      </div>${home()}</div>`;
+    el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const a = JSON.parse(b.dataset.r); // a new query result: only the query text, the scope chip and the results region change
+      setText(el.querySelector('.query .q'), a.q); if (a.drop) el.querySelector('.chip.scope').classList.add('hidden');
+      el.querySelector('.scroll').innerHTML = `<div class="sect">${a.n} photos</div><div class="grid">${Array.from({ length: Math.min(12, a.n) }, (_, k) => tile(k * 3 + 1, 'arrive')).join('')}</div>`; });
+  }, sim: [['Reset', 'reset']], on: { reset: (st, rr) => { st.applied = null; rr(); } } });
+
+add({ id: 'search_not_ready', group: 'Search', name: 'Search: not ready (indexing %)', kind: 'Partial',
+  trigger: 'Visual index coverage under 100%. Results so far are shown and grow live.',
+  surface: 'Search results. Status line under chips with ring; results append in place without reflowing above the fold.',
+  copy: 'Line: "Visual search covers 4,200 of 8,240 photos (51%)". If zero so far: "No matches in the 4,200 photos learned so far. Dates, places and text in photos already search all 8,240."',
+  primary: 'None (results update themselves)', secondary: 'Speed up (opens Photo understanding)', material: 'Live ring; results', tel: 'search_not_ready × search; index coverage gauge',
+  sim: [['Restart', 'restart']],
+  render: (el, st) => {
+    let c = 4200; const T = 8240;
+    el.innerHTML = `<div class="screen">${statusBar()}<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div>
+      <div class="query">${ic('aisearch','s20')}<div class="q">Asha in a white shirt at the beach</div><button class="iconbtn">${ic('close','s20')}</button></div>
+      <div class="chips"><span class="chip scope">Asha ${ic('close','s16')}</span><span class="chip scope">Aug 2026 ${ic('close','s16')}</span><span class="chip">Filter</span></div>
+      <div id="nl"></div><div class="scroll"><div class="grid" id="nr"></div></div>${home()}</div>`;
+    const nl = el.querySelector('#nl'), nr = el.querySelector('#nr');
+    nl.innerHTML = line(ring(c / T), `<span data-t>Visual search covers <b class="num" data-c></b> of ${fmt(T)} photos (<span class="num" data-p></span>%)</span>`, '<button class="link" data-sp>Speed up</button>'); // built once
+    const rg = nl.querySelector('.ring'), cn = nl.querySelector('[data-c]'), pc = nl.querySelector('[data-p]');
+    const draw = () => { const p = c / T; setRing(rg, p); setText(cn, fmt(c)); setText(pc, String(Math.round(p * 100)));
+      if (c >= T) { nl.querySelector('[data-t]').innerHTML = `Visual search covers all <b>${fmt(T)}</b> photos`; nl.querySelector('[data-sp]').classList.add('hidden'); }
+      const want = Math.min(15, Math.floor(p * 15)); while (nr.children.length < want) { nr.insertAdjacentHTML('beforeend', tile(nr.children.length * 2 + 4, 'arrive')); } };
+    draw(); st.timer = setInterval(() => { c = Math.min(T, c + 290); draw(); if (c >= T) clearInterval(st.timer); }, 420);
+  } });
+
+/* People */
+add({ id: 'faces_off', group: 'People', name: 'Face groups consent off', kind: 'Empty',
+  trigger: 'People opened while face recognition consent is off (default off).',
+  surface: 'People screen. Plate of 4 rounded-square person frames (2-column cover grid) with the consent copy.',
+  copy: '"Group photos by who\'s in them" / "Gallery can recognise faces on this phone to group them. Face data stays on the phone, and you can delete it at any time."',
+  primary: 'Turn on face groups', secondary: 'Not now', material: 'Plate: 2-column person-cover frames', tel: 'faces_off × people; consent.change[faces]',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('People')}<div class="scroll"><div class="grid fade-frames" style="grid-template-columns:1fr 1fr; gap:12px; padding:8px 16px">${frames(4)}</div>
+    ${plate('Group photos by who’s in them', 'Gallery can recognise faces on this phone to group them. Face data stays on the phone, and you can delete it at any time.', btn('Turn on face groups') + btn('Not now', 'quiet'), 'notdock')}</div>${home()}</div>`;
+  } });
+
+add({ id: 'people_none', group: 'People', name: 'No clusters yet', kind: 'Empty',
+  trigger: 'Analysis complete; no identity has 3 or more confident faces.',
+  surface: 'People screen. Plate.',
+  copy: '"No one appears often enough yet" / "A group forms when someone is in at least 3 photos. You can also name a face yourself."',
+  primary: 'Name a face', secondary: 'People settings', material: 'Plate: person frames', tel: 'people_none × people',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('People')}<div class="scroll"><div class="grid fade-frames" style="grid-template-columns:1fr 1fr; gap:12px; padding:8px 16px">${frames(4)}</div>
+    ${plate('No one appears often enough yet', 'A group forms when someone is in at least 3 photos. You can also name a face yourself.', btn('Name a face') + btn('People settings', 'quiet'), 'notdock')}</div>${home()}</div>`;
+  } });
+
+add({ id: 'people_clustering', group: 'People', name: 'Still clustering', kind: 'Partial',
+  trigger: 'Consent on; face pass under 100%.',
+  surface: 'People screen. Groups appear as they form; status line at top; unfilled frames keep their place.',
+  copy: 'Line: "Grouping faces · 2,180 of 8,240 photos". Before the first group: "The first groups appear after a few hundred photos."',
+  primary: 'None', secondary: 'Pause (overflow)', material: 'Plate: covers fill frames', tel: 'people_clustering × people',
+  sim: [['Restart', 'restart']],
+  render: (el, st) => {
+    let c = 2180; const T = 8240;
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('People')}<div id="pl"></div><div class="scroll"><div class="grid" id="pg" style="grid-template-columns:1fr 1fr; gap:12px; padding:8px 16px">${frames(6)}</div></div>${home()}</div>`;
+    const pl = el.querySelector('#pl'), cells = [...el.querySelectorAll('#pg .tile')];
+    const names = ['Asha', 'Meera', 'Kabir', 'Dev', 'Nani', 'Rohan'];
+    pl.innerHTML = line(ring(c / T), `<span data-t>Grouping faces · <b class="num" data-c></b> of ${fmt(T)} photos</span>`); // built once
+    const rg = pl.querySelector('.ring'), cn = pl.querySelector('[data-c]'); let filled = 0;
+    const draw = () => { const p = c / T; setRing(rg, p); setText(cn, fmt(c));
+      if (c >= T) pl.querySelector('[data-t]').innerHTML = '<b>6 people</b> · grouping finished';
+      const k = Math.min(6, Math.floor(p * 7)); for (; filled < k; filled++) { const t = cells[filled]; t.className = 'tile ph arrive'; t.style.setProperty('--g', photo(filled * 4 + 2)); t.innerHTML = `<span style="position:absolute;left:10px;bottom:8px;z-index:1;color:#fffcf6;font:500 14px/20px var(--font-sans);text-shadow:0 1px 6px rgba(0,0,0,.35)">${names[filled]}</span>`; } };
+    draw(); st.timer = setInterval(() => { c = Math.min(T, c + 520); draw(); if (c >= T) clearInterval(st.timer); }, 500);
+  } });
+
+/* Wardrobe */
+add({ id: 'wardrobe_empty', group: 'Wardrobe', name: 'Wardrobe empty', kind: 'Empty',
+  trigger: 'Wardrobe opened with no wearer chosen and no items.',
+  surface: 'Wardrobe space. Plate of 2-column item frames.',
+  copy: '"A wardrobe from photos you already have" / "Choose which person is you. Gallery finds the clothes you wear and adds nothing until you review it."',
+  primary: 'Choose who you are', secondary: 'How it works', material: 'Plate: 2-column item frames, 12dp gutter', tel: 'wardrobe_empty × wardrobe',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('Wardrobe')}<div class="scroll"><div class="grid fade-frames" style="grid-template-columns:1fr 1fr; gap:12px; padding:8px 16px">${frames(4)}</div>
+    ${plate('A wardrobe from photos you already have', 'Choose which person is you. Gallery finds the clothes you wear and adds nothing until you review it.', btn(ic('hanger','s20') + 'Choose who you are') + btn('How it works', 'quiet'), 'notdock')}</div>${home()}</div>`;
+  } });
+
+add({ id: 'no_reference', group: 'Wardrobe', name: 'No reference photo', kind: 'Empty',
+  trigger: 'Settings > Wardrobe > Reference photo with none set (spec: one empty state with Add; nothing else).',
+  surface: 'Reference photo screen. One frame in the 3:4 reference proportion.',
+  copy: '"No reference photo" / "A full-length photo of you lets previews show outfits on you. It stays private and never appears in your gallery."',
+  primary: 'Add reference photo', secondary: 'None', material: 'Plate: a single 3:4 frame', tel: 'no_reference × reference',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('Reference photo', '', '')}<div class="scroll"><div style="margin: 24px auto 0; width: 220px; aspect-ratio: 3/4; border-radius: var(--r-card); box-shadow: inset 0 0 0 1px var(--divider)"></div>
+    ${plate('No reference photo', 'A full-length photo of you lets previews show outfits on you. It stays private and never appears in your gallery.', btn('Add reference photo'), 'notdock')}</div>${home()}</div>`;
+  } });
+
+/* AI and network */
+add({ id: 'offline', group: 'AI and network', name: 'Offline', kind: 'Unavailable',
+  trigger: 'No validated network. Only online generation and downloads care; the gallery, search and editing stay fully local, so no global banner.',
+  surface: 'Status line in Generation choice and on queued items only.',
+  copy: 'Line: "Offline · online previews wait for a connection". Queued: "Queued · sends on Wi-Fi".',
+  primary: 'Queue preview', secondary: 'Make collage instead (always works)', material: 'Line only', tel: 'offline × generation',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('Create preview', '', '')}<div class="scroll">
+      <div style="display:flex; gap:8px; padding: 8px 16px 0">${[30, 31, 32].map(k => `<div class="tile ph" style="--g:${photo(k)}; width:118px"></div>`).join('')}</div>
+      <div style="height:16px"></div>${line(`<span class="well16">${ic('wifioff','s16')}</span>`, '<b>Offline</b> · online previews wait for a connection')}
+      <div class="rows" style="margin-top:8px">
+        <div class="srow" style="opacity:.6"><div class="w">${ic('sparkle')}</div><div class="t">On this phone<small>Not available on this device</small></div></div>
+        <div class="srow"><div class="w">${ic('cloudoff')}</div><div class="t">Online generation<small>OpenRouter · queued until online</small></div></div>
+      </div>
+      ${plate('', '', btn('Queue preview') + btn('Keep the collage', 'quiet'), 'notdock')}</div>${home()}</div>`;
+  } });
+
+add({ id: 'provider_failing', group: 'AI and network', name: 'Provider endpoint failing', kind: 'Error',
+  trigger: 'Provider returns 5xx, 429 or times out after the retry budget.',
+  surface: 'The generation card in place (where the preview would be). Saved collage stays visible behind.',
+  copy: '"OpenRouter isn\'t responding" / "It timed out twice in 60 seconds. Your collage is saved and nothing else was sent."',
+  primary: 'Try again', secondary: 'Use another model (asks first)', material: 'Plate: the user\'s own collage, dimmed', tel: 'provider_failing × generation; error.raised[provider × timeout]',
+  sim: [['Try again', 'retry']],
+  render: (el, st) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${appbar('Beach evening', '3 items')}<div class="scroll">
+      <div style="margin: 8px 16px; height: 420px; border-radius: var(--r-card); position: relative; overflow:hidden; background: var(--surface)">
+        <div style="position:absolute; inset:24px; display:grid; grid-template-columns:1fr 1fr; gap:12px; opacity:.38; transition: opacity 300ms" data-col>${[30, 31, 32, 33].map(k => `<div class="tile ph" style="--g:${photo(k)}"></div>`).join('')}</div>
+      </div>
+      ${plate('OpenRouter isn’t responding', 'It timed out twice in 60 seconds. Your collage is saved and nothing else was sent.', btn('Try again', 'primary', 'data-act="retry"') + btn('Use another model', 'quiet'), 'notdock')}</div>${home()}</div>`;
+  },
+  on: { retry: (st, rr, el) => { if (st.busy) return; st.busy = true; // in place: the plate's text and its action row only
+    const pl = el.querySelector('.plate'); setText(pl.querySelector('h4'), 'Trying OpenRouter again'); setText(pl.querySelector('p'), 'Waiting for a reply.');
+    pl.querySelector('.acts').innerHTML = btn(ring(.3, 'bronze') + 'Trying again', 'primary loading', 'disabled');
+    st.timer = setTimeout(() => { setText(pl.querySelector('h4'), 'Preview ready'); pl.querySelector('p').classList.add('hidden'); pl.querySelector('.acts').innerHTML = btn('View preview'); el.querySelector('[data-col]').style.opacity = 1; }, 1600); } } });
+
+add({ id: 'model_missing', group: 'AI and network', name: 'Model pack missing', kind: 'Unavailable',
+  trigger: 'Visual search pack not installed (first AI Search use, or evicted for space).',
+  surface: 'Search screen below the field. Non-visual search works immediately, so this is a line plus a sheet on demand, not a wall.',
+  copy: 'Line: "Visual search needs a 312 MB download. Dates, places and text in photos already work." Sheet title: "Download visual search".',
+  primary: 'Download on Wi-Fi', secondary: 'Download now on mobile data', material: 'Line + sheet', tel: 'model_missing × search; ml.pack[missing]',
+  sim: [['Open sheet', 'sheet']],
+  render: (el, st) => {
+    el.innerHTML = `<div class="screen">${statusBar()}<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div>
+      <div class="query">${ic('aisearch','s20')}<div class="q" style="color:var(--secondary)">Describe a photo, or search text in photos</div></div>
+      ${line(`<span class="well16">${ic('download','s16')}</span>`, 'Visual search needs a <b>312 MB</b> download. Dates, places and text in photos already work.', '<button class="link" data-act="sheet">Download</button>')}
+      <div class="sect">Recent places</div><div class="grid">${[1, 4, 7].map(k => tile(k)).join('')}</div>
+      ${`<div class="scrim hidden" data-act="close"></div><div class="sheet hidden"><div class="grab"></div><h4>Download visual search</h4><p>312 MB, installed once. Searching by description runs on this phone; your photos are never uploaded.</p>
+        <div class="row"><div class="t">Wi-Fi only<small>Starts when you’re on Wi-Fi and charging is not needed</small></div></div>
+        <div style="display:flex; gap:4px; margin-top:12px; flex-wrap:wrap">${btn('Download on Wi-Fi')}${btn('Use mobile data', 'quiet')}</div></div>`}${home()}</div>`;
+  },
+  on: { sheet: (st, rr, el) => el.querySelectorAll('.scrim, .sheet').forEach(n => n.classList.remove('hidden')), close: (st, rr, el) => el.querySelectorAll('.scrim, .sheet').forEach(n => n.classList.add('hidden')) } });
+
+add({ id: 'model_downloading', group: 'AI and network', name: 'Model pack downloading', kind: 'Partial',
+  trigger: 'Pack download running (resumable, verified chunks).',
+  surface: 'Same line, now a progress line. Also mirrored in Sources > Photo understanding.',
+  copy: 'Line: "Downloading visual search · 148 of 312 MB". Paused: "Paused at 148 of 312 MB".',
+  primary: 'Pause / Resume', secondary: 'None', material: 'Ring that doubles as indicator', tel: 'model_downloading × search; ml.pack_download_us',
+  sim: [['Pause / resume', 'pause']],
+  render: (el, st) => {
+    st.mb = st.mb || 148;
+    el.innerHTML = `<div class="screen">${statusBar()}<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div>
+      <div class="query">${ic('aisearch','s20')}<div class="q" style="color:var(--secondary)">Describe a photo, or search text in photos</div></div><div id="dl"></div>
+      <div class="sect">Recent places</div><div class="grid">${[1, 4, 7].map(k => tile(k)).join('')}</div>${home()}</div>`;
+    const dl = el.querySelector('#dl');
+    dl.innerHTML = line(ring(st.mb / 312, 'bronze'), '<span data-pre>Downloading visual search · </span><b class="num" data-v></b>', '<button class="link" data-act="pause">Pause</button>'); // built once
+    const rg = dl.querySelector('.ring'), pre = dl.querySelector('[data-pre]'), v = dl.querySelector('[data-v]'), b = dl.querySelector('[data-act]');
+    st.draw = () => { setRing(rg, st.mb / 312);
+      if (st.mb >= 312) { setText(pre, 'Visual search is ready'); setText(v, ''); b.classList.add('hidden'); return; }
+      setText(pre, st.paused ? 'Paused at ' : 'Downloading visual search · '); setText(v, `${st.mb} of 312 MB`); setText(b, st.paused ? 'Resume' : 'Pause'); };
+    st.draw(); st.timer = setInterval(() => { if (!st.paused && st.mb < 312) { st.mb = Math.min(312, st.mb + 9); st.draw(); } }, 300); // about 3.3 Hz
+  },
+  on: { pause: (st) => { st.paused = !st.paused; st.draw(); } } });
+
+add({ id: 'model_failed', group: 'AI and network', name: 'Model pack failed', kind: 'Error',
+  trigger: 'Download interrupted (network) or verification failed (hash mismatch).',
+  surface: 'Same line in error tone; recovery is one tap and resumes from the last verified chunk.',
+  copy: 'Interrupted: "Download stopped at 148 of 312 MB. It continues from there." Verify failed: "The download didn\'t verify, so it wasn\'t installed."',
+  primary: 'Resume download / Download again', secondary: 'None', material: 'Line, error dot', tel: 'model_failed × search; error.raised[ml_pack × reason]',
+  sim: [['Resume', 'resume']],
+  render: (el, st) => {
+    el.innerHTML = `<div class="screen">${statusBar()}<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div>
+      <div class="query">${ic('aisearch','s20')}<div class="q" style="color:var(--secondary)">Describe a photo, or search text in photos</div></div>
+      <div data-l>${line(`<span class="well16" style="color:var(--error)">${ic('alert','s16')}</span>`, '<b>Download stopped at 148 of 312 MB.</b> It continues from there.', '<button class="link" data-act="resume">Resume</button>')}</div>
+      <div class="sect">Recent places</div><div class="grid">${[1, 4, 7].map(k => tile(k)).join('')}</div>${home()}</div>`;
+  },
+  on: { resume: (st, rr, el) => { el.querySelector('[data-l]').innerHTML = line(ring(.5, 'bronze'), 'Downloading visual search · <b class="num">156 of 312 MB</b>', '<button class="link">Pause</button>'); } } }); // swaps the one line
+
+/* Storage and export */
+add({ id: 'low_storage', group: 'Storage and export', name: 'Low storage', kind: 'Error',
+  trigger: 'Free space below the operation\'s need (export, copy, model pack) or under 500 MB globally.',
+  surface: 'Before the operation: a sheet with the real numbers and two ways out. Globally: a line in Sources; analysis pauses itself.',
+  copy: '"Not enough space to export" / "These 14 copies need about 46 MB. 18 MB is free."',
+  primary: 'Free up space (opens Cleanup: duplicates first)', secondary: 'Export smaller (2048 px, about 9 MB)', material: 'Sheet with a two-segment bar', tel: 'low_storage × export',
+  render: (el) => {
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', '12,584 photos')}<div class="scroll"><div class="grid">${Array.from({ length: 15 }, (_, k) => tile(k + 2, k < 6 ? 'sel' : '')).join('')}</div></div>
+      <div class="scrim"></div><div class="sheet"><div class="grab"></div><h4>Not enough space to export</h4><p>These 14 copies need about 46 MB. 18 MB is free.</p>
+      <div class="bar" style="height:8px; margin-bottom:6px"><i style="transform: scaleX(.39)"></i></div><div style="display:flex; justify-content:space-between; color:var(--secondary); font: var(--type-caption); margin-bottom:18px"><span>18 MB free</span><span>46 MB needed</span></div>
+      <div style="display:flex; gap:4px; flex-wrap:wrap">${btn('Free up space')}${btn('Export smaller', 'quiet')}</div><div style="color:var(--secondary); font: var(--type-caption); margin-top:6px">Smaller copies are 2,048 px on the long edge, about 9 MB in total.</div></div>${home()}</div>`;
+  } });
+
+add({ id: 'export_failed', group: 'Storage and export', name: 'Export failed, with recovery', kind: 'Error',
+  trigger: 'One or more items in an export or copy failed. Successful ones are kept.',
+  surface: 'Snackbar (error tone) with the scoped retry. "Details" sheet lists reasons per item.',
+  copy: '"Exported 12 of 14" / sub: "2 couldn\'t be exported". Action "Retry 2". Details: "Original unavailable (1) · Not enough space (1)".',
+  primary: 'Retry 2', secondary: 'Details', material: 'Snackbar with thumbnail stack', tel: 'export_failed × export; editor.export[fail × reason]',
+  sim: [['Retry', 'retry']],
+  render: (el, st) => {
+    const thumbs = `<div style="display:flex">${[2, 5].map((k, i) => `<div class="tile ph" style="--g:${photo(k)}; width:34px; border-radius:6px; margin-left:${i ? -14 : 0}px; box-shadow: 0 0 0 2px var(--surface-raised)"></div>`).join('')}</div>`;
+    el.innerHTML = `<div class="screen">${statusBar()}${rootHeader('All', '12,584 photos')}<div class="scroll"><div class="datehdr">24 Aug 2026 <small>· Goa</small></div><div class="grid">${Array.from({ length: 15 }, (_, k) => tile(k + 2)).join('')}</div></div>
+      ${snack('Exported 12 of 14', '2 couldn’t be exported', 'Retry 2', true, thumbs)}${home()}</div>`;
+    st.thumbs = thumbs; el.querySelector('.snack .link').onclick = () => st.api.run('retry');
+  },
+  on: { retry: (st, rr, el) => { if (st.busy) return; st.busy = true; const swap = h => { el.querySelector('.snack').outerHTML = h; }; // replaces the snackbar element only
+    swap(snack('Exporting 2 photos', null, null, false, ring(.4, 'bronze')));
+    st.timer = setTimeout(() => swap(snack('Exported 14 of 14', 'Saved to Pictures/Gallery', 'Show', false, st.thumbs)), 1300); } } });
+
+add({ id: 'selection_inert', group: 'Storage and export', name: 'Selection with nothing actionable', kind: 'Unavailable',
+  trigger: 'Every selected item lacks the capability (e.g. all on a removed SD card, or read-only provider).',
+  surface: 'Selection toolbar. Unavailable actions stay in place, dimmed, and explain themselves on tap. Add to collection always works.',
+  copy: 'Title: "3 selected · on removed SD card". On tapping Trash: "These 3 photos are on the SD card, which is removed. Reconnect it to trash them." / "You can still add them to a collection."',
+  primary: 'Add to collection (still works)', secondary: 'Explanation on tap', material: 'Ghost tiles + toolbar', tel: 'selection_inert × selection; ui.disabled_tap[action]',
+  render: (el, st) => {
+    const sd = new Set([1, 2, 5]);
+    el.innerHTML = `<div class="screen">${statusBar()}<div class="seltop"><button class="iconbtn">${ic('close')}</button><h3>3 selected <span style="font: var(--type-body); color: var(--secondary)">· on removed SD card</span></h3></div>
+      <div class="scroll"><div class="grid">${Array.from({ length: 15 }, (_, k) => sd.has(k) ? tile(k, 'ghost sel', `<span class="chk">${ic('check','s16')}</span><span class="badge">${ic('sd')}</span>`) : tile(k)).join('')}</div></div>
+      <div class="selbar"><button class="off" data-act="why">${ic('share')}Share</button><button>${ic('organize')}Collection</button><button class="off" data-act="why">${ic('trash')}Trash</button><button>${ic('more')}More</button></div>
+      <div class="explain hidden" role="status"><p>These 3 photos are on the SD card, which is removed. Reconnect it to share or trash them.</p><small>You can still add them to a collection.</small></div>${home()}</div>`;
+  },
+  on: { why: (st, rr, el) => el.querySelector('.explain').classList.toggle('hidden') } });
+
+/* Recovery */
+add({ id: 'edits_restored', group: 'Recovery', name: 'Process-death restore', kind: 'Partial',
+  trigger: 'App process killed while editing (low memory, update). Recipe, tool, ratio, angle and scroll are persisted on every change.',
+  surface: 'Editor reopens exactly as left. A quiet card under the app bar for 6 s (accessibility timeout scaled), then gone.',
+  copy: '"Your edits were kept" / sub: "Restored from 9:41". Action "Start over". Interrupted moves: Sources shows "Move to Goa stopped after 3 of 8" with "Finish moving 5".',
+  primary: 'None (continue editing)', secondary: 'Start over (undoable)', material: 'The edit itself', tel: 'edits_restored × editor; editor.recovered_after_death',
+  sim: [['Kill and reopen', 'kill']],
+  render: (el, st) => {
+    el.innerHTML = `<div class="screen editor">${statusBar()}<div class="ebar"><button class="btn quiet" style="padding:0 8px">Cancel</button><h3>Frame</h3>${btn('Done', 'primary small')}</div>
+      <div class="ecanvas"><div class="img" style="--g:${photo(0)}"></div><div class="crop" style="--g:${photo(0)}"></div></div>
+      <div class="etools"><div class="modes"><div class="on">Frame</div><div>Adjust</div><div>Markup</div></div>
+        <div class="ratios"><div>Free</div><div>Original</div><div>1:1</div><div class="on">4:3</div><div>More</div></div>
+        <div style="display:flex; justify-content:space-between"><span>Straighten</span><span style="font-variant-numeric: tabular-nums">2.5°</span></div><div class="ruler"></div><button class="btn outline" style="width:100%; justify-content:center; margin-top:18px">${ic('sparkle','s20')}Suggest frame</button></div>
+      ${st.restored ? `<div class="restored" role="status"><span class="well16" style="width:32px;height:32px;border-radius:50%;background:var(--sand);display:grid;place-items:center">${ic('restore','s16')}</span><div class="txt">Your edits were kept<small>Restored from 9:41 · 4:3, 2.5°</small></div><button class="link">Start over</button></div>` : ''}${home()}</div>`;
+    if (st.restored) st.timer = setTimeout(() => { const r = el.querySelector('.restored'); if (r) { r.classList.add('fade-in'); r.style.opacity = 0; } }, 6000);
+  },
+  on: { kill: (st, rr, el) => { el.insertAdjacentHTML('beforeend', '<div class="death">Process killed</div>'); st.timer = setTimeout(() => { st.restored = true; rr(); }, 900); } } });
+
+add({ id: 'source_changed', group: 'Recovery', name: 'File changed by another app', kind: 'Unavailable',
+  trigger: 'Viewed item disappears or changes underneath (another app moved/deleted it).',
+  surface: 'Viewer. Photo stays on screen from cache; note card offers the next photo. Grid removes it on return with no jump.',
+  copy: '"This photo was moved or removed by another app" / "Gallery didn\'t change it. If it was moved, it will appear in its new folder."',
+  primary: 'Next photo', secondary: 'Open Recent file activity', material: 'The cached photo, dimmed', tel: 'source_changed × viewer; sync.items[deleted]',
+  render: (el) => {
+    el.innerHTML = `<div class="screen stage">${statusBar()}<div class="vimg" style="--g:${photo(7)}; opacity:.5"></div>
+      <div class="vtop"><button class="iconbtn">${ic('back')}</button><h3>23 Aug 2026</h3><button class="iconbtn">${ic('more')}</button></div>
+      <div class="vnote"><b>This photo was moved or removed by another app</b><span>Gallery didn’t change it. If it was moved, it will appear in its new folder.</span><div class="acts"><button class="link">Next photo</button><button class="link">Recent file activity</button></div></div>
+      <div class="vbottom"><div style="opacity:.45">${ic('share')}Share</div><div style="opacity:.45">${ic('edit')}Edit</div><div style="opacity:.45">${ic('heart')}Favorite</div><div>${ic('more')}More</div></div></div>`;
+  } });
+
+/* ---------------- Direction renderers (for comparison view) ---------------- */
+const DIR = {
+  A: {
+    library_empty: () => `<div class="screen">${statusBar()}${rootHeader('All', 'No photos yet')}<div class="ink"><h4>The first photo goes here.</h4><p>Photos you take or save on this phone appear here by themselves.</p>${btn('Open camera')}${btn('Add a folder', 'quiet')}</div>${dock()}${home()}</div>`,
+    source_unavailable: () => `<div class="screen">${statusBar()}${rootHeader('All', '10,954 photos')}<div class="ink"><h4>SD card removed.</h4><p>Its 1,630 photos are hidden until it’s back. Nothing was deleted.</p>${btn('Open Sources')}</div>${dock()}${home()}</div>`,
+    search_no_results: () => `<div class="screen">${statusBar()}<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div><div class="query">${ic('aisearch','s20')}<div class="q">red umbrella</div></div><div class="ink" style="top:240px"><h4>No photos of a red umbrella in Goa.</h4><p>Try searching without Goa, or just “umbrella”.</p>${btn('Search without Goa', 'outline')}</div>${home()}</div>`,
+    export_failed: () => `<div class="screen">${statusBar()}${appbar('Export', '', '')}<div class="ink"><h4>12 of 14 exported.</h4><p>2 couldn’t be exported: one original is unavailable, one needs more space.</p>${btn('Retry 2')}${btn('Details', 'quiet')}</div>${home()}</div>`,
+  },
+  B: {
+    art: {
+      library_empty: '<rect x="22" y="34" width="88" height="68" rx="8"/><path d="M26 92l26-24 18 16 12-10 24 18"/><circle cx="86" cy="54" r="7"/><path d="M40 26h60" opacity=".5"/>',
+      source_unavailable: '<path d="M48 22h34l18 18v66a6 6 0 01-6 6H44a6 6 0 01-6-6V32z"/><path d="M56 22v14M66 22v14M76 22v14"/><path d="M28 116l76-76" opacity=".6"/>',
+      search_no_results: '<circle cx="58" cy="58" r="30"/><path d="M80 80l26 26"/><path d="M48 58h20" opacity=".6"/>',
+      export_failed: '<rect x="28" y="30" width="76" height="76" rx="10"/><path d="M66 50v24M66 86v.5"/>',
+    },
+    copy: {
+      library_empty: ['No photos yet', 'Photos you take or save appear here.', btn('Open camera')],
+      source_unavailable: ['SD card unavailable', 'Reconnect the card to see its 1,630 photos.', btn('Open Sources')],
+      search_no_results: ['No results', 'Try different words or remove a filter.', btn('Edit search', 'outline')],
+      export_failed: ['Export incomplete', '2 of 14 photos couldn’t be exported.', btn('Retry 2')],
+    },
+  },
+};
+function renderDirections(s) {
+  document.getElementById('dirA').innerHTML = DIR.A[s]();
+  const c = DIR.B.copy[s];
+  const hasQuery = s === 'search_no_results';
+  document.getElementById('dirB').innerHTML = `<div class="screen">${statusBar()}${hasQuery ? `<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div><div class="query">${ic('aisearch','s20')}<div class="q">red umbrella</div></div>` : s === 'export_failed' ? appbar('Export', '', '') : rootHeader('All', s === 'library_empty' ? 'No photos yet' : '12,584 photos')}
+    <div class="lineart"><svg class="art" viewBox="0 0 132 132">${DIR.B.art[s]}</svg><h4>${c[0]}</h4><p>${c[1]}</p>${c[2]}</div>${hasQuery || s === 'export_failed' ? '' : dock()}${home()}</div>`;
+  const st = { api: { rerender() { renderDirections(s); }, run() {} } };
+  const def = S.find(x => x.id === s); def.render(document.getElementById('dirC'), st);
+}
+
+/* ---------------- Catalog wiring ---------------- */
+let cur = null, st = {};
+const phone = document.getElementById('phone');
+function clearTimers() { clearInterval(st.timer); clearTimeout(st.timer); }
+function show(id) {
+  clearTimers();
+  cur = S.find(s => s.id === id); st = {};
+  st.api = { rerender: rr, run: (a) => act(a) };
+  document.querySelectorAll('#statelist button').forEach(b => b.setAttribute('aria-current', b.dataset.id === id));
+  rr();
+  const spec = document.getElementById('spec');
+  spec.innerHTML = `<h2>${cur.name}</h2><span class="kindtag">LumaStateKind.${cur.kind}</span>
+    <dl><dt>Trigger</dt><dd>${cur.trigger}</dd><dt>Surface</dt><dd>${cur.surface}</dd><dt>Copy</dt><dd>${cur.copy}</dd>
+    <dt>Primary</dt><dd>${cur.primary}</dd><dt>Secondary</dt><dd>${cur.secondary}</dd><dt>Material</dt><dd>${cur.material}</dd>
+    <dt>Telemetry</dt><dd><code>ui.state_shown[${cur.tel.split(';')[0].trim()}]</code>${cur.tel.includes(';') ? ' plus <code>' + cur.tel.split(';').slice(1).join(';').trim() + '</code>' : ''}</dd></dl>
+    ${cur.sim ? `<div class="sim"><span>Simulate</span>${cur.sim.map(([t, a]) => `<button data-sim="${a}">${t}</button>`).join('')}</div>` : ''}`;
+  spec.querySelectorAll('[data-sim]').forEach(b => b.onclick = () => act(b.dataset.sim));
+  history.replaceState(null, '', '#' + id);
+}
+function rr() { clearTimers(); cur.render(phone, st); }
+function act(a) {
+  if (a === 'restart') { const keep = st.api; st = { api: keep }; rr(); return; }
+  if (cur.on && cur.on[a]) cur.on[a](st, rr, phone);
+}
+phone.addEventListener('click', e => { const t = e.target.closest('[data-act]'); if (t) act(t.dataset.act); });
+
+const list = document.getElementById('statelist'); let g = '';
+S.forEach(s => { if (s.group !== g) { g = s.group; list.insertAdjacentHTML('beforeend', `<h4>${g}</h4>`); } list.insertAdjacentHTML('beforeend', `<button data-id="${s.id}">${s.name}</button>`); });
+list.addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.id); });
+list.addEventListener('keydown', e => { if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); const i = S.indexOf(cur) + (e.key === 'ArrowDown' ? 1 : -1); const n = S[(i + S.length) % S.length]; show(n.id); list.querySelector(`[data-id="${n.id}"]`).focus(); });
+
+/* View + theme toggles */
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-view]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + b.dataset.view));
+  if (b.dataset.view === 'directions') renderDirections(document.querySelector('#dir-state [aria-pressed=true]').dataset.s);
+});
+document.querySelectorAll('#dir-state button').forEach(b => b.onclick = () => { document.querySelectorAll('#dir-state button').forEach(x => x.setAttribute('aria-pressed', x === b)); renderDirections(b.dataset.s); });
+document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { document.documentElement.classList.toggle('dark', b.dataset.theme === 'dark'); document.querySelectorAll('[data-theme]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+
+if (/dark/.test(location.search)) document.querySelector('[data-theme=dark]').click();
+if (/directions/.test(location.search)) document.querySelector('[data-view=directions]').click();
+show(location.hash && S.find(s => s.id === location.hash.slice(1)) ? location.hash.slice(1) : 'library_empty');
+{ const a = new URLSearchParams(location.search).get('act'); if (a) act(a); }
+</script>
+</body>
+</html>
