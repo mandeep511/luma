@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery · First run prototype</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="first-run.css">
+</head>
+<body>
+<!--
+  Performance note: every surface below is static markup, built once. Script only toggles `hidden`/classes,
+  writes text nodes (tabular figures, at most ~4x/s) and sets transform/opacity. The only script-built DOM is the
+  photo grid, wall and picker, constructed once at load. See docs/design/first-run.md §11.
+-->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-batt" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="4" width="10" height="17" rx="2"/><path d="M10 2.5h4M12 9l-2 4h4l-2 4"/></g></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></g></symbol>
+  <symbol id="i-face" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M8.8 14.5a4.5 4.5 0 0 0 6.4 0"/></g></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M12 8c0 2.2 1.8 4 4 4-2.2 0-4 1.8-4 4 0-2.2-1.8-4-4-4 2.2 0 4-1.8 4-4z" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-sd" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3h8l3 3v15H5V6z"/><path d="M10 6v3M13 6v3M16 7v2"/></g></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 6.5h6l2 2h9v10h-17z"/><path d="M12 11v5m-2.5-2.5h5"/></g></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-access" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM6 15l3-4 2.5 3 2-2.5L17 15z" fill="currentColor"/></symbol>
+</svg>
+
+<aside class="controls" aria-label="Prototype controls">
+  <h1>First run</h1>
+  <p class="lede">Click through the phone. These controls change the world around it. Spec: <a href="../../../docs/design/first-run.md">docs/design/first-run.md</a> · <a href="directions.html">Compare directions</a></p>
+
+  <h2>Theme</h2>
+  <div class="seg" data-ctl="theme"><button data-v="light">Pearl light</button><button data-v="dark">Umber night</button></div>
+  <h2>Welcome direction</h2>
+  <div class="seg" data-ctl="welcome"><button data-v="salon">A · Salon wall</button><button data-v="spot">B · Lights up</button><button data-v="contact">C · Contact sheet</button></div>
+  <h2>AI awakening direction</h2>
+  <div class="seg" data-ctl="ai"><button data-v="ring">A · Ring</button><button data-v="line">B · Status line</button><button data-v="edition">C · Morning note</button></div>
+  <h2>Android version</h2>
+  <div class="seg" data-ctl="android"><button data-v="14">14 and later</button><button data-v="13">13</button><button data-v="12">12 and earlier</button></div>
+  <h2>Network</h2>
+  <div class="seg" data-ctl="net"><button data-v="wifi">Wi-Fi</button><button data-v="cell">Mobile data</button><button data-v="offline">Offline</button></div>
+  <h2>Power</h2>
+  <div class="seg" data-ctl="power"><button data-v="charging">Charging</button><button data-v="72">Battery 72%</button><button data-v="34">Battery 34%</button><button data-v="saver">Battery saver</button><button data-v="hot">Phone warm</button></div>
+  <h2>Storage</h2>
+  <div class="seg" data-ctl="storage"><button data-v="ok">Plenty free</button><button data-v="low">260 MB free</button></div>
+  <h2>Sources</h2>
+  <div class="seg" data-ctl="sd"><button data-v="on">SD card in</button><button data-v="off">No SD card</button></div>
+  <h2>Motion</h2>
+  <div class="seg" data-ctl="motion"><button data-v="full">Full</button><button data-v="reduced">Reduced</button></div>
+  <h2>Start from</h2>
+  <div class="jump">
+    <button data-go="first">First run</button>
+    <button data-go="returning">Returning user</button>
+    <button data-go="upgrade">After an update</button>
+    <button data-go="reinstall">Reinstall, restored</button>
+    <button data-go="revoked">Access turned off</button>
+    <button data-go="empty">Empty phone</button>
+  </div>
+  <h2>Fast-forward learning</h2>
+  <div class="jump">
+    <button data-ff="ready">To search ready</button>
+    <button data-ff="done">To fully learned</button>
+    <button data-ff="leave">Leave the app</button>
+    <button data-ff="speed">Speed: <span class="num" id="speedV">1</span>x</button>
+  </div>
+  <p class="note">Photos are abstract gradients standing in for a library of 8,240 items. Android dialogs and Settings are drawn in a neutral system style on purpose, so you can tell what Gallery controls and what it doesn't. If your OS asks for reduced motion, ../tokens.css shortens animations whatever this control says.</p>
+</aside>
+
+<main class="stage" id="stage">
+  <div class="stage-inner" id="stageInner">
+    <div class="phone" id="phone" role="application" aria-label="Gallery prototype, phone">
+
+      <div class="statusbar" id="statusbar" aria-hidden="true">
+        <span>9:30</span><span class="cam"></span>
+        <span class="icons">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20 1.5 8.5a15 15 0 0 1 21 0z"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M2 22 22 2v20z"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="3" width="10" height="19" rx="2"/><rect x="10" y="1" width="4" height="3" rx="1"/></svg>
+        </span>
+      </div>
+
+      <!-- ================= All ================= -->
+      <section class="screen all" id="s-all" aria-label="All photos">
+        <div class="scroller" id="allScroll">
+          <header class="root-header">
+            <div>
+              <h2><span class="aname">All</span><span class="gname" aria-hidden="true">Gallery</span></h2>
+              <div class="subtitle">
+                <span id="subFull" hidden><span class="num">8,240</span> photos<span id="subSd"> · <span class="tap" role="button" tabindex="0" id="srcLink">phone and SD card</span></span></span>
+                <span id="subPartial" hidden><span class="num" id="subN"></span> <span id="subUnit">photos</span> you chose · <span class="tap" role="button" tabindex="0" id="srcMore">Show more</span></span>
+              </div>
+            </div>
+            <button class="iconbtn" aria-label="View options and sources" id="viewOpts"><span class="well">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></span></button>
+          </header>
+          <div class="learnline" id="learnline" role="button" tabindex="0" aria-label="Photo understanding status">
+            <div class="txt" id="llText">Understanding your photos</div>
+            <div class="bar" id="llBar"><i class="dl"></i><i class="lr"></i></div>
+          </div>
+          <!-- Placeholder grid for direction C (static) -->
+          <div class="gridph" id="gridPh" hidden><div class="dhead">&nbsp;</div><div class="grid">
+            <div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div><div class="tile"></div>
+          </div></div>
+          <!-- The library grid is built once at load; access changes only toggle `hidden` -->
+          <div id="gridHost"></div>
+          <section class="placard" id="placard" aria-label="About limited access" hidden><div>
+            <h3>That's everything you've shared</h3>
+            <p>Gallery can see the <span class="num" id="plN"></span> <span id="plUnit">photos</span> you picked. The rest are still on your phone, untouched.</p>
+            <p style="font:var(--type-caption)">New photos you take won't appear here until you add them.</p>
+            <div class="acts"><button class="btn secondary" id="morePhotos">Show more photos</button></div>
+          </div></section>
+        </div>
+
+        <div class="needs" id="needs" hidden>
+          <div class="frames" aria-hidden="true"><div class="emptyframe"></div><div class="emptyframe b"></div></div>
+          <div data-need="none"><h3>Your photos will appear here</h3><p>Gallery needs your OK to see the photos on this phone. Nothing is copied or uploaded.</p><button class="btn primary" data-act="ask">Choose access</button></div>
+          <div data-need="denied"><h3>Gallery can't see your photos yet</h3><p>They're safe on your phone. Allow access and they'll appear here straight away.</p><button class="btn primary" data-act="ask">Choose access</button></div>
+          <div data-need="blocked"><h3>Gallery can't see your photos yet</h3><p>Android won't ask again, so this takes a moment in Settings:</p><ol><li>Open Settings</li><li>Permissions › Photos and videos</li><li>Choose Allow all</li></ol><button class="btn primary" data-act="settings">Open Settings</button></div>
+          <div data-need="revoked"><h3>Gallery's access was turned off</h3><p>Your photos are fine. Android stopped sharing them with Gallery. What Gallery learned stays hidden until access returns.</p><button class="btn primary" data-act="ask">Choose access</button></div>
+          <div data-need="partial0"><h3>You haven't chosen any photos yet</h3><p>Pick a few, or allow all, and they'll appear here.</p><button class="btn primary" data-act="more">Choose photos</button></div>
+          <div data-need="empty"><h3>No photos on this phone yet</h3><p>Photos you take or save will appear here as they arrive.</p><button class="btn secondary" data-act="folder">Add a folder</button></div>
+        </div>
+
+        <div class="dockwrap hidden" id="dock">
+          <nav class="dock" aria-label="Destinations">
+            <div class="act" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="m6.5 16 4-4.5 3 3 2-2 2.5 3.5"/></svg>All</div>
+            <span>Folders</span><span>Explore</span>
+          </nav>
+          <button class="aisearch" id="aiBtn" aria-label="Search">
+            <svg class="ring" viewBox="0 0 60 60" aria-hidden="true">
+              <circle class="track" cx="30" cy="30" r="29"/><circle class="wait" cx="30" cy="30" r="29"/>
+              <circle class="dl" id="arcDl" cx="30" cy="30" r="29" stroke-dasharray="182.2" stroke-dashoffset="182.2"/>
+              <circle class="lr" id="arcLr" cx="30" cy="30" r="29" stroke-dasharray="182.2" stroke-dashoffset="182.2"/>
+            </svg>
+            <span class="glyph" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.5" cy="11.5" r="6"/><path d="m15 16 4.5 4.5"/><path d="M18.5 2.5v4M16.5 4.5h4" stroke-linecap="round"/></svg>
+              <svg class="lit" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.6"><path d="M18.5 2.5v4M16.5 4.5h4" stroke-linecap="round"/></svg>
+            </span>
+          </button>
+        </div>
+        <div class="callout" id="callout" role="dialog" aria-label="Photo understanding invitation">
+          <p>Gallery can understand what's in your photos, so you can find any of them by describing it. It all happens on this phone.</p>
+          <div class="acts"><button class="btn quiet" id="coLater">Not now</button><button class="btn quiet accent" id="coSetup">Set up</button></div>
+        </div>
+        <div class="pill" id="pill" role="status" aria-live="polite">
+          <div class="txt"><span id="pillTitle"></span><small id="pillSmall"></small></div>
+          <button class="btn quiet accent" id="pillAct">Try it</button>
+        </div>
+        <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span></div>
+      </section>
+
+      <!-- ================= Intro ================= -->
+      <section class="screen intro" id="s-intro" aria-label="Welcome">
+        <div class="light" aria-hidden="true"></div>
+        <div class="spot" aria-hidden="true"><div class="bigwrap" id="bigwrap"><div class="mark-slot">mark</div><div class="bigmark">Gallery</div></div><div class="rule"></div></div>
+        <div class="wall" id="wall" aria-hidden="true"></div>
+        <div class="panel">
+          <div class="step" data-step="welcome">
+            <div class="mark-slot" aria-hidden="true">mark</div>
+            <h1 class="brand" tabindex="-1">Gallery</h1>
+            <p class="lede">Describe any photo to find it, on this phone.</p>
+            <button class="btn primary block" id="goAccess">Show my photos</button>
+          </div>
+          <div class="step" data-step="access" hidden>
+            <h2 class="h-access" tabindex="-1">Bring your photos in</h2>
+            <p class="body">Gallery shows the photos and videos already on your phone and SD card. Nothing is copied or uploaded.</p>
+            <ul class="choices" id="choices14">
+              <li><b>Allow all</b><span>Everything appears, and new photos join as you take them.</span></li>
+              <li><b>Select photos</b><span>Only the ones you pick. Add more anytime.</span></li>
+              <li><b>Don't allow</b><span>Look around first and decide later.</span></li>
+            </ul>
+            <ul class="choices" id="choices13" hidden>
+              <li><b>Allow</b><span>Everything appears, and new photos join as you take them.</span></li>
+              <li><b>Don't allow</b><span>Look around first and decide later.</span></li>
+            </ul>
+            <div class="row-actions">
+              <button class="btn quiet" id="notNow">Not now</button>
+              <button class="btn primary" id="askAccess">Choose access</button>
+            </div>
+            <p class="tiny">Android asks next. You can change this anytime. <button class="link" id="toPrivacy1">What Gallery can see</button></p>
+          </div>
+          <div class="step" data-step="back" hidden>
+            <div class="mark-slot" aria-hidden="true">mark</div>
+            <h1 class="h-access" tabindex="-1">Welcome back</h1>
+            <p class="body">Your settings came back with this phone's backup: face groups on, learning above 50% battery. Gallery will learn your photos again, on this phone.</p>
+            <div class="row-actions">
+              <button class="btn quiet" id="fresh">Start fresh</button>
+              <button class="btn primary" id="keepGo">Show my photos</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= Search ================= -->
+      <section class="screen search" id="s-search" aria-label="Search">
+        <div class="top">
+          <button class="iconbtn" aria-label="Back" data-back><svg width="24" height="24"><use href="#i-back"/></svg></button>
+          <label class="field"><input id="q" placeholder="Describe a photo" aria-label="Describe a photo" autocomplete="off"></label>
+        </div>
+        <div class="body2">
+          <div class="coverage tap" id="cov" role="button" tabindex="0">
+            <span class="ic"><svg width="18" height="18" data-ic="spark"><use href="#i-spark"/></svg><svg width="18" height="18" data-ic="pause" hidden><use href="#i-pause"/></svg><svg width="18" height="18" data-ic="lock" hidden><use href="#i-lock"/></svg></span>
+            <span>
+              <span data-cov="noaccess">Search needs photo access first.</span>
+              <span data-cov="off">Dates, places and file names work now. <b style="color:var(--accent)">Turn on describe to find</b></span>
+              <span data-cov="waiting-wifi">The 388 MB download starts on Wi-Fi. Dates, places and file names work now.</span>
+              <span data-cov="waiting-offline">The 388 MB download starts when you're back online.</span>
+              <span data-cov="waiting-storage">The download needs 420 MB free. There's 260 MB free now.</span>
+              <span data-cov="downloading">Downloading the search pack: <span class="num" data-n="mb"></span> of 388 MB. Dates, places and file names work now.</span>
+              <span data-cov="learning"><b class="num" data-n="indexed"></b> of <b class="num" data-n="total"></b> photos searchable. Still learning, newest first.</span>
+              <span data-cov="learning-up">Improving search with the new model: <b class="num" data-n="indexed"></b> of <b class="num" data-n="total"></b>. Search works fully meanwhile.</span>
+              <span data-cov="paused"><span data-why></span> <b class="num" data-n="indexed"></b> of <b class="num" data-n="total"></b> photos are searchable.</span>
+              <span data-cov="done">All <b class="num" data-n="total"></b> photos searchable.</span>
+            </span>
+          </div>
+          <div id="sResults" hidden>
+            <p class="muted" style="margin:0 0 12px"><span class="num" id="resN"></span> photos<span id="resTail"> in the photos understood so far</span></p>
+            <div class="results" id="resGrids"></div>
+          </div>
+          <div id="sBrowse">
+            <h3 class="lbl">Try</h3>
+            <div class="chips"><button class="chip text" data-meta>Today</button><button class="chip text" data-meta>Goa</button><button class="chip text" data-meta>Videos</button><button class="chip text" data-meta>Screenshots</button></div>
+            <div id="sPeople" hidden><h3 class="lbl">People</h3><div class="people" id="people"></div></div>
+            <div id="sThings" hidden><h3 class="lbl">Gallery can find</h3><div class="chips" id="things"></div></div>
+            <p class="muted" id="thingsEmpty" hidden>Things Gallery can find will appear here as it learns.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= Privacy ================= -->
+      <section class="screen privacy" id="s-privacy" aria-label="Privacy">
+        <div class="top"><button class="iconbtn" aria-label="Back" data-back><svg width="24" height="24"><use href="#i-back"/></svg></button></div>
+        <div class="content">
+          <h2>What stays, and what leaves</h2>
+          <p class="intro-p">Gallery is built to work without the internet. Here is everything, in plain words.</p>
+          <h3>Stays on this phone</h3>
+          <ul>
+            <li><b>Your photos and videos</b><span>Gallery reads them where they already are. It never copies them to a server.</span></li>
+            <li><b>What Gallery learns</b><span>Descriptions for search, text it reads in photos, and face groups if you turn them on. Delete any of it in Settings, anytime.</span></li>
+            <li><b>Your searches and names</b><span>Names exist only because you typed them.</span></li>
+            <li><b>Speed and battery stats</b><span>Gallery keeps numbers like "how fast the grid opened" so it can stay fast. They hold no photos, names or places, and they're never sent anywhere.</span></li>
+          </ul>
+          <h3>Leaves this phone</h3>
+          <ul>
+            <li><b>Downloading the learning packs</b><span>Gallery fetches its models from a download server, like any app update. That server sees your phone's internet address. It learns nothing about your photos.</span></li>
+            <li><b>Only if you ask, later</b><span>Some extras, like making a picture of an outfit, can use an online service. Before anything goes, Gallery shows exactly which pictures will be sent and asks every time.</span></li>
+          </ul>
+          <h3>Never</h3>
+          <ul><li><b>No account, no ads, no tracking</b><span>There's nothing to sign in to and nobody to sell to.</span></li></ul>
+        </div>
+      </section>
+
+      <!-- ================= Android Settings (simulated) ================= -->
+      <section class="screen sysset" id="s-sysset" aria-label="Android Settings">
+        <div class="top"><button class="iconbtn" aria-label="Back to Gallery" id="sysBack" style="color:var(--sys-ink)"><svg width="24" height="24"><use href="#i-back"/></svg></button></div>
+        <div style="position:absolute;top:104px;left:0;right:0">
+          <h4>Photos and videos permission</h4>
+          <p class="sub">Gallery</p>
+          <div class="opt" data-perm="full"><i></i>Allow all</div>
+          <div class="opt" data-perm="partial"><i></i>Allow limited access</div>
+          <div class="opt sel" data-perm="denied"><i></i>Don't allow</div>
+          <p class="hint">This is Android Settings, simulated. Choose an option, then go back.</p>
+        </div>
+      </section>
+
+      <!-- ================= Android photo picker (simulated) ================= -->
+      <section class="screen picker" id="s-picker" aria-label="Android photo selection">
+        <div class="ptop"><span>Select photos and videos</span><span style="font-size:14px;color:var(--sys-muted)"><span class="num" id="pickCount">0</span> selected</span></div>
+        <div class="pgrid" id="pgrid"></div>
+        <div class="pbar"><button id="pickDone">Allow</button></div>
+      </section>
+
+      <!-- ================= Leaving the app ================= -->
+      <section class="screen home" id="s-home" aria-label="Home screen with notification">
+        <div class="shade">
+          <div id="nOn"><div class="nhead"><i>G</i>Gallery · Photo understanding · now</div>
+            <div class="ntitle" id="nTitle">Understanding your photos</div>
+            <div class="ntext"><span class="num" id="nN"></span> of <span class="num" id="nT"></span>. <span id="nCond"></span></div>
+            <div class="bar learning"><i class="dl"></i><i class="lr" id="nBar"></i></div>
+            <div class="nacts"><button id="nPause">Pause</button><button id="nChg">Only while charging</button></div></div>
+          <div class="ntext" id="nOff" style="margin:0" hidden>No notifications</div>
+        </div>
+        <p class="reason" id="homeReason"></p>
+        <div class="apps"><div></div><div></div><div></div><div class="g" id="openG" role="button" aria-label="Open Gallery" tabindex="0">G</div></div>
+      </section>
+
+      <!-- ================= Sheets (static) ================= -->
+      <div class="scrim" id="scrim"></div>
+
+      <div class="sheet" id="sh-learn" role="dialog" aria-modal="true" aria-labelledby="shLearnT">
+        <div class="handle"></div><p class="count">1 of 2</p><h3 id="shLearnT" tabindex="-1">Find photos by describing them</h3>
+        <p class="body">Gallery looks at each photo once and remembers what's in it, so a few words find it later.</p>
+        <div class="examples" aria-label="Examples"><span>mum's birthday cake</span><span>receipt from the dentist</span><span>red bicycle</span></div>
+        <ul class="facts">
+          <li data-dl="ok"><span class="well"><svg width="20" height="20"><use href="#i-dl"/></svg></span><div><b>One download, 388 MB</b><span data-net="wifi">Over Wi-Fi, in the background</span><span data-net="cell" hidden>Waits for Wi-Fi, unless you choose mobile data</span><span data-net="offline" hidden>Starts when you're back online</span></div></li>
+          <li data-dl="low" class="err" hidden><span class="well"><svg width="20" height="20"><use href="#i-dl"/></svg></span><div><b>Needs 420 MB free</b><span>260 MB free now. Browsing works as usual.</span></div></li>
+          <li><span class="well"><svg width="20" height="20"><use href="#i-batt"/></svg></span><div><b>Works while charging, or above <span class="num" data-thr>50</span>% battery</b><span>Pauses when your phone is warm or saving battery</span></div></li>
+          <li><span class="well"><svg width="20" height="20"><use href="#i-lock"/></svg></span><div><b>Your photos stay on this phone</b><span><button class="link" data-privacy style="font-size:12px;line-height:16px">What leaves this phone</button></span></div></li>
+        </ul>
+        <details class="details"><summary>How it works <span aria-hidden="true">+</span></summary>
+          <p>Newest photos first, so recent ones are searchable soonest. Dates, places and file names work straight away.</p>
+          <p>When you leave Gallery it keeps going quietly while charging or above your battery level. Nothing pops up; to watch progress from the notification shade, use Finish now.</p>
+          <div class="slider"><label for="thr">Keep going on battery above <span><span class="num" data-thr>50</span>%</span></label><input id="thr" data-thr-input type="range" min="20" max="90" step="5" value="50"></div>
+          <p>Once done, it takes about 3 MB of space for every 10,000 photos.</p></details>
+        <div class="acts">
+          <button class="btn primary block" id="lnStorage" data-dl="low" hidden>Free up space</button>
+          <button class="btn primary block" id="lnOn" data-dl="ok">Turn on</button>
+          <button class="btn quiet block" id="lnOnLow" data-dl="low" hidden>Turn on when there's room</button>
+          <button class="btn secondary block" id="lnCell" data-net="cell" hidden>Turn on and use mobile data</button>
+          <button class="btn quiet block" id="lnLater">Not now</button>
+        </div>
+      </div>
+
+      <div class="sheet" id="sh-faces" role="dialog" aria-modal="true" aria-labelledby="shFacesT">
+        <div class="handle"></div><p class="count">2 of 2</p><h3 id="shFacesT" tabindex="-1">Group photos by face?</h3>
+        <p class="body">Gallery can notice the same face across photos, so you can find the people you love. Face groups are made and kept on this phone. Names are only the ones you type, and you can delete face data anytime.</p>
+        <ul class="facts"><li><span class="well"><svg width="20" height="20"><use href="#i-face"/></svg></span><div><b>About 40 MB more</b><span>Downloads with the search pack</span></div></li></ul>
+        <div class="acts equal"><button class="btn secondary" id="fcNo">Don't use faces</button><button class="btn secondary" id="fcYes">Turn on face groups</button></div>
+        <p class="tiny">Wardrobe asks on its own, the first time you open it.</p>
+      </div>
+
+      <div class="sheet" id="sh-status" role="dialog" aria-modal="true" aria-labelledby="shStatusT">
+        <div class="handle"></div><h3 id="shStatusT" tabindex="-1">Photo understanding</h3>
+        <p class="body" id="stWhy"></p>
+        <div class="learnline"><div class="txt"><span class="num" id="stN"></span> of <span class="num" id="stT"></span> <span id="stU">photos</span></div><div class="bar" id="stBar"><i class="dl"></i><i class="lr"></i></div></div>
+        <div class="slider"><label for="thr2">Keep going on battery above <span><span class="num" data-thr>50</span>%</span></label><input id="thr2" data-thr-input type="range" min="20" max="90" step="5" value="50"></div>
+        <div class="acts"><button class="btn primary block" id="stFinish">Finish now</button><p class="tiny" id="stFinishNote" style="margin:-4px 0 4px">Finish now works while charging. It shows progress in your notifications, with Pause.</p><button class="btn secondary block" id="stPause">Pause</button><button class="btn quiet block" id="stCell" hidden>Download now on mobile data</button><button class="btn quiet block" data-privacy>What stays on this phone</button></div>
+      </div>
+
+      <div class="sheet" id="sh-edition" role="dialog" aria-modal="true" aria-labelledby="shEdT">
+        <div class="handle"></div><p class="count">This morning</p><h3 id="shEdT" tabindex="-1">Gallery learned your <span class="num" id="edN"></span> photos</h3>
+        <p class="body">It worked overnight while your phone charged. Here's some of what you can find now.</p>
+        <div class="chips" id="edChips"></div>
+        <p class="body" id="edPeople" style="margin-top:-8px">It also noticed <span class="num" id="edPN">14</span> people. Give them names whenever you like.</p>
+        <div class="acts"><button class="btn primary block" id="edGo">Start searching</button><button class="btn quiet block" id="edLater">Later</button></div>
+      </div>
+
+      <div class="sheet" id="sh-notif" role="dialog" aria-modal="true" aria-labelledby="shNotifT">
+        <div class="handle"></div><h3 id="shNotifT" tabindex="-1">Show progress while you're away?</h3>
+        <p class="body">Gallery can show a quiet notification while this runs, with Pause and Stop. It never makes a sound.</p>
+        <div class="acts equal"><button class="btn secondary" id="ntNo">Not now</button><button class="btn secondary" id="ntYes">Continue</button></div>
+      </div>
+
+      <div class="sheet" id="sh-sources" role="dialog" aria-modal="true" aria-labelledby="shSrcT">
+        <div class="handle"></div><h3 id="shSrcT" tabindex="-1">Sources</h3>
+        <ul class="facts">
+          <li><span class="well"><svg width="20" height="20"><use href="#i-phone"/></svg></span><div><b>Phone</b><span><span class="num">6,136</span> photos and videos</span></div></li>
+          <li><span class="well"><svg width="20" height="20"><use href="#i-sd"/></svg></span><div><b>SD card</b><span><span class="num">2,104</span> photos and videos · included automatically</span></div></li>
+          <li class="tap" role="button" tabindex="0" id="addFolder"><span class="well"><svg width="20" height="20"><use href="#i-folder"/></svg></span><div><b>Add a folder</b><span>For folders Android keeps out of galleries, or a USB drive</span></div></li>
+        </ul>
+        <p class="tiny">Removing an SD card never removes its photos from Gallery's memory. They come back when it does.</p>
+      </div>
+
+      <!-- ================= Android permission dialogs (static variants) ================= -->
+      <div class="scrim sysscrim" id="sysScrim"></div>
+      <div class="sysdlg" id="sys-first14" role="alertdialog" aria-label="Android permission dialog">
+        <div class="ic"><svg width="24" height="24"><use href="#i-access"/></svg></div><h4>Allow <b>Gallery</b> to access photos and videos on this device?</h4>
+        <button data-r="partial">Select photos and videos</button><button data-r="full">Allow all</button><button data-r="deny">Don't allow</button>
+      </div>
+      <div class="sysdlg" id="sys-more14" role="alertdialog" aria-label="Android permission dialog">
+        <div class="ic"><svg width="24" height="24"><use href="#i-access"/></svg></div><h4>Allow <b>Gallery</b> to access more photos and videos?</h4>
+        <button data-r="partial">Select more photos and videos</button><button data-r="full">Allow all</button><button data-r="keep">Keep current selection</button>
+      </div>
+      <div class="sysdlg" id="sys-13" role="alertdialog" aria-label="Android permission dialog">
+        <div class="ic"><svg width="24" height="24"><use href="#i-access"/></svg></div><h4>Allow <b>Gallery</b> to access photos and videos on this device?</h4>
+        <button data-r="full">Allow</button><button data-r="deny">Don't allow</button>
+      </div>
+      <div class="sysdlg" id="sys-12" role="alertdialog" aria-label="Android permission dialog">
+        <div class="ic"><svg width="24" height="24"><use href="#i-access"/></svg></div><h4>Allow <b>Gallery</b> to access photos, media, and files on your device?</h4>
+        <button data-r="full">Allow</button><button data-r="deny">Don't allow</button>
+      </div>
+
+      <div id="flyers" aria-hidden="true"></div>
+      <div class="navbar" aria-hidden="true"><i></i></div>
+    </div>
+  </div>
+</main>
+
+<script src="first-run.js"></script>
+</body>
+</html>

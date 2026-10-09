@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery · First-run directions</title>
+<link rel="stylesheet" href="../tokens.css">
+<style>
+  body { padding: 48px 40px 80px; max-width: 1360px; margin: 0 auto; }
+  header { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: end; margin-bottom: 40px; }
+  h1 { font: var(--type-display); font-variation-settings: "opsz" 32; margin: 0 0 8px; }
+  header p { margin: 0; color: var(--secondary); max-width: 64ch; font: 400 16px/24px var(--font-sans); }
+  .toggle { font: 500 14px/20px var(--font-sans); background: var(--sand); color: var(--content); border: 0; border-radius: 999px; height: 44px; padding: 0 20px; cursor: pointer; }
+  h2 { font: var(--type-headline); margin: 56px 0 6px; }
+  .sub { color: var(--secondary); margin: 0 0 24px; max-width: 70ch; }
+  .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+  figure { margin: 0; }
+  .frame { position: relative; height: 640px; border-radius: 24px; overflow: hidden; background: var(--canvas); box-shadow: inset 0 0 0 1px var(--divider); }
+  iframe { border: 0; width: 100%; height: 100%; }
+  figcaption { padding: 16px 4px 0; }
+  figcaption h3 { font: var(--type-title); margin: 0 0 6px; display: flex; gap: 10px; align-items: baseline; }
+  figcaption h3 small { font: 500 12px/16px var(--font-sans); color: var(--accent); }
+  figcaption p { margin: 0 0 8px; color: var(--secondary); }
+  figcaption .acts { display: flex; gap: 8px; margin-top: 8px; }
+  figcaption button, figcaption a { font: 500 13px/16px var(--font-sans); color: var(--content); background: transparent; border: 1px solid var(--outline); border-radius: 999px; padding: 8px 12px; cursor: pointer; text-decoration: none; }
+  .verdict { margin-top: 28px; padding: 20px 24px; border-left: 3px solid var(--selection-stroke); background: color-mix(in srgb, var(--sand) 35%, transparent); border-radius: 0 16px 16px 0; max-width: 90ch; }
+  .verdict b { font-weight: 600; }
+  @media (max-width: 1100px) { .row { grid-template-columns: 1fr; } .frame { height: 720px; max-width: 420px; } }
+  @media (max-width: 700px) { body { padding: 24px 16px 64px; } header { grid-template-columns: 1fr; } .toggle { justify-self: start; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>First run: directions</h1>
+    <p>Three welcomes and three ways for the AI to wake up. Each phone is the live prototype; press Replay to watch access being granted. The full flow is in <a href="index.html" style="color:var(--accent)">index.html</a>; the spec is docs/design/first-run.md.</p>
+  </div>
+  <button class="toggle" id="theme">Switch to Umber night</button>
+</header>
+
+<h2>Welcome, and the moment access is granted</h2>
+<p class="sub">What the person sees before Android's prompt, and how their own photos arrive the instant they say yes.</p>
+<div class="row">
+  <figure>
+    <div class="frame"><iframe data-src="index.html?embed=1&welcome=salon" title="Direction A, Salon wall"></iframe></div>
+    <figcaption>
+      <h3>A · Salon wall <small>Recommended</small></h3>
+      <p>An unhung wall of empty frames, like a gallery the evening before an opening. On Allow, the newest eight photos fill the frames, then each frame glides down into its exact tile in All. Your photos are the first thing Gallery ever shows you.</p>
+      <div class="acts"><button data-replay>Replay with access</button></div>
+    </figcaption>
+  </figure>
+  <figure>
+    <div class="frame"><iframe data-src="index.html?embed=1&welcome=spot" title="Direction B, Lights up"></iframe></div>
+    <figcaption>
+      <h3>B · Lights up</h3>
+      <p>Pure typography: the wordmark at 88dp under a single warm light that rises once. On Allow, the grid develops in a diagonal sweep, as if the light is passing across the wall. The fastest and most restrained; the least memorable.</p>
+      <div class="acts"><button data-replay>Replay with access</button></div>
+    </figcaption>
+  </figure>
+  <figure>
+    <div class="frame"><iframe data-src="index.html?embed=1&welcome=contact" title="Direction C, Contact sheet"></iframe></div>
+    <figcaption>
+      <h3>C · Contact sheet</h3>
+      <p>The welcome is the All screen before exposure: same header, same tiles, unexposed. On Allow, the title becomes All and every tile develops in place. Zero travel, but before access the real date sections are unknown, so headers can shift, and blank tiles read as loading.</p>
+      <div class="acts"><button data-replay>Replay with access</button></div>
+    </figcaption>
+  </figure>
+</div>
+<div class="verdict"><b>Recommendation: A, Salon wall.</b> It's the only direction where the brand moment and the product moment are the same object: the empty wall is a promise, and the user's own photos keep it within a second. It turns "permission granted" into a physical event with continuity (frame to tile), which is the spec's signature, instead of a screen swap. It costs nothing in speed: the hang overlays a grid that is already laid out and touchable, and any touch completes it. From B, keep the single light sweep on the wall at launch. From C, keep the rule that the first grid's geometry is fixed before any pixel arrives.</div>
+
+<h2>AI awakening</h2>
+<p class="sub">After opt-in: the 388 MB download, then learning newest-first, then search becoming available at 2,000 photos or a quarter of the library, whichever comes first.</p>
+<div class="row">
+  <figure>
+    <div class="frame"><iframe data-src="index.html?embed=1&start=learning&ai=ring" title="AI direction A, Ring"></iframe></div>
+    <figcaption>
+      <h3>A · The ring <small>Recommended</small></h3>
+      <p>A 2dp bronze arc around the AI Search circle fills as Gallery learns. Dashed while waiting, taupe while downloading, bronze while learning. When search is ready the circle breathes once and says so. When it's done, the arc closes and fades away. Inside Search, "Gallery can find" chips appear one by one as each idea gains enough photos.</p>
+    </figcaption>
+  </figure>
+  <figure>
+    <div class="frame"><iframe data-src="index.html?embed=1&start=learning&ai=line" title="AI direction B, Status line"></iframe></div>
+    <figcaption>
+      <h3>B · Status line</h3>
+      <p>A caption and a hairline under the All header: "Understanding · 31%". Most explicit and easiest to understand, but it puts AI chrome on the photo surface that the spec keeps free of AI, and it reads as work in progress on every visit.</p>
+    </figcaption>
+  </figure>
+  <figure>
+    <div class="frame"><iframe data-src="index.html?embed=1&start=learning&ai=edition" title="AI direction C, Morning note"></iframe></div>
+    <figcaption>
+      <h3>C · Morning note</h3>
+      <p>Nothing visible while learning, apart from the coverage line inside Search. When learning completes, usually overnight on the charger, a single editorial note: "Gallery learned your 8,240 photos", with what it can find now. Calm and delightful, but silent for hours in the first session.</p>
+    </figcaption>
+  </figure>
+</div>
+<div class="verdict"><b>Recommendation: A, the ring, with C's morning note as the overnight ending.</b> The ring lives on the one control that will use what's being learned, so the indicator and the payoff share a place: a progress ring that doubles as the feature's door. It's ambient, never blocks a photo, disappears when its job is done, and needs no text on All. When learning finishes while the phone was charging and the app was closed, the next open shows C's note once instead of the "learned all" pill.</div>
+
+<script>
+  const html = document.documentElement;
+  const theme = () => html.classList.contains('dark') ? 'dark' : 'light';
+  function load() { document.querySelectorAll('iframe').forEach(f => { f.src = f.dataset.src + '&theme=' + theme() + (f.dataset.auto ? '&autoplay=grant' : ''); }); }
+  document.getElementById('theme').addEventListener('click', e => { html.classList.toggle('dark'); e.target.textContent = theme() === 'dark' ? 'Switch to Pearl light' : 'Switch to Umber night'; load(); });
+  document.querySelectorAll('[data-replay]').forEach(b => b.addEventListener('click', () => { const f = b.closest('figure').querySelector('iframe'); f.src = f.dataset.src + '&theme=' + theme() + '&autoplay=grant&t=' + Date.now(); }));
+  load();
+</script>
+</body>
+</html>
