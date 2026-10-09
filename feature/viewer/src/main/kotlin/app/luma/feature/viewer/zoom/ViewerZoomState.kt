@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.MutableRect
+import app.luma.designsystem.theme.LumaSprings
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -313,8 +314,8 @@ class ViewerZoomState(private val reducedMotion: Boolean = false) : ViewerZoomRe
         if (reducedMotion) tween(0) else spring(Spring.DampingRatioNoBouncy, CARRY)
 
     private companion object {
-        const val GLIDE = 380f
-        const val CARRY = 600f
+        const val GLIDE = LumaSprings.GLIDE
+        const val CARRY = LumaSprings.CARRY
         /** Overscroll L = 64dp at 2.625x; refined per density by the caller if needed. */
         const val VISCOUS_PX = 168f
     }

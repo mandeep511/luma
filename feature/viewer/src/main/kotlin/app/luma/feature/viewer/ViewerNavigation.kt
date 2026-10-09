@@ -1,17 +1,26 @@
 package app.luma.feature.viewer
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.model.MediaId
+import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.component.LumaSnackbarResult
+import app.luma.designsystem.component.LumaSnackbarTone
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.transition.ViewerReturnTarget
@@ -28,52 +37,124 @@ import kotlinx.serialization.Serializable
  * Full-screen viewer: opens from the grid tile's cached thumbnail, refines progressively, pages
  * through the collection, and flies home to the tile on close.
  *
- * Navigation out of the feature is a callback; `:app` owns the back stack. Pass [onBack] to let the
+ * Navigation out of the feature is a callback; `:app` owns the back stack. [onNavigate] receives
+ * every hand-off ([ViewerDestination.Editor] for Edit, person, folder...). Pass [onBack] to let the
  * viewer own Back (predictive back, close animation); it is called after the close lands. Pass
  * [returnTarget] (the grid's tile bounds by id) for the shared-element open and close; without it
- * the viewer fades in and out.
+ * the viewer fades in and out. [onCurrentChanged] reports the settled photo, so the caller can
+ * restore the grid to it (continuity) even without a return target.
  */
 @Composable
 fun ViewerScreen(
     mediaId: MediaId,
-    onEdit: (MediaId) -> Unit,
+    onNavigate: (ViewerDestination) -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     returnTarget: ViewerReturnTarget? = null,
     openDetails: Boolean = false,
+    onCurrentChanged: (MediaId) -> Unit = {},
     viewModel: ViewerViewModel = metroViewModel(),
 ) {
     val pager = viewModel.pager
     LaunchedEffect(mediaId) { pager.start(mediaId) }
-    val window = pager.window
-    when {
-        pager.missing ->
-            Box(
-                modifier.fillMaxSize().background(LumaTheme.colors.canvas),
-                contentAlignment = Alignment.Center,
-            ) {
-                LumaText(
-                    stringResource(R.string.viewer_missing),
-                    style = LumaTheme.typography.body,
-                    color = LumaTheme.colors.contentSecondary,
-                    modifier = Modifier.padding(24.dp),
+    val snackbar = remember { LumaSnackbarHostState() }
+    val resources = LocalContext.current.resources
+    LaunchedEffect(viewModel, resources) {
+        viewModel.notices.collect { notice ->
+            val result =
+                snackbar.show(
+                    message = noticeText(resources, notice),
+                    actionLabel =
+                        if (notice.undo != null) resources.getString(R.string.viewer_undo)
+                        else null,
+                    tone =
+                        if (notice.kind == NoticeKind.Failed) LumaSnackbarTone.Error
+                        else LumaSnackbarTone.Neutral,
                 )
-            }
-        window.size == 0 -> Box(modifier.fillMaxSize())
-        else ->
-            ViewerContent(
-                window = window,
-                initialId = mediaId,
-                favourite = pager.favourite,
-                images = viewModel.images,
-                detailsSource = viewModel.details,
-                onPageSettled = pager::onPageSettled,
-                onToggleFavourite = pager::toggleFavourite,
-                onEdit = onEdit,
-                onBack = onBack,
-                modifier = modifier,
-                returnTarget = returnTarget,
-                startWithDetails = openDetails,
-            )
+            val undo = notice.undo
+            if (result == LumaSnackbarResult.ActionPerformed && undo != null) viewModel.undo(undo)
+        }
+    }
+    val current by rememberUpdatedState(onCurrentChanged)
+    val darkBackground by viewModel.darkBackground.collectAsStateWithLifecycle()
+
+    ViewerTheme(dark = darkBackground) {
+        val window = pager.window
+        when {
+            pager.missing ->
+                Box(
+                    modifier.fillMaxSize().background(LumaTheme.colors.canvas),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LumaText(
+                        stringResource(R.string.viewer_missing),
+                        style = LumaTheme.typography.body,
+                        color = LumaTheme.colors.contentSecondary,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                }
+            window.size == 0 -> Box(modifier.fillMaxSize())
+            else ->
+                ViewerContent(
+                    window = window,
+                    initialId = mediaId,
+                    favourite = pager.favourite,
+                    images = viewModel.images,
+                    detailsSource = viewModel.details,
+                    onPageSettled = { id ->
+                        pager.onPageSettled(id)
+                        current(id)
+                    },
+                    onToggleFavourite = pager::toggleFavourite,
+                    onNavigate = onNavigate,
+                    onBack = onBack,
+                    modifier = modifier,
+                    returnTarget = returnTarget,
+                    startWithDetails = openDetails,
+                    detailsActions = viewModel,
+                    snackbar = snackbar,
+                )
+        }
+    }
+}
+
+/**
+ * Settings › Appearance › Viewer background: "dark" shows the viewer in Umber night whatever the
+ * app theme; "theme" follows it. Motion and haptics preferences carry through.
+ */
+@Composable
+private fun ViewerTheme(dark: Boolean, content: @Composable () -> Unit) {
+    if (!dark || LumaTheme.colors.isDark) {
+        content()
+        return
+    }
+    LumaTheme(
+        darkTheme = true,
+        reducedMotion = LumaTheme.motion.reduced,
+        hapticsEnabled = LumaTheme.haptics.enabled,
+        content = content,
+    )
+}
+
+internal fun noticeText(res: Resources, n: ViewerNotice): String {
+    val name = n.name
+    return when (n.kind) {
+        NoticeKind.EditsReverted -> res.getString(R.string.viewer_notice_reverted)
+        NoticeKind.EditsReapplied -> res.getString(R.string.viewer_notice_reapplied)
+        NoticeKind.FaceConfirmed ->
+            if (name != null) res.getString(R.string.viewer_notice_confirmed, name)
+            else res.getString(R.string.viewer_notice_saved)
+        NoticeKind.FaceMoved ->
+            if (name != null) res.getString(R.string.viewer_notice_moved, name)
+            else res.getString(R.string.viewer_notice_moved_unnamed)
+        NoticeKind.FaceRemoved ->
+            if (name != null) res.getString(R.string.viewer_notice_removed, name)
+            else res.getString(R.string.viewer_notice_saved)
+        NoticeKind.FaceStranger -> res.getString(R.string.viewer_notice_stranger)
+        NoticeKind.NotAFace -> res.getString(R.string.viewer_notice_not_face)
+        NoticeKind.PersonNamed -> res.getString(R.string.viewer_notice_named, name.orEmpty())
+        NoticeKind.WatermarkSaved -> res.getString(R.string.viewer_notice_watermark)
+        NoticeKind.RemovedElsewhere -> res.getString(R.string.viewer_notice_removed_elsewhere)
+        NoticeKind.Failed -> res.getString(R.string.viewer_notice_failed)
     }
 }

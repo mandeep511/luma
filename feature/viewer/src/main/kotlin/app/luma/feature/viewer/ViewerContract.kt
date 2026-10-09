@@ -1,0 +1,67 @@
+package app.luma.feature.viewer
+
+import androidx.compose.runtime.Immutable
+import app.luma.core.model.FolderId
+import app.luma.core.model.MediaId
+import app.luma.core.model.PersonId
+import app.luma.core.model.UndoToken
+
+/**
+ * Places the viewer can send the user to. The viewer never navigates itself (features don't depend
+ * on each other); `:app` maps each destination to a route, or ignores the ones it can't serve yet.
+ */
+@Immutable
+sealed interface ViewerDestination {
+    /** Edit (bottom bar) and "Open in editor" (Details > Edits). */
+    data class Editor(val mediaId: MediaId) : ViewerDestination
+
+    /** "Open Asha's photos" (`gallery://person/{personId}`). */
+    data class Person(val personId: PersonId) : ViewerDestination
+
+    /** "Open folder" (Details > Where it lives). */
+    data class Folder(val folderId: FolderId) : ViewerDestination
+
+    /** Banner action "Sources" (`gallery://sources`). */
+    data object Sources : ViewerDestination
+
+    /** "Review copies" (`gallery://review/copies?seed={mediaId}`). */
+    data class ReviewCopies(val seed: MediaId) : ViewerDestination
+
+    /** "Compare" (burst / same-minute shots). */
+    data class Compare(val mediaId: MediaId) : ViewerDestination
+
+    /** "Add to collection". */
+    data class AddToCollection(val mediaId: MediaId) : ViewerDestination
+
+    /** A generated preview's "View source items". */
+    data class SourceItems(val mediaId: MediaId) : ViewerDestination
+}
+
+/** What a snackbar says. Copy lives in resources; [name] fills person names in. */
+enum class NoticeKind {
+    EditsReverted,
+    EditsReapplied,
+    FaceConfirmed,
+    FaceMoved,
+    FaceRemoved,
+    FaceStranger,
+    NotAFace,
+    PersonNamed,
+    WatermarkSaved,
+    /** The photo on screen was trashed or deleted by another app. */
+    RemovedElsewhere,
+    /** A command failed in an expected way; existing content stays. */
+    Failed,
+}
+
+/** Which repository an undo goes back to. */
+@Immutable
+sealed interface UndoRef {
+    data class Edits(val token: UndoToken) : UndoRef
+
+    data class People(val token: UndoToken) : UndoRef
+}
+
+/** One snackbar. [undo] non-null shows Undo (6 s, stretched to the accessibility timeout). */
+@Immutable
+data class ViewerNotice(val kind: NoticeKind, val name: String? = null, val undo: UndoRef? = null)

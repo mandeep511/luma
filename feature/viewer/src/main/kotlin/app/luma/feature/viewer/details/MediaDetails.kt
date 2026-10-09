@@ -137,6 +137,11 @@ data class PlaceFacts(
     val fromCamera: Boolean = true,
     /** Per-photo override of Settings › Sharing › Remove location (default on). */
     val removeFromSharedCopies: Boolean = true,
+    /**
+     * False when the gazetteer had no name for the position: [name] is then a coordinate label for
+     * the map card only and the headline never says "in" or "on" it.
+     */
+    val named: Boolean = true,
 )
 
 enum class NoLocationReason {
@@ -163,10 +168,17 @@ data class FaceRegion(val left: Float, val top: Float, val right: Float, val bot
 
 @Immutable
 data class DetailsPerson(
+    /** Stable key for selection and the sheet (the face id when there is one). */
     val id: String,
     val name: String?,
     val kind: PersonKind,
     val face: FaceRegion? = null,
+    /** Catalog face id ([app.luma.core.model.FaceId] value); null for sample data. */
+    val faceId: Long? = null,
+    /** The person this face belongs to, when assigned. */
+    val personId: Long? = null,
+    /** The person's photo count, for "Open Asha's photos (412 photos)". */
+    val photoCount: Int? = null,
 )
 
 /** People section state (§5.6). */
@@ -353,6 +365,8 @@ data class EditFacts(
     val exportedCopies: Int = 0,
     /** Showing the original; recipe kept. */
     val reverted: Boolean = false,
+    /** The file changed outside Gallery; edits are paused until reviewed. */
+    val sourceChanged: Boolean = false,
 ) {
     val edited: Boolean
         get() = steps.isNotEmpty()

@@ -6,16 +6,24 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
@@ -26,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -34,16 +41,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -51,23 +67,34 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.flowWithLifecycle
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
 import app.luma.core.model.MediaKind
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaListRow
+import app.luma.designsystem.component.LumaSnackbarHost
+import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.viewer.chrome.ViewerActionColumn
 import app.luma.feature.viewer.chrome.ViewerBottomBar
+import app.luma.feature.viewer.chrome.ViewerCornerCaption
+import app.luma.feature.viewer.chrome.ViewerFloatingActions
 import app.luma.feature.viewer.chrome.ViewerTopBar
+import app.luma.feature.viewer.details.DetailsActions
 import app.luma.feature.viewer.details.MediaDetails
 import app.luma.feature.viewer.details.ViewerDetailsLayer
+import app.luma.feature.viewer.details.ViewerDetailsPane
 import app.luma.feature.viewer.details.ViewerDetailsProgress
 import app.luma.feature.viewer.details.ViewerDetailsSource
 import app.luma.feature.viewer.image.ViewerImageLoader
@@ -84,22 +111,52 @@ import app.luma.feature.viewer.video.ViewerVideoSurface
 import app.luma.feature.viewer.video.rememberViewerPlayer
 import app.luma.feature.viewer.zoom.ViewerZoomState
 import app.luma.feature.viewer.zoom.fitRect
+import app.luma.feature.viewer.zoom.orientedWidth
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+/** Discrete viewer layouts (adaptive-layouts.md "Viewer"); the continuous size never recomposes. */
+enum class ViewerLayout {
+    /** Phone portrait and Medium: mock 09, details as the Story sheet. */
+    Portrait,
+    /** Phone landscape: action column on the end edge, Info as a side pane. */
+    Landscape,
+    /** Expanded and wider: floating action pill, Info as a 360dp pushing side pane. */
+    Expanded;
+
+    val usesPane: Boolean
+        get() = this != Portrait
+
+    companion object {
+        fun of(widthDp: Float, heightDp: Float): ViewerLayout =
+            when {
+                widthDp >= 840f -> Expanded
+                widthDp > heightDp && heightDp < 480f -> Landscape
+                else -> Portrait
+            }
+    }
+}
+
 /**
  * The viewer, stateless over its data: a keyed pager of full-screen media with zoom, drag to
- * dismiss, the lens open/close, chrome, actions, details and predictive back.
+ * dismiss, the lens open/close, chrome, actions, details (sheet or side pane) and predictive back.
  *
  * Phase discipline (CLAUDE.md): gesture and animation values live in [ViewerMotion],
- * [ViewerZoomState] and [ViewerDetailsProgress] and are read only in graphicsLayer lambdas. This
- * composable recomposes when the window, the settled page, the favourite flag or a coarse state
- * (chrome shown, details open, phase) changes; never per frame.
+ * [ViewerZoomState], [ViewerDetailsProgress] and the pane's [Animatable] and are read only in
+ * layout or graphicsLayer lambdas. This composable recomposes when the window, the settled page,
+ * the favourite flag or a coarse state (chrome shown, details open, phase, layout class) changes;
+ * never per frame.
+ *
+ * [onNavigate] carries every hand-off out of the viewer (editor, person, folder...). [onBack] lets
+ * the viewer own Back (predictive back, close animation); it is called after the close lands.
+ * [returnTarget] is the grid's tile bounds by id for the shared-element open and close; without it
+ * the viewer fades in and out.
  */
 @Composable
 fun ViewerContent(
@@ -110,12 +167,15 @@ fun ViewerContent(
     detailsSource: ViewerDetailsSource,
     onPageSettled: (MediaId) -> Unit,
     onToggleFavourite: () -> Unit,
-    onEdit: (MediaId) -> Unit,
+    onNavigate: (ViewerDestination) -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     returnTarget: ViewerReturnTarget? = null,
     startWithDetails: Boolean = false,
     animateOpen: Boolean = true,
+    detailsActions: DetailsActions = DetailsActions.None,
+    snackbar: LumaSnackbarHostState = remember { LumaSnackbarHostState() },
+    layoutOverride: ViewerLayout? = null,
 ) {
     val density = LocalDensity.current
     val reduced = LumaTheme.motion.reduced
@@ -134,13 +194,26 @@ fun ViewerContent(
     var viewport by remember { mutableStateOf(Size.Zero) }
     var currentId by remember { mutableStateOf(initialId) }
     var moreOpen by remember { mutableStateOf(false) }
+    var paneOpen by remember { mutableStateOf(false) }
     val currentBack by rememberUpdatedState(onBack)
     val currentSettled by rememberUpdatedState(onPageSettled)
     val player = rememberViewerPlayer()
 
+    // Layout class from the window: derived, so a resize inside one class emits nothing.
+    val windowInfo = LocalWindowInfo.current
+    val windowLayout by
+        remember(windowInfo, density) {
+            derivedStateOf {
+                val s = windowInfo.containerSize
+                if (s.width <= 0 || s.height <= 0) ViewerLayout.Portrait
+                else ViewerLayout.of(s.width / density.density, s.height / density.density)
+            }
+        }
+    val viewerLayout = layoutOverride ?: windowLayout
+
     val current: MediaItem? =
         window.items.getOrNull(window.indexOf(currentId))
-            ?: window.items.getOrNull(pagerState.settledPage)
+            ?: window.items.getOrNull(pagerState.settledPage.coerceAtMost(window.size - 1))
 
     motion.onClosed = {
         returnTarget?.setHidden(null)
@@ -150,10 +223,27 @@ fun ViewerContent(
         if (armed) haptics.perform(view, LumaHapticEvent.ScrubEnter)
     }
 
-    // Keep the pager on the current photo when the window grows in front of it or is trimmed.
+    fun openInfo() {
+        if (viewerLayout.usesPane) paneOpen = true else scope.launch { details.open() }
+    }
+
+    fun toggleInfo() {
+        if (viewerLayout.usesPane) paneOpen = !paneOpen
+        else scope.launch { if (details.isOpen) details.close() else details.open() }
+    }
+
+    // Keep the pager on the current photo when the window grows in front of it or is trimmed;
+    // when the current photo left (deleted elsewhere), adopt the neighbour that took its place.
     LaunchedEffect(window) {
         val i = window.indexOf(currentId)
-        if (i >= 0 && i != pagerState.currentPage && !pagerState.isScrollInProgress) {
+        if (i < 0) {
+            val next = window.items.getOrNull(pagerState.currentPage.coerceAtMost(window.size - 1))
+            if (next != null) {
+                currentId = next.id
+                currentSettled(next.id)
+                returnTarget?.setHidden(next.id.value)
+            }
+        } else if (i != pagerState.currentPage && !pagerState.isScrollInProgress) {
             pagerState.scrollToPage(i)
         }
     }
@@ -172,8 +262,9 @@ fun ViewerContent(
     }
     // The open: grow from the tile in the frame the viewport is known.
     LaunchedEffect(viewport) {
-        if (viewport == Size.Zero || motion.phase != ViewerPhase.Opening) return@LaunchedEffect
+        if (viewport == Size.Zero) return@LaunchedEffect
         motion.setViewport(viewport.width, viewport.height)
+        if (motion.phase != ViewerPhase.Opening) return@LaunchedEffect
         val item = current ?: return@LaunchedEffect
         if (!animateOpen) {
             motion.snapOpen()
@@ -185,12 +276,24 @@ fun ViewerContent(
                 fitRect(viewport, item),
             )
         }
-        if (startWithDetails) details.snapTo(1f)
+        if (startWithDetails) {
+            if (viewerLayout.usesPane) paneOpen = true else details.snapTo(1f)
+        }
+    }
+    // Rotating with details open keeps it open in the other form (sheet <-> pane).
+    LaunchedEffect(viewerLayout) {
+        if (viewerLayout.usesPane && details.isOpen) {
+            details.snapTo(0f)
+            paneOpen = true
+        } else if (!viewerLayout.usesPane && paneOpen) {
+            paneOpen = false
+            details.snapTo(1f)
+        }
     }
     // Immersive viewing: system bars follow the chrome.
     ImmersiveSystemBars(hidden = !motion.chromeShown && motion.phase == ViewerPhase.Open)
 
-    val detailsOpen = details.isOpen
+    val detailsOpen = details.isOpen || paneOpen
     val detailsEngaged = details.isEngaged
     val interactive by remember {
         derivedStateOf {
@@ -210,131 +313,342 @@ fun ViewerContent(
 
     PredictiveBackHandler(enabled = onBack != null && motion.phase != ViewerPhase.Closing) { events
         ->
-        val closingDetails = details.isOpen
+        val closingPane = paneOpen
+        val closingDetails = !closingPane && details.isOpen
         try {
             events.collect { e ->
-                if (closingDetails) {
+                when {
+                    closingPane -> Unit
                     // The print previews growing back toward fit.
-                    details.snapTo(1f - 0.35f * e.progress)
-                } else {
-                    motion.backProgress(e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT)
+                    closingDetails -> details.snapTo(1f - 0.35f * e.progress)
+                    else -> motion.backProgress(e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT)
                 }
             }
-            if (closingDetails) details.close() else close()
+            when {
+                closingPane -> paneOpen = false
+                closingDetails -> details.close()
+                else -> close()
+            }
         } catch (e: CancellationException) {
-            if (closingDetails) scope.launch { details.open() } else motion.backCancelled()
+            when {
+                closingPane -> Unit
+                closingDetails -> scope.launch { details.open() }
+                else -> motion.backCancelled()
+            }
             throw e
         }
     }
 
-    Box(
-        modifier.fillMaxSize().onSizeChanged {
-            viewport = Size(it.width.toFloat(), it.height.toFloat())
-        }
-    ) {
-        // The canvas: fades with p, the dismiss drag and predictive back, revealing the grid.
-        Box(
-            Modifier.fillMaxSize()
-                .graphicsLayer { alpha = motion.canvasAlpha() }
-                .background(LumaTheme.colors.canvas)
+    // Side pane: slides with translationX (240ms, opacity-free); the photo re-fits once.
+    val paneShift = remember { Animatable(0f) }
+    LaunchedEffect(paneOpen) {
+        paneShift.animateTo(
+            if (paneOpen) 1f else 0f,
+            tween(if (reduced) 0 else PANE_MS, easing = LumaEasing.Standard),
         )
-        if (viewport != Size.Zero) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                key = { window.items[it].id.value },
-                beyondViewportPageCount = 1,
-                pageSpacing = 16.dp,
-                userScrollEnabled = !detailsOpen && motion.phase == ViewerPhase.Open,
-                flingBehavior =
-                    PagerDefaults.flingBehavior(
-                        pagerState,
-                        snapAnimationSpec = spring(Spring.DampingRatioNoBouncy, ViewerMotion.CARRY),
-                    ),
-            ) { page ->
-                val item = window.items[page]
-                val isCurrent = page == pagerState.settledPage
-                ViewerPage(
-                    item = item,
-                    isCurrent = isCurrent,
-                    viewport = viewport,
-                    images = images,
-                    player = player,
-                    motion = motion,
-                    details = details,
-                    pagerState = pagerState,
-                    zooms = zooms,
-                    scope = scope,
-                    canDismiss = onBack != null,
-                    onDismiss = { vx, vy, zoom ->
-                        motion.endDrag(vx, vy, fitRect(viewport, item), zoom) {
-                            returnTarget?.boundsOf(item.id.value)
+    }
+    val paneComposed by remember { derivedStateOf { paneShift.value > 0f || paneShift.targetValue > 0f } }
+    val paneWidth = if (viewerLayout == ViewerLayout.Expanded) PANE_EXPANDED else PANE_LANDSCAPE
+    val paneWidthPx = with(density) { paneWidth.roundToPx() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    Box(
+        modifier
+            .fillMaxSize()
+            // Keyboard model (adaptive-layouts.md 8.3): the handler sits above the focus target.
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val item = current
+                when (e.key) {
+                    Key.DirectionLeft,
+                    Key.DirectionRight -> {
+                        if (detailsOpen && !viewerLayout.usesPane) return@onKeyEvent false
+                        val forward = (e.key == Key.DirectionRight) != rtl
+                        val target = pagerState.currentPage + if (forward) 1 else -1
+                        if (target in 0 until pagerState.pageCount)
+                            scope.launch { pagerState.animateScrollToPage(target) }
+                        true
+                    }
+                    Key.F -> {
+                        onToggleFavourite()
+                        true
+                    }
+                    Key.E -> {
+                        if (item != null && item.kind == MediaKind.Image)
+                            onNavigate(ViewerDestination.Editor(item.id))
+                        true
+                    }
+                    Key.I -> {
+                        toggleInfo()
+                        true
+                    }
+                    Key.Escape -> {
+                        when {
+                            moreOpen -> moreOpen = false
+                            paneOpen -> paneOpen = false
+                            details.isOpen -> scope.launch { details.close() }
+                            onBack != null -> close()
                         }
-                    },
-                )
-            }
-        }
-
-        if (detailsEngaged && current != null) {
-            val loaded: MediaDetails? by
-                produceState<MediaDetails?>(null, current.id) {
-                    value = detailsSource.details(current)
+                        true
+                    }
+                    else -> false
                 }
-            ViewerDetailsLayer(
-                item = current,
-                details = loaded,
-                progress = details,
-                photo = { m -> ViewerPhoto(current, images, null, true, m) },
-                onRequestClose = { scope.launch { details.close() } },
+            }
+            .focusRequester(focus)
+            .focusable()
+    ) {
+        // Photo area: the whole window, or the window minus the pane while it is open.
+        Box(
+            Modifier.layout { measurable, constraints ->
+                    val w =
+                        if (paneOpen && viewerLayout.usesPane)
+                            (constraints.maxWidth - paneWidthPx).coerceAtLeast(0)
+                        else constraints.maxWidth
+                    val placeable =
+                        measurable.measure(Constraints.fixed(w, constraints.maxHeight))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.placeRelative(0, 0)
+                    }
+                }
+                .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
+        ) {
+            // The canvas: fades with p, the dismiss drag and predictive back, revealing the grid.
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = motion.canvasAlpha() }
+                    .background(LumaTheme.colors.canvas)
             )
-        }
+            if (viewport != Size.Zero) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    key = { window.items[it].id.value },
+                    beyondViewportPageCount = 1,
+                    pageSpacing = 16.dp,
+                    userScrollEnabled = !details.isOpen && motion.phase == ViewerPhase.Open,
+                    flingBehavior =
+                        PagerDefaults.flingBehavior(
+                            pagerState,
+                            snapAnimationSpec =
+                                spring(Spring.DampingRatioNoBouncy, ViewerMotion.CARRY),
+                        ),
+                ) { page ->
+                    val item = window.items[page]
+                    val isCurrent = page == pagerState.settledPage
+                    ViewerPage(
+                        item = item,
+                        isCurrent = isCurrent,
+                        viewport = viewport,
+                        images = images,
+                        player = player,
+                        motion = motion,
+                        details = details,
+                        detailsGesture = !viewerLayout.usesPane,
+                        pagerState = pagerState,
+                        zooms = zooms,
+                        scope = scope,
+                        canDismiss = onBack != null,
+                        onOpenInfo = { openInfo() },
+                        onDismiss = { vx, vy, zoom ->
+                            motion.endDrag(vx, vy, fitRect(viewport, item), zoom) {
+                                returnTarget?.boundsOf(item.id.value)
+                            }
+                        },
+                    )
+                }
+            }
 
-        if (current != null) {
-            val chromeAlpha = remember { { motion.chromeAlpha(details.value) } }
-            ViewerTopBar(
-                title = remember(current.id, current.sortTimeMillis) { formatTitle(current) },
-                subtitle = null,
-                alpha = chromeAlpha,
-                interactive = interactive,
-                onBack = { close() },
-                onTitleClick = { scope.launch { details.open() } },
-                onMore = { moreOpen = true },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-            val context = LocalContext.current
-            ViewerBottomBar(
-                favourite = favourite,
-                alpha = chromeAlpha,
-                interactive = interactive,
-                canEdit = current.kind == MediaKind.Image,
-                onShare = { share(context, current) },
-                onEdit = { onEdit(current.id) },
-                onFavourite = {
+            if (detailsEngaged && current != null && !viewerLayout.usesPane) {
+                DetailsHost(current, detailsSource, onGone = { scope.launch { details.close() } }) {
+                    loaded ->
+                    ViewerDetailsLayer(
+                        item = current,
+                        details = loaded,
+                        progress = details,
+                        photo = { m -> ViewerPhoto(current, images, null, true, m) },
+                        onRequestClose = { scope.launch { details.close() } },
+                        actions = detailsActions,
+                        onNavigate = onNavigate,
+                    )
+                }
+            }
+
+            if (current != null) {
+                val chromeAlpha = remember { { motion.chromeAlpha(details.value) } }
+                val context = LocalContext.current
+                val title = remember(current.id, current.sortTimeMillis) { formatTitle(current) }
+                val canEdit = current.kind == MediaKind.Image
+                val onShare = { share(context, current) }
+                val onEdit = { onNavigate(ViewerDestination.Editor(current.id)) }
+                val onFavourite = {
                     haptics.perform(
                         view,
                         if (favourite) LumaHapticEvent.ToggleOff else LumaHapticEvent.ToggleOn,
                     )
                     onToggleFavourite()
-                },
-                onMore = { moreOpen = true },
-                modifier = Modifier.align(Alignment.BottomCenter),
-                above = {
+                }
+                val videoControls: @Composable () -> Unit = {
                     if (current.kind == MediaKind.Video) {
                         ViewerVideoControls(player, current, Modifier.fillMaxWidth())
                     }
-                },
-            )
+                }
+                when (viewerLayout) {
+                    ViewerLayout.Portrait -> {
+                        ViewerTopBar(
+                            title = title,
+                            subtitle = null,
+                            alpha = chromeAlpha,
+                            interactive = interactive,
+                            onBack = { close() },
+                            onTitleClick = { openInfo() },
+                            onMore = { moreOpen = true },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                        ViewerBottomBar(
+                            favourite = favourite,
+                            alpha = chromeAlpha,
+                            interactive = interactive,
+                            canEdit = canEdit,
+                            onShare = onShare,
+                            onEdit = onEdit,
+                            onFavourite = onFavourite,
+                            onMore = { moreOpen = true },
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            above = videoControls,
+                        )
+                    }
+                    ViewerLayout.Landscape -> {
+                        // Back top-start; the date bottom-start; actions down the end edge.
+                        ViewerTopBar(
+                            title = "",
+                            subtitle = null,
+                            alpha = chromeAlpha,
+                            interactive = interactive,
+                            onBack = { close() },
+                            onTitleClick = { openInfo() },
+                            onMore = { moreOpen = true },
+                            modifier = Modifier.align(Alignment.TopStart).padding(end = 64.dp),
+                            showMore = false,
+                        )
+                        Column(
+                            Modifier.align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(end = 64.dp)
+                        ) {
+                            Box(Modifier.graphicsLayer { alpha = chromeAlpha() }) {
+                                videoControls()
+                            }
+                            ViewerCornerCaption(
+                                title = title,
+                                alpha = chromeAlpha,
+                                interactive = interactive,
+                                onClick = { openInfo() },
+                            )
+                        }
+                        ViewerActionColumn(
+                            favourite = favourite,
+                            alpha = chromeAlpha,
+                            interactive = interactive,
+                            canEdit = canEdit,
+                            onShare = onShare,
+                            onEdit = onEdit,
+                            onFavourite = onFavourite,
+                            onInfo = { toggleInfo() },
+                            onMore = { moreOpen = true },
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                        )
+                    }
+                    ViewerLayout.Expanded -> {
+                        ViewerTopBar(
+                            title = title,
+                            subtitle = null,
+                            alpha = chromeAlpha,
+                            interactive = interactive,
+                            onBack = { close() },
+                            onTitleClick = { toggleInfo() },
+                            onMore = { moreOpen = true },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                        ViewerFloatingActions(
+                            favourite = favourite,
+                            alpha = chromeAlpha,
+                            interactive = interactive,
+                            canEdit = canEdit,
+                            onShare = onShare,
+                            onEdit = onEdit,
+                            onFavourite = onFavourite,
+                            onInfo = { toggleInfo() },
+                            onMore = { moreOpen = true },
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            above = videoControls,
+                        )
+                    }
+                }
+                LumaSnackbarHost(
+                    snackbar,
+                    Modifier.align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(bottom = if (viewerLayout == ViewerLayout.Portrait) 88.dp else 16.dp),
+                )
+            }
+        }
+
+        // Info side pane (landscape, Expanded): pushes the photo, slides in from the end edge.
+        if (paneComposed && current != null && viewerLayout.usesPane) {
+            DetailsHost(current, detailsSource, onGone = { paneOpen = false }) { loaded ->
+                ViewerDetailsPane(
+                    item = current,
+                    details = loaded,
+                    photo = { m -> ViewerPhoto(current, images, null, false, m) },
+                    onRequestClose = { paneOpen = false },
+                    actions = detailsActions,
+                    onNavigate = onNavigate,
+                    modifier =
+                        Modifier.align(Alignment.CenterEnd).width(paneWidth).graphicsLayer {
+                            val hidden = (1f - paneShift.value) * size.width
+                            translationX = if (rtl) -hidden else hidden
+                        },
+                )
+            }
+        }
+
+        if (current != null) {
             MoreSheet(
                 visible = moreOpen,
                 item = current,
                 onDismiss = { moreOpen = false },
                 onDetails = {
                     moreOpen = false
-                    scope.launch { details.open() }
+                    openInfo()
                 },
             )
         }
     }
+}
+
+/**
+ * Collects [source] for [item] in the smallest scope that reads it: only the details layer
+ * recomposes when a new snapshot lands. Null (the item is gone or no longer visible) closes it.
+ */
+@Composable
+private fun DetailsHost(
+    item: MediaItem,
+    source: ViewerDetailsSource,
+    onGone: () -> Unit,
+    content: @Composable (MediaDetails?) -> Unit,
+) {
+    var loaded by remember(item.id) { mutableStateOf<MediaDetails?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val gone by rememberUpdatedState(onGone)
+    LaunchedEffect(item.id, item.revision, source, lifecycle) {
+        source.observe(item).flowWithLifecycle(lifecycle).collect { d ->
+            if (d == null) gone() else loaded = d
+        }
+    }
+    content(loaded)
 }
 
 @Composable
@@ -346,10 +660,12 @@ private fun ViewerPage(
     player: ViewerPlayer,
     motion: ViewerMotion,
     details: ViewerDetailsProgress,
+    detailsGesture: Boolean,
     pagerState: PagerState,
     zooms: HashMap<Long, ViewerZoomState>,
     scope: CoroutineScope,
     canDismiss: Boolean,
+    onOpenInfo: () -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -370,10 +686,11 @@ private fun ViewerPage(
         fit.top,
         fit.width,
         fit.height,
-        item.widthPx.coerceAtLeast(item.heightPx),
+        item.orientedWidth,
     )
     val decay = rememberSplineBasedDecay<Float>()
     val currentFlag by rememberUpdatedState(isCurrent)
+    val detailsFlag by rememberUpdatedState(detailsGesture)
     val dismiss by rememberUpdatedState(onDismiss)
     val handler =
         remember(item.id) {
@@ -390,7 +707,8 @@ private fun ViewerPage(
                 override fun canDismiss() =
                     canDismiss && currentFlag && !pagerState.isScrollInProgress
 
-                override fun canOpenDetails() = currentFlag && motion.phase == ViewerPhase.Open
+                override fun canOpenDetails() =
+                    detailsFlag && currentFlag && motion.phase == ViewerPhase.Open
 
                 override fun onTransformStart() {
                     if (!isVideo) zoom.beginGesture()
@@ -451,6 +769,7 @@ private fun ViewerPage(
     val actionChrome = stringResource(R.string.viewer_action_toggle_chrome)
     val zoomed = zoom.isZoomed
     val zoomedLabel = stringResource(R.string.viewer_zoomed)
+    val openInfo by rememberUpdatedState(onOpenInfo)
 
     Box(
         Modifier.fillMaxSize()
@@ -465,6 +784,7 @@ private fun ViewerPage(
                 contentDescription = description
                 if (zoomed) stateDescription = zoomedLabel
                 customActions = buildList {
+                    // Next/previous keep details open (viewer-details.md section 3).
                     if (pagerState.currentPage + 1 < pagerState.pageCount)
                         add(
                             CustomAccessibilityAction(actionNext) {
@@ -500,7 +820,7 @@ private fun ViewerPage(
                     }
                     add(
                         CustomAccessibilityAction(actionDetails) {
-                            scope.launch { details.open() }
+                            openInfo()
                             true
                         }
                     )
@@ -531,11 +851,12 @@ private fun ViewerPage(
 
 /** Sizes and places the child exactly at [fit] (px, no dp rounding). */
 private fun Modifier.fitBox(fit: Rect): Modifier = layout { measurable, constraints ->
-    val w = fit.width.toInt().coerceAtLeast(1)
-    val h = fit.height.toInt().coerceAtLeast(1)
+    val w = fit.width.roundToInt().coerceAtLeast(1)
+    val h = fit.height.roundToInt().coerceAtLeast(1)
     val placeable = measurable.measure(Constraints.fixed(w, h))
     layout(constraints.maxWidth, constraints.maxHeight) {
-        placeable.place(fit.left.toInt(), fit.top.toInt())
+        // Absolute placement: the fit rect is already in screen coordinates (RTL included).
+        placeable.place(fit.left.roundToInt(), fit.top.roundToInt())
     }
 }
 
@@ -577,6 +898,9 @@ private fun MoreSheet(
                         },
                     )
                 }
+                // TODO(more): copy text, document tools, compare burst, slideshow and file actions
+                //  (spec 09 "More") arrive with their features; listed disabled so the menu's
+                //  shape is stable.
                 val later = stringResource(R.string.viewer_coming_later)
                 LumaListRow(
                     stringResource(R.string.viewer_slideshow),
@@ -617,6 +941,13 @@ private fun ImmersiveSystemBars(hidden: Boolean) {
     }
 }
 
+/**
+ * Plain share of the original file through the system sheet.
+ *
+ * TODO(private-share): honour the per-photo "Remove location from shared copies" (and the Settings
+ *  default) by sharing an ExportService copy with location removed (spec 11); until then the
+ *  system share sends the original file.
+ */
 private fun share(context: android.content.Context, item: MediaItem) {
     val send =
         Intent(Intent.ACTION_SEND)
@@ -648,3 +979,6 @@ internal fun formatTitle(item: MediaItem): String =
     TITLE_FORMAT.format(Instant.ofEpochMilli(item.sortTimeMillis).atZone(ZoneId.systemDefault()))
 
 private val TILE_CORNER = 4.dp
+private val PANE_EXPANDED = 360.dp
+private val PANE_LANDSCAPE = 320.dp
+private const val PANE_MS = 240

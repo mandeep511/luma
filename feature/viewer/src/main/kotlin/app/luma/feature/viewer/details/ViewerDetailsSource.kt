@@ -11,14 +11,17 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /**
- * Reads everything the details sheet shows for one item: catalog facts, EXIF/XMP, provenance,
- * analysis results. Implementations do all I/O off the main thread (CLAUDE.md performance rules);
- * the sheet renders catalog facts first and swaps in the result once.
+ * Everything the details sheet shows for one item: catalog facts, EXIF/XMP, provenance, faces,
+ * edits and where it lives. Cold; each emission is a complete snapshot built off the main thread.
+ * The first emission comes from the catalog (no file I/O); EXIF and provenance arrive later as at
+ * most a couple more emissions. Null means the item is gone or no longer visible: the sheet closes.
  */
 fun interface ViewerDetailsSource {
-    suspend fun details(item: MediaItem): MediaDetails
+    fun observe(item: MediaItem): Flow<MediaDetails?>
 }
 
 /**
@@ -30,9 +33,9 @@ class FakeViewerDetailsSource(
     private val scenarios: Map<MediaId, MediaDetails> = DetailsSamples.byId,
     private val latencyMillis: Long = 0L,
 ) : ViewerDetailsSource {
-    override suspend fun details(item: MediaItem): MediaDetails {
+    override fun observe(item: MediaItem): Flow<MediaDetails?> = flow {
         if (latencyMillis > 0) delay(latencyMillis)
-        return scenarios[item.id] ?: DetailsSamples.forItem(item)
+        emit(scenarios[item.id] ?: DetailsSamples.forItem(item))
     }
 }
 
@@ -127,8 +130,11 @@ object DetailsSamples {
                     name = "Asha",
                     kind = PersonKind.Named,
                     face = FaceRegion(0.455f, 0.272f, 0.785f, 0.498f),
+                    faceId = 11L,
+                    personId = 1L,
+                    photoCount = 412,
                 ),
-                DetailsPerson(id = "u1", name = null, kind = PersonKind.Unnamed),
+                DetailsPerson(id = "u1", name = null, kind = PersonKind.Unnamed, faceId = 12L),
             )
         )
 

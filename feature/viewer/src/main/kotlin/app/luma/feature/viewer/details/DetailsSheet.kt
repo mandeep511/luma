@@ -69,7 +69,18 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import app.luma.core.model.MediaItem
+import app.luma.core.model.WatermarkService
+import app.luma.feature.viewer.ViewerDestination
+import app.luma.feature.viewer.zoom.orientedHeight
+import app.luma.feature.viewer.zoom.orientedWidth
 import app.luma.designsystem.component.LumaSkeletonLine
 import app.luma.designsystem.component.LumaSwitch
 import app.luma.designsystem.foundation.LumaIcon
@@ -108,10 +119,16 @@ internal object Keys {
     const val FOOTER = "footer"
 }
 
-internal fun sectionsFor(d: MediaDetails?, copy: DetailsCopy): ImmutableList<Section> {
+internal fun sectionsFor(
+    d: MediaDetails?,
+    copy: DetailsCopy,
+    pane: Boolean = false,
+): ImmutableList<Section> {
     val s = ArrayList<Section>(18)
-    s += Section(Keys.LIFT, "lift")
-    s += Section(Keys.GRABBER, "grabber")
+    if (!pane) {
+        s += Section(Keys.LIFT, "lift")
+        s += Section(Keys.GRABBER, "grabber")
+    }
     if (d?.banner != null) s += Section(Keys.BANNER, "banner")
     s += Section(Keys.STORY, "story")
     if (d == null) {
@@ -153,15 +170,21 @@ internal fun DetailsSheet(
     bottomInsetPx: Int,
     photo: @Composable (Modifier) -> Unit,
     onClose: () -> Unit,
+    actions: DetailsActions = DetailsActions.None,
+    onNavigate: (ViewerDestination) -> Unit = {},
+    onCorrect: (DetailsPerson) -> Unit = {},
+    onWatermarkCheck: (WatermarkService) -> Unit = {},
+    pane: Boolean = false,
 ) {
     val colors = LumaTheme.colors
     val density = LocalDensity.current
     val dp = density.density
     val listState = state.listState
     val scope = rememberCoroutineScope()
-    val sections = remember(details, copy) { sectionsFor(details, copy) }
+    val context = LocalContext.current
+    val sections = remember(details, copy, pane) { sectionsFor(details, copy, pane) }
     val closeLabel = stringResource(R.string.details_close)
-    val actions =
+    val a11yActions =
         remember(closeLabel) {
             listOf(
                 CustomAccessibilityAction(closeLabel) {
@@ -217,9 +240,11 @@ internal fun DetailsSheet(
     val bottomPad = with(density) { bottomInsetPx.toDp() } + 48.dp
     val today = remember { LocalDate.now() }
 
-    LazyColumn(
-        state = listState,
-        modifier =
+    val sheetModifier =
+        if (pane) {
+            // Side pane (landscape, Expanded): a plain scrolling column; the pane itself slides.
+            Modifier.fillMaxSize().background(paper)
+        } else
             Modifier.fillMaxSize()
                 .offset { IntOffset(0, ((1f - progress.value) * travel).roundToInt()) }
                 .graphicsLayer {
@@ -263,17 +288,43 @@ internal fun DetailsSheet(
                             )
                     }
                 }
-                .semantics { customActions = actions }
-                .testTag("details-list"),
-        contentPadding = PaddingValues(bottom = bottomPad),
+    LazyColumn(
+        state = listState,
+        modifier =
+            sheetModifier.semantics { customActions = a11yActions }.testTag("details-list"),
+        contentPadding = PaddingValues(top = if (pane) 16.dp else 0.dp, bottom = bottomPad),
     ) {
         items(sections, key = { it.key }, contentType = { it.type }) { section ->
             when (section.key) {
                 Keys.LIFT -> Spacer(Modifier.fillMaxWidth().height(sheetTopDp))
                 Keys.GRABBER -> DetailsGrabber()
-                Keys.BANNER -> BannerBlock(copy.banner(details!!.banner!!), details.banner)
+                Keys.BANNER ->
+                    BannerBlock(copy.banner(details!!.banner!!), details.banner!!) { index ->
+                        when (details.banner) {
+                            is DetailsBanner.Corrupt ->
+                                when (index) {
+                                    0 -> actions.recheck(item.id)
+                                    1 -> openWith(context, item)
+                                    else ->
+                                        item.folderId?.let {
+                                            onNavigate(ViewerDestination.Folder(it))
+                                        }
+                                }
+                            is DetailsBanner.SourceNotConnected ->
+                                onNavigate(ViewerDestination.Sources)
+                            // TODO(remote): "Download original" needs a provider download API.
+                            is DetailsBanner.RemoteOnly,
+                            null -> Unit
+                        }
+                    }
                 Keys.STORY ->
-                    StoryBlock(details, headline, copy, state) {
+                    StoryBlock(
+                        details,
+                        headline,
+                        copy,
+                        state,
+                        onSourceItems = { onNavigate(ViewerDestination.SourceItems(item.id)) },
+                    ) {
                         scope.launch {
                             state.expanded[Keys.AI] = true
                             val i = sections.indexOfFirst { it.key == Keys.AI }
@@ -283,9 +334,24 @@ internal fun DetailsSheet(
                 Keys.LOADING -> LoadingBlock()
                 Keys.WHEN -> WhenBlock(details!!.date!!, details.origin, copy, state, today)
                 Keys.SPEC -> SpecBlock(copy.spec(details!!.camera))
-                Keys.PLACE -> PlaceBlock(details!!.place!!, copy, state)
+                Keys.PLACE ->
+                    PlaceBlock(
+                        details!!.place!!,
+                        copy,
+                        state,
+                        onRemoveLocation = { actions.setRemoveLocation(item.id, it) },
+                        onOpenMaps = { openMaps(context, it) },
+                    )
                 Keys.PEOPLE ->
-                    PeopleBlock(details!!.people, item, copy, state, photo) {
+                    PeopleBlock(
+                        details!!.people,
+                        item,
+                        copy,
+                        state,
+                        photo,
+                        onCorrect = onCorrect,
+                        onUnderstandNow = { actions.understandNow(item.id) },
+                    ) {
                         if (
                             listState.firstVisibleItemIndex > 0 ||
                                 listState.firstVisibleItemScrollOffset > 40 * dp
@@ -294,11 +360,14 @@ internal fun DetailsSheet(
                     }
                 Keys.THINGS -> ThingsBlock(details!!, copy, state)
                 Keys.MISSING -> QuietLine(copy.missingLine(details!!)!!)
-                Keys.SIMILAR -> SimilarRow(details!!.similar!!, copy, state, item, photo)
-                Keys.LIVES -> LivesRow(details!!.storage, copy, state, first = !hasSimilar)
-                Keys.EDITS -> EditsRow(details!!, copy, state)
-                Keys.AI -> AiRow(details!!.ai, copy, state)
-                Keys.FILE -> FileRow(details!!, state)
+                Keys.SIMILAR ->
+                    SimilarRow(details!!.similar!!, copy, state, item, photo, onNavigate)
+                Keys.LIVES ->
+                    LivesRow(details!!.storage, copy, state, !hasSimilar, item, onNavigate)
+                Keys.EDITS -> EditsRow(details!!, copy, state, item, actions, onNavigate)
+                Keys.AI -> AiRow(details!!.ai, copy, state, onWatermarkCheck)
+                Keys.FILE ->
+                    FileRow(details!!, state) { copyToClipboard(context, "Details", it) }
                 Keys.FOOTER ->
                     LumaText(
                         if (details != null) copy.footer(details)
@@ -322,7 +391,7 @@ private val Margin = DetailsDimens.Margin
 // ---------------- banner ----------------
 
 @Composable
-private fun BannerBlock(b: BannerCopy, kind: DetailsBanner) {
+private fun BannerBlock(b: BannerCopy, kind: DetailsBanner, onAction: (Int) -> Unit) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
     val shape = LumaTheme.shapes.card
@@ -353,7 +422,10 @@ private fun BannerBlock(b: BannerCopy, kind: DetailsBanner) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 4.dp),
             ) {
-                b.actions.forEach { DetailsChipButton(it, onClick = {}, outline = true) }
+                if (kind !is DetailsBanner.RemoteOnly)
+                    b.actions.forEachIndexed { i, label ->
+                        DetailsChipButton(label, onClick = { onAction(i) }, outline = true)
+                    }
             }
         }
     }
@@ -367,6 +439,7 @@ private fun StoryBlock(
     headline: String,
     copy: DetailsCopy,
     state: DetailsSheetState,
+    onSourceItems: () -> Unit,
     onAiLine: () -> Unit,
 ) {
     val colors = LumaTheme.colors
@@ -374,7 +447,7 @@ private fun StoryBlock(
     val accent = colors.accent
     val second = remember(d) { d?.let(copy::secondLine) }
     val secondText =
-        remember(second, accent) {
+        remember(second, accent, onSourceItems) {
             second?.let { line ->
                 buildAnnotatedString {
                     append(line.text)
@@ -385,6 +458,7 @@ private fun StoryBlock(
                             LinkAnnotation.Clickable(l.target, linkStyle) {
                                 if (l.target != LinkedText.SOURCE_ITEMS)
                                     state.selectedPerson = l.target
+                                else onSourceItems()
                             },
                             l.start,
                             l.end,
@@ -509,13 +583,9 @@ private fun WhenBlock(
         if (expanded) {
             Column(Modifier.padding(start = Margin, end = Margin, top = 12.dp)) {
                 date.rows.forEach { DetailsKeyValue(it.key, it.value) }
-                Spacer(Modifier.height(8.dp))
-                DetailsChipButton(copy.dateAction(date), onClick = {}, outline = true)
-                LumaText(
-                    stringResource(R.string.details_date_helper),
-                    style = styles.caption,
-                    color = colors.contentSecondary,
-                )
+                // TODO(date-adjust): "Adjust date and time" / "Set date taken" (copy.dateAction,
+                //  helper R.string.details_date_helper) opens the adjust sheet over
+                //  MediaDetailsRepository.setDateOverride once a date-time picker exists.
             }
         }
     }
@@ -559,7 +629,13 @@ private fun SpecBlock(spec: SpecLines) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlaceBlock(place: PlaceFacts, copy: DetailsCopy, state: DetailsSheetState) {
+private fun PlaceBlock(
+    place: PlaceFacts,
+    copy: DetailsCopy,
+    state: DetailsSheetState,
+    onRemoveLocation: (Boolean) -> Unit,
+    onOpenMaps: (PlaceFacts) -> Unit,
+) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
     val on = state.removeLocation ?: place.removeFromSharedCopies
@@ -568,7 +644,7 @@ private fun PlaceBlock(place: PlaceFacts, copy: DetailsCopy, state: DetailsSheet
         LumaPlaceMap(
             place.name,
             place.region,
-            onClick = {},
+            onClick = { onOpenMaps(place) },
             modifier = Modifier.padding(start = Margin, end = Margin, top = 10.dp),
         )
         LumaText(
@@ -582,7 +658,10 @@ private fun PlaceBlock(place: PlaceFacts, copy: DetailsCopy, state: DetailsSheet
         Row(
             Modifier.fillMaxWidth()
                 .padding(top = 6.dp)
-                .lumaClickable(role = Role.Switch) { state.removeLocation = !on }
+                .lumaClickable(role = Role.Switch) {
+                    state.removeLocation = !on
+                    onRemoveLocation(!on)
+                }
                 .semantics(mergeDescendants = true) { stateDescription = if (on) "On" else "Off" }
                 .padding(horizontal = Margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -598,12 +677,12 @@ private fun PlaceBlock(place: PlaceFacts, copy: DetailsCopy, state: DetailsSheet
             Modifier.padding(start = Margin, end = Margin, top = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            DetailsChipButton(stringResource(R.string.details_open_in_maps), onClick = {})
             DetailsChipButton(
-                stringResource(R.string.details_edit_location),
-                onClick = {},
-                outline = true,
+                stringResource(R.string.details_open_in_maps),
+                onClick = { onOpenMaps(place) },
             )
+            // TODO(location-edit): "Edit location" over MediaDetailsRepository.setLocationOverride
+            //  needs the offline map picker (viewer-details.md section 5.5, open decision 1).
         }
     }
 }
@@ -617,6 +696,8 @@ private fun PeopleBlock(
     copy: DetailsCopy,
     state: DetailsSheetState,
     photo: @Composable (Modifier) -> Unit,
+    onCorrect: (DetailsPerson) -> Unit,
+    onUnderstandNow: () -> Unit,
     onSelected: () -> Unit,
 ) {
     val colors = LumaTheme.colors
@@ -636,12 +717,24 @@ private fun PeopleBlock(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 list.forEach { p ->
-                    PersonFace(p, item, copy, state.selectedPerson == p.id, photo) {
-                        state.selectedPerson = if (state.selectedPerson == p.id) null else p.id
-                        onSelected()
+                    PersonFace(
+                        p,
+                        item,
+                        copy,
+                        state.selectedPerson == p.id,
+                        photo,
+                        onCorrect = { onCorrect(p) },
+                    ) {
+                        // First tap outlines the face on the print; the second corrects (5.6).
+                        if (state.selectedPerson == p.id) onCorrect(p)
+                        else {
+                            state.selectedPerson = p.id
+                            onSelected()
+                        }
                     }
                 }
-                TagFace()
+                // TODO(manual-tag): TagFace() opens "Tag someone Gallery missed" once on-print
+                //  box drawing exists (PersonCorrection.Tag).
             }
         } else {
             val panel = copy.peoplePanel(people) ?: return@Column
@@ -672,7 +765,7 @@ private fun PeopleBlock(
                     Spacer(Modifier.height(4.dp))
                     DetailsChipButton(
                         stringResource(R.string.details_understand_now),
-                        onClick = {},
+                        onClick = onUnderstandNow,
                         outline = true,
                     )
                 }
@@ -688,11 +781,22 @@ private fun PersonFace(
     copy: DetailsCopy,
     selected: Boolean,
     photo: @Composable (Modifier) -> Unit,
+    onCorrect: () -> Unit,
     onClick: () -> Unit,
 ) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
     val name = copy.personName(p)
+    val correctLabel = stringResource(R.string.details_action_correct)
+    val faceActions =
+        remember(correctLabel, onCorrect) {
+            listOf(
+                CustomAccessibilityAction(correctLabel) {
+                    onCorrect()
+                    true
+                }
+            )
+        }
     val status = copy.personStatus(p)
     val ring = if (selected) colors.accent else colors.divider
     val ringW = if (selected) 2.dp else 1.dp
@@ -704,6 +808,7 @@ private fun PersonFace(
                 contentDescription =
                     if (selected) outlined else "$name. $status. Double-tap to outline in photo"
                 role = Role.Button
+                customActions = faceActions
             }
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -722,7 +827,8 @@ private fun PersonFace(
                 contentAlignment = Alignment.Center,
             ) {
                 val face = p.face
-                if (face != null) photo(Modifier.faceCrop(face, item.widthPx, item.heightPx))
+                if (face != null)
+                    photo(Modifier.faceCrop(face, item.orientedWidth, item.orientedHeight))
                 else LumaIcon(LumaIcons.Person, null, tint = colors.contentSecondary, size = 28.dp)
             }
         }
@@ -767,7 +873,7 @@ private fun TagFace() {
 }
 
 /** Lays the full photo out so [face] fills this (square) box, centred. Parent clips. */
-private fun Modifier.faceCrop(face: FaceRegion, imageW: Int, imageH: Int): Modifier =
+internal fun Modifier.faceCrop(face: FaceRegion, imageW: Int, imageH: Int): Modifier =
     layout { m, c ->
         val side = c.maxWidth
         val fw = (face.right - face.left).coerceAtLeast(0.01f)
@@ -796,6 +902,7 @@ private fun Modifier.coverCrop(imageW: Int, imageH: Int): Modifier = layout { m,
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThingsBlock(d: MediaDetails, copy: DetailsCopy, state: DetailsSheetState) {
+    val context = LocalContext.current
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
     val title =
@@ -866,18 +973,12 @@ private fun ThingsBlock(d: MediaDetails, copy: DetailsCopy, state: DetailsSheetS
                 Modifier.padding(start = Margin, end = Margin, top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                DetailsChipButton(stringResource(R.string.details_copy_text), onClick = {})
                 DetailsChipButton(
-                    stringResource(R.string.details_select_text),
-                    onClick = {},
-                    outline = true,
+                    stringResource(R.string.details_copy_text),
+                    onClick = { copyToClipboard(context, "Text", text.text) },
                 )
-                if (text.sensitive != null)
-                    DetailsChipButton(
-                        stringResource(R.string.details_share_safely),
-                        onClick = {},
-                        outline = true,
-                    )
+                // TODO(ocr): "Select text" (on-photo selection) and "Share safely" (private share
+                //  redaction) land with their features.
             }
         }
     }
@@ -915,6 +1016,7 @@ private fun SimilarRow(
     state: DetailsSheetState,
     item: MediaItem,
     photo: @Composable (Modifier) -> Unit,
+    onNavigate: (ViewerDestination) -> Unit,
 ) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
@@ -963,7 +1065,7 @@ private fun SimilarRow(
                                     .clip(ThumbShape)
                                     .graphicsLayer { alpha = if (i == 0) 1f else 0.92f }
                             ) {
-                                photo(Modifier.coverCrop(item.widthPx, item.heightPx))
+                                photo(Modifier.coverCrop(item.orientedWidth, item.orientedHeight))
                             }
                         }
                     }
@@ -973,13 +1075,13 @@ private fun SimilarRow(
                     if (s.sameMinute > 0)
                         DetailsChipButton(
                             stringResource(R.string.details_compare),
-                            onClick = {},
+                            onClick = { onNavigate(ViewerDestination.Compare(item.id)) },
                             outline = true,
                         )
                     if (s.exactCopies > 0)
                         DetailsChipButton(
                             stringResource(R.string.details_review_copies),
-                            onClick = {},
+                            onClick = { onNavigate(ViewerDestination.ReviewCopies(item.id)) },
                             outline = true,
                         )
                 }
@@ -996,7 +1098,14 @@ private fun SimilarRow(
 private val ThumbShape = RoundedCornerShape(8.dp)
 
 @Composable
-private fun LivesRow(s: StorageFacts, copy: DetailsCopy, state: DetailsSheetState, first: Boolean) {
+private fun LivesRow(
+    s: StorageFacts,
+    copy: DetailsCopy,
+    state: DetailsSheetState,
+    first: Boolean,
+    item: MediaItem,
+    onNavigate: (ViewerDestination) -> Unit,
+) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
     Column {
@@ -1026,15 +1135,17 @@ private fun LivesRow(s: StorageFacts, copy: DetailsCopy, state: DetailsSheetStat
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 4.dp),
                 ) {
-                    DetailsChipButton(
-                        stringResource(R.string.details_open_folder),
-                        onClick = {},
-                        outline = true,
-                        enabled = s.connected,
-                    )
+                    val folderId = item.folderId
+                    if (folderId != null)
+                        DetailsChipButton(
+                            stringResource(R.string.details_open_folder),
+                            onClick = { onNavigate(ViewerDestination.Folder(folderId)) },
+                            outline = true,
+                            enabled = s.connected,
+                        )
                     DetailsChipButton(
                         stringResource(R.string.details_add_to_collection),
-                        onClick = {},
+                        onClick = { onNavigate(ViewerDestination.AddToCollection(item.id)) },
                         outline = true,
                     )
                 }
@@ -1044,7 +1155,14 @@ private fun LivesRow(s: StorageFacts, copy: DetailsCopy, state: DetailsSheetStat
 }
 
 @Composable
-private fun EditsRow(d: MediaDetails, copy: DetailsCopy, state: DetailsSheetState) {
+private fun EditsRow(
+    d: MediaDetails,
+    copy: DetailsCopy,
+    state: DetailsSheetState,
+    item: MediaItem,
+    actions: DetailsActions,
+    onNavigate: (ViewerDestination) -> Unit,
+) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
     val reverted = state.reverted ?: d.edits.reverted
@@ -1060,6 +1178,15 @@ private fun EditsRow(d: MediaDetails, copy: DetailsCopy, state: DetailsSheetStat
             { state.toggle(Keys.EDITS) },
         ) {
             Column {
+                if (edits.sourceChanged) {
+                    DetailsChipButton(
+                        stringResource(R.string.details_review_edits),
+                        onClick = { onNavigate(ViewerDestination.Editor(item.id)) },
+                        outline = true,
+                        enabled = connected,
+                    )
+                    return@Column
+                }
                 if (!edits.edited) {
                     LumaText(
                         stringResource(R.string.details_not_edited_caption),
@@ -1119,13 +1246,18 @@ private fun EditsRow(d: MediaDetails, copy: DetailsCopy, state: DetailsSheetStat
                         stringResource(
                             if (reverted) R.string.details_reapply else R.string.details_revert
                         ),
-                        onClick = { state.reverted = !reverted },
+                        onClick = {
+                            // The row flips at once; the snackbar carries Undo.
+                            state.reverted = !reverted
+                            if (reverted) actions.reapplyEdits(item.id)
+                            else actions.revertEdits(item.id)
+                        },
                         outline = true,
                         enabled = connected,
                     )
                     DetailsChipButton(
                         stringResource(R.string.details_open_editor),
-                        onClick = {},
+                        onClick = { onNavigate(ViewerDestination.Editor(item.id)) },
                         outline = true,
                         enabled = connected,
                     )
@@ -1136,7 +1268,12 @@ private fun EditsRow(d: MediaDetails, copy: DetailsCopy, state: DetailsSheetStat
 }
 
 @Composable
-private fun AiRow(a: AiInfo, copy: DetailsCopy, state: DetailsSheetState) {
+private fun AiRow(
+    a: AiInfo,
+    copy: DetailsCopy,
+    state: DetailsSheetState,
+    onCheck: (WatermarkService) -> Unit,
+) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
     val row = remember(a) { copy.aiRow(a) }
@@ -1199,12 +1336,12 @@ private fun AiRow(a: AiInfo, copy: DetailsCopy, state: DetailsSheetState) {
                     ) {
                         DetailsChipButton(
                             stringResource(R.string.details_check_google),
-                            onClick = {},
+                            onClick = { onCheck(WatermarkService.Google) },
                             outline = true,
                         )
                         DetailsChipButton(
                             stringResource(R.string.details_check_openai),
-                            onClick = {},
+                            onClick = { onCheck(WatermarkService.OpenAI) },
                             outline = true,
                         )
                     }
@@ -1215,7 +1352,7 @@ private fun AiRow(a: AiInfo, copy: DetailsCopy, state: DetailsSheetState) {
 }
 
 @Composable
-private fun FileRow(d: MediaDetails, state: DetailsSheetState) {
+private fun FileRow(d: MediaDetails, state: DetailsSheetState, onCopy: (String) -> Unit) {
     val summary = d.ledger.firstOrNull { it.key == "Name" }?.value ?: d.camera.format.label
     Column {
         RowDivider(first = false)
@@ -1230,11 +1367,46 @@ private fun FileRow(d: MediaDetails, state: DetailsSheetState) {
                 d.ledger.forEach { DetailsKeyValue(it.key, it.value) }
                 DetailsChipButton(
                     stringResource(R.string.details_copy_all),
-                    onClick = {},
+                    onClick = { onCopy(d.ledger.joinToString("\n") { "${it.key}: ${it.value}" }) },
                     outline = true,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
     }
+}
+
+// ---------------- intents (user-started only) ----------------
+
+/** Hands a `geo:` URI to the user's maps app (that app may go online; Gallery never does). */
+internal fun openMaps(context: Context, place: PlaceFacts) {
+    val q = "${place.latitude},${place.longitude}"
+    val label = if (place.named) "(" + Uri.encode(place.name) + ")" else ""
+    start(context, Intent(Intent.ACTION_VIEW, Uri.parse("geo:$q?q=$q$label")))
+}
+
+internal fun openWith(context: Context, item: MediaItem) {
+    start(
+        context,
+        Intent.createChooser(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(Uri.parse(item.uri), item.mimeType)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            null,
+        ),
+    )
+}
+
+private fun start(context: Context, intent: Intent) {
+    val started = runCatching { context.startActivity(intent) }
+    if (started.isFailure) {
+        Toast.makeText(context, R.string.viewer_no_app, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** The system shows its own "copied" confirmation on Android 13+. */
+internal fun copyToClipboard(context: Context, label: String, text: String) {
+    context
+        .getSystemService(ClipboardManager::class.java)
+        ?.setPrimaryClip(ClipData.newPlainText(label, text))
 }

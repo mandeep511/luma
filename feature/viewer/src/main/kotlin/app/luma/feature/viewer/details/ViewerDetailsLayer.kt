@@ -62,7 +62,12 @@ import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.R
+import app.luma.feature.viewer.ViewerDestination
 import app.luma.feature.viewer.zoom.fitRect
+import app.luma.feature.viewer.zoom.orientedHeight
+import app.luma.feature.viewer.zoom.orientedWidth
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.key
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -89,9 +94,105 @@ fun ViewerDetailsLayer(
     photo: @Composable (Modifier) -> Unit,
     onRequestClose: () -> Unit,
     modifier: Modifier = Modifier,
+    actions: DetailsActions = DetailsActions.None,
+    onNavigate: (ViewerDestination) -> Unit = {},
 ) {
     val state = rememberDetailsSheetState()
-    ViewerDetailsLayer(item, details, progress, photo, onRequestClose, state, modifier)
+    ViewerDetailsLayer(
+        item,
+        details,
+        progress,
+        photo,
+        onRequestClose,
+        state,
+        modifier,
+        actions,
+        onNavigate,
+    )
+}
+
+/**
+ * Details as a side pane (phone landscape, Expanded and wider; adaptive-layouts.md "Viewer"): the
+ * same story sections without the held print, in a column the caller sizes and slides in. The photo
+ * stays fully visible beside it.
+ */
+@Composable
+fun ViewerDetailsPane(
+    item: MediaItem,
+    details: MediaDetails?,
+    photo: @Composable (Modifier) -> Unit,
+    onRequestClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: DetailsActions = DetailsActions.None,
+    onNavigate: (ViewerDestination) -> Unit = {},
+) {
+    val typography = LumaTheme.typography
+    val styles = remember(typography) { DetailsStyles(typography) }
+    val copy = remember { DetailsCopy() }
+    // A fresh sheet state per photo: expansion and selection belong to the story being read.
+    val state = key(item.id) { rememberDetailsSheetState() }
+    val progress = remember { ViewerDetailsProgress(1f, reducedMotion = true) }
+    val noPump = remember { DragPumpHandle {} }
+    val density = LocalDensity.current
+    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val headline =
+        remember(details, item) {
+            if (details != null) copy.headline(details) else catalogHeadline(copy, item)
+        }
+    var correcting by remember(item.id) { mutableStateOf<DetailsPerson?>(null) }
+    var check by remember(item.id) { mutableStateOf<WatermarkCheck?>(null) }
+    val colors = LumaTheme.colors
+    CompositionLocalProvider(LocalDetailsStyles provides styles) {
+        Column(modifier.fillMaxSize().background(colors.surfaceRaised)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .height(56.dp)
+                    .padding(start = 4.dp, end = 16.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                LumaIconButton(LumaIcons.Close, stringResource(R.string.details_close), onRequestClose)
+                Spacer(Modifier.width(8.dp))
+                LumaText(
+                    stringResource(R.string.viewer_info),
+                    Modifier.weight(1f).semantics { heading() },
+                    style = styles.barTitle,
+                    color = colors.content,
+                    maxLines = 1,
+                )
+            }
+            Box(Modifier.weight(1f)) {
+                DetailsSheet(
+                    item = item,
+                    details = details,
+                    headline = headline,
+                    copy = copy,
+                    state = state,
+                    progress = progress,
+                    pump = noPump,
+                    flingPx = 0f,
+                    sheetTopPx = 0f,
+                    bottomInsetPx = navBottom,
+                    photo = photo,
+                    onClose = onRequestClose,
+                    actions = actions,
+                    onNavigate = onNavigate,
+                    onCorrect = { correcting = it },
+                    onWatermarkCheck = { check = WatermarkCheck(it, asking = false) },
+                    pane = true,
+                )
+            }
+        }
+        PeopleCorrectionSheet(
+            person = correcting,
+            item = item,
+            actions = actions,
+            onNavigate = onNavigate,
+            onDismiss = { correcting = null },
+            photo = photo,
+        )
+        WatermarkCheckSheet(check, item.id, actions) { check = it }
+    }
 }
 
 /**
@@ -231,7 +332,11 @@ internal fun ViewerDetailsLayer(
     onRequestClose: () -> Unit,
     state: DetailsSheetState,
     modifier: Modifier = Modifier,
+    actions: DetailsActions = DetailsActions.None,
+    onNavigate: (ViewerDestination) -> Unit = {},
 ) {
+    var correcting by remember(item.id) { mutableStateOf<DetailsPerson?>(null) }
+    var check by remember(item.id) { mutableStateOf<WatermarkCheck?>(null) }
     val typography = LumaTheme.typography
     val styles = remember(typography) { DetailsStyles(typography) }
     val copy = remember { DetailsCopy() }
@@ -270,6 +375,10 @@ internal fun ViewerDetailsLayer(
                 bottomInsetPx = navBottom,
                 photo = photo,
                 onClose = { close() },
+                actions = actions,
+                onNavigate = onNavigate,
+                onCorrect = { correcting = it },
+                onWatermarkCheck = { check = WatermarkCheck(it, asking = false) },
             )
 
             HeldPrint(
@@ -292,6 +401,16 @@ internal fun ViewerDetailsLayer(
                 statusTopPx = statusTop,
                 onBack = { close() },
             )
+
+            PeopleCorrectionSheet(
+                person = correcting,
+                item = item,
+                actions = actions,
+                onNavigate = onNavigate,
+                onDismiss = { correcting = null },
+                photo = photo,
+            )
+            WatermarkCheckSheet(check, item.id, actions) { check = it }
         }
     }
 }
@@ -335,7 +454,7 @@ private fun HeldPrint(
     val dp = LocalDensity.current.density
     val listState = state.listState
     val geo = remember { PrintGeometry() }
-    val dim = if (details?.storage?.connected == false) 0.25f else 0f
+    val dim = if (details?.storage?.connected == false) 0.25f else 0f // 75% at p = 1 (section 7)
     val shadowColor = colors.shadow.copy(alpha = 0.45f)
     val edgeColor = colors.edgeHighlight
     val ringColor = colors.onMedia
@@ -375,8 +494,9 @@ private fun HeldPrint(
         Modifier.layout { measurable, constraints ->
                 val vw = constraints.maxWidth
                 val vh = constraints.maxHeight
-                val fit = fitRect(Size(vw.toFloat(), vh.toFloat()), item.widthPx, item.heightPx)
-                val print = printRect(vw.toFloat(), item.widthPx, item.heightPx, bandTop, dp)
+                val fit = fitRect(Size(vw.toFloat(), vh.toFloat()), item)
+                val print =
+                    printRect(vw.toFloat(), item.orientedWidth, item.orientedHeight, bandTop, dp)
                 geo.update(fit, print, PrintSpec.RADIUS_DP * dp, dp)
                 geo.sheetTopPx = sheetTopPx
                 val placeable =

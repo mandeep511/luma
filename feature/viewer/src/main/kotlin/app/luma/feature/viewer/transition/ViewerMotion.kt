@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
+import app.luma.designsystem.theme.LumaSprings
 import app.luma.feature.viewer.zoom.ViewerZoomState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -388,11 +389,11 @@ class ViewerMotion(
     private fun <T> fade(): AnimationSpec<T> = tween(FADE_REDUCED_MS)
 
     companion object {
-        // Proposed LumaSprings (motion.md §4.1). TODO-move: core/designsystem LumaSprings.
-        const val GLIDE = 380f
-        const val CARRY = 600f
-        const val FOCUS = 900f
-        const val LOCK = 1400f
+        // The lens roles (motion.md section 4.1), critically damped.
+        const val GLIDE = LumaSprings.GLIDE
+        const val CARRY = LumaSprings.CARRY
+        const val FOCUS = LumaSprings.FOCUS
+        const val LOCK = LumaSprings.LOCK
         const val FADE_REDUCED_MS = 120
         const val CHROME_DRAG_DP = 96f
     }

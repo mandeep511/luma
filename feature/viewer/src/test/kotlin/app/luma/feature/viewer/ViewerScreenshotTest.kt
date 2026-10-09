@@ -51,7 +51,7 @@ class ViewerScreenshotTest {
             detailsSource = FakeViewerDetailsSource(),
             onPageSettled = {},
             onToggleFavourite = {},
-            onEdit = {},
+            onNavigate = {},
             onBack = {},
             startWithDetails = details,
             animateOpen = false,

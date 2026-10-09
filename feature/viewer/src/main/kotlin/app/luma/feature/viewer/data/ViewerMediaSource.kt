@@ -1,15 +1,13 @@
 package app.luma.feature.viewer.data
 
-import androidx.compose.runtime.Immutable
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
+import kotlinx.coroutines.flow.Flow
 
 /**
- * What the viewer pages through: an ordered collection (All timeline, a folder, search results)
- * read in bounded windows around the current photo. Implementations do I/O off the main thread.
- *
- * TODO-move: the real implementation adapts core/data (TimelineRepository + MediaRepository); it
- * belongs beside them. The viewer only depends on this interface.
+ * What the viewer pages through: an ordered collection (All timeline today; a folder, a person or
+ * search results once core/data exposes bidirectional keyset paging for them), read in bounded
+ * windows around the current photo. Implementations do I/O off the main thread.
  */
 interface ViewerMediaSource {
     /** The item itself, or null when it is gone or no longer visible to Gallery. */
@@ -20,22 +18,16 @@ interface ViewerMediaSource {
      * [ViewerDirection.After]) [id] in the collection order. Empty at the ends.
      */
     suspend fun neighbours(id: MediaId, direction: ViewerDirection, count: Int): List<MediaItem>
+
+    /**
+     * Emits once after committed catalog changes that updated, re-dated, hid or removed rows (not
+     * for pure inserts). The viewer then re-reads the photo on screen: gone means it moves to the
+     * neighbour, changed means it refreshes in place. Cold; no initial emission.
+     */
+    val mutations: Flow<Unit>
 }
 
 enum class ViewerDirection {
     Before,
     After,
 }
-
-/**
- * User actions with side effects outside the viewer. Favourite state is read back through
- * [isFavourite] so the bar reflects the catalog, not a local guess.
- */
-interface ViewerActions {
-    suspend fun isFavourite(id: MediaId): Boolean
-
-    suspend fun setFavourite(id: MediaId, favourite: Boolean)
-}
-
-/** Facts shown by the top bar: the date as a person would say it and where it came from. */
-@Immutable data class ViewerCaption(val title: String, val subtitle: String?)

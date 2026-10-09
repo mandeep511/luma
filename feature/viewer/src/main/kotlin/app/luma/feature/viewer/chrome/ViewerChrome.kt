@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,6 +50,7 @@ internal fun ViewerTopBar(
     onTitleClick: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
+    showMore: Boolean = true,
 ) {
     val type = LumaTheme.typography
     val colors = LumaTheme.colors
@@ -68,7 +70,10 @@ internal fun ViewerTopBar(
             enabled = interactive,
         )
         Spacer(Modifier.width(4.dp))
-        Column(
+        if (title.isEmpty()) {
+            // Landscape: the date moves to the bottom-start caption.
+            Spacer(Modifier.weight(1f))
+        } else Column(
             Modifier.weight(1f)
                 .lumaClickable(
                     shape = LumaTheme.shapes.control,
@@ -92,12 +97,13 @@ internal fun ViewerTopBar(
                 )
             }
         }
-        LumaIconButton(
-            LumaIcons.MoreVert,
-            stringResource(R.string.viewer_more_options),
-            onClick = onMore,
-            enabled = interactive,
-        )
+        if (showMore)
+            LumaIconButton(
+                LumaIcons.MoreVert,
+                stringResource(R.string.viewer_more_options),
+                onClick = onMore,
+                enabled = interactive,
+            )
     }
 }
 
@@ -162,4 +168,173 @@ internal fun ViewerBottomBar(
 @Composable
 internal fun Modifier.viewerPageSemantics(description: String): Modifier = semantics {
     contentDescription = description
+}
+
+/**
+ * Phone landscape (adaptive-layouts.md "Viewer"): Share, Edit, Favorite, Info and More as a
+ * vertical column on the end edge, 64 wide with 62 per item, vertically centred in thumb reach.
+ */
+@Composable
+internal fun ViewerActionColumn(
+    favourite: Boolean,
+    alpha: () -> Float,
+    interactive: Boolean,
+    canEdit: Boolean,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onFavourite: () -> Unit,
+    onInfo: () -> Unit,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .graphicsLayer { this.alpha = alpha() }
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .width(64.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ViewerActions(favourite, interactive, canEdit, onShare, onEdit, onFavourite, onInfo, onMore) {
+            Box(Modifier.heightIn(min = 62.dp), contentAlignment = Alignment.Center) { it() }
+        }
+    }
+}
+
+/**
+ * Expanded and wider: the actions float as a pill 28 above the bottom, at most 560 wide, with
+ * labels (adaptive-layouts.md "Viewer").
+ */
+@Composable
+internal fun ViewerFloatingActions(
+    favourite: Boolean,
+    alpha: () -> Float,
+    interactive: Boolean,
+    canEdit: Boolean,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onFavourite: () -> Unit,
+    onInfo: () -> Unit,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+    above: @Composable () -> Unit = {},
+) {
+    Column(
+        modifier
+            .graphicsLayer { this.alpha = alpha() }
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 28.dp)
+            .widthIn(max = 560.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        above()
+        LumaActionBar(floating = true) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                ViewerActions(
+                    favourite,
+                    interactive,
+                    canEdit,
+                    onShare,
+                    onEdit,
+                    onFavourite,
+                    onInfo,
+                    onMore,
+                ) {
+                    it()
+                }
+            }
+        }
+    }
+}
+
+/** The five actions in reading order; [slot] wraps each (column cell or row cell). */
+@Composable
+private fun ViewerActions(
+    favourite: Boolean,
+    interactive: Boolean,
+    canEdit: Boolean,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onFavourite: () -> Unit,
+    onInfo: () -> Unit,
+    onMore: () -> Unit,
+    slot: @Composable (@Composable () -> Unit) -> Unit,
+) {
+    slot {
+        LumaToolbarAction(
+            LumaIcons.Share,
+            stringResource(R.string.viewer_share),
+            onClick = onShare,
+            enabled = interactive,
+        )
+    }
+    slot {
+        LumaToolbarAction(
+            LumaIcons.Adjust,
+            stringResource(R.string.viewer_edit),
+            onClick = onEdit,
+            enabled = interactive && canEdit,
+        )
+    }
+    slot {
+        val favouriteState =
+            stringResource(if (favourite) R.string.viewer_favourited else R.string.viewer_favourite)
+        Box(Modifier.semantics { stateDescription = favouriteState }) {
+            LumaToolbarAction(
+                if (favourite) LumaIcons.HeartFilled else LumaIcons.Heart,
+                stringResource(R.string.viewer_favourite),
+                onClick = onFavourite,
+                enabled = interactive,
+                selected = favourite,
+            )
+        }
+    }
+    slot {
+        LumaToolbarAction(
+            LumaIcons.Info,
+            stringResource(R.string.viewer_info),
+            onClick = onInfo,
+            enabled = interactive,
+        )
+    }
+    slot {
+        LumaToolbarAction(
+            LumaIcons.MoreVert,
+            stringResource(R.string.viewer_more),
+            onClick = onMore,
+            enabled = interactive,
+        )
+    }
+}
+
+/** Landscape caption, bottom-start: the date in `title` (adaptive-layouts.md "Viewer"). */
+@Composable
+internal fun ViewerCornerCaption(
+    title: String,
+    alpha: () -> Float,
+    interactive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .graphicsLayer { this.alpha = alpha() }
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 16.dp, bottom = 12.dp)
+            .lumaClickable(
+                shape = LumaTheme.shapes.control,
+                enabled = interactive,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) { heading() }
+    ) {
+        LumaText(
+            title,
+            style = LumaTheme.typography.title,
+            color = LumaTheme.colors.content,
+            maxLines = 1,
+        )
+    }
 }

@@ -81,7 +81,7 @@ class DetailsCopy(private val locale: Locale = Locale.UK) {
             StoryOrigin.Camera,
             is StoryOrigin.Cloud ->
                 when {
-                    date == null -> place?.name ?: "Photo"
+                    date == null -> place?.takeIf { it.named }?.name ?: "Photo"
                     !date.isCapture && date.time != null ->
                         "Added on ${weekday(date.date)} ${partOfDay(date.time)}"
                     else -> momentHeadline(date, place)
@@ -91,7 +91,8 @@ class DetailsCopy(private val locale: Locale = Locale.UK) {
     private fun momentHeadline(date: DetailsDate, place: PlaceFacts?): String {
         val time = date.time ?: return "${weekday(date.date)}, ${shortDate(date.date)}"
         val moment = "${weekday(date.date)} ${partOfDay(time)}"
-        return if (place == null) moment else "$moment ${place.feature.preposition} ${place.name}"
+        return if (place == null || !place.named) moment
+        else "$moment ${place.feature.preposition} ${place.name}"
     }
 
     /** Second line (`story-with`, §5.1). Null when there is nothing honest to add. */
@@ -412,6 +413,7 @@ class DetailsCopy(private val locale: Locale = Locale.UK) {
 
     fun editsSummary(e: EditFacts): String =
         when {
+            e.sourceChanged -> "The file changed outside Gallery. Edits are paused."
             !e.edited -> "Not edited"
             e.reverted -> "Showing the original. Edits kept."
             else -> {

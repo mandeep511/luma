@@ -5,10 +5,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.luma.core.common.Dispatcher
+import app.luma.core.common.LumaDispatcher
+import app.luma.core.common.Outcome
+import app.luma.core.data.api.EditRepository
+import app.luma.core.data.api.FavoritesRepository
+import app.luma.core.data.api.MediaDetailsRepository
+import app.luma.core.data.api.PeopleRepository
+import app.luma.core.data.api.ProvenanceRepository
+import app.luma.core.model.FaceId
 import app.luma.core.model.MediaId
-import app.luma.feature.viewer.data.ViewerActions
+import app.luma.core.model.PersonCorrection
+import app.luma.core.model.PersonId
+import app.luma.core.model.UndoToken
+import app.luma.core.model.WatermarkService
+import app.luma.core.preferences.SettingKeys
+import app.luma.core.preferences.SettingsStore
 import app.luma.feature.viewer.data.ViewerDirection
 import app.luma.feature.viewer.data.ViewerMediaSource
+import app.luma.feature.viewer.details.DetailsActions
+import app.luma.feature.viewer.details.DetailsPerson
+import app.luma.feature.viewer.details.PersonChoice
 import app.luma.feature.viewer.details.ViewerDetailsSource
 import app.luma.feature.viewer.image.ViewerImageLoader
 import app.luma.feature.viewer.pager.ViewerWindow
@@ -16,34 +33,191 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
  * Viewer state that must survive configuration changes: the bounded page window, the current item
- * and its favourite flag. All I/O is in the injected sources (off the main thread).
+ * and its favourite flag, plus every command with a side effect (favourite, edits, corrections), so
+ * they finish on the ViewModel's scope even if the user leaves at once. All I/O is in the injected
+ * repositories (off the main thread, contracts.md).
  */
 @Inject
 @ViewModelKey
 @ContributesIntoMap(AppScope::class)
 class ViewerViewModel(
     media: ViewerMediaSource,
-    actions: ViewerActions,
+    favorites: FavoritesRepository,
+    private val mediaDetails: MediaDetailsRepository,
+    private val edits: EditRepository,
+    private val people: PeopleRepository,
+    private val provenance: ProvenanceRepository,
+    settings: SettingsStore,
     val images: ViewerImageLoader,
     val details: ViewerDetailsSource,
-) : ViewModel() {
-    val pager = ViewerPagerController(media, actions, viewModelScope)
+    @Dispatcher(LumaDispatcher.Default) private val default: CoroutineDispatcher,
+) : ViewModel(), DetailsActions {
+    private val noticeChannel = Channel<ViewerNotice>(Channel.BUFFERED)
+
+    /** Snackbars, consumed once by the screen. */
+    val notices: Flow<ViewerNotice> = noticeChannel.receiveAsFlow()
+
+    val pager =
+        ViewerPagerController(media, favorites, viewModelScope) { noticeChannel.trySend(it) }
+
+    /** Settings › Appearance › Viewer background: "dark" (default) or "theme". */
+    val darkBackground: StateFlow<Boolean> =
+        settings
+            .observe(SettingKeys.AppearanceViewerBg)
+            .map { it == "dark" }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    // ---------------- DetailsActions ----------------
+
+    override fun setRemoveLocation(id: MediaId, remove: Boolean) {
+        command { mediaDetails.setStripLocationOnShare(id, remove).failed() }
+    }
+
+    override fun revertEdits(id: MediaId) {
+        command {
+            when (val r = edits.revert(id)) {
+                is Outcome.Success ->
+                    notify(ViewerNotice(NoticeKind.EditsReverted, undo = UndoRef.Edits(r.value)))
+                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
+    override fun reapplyEdits(id: MediaId) {
+        command {
+            when (edits.reapply(id)) {
+                is Outcome.Success -> notify(ViewerNotice(NoticeKind.EditsReapplied))
+                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
+    override fun understandNow(id: MediaId) {
+        command { people.analyzeNow(id).failed() }
+    }
+
+    override fun correct(correction: PersonCorrection, personName: String?) {
+        val kind =
+            when (correction) {
+                is PersonCorrection.Confirm -> NoticeKind.FaceConfirmed
+                is PersonCorrection.MoveFace,
+                is PersonCorrection.MoveFaceToNewPerson,
+                is PersonCorrection.Merge,
+                is PersonCorrection.Split,
+                is PersonCorrection.Tag -> NoticeKind.FaceMoved
+                is PersonCorrection.NotThisPerson -> NoticeKind.FaceRemoved
+                is PersonCorrection.Stranger -> NoticeKind.FaceStranger
+                is PersonCorrection.NotAFace -> NoticeKind.NotAFace
+            }
+        command {
+            when (val r = people.correct(correction)) {
+                is Outcome.Success ->
+                    notify(ViewerNotice(kind, personName, UndoRef.People(r.value)))
+                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
+    override fun nameFace(person: DetailsPerson, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val personId = person.personId
+        val faceId = person.faceId
+        command {
+            val r: Outcome<UndoToken> =
+                when {
+                    personId != null -> people.rename(PersonId(personId), trimmed)
+                    faceId != null ->
+                        people.correct(PersonCorrection.MoveFaceToNewPerson(FaceId(faceId), trimmed))
+                    else -> return@command
+                }
+            when (r) {
+                is Outcome.Success ->
+                    notify(ViewerNotice(NoticeKind.PersonNamed, trimmed, UndoRef.People(r.value)))
+                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
+    override fun recordWatermarkCheck(id: MediaId, service: WatermarkService, found: Boolean) {
+        command {
+            when (provenance.recordUserCheck(id, service, found)) {
+                is Outcome.Success -> notify(ViewerNotice(NoticeKind.WatermarkSaved))
+                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
+    override fun recheck(id: MediaId) {
+        command { provenance.recheck(id).failed() }
+    }
+
+    override fun peopleChoices(): Flow<ImmutableList<PersonChoice>> =
+        people
+            .observePeople()
+            .map { list ->
+                list
+                    .mapNotNull { p -> p.name?.let { PersonChoice(p.id.value, it, p.photoCount) } }
+                    .toImmutableList()
+            }
+            .distinctUntilChanged()
+            .flowOn(default)
+
+    /** Snackbar Undo. */
+    fun undo(ref: UndoRef) {
+        command {
+            val r =
+                when (ref) {
+                    is UndoRef.Edits -> edits.undo(ref.token)
+                    is UndoRef.People -> people.undo(ref.token)
+                }
+            r.failed()
+        }
+    }
+
+    private fun command(block: suspend () -> Unit) {
+        viewModelScope.launch { block() }
+    }
+
+    private fun notify(notice: ViewerNotice) {
+        noticeChannel.trySend(notice)
+    }
+
+    /** Expected failures keep what is on screen and say so once. */
+    private fun Outcome<*>.failed() {
+        if (this is Outcome.Failure) notify(ViewerNotice(NoticeKind.Failed))
+    }
 }
 
 /**
  * The pager's data side, separate from the ViewModel so tests can drive it with fakes and a test
- * scope. State fields change only at transitions (a page settles, a block arrives).
+ * scope. State fields change only at transitions (a page settles, a block arrives, the catalog
+ * changes under the photo), never per frame.
  */
 class ViewerPagerController(
     private val media: ViewerMediaSource,
-    private val actions: ViewerActions,
+    private val favorites: FavoritesRepository,
     private val scope: CoroutineScope,
+    private val onNotice: (ViewerNotice) -> Unit = {},
 ) {
     var window: ViewerWindow by mutableStateOf(ViewerWindow(moreBefore = false, moreAfter = false))
         private set
@@ -62,6 +236,7 @@ class ViewerPagerController(
     private var beforeJob: Job? = null
     private var afterJob: Job? = null
     private var favouriteJob: Job? = null
+    private var favouriteWrite: Job? = null
 
     /** Idempotent: rotation and returning to the entry keep the window. */
     fun start(id: MediaId) {
@@ -75,16 +250,17 @@ class ViewerPagerController(
                 return@launch
             }
             window = ViewerWindow.single(item)
-            loadFavourite(id)
+            observeFavourite(id)
             loadMore(0)
         }
+        scope.launch { media.mutations.collect { refreshCurrent() } }
     }
 
-    /** The pager settled on [id]: remember it, refresh the favourite and extend the window. */
+    /** The pager settled on [id]: remember it, follow its favourite and extend the window. */
     fun onPageSettled(id: MediaId) {
         if (currentId == id) return
         currentId = id
-        loadFavourite(id)
+        observeFavourite(id)
         val index = window.indexOf(id)
         if (index >= 0) {
             val trimmed = window.trimAround(index)
@@ -93,26 +269,51 @@ class ViewerPagerController(
         }
     }
 
+    /** Optimistic: the heart flips at once; the repository's flow then confirms the truth. */
     fun toggleFavourite() {
         val id = currentId ?: return
         val next = !favourite
         favourite = next
-        favouriteJob?.cancel()
-        favouriteJob = scope.launch { actions.setFavourite(id, next) }
+        favouriteWrite?.cancel()
+        favouriteWrite = scope.launch {
+            if (favorites.setFavorite(listOf(id), next) is Outcome.Failure) {
+                if (currentId == id) favourite = !next
+                onNotice(ViewerNotice(NoticeKind.Failed))
+            }
+        }
     }
 
     /** The item was deleted elsewhere: drop it and move to its surviving neighbour. */
     fun onRemoved(id: MediaId): MediaId? {
         val (next, neighbour) = window.remove(id)
         window = next
-        if (currentId == id) currentId = neighbour
+        if (currentId == id) {
+            currentId = neighbour
+            if (neighbour != null) observeFavourite(neighbour) else missing = true
+        }
         return neighbour
     }
 
-    private fun loadFavourite(id: MediaId) {
-        scope.launch {
-            val fav = actions.isFavourite(id)
-            if (currentId == id) favourite = fav
+    private suspend fun refreshCurrent() {
+        val id = currentId ?: return
+        val fresh = media.item(id)
+        if (currentId != id) return
+        if (fresh == null) {
+            onRemoved(id)
+            onNotice(ViewerNotice(NoticeKind.RemovedElsewhere))
+        } else {
+            val updated = window.update(fresh)
+            if (updated !== window) window = updated
+        }
+    }
+
+    private fun observeFavourite(id: MediaId) {
+        favouriteJob?.cancel()
+        favouriteJob = scope.launch {
+            favorites.observeIsFavorite(id).distinctUntilChanged().collect { fav ->
+                // A write in flight owns the heart until it lands.
+                if (currentId == id && favouriteWrite?.isActive != true) favourite = fav
+            }
         }
     }
 

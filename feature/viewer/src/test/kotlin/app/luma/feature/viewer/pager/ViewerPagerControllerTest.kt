@@ -1,11 +1,14 @@
 package app.luma.feature.viewer.pager
 
 import app.luma.core.model.MediaId
+import app.luma.feature.viewer.NoticeKind
+import app.luma.feature.viewer.ViewerNotice
 import app.luma.feature.viewer.ViewerPagerController
-import app.luma.feature.viewer.fake.FakeViewerActions
+import app.luma.feature.viewer.fake.FakeFavoritesRepository
 import app.luma.feature.viewer.fake.FakeViewerMediaSource
 import app.luma.feature.viewer.fake.SampleMedia
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -17,9 +20,20 @@ import org.junit.Test
 class ViewerPagerControllerTest {
     private val library = (1L..100L).map { SampleMedia.photo(it) }
 
+    /**
+     * The controller collects catalog mutations for its lifetime, so it runs on a child scope that
+     * the test cancels at the end (runTest would otherwise wait for it forever).
+     */
+    private fun TestScope.controller(
+        media: FakeViewerMediaSource = FakeViewerMediaSource(library),
+        favorites: FakeFavoritesRepository = FakeFavoritesRepository(),
+        notices: MutableList<ViewerNotice> = ArrayList(),
+    ): ViewerPagerController =
+        ViewerPagerController(media, favorites, backgroundScope) { notices += it }
+
     @Test
     fun startLoadsNeighboursOnBothSides() = runTest {
-        val c = ViewerPagerController(FakeViewerMediaSource(library), FakeViewerActions(), this)
+        val c = controller()
         c.start(MediaId(50))
         advanceUntilIdle()
         val ids = c.window.items.map { it.id.value }
@@ -31,7 +45,7 @@ class ViewerPagerControllerTest {
 
     @Test
     fun settlingNearTheEndExtendsTheWindow() = runTest {
-        val c = ViewerPagerController(FakeViewerMediaSource(library), FakeViewerActions(), this)
+        val c = controller()
         c.start(MediaId(50))
         advanceUntilIdle()
         val last = c.window.items.last().id
@@ -42,7 +56,7 @@ class ViewerPagerControllerTest {
 
     @Test
     fun atTheNewestItemThereIsNothingBefore() = runTest {
-        val c = ViewerPagerController(FakeViewerMediaSource(library), FakeViewerActions(), this)
+        val c = controller()
         c.start(MediaId(1))
         advanceUntilIdle()
         assertEquals(1L, c.window.items.first().id.value)
@@ -51,7 +65,7 @@ class ViewerPagerControllerTest {
 
     @Test
     fun missingItemIsReported() = runTest {
-        val c = ViewerPagerController(FakeViewerMediaSource(library), FakeViewerActions(), this)
+        val c = controller()
         c.start(MediaId(999))
         advanceUntilIdle()
         assertTrue(c.missing)
@@ -59,8 +73,8 @@ class ViewerPagerControllerTest {
 
     @Test
     fun favouriteFollowsTheCurrentPage() = runTest {
-        val actions = FakeViewerActions(initial = setOf(51L))
-        val c = ViewerPagerController(FakeViewerMediaSource(library), actions, this)
+        val favorites = FakeFavoritesRepository(initial = setOf(51L))
+        val c = controller(favorites = favorites)
         c.start(MediaId(50))
         advanceUntilIdle()
         assertFalse(c.favourite)
@@ -68,17 +82,59 @@ class ViewerPagerControllerTest {
         advanceUntilIdle()
         assertTrue(c.favourite)
         c.toggleFavourite()
+        assertFalse("optimistic", c.favourite)
         advanceUntilIdle()
         assertFalse(c.favourite)
-        assertFalse(actions.isFavourite(MediaId(51)))
+        assertFalse(favorites.isFavourite(MediaId(51)))
+    }
+
+    @Test
+    fun failedFavouriteWriteFlipsBack() = runTest {
+        val favorites = FakeFavoritesRepository(failWrites = true)
+        val notices = ArrayList<ViewerNotice>()
+        val c = controller(favorites = favorites, notices = notices)
+        c.start(MediaId(50))
+        advanceUntilIdle()
+        c.toggleFavourite()
+        assertTrue(c.favourite)
+        advanceUntilIdle()
+        assertFalse(c.favourite)
+        assertEquals(NoticeKind.Failed, notices.single().kind)
     }
 
     @Test
     fun removedCurrentMovesToNeighbour() = runTest {
-        val c = ViewerPagerController(FakeViewerMediaSource(library), FakeViewerActions(), this)
+        val c = controller()
         c.start(MediaId(50))
         advanceUntilIdle()
         assertEquals(MediaId(51), c.onRemoved(MediaId(50)))
         assertEquals(MediaId(51), c.currentId)
+    }
+
+    @Test
+    fun deletedElsewhereMovesOnAndSaysSo() = runTest {
+        val media = FakeViewerMediaSource(library)
+        val notices = ArrayList<ViewerNotice>()
+        val c = controller(media = media, notices = notices)
+        c.start(MediaId(50))
+        advanceUntilIdle()
+        media.remove(MediaId(50))
+        advanceUntilIdle()
+        assertEquals(MediaId(51), c.currentId)
+        assertEquals(-1, c.window.indexOf(MediaId(50)))
+        assertEquals(NoticeKind.RemovedElsewhere, notices.single().kind)
+    }
+
+    @Test
+    fun changedElsewhereRefreshesInPlace() = runTest {
+        val media = FakeViewerMediaSource(library)
+        val c = controller(media = media)
+        c.start(MediaId(50))
+        advanceUntilIdle()
+        val index = c.window.indexOf(MediaId(50))
+        media.replace(library[49].copy(revision = 2L))
+        advanceUntilIdle()
+        assertEquals(index, c.window.indexOf(MediaId(50)))
+        assertEquals(2L, c.window.items[index].revision)
     }
 }

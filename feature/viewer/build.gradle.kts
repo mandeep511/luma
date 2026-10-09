@@ -20,6 +20,8 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    // SettingsStore: viewer background, Sharing > Remove location default.
+    implementation(projects.core.preferences)
     // PredictiveBackHandler / BackHandler.
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.animation)
