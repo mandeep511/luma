@@ -23,6 +23,7 @@ Read `docs/brief.md`, the user's original brief kept verbatim, before any produc
 ```
 docs/      brief.md, spec.md, decisions.md, design-tokens.md, design-system.md, research/, screen-specs/
 docs/design/        design specs: motion (lens), first-run, settings, viewer-details, notifications, empty-edge-states, adaptive-layouts, diagnostics
+docs/features/      one crisp developer doc per feature/module (how it works, decisions, how to extend)
 docs/architecture/  ml-runtime, telemetry, generation-providers, performance-audit
 design/    mocks/ (21 PNG screens), system/ (7 boards), prototype/ (interactive HTML mock),
            explorations/ (design references: HTML prototypes, not the app; served on :8765 by .claude/launch.json)
@@ -76,4 +77,5 @@ Performance is the top priority. A change that makes the UI redo work it doesn't
 - **Compose stability:** `app.luma.core.model` types stay deeply immutable (`compose-stability.conf` relies on it). Design-system components consume semantic tokens only.
 - **Models:** weights (`*.tflite`, `*.litertlm`, `*.onnx`, `*.pt`, `*.bin`) never go in normal git. Every model sits behind a swappable slot (see `ml-runtime.md`).
 - **License:** not chosen yet (repo is private until v0.1). Model weights keep their own terms, some non-commercial. Ultralytics YOLO is AGPL-3.0, a consideration for when a license is chosen.
+- **Feature docs:** each feature/module has `docs/features/<area>.md`, written to `docs/features/WRITING-DOCS.md`. Any change to a feature's behaviour, API, decisions or wiring updates its doc in the same commit.
 - Do not delete design or research content without need; when moving or renaming, fix links.
