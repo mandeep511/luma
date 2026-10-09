@@ -53,7 +53,9 @@ sealed interface ThumbnailResult {
  *
  * Contract:
  * - [peek] is synchronous, allocation-free and safe on the main thread (memory cache only), so a
- *   cell can draw a cached bitmap in the same frame it is composed.
+ *   cell can draw a cached bitmap in the same frame it is composed. It may return a smaller cached
+ *   size (at least half the request) so density changes never flash placeholders; use
+ *   [isSharpEnough] to decide whether to [load] the proper size as well.
  * - [load] suspends; cancelling the caller's coroutine cancels the decode (CancellationSignal for
  *   provider thumbnails) before it consumes more resources.
  * - Concurrency is bounded per lane (thumbnail decode, full decode); excess requests queue by
@@ -68,7 +70,10 @@ interface ThumbnailPipeline {
     fun prefetch(requests: List<ThumbnailRequest>): PrefetchHandle
 
     /** Promote or demote queued work (e.g. prefetch becoming visible). No-op if already done. */
-    fun reprioritize(key: ThumbnailKey, priority: LoadPriority)
+    fun reprioritize(key: ThumbnailKey, widthPx: Int, heightPx: Int, priority: LoadPriority)
+
+    /** While true (finger down, fling, scrub) bulk work is held; visible and prefetch continue. */
+    fun setInteracting(active: Boolean)
 
     /** Respond to ComponentCallbacks2 levels: drop prefetch, then shrink memory cache. */
     fun onTrimMemory(level: Int)
@@ -76,4 +81,20 @@ interface ThumbnailPipeline {
 
 fun interface PrefetchHandle {
     fun cancel()
+}
+
+/**
+ * Decode sizes are quantized to 32px steps (at most 512px) so neighbouring cell sizes share cache
+ * entries, while a 3-column phone cell (about 340px) never pays for 512px pixels.
+ */
+object ThumbnailSizes {
+    const val STEP = 32
+    const val MAX = 512
+
+    fun bucketFor(px: Int): Int =
+        (((px.coerceAtLeast(1) + STEP - 1) / STEP) * STEP).coerceAtMost(MAX)
+
+    /** True when [bitmap] is sharp enough for a cell of [px] (no upgrade load needed). */
+    fun isSharpEnough(bitmap: Bitmap, px: Int): Boolean =
+        minOf(bitmap.width, bitmap.height) >= bucketFor(px) - STEP / 2
 }

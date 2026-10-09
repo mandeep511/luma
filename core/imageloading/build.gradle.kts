@@ -1,8 +1,17 @@
-// Bounded, prioritized, cancellable thumbnail pipeline. Interface first; the implementation
-// (provider thumbnails + size-targeted decode, optional Coil backend for the viewer) comes later.
-plugins { alias(libs.plugins.luma.android.library) }
+// Bounded, prioritized, cancellable thumbnail pipeline (provider thumbnails + cell-sized crops,
+// memory LRU + disk cache), plus the Compose painter/binder cells use. The binder is a plain
+// Modifier.Node, so this module needs Compose UI but not the Compose compiler.
+plugins {
+    alias(libs.plugins.luma.android.library)
+    alias(libs.plugins.luma.metro)
+}
 
 dependencies {
     api(projects.core.model)
     implementation(projects.core.common)
+    implementation(platform(libs.androidx.compose.bom))
+    api(libs.androidx.compose.ui)
+    implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.robolectric)
 }
