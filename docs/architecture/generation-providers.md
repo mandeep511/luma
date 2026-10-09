@@ -283,7 +283,7 @@ The Conductor already models a **Net lane** and has `MlTask.Generate(request, ta
 ### 3.5 Content and trust
 
 - Refusal (`ContentRefused`) is shown plainly; no auto-retry on another provider (would route around a safety filter and send data again).
-- Outputs get a visible "Generated" label always; if the provider/model watermarks (Gemini SynthID), keep that in provenance. We also write our own sidecar provenance (never claim an image is real).
+- Outputs carry an in-app "Generated" label (UI chip, never burned into pixels); if the provider/model watermarks (Gemini SynthID), keep that in provenance. We also write our own sidecar provenance (never claim an image is real).
 - Treat downloaded images as untrusted input (decode limits, no EXIF trust).
 
 ---
@@ -351,7 +351,7 @@ Extra UX that follows from the same principles:
 3. **Free retry framing.** Retry shows its cost again if the provider bills per attempt; shows "No charge for failed attempts" only on OpenRouter-kind (documented).
 4. **Preview first, then upgrade.** If a provider streams partial images, show them as soft-blurred frames under the existing collage; never replace the collage until Done. Otherwise an indeterminate quiet progress bar (screen 19's calm style), no fake percentages.
 5. **Compare.** Press-and-hold on the AI preview shows the collage (already in wardrobe-research); "Details may change" line stays.
-6. **Label.** Screen 20 chip becomes "Generated · OpenRouter · gemini-3.1-flash-image" (long press / "Details" expands: date, settings, cost, source items, "Watermarked (SynthID)"). On share/export the Generated chip is burned into metadata (XMP) and optionally a small visible mark (user setting, default on for sharing).
+6. **Label.** Screen 20 chip becomes "Generated · OpenRouter · gemini-3.1-flash-image" (long press / "Details" expands: date, settings, cost, source items, "Watermarked (SynthID)"). On share/export, provenance is written as metadata only: a C2PA manifest, IPTC DigitalSourceType `trainedAlgorithmicMedia` and XMP. No visible mark is ever added to pixels. Detection of AI images from other sources: `docs/research/ai-image-provenance.md`.
 7. **Sources.** "Source items" strip stays; tapping opens item detail with its source photos (no change). Provenance rows persist after the provider is deleted.
 8. **Retry options.** Retry sheet: *Same settings (new variation)* · *Different provider* · *Different model* · *Higher fidelity*. Variation count is explicit and each is a priced attempt.
 9. **Provider memory.** If the last two successful jobs for a feature used provider X, suggest making X first in the chain (one-time card).
@@ -431,6 +431,6 @@ Out of scope here: choosing the local model (ml-runtime §11), a Luma-hosted pro
 | DG4 | Default upload set: cutouts only (recommended) with "include original photo" per request as opt-in? | Yes. |
 | DG5 | Add Gemini native adapter in P1 (best documented multi-reference: up to 14) or leave to P4 behind OpenRouter? | P4; OpenRouter already reaches Gemini image models. |
 | DG6 | Offline queue default network: Wi-Fi only or any? | Wi-Fi only, changeable. |
-| DG7 | Burn a visible "Generated" mark into shared images by default? | Yes for share/export, XMP always. |
+| DG7 | Visible "Generated" mark on shared images? | Decided: no visible mark. Metadata provenance (C2PA + IPTC + XMP) always. |
 | DG8 | Spend defaults: ask above $0.25, monthly cap off until set? | Yes; first-run prompts for a cap. |
 | DG9 | Willing to rely on the deprecation-safe Keystore+Tink path (new dependency) vs raw Keystore AES-GCM? | Tink + DataStore. |
