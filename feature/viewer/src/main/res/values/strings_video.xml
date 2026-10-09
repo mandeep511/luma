@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Video playback in the viewer. -->
+    <string name="viewer_video_play">Play</string>
+    <string name="viewer_video_pause">Pause</string>
+    <string name="viewer_video_replay">Replay</string>
+    <string name="viewer_video_play_badge">Play video</string>
+    <string name="viewer_video_mute">Mute</string>
+    <string name="viewer_video_unmute">Unmute</string>
+    <string name="viewer_video_muted">Muted</string>
+    <string name="viewer_video_sound_on">Sound on</string>
+    <string name="viewer_video_position">Video position</string>
+    <!-- TalkBack state of the position rail, e.g. "0:24 of 1:12". -->
+    <string name="viewer_video_position_state">%1$s of %2$s</string>
+    <string name="viewer_video_forward_10">Forward 10 seconds</string>
+    <string name="viewer_video_back_10">Back 10 seconds</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="viewer_back">Back</string>
+    <string name="viewer_more_options">More options</string>
+    <string name="viewer_share">Share</string>
+    <string name="viewer_edit">Edit</string>
+    <string name="viewer_favourite">Favorite</string>
+    <string name="viewer_unfavourite">Remove from favorites</string>
+    <string name="viewer_favourited">Added to favorites</string>
+    <string name="viewer_more">More</string>
+    <string name="viewer_share_chooser">Share photo</string>
+    <string name="viewer_details">Details</string>
+    <string name="viewer_open_with">Open with…</string>
+    <string name="viewer_set_as">Use as wallpaper or contact photo</string>
+    <string name="viewer_slideshow">Slideshow</string>
+    <string name="viewer_copy_text">Copy text</string>
+    <string name="viewer_coming_later">Coming in a later build</string>
+    <string name="viewer_date_unknown">Date unknown</string>
+    <string name="viewer_photo_description">Photo, %1$s</string>
+    <string name="viewer_video_description">Video, %1$s</string>
+    <string name="viewer_action_next">Next photo</string>
+    <string name="viewer_action_previous">Previous photo</string>
+    <string name="viewer_action_fit">Fit to screen</string>
+    <string name="viewer_action_zoom_in">Zoom in</string>
+    <string name="viewer_action_show_details">Show details</string>
+    <string name="viewer_action_close_details">Close details</string>
+    <string name="viewer_action_toggle_chrome">Show or hide controls</string>
+    <string name="viewer_zoomed">Zoomed in</string>
+    <string name="viewer_missing">This photo is no longer available</string>
+    <string name="viewer_no_app">No app can open this</string>
+</resources>

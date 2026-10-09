@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Details sheet chrome (docs/design/viewer-details.md). Fact sentences are built by DetailsCopy. -->
+<resources>
+    <string name="details_close">Close details</string>
+    <string name="details_back">Back</string>
+    <string name="details_print_open">%1$s. Details open</string>
+    <string name="details_place">Place</string>
+    <string name="details_people">People</string>
+    <string name="details_in_this_photo">In this photo</string>
+    <string name="details_items_in_preview">Items in this preview</string>
+    <string name="details_open_in_maps">Open in Maps</string>
+    <string name="details_edit_location">Edit location</string>
+    <string name="details_remove_location">Remove location from shared copies</string>
+    <string name="details_tag">Tag</string>
+    <string name="details_tag_description">Tag someone Gallery missed</string>
+    <string name="details_outlined">%1$s, outlined in the photo</string>
+    <string name="details_things_evidence">Recognised on this phone. Tap one to see where it is, then find more like it.</string>
+    <string name="details_copy_text">Copy text</string>
+    <string name="details_select_text">Select text</string>
+    <string name="details_share_safely">Share safely</string>
+    <string name="details_understand_now">Understand this photo now</string>
+    <string name="details_row_similar">Similar and copies</string>
+    <string name="details_row_lives">Where it lives</string>
+    <string name="details_row_edits">Edits</string>
+    <string name="details_row_ai">AI info</string>
+    <string name="details_row_file">File and camera</string>
+    <string name="details_expand_date">Expand date details</string>
+    <string name="details_check_google">Check with Google…</string>
+    <string name="details_check_openai">Check with OpenAI…</string>
+    <string name="details_compare">Compare</string>
+    <string name="details_review_copies">Review copies</string>
+    <string name="details_similar_caption">Similar means it looks alike. Exact copy means the bytes match. Only exact copies are offered for cleanup.</string>
+    <string name="details_folder">Folder</string>
+    <string name="details_storage">Storage</string>
+    <string name="details_collections">Collections</string>
+    <string name="details_hidden_folder">This folder is hidden from All.</string>
+    <string name="details_open_folder">Open folder</string>
+    <string name="details_add_to_collection">Add to collection</string>
+    <string name="details_revert">Revert to original</string>
+    <string name="details_reapply">Reapply edits</string>
+    <string name="details_open_editor">Open in editor</string>
+    <string name="details_edits_caption">The original file is unchanged. Other apps see the original; Gallery shows this version.</string>
+    <string name="details_not_edited_caption">Edits you make in Gallery are kept as a recipe. The original file stays untouched.</string>
+    <string name="details_edits_locked">Reconnect the SD card to revert or change edits.</string>
+    <string name="details_copy_all">Copy all details</string>
+    <string name="details_date_helper">Gallery keeps your change in its own records. The file isn\'t rewritten unless you choose Write to file.</string>
+    <string name="details_none">None</string>
+</resources>
