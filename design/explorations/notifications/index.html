@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery · Notifications</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,300..700&display=swap">
+<style>
+  body { min-height: 100dvh; }
+  .page { display: grid; grid-template-columns: minmax(440px, 1fr) minmax(360px, 500px); gap: 48px; max-width: 1220px; margin: 0 auto; padding: 32px 32px 64px; align-items: start; }
+  .stage { display: grid; justify-items: center; gap: 16px; position: sticky; top: 24px; }
+  .notes h1 { font: var(--type-headline); margin: 0 0 4px; }
+  .lede { color: var(--secondary); margin: 0 0 20px; max-width: 56ch; }
+  .lbl { font: 500 12px/16px var(--font-sans); color: var(--secondary); display: block; margin-bottom: 8px; }
+  .seg { display: inline-grid; grid-auto-flow: column; background: var(--surface); border: 1px solid var(--divider); border-radius: 14px; padding: 3px; gap: 2px; }
+  .seg button { font: 500 13px/18px var(--font-sans); color: var(--content); border: 0; background: transparent; padding: 8px 12px; border-radius: 11px; cursor: pointer; min-height: 38px; }
+  .seg button[aria-pressed="true"] { background: var(--sand); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ctl { margin-bottom: 18px; }
+  .row-ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .fam { border-top: 1px solid var(--divider); padding: 12px 0; display: grid; gap: 8px; }
+  .fam-h { display: flex; align-items: center; gap: 10px; }
+  .fam-h b { font: 500 15px/20px var(--font-sans); flex: 1; }
+  .fam-h .ch { font: var(--type-caption); color: var(--secondary); }
+  .states { display: flex; flex-wrap: wrap; gap: 6px; }
+  .states button { font: 400 13px/18px var(--font-sans); border: 0; border-radius: 999px; padding: 6px 11px; background: transparent; box-shadow: inset 0 0 0 1px var(--outline); color: var(--content); cursor: pointer; min-height: 32px; }
+  .states button[aria-pressed="true"] { background: var(--sand); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .tgl { width: 44px; height: 26px; border-radius: 99px; border: 0; position: relative; background: transparent; box-shadow: inset 0 0 0 2px var(--outline); cursor: pointer; flex: none; }
+  .tgl::after { content: ""; position: absolute; left: 6px; top: 6px; width: 14px; height: 14px; border-radius: 99px; background: var(--outline); transition: all 160ms var(--ease-standard); }
+  .tgl[aria-checked="true"] { background: var(--sand); box-shadow: inset 0 0 0 2px var(--accent); }
+  .tgl[aria-checked="true"]::after { left: 22px; top: 3px; width: 20px; height: 20px; background: var(--content); }
+  .btn { font: 500 14px/20px var(--font-sans); color: var(--content); background: var(--sand); border: 0; border-radius: 999px; padding: 10px 16px; cursor: pointer; min-height: 40px; }
+  .btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--outline); }
+  .meta-card { background: var(--surface); border: 1px solid var(--divider); border-radius: 16px; padding: 16px 18px; margin: 8px 0 18px; }
+  .meta-card h2 { font: var(--type-title); margin: 0 0 6px; }
+  .meta-card dl { display: grid; grid-template-columns: 108px 1fr; gap: 6px 12px; margin: 0; font: var(--type-body); }
+  .meta-card dt { color: var(--secondary); }
+  .meta-card dd { margin: 0; }
+  @media (max-width: 980px) { .page { grid-template-columns: 1fr; } .stage { position: static; } }
+
+  /* ---------- Android system chrome (system colours, not Gallery tokens) ---------- */
+  .phone { --sys-font: "Roboto Flex", "Google Sans", system-ui, sans-serif;
+    --wall-a: #C9A27C; --wall-b: #6E5A4C; --wall-c: #2E2A2B;
+    --shade: rgba(246, 240, 234, .94); --card: #FFFBF7; --card-2: #F7F1EB; --on: #1F1B17; --on-2: #50453B; --on-3: #83776B;
+    --tile: #E9DFD5; --tile-on: #7B5734; --tile-on-ink: #FFFFFF; --app: #7A542E; --app-ink: #FFFFFF; --track: #E5D9CC; --btn: #EFE4D8; --divline: rgba(31,27,23,.08);
+    font-family: var(--sys-font); }
+  html.dark .phone { --shade: rgba(20, 17, 15, .95); --card: #2A2520; --card-2: #231F1B; --on: #EEE2D7; --on-2: #D3C4B6; --on-3: #A3968A; --tile: #3A332C; --tile-on: #E7C29B; --tile-on-ink: #3A2715; --app: #CFA373; --app-ink: #2A1B0C; --track: #463D35; --btn: #3B342D; --divline: rgba(255,255,255,.07); }
+  .wall { position: absolute; inset: 0; background:
+      radial-gradient(120% 70% at 20% 10%, var(--wall-a), transparent 60%),
+      radial-gradient(90% 60% at 90% 80%, #8F6A55, transparent 60%),
+      linear-gradient(170deg, var(--wall-b), var(--wall-c)); }
+  .wall::after { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 40% at 70% 30%, rgba(255,230,200,.35), transparent 70%); }
+  .sb { position: absolute; inset: 0 0 auto 0; height: 40px; display: flex; align-items: center; padding: 0 22px; gap: 8px; font: 500 14px/20px var(--sys-font); z-index: 20; color: var(--sb-ink, #fff); }
+  .sb .r { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .sb .ico-s { width: 16px; height: 16px; opacity: .95; }
+  .chip-live { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 6px; border-radius: 99px; background: var(--app); color: var(--app-ink); font: 600 13px/16px var(--sys-font); }
+  .chip-live svg { width: 16px; height: 16px; }
+  .home { position: absolute; inset: 0; }
+  .home .apps { position: absolute; left: 24px; right: 24px; bottom: 120px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 0; justify-items: center; }
+  .home .apps i { width: 56px; height: 56px; border-radius: 99px; background: rgba(255,255,255,.22); display: block; }
+  .home .apps i.gal { background: #F6F2EB; display: grid; place-items: center; color: #7A542E; }
+  .home .search { position: absolute; left: 24px; right: 24px; bottom: 44px; height: 52px; border-radius: 99px; background: rgba(255,255,255,.22); }
+  .home .date { position: absolute; left: 28px; top: 84px; color: #fff; font: 400 18px/24px var(--sys-font); }
+  .home .hint { position: absolute; left: 0; right: 0; top: 46px; text-align: center; font: 500 12px/16px var(--sys-font); color: rgba(255,255,255,.75); }
+
+  .shade { position: absolute; inset: 0; background: var(--shade); overflow-y: auto; scrollbar-width: none; padding: 40px 12px 40px; color: var(--on); backdrop-filter: none; }
+  .shade::-webkit-scrollbar { display: none; }
+  .qs-head { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px 14px; }
+  .qs-head .clock { font: 400 44px/48px var(--sys-font); letter-spacing: -1px; }
+  .qs-head .day { font: 500 15px/20px var(--sys-font); color: var(--on-2); }
+  .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 0 4px; }
+  .tile { height: 64px; border-radius: 22px; background: var(--tile); display: flex; align-items: center; gap: 10px; padding: 0 14px; font: 500 14px/18px var(--sys-font); }
+  .tile small { display: block; font: 400 12px/16px var(--sys-font); color: var(--on-2); }
+  .tile.on { background: var(--tile-on); color: var(--tile-on-ink); }
+  .tile.on small { color: inherit; opacity: .8; }
+  .tile svg { width: 22px; height: 22px; flex: none; }
+  .bright { height: 44px; border-radius: 22px; margin: 8px 4px 0; background: var(--tile); position: relative; overflow: hidden; }
+  .bright::before { content: ""; position: absolute; inset: 0 40% 0 0; background: var(--tile-on); border-radius: 22px; opacity: .9; }
+  .qs-foot { display: flex; justify-content: space-between; align-items: center; padding: 10px 8px 4px; font: 500 13px/16px var(--sys-font); color: var(--on-2); }
+  .active-apps { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--on-3); }
+  .sec-h { display: flex; justify-content: space-between; align-items: center; padding: 16px 14px 8px; font: 500 14px/20px var(--sys-font); color: var(--on-2); }
+  .sec-h button { border: 0; background: none; color: var(--on-2); width: 32px; height: 32px; border-radius: 99px; display: grid; place-items: center; cursor: pointer; }
+  .stack { display: grid; gap: 2px; }
+  .n { background: var(--card); border-radius: 6px; padding: 14px 14px 14px 12px; display: grid; grid-template-columns: 40px 1fr auto; gap: 0 12px; cursor: pointer; position: relative; transition: background 120ms; }
+  .n:first-child { border-top-left-radius: 26px; border-top-right-radius: 26px; }
+  .n:last-child { border-bottom-left-radius: 26px; border-bottom-right-radius: 26px; }
+  .n:active { background: var(--card-2); }
+  .n .ai { width: 40px; height: 40px; border-radius: 99px; background: var(--app); color: var(--app-ink); display: grid; place-items: center; }
+  .n .ai svg { width: 22px; height: 22px; }
+  .n .hd { font: 400 12px/16px var(--sys-font); color: var(--on-2); display: none; margin-bottom: 2px; }
+  .n.x .hd { display: block; }
+  .n .tt { font: 600 15px/20px var(--sys-font); display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+  .n .tt span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .n.x .tt span:first-child { white-space: normal; }
+  .n .tt time { font: 400 12px/16px var(--sys-font); color: var(--on-3); flex: none; }
+  .n.x .tt time { display: none; }
+  .n .tx { font: 400 14px/20px var(--sys-font); color: var(--on-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .n.x .tx { white-space: normal; }
+  .n .side { display: flex; gap: 8px; align-items: start; }
+  .n .li { width: 40px; height: 40px; border-radius: 10px; overflow: hidden; }
+  .n.x .li.bp { display: none; }
+  .n .li svg, .bigpic svg { width: 100%; height: 100%; display: block; }
+  .n .exp { width: 30px; height: 24px; border-radius: 99px; background: var(--btn); display: grid; place-items: center; border: 0; color: var(--on); cursor: pointer; font: 500 12px/14px var(--sys-font); gap: 2px; grid-auto-flow: column; padding: 0 6px; min-width: 30px; }
+  .n .exp svg { width: 16px; height: 16px; transition: transform 200ms var(--ease-standard); }
+  .n.x .exp svg { transform: rotate(180deg); }
+  .n .body { grid-column: 2 / 4; }
+  .bigpic { display: none; margin-top: 10px; height: 168px; border-radius: 14px; overflow: hidden; }
+  .n.x .bigpic { display: block; }
+  .acts { display: none; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .n.x .acts { display: flex; }
+  .acts button { border: 0; background: var(--btn); color: var(--on); font: 500 14px/18px var(--sys-font); padding: 9px 14px; border-radius: 99px; cursor: pointer; min-height: 38px; }
+  .acts button:active { filter: brightness(.95); }
+  .pg { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+  .pg .trk { flex: 1; position: relative; height: 8px; display: flex; gap: 3px; }
+  .pg .seg { flex: var(--w); height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; position: relative; border: 0; padding: 0; display: block; }
+  .pg .seg i { position: absolute; inset: 0 auto 0 0; width: var(--f); background: var(--app); border-radius: 99px; transition: width 400ms linear; }
+  .pg .pt { position: absolute; top: 50%; width: 6px; height: 6px; border-radius: 99px; background: var(--card); box-shadow: 0 0 0 2px var(--app); transform: translate(-50%, -50%); }
+  .pg .tk { position: absolute; top: 50%; width: 22px; height: 22px; border-radius: 99px; background: var(--app); color: var(--app-ink); display: grid; place-items: center; transform: translate(-50%, -50%); transition: left 400ms linear; box-shadow: 0 0 0 3px var(--card); }
+  .pg .tk svg { width: 14px; height: 14px; }
+  .pg.ind .seg i { width: 30%; animation: ind 1.6s var(--ease-standard) infinite; }
+  @keyframes ind { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  .pg .pct { font: 500 12px/16px var(--sys-font); color: var(--on-2); min-width: 30px; text-align: right; }
+  .grp-sum .tx { white-space: normal; }
+  .childs { display: none; margin-top: 8px; border-top: 1px solid var(--divline); }
+  .n.x .childs { display: block; }
+  .childs .c { padding: 10px 0 2px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+  .childs .c b { font: 600 14px/18px var(--sys-font); }
+  .childs .c span { font: 400 13px/18px var(--sys-font); color: var(--on-2); grid-column: 1; }
+  .empty-shade { text-align: center; color: var(--on-2); padding: 32px 0; font: 400 14px/20px var(--sys-font); }
+  .manage { display: flex; justify-content: space-between; padding: 14px 10px; }
+  .manage button { border: 0; border-radius: 99px; background: var(--btn); color: var(--on); padding: 8px 14px; font: 500 13px/16px var(--sys-font); }
+
+  /* lock screen */
+  .lock { position: absolute; inset: 0; color: #fff; padding: 40px 12px; overflow-y: auto; scrollbar-width: none; }
+  .lock::-webkit-scrollbar { display: none; }
+  .lock .lk-clock { text-align: center; margin: 54px 0 4px; font: 300 96px/96px var(--sys-font); letter-spacing: -3px; }
+  .lock .lk-day { text-align: center; font: 500 16px/22px var(--sys-font); margin-bottom: 28px; opacity: .92; }
+  .lock .n { background: rgba(255,251,247,.86); color: #1F1B17; }
+  html.dark .lock .n { background: rgba(32,28,24,.86); color: #EEE2D7; }
+  .lock .n .tx { color: inherit; opacity: .78; }
+  .lock .lk-foot { position: absolute; left: 0; right: 0; bottom: 30px; display: flex; justify-content: space-between; padding: 0 40px; }
+  .lock .lk-foot i { width: 52px; height: 52px; border-radius: 99px; background: rgba(255,255,255,.18); display: block; }
+  .lock .lk-icons { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+  .lock .lk-icons span { width: 28px; height: 28px; border-radius: 99px; background: rgba(255,255,255,.2); display: grid; place-items: center; }
+  .lock .lk-icons svg { width: 16px; height: 16px; }
+
+  /* settings */
+  .settings { position: absolute; inset: 0; background: var(--card-2); color: var(--on); overflow-y: auto; padding: 40px 0 32px; scrollbar-width: none; }
+  .settings::-webkit-scrollbar { display: none; }
+  .settings h2 { font: 400 32px/40px var(--sys-font); margin: 44px 24px 6px; }
+  .settings .appline { display: flex; gap: 12px; align-items: center; padding: 0 24px 16px; color: var(--on-2); font: 400 14px/20px var(--sys-font); }
+  .settings .appline i { width: 32px; height: 32px; border-radius: 99px; background: #F6F2EB; display: grid; place-items: center; color: #7A542E; }
+  .set-grp { margin: 0 16px 16px; background: var(--card); border-radius: 24px; overflow: hidden; }
+  .set-grp h3 { font: 500 14px/20px var(--sys-font); color: var(--app); margin: 0; padding: 16px 20px 4px; }
+  .set-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 14px 20px; align-items: center; }
+  .set-row + .set-row { border-top: 1px solid var(--divline); }
+  .set-row b { font: 400 16px/22px var(--sys-font); }
+  .set-row span { font: 400 13px/18px var(--sys-font); color: var(--on-2); grid-column: 1; }
+  .ssw { width: 52px; height: 32px; border-radius: 99px; background: var(--app); position: relative; grid-row: span 2; }
+  .ssw::after { content: ""; position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; border-radius: 99px; background: var(--app-ink); }
+  .ssw.off { background: transparent; box-shadow: inset 0 0 0 2px var(--on-3); }
+  .ssw.off::after { right: auto; left: 8px; top: 8px; width: 16px; height: 16px; background: var(--on-3); }
+  .reduce * { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="stage">
+    <div class="phone" id="phone" aria-label="Android phone prototype"></div>
+    <div class="row-ctl">
+      <button class="btn" id="play">Play progress</button>
+      <button class="btn ghost" id="expandAll">Expand all</button>
+    </div>
+  </div>
+  <aside class="notes">
+    <h1>Notifications</h1>
+    <p class="lede">One family, one voice: quiet by default, specific about what is happening and what it will cost, and always one tap from the setting that controls it. Gallery never asks for attention it hasn't earned.</p>
+    <div class="ctl"><span class="lbl">Surface</span>
+      <div class="seg" id="modeSeg" role="group" aria-label="Surface">
+        <button data-mode="status" aria-pressed="false">Status bar</button>
+        <button data-mode="shade" aria-pressed="true">Shade</button>
+        <button data-mode="lock" aria-pressed="false">Lock screen</button>
+        <button data-mode="settings" aria-pressed="false">Channels</button>
+      </div>
+    </div>
+    <div class="ctl"><span class="lbl">System</span>
+      <div class="row-ctl">
+        <div class="seg" id="themeSeg" role="group" aria-label="Theme"><button data-theme="light" aria-pressed="true">Light</button><button data-theme="dark" aria-pressed="false">Dark</button></div>
+        <span style="display:flex;gap:8px;align-items:center;font:var(--type-caption);color:var(--secondary)"><button class="tgl" role="switch" aria-checked="true" id="liveTgl" aria-label="Allow Live Updates"></button>Live Updates allowed</span>
+        <span style="display:flex;gap:8px;align-items:center;font:var(--type-caption);color:var(--secondary)"><button class="tgl" role="switch" aria-checked="true" id="privTgl" aria-label="Hide sensitive content on lock screen"></button>Hide sensitive on lock screen</span>
+      </div>
+    </div>
+    <div class="meta-card" id="meta"><h2>Tap a notification</h2><p style="margin:0;color:var(--secondary)">Its channel, importance, service type and deep link appear here.</p></div>
+    <span class="lbl">Notifications and their states (toggle a family to post or remove it)</span>
+    <div id="fams"></div>
+  </aside>
+</div>
+
+<script>
+const I = {
+  g:'<path d="M5 6.5h14v11H5Z"/><path d="m5 15 4-4 3 3 2.5-2.5L19 15"/><circle cx="15.5" cy="9.5" r="1.3"/>',
+  sparkle:'<path d="M12 3.5c.7 4.4 2.6 6.3 7 7-4.4.7-6.3 2.6-7 7-.7-4.4-2.6-6.3-7-7 4.4-.7 6.3-2.6 7-7Z"/>',
+  down:'<path d="M12 4v11M7 10l5 5 5-5M5 19.5h14"/>',
+  folder:'<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/>',
+  hanger:'<path d="M12 7.5a2 2 0 1 1 2-2c0 1-.8 1.4-1.4 1.8-.4.3-.6.6-.6 1V9l8.3 6.2c.8.6.4 1.8-.6 1.8H4.3c-1 0-1.4-1.2-.6-1.8L12 9"/>',
+  trash:'<path d="M5 7h14M10 4h4M7 7l1 12.5h8L17 7"/>',
+  key:'<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  sd:'<path d="M8 3.5h8.5a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V8.5Z"/><path d="M10 3.5V7M13 3.5V7M16 3.5V7"/>',
+  exp:'<path d="M12 15V4M7 9l5-5 5 5M5 19.5h14"/>',
+  chev:'<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>',
+  wifi:'<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.5a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/>',
+  bt:'<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',
+  torch:'<path d="M8 3.5h8v4l-2 3v10h-4v-10l-2-3Z"/>',
+  moon:'<path d="M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5Z"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/>',
+  close:'<path d="M6 6l12 12M18 6 6 18"/>',
+  bat:'<rect x="7" y="4.5" width="10" height="16" rx="2"/><path d="M10 2.5h4"/>',
+};
+const ico = (n, s = 24, sw = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
+const thumb = kind => {
+  if (kind === 'beach') return `<svg viewBox="0 0 80 80" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="tb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EAB48A"/><stop offset=".55" stop-color="#F3B47A"/><stop offset=".56" stop-color="#A9806D"/><stop offset=".7" stop-color="#8E7468"/><stop offset=".71" stop-color="#D7AE86"/></linearGradient></defs><rect width="80" height="80" fill="url(#tb)"/><circle cx="26" cy="36" r="6" fill="#FFF0D0"/><path d="M50 80c-2-16 1-30 12-32 10 2 14 16 13 32Z" fill="#F7EFE4"/><circle cx="62" cy="40" r="6" fill="#A8745A"/></svg>`;
+  if (kind === 'flatlay') return `<svg viewBox="0 0 80 80" preserveAspectRatio="xMidYMid slice"><rect width="80" height="80" fill="#E9DCCB"/><path d="M24 10l-12 7 4 10 5-2v22h28V25l5 2 4-10-12-7c-2 4-5 6-11 6s-9-2-11-6Z" fill="#F7F1E7" stroke="#D8CBB8"/><path d="M28 52h22l3 26h-10l-3-18-3 18h-10Z" fill="#5A7392"/><rect x="58" y="56" width="9" height="20" rx="4" fill="#9A6A45"/><rect x="69" y="54" width="9" height="20" rx="4" fill="#9A6A45"/></svg>`;
+  if (kind === 'stack') return `<svg viewBox="0 0 80 80" preserveAspectRatio="xMidYMid slice"><rect width="80" height="80" fill="#3B3127"/><rect x="8" y="14" width="44" height="52" rx="5" fill="#8C6A7E" transform="rotate(-8 30 40)"/><rect x="22" y="12" width="46" height="56" rx="5" fill="#EAB48A"/><circle cx="38" cy="32" r="5" fill="#FFF0D0"/><rect x="22" y="44" width="46" height="24" fill="#B98C66"/></svg>`;
+  return '';
+};
+
+/* ===== families: each state is the full notification contract ===== */
+const CH = {
+  understanding:{ n:'Photo understanding', imp:'Low (silent)', sec:'silent' },
+  downloads:{ n:'Model downloads', imp:'Low (silent)', sec:'silent' },
+  files:{ n:'Moves, copies and exports', imp:'Low (silent)', sec:'silent' },
+  previews_progress:{ n:'Previews in progress', imp:'Low (silent)', sec:'silent' },
+  previews_ready:{ n:'Finished previews', imp:'Default, no sound', sec:'alert' },
+  attention:{ n:'Needs your attention', imp:'Default, no sound', sec:'alert' },
+  storage:{ n:'Storage and access', imp:'Low (silent)', sec:'silent' },
+  trash:{ n:'Trash reminders', imp:'Low (silent)', sec:'silent' },
+};
+let charging = true;
+const F = {
+ index: { name:'Photo understanding', on:true, st:'running', states:{
+   running:{ ch:'understanding', ic:'sparkle', sub:'Photo understanding', t:'Understanding your photos', x:() => `${fmt(v('index'))} of 8,240. ${charging ? 'Runs only while charging.' : 'Pauses below 50% battery.'}`, xl:() => `The last 12 months are ready to search. Older photos follow. ${charging ? 'Runs only while charging.' : 'Keeps going on battery until 50%.'}`, prog:{ max:8240, from:4200, rate:9, points:[2310], tracker:'sparkle' }, acts:() => ['Pause', charging ? 'Also on battery' : 'Only while charging'], ongoing:true, fgs:'mediaProcessing (user-started "Finish now"); otherwise WorkManager with no notification', link:'gallery://settings/understanding', pub:{ t:'Understanding your photos', x:'In progress' }, chip:null },
+   sd:{ ch:'understanding', ic:'sparkle', sub:'Photo understanding', t:'Adding photos from SD card', x:() => `${fmt(Math.round((v('index') - 4200) / 4) + 86)} of 1,204. Your other photos are done.`, prog:{ max:1204, from:86, rate:3, tracker:'sd' }, acts:() => ['Pause'], ongoing:true, fgs:'mediaProcessing', link:'gallery://settings/understanding', pub:{ t:'Adding photos', x:'In progress' } },
+   waiting:{ ch:'understanding', ic:'bat', sub:'Photo understanding', t:'Continues when charging', x:'4,200 of 8,240 done. Search already works for these.', acts:() => ['Settings'], fgs:'none (service stopped; posted once, times out after 2 h)', link:'gallery://settings/understanding', timeout:'2 h', pub:{ t:'Photo understanding', x:'Waiting' } },
+   cool:{ ch:'understanding', ic:'sparkle', sub:'Photo understanding', t:'Paused to keep your phone cool', x:'4,200 of 8,240 done. Continues on its own when it cools down.', acts:() => ['Settings'], fgs:'none (service stopped; times out after 2 h)', link:'gallery://settings/understanding', timeout:'2 h', pub:{ t:'Photo understanding', x:'Paused' } },
+   paused:{ ch:'understanding', ic:'sparkle', sub:'Photo understanding', t:'Photo understanding paused', x:'4,200 of 8,240 done. Resume here or from Explore.', acts:() => ['Resume'], fgs:'none (user paused; times out after 1 h)', link:'gallery://explore/index', timeout:'1 h', pub:{ t:'Photo understanding', x:'Paused' } },
+   done:{ ch:'understanding', ic:'sparkle', sub:'Photo understanding', t:'Your photos are ready to search', x:'8,240 photos understood, including people and text.', acts:() => ['Try search'], fgs:'none (first full index only; times out after 4 h)', link:'gallery://search', timeout:'4 h', pub:{ t:'Photo understanding', x:'Finished' } },
+ }},
+ model: { name:'Model pack download', on:true, st:'downloading', states:{
+   downloading:{ ch:'downloads', ic:'down', sub:'Model downloads', t:'Downloading search pack', x:() => `${fmt(Math.round(v('model')))} MB of 590 MB, on Wi-Fi`, prog:{ max:590, from:312, rate:4, tracker:'down' }, acts:() => ['Pause', 'Cancel'], ongoing:true, fgs:'User-initiated data transfer job (JobScheduler, setUserInitiated)', link:'gallery://settings/models', pub:{ t:'Downloading', x:'In progress' } },
+   wifi:{ ch:'downloads', ic:'wifi', sub:'Model downloads', t:'Search pack is waiting for Wi-Fi', x:'312 MB of 590 MB downloaded. The rest needs 278 MB.', prog:{ max:590, from:312, rate:0 }, acts:() => ['Use mobile data', 'Cancel'], ongoing:false, fgs:'Job waiting on an unmetered network', link:'gallery://settings/models', pub:{ t:'Download waiting', x:'Waiting for Wi-Fi' } },
+   verifying:{ ch:'downloads', ic:'down', sub:'Model downloads', t:'Checking search pack', x:'Making sure the download is complete and unchanged.', prog:{ ind:true }, acts:() => [], ongoing:true, fgs:'Same job, verify step', link:'gallery://settings/models', pub:{ t:'Downloading', x:'Checking' } },
+   ready:{ ch:'downloads', ic:'sparkle', sub:'Model downloads', t:'Search pack ready', x:'Search by description works on this phone now.', acts:() => ['Try search'], fgs:'none (times out after 4 h)', link:'gallery://search', timeout:'4 h', pub:{ t:'Download finished', x:'' } },
+   failed:{ ch:'attention', ic:'down', sub:'Model downloads', t:'Search pack didn\'t download', x:'It needs 590 MB free. 212 MB is available.', acts:() => ['Free up space', 'Retry'], fgs:'none', link:'gallery://settings/models', pub:{ t:'Download stopped', x:'' } },
+ }},
+ gen: { name:'Outfit preview generation', on:true, st:'queued', states:{
+   queued:{ ch:'previews_progress', ic:'hanger', sub:'Previews in progress', t:'Beach evening preview is waiting for Wi-Fi', x:'Sends 3 item cutouts to OpenRouter when you\'re on Wi-Fi.', li:'flatlay', acts:() => ['Network settings', 'Cancel'], fgs:'WorkManager, NetworkType.UNMETERED', link:'gallery://settings/generation/network', pub:{ t:'Preview waiting', x:'' } },
+   sending:{ ch:'previews_progress', ic:'hanger', sub:'Previews in progress', t:'Creating Beach evening preview', x:'Sending 3 item cutouts to OpenRouter, 1.2 MB', li:'flatlay', prog:{ max:100, from:8, rate:1.6, segs:[[30, 'Send'], [55, 'Create'], [15, 'Save']], points:[30, 85], tracker:'hanger', cap:30 }, acts:() => ['Cancel'], ongoing:true, promote:true, chipText:'Sending', fgs:'User-initiated data transfer job', link:'gallery://outfit/beach-evening', pub:{ t:'Creating a preview', x:'Sending' } },
+   creating:{ ch:'previews_progress', ic:'hanger', sub:'Previews in progress', t:'Creating Beach evening preview', x:'OpenRouter is making it. Usually under a minute.', li:'flatlay', prog:{ max:100, from:34, rate:.6, segs:[[30, 'Send'], [55, 'Create'], [15, 'Save']], points:[30, 85], tracker:'hanger', cap:84 }, acts:() => ['Cancel'], ongoing:true, promote:true, chipText:'Creating', fgs:'User-initiated data transfer job', link:'gallery://outfit/beach-evening', pub:{ t:'Creating a preview', x:'In progress' } },
+   ready:{ ch:'previews_ready', ic:'hanger', sub:'Finished previews', t:'Beach evening preview is ready', x:'Flat-lay from 3 items. Generated image; details may differ.', li:'flatlay', big:'flatlay', acts:() => ['Open', 'Retry'], fgs:'none (times out after 24 h)', link:'gallery://outfit/beach-evening/preview/2', timeout:'24 h', pub:{ t:'A preview is ready', x:'' } },
+   failed:{ ch:'attention', ic:'hanger', sub:'Previews in progress', t:'Beach evening preview wasn\'t created', x:'OpenRouter didn\'t respond in 2 minutes. Nothing was saved; your collage is unchanged.', li:'flatlay', acts:() => ['Try again', 'Use another model'], fgs:'none', link:'gallery://outfit/beach-evening/retry', pub:{ t:'A preview wasn\'t created', x:'' } },
+   approval:{ ch:'attention', ic:'hanger', sub:'Previews in progress', t:'Beach evening preview needs your OK', x:'Estimated $0.31, above your $0.25 ask-first limit. It won\'t send until you confirm.', li:'flatlay', acts:() => ['Review'], fgs:'none (queued item held)', link:'gallery://outfit/beach-evening/confirm', pub:{ t:'A preview needs your OK', x:'' } },
+ }},
+ ops: { name:'Move, copy and import', on:true, st:'moving', states:{
+   moving:{ ch:'files', ic:'folder', sub:'Moves, copies and exports', t:'Moving 480 photos to Goa 2026', x:() => `${fmt(Math.round(v('ops')))} of 480, about ${Math.max(1, Math.ceil((480 - v('ops')) / 120))} min left`, li:'beach', prog:{ max:480, from:212, rate:2, tracker:'folder' }, acts:() => ['Stop'], ongoing:true, promote:true, chipText:() => `${Math.round(v('ops') / 4.8)}%`, fgs:'dataSync foreground service (user-started; Android 15 caps at 6 h per day)', link:'gallery://activity/op-4471', pub:{ t:'Moving photos', x:() => `${Math.round(v('ops') / 4.8)}%` } },
+   done:{ ch:'files', ic:'folder', sub:'Moves, copies and exports', t:'Moved 480 photos to Goa 2026', x:'They\'re out of Camera now. Undo works for the next hour.', li:'beach', acts:() => ['Undo', 'Open folder'], fgs:'none (times out after 1 h, when Undo expires)', link:'gallery://folder/goa-2026', timeout:'1 h', pub:{ t:'Move finished', x:'' } },
+   partial:{ ch:'attention', ic:'folder', sub:'Moves, copies and exports', t:'Moved 476 of 480 photos to Goa 2026', x:'4 weren\'t moved: Goa 2026 already has files with those names. They\'re still in Camera.', li:'beach', acts:() => ['Review 4', 'Open folder'], fgs:'none', link:'gallery://activity/op-4471', pub:{ t:'Move finished with problems', x:'' } },
+   stopped:{ ch:'files', ic:'folder', sub:'Moves, copies and exports', t:'Move stopped', x:'212 of 480 moved to Goa 2026. The other 268 are still in Camera.', li:'beach', acts:() => ['Finish moving', 'Undo 212'], fgs:'none (times out after 1 h)', link:'gallery://activity/op-4471', timeout:'1 h', pub:{ t:'Move stopped', x:'' } },
+   sdgone:{ ch:'attention', ic:'sd', sub:'Moves, copies and exports', t:'Copy paused: SD card removed', x:'212 of 480 copied. Put the card back to continue. Nothing was lost.', li:'beach', prog:{ max:480, from:212, rate:0 }, acts:() => ['Cancel copy'], fgs:'Service stopped; operation journal resumes when the card returns', link:'gallery://activity/op-4472', pub:{ t:'Copy paused', x:'' } },
+   importing:{ ch:'files', ic:'sd', sub:'Moves, copies and exports', t:'Importing from SD card', x:() => `${fmt(Math.round(v('ops') * 2.5))} of 1,204 copied to DCIM/Imported`, prog:{ max:480, from:212, rate:2, tracker:'sd' }, acts:() => ['Stop'], ongoing:true, promote:true, chipText:() => `${Math.round(v('ops') / 4.8)}%`, fgs:'dataSync foreground service', link:'gallery://activity/op-4473', pub:{ t:'Importing photos', x:'In progress' } },
+   imported:{ ch:'files', ic:'sd', sub:'Moves, copies and exports', t:'Imported 1,204 photos', x:'From SD card into DCIM/Imported. The card wasn\'t changed.', li:'stack', acts:() => ['View'], fgs:'none (times out after 24 h)', link:'gallery://folder/imported', timeout:'24 h', pub:{ t:'Import finished', x:'' } },
+ }},
+ export: { name:'Export', on:false, st:'exporting', states:{
+   exporting:{ ch:'files', ic:'exp', sub:'Moves, copies and exports', t:'Exporting 12 photos', x:() => `${Math.min(12, Math.round(v('export')))} of 12, full size JPEG, location removed`, li:'stack', prog:{ max:12, from:5, rate:.05, tracker:'exp' }, acts:() => ['Stop'], ongoing:true, promote:true, chipText:() => `${Math.min(12, Math.round(v('export')))}/12`, fgs:'mediaProcessing foreground service (encode)', link:'gallery://activity/op-4480', pub:{ t:'Exporting', x:'In progress' } },
+   done:{ ch:'files', ic:'exp', sub:'Moves, copies and exports', t:'Exported 12 photos', x:'Saved to Pictures/Gallery exports with your edits. Location removed.', li:'stack', acts:() => ['Share', 'Open folder'], fgs:'none (times out after 24 h)', link:'gallery://folder/exports', timeout:'24 h', pub:{ t:'Export finished', x:'' } },
+ }},
+ trash: { name:'Trash reminder', on:false, st:'reminder', states:{
+   reminder:{ ch:'trash', ic:'trash', sub:'Trash reminders', t:'6 photos leave Trash on Sunday', x:'They\'ll be deleted for good on 12 Oct. Restore any you want to keep.', li:'beach', acts:() => ['Review', 'Restore all 6'], fgs:'none (WorkManager daily check; at most one a week)', link:'gallery://trash', timeout:'until 12 Oct', pub:{ t:'Trash reminder', x:'' } },
+ }},
+ access: { name:'Storage and access', on:false, st:'reduced', states:{
+   reduced:{ ch:'storage', ic:'key', sub:'Storage and access', t:'Photo access changed', x:'Gallery can now see 212 photos you selected. Understanding the rest is paused.', acts:() => ['Manage access'], fgs:'none (once per change, only if background work was affected)', link:'gallery://sources', pub:{ t:'Photo access changed', x:'' } },
+   limited:{ ch:'storage', ic:'key', sub:'Storage and access', t:'New photos aren\'t in Gallery yet', x:'You chose specific photos, so new ones appear only after you add them.', acts:() => ['Add photos', 'Allow all'], fgs:'none (opt-in reminder, off by default; at most once a month)', link:'gallery://sources', pub:{ t:'Photo access', x:'' } },
+   sdout:{ ch:'storage', ic:'sd', sub:'Storage and access', t:'SD card removed during understanding', x:'Its 1,204 photos stay listed. Understanding continues for internal storage.', acts:() => ['Sources'], fgs:'none (only when a running job was affected; times out after 2 h)', link:'gallery://sources', timeout:'2 h', pub:{ t:'SD card removed', x:'' } },
+ }},
+};
+const vals = { index:4200, model:312, ops:212, export:5, gen:8 };
+const v = k => vals[k];
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const ui = { mode:'shade', theme:'light', live:true, priv:true, expanded:new Set(['ops', 'gen']), playing:false, sel:null };
+const $ = id => document.getElementById(id);
+
+function cur(k) { const f = F[k]; return f.states[f.st]; }
+const val = x => typeof x === 'function' ? x() : x;
+function progHtml(k, s) {
+  const p = s.prog; if (!p) return '';
+  if (p.ind) return `<div class="pg ind"><div class="trk"><span class="seg" style="--w:1;--f:0"><i></i></span></div></div>`;
+  const cv = k === 'gen' ? Math.min(p.cap || 100, v('gen')) : v(k);
+  const frac = Math.max(0, Math.min(1, cv / p.max));
+  const segs = p.segs || [[100]];
+  let acc = 0;
+  const segHtml = segs.map(([w]) => { const start = acc / 100, end = (acc + w) / 100; acc += w; const f = Math.max(0, Math.min(1, (frac - start) / (end - start))); return `<span class="seg" style="--w:${w};--f:${f * 100}%"><i></i></span>`; }).join('');
+  const pts = (p.points || []).map(pt => `<span class="pt" style="left:${(pt / p.max) * 100}%"></span>`).join('');
+  const tk = p.tracker && p.rate !== 0 ? `<span class="tk" style="left:${frac * 100}%">${ico(p.tracker, 14, 2)}</span>` : '';
+  return `<div class="pg"><div class="trk">${segHtml}${pts}${tk}</div></div>`;
+}
+function genVal() { return v('gen'); }
+
+function notifHtml(k, opts = {}) {
+  const s = cur(k), locked = opts.locked;
+  const pub = locked && ui.priv;
+  const t = pub ? val(s.pub.t) : s.t;
+  const x = pub ? val(s.pub.x) : (ui.expanded.has(k) && s.xl ? val(s.xl) : val(s.x));
+  const x2 = !pub;
+  const exp = ui.expanded.has(k) && !locked;
+  return `<div class="n ${exp ? 'x' : ''}" data-k="${k}" role="button" tabindex="0" aria-expanded="${exp}" aria-label="Gallery. ${t}. ${x || ''}">
+    <span class="ai">${ico(s.ic, 22)}</span>
+    <div style="min-width:0"><div class="hd">Gallery &middot; ${s.sub} &middot; now</div>
+      <div class="tt"><span>${t}</span><time>now</time></div>
+      ${x ? `<div class="tx">${x}</div>` : ''}
+    </div>
+    <div class="side">${s.li && x2 ? `<span class="li ${s.big ? 'bp' : ''}">${thumb(s.li)}</span>` : ''}${locked ? '' : `<button class="exp" data-exp="${k}" aria-label="${exp ? 'Collapse' : 'Expand'}">${ico('chev', 16, 2)}</button>`}</div>
+    <div class="body">${pub && !s.prog ? '' : progHtml(k, s)}
+      ${s.big && !pub ? `<div class="bigpic">${thumb(s.big)}</div>` : ''}
+      ${!locked ? `<div class="acts">${val(s.acts).map(a => `<button data-a="${a}">${a}</button>`).join('')}</div>` : ''}
+    </div>
+  </div>`;
+}
+function active() { return Object.keys(F).filter(k => F[k].on); }
+function sorted(sec) { return active().filter(k => CH[cur(k).ch].sec === sec).sort((a, b) => (cur(b).ongoing ? 1 : 0) - (cur(a).ongoing ? 1 : 0)); }
+function promoted() { if (!ui.live) return null; return active().find(k => cur(k).promote) || null; }
+
+function statusBar(dark, noChip) {
+  const p = noChip ? null : promoted();
+  const pc = p ? cur(p) : null;
+  const icons = active().filter(k => CH[cur(k).ch].sec === 'alert').slice(0, 3).map(k => `<span style="display:inline-grid">${ico(cur(k).ic, 16, 2)}</span>`).join('');
+  return `<div class="sb" style="--sb-ink:${dark ? 'var(--on)' : '#fff'}"><span>9:41</span>${p ? `<span class="chip-live" title="Live Update">${ico(pc.ic, 16, 2)}${val(pc.chipText)}</span>` : ''}${icons}<span class="r">${ico('wifi', 16, 2)}<svg width="14" height="14" viewBox="0 0 14 12"><path d="M13 .5v11H1.5Z" fill="currentColor"/></svg><svg width="9" height="14" viewBox="0 0 8 13"><rect x=".5" y="1.5" width="7" height="11" rx="1.5" fill="currentColor"/></svg></span></div>`;
+}
+
+function render() {
+  const ph = $('phone');
+  if (ui.mode === 'status') {
+    ph.innerHTML = `<div class="wall"></div>${statusBar(false)}<div class="home"><div class="hint">Silent notifications don't show icons here. A Live Update shows a chip.</div><div class="date">Thursday, 9 October</div><div class="apps">${'<i></i>'.repeat(7)}<i class="gal">${ico('g', 28, 1.6)}</i></div><div class="search"></div></div>`;
+  } else if (ui.mode === 'shade') {
+    const lp = promoted();
+    const alert = sorted('alert').filter(k => k !== lp), silent = sorted('silent').filter(k => k !== lp);
+    const fg = active().filter(k => cur(k).ongoing && cur(k).fgs.includes('foreground')).length;
+    ph.innerHTML = `<div class="wall"></div><div class="shade">${statusBar(true, true)}
+      <div class="qs-head"><span class="clock">9:41</span><span class="day">Thu, 9 Oct</span></div>
+      <div class="tiles"><div class="tile on">${ico('wifi')}<span>Internet<small>Home</small></span></div><div class="tile on">${ico('bt')}<span>Bluetooth<small>On</small></span></div><div class="tile">${ico('torch')}<span>Flashlight<small>Off</small></span></div><div class="tile">${ico('moon')}<span>Do Not Disturb<small>Off</small></span></div></div>
+      <div class="bright"></div>
+      <div class="qs-foot">${fg ? `<span class="active-apps">${fg} active app${fg > 1 ? 's' : ''}</span>` : '<span></span>'}<span>${ico('gear', 20)}</span></div>
+      ${lp ? `<div class="stack" style="margin-top:14px">${notifHtml(lp)}</div>` : ''}
+      ${alert.length ? `<div class="sec-h"><span>Notifications</span></div><div class="stack">${alert.map(k => notifHtml(k)).join('')}</div>` : ''}
+      ${silent.length ? `<div class="sec-h"><span>Silent</span><button aria-label="Clear all silent notifications">${ico('close', 18)}</button></div><div class="stack">${silent.map(k => notifHtml(k)).join('')}</div>` : ''}
+      ${!lp && !alert.length && !silent.length ? `<div class="empty-shade">No notifications</div>` : ''}
+      <div class="manage"><button>Manage</button><button>Clear all</button></div>
+    </div>`;
+  } else if (ui.mode === 'lock') {
+    const p = promoted();
+    const others = active().filter(k => k !== p).sort((a, b) => (CH[cur(a).ch].sec === 'alert' ? -1 : 1));
+    ph.innerHTML = `<div class="wall"></div><div class="lock">${statusBar(false)}
+      <div class="lk-clock">9:41</div><div class="lk-day">Thursday, 9 October</div>
+      ${p ? `<div class="stack" style="margin-bottom:10px">${notifHtml(p, {locked:true})}</div>` : ''}
+      <div class="stack">${others.filter(k => CH[cur(k).ch].sec === 'alert').map(k => notifHtml(k, {locked:true})).join('')}</div>
+      <div class="lk-icons" title="Silent notifications show as icons">${others.filter(k => CH[cur(k).ch].sec === 'silent').map(k => `<span>${ico(cur(k).ic, 16, 2)}</span>`).join('')}</div>
+      <div class="lk-foot"><i></i><i></i></div></div>`;
+  } else {
+    const row = (id, sw) => `<div class="set-row"><b>${CH[id].n}</b><i class="ssw ${sw === false ? 'off' : ''}"></i><span>${CH[id].imp}</span></div>`;
+    ph.innerHTML = `<div class="settings">${statusBar(true)}
+      <h2>Notifications</h2><div class="appline"><i>${ico('g', 20, 1.6)}</i>Gallery</div>
+      <div class="set-grp"><div class="set-row"><b>All Gallery notifications</b><i class="ssw"></i><span>Silent by default. Nothing makes a sound.</span></div><div class="set-row"><b>Live Updates</b><i class="ssw ${ui.live ? '' : 'off'}"></i><span>Moves, imports, exports and previews you start can show progress in the status bar</span></div></div>
+      <div class="set-grp"><h3>Work in progress</h3>${row('understanding')}${row('downloads')}${row('files')}${row('previews_progress')}</div>
+      <div class="set-grp"><h3>Results and problems</h3>${row('previews_ready')}${row('attention')}</div>
+      <div class="set-grp"><h3>Reminders</h3>${row('trash')}${row('storage')}</div>
+    </div>`;
+  }
+  renderMeta();
+}
+function renderMeta() {
+  const k = ui.sel && F[ui.sel].on ? ui.sel : null;
+  if (!k) { $('meta').innerHTML = `<h2>Tap a notification</h2><p style="margin:0;color:var(--secondary)">Its channel, importance, service type and deep link appear here.</p>`; return; }
+  const s = cur(k);
+  $('meta').innerHTML = `<h2>${s.t}</h2><dl>
+    <dt>Channel</dt><dd>${CH[s.ch].n} <span style="color:var(--secondary)">(${s.ch})</span></dd>
+    <dt>Importance</dt><dd>${CH[s.ch].imp}${s.ongoing ? ', ongoing' : ''}</dd>
+    <dt>Runs as</dt><dd>${s.fgs}</dd>
+    <dt>Tap opens</dt><dd><code>${s.link}</code></dd>
+    <dt>Actions</dt><dd>${val(s.acts).join(', ') || 'None'}</dd>
+    <dt>Lock screen</dt><dd>${val(s.pub.t)}${val(s.pub.x) ? `, ${val(s.pub.x)}` : ''} (no thumbnail)</dd>
+    <dt>Live Update</dt><dd>${s.promote ? 'Requested (user started it and is waiting)' : 'No'}</dd>
+    ${s.timeout ? `<dt>Times out</dt><dd>${s.timeout}</dd>` : ''}
+  </dl>`;
+}
+
+/* families panel */
+function renderFams() {
+  $('fams').innerHTML = Object.entries(F).map(([k, f]) => `<div class="fam"><div class="fam-h"><button class="tgl" role="switch" aria-checked="${f.on}" data-fon="${k}" aria-label="Post ${f.name}"></button><b>${f.name}</b><span class="ch">${CH[cur(k).ch].n}</span></div>
+    <div class="states">${Object.keys(f.states).map(s => `<button data-fk="${k}" data-fs="${s}" aria-pressed="${f.st === s}">${LABEL[s] || s}</button>`).join('')}</div></div>`).join('');
+}
+const LABEL = { running:'Running', sd:'SD card added', waiting:'Waiting for charger', cool:'Too warm', paused:'Paused by you', done:'Finished', downloading:'Downloading', wifi:'Waiting for Wi-Fi', verifying:'Verifying', ready:'Ready', failed:'Failed', queued:'Queued for Wi-Fi', sending:'Sending', creating:'Creating', approval:'Needs approval', moving:'Moving', partial:'Partly done', stopped:'Stopped', sdgone:'SD card removed', importing:'Importing', imported:'Imported', exporting:'Exporting', reminder:'Before auto-delete', reduced:'Access reduced', limited:'Limited access hint', sdout:'SD removed mid-job' };
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  const fon = t.closest('[data-fon]'); if (fon) { const k = fon.dataset.fon; F[k].on = !F[k].on; renderFams(); render(); return; }
+  const fs = t.closest('[data-fs]'); if (fs) { const k = fs.dataset.fk; F[k].st = fs.dataset.fs; F[k].on = true; if (k === 'gen') vals.gen = fs.dataset.fs === 'creating' ? 34 : 8; ui.sel = k; renderFams(); render(); return; }
+  const ex = t.closest('[data-exp]'); if (ex) { const k = ex.dataset.exp; ui.expanded.has(k) ? ui.expanded.delete(k) : ui.expanded.add(k); ui.sel = k; render(); return; }
+  const a = t.closest('[data-a]'); if (a) { act(a.closest('[data-k]').dataset.k, a.dataset.a); return; }
+  const n = t.closest('.n[data-k]'); if (n && ui.mode !== 'lock') { ui.sel = n.dataset.k; renderMeta(); return; }
+  const m = t.closest('[data-mode]'); if (m) { ui.mode = m.dataset.mode; document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-pressed', b === m)); render(); return; }
+  const th = t.closest('[data-theme]'); if (th) { ui.theme = th.dataset.theme; document.documentElement.classList.toggle('dark', ui.theme === 'dark'); document.querySelectorAll('#themeSeg button').forEach(b => b.setAttribute('aria-pressed', b === th)); render(); return; }
+});
+function act(k, a) {
+  const go = st => { F[k].st = st; renderFams(); render(); };
+  if (k === 'index') { if (a === 'Pause') go('paused'); else if (a === 'Resume') go('running'); else if (a === 'Also on battery' || a === 'Only while charging') { charging = a === 'Only while charging'; render(); } }
+  else if (k === 'model') { if (a === 'Pause' || a === 'Cancel') { F[k].on = a !== 'Cancel'; go(a === 'Pause' ? 'wifi' : F[k].st); } else if (a === 'Use mobile data' || a === 'Retry') go('downloading'); }
+  else if (k === 'gen') { if (a === 'Cancel') { F[k].on = false; go('queued'); } else if (a === 'Try again') { vals.gen = 8; go('sending'); } }
+  else if (k === 'ops') { if (a === 'Stop') go(F[k].st === 'importing' ? 'imported' : 'stopped'); else if (a === 'Finish moving') go('moving'); else if (a === 'Undo' || a.startsWith('Undo')) { F[k].on = false; go('moving'); } }
+  else if (k === 'export' && a === 'Stop') { F[k].on = false; go('exporting'); }
+  else if (k === 'trash' && a.startsWith('Restore')) { F[k].on = false; go('reminder'); }
+  ui.sel = k; renderMeta();
+}
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.n[data-k]')) { e.preventDefault(); const k = e.target.dataset.k; ui.expanded.has(k) ? ui.expanded.delete(k) : ui.expanded.add(k); render(); } });
+$('liveTgl').onclick = () => { ui.live = !ui.live; $('liveTgl').setAttribute('aria-checked', ui.live); render(); };
+$('privTgl').onclick = () => { ui.priv = !ui.priv; $('privTgl').setAttribute('aria-checked', ui.priv); render(); };
+$('expandAll').onclick = () => { const all = active(); const allOpen = all.every(k => ui.expanded.has(k)); ui.expanded = allOpen ? new Set() : new Set(all); $('expandAll').textContent = allOpen ? 'Expand all' : 'Collapse all'; render(); };
+
+/* progress simulation: updates at most once a second, like the real throttle */
+let timer = null;
+$('play').onclick = () => {
+  ui.playing = !ui.playing; $('play').textContent = ui.playing ? 'Pause progress' : 'Play progress';
+  clearInterval(timer);
+  if (!ui.playing) return;
+  timer = setInterval(() => {
+    const step = (k, st, max, rate, next) => { if (F[k].on && F[k].st === st) { vals[k] = Math.min(max, vals[k] + rate); if (vals[k] >= max && next) { F[k].st = next; renderFams(); } } };
+    step('index', 'running', 8240, 60, 'done'); step('model', 'downloading', 590, 14, 'verifying'); step('ops', 'moving', 480, 12, 'done'); step('ops', 'importing', 480, 10, 'imported'); step('export', 'exporting', 12, .5, 'done');
+    if (F.gen.on && F.gen.st === 'sending') { vals.gen += 2; if (vals.gen >= 30) F.gen.st = 'creating', renderFams(); }
+    else if (F.gen.on && F.gen.st === 'creating') { vals.gen += 1.5; if (vals.gen >= 84) { F.gen.st = 'ready'; renderFams(); } }
+    if (F.model.on && F.model.st === 'verifying') { verifyTicks = (verifyTicks || 0) + 1; if (verifyTicks > 3) { F.model.st = 'ready'; verifyTicks = 0; renderFams(); } }
+    render();
+  }, 1000);
+};
+let verifyTicks = 0;
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) $('phone').classList.add('reduce');
+if (matchMedia('(prefers-color-scheme: dark)').matches) document.querySelector('[data-theme=dark]').click();
+renderFams(); render();
+</script>
+</body>
+</html>
