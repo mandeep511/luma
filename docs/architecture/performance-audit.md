@@ -135,27 +135,27 @@ Compose compiler report (`-Pluma.composeReports=true`, 9 Oct):
 
 | ID | Module, file:line | Sev | Problem | Fix | Owner | Status |
 |---|---|---|---|---|---|---|
-| K-1 | imageloading, `ThumbnailDiskCache.kt:66-81` | High | The index is built under the lock, with one `lastModified()` stat per sort comparison over ~25k files, at the first lookup. | Stat once per file, build on the writer dispatcher at creation, answer with `isFile` until loaded, delete outside the lock. | CORE | Sent |
-| K-2 | database, `MediaDao.kt:114-120` | High | `exifCandidates` has no index on `exif_pending`, so it likely does a scan plus a temp B-tree on every sync pass. | `Index("exif_pending","id")` and a plan assertion. | CORE | Sent |
-| K-12 | benchmark, baselineprofile, app | High | Benchmarks scroll an unseeded grid, and the profile generator silently skipped the grid. | Benchmark side (PERF): the generator now uses `checkNotNull`, and the scroll benchmark records Grid, Thumb and Timeline `TraceSectionMetric`s. Open (CORE): a benchmark-only seed extra, plus microbenchmarks for `LaneScheduler`, `ByteLruCache` and `TimelineLayout`. | PERF, CORE | Partly fixed a969645 |
-| K-3 | database, `MediaDao.kt:103-109,134-140` | Medium | `keysPage` and `dayStampPage` probably sort on every page. | `Index("source_id")`. | CORE | Sent |
-| K-4 | database, `CatalogTriggers.kt:53-60` | Medium | The bucket triggers fire on every Room `@Update`, including revision-only rows. | `WHEN` guards on the changed columns. | CORE | Sent |
-| K-5 | data and media, `SourceSyncer.kt:119-126`, `MediaStoreVolumeAdapter.kt:79-97` | Medium | Every pass pulls all ~100k `_ID`s across binder only to compare a count. | `presentCount()` first. | CORE | Sent |
-| K-6 | feature/all, `AllViewModel.kt:150` | Medium | `collectLatest { delay() }` is a debounce, so the grid starves during discovery. | `conflate()` then `delay`, a throttle that runs at most 4 times a second. | CORE | Sent |
-| K-7 | data, `CatalogRepositories.kt:79-96` | Medium | `Timeline.mapBlock` runs on Main during scroll and double-allocates rows. | `withContext(default)`, mapping straight into the lean type. | CORE | Sent |
-| K-9 | media, `MediaChangeObserver.kt:42` | Medium | The ContentObserver runs on the main looper, so bulk changes flood Main. | `ContentObserver(null)` or a HandlerThread. | CORE | Sent |
-| K-10 | common and app, `Tracing.kt:19-27` | Medium | `LumaTrace.install` is never called, so every `traceSection` is a no-op. | Install an androidx.tracing-backed tracer in `onCreate`. | CORE | Sent |
-| K-11 | app and imageloading | Medium | `onTrimMemory` never reaches the thumbnail pipeline. | `ComponentCallbacks2` that forwards only if the lazy pipeline exists. | CORE | Sent |
-| K-8 | data, `SourceSyncer.kt:240-271` | Low | The EXIF backfill restarts from id 0 every pass. | An `EXISTS` early exit or a high-water mark. | CORE | Sent |
-| K-13 | imageloading, `ThumbnailDecoder.kt:221,232-243` | Low | Synthetic thumbnails share one synchronized Paint and allocate 3 Shaders per tile, which skews the fixture benchmarks. | `ThreadLocal<Paint>`. | CORE | Sent |
-| K-14 | imageloading, `ByteLruCache.kt:11` | Low | `(V) -> Long` boxes on every put and evict. | A `fun interface Sizer`. | CORE | Sent |
-| K-15 | imageloading, `ThumbnailDecoder.kt:175,194` | Low | The `HashMap<Int, ArrayDeque>` pool boxes its keys. | `MutableIntObjectMap`. | CORE | Sent |
-| K-16 | imageloading, `compose/Thumbnails.kt:160-164` | Low | Each bind allocates a key, a request and a Work. | Cache the key in the node. | CORE | Sent |
-| K-17 | imageloading, `ThumbnailDecoder.kt:135-141` | Low | Disk encodes copy the bytes twice. | Compress straight into the `.tmp` stream. | CORE | Sent |
-| K-18 | model, `Timeline.kt:124` | Low | The public `IntArray` breaks the immutability contract. | Accessor functions or an `IntList`. | CORE | Sent |
-| K-19 | data and imageloading | Low | `LibraryStatus`, `CatalogVersion`, `TimelineAnchor`, `TimelineBlock`, `ThumbnailPipeline` and `ThumbnailPainter` are in no stability config. | Add them to `compose-stability.conf`, and read `status` in leaves, not whole. | CORE | Sent |
-| K-20 | feature/all, `AllNavigation.kt:39` | Low | The lazy key is the index, and there is no contentType. | Key headers by day and cells by media id, with contentType. | CORE | Sent |
-| K-21 | feature/all, `DateLabels.kt:55` | Low | `year()` allocates on every call. | Cache it like `month()`. | CORE | Sent |
+| K-1 | imageloading, `ThumbnailDiskCache.kt:66-81` | High | The index is built under the lock, with one `lastModified()` stat per sort comparison over ~25k files, at the first lookup. | Stat once per file, build on the writer dispatcher at creation, answer with `isFile` until loaded, delete outside the lock. | CORE | Fixed 79f16c2 |
+| K-2 | database, `MediaDao.kt:114-120` | High | `exifCandidates` has no index on `exif_pending`, so it likely does a scan plus a temp B-tree on every sync pass. | `Index("exif_pending","id")` and a plan assertion. | CORE | Fixed 1ab0168 (index + plan test) |
+| K-12 | benchmark, baselineprofile, app | High | Benchmarks scroll an unseeded grid, and the profile generator silently skipped the grid. | Benchmark side (PERF): the generator now uses `checkNotNull`, and the scroll benchmark records Grid, Thumb and Timeline `TraceSectionMetric`s. Open (CORE): a benchmark-only seed extra, plus microbenchmarks for `LaneScheduler`, `ByteLruCache` and `TimelineLayout`. | PERF, CORE | Partly fixed a969645, 3dbb61f (seed extra `--ei luma.seedSynthetic N` in debug and benchmark builds; microbenchmarks open) |
+| K-3 | database, `MediaDao.kt:103-109,134-140` | Medium | `keysPage` and `dayStampPage` probably sort on every page. | `Index("source_id")`. | CORE | Fixed 1ab0168 (index + plan test) |
+| K-4 | database, `CatalogTriggers.kt:53-60` | Medium | The bucket triggers fire on every Room `@Update`, including revision-only rows. | `WHEN` guards on the changed columns. | CORE | Fixed 1ab0168 |
+| K-5 | data and media, `SourceSyncer.kt:119-126`, `MediaStoreVolumeAdapter.kt:79-97` | Medium | Every pass pulls all ~100k `_ID`s across binder only to compare a count. | `presentCount()` first. | CORE | Fixed b986a6e, 1ab0168 |
+| K-6 | feature/all, `AllViewModel.kt:150` | Medium | `collectLatest { delay() }` is a debounce, so the grid starves during discovery. | `conflate()` then `delay`, a throttle that runs at most 4 times a second. | CORE | Fixed e8a8e28 (StateFlow collect + delay: throttle-latest) |
+| K-7 | data, `CatalogRepositories.kt:79-96` | Medium | `Timeline.mapBlock` runs on Main during scroll and double-allocates rows. | `withContext(default)`, mapping straight into the lean type. | CORE | Partly fixed 1ab0168 (mapping off Main via Default dispatcher; Room row to item copy remains) |
+| K-9 | media, `MediaChangeObserver.kt:42` | Medium | The ContentObserver runs on the main looper, so bulk changes flood Main. | `ContentObserver(null)` or a HandlerThread. | CORE | Fixed b986a6e |
+| K-10 | common and app, `Tracing.kt:19-27` | Medium | `LumaTrace.install` is never called, so every `traceSection` is a no-op. | Install an androidx.tracing-backed tracer in `onCreate`. | CORE | Fixed b363bf2, 3dbb61f |
+| K-11 | app and imageloading | Medium | `onTrimMemory` never reaches the thumbnail pipeline. | `ComponentCallbacks2` that forwards only if the lazy pipeline exists. | CORE | Fixed 3dbb61f |
+| K-8 | data, `SourceSyncer.kt:240-271` | Low | The EXIF backfill restarts from id 0 every pass. | An `EXISTS` early exit or a high-water mark. | CORE | Fixed 1ab0168 (EXISTS early exit) |
+| K-13 | imageloading, `ThumbnailDecoder.kt:221,232-243` | Low | Synthetic thumbnails share one synchronized Paint and allocate 3 Shaders per tile, which skews the fixture benchmarks. | `ThreadLocal<Paint>`. | CORE | Fixed 79f16c2 |
+| K-14 | imageloading, `ByteLruCache.kt:11` | Low | `(V) -> Long` boxes on every put and evict. | A `fun interface Sizer`. | CORE | Fixed 79f16c2 |
+| K-15 | imageloading, `ThumbnailDecoder.kt:175,194` | Low | The `HashMap<Int, ArrayDeque>` pool boxes its keys. | `MutableIntObjectMap`. | CORE | Fixed 79f16c2 (SparseArray) |
+| K-16 | imageloading, `compose/Thumbnails.kt:160-164` | Low | Each bind allocates a key, a request and a Work. | Cache the key in the node. | CORE | Fixed 79f16c2 |
+| K-17 | imageloading, `ThumbnailDecoder.kt:135-141` | Low | Disk encodes copy the bytes twice. | Compress straight into the `.tmp` stream. | CORE | Fixed 79f16c2 |
+| K-18 | model, `Timeline.kt:124` | Low | The public `IntArray` breaks the immutability contract. | Accessor functions or an `IntList`. | CORE | Fixed b363bf2 (monthCount/monthStart) |
+| K-19 | data and imageloading | Low | `LibraryStatus`, `CatalogVersion`, `TimelineAnchor`, `TimelineBlock`, `ThumbnailPipeline` and `ThumbnailPainter` are in no stability config. | Add them to `compose-stability.conf`, and read `status` in leaves, not whole. | CORE | Accepted: status is read only inside derivedStateOf/leaf scopes; pipeline and painter live in @Stable CellActions/remember, never as skippable params (AllScreenTest asserts one-cell recomposition) |
+| K-20 | feature/all, `AllNavigation.kt:39` | Low | The lazy key is the index, and there is no contentType. | Key headers by day and cells by media id, with contentType. | CORE | Fixed e8a8e28 (snapshot-stable ordinal and day keys, contentType; see TimelineGrid KDoc for why not media ids) |
+| K-21 | feature/all, `DateLabels.kt:55` | Low | `year()` allocates on every call. | Cache it like `month()`. | CORE | Fixed e8a8e28 (removed) |
 
 Done right, worth keeping:
 
