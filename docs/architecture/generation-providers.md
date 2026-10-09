@@ -1,6 +1,6 @@
 # Gallery generation providers: architecture
 
-Status: proposed design, 9 October 2026; decisions DG1–DG10 are settled (§7; DG10 revises DG4). Nothing here is built. API facts below were read from vendor docs on this date; model IDs and prices drift monthly, so every ID is *(verify at build time)* and the app never hard-codes one (it discovers models at runtime, §2.4). Where only third-party pages were found, the table says so.
+Status: proposed design, 9 October 2026; decisions DG1–DG10 are settled (§7). Nothing here is built. API facts below were read from vendor docs on this date; model IDs and prices drift monthly, so every ID is *(verify at build time)* and the app never hard-codes one (it discovers models at runtime, §2.4). Where only third-party pages were found, the table says so.
 
 Read with: `ml-runtime.md` (§1 job model, §9 failures, §11 cloud generation, §15 D6), `../spec.md` (Wardrobe, screens 19/20, "Local indexing consent and deliberate cloud generation are separate controls"), `../research/wardrobe-research.md`, `../research/model-research.md`.
 
@@ -131,7 +131,7 @@ data class GenRequest(
     val seed: Long? = null,
 )
 data class GenInput(val assetFp: ContentFingerprint, val variant: UploadVariant, val role: InputRole)
-// UploadVariant = Cutout(maxEdge, background: Transparent|Neutral) | Reference(maxEdge) | OriginalPhoto(maxEdge, only for an explicitly chosen extra reference)
+// UploadVariant = Cutout(maxEdge, background: Transparent|Neutral) | Reference(maxEdge)
 // Default outfit request = Garment cutouts, plus Person = the user's reference (only when included, §2.8); all re-encoded, metadata stripped (§3.4)
 
 data class GenResult(
@@ -173,7 +173,7 @@ data class GenerationPolicy(
     val preferRemote: Boolean,                        // the "prefer over on-device" toggle
     val chain: Map<GenFeature, List<ProviderId>>,     // ordered, per feature; LocalOnDevice may appear
     val switchAutomatically: Boolean = false,         // setting "Switch automatically"; off = always ask on failure and before on-device -> remote
-    val monthlyCapUsd: Money? = null,                 // offered on first use; user-changeable
+    val monthlyCapUsd: Money? = null,                 // offered on first use, pre-selecting $5.00; user-changeable
     val askAboveUsd: Money = Money(0.25),             // confirm if estimate exceeds; user-changeable
 )
 
@@ -338,7 +338,7 @@ Image generation
   Spending
     Monthly limit  $5.00   ·  Ask when a preview costs more than $0.25   (both changeable)
   Privacy
-    What gets uploaded: Cutouts and the original photo  (see disclosure)
+    What gets uploaded: Item cutouts, and your reference photo when you include it  (see disclosure)
     Switch automatically when a provider fails   [off]
     Send queued previews: Wi-Fi only  (change)
     Activity: 14 previews this month · $0.84   >
@@ -409,7 +409,7 @@ Extra UX that follows from the same principles:
 
 ### 4.4 Quotas and spend
 
-- First use offers a monthly cap (never silently on). Both the ask threshold (default $0.25) and the cap are user-changeable in Settings > Generation.
+- First use offers a monthly cap (never silently on). The offer pre-selects $5.00, so accepting takes one tap; the user can change the amount or decline. Both the ask threshold (default $0.25) and the cap are user-changeable in Settings > Generation.
 - Per provider: monthly cap and per-job ask threshold; counters kept locally from `usage.cost` (OpenRouter) or estimates (others, labelled "about").
 - Batch: running total and a "Stop at $X" cap; hitting any cap pauses (not fails) the queue and says so.
 - Provider-side limits: surface OpenRouter per-key `limit`/`limit_remaining`; 429s respect `Retry-After`.
@@ -477,10 +477,10 @@ All decided on 9 October 2026 (rationale in `../decisions.md` D10–D13).
 | DG1 | Network module | One module, `:core:generation-remote`. No no-network flavour; features degrade gracefully and self-heal (§2.7). |
 | DG2 | Cleartext policy | HTTP allowed to localhost and LAN with a one-time confirmation per provider; public hosts HTTPS only. The add-provider UI includes a schema note and link to the expected API shape (§4.1). |
 | DG3 | Fallback | Ask by default on provider failure; on-device to remote always asks. The setting **Switch automatically** (off by default) allows automatic fallback. |
-| DG4 | Upload set | Cutouts plus the original photo (face/body reference). Detailed disclosure once, then a light per-request indicator (§3.4, §4.7). |
+| DG4 | Upload set | Garment cutouts, plus the user's chosen reference photo only when it is included in that request. Original library photos are never uploaded. Detailed disclosure once, then a light per-request indicator (§3.4, §4.7). |
 | DG5 | Gemini native | In the MVP, alongside OpenAI-compatible and OpenRouter. |
 | DG6 | Offline queue network | Wi-Fi only by default, changeable; status indicator with a shortcut to the setting (§4.2). |
 | DG7 | Generated-image marking | No visible mark and no embedded metadata from Gallery; provenance only in Gallery's database; provider-embedded signals left as returned (§3.5). |
-| DG8 | Spend defaults | Ask above $0.25 and offer a monthly cap on first use; both user-changeable (§4.4). |
+| DG8 | Spend defaults | Ask above $0.25. The first-use monthly-cap offer pre-selects $5.00 (one tap to accept, never silently on); both are user-changeable (§4.4). |
 | DG9 | Key storage | Android Keystore + Tink + DataStore (§3.1). |
-| DG10 | Reference photo | The person image is an explicit, private reference the user can include or exclude per request; the source photo of a garment is no longer uploaded. Revises DG4 (§2.8, §3.4). Capability-gated with a fallback ladder that asks before degrading. |
+| DG10 | Reference photo | The person image is an explicit, private reference the user can include or exclude per request; the source photo of a garment is never uploaded (§2.8, §3.4). Capability-gated with a fallback ladder that asks before degrading. |

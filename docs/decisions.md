@@ -119,3 +119,33 @@ Short ADR-style record of choices that had real alternatives. `spec.md` describe
 - **Decision:** generated outfits can show the user wearing the clothes, using an explicit reference (one to three private photos, full body required) that the user sets in Wardrobe setup, Settings > Wardrobe > Reference photo, or inline from the reference chip wherever it is used. Each generation includes or excludes it: included gives an "on you" preview, excluded gives a flat-lay (outfit) or ghost mannequin (item). The reference is stored encrypted in app-private `noBackupFilesDir`, excluded from backup, removable with Undo, and used by no other feature. This revises D11: the source photo a garment came from is no longer uploaded; the upload set is the garment cutouts plus the reference only when included. The disclosure-once-then-light-indicator pattern stays, and the first inclusion of the reference for a provider re-opens the disclosure once. A model that cannot take garments plus reference triggers a fallback ladder that ends in asking, never in silently dropping the reference. The outdated text in `design/mocks/19-generation-choice.png` (cutouts-only) is superseded by the corrected copy in spec screen 19; new contracts 22, 23 and the reference chip are in `docs/screen-specs/`.
 - **Alternatives:** keep uploading the garment's source photo as the face/body reference (implicit, mixed quality, uploads photos the user did not choose for this); a single global "use my photo" setting with no per-request choice; storing the reference as a pointer to a library photo (breaks if the photo is moved or deleted, and would expose the original).
 - **Why:** it makes the person image a deliberate choice instead of a side effect, improves fidelity with a photo picked for it, keeps the rest of the library off the wire, and keeps the exact collage and flat-lay useful for anyone who skips it. Cost: setup and a small private store to maintain; an on-you preview needs a multi-reference-capable model. Details: spec "Your reference", `architecture/generation-providers.md` §2.8, §3.4.
+
+## D21. Background indexing is quiet; only an explicit "Finish now" is a foreground service (9 Oct)
+
+- **Decision:** background indexing runs through WorkManager in its allowed windows (charging, or battery at or above the user threshold once the first index is done, device idle) and posts no notification. Only when the user taps "Finish now" (or starts an equivalent explicit long run) does it run as a `mediaProcessing` foreground service with the progress notification specified in `design/notifications.md` §5.1. Design: `architecture/ml-runtime.md` §4.4, §15 D2.
+- **Alternatives:** an always-on foreground service with a quiet notification (the original wording of ml-runtime D2); no foreground path at all.
+- **Why:** a permanent notification for work the user did not ask to watch is noise, and it contradicts "never a silent permanent scanner" and the calm brief. Visible progress is available exactly when the user asks for it. The earlier D2 text and the notifications and first-run specs disagreed; all now follow this entry.
+
+## D22. The first full index waits for a charger; top-ups may use battery (9 Oct)
+
+- **Decision:** the first full index runs only while charging. After it completes, top-up and incremental indexing may also run on battery at or above the user threshold (default 50%, battery saver off, thermal at most moderate). The first-run copy, the Photo understanding setting and the Finish now notification say so.
+- **Alternatives:** index on battery from the first run above 50%; charging only forever.
+- **Why:** on a library of tens of thousands of photos the first pass would take a fresh install from full to the threshold on day one. After it, work per new photo is tiny, so battery top-ups are cheap and keep search current without a charger.
+
+## D23. The monthly spending cap offer pre-selects $5.00 (9 Oct)
+
+- **Decision:** the first-use offer of a monthly cap for online generation pre-selects $5.00, so accepting is one tap. The person can pick another amount or decline, and it is never silently on. Design: `architecture/generation-providers.md` §4.4, DG8; `design/settings.md` §2.4.
+- **Alternatives:** a blank offer; no offer (no limit by default).
+- **Why:** a blank offer invites skipping, and a sensible default protects spend without taking choice away. Refines D19.
+
+## D24. Generation uploads cutouts and the chosen reference only (9 Oct)
+
+- **Decision:** generation uploads garment cutouts, plus the user's chosen reference photo only when it is included in that request. Original library photos are never uploaded. `architecture/generation-providers.md` §4.1 and DG4 now state this; D11 is superseded by D20.
+- **Alternatives:** leave DG4 and the §4.1 mock saying "cutouts and the original photo".
+- **Why:** the docs contradicted D20. One current statement of the upload set removes the privacy ambiguity.
+
+## D25. Limited photo access shows one witty, dismissible invitation card (9 Oct)
+
+- **Decision:** when the user grants only "Select photos" (Android 14+), All shows the subtitle "48 photos you chose · Show more" and, after the last selected photo, a single card that invites them to allow all photos: **That's the whole guest list** / Gallery can see the 48 photos you invited. Allow all photos and the rest can join too. One primary action (Allow all photos, which re-requests permission or opens Android settings) and a quiet Not now. Not now swaps the card for the plain end-of-selection note, and the card does not return for 30 days, only at the end of the grid, at most 3 times. No status line above the grid. Spec: `design/first-run.md` §7 and `design/empty-edge-states.md` `access_limited`; prototypes `design/explorations/first-run` and `design/explorations/states`.
+- **Alternatives:** a status line above the grid (the earlier `access_limited` design); a dismissible card at the top of the grid; a one-time dialog; a persistent banner; alternate copy lines kept in first-run.md §7 for a copy test.
+- **Why:** the founder asked for a witty, polite card that asks for full access. Placing it where the person runs out of photos asks at the moment of need, adds no chrome above the photos, and cannot nag, because it exists only when scrolled to and it retires. The voice follows Plate/Ink (a smile, never guilt, and the honest fact that Gallery sees only what was invited).

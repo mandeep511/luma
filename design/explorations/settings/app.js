@@ -185,7 +185,7 @@
     "ai:h": () => (val("ai.understand_enabled") ? "Search is ready" : "Search basics only"),
     "ai:n": () => `${fmt(St.index.done)} of ${fmt(St.index.total)} photos understood`,
     "ai:l": () => (!val("ai.understand_enabled") ? "Photo understanding is off" : waiting() ? `${fmt(leftToIndex())} left · waiting for a charger` : `${fmt(leftToIndex())} left · working when you're not using Gallery`),
-    "batt:a": () => (val("ai.charging_only") ? "Waits for a charger." : `Keeps going until ${val("ai.battery_floor")}%,`),
+    "batt:a": () => (val("ai.charging_only") ? "Waits for a charger." : `After the first pass, keeps going until ${val("ai.battery_floor")}%,`),
     "batt:b": () => (val("ai.charging_only") ? " Turn off Only while charging to use the battery too." : " then waits for a charger."),
     "batt:est": () => {
       const v = val("ai.battery_floor"), left = fmt(leftToIndex());

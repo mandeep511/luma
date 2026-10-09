@@ -87,7 +87,7 @@ The status sentence ("glance") has one job: say the one thing about the app's st
 3. The page scrolls so the row is centred; if the row is inside a collapsed section, that section opens.
 4. Highlight: a sand wash (opacity 0.9 → 0 over 2600ms, holding for the first 55%) and a 2dp bronze ring that fades in, holds and fades. TalkBack focus moves to the row, which announces normally, preceded once by "Opened from {caller}".
 5. A floating return pill, "‹ Back to {caller}", sits 24dp above the gesture area, centred, 44dp high (48dp hit area), for the life of the page.
-6. When the caller's intent is itself a change (the indexing notification's "Only while charging"), the change is applied first, the page opens on it, and a snackbar confirms with Undo: "Now works only while charging · Undo".
+6. When the caller's intent is itself a change (the Finish now notification's "Only while charging", offered after the first full index), the change is applied first, the page opens on it, and a snackbar confirms with Undo: "Now works only while charging · Undo".
 
 **Entry points** (all in the prototype panel; full list in the "Deep-linked from" column of §9):
 
@@ -148,10 +148,11 @@ Rows are flat on the canvas, not inside `LumaRowGroup` cards. Section labels and
 
  When it works
  Keep going after you leave Gallery                    [switch]
- Shows a quiet notification with progress and Pause
+ Works quietly in the background. Finish now shows progress in notifications
  Only while charging                                   [switch]
  On battery, keep going above
    Keeps going until 50%, then waits for a charger.    Title 18/24 serif; second clause secondary
+   (until the first full pass has finished: "The first pass waits for a charger. After that, keeps going until 50%.")
    ┌────────────────────────────╂────────────────┐▌   64dp battery body, 16dp radius, 1.5dp outline, 6x20dp nub
    │////floor////│////waits/////┃(50) keeps going│     0–20%: denser hatch (always waits: battery saver/low)
    └─────────────────────────────╂───────Now 78%─┘     20%–threshold: light hatch; threshold–100%: sand fill
@@ -168,13 +169,14 @@ Rows are flat on the canvas, not inside `LumaRowGroup` cards. Section labels and
 - Range 20–90%, 10% detents (the governor already stops below 20%, ml-runtime §4.5, so 0–20 is drawn as a fixed floor and is not selectable). Drag anywhere on the body or the 28dp knob; the knob shows the value in 10sp semibold bronze.
 - Each detent crossing: SEGMENT_TICK haptic (`LumaHaptics` Detent), knob pulses scale 1.0 → 1.2 → 1.0 over 140ms.
 - The sentence and estimate update only when the value crosses a detent.
+- The first full index always waits for a charger; this control governs top-ups after it completes. Until then the sentence carries the first-pass clause (§8 copy) and the estimate counts only charging time.
 - Disabled when Only while charging is on: whole control at 45% opacity, not focusable, sentence becomes "Waits for a charger. Turn off Only while charging to use the battery too."
 - Charging now: estimate reads "Charging now, so it's working. 312 photos left, about 6 minutes."
 - Accessibility: `Modifier.semantics { progressBarRangeInfo(50f, 20f..90f, steps = 6); stateDescription = "Keeps going above 50 percent"; setProgress { … } }`; volume/arrow keys step 10; Home/End go to 20/90.
 
 ### 2.4 Image generation (Wardrobe › Image generation)
 
-Order from §4.1 of generation-providers.md, with these changes: the stale "Cutouts and the original photo" line is replaced (G10/DG10: cutouts plus the reference only when included), and spending is written as a sentence.
+Order from §4.1 of generation-providers.md, with these changes: the upload line reads "Item cutouts, and your reference photo when you include it" (G10/DG10), and spending is written as a sentence.
 
 1. **AI previews** (master switch). Off: everything below hides and one note reads "AI previews are off. Collages, cutouts and the rest of Wardrobe still work. Your providers and limits are kept."
 2. **Where previews are made** (`LumaRouteSummary`, new): icon + one line ("This phone first" / "Online first, with OpenRouter") + reason ("Free and private. About 3 minutes each, and it uses battery." / "Preferred in settings. Previews cost money and need a connection." / "This phone can't make previews itself, so online providers are used.").
@@ -183,7 +185,7 @@ Order from §4.1 of generation-providers.md, with these changes: the stale "Cuto
 5. Add provider (action row, opens the add sheet, §2.5).
 6. **Spending** (`LumaSpendSentence`, new):
    - "Ask me before a preview costs more than **$0.25**." (`gen.ask_above`, default $0.25)
-   - "Stop for the month at **$5.00**." or "No monthly limit. **Set one**" (`gen.monthly_cap`)
+   - "Stop for the month at **$5.00**." or "No monthly limit. **Set one**" (`gen.monthly_cap`). The first-use offer opens the money sheet with $5.00 already selected: primary "Set $5.00 limit" (one tap), quiet "No limit", and the person can pick another preset or step the value first.
    - 6dp meter (scaleX = spent / limit) and "$0.84 spent this month · resets 1 Nov · counted on this phone".
    - Values are dotted-underlined bronze buttons (48dp hit area) that open the money sheet: large tabular value with −/+ steppers ($0.05 for the threshold, $1 for the limit) and preset chips ($0.10 / $0.25 · default / $0.50 / $1.00; No limit / $2 / $5 / $10 / $20). Save / Cancel.
 7. When something changes: Switch automatically when a provider fails (off; "Off: Gallery asks first. It never changes what you asked for.") · Send queued previews (segmented Wi-Fi only / Any network) · Tell me when a preview is ready.
@@ -398,7 +400,7 @@ Exact strings are in `registry.js` (labels, subtitles, options, explanations) an
 | Root › Wardrobe | `{first provider} · {spent} of {limit} this month` / `Previews off` |
 | Root › Privacy & data | `Diagnostics stay on this phone · {size}` / `Diagnostics also go to your collector` / `Diagnostics off` |
 | Status sentence | `Search is ready. {done} photos understood, {left} more today.` / `…; {left} wait for a charger.` / `Every photo is understood.` / `Photo understanding is off. Search finds dates, places and folders.` |
-| Battery sentence | `Keeps going until {n}%, then waits for a charger.` / `Waits for a charger. Turn off Only while charging to use the battery too.` |
+| Battery sentence | `Keeps going until {n}%, then waits for a charger.` / `The first pass waits for a charger. After that, keeps going until {n}%.` (first index not finished) / `Waits for a charger. Turn off Only while charging to use the battery too.` |
 | Battery estimate | `Now {b}%. The last {left} photos finish in about {t}.` / `Now {b}%, below {n}%. {left} photos wait for a charger.` / `Charging now, so it's working. {left} photos left, about {t}.` |
 | Spend | `Ask me before a preview costs more than {x}.` · `Stop for the month at {y}.` · `{spent} spent this month · resets {date} · counted on this phone` |
 | Return pill | `Back to {caller}` |
@@ -533,14 +535,14 @@ Numbers use the locale's grouping and tabular figures. Money keeps two decimals.
 
 ## 10. Defaults I think are wrong, and contradictions found
 
-1. **Background indexing on battery from the first run (`ai.battery_floor` = 50%).** D2 says indexing continues on battery above 50%, but ml-runtime §4.4 makes the *initial* index `requiresCharging`. On a 48k-photo first run, D2 means a fresh install drains the battery from 100% to 50% on day one. Recommendation: the first full pass waits for a charger (say so in the battery sentence: "The first full pass waits for a charger."); the 50% threshold applies to new photos afterwards. Needs a decision to reconcile D2 and §4.4.
-2. **Monthly limit "offered on first use, never silently on" (`gen.monthly_cap` = none).** Keep the rule, but the first-use offer should preselect $5.00 so accepting is one tap and declining is explicit. A blank offer invites skipping.
+1. **Background indexing on battery (`ai.battery_floor` = 50%). Decided.** The first full index waits for a charger. After it completes, top-up and incremental indexing may run on battery at or above the threshold (default 50%). The battery sentence says so ("The first pass waits for a charger. After that, keeps going until 50%."). Background indexing posts no notification; only Finish now does (ml-runtime §4.4, §15 D2).
+2. **Monthly limit (`gen.monthly_cap` = none until accepted). Decided.** The first-use offer pre-selects $5.00 so accepting is one tap, and the person can change or decline it. It is never silently on.
 3. **"Full" as the default diagnostics level.** D14's reasoning holds (local-only, cheap), but the word "Full" on a privacy page reads like "share everything". Keep Full, and the subtitle must always carry "Stays on this phone"; consider renaming the visible labels to Off / Essential / Detailed while keeping the stored enum.
 4. **A "Full motion" override.** Not offered. Overriding Android's Remove animations harms people who need it. Motion is Match Android / Less motion only.
 5. **Search precision as a visible setting.** D4 says it only needs to exist if 256-D misses the 97% recall gate. Nobody can make that choice well; it sits behind Fine-tuning and should be removed entirely if the gate passes.
 6. **Include the reference by default (`reference.include_default` = on).** Per spec. It is acceptable only because the first inclusion per provider reopens the disclosure and the chip shows the state on every request; if either of those slips, the default must become off.
 7. **Trash retention.** Internal storage uses Android's MediaStore trash, which keeps items about 30 days and isn't app-controllable; `library.trash_days` can only govern Gallery's own trash for SD cards and connected folders. The subtitle says so. Verify the MediaStore expiry behaviour on Android 14–16 before shipping the setting.
-8. **Contradiction:** generation-providers §4.1 still shows "What gets uploaded: Cutouts and the original photo" and DG4 "Cutouts plus the original photo". G10/DG10 and decisions.md D20 supersede them (D11 is the superseded decision); this spec uses "Item cutouts, and your reference photo when you include it". §4.1 and DG4 should be updated by their owner.
+8. **Upload set. Decided.** Generation uploads item cutouts, plus the user's reference photo only when it is included for that request. Original library photos are never uploaded (generation-providers §3.4, DG4, DG10).
 9. **Contradiction:** telemetry §10 places the level at "Settings → Privacy"; this spec names the room "Privacy & data". Same place, longer name; update the reference when convenient.
 
 ## 11. Edge cases
