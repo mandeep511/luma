@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The single place Gallery declares network access (generation-providers.md DG1, section 3.3).
+  Shared by generation, model downloads and the optional telemetry exporter through the merged
+  manifest. Isolation is a code boundary: no other module depends on an HTTP client.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Validated-network state for calm offline handling and the Wi-Fi-only queue (DG6). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+</manifest>

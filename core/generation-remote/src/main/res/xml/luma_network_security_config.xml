@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Gallery network security config (generation-providers.md section 3.2, DG2).
+
+  Static domain rules cannot list the arbitrary LAN addresses users type in, so cleartext is
+  permitted at the platform level and the app's own policy is the sole gate:
+  CleartextPolicyInterceptor + PolicyDns in :core:generation-remote allow http:// only to
+  localhost and, after the one-time per-provider confirmation, to LAN addresses (RFC 1918,
+  link-local, 100.64/10, IPv6 ULA, *.local). http:// to any public address is refused in code.
+
+  Trust: system CAs only (no user-added CAs; "Trust my own CA" is a later per-provider pin).
+  Referenced from the app manifest: android:networkSecurityConfig="@xml/luma_network_security_config".
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
