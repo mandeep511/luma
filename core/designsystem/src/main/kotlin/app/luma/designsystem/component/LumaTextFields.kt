@@ -3,6 +3,8 @@ package app.luma.designsystem.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -19,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -26,12 +30,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import app.luma.designsystem.foundation.LumaIcon
+import app.luma.designsystem.foundation.LumaIndication
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -137,6 +149,38 @@ fun LumaTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     notchColor: androidx.compose.ui.graphics.Color = LumaTheme.colors.canvas,
     trailing: (@Composable () -> Unit)? = null,
+) =
+    LumaTextFieldImpl(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        modifier = modifier,
+        helper = helper,
+        error = error,
+        enabled = enabled,
+        singleLine = singleLine,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        notchColor = notchColor,
+        customActions = emptyList(),
+        trailing = trailing,
+    )
+
+@Composable
+private fun LumaTextFieldImpl(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier,
+    helper: String?,
+    error: String?,
+    enabled: Boolean,
+    singleLine: Boolean,
+    keyboardOptions: KeyboardOptions,
+    keyboardActions: KeyboardActions,
+    notchColor: androidx.compose.ui.graphics.Color,
+    customActions: List<CustomAccessibilityAction>,
+    trailing: (@Composable () -> Unit)?,
 ) {
     val t = LumaTheme.components.field
     val shape = LumaTheme.shapes.control
@@ -173,6 +217,7 @@ fun LumaTextField(
                         .semantics {
                             contentDescription = label
                             if (error != null) this.error(error)
+                            if (customActions.isNotEmpty()) this.customActions = customActions
                         },
                 decorationBox = { inner ->
                     Row(
@@ -216,6 +261,12 @@ fun LumaTextField(
 /**
  * Numeric field with stepper chevrons (board 07 C, custom crop ratio). [value] is text so partial
  * input ("", "1.") is allowed; validation and [error] belong to the caller.
+ *
+ * The chevrons stay visually compact (two 28dp halves of the 56dp field) but each has a full 48 x
+ * 48dp touch target: the up target extends 20dp above the field and the down target 20dp below, so
+ * they never overlap and the layout doesn't change. TalkBack gets two labelled buttons plus
+ * "Increase/Decrease <label>" custom actions on the field itself, so stepping works without leaving
+ * the field.
  */
 @Composable
 fun LumaNumberField(
@@ -229,37 +280,131 @@ fun LumaNumberField(
     enabled: Boolean = true,
     notchColor: androidx.compose.ui.graphics.Color = LumaTheme.colors.canvas,
 ) {
-    LumaTextField(
-        notchColor = notchColor,
+    val increaseLabel = "Increase $label"
+    val decreaseLabel = "Decrease $label"
+    val currentIncrement by rememberUpdatedState(onIncrement)
+    val currentDecrement by rememberUpdatedState(onDecrement)
+    val actions =
+        remember(enabled, increaseLabel, decreaseLabel) {
+            if (!enabled) emptyList()
+            else
+                listOf(
+                    CustomAccessibilityAction(increaseLabel) {
+                        currentIncrement()
+                        true
+                    },
+                    CustomAccessibilityAction(decreaseLabel) {
+                        currentDecrement()
+                        true
+                    },
+                )
+        }
+    LumaTextFieldImpl(
         value = value,
         onValueChange = onValueChange,
         label = label,
         modifier = modifier,
+        helper = null,
         error = error,
         enabled = enabled,
+        singleLine = true,
         keyboardOptions =
             KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions.Default,
+        notchColor = notchColor,
+        customActions = actions,
         trailing = {
-            Column {
-                LumaIconButton(
-                    LumaIcons.ChevronUp,
-                    "Increase $label",
-                    onClick = onIncrement,
-                    enabled = enabled,
-                    visualSize = 28.dp,
-                    iconSize = 18.dp,
-                    modifier = Modifier.heightIn(max = 28.dp),
-                )
-                LumaIconButton(
-                    LumaIcons.ChevronDown,
-                    "Decrease $label",
-                    onClick = onDecrement,
-                    enabled = enabled,
-                    visualSize = 28.dp,
-                    iconSize = 18.dp,
-                    modifier = Modifier.heightIn(max = 28.dp),
-                )
-            }
+            LumaStepperChevrons(
+                increaseLabel = increaseLabel,
+                decreaseLabel = decreaseLabel,
+                onIncrement = onIncrement,
+                onDecrement = onDecrement,
+                enabled = enabled,
+            )
         },
     )
+}
+
+/** Visual height of one chevron; two of them fill the 56dp field. */
+private val StepperVisual = 28.dp
+
+/**
+ * Two stacked chevrons. Laid out as a 48 x 56dp column, but each button is a 48 x 48dp target
+ * placed so its visual 28dp half sits inside the column and the rest hangs outside (up: 20dp above,
+ * down: 20dp below). Compose hit-tests unclipped children outside their parent's bounds, so the
+ * overhang is touchable without changing any layout.
+ */
+@Composable
+private fun LumaStepperChevrons(
+    increaseLabel: String,
+    decreaseLabel: String,
+    onIncrement: () -> Unit,
+    onDecrement: () -> Unit,
+    enabled: Boolean,
+) {
+    val target = LumaTheme.layout.minTouchTarget
+    Layout(
+        content = {
+            StepperButton(
+                LumaIcons.ChevronUp,
+                increaseLabel,
+                onIncrement,
+                enabled,
+                Alignment.BottomCenter,
+            )
+            StepperButton(
+                LumaIcons.ChevronDown,
+                decreaseLabel,
+                onDecrement,
+                enabled,
+                Alignment.TopCenter,
+            )
+        }
+    ) { measurables, _ ->
+        val size = target.roundToPx()
+        val half = StepperVisual.roundToPx()
+        val fixed = Constraints.fixed(size, size)
+        val up = measurables[0].measure(fixed)
+        val down = measurables[1].measure(fixed)
+        layout(size, half * 2) {
+            up.place(0, half - size)
+            down.place(0, half)
+        }
+    }
+}
+
+@Composable
+private fun StepperButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    visualAlignment: Alignment,
+) {
+    val colors = LumaTheme.colors
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(LumaTheme.layout.minTouchTarget)
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = visualAlignment,
+    ) {
+        Box(
+            Modifier.size(StepperVisual).indication(source, LumaIndication.Circle),
+            contentAlignment = Alignment.Center,
+        ) {
+            LumaIcon(
+                icon,
+                contentDescription = null,
+                tint = if (enabled) colors.content else colors.contentDisabled,
+                size = 18.dp,
+            )
+        }
+    }
 }

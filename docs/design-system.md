@@ -238,4 +238,4 @@ All of it is read in draw, so pressing never recomposes. Loading (buttons keep t
 2. **Switch styling:** I followed mock 11 (sand track). Board 07's bronze track is the alternative if you want more ON-state punch.
 3. **Grid tile radius:** the spec says 8dp; mock 01 tiles look about 4dp. Changing it is one token: `gridTileRadius`.
 4. **Back handling:** closed. `LumaBottomSheet` and `LumaDialog` own back via `PredictiveBackHandler` (activity-compose); see section 5.
-5. **Numeric stepper targets:** chevrons in the 56dp field are 28dp tall; keyboard entry is the primary path. Confirm that's acceptable, or switch to side-by-side 48dp steppers.
+5. **Numeric stepper targets:** closed. The chevrons stay 28dp visual halves of the 56dp field, but each is a 48 x 48dp target (up overhangs 20dp above the field, down 20dp below; no overlap, no layout change). The field also carries Increase/Decrease custom accessibility actions.
