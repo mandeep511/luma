@@ -20,6 +20,7 @@ androidxBenchmark = "1.5.0"
 androidxComposeBom = "2026.09.00"
 androidxCore = "1.19.1"
 androidxCoreSplashscreen = "1.2.0"
+androidxDataStore = "1.2.1"
 androidxExifInterface = "1.4.2"
 androidxLifecycle = "2.11.0"
 androidxMetrics = "1.0.0"
@@ -43,6 +44,7 @@ kotlinxSerialization = "1.11.0"
 # Images / ML
 coil = "3.6.3"
 litert = "2.3.0"
+tink = "1.23.0"
 
 # Debug / test / quality
 junit4 = "4.13.2"
@@ -70,6 +72,7 @@ androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "androidxCoreSplashscreen" }
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "androidxDataStore" }
 androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "androidxExifInterface" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidxLifecycle" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidxLifecycle" }
@@ -107,6 +110,8 @@ metrox-viewmodel-compose = { module = "dev.zacsweers.metro:metrox-viewmodel-comp
 coil-core = { module = "io.coil-kt.coil3:coil-core", version.ref = "coil" }
 # Not wired yet: core/ml owns the runtime choice; see docs/architecture/ml-runtime.md.
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
+# API-key storage (core/preferences): AEAD keyset wrapped by an Android Keystore master key.
+tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
 
 leakcanary-android = { module = "com.squareup.leakcanary:leakcanary-android", version.ref = "leakcanary" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
