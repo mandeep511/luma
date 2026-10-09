@@ -107,7 +107,7 @@ Rule for new components: take `modifier: Modifier = Modifier` as the first optio
 | line on canvas 1.33:1 | `line` is now `divider`, decorative only. New `outline` `#8F8578` for every control boundary (fields, unchecked boxes/radios, switch track, secondary buttons, search baseline). | 3.25:1 canvas, 3.54:1 surface |
 | sand on canvas 1.17:1 | Sand is never the only cue. Active dock: icon + label. Segment: weight change + Tab semantics. Ratio tile: 3dp accent underline. Tiles: check badge + outline. Radio cards: the radio. Chips: check glyph. Primary buttons are identified by their label (1.4.11 doesn't require a boundary for labelled buttons). | Fill stays 1.17:1, documented as supplementary |
 
-`ContrastTest` asserts **92 pairs** (46 per theme) and prints every ratio. Minimums by theme:
+`ContrastTest` asserts **104 pairs** (52 per theme) and prints every ratio. Minimums by theme:
 
 | Pair group | Light min | Dark min |
 |---|---|---|
@@ -121,7 +121,9 @@ Rule for new components: take `modifier: Modifier = Modifier` as the first optio
 | outline boundary on grounds (3:1) | 3.25 | 3.25 |
 | focus ring on grounds and sand (3:1) | 5.12 | 5.52 |
 | checkbox tick on accent (3:1) | 6.54 | 8.27 |
-| switch thumb on sand track / off thumb on surface | 11.31 / 3.54 | 10.54 / 3.83 |
+| switch ON track on every ground (3:1) | 6.00 | 3.76 |
+| switch ON track vs OFF track (3:1) | 6.54 | 4.44 |
+| switch ON thumb on ON track / OFF thumb on OFF track (3:1) | 6.54 / 3.54 | 3.31 / 3.83 |
 
 Not asserted (exempt or decorative): disabled content (2.57 light, 3.26 dark), divider, sand fill, selection stroke. Also not asserted: on-tint secondary over *pressed* sand (3.94 light). That state is transient, and the label is ink at 9.87.
 
@@ -183,7 +185,7 @@ Spacing: 4, 8, 12, 16, 24, 32 (plus a 2dp hairline). Radii: image 8, grid tile 8
 | # | Topic | Resolution |
 |---|---|---|
 | 1 | Serif usage | Spec: serif only for editorial titles and dates. Buttons, toggles, counts and the "Generated preview" chip are sans. |
-| 2 | Switch ON | Mock 11 (sand track, taupe thumb), made accessible: 3:1 outline track, and the thumb grows 16→24dp and moves, so state isn't carried by colour. |
+| 2 | Switch ON | **Board 07 style (revised 2026-10-09):** ON is a bronze-filled track (`accent` `#7A542E` in light; in dark the lifted accent at 70% over surface, about `#9A7A58`) with an ivory thumb (`surface` `#FFFCF6` in light, parchment `content` in dark), 24dp. OFF is an ivory track with the 3:1 `outline` and a 16dp taupe thumb. Mock 11's sand ON track was too close to OFF (sand vs ivory is about 1.2:1), so state leaned on knob position alone; now ON vs OFF track differ by 6.5:1 light / 4.4:1 dark (WCAG 1.4.11 wants 3:1), on top of thumb size and position. Side by side: `docs/assets/switch-comparison.png`. |
 | 3 | Selected-tile check | Mock 03: ivory badge with ink check, sand-gold 2dp outline, 4dp photo inset. The empty ring in selection mode has a dark halo for bright skies. |
 | 4 | Snackbar | Mock 18: light raised card, thumbnail-stack slot, hairline divider, bronze Undo. An error tone was added. |
 | 5 | Status colours | Mock 18: neutral icon wells. Status colour tints only the glyph, and only for a real error or success. "SD card unavailable" is neutral. |
@@ -235,7 +237,7 @@ All of it is read in draw, so pressing never recomposes. Loading (buttons keep t
 ## 9. Open decisions
 
 1. **Fonts:** decided and bundled (Newsreader + Figtree variable TTFs, OFL texts shipped). Closed.
-2. **Switch styling:** I followed mock 11 (sand track). Board 07's bronze track is the alternative if you want more ON-state punch.
+2. **Switch styling:** closed. Bronze-filled ON track with an ivory thumb (board 07), see conflict #2.
 3. **Grid tile radius:** the spec says 8dp; mock 01 tiles look about 4dp. Changing it is one token: `gridTileRadius`.
 4. **Back handling:** closed. `LumaBottomSheet` and `LumaDialog` own back via `PredictiveBackHandler` (activity-compose); see section 5.
 5. **Numeric stepper targets:** closed. The chevrons stay 28dp visual halves of the 56dp field, but each is a 48 x 48dp target (up overhangs 20dp above the field, down 20dp below; no overlap, no layout change). The field also carries Increase/Decrease custom accessibility actions.

@@ -2,6 +2,7 @@ package app.luma.designsystem.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 
 /**
  * Layer 3 of 3: component tokens, derived only from [LumaColors]. A theme overrides a component by
@@ -91,7 +92,50 @@ class LumaComponentTokens(
     val field: LumaFieldColors,
     val mediaTile: LumaMediaTileColors,
 ) {
+    /** Returns a copy with some component sets replaced (per-component overrides). */
+    fun copy(
+        primaryButton: LumaButtonColors = this.primaryButton,
+        secondaryButton: LumaButtonColors = this.secondaryButton,
+        textButton: LumaButtonColors = this.textButton,
+        destructiveButton: LumaButtonColors = this.destructiveButton,
+        iconButton: LumaButtonColors = this.iconButton,
+        segmented: LumaSelectableColors = this.segmented,
+        chip: LumaSelectableColors = this.chip,
+        dock: LumaSelectableColors = this.dock,
+        radioCard: LumaSelectableColors = this.radioCard,
+        switch: LumaToggleColors = this.switch,
+        check: LumaToggleColors = this.check,
+        field: LumaFieldColors = this.field,
+        mediaTile: LumaMediaTileColors = this.mediaTile,
+    ): LumaComponentTokens =
+        LumaComponentTokens(
+            primaryButton,
+            secondaryButton,
+            textButton,
+            destructiveButton,
+            iconButton,
+            segmented,
+            chip,
+            dock,
+            radioCard,
+            switch,
+            check,
+            field,
+            mediaTile,
+        )
+
     companion object {
+        /**
+         * Switch ON track. Light: the accent bronze itself. Dark: the (lifted) accent at 70% over
+         * the surface, a deeper bronze, so the ivory thumb keeps 3:1 on it while the track keeps
+         * 3:1 against the near-black grounds. Follows a dynamic accent automatically.
+         */
+        fun switchOnTrack(c: LumaColors): Color =
+            if (c.isDark) c.accent.copy(alpha = 0.7f).compositeOver(c.surface) else c.accent
+
+        /** Switch ON thumb: ivory in both themes (surface ivory in light, parchment in dark). */
+        fun switchOnThumb(c: LumaColors): Color = if (c.isDark) c.content else c.surface
+
         fun from(c: LumaColors): LumaComponentTokens =
             LumaComponentTokens(
                 primaryButton =
@@ -192,17 +236,18 @@ class LumaComponentTokens(
                         selectedBorder = c.selectionFillStroke,
                         disabledContent = c.contentDisabled,
                     ),
-                // Switch follows mock 11 (sand track + taupe thumb) with a 3:1 outline track so the
-                // OFF state and the track boundary meet WCAG 1.4.11. State is also carried by thumb
-                // position and size, never by colour alone.
+                // Switch (conflict #2): board 07's bronze-filled ON track with an ivory thumb. OFF
+                // is an ivory track with the 3:1 outline and a smaller taupe thumb. ON vs OFF track
+                // differ by 3:1 or more (WCAG 1.4.11), so state never rests on thumb position
+                // alone.
                 switch =
                     LumaToggleColors(
                         uncheckedTrack = c.surface,
                         uncheckedBorder = c.outline,
                         uncheckedThumb = c.outline,
-                        checkedTrack = c.accentContainer,
-                        checkedBorder = c.selectionFillStroke,
-                        checkedThumb = c.content,
+                        checkedTrack = switchOnTrack(c),
+                        checkedBorder = switchOnTrack(c),
+                        checkedThumb = switchOnThumb(c),
                         checkmark = c.accentContainer,
                         disabledAlpha = 0.38f,
                     ),

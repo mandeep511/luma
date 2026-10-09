@@ -38,9 +38,10 @@ import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
 
 /**
- * Switch, following mock 11 (sand track + taupe thumb) made accessible: the track has a 3:1
- * boundary, and state is carried by thumb position and size (16dp off, 24dp on), not colour alone.
- * Use [LumaSwitchRow] for labelled switches so the whole row toggles.
+ * Switch (board 07 style, conflict #2): ON is a bronze-filled track with a 24dp ivory thumb; OFF is
+ * an ivory track with a 3:1 outline and a 16dp taupe thumb. State is carried three ways: track fill
+ * (3:1 or more between ON and OFF), thumb position and thumb size. Use [LumaSwitchRow] for labelled
+ * switches so the whole row toggles.
  */
 @Composable
 fun LumaSwitch(

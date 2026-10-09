@@ -3,6 +3,7 @@ package app.luma.designsystem
 import androidx.compose.ui.graphics.Color
 import app.luma.designsystem.theme.LumaColorSchemes
 import app.luma.designsystem.theme.LumaColors
+import app.luma.designsystem.theme.LumaComponentTokens
 import app.luma.designsystem.theme.LumaContrast
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,15 +69,21 @@ class ContrastTest {
             add(Pair("error on errorContainer", c.error, c.errorContainer, text))
             add(Pair("onDestructive on destructive", c.onDestructive, c.destructive, text))
             add(Pair("onAccent tick on accent (checkbox)", c.onAccent, c.accent, ui))
+            val sw = LumaComponentTokens.from(c).switch
+            grounds.forEach { (n, bg) ->
+                add(Pair("switch ON track on $n", sw.checkedTrack, bg, ui))
+            }
+            add(Pair("switch ON track vs OFF track", sw.checkedTrack, sw.uncheckedTrack, ui))
+            add(Pair("switch ON thumb (ivory) on ON track", sw.checkedThumb, sw.checkedTrack, ui))
             add(
                 Pair(
-                    "switch thumb (content) on accentContainer track",
-                    c.content,
-                    c.accentContainer,
+                    "switch OFF thumb (outline) on OFF track",
+                    sw.uncheckedThumb,
+                    sw.uncheckedTrack,
                     ui,
                 )
             )
-            add(Pair("switch off thumb (outline) on surface", c.outline, c.surface, ui))
+            add(Pair("switch OFF border on surface", sw.uncheckedBorder, c.surface, ui))
             add(Pair("focusRing on accentContainer", c.focusRing, c.accentContainer, ui))
         }
     }
