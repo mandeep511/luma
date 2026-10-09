@@ -16,7 +16,7 @@ Kotlin findings were read from the working tree, which other agents were editing
 | Area | Critical | High | Medium | Low | Total | Fixed |
 |---|---|---|---|---|---|---|
 | Prototypes (HTML/JS/CSS) | 2 | 7 | 10 | 13 | 32 | 32 |
-| `core/designsystem` | 0 | 5 | 6 | 12 | 23 | 0 (sent) |
+| `core/designsystem` | 0 | 5 | 6 | 12 | 23 | 22 (9fd04bf; K-DS-21 Accepted, K-DS-15 partly Accepted); guards in `RecompositionTest` |
 | `core/*` data and imaging, `feature/all`, `app`, benchmarks | 0 | 3 | 8 | 10 | 21 | 1 partly (benchmark side of #K-12) |
 
 Severity scale:
@@ -107,29 +107,29 @@ Compose compiler report (`-Pluma.composeReports=true`, 9 Oct):
 
 | ID | File:line | Sev | Problem | Fix | Owner | Status |
 |---|---|---|---|---|---|---|
-| K-DS-1 | `component/LumaDateScrubber.kt:147,152,155-162` | High | `bubbleText: String` and `monthLabel: String?` recompose the whole scrubber on every date change while scrubbing. Each recomposition allocates `caption.copy()`, a new `drawWithCache` lambda (which drops the cache) and a new measure policy. | Take `() -> String` lambdas, read `bubbleText()` in a bubble-only child, measure the month label in `onDrawBehind`, and `remember` the label style. | DS | Sent |
-| K-DS-2 | `LumaDateScrubber.kt:~208` | High | `Stroke(1.dp.toPx())` is allocated in `onDrawBehind` on every frame. | Hoist it into the `drawWithCache` scope. | DS | Sent |
-| K-DS-3 | `component/LumaEditorControls.kt:236-243` | High | The straighten readout reads `degrees()` in composition, so it recomposes and allocates a String and a `TextStyle` on every drag frame. | `derivedStateOf` on the value rounded to 0.1°, plus a `titleNumeric` token. | DS | Sent |
-| K-DS-4 | `LumaEditorControls.kt:495-501` | High | `ValueReadout` recomposes on every slider frame even when the integer is unchanged. | `derivedStateOf { value().roundToInt() }` and a token. | DS | Sent |
-| K-DS-5 | `component/LumaProgress.kt:47-97,156-200`, `component/LumaStates.kt:102-114` | High | `Float` and data-class progress parameters recompose whole status rows on every tick and re-allocate the ring `Stroke`. | `() -> Float` overloads read in draw. State changes recompose; ticks only redraw. | DS | Sent |
-| K-DS-6 | `LumaDateScrubber.kt:178-193` | Medium | The static rail and ~120 ticks are redrawn every frame. | Record them into a cached `GraphicsLayer` once per size and ticks, then draw only the thumb per frame. | DS | Sent |
-| K-DS-7 | `LumaDateScrubber.kt:107` | Medium | The bubble text has no `tnum`, and the right-anchored bubble jitters. | A `controlSmallNumeric` token. | DS | Sent |
-| K-DS-8 | `LumaProgress.kt:236`, `component/LumaAppBars.kt:105-112,248-256` | Medium | Counts lack `tnum`, and `countLabel: String` recomposes the whole card. | Numeric tokens, and `() -> String` read in a leaf. | DS | Sent |
-| K-DS-9 | `component/LumaTextFields.kt:71-76,89-97` | Medium | `animateColorAsState` is read in composition, so the whole search field recomposes on each frame of the focus animation. | Read `.value` in `drawBehind`. | DS | Sent |
-| K-DS-10 | `LumaAppBars.kt:37-61` | Medium | `lumaHeaderLight` creates a new `drawWithCache` per call and re-allocates 3 Brushes. | A `ModifierNodeElement`, or `remember`. | DS | Sent |
-| K-DS-11 | `LumaChips.kt:70,136`, `LumaCards.kt:330`, `LumaEditorControls.kt:389,479`, `LumaOverlays.kt:471`, `LumaAppBars.kt:251` | Medium | `TextStyle.copy()` runs in item composition. | Precompute typography tokens. | DS | Sent |
-| K-DS-12 | `LumaProgress.kt:56-66` | Low | The indeterminate ring re-records its arc every frame and keeps running in hidden pages. | Draw a static arc once and set `graphicsLayer { rotationZ }`. | DS | Sent |
-| K-DS-13 | `component/LumaMediaTile.kt:349-358` | Low | The scrim Brush is keyed by size only, so it goes stale after a theme change. | Also key it on `badgeScrim`. | DS | Sent |
-| K-DS-14 | `LumaMediaTile.kt:219-236` | Low | An `Animatable` is allocated on reuse, and a stale `justReset` makes the next toggle snap. | `mutableFloatStateOf` driven by `animate()` jobs. | DS | Sent |
-| K-DS-15 | `LumaMediaTile.kt:161`, `foundation/LumaClickable.kt:28` | Low | `LumaIndication(shape)` is allocated per tile per recomposition. | Prebuilt indications per shape. | DS | Sent |
-| K-DS-16 | `LumaMediaTile.kt:266-280` | Low | The image layer is re-recorded on press, hover and focus frames. | Re-record only on input change. | DS | Sent |
-| K-DS-17 | `LumaMediaTile.kt:463,468-469` | Low | `Stroke` is allocated in `drawBehind`. | `drawWithCache`. | DS | Sent |
-| K-DS-18 | `LumaEditorControls.kt:129-137` | Low | The `pointerInput` double-tap uses a stale `onValueChange`. | `rememberUpdatedState`. | DS | Sent |
-| K-DS-19 | `component/LumaOverlays.kt:98,145,165` | Low | `sheetHeight` is snapshot state written during measure, and the fling threshold is in px. | A plain holder, and a threshold in dp. | DS | Sent |
-| K-DS-20 | `foundation/LumaShimmer.kt:149-154` | Low | The clock subscription is written inside `draw()`. | Subscribe in `onAttach`. | DS | Sent |
-| K-DS-21 | `foundation/LumaPrimitives.kt:204` | Low | `clip(shape)` on every clickable surface adds a RenderNode. | Drop the clip or make it opt-in. | DS | Sent |
-| K-DS-22 | `catalog/DesignSystemCatalog.kt:147-193,266` | Low | Lazy items have no key or contentType, and the contrast ratio is recomputed on every composition. | Keys and `remember`. | DS | Sent |
-| K-DS-23 | `foundation/LumaIndication.kt:67-68` | Low | `Pill` and `Circle` are identical instances. | Hygiene. | DS | Sent |
+| K-DS-1 | `component/LumaDateScrubber.kt:147,152,155-162` | High | `bubbleText: String` and `monthLabel: String?` recompose the whole scrubber on every date change while scrubbing. Each recomposition allocates `caption.copy()`, a new `drawWithCache` lambda (which drops the cache) and a new measure policy. | Take `() -> String` lambdas, read `bubbleText()` in a bubble-only child, measure the month label in `onDrawBehind`, and `remember` the label style. | DS | Fixed 9fd04bf |
+| K-DS-2 | `LumaDateScrubber.kt:~208` | High | `Stroke(1.dp.toPx())` is allocated in `onDrawBehind` on every frame. | Hoist it into the `drawWithCache` scope. | DS | Fixed 9fd04bf |
+| K-DS-3 | `component/LumaEditorControls.kt:236-243` | High | The straighten readout reads `degrees()` in composition, so it recomposes and allocates a String and a `TextStyle` on every drag frame. | `derivedStateOf` on the value rounded to 0.1°, plus a `titleNumeric` token. | DS | Fixed 9fd04bf |
+| K-DS-4 | `LumaEditorControls.kt:495-501` | High | `ValueReadout` recomposes on every slider frame even when the integer is unchanged. | `derivedStateOf { value().roundToInt() }` and a token. | DS | Fixed 9fd04bf |
+| K-DS-5 | `component/LumaProgress.kt:47-97,156-200`, `component/LumaStates.kt:102-114` | High | `Float` and data-class progress parameters recompose whole status rows on every tick and re-allocate the ring `Stroke`. | `() -> Float` overloads read in draw. State changes recompose; ticks only redraw. | DS | Fixed 9fd04bf |
+| K-DS-6 | `LumaDateScrubber.kt:178-193` | Medium | The static rail and ~120 ticks are redrawn every frame. | Record them into a cached `GraphicsLayer` once per size and ticks, then draw only the thumb per frame. | DS | Fixed 9fd04bf |
+| K-DS-7 | `LumaDateScrubber.kt:107` | Medium | The bubble text has no `tnum`, and the right-anchored bubble jitters. | A `controlSmallNumeric` token. | DS | Fixed 9fd04bf |
+| K-DS-8 | `LumaProgress.kt:236`, `component/LumaAppBars.kt:105-112,248-256` | Medium | Counts lack `tnum`, and `countLabel: String` recomposes the whole card. | Numeric tokens, and `() -> String` read in a leaf. | DS | Fixed 9fd04bf |
+| K-DS-9 | `component/LumaTextFields.kt:71-76,89-97` | Medium | `animateColorAsState` is read in composition, so the whole search field recomposes on each frame of the focus animation. | Read `.value` in `drawBehind`. | DS | Fixed 9fd04bf |
+| K-DS-10 | `LumaAppBars.kt:37-61` | Medium | `lumaHeaderLight` creates a new `drawWithCache` per call and re-allocates 3 Brushes. | A `ModifierNodeElement`, or `remember`. | DS | Fixed 9fd04bf |
+| K-DS-11 | `LumaChips.kt:70,136`, `LumaCards.kt:330`, `LumaEditorControls.kt:389,479`, `LumaOverlays.kt:471`, `LumaAppBars.kt:251` | Medium | `TextStyle.copy()` runs in item composition. | Precompute typography tokens. | DS | Fixed 9fd04bf |
+| K-DS-12 | `LumaProgress.kt:56-66` | Low | The indeterminate ring re-records its arc every frame and keeps running in hidden pages. | Draw a static arc once and set `graphicsLayer { rotationZ }`. | DS | Fixed 9fd04bf |
+| K-DS-13 | `component/LumaMediaTile.kt:349-358` | Low | The scrim Brush is keyed by size only, so it goes stale after a theme change. | Also key it on `badgeScrim`. | DS | Fixed 9fd04bf |
+| K-DS-14 | `LumaMediaTile.kt:219-236` | Low | An `Animatable` is allocated on reuse, and a stale `justReset` makes the next toggle snap. | `mutableFloatStateOf` driven by `animate()` jobs. | DS | Fixed 9fd04bf |
+| K-DS-15 | `LumaMediaTile.kt:161`, `foundation/LumaClickable.kt:28` | Low | `LumaIndication(shape)` is allocated per tile per recomposition. | Prebuilt indications per shape. | DS | Fixed 9fd04bf (tile: remembered indication). `lumaClickable` keeps a per-call `LumaIndication(shape)`: it is equal by shape, so the node is reused; Accepted. |
+| K-DS-16 | `LumaMediaTile.kt:266-280` | Low | The image layer is re-recorded on press, hover and focus frames. | Re-record only on input change. | DS | Fixed 9fd04bf |
+| K-DS-17 | `LumaMediaTile.kt:463,468-469` | Low | `Stroke` is allocated in `drawBehind`. | `drawWithCache`. | DS | Fixed 9fd04bf |
+| K-DS-18 | `LumaEditorControls.kt:129-137` | Low | The `pointerInput` double-tap uses a stale `onValueChange`. | `rememberUpdatedState`. | DS | Fixed 9fd04bf |
+| K-DS-19 | `component/LumaOverlays.kt:98,145,165` | Low | `sheetHeight` is snapshot state written during measure, and the fling threshold is in px. | A plain holder, and a threshold in dp. | DS | Fixed 9fd04bf |
+| K-DS-20 | `foundation/LumaShimmer.kt:149-154` | Low | The clock subscription is written inside `draw()`. | Subscribe in `onAttach`. | DS | Fixed 9fd04bf |
+| K-DS-21 | `foundation/LumaPrimitives.kt:204` | Low | `clip(shape)` on every clickable surface adds a RenderNode. | Drop the clip or make it opt-in. | DS | Accepted: the clip keeps card content (cover images) inside the rounded shape; the RenderNode is the cost of a clipped card. `perf-lint: ok`. |
+| K-DS-22 | `catalog/DesignSystemCatalog.kt:147-193,266` | Low | Lazy items have no key or contentType, and the contrast ratio is recomputed on every composition. | Keys and `remember`. | DS | Fixed 9fd04bf |
+| K-DS-23 | `foundation/LumaIndication.kt:67-68` | Low | `Pill` and `Circle` are identical instances. | Hygiene. | DS | Fixed 9fd04bf |
 
 ### `core/*`, `feature/*`, `app`, benchmarks
 
