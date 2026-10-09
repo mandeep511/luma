@@ -1,0 +1,426 @@
+{
+  "1": {
+    "title": "All",
+    "mustHave": [
+      "Compact light floating All / Folders / Explore dock; separate AI Search circle; one active destination only; content bottom inset lets final row scroll above dock.",
+      "Compact All title and View options; no redundant search when dock AI Search is present",
+      "Equal 3-column square grid with consistent gutters and discreet dates",
+      "24 Aug 2026 · Goa, followed by 23 Aug 2026",
+      "Photo → Viewer; selection, Sources and date scrub available"
+    ],
+    "avoid": [
+      "Oversized brand hero",
+      "Random repeated photos presented as meaningful different items",
+      "Masonry or variable widths",
+      "Extra roots or repeated navigation dots"
+    ],
+    "primaryAction": "Open a photo",
+    "sampleData": "Fictional Asha, dark wavy shoulder-length hair, white linen shirt; Goa warm beach evening, 24 Aug 2026 and 23 Aug 2026."
+  },
+  "2": {
+    "title": "Date scrub",
+    "mustHave": [
+      "Compact light floating All / Folders / Explore dock; separate AI Search circle; one active destination only; content bottom inset lets final row scroll above dock.",
+      "Same All grid and proportions as screen1",
+      "Transient narrow right date rail, finger-clear full date bubble 24 Aug 2026",
+      "Month Aug corresponds to visible August2026 photos",
+      "Date picker accessible through bubble; release keeps visible anchor"
+    ],
+    "avoid": [
+      "Rail permanently steals grid column",
+      "Hard snap during normal fling",
+      "Mismatched rail year/month/date",
+      "Dock changes width from All"
+    ],
+    "primaryAction": "Choose a date",
+    "sampleData": "Fictional Asha, dark wavy shoulder-length hair, white linen shirt; Goa warm beach evening, 24 Aug 2026 and 23 Aug 2026."
+  },
+  "3": {
+    "title": "Selection and organize",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "3 selected and exactly 3 checked tiles",
+      "Share / Organize / Trash / More contextual toolbar",
+      "Organize 3 photos sheet",
+      "Add to collection: Keep photos where they are",
+      "Move to folder: Change their storage location"
+    ],
+    "avoid": [
+      "Root dock simultaneously with batch toolbar",
+      "One check with 3 selected",
+      "Collection described as physical move"
+    ],
+    "primaryAction": "Choose organize action",
+    "sampleData": "Select tile1 Asha portrait, tile2 beach, tile5 seated Asha in original 3x3 grid."
+  },
+  "4": {
+    "title": "Folders",
+    "mustHave": [
+      "Compact light floating All / Folders / Explore dock; separate AI Search circle; one active destination only; content bottom inset lets final row scroll above dock.",
+      "Folders title; physical Folders / virtual Collections distinction",
+      "Equal 2-column folder covers with quiet name/count/source labels",
+      "Per-folder overflow; pin Camera Internal and Goa",
+      "Offline Camera SD card remains listed as unavailable"
+    ],
+    "avoid": [
+      "SD-unavailable applied to Internal folders",
+      "All six covers are similar beach photos",
+      "Physical and virtual items mixed without distinction"
+    ],
+    "primaryAction": "Open a folder",
+    "sampleData": {
+      "folders": [
+        "Camera · 8,240 · Internal",
+        "Screenshots · 612 · Internal",
+        "Goa · 86 · Internal",
+        "Downloads · 248 · Internal",
+        "WhatsApp · 1,124 · Internal",
+        "Camera · 1,630 · SD card · Unavailable"
+      ],
+      "covers": "Screenshots uses credible app/text screenshot. Downloads uses downloaded document/image. Goa is beach; Camera is Asha. Distinct names retain source labels."
+    }
+  },
+  "5": {
+    "title": "Explore",
+    "mustHave": [
+      "Compact light floating All / Folders / Explore dock; separate AI Search circle; one active destination only; content bottom inset lets final row scroll above dock.",
+      "Explore and Edit pinned spaces",
+      "People preview Asha/Rohan/Meera; See all",
+      "Wardrobe entry; Items and outfits",
+      "Documents; Collections; Add a space",
+      "Cleanup reachable through Add a space or compact menu"
+    ],
+    "avoid": [
+      "Empty AI dashboard",
+      "Wardrobe permanent root",
+      "Decorative duplicate See all plus chevron on every item",
+      "Fourth root tab"
+    ],
+    "primaryAction": "Open a space",
+    "sampleData": {
+      "people": [
+        "Asha · 482 photos",
+        "Rohan · 216 photos",
+        "Meera · 189 photos"
+      ],
+      "wardrobe": "Preview uses inventory cutouts, not an unrelated dress/hat presented as same six items."
+    }
+  },
+  "6": {
+    "title": "Semantic search",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Sleek editable query field with clear and image-query button",
+      "Query Asha in a white shirt at the beach",
+      "Editable Asha and Aug2026 scope chips plus Filter",
+      "Indexed photos / Coverage; partial readiness distinct from no results",
+      "Stable 3-column results opening Viewer"
+    ],
+    "avoid": [
+      "Duplicate root dock search plus top search",
+      "Oversized bordered generic searchbox",
+      "Claims indexing complete while Coverage says paused",
+      "Natural-language query replaced by vague Search headline only"
+    ],
+    "primaryAction": "Open a result",
+    "sampleData": "Fictional Asha, dark wavy shoulder-length hair, white linen shirt; Goa warm beach evening, 24 Aug 2026 and 23 Aug 2026."
+  },
+  "7": {
+    "title": "People",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "People title; search/options",
+      "Review 4 matches entry",
+      "Consistent 2-column person-cover grid",
+      "Names/counts editable through options; reversible grouping controls"
+    ],
+    "avoid": [
+      "AI-generated identity confidence scores",
+      "Sensitive trait labels",
+      "Unnamed auto-assigned as owned user"
+    ],
+    "primaryAction": "Review matches",
+    "sampleData": {
+      "people": [
+        "Asha · 482 photos",
+        "Rohan · 216 photos",
+        "Meera · 189 photos",
+        "Unnamed · 28 photos"
+      ]
+    }
+  },
+  "8": {
+    "title": "People corrections",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Review matches; Skip",
+      "Actual two-person source photo; face of Meera selected visibly",
+      "Move to a different person sheet",
+      "Meera cover and Create person option",
+      "Move to Meera; reversible result/Undo in interactive mock"
+    ],
+    "avoid": [
+      "Outline Asha while moving to Meera",
+      "Merge identities when moving one observation",
+      "Unreviewed bulk reassignment"
+    ],
+    "primaryAction": "Move to Meera",
+    "sampleData": "Asha left without sunglasses; Meera right with sunglasses. Select only Meera right face."
+  },
+  "9": {
+    "title": "Viewer",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Large uninterrupted portrait; Back, date/source and overflow",
+      "Share / Edit / Favorite / More",
+      "Contextual selected shirt/object actions Find similar and Add to wardrobe",
+      "Pure viewing restored on context dismissal; tap photo hides chrome"
+    ],
+    "avoid": [
+      "Permanent AI action dashboard covering photo",
+      "Root nav in viewer",
+      "Action belongs to unseen person/object"
+    ],
+    "primaryAction": "Edit or share",
+    "sampleData": "Fictional Asha, dark wavy shoulder-length hair, white linen shirt; Goa warm beach evening, 24 Aug 2026 and 23 Aug 2026."
+  },
+  "10": {
+    "title": "Crop",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Cancel / Frame / Done",
+      "Large crop canvas with complete four handles, thirds lines and dimmed outside",
+      "Frame / Adjust / Markup modes",
+      "Visible Freeform (baseline label Free), Original, 1:1, 4:3, More; 4:3 active",
+      "Distinct orientation-swap control",
+      "Straighten 0° with ruler and reset",
+      "Suggest frame opens reviewable Keep everyone / Subject / Composition options",
+      "Done preserves source through edit recipe; Export copy separate"
+    ],
+    "avoid": [
+      "Missing Freeform",
+      "Four ratios but no More/custom",
+      "Orientation swap conflated with rotation",
+      "AI crop applied automatically",
+      "Root dock occupying crop tool space",
+      "Fake crop ratio shape inconsistent with selected4:3"
+    ],
+    "primaryAction": "Done saves non-destructive recipe",
+    "sampleData": "Same Asha Goa portrait. Active4:3 must be geometrically 4:3 in source crop plane; freeform option remains visible."
+  },
+  "11": {
+    "title": "Private share",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Share safely",
+      "Group photo: exactly two selected side faces masked; center Asha unmasked",
+      "Hide selected faces toggle ON and Remove location toggle ON",
+      "Changes apply to this shared copy",
+      "More options: quality / size / metadata",
+      "Share copy; masks adjustable before export"
+    ],
+    "avoid": [
+      "Masked original treated as edited source",
+      "Center face mask missing selected state",
+      "Export claim without review"
+    ],
+    "primaryAction": "Share copy",
+    "sampleData": "Three women: center Asha white shirt; side two faces visibly selected/redacted. Goa24Aug2026."
+  },
+  "12": {
+    "title": "Wardrobe setup",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Your wardrobe / Whose clothes?",
+      "Asha selected, Rohan alternative, Choose manually",
+      "Photos to use: Goa · 86 photos; Change",
+      "Review items before adding them",
+      "Small truthful source examples; Find Asha’s items"
+    ],
+    "avoid": [
+      "Auto-scanning before Start",
+      "Cloud permission conflated with face consent",
+      "Wardrobe items automatically owned"
+    ],
+    "primaryAction": "Find Asha’s items",
+    "sampleData": "Fictional Asha, dark wavy shoulder-length hair, white linen shirt; Goa warm beach evening, 24 Aug 2026 and 23 Aug 2026."
+  },
+  "13": {
+    "title": "Wardrobe review",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Review items · 1 of 8",
+      "Linen shirt candidate cutout and reachable actual source",
+      "24 Aug2026 · Goa / View photo",
+      "Editable candidate name; ownership confirmation",
+      "Add item, Same item, Not mine; Not clothing reachable via alternate menu"
+    ],
+    "avoid": [
+      "Garment candidate already says Owned",
+      "Same item silently adds duplicate",
+      "Not mine conflated with Not clothing",
+      "Generated garment presented as exact evidence"
+    ],
+    "primaryAction": "Add item",
+    "sampleData": "Same white linen shirt worn by Asha. One candidate at a time; total8 candidates is not six owned inventory items."
+  },
+  "14": {
+    "title": "Wardrobe items",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Wardrobe with Items / Outfits local destinations only",
+      "Search / Filter / options quiet and reachable",
+      "Equal 2-column six-cutout grid with names below",
+      "Create outfit; selection tray only during selection",
+      "Item opens detail; Outfits opens saved collage"
+    ],
+    "avoid": [
+      "Extra Looks for you tab",
+      "Builder permanently consumes browsing screen",
+      "Folded clothes or different styles substituted for cutouts",
+      "Root dock in child task"
+    ],
+    "primaryAction": "Create outfit",
+    "sampleData": "Exactly six inventory covers: white Linen shirt, straight Blue jeans, tan double-buckle Sandals, Olive overshirt, Black T-shirt, White sneakers. Faithful garment cutouts, not folded styling or scenic photos."
+  },
+  "15": {
+    "title": "Item detail",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Linen shirt detail with overflow",
+      "Source / Cutout / Studio representations; Cutout selected",
+      "Studio explicitly Optional; generated result labelled",
+      "Seen in 3 photos / View photos and exactly3 source thumbnails",
+      "Use in outfit / Find similar",
+      "Item details: Owned, Tops, Shirt, Linen"
+    ],
+    "avoid": [
+      "Generated reconstruction described as original cutout",
+      "Material guessed as established fact without user editable details",
+      "Seen photo count described as wear count"
+    ],
+    "primaryAction": "Use in outfit",
+    "sampleData": "White linen shirt. 3 real photos of Asha wearing it, matching same garment."
+  },
+  "16": {
+    "title": "Outfit builder",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "New outfit and Save",
+      "3 items / Exact cutouts",
+      "Large faithful collage of the same3 items",
+      "Preview with AI optional; Swap jeans / Pin item",
+      "Tray shows shirt pinned, jeans selected unpinned, sandals pinned; Add item",
+      "Save available without generation"
+    ],
+    "avoid": [
+      "3 items count with4 garments",
+      "All tray items marked selected inconsistently",
+      "AI preview required to save",
+      "Different sandal style between tray/canvas"
+    ],
+    "primaryAction": "Save outfit",
+    "sampleData": "Exactly 3 items everywhere: same white linen shirt, straight blue jeans, tan double-buckle sandals. Beach evening, saved 24 Aug 2026."
+  },
+  "17": {
+    "title": "Saved outfit",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Beach evening · 3 items · Saved24Aug2026",
+      "Collage / AI preview; Collage active",
+      "Exact same3-item collage and source thumbnail strip",
+      "Edit outfit",
+      "Create a studio preview: Generated image; details may change",
+      "Choose generation method"
+    ],
+    "avoid": [
+      "Generated preview masquerades as exact saved reference",
+      "Collage missing original item links",
+      "More than3 inventory pieces"
+    ],
+    "primaryAction": "Edit outfit or choose preview method",
+    "sampleData": "Exactly 3 items everywhere: same white linen shirt, straight blue jeans, tan double-buckle sandals. Beach evening, saved 24 Aug 2026."
+  },
+  "18": {
+    "title": "Sources and recovery",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Sources",
+      "Internal storage:142GB available of256GB",
+      "SD card unavailable; photos remain listed",
+      "Photo access:Selected photos / Manage access",
+      "Photo understanding:Paused to keep phone cool;4,200 of8,240 accessible photos / Resume when ready",
+      "Recent file activity; Trash capability-specific recovery",
+      "3 photos moved to Goa / Undo"
+    ],
+    "avoid": [
+      "Paused scan confused with permission failure",
+      "Universal trash expiry promise",
+      "Offline SD photos decode as though online"
+    ],
+    "primaryAction": "Manage access or resume",
+    "sampleData": {
+      "activity": "Imported18photos today; recent3photo move to Goa.",
+      "trash": "3photos; show source-specific recovery details rather than unconditional29days when capabilities unverified."
+    }
+  },
+  "19": {
+    "title": "Generation choice",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Create preview",
+      "Review exactly3 item cutouts and their names",
+      "On this phone unavailable on this device (disabled)",
+      "Use online generation explicit selectable method",
+      "Only these3 item cutouts will be uploaded; source library stays on phone",
+      "Generate preview / Cancel"
+    ],
+    "avoid": [
+      "Background upload implied before choice",
+      "Whole library or faces uploaded",
+      "Phone-local option enabled without known support"
+    ],
+    "primaryAction": "Generate preview",
+    "sampleData": "Exactly 3 items everywhere: same white linen shirt, straight blue jeans, tan double-buckle sandals. Beach evening, saved 24 Aug 2026."
+  },
+  "20": {
+    "title": "Generated preview",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Beach evening; Collage / AI preview activeAI",
+      "Generated preview label on derivative",
+      "Details may change. Fit is not guaranteed.",
+      "Source items / View source items; exactly3 correct thumbnails",
+      "Save preview and secondary Retry",
+      "Collage returns to exact evidence"
+    ],
+    "avoid": [
+      "Missing generated label",
+      "New garment added or fit guarantee",
+      "Save overwrites original/source evidence"
+    ],
+    "primaryAction": "Save preview",
+    "sampleData": "Exactly 3 items everywhere: same white linen shirt, straight blue jeans, tan double-buckle sandals. Beach evening, saved 24 Aug 2026."
+  },
+  "21": {
+    "title": "Duplicate review",
+    "mustHave": [
+      "Back or Cancel; no permanent root dock; preserve one matching Android frame and safe regions.",
+      "Review copies: Exact copies / Similar shots distinct",
+      "Set1 of6",
+      "Exactly identical portrait in two source locations",
+      "Camera · Internal selectedKeep, Downloads · Internal Copy",
+      "Both3.8MB,3024×4032,24Aug2026,6:27pm",
+      "Choose which file to keep",
+      "Move1 copy to trash / Skip"
+    ],
+    "avoid": [
+      "Near-similar images labelled exact",
+      "Two keepers while deleting1",
+      "Unreviewed auto deletion",
+      "Source aliases treated as separate files"
+    ],
+    "primaryAction": "Move 1 copy to trash",
+    "sampleData": "Exact same pixel-identical Asha portrait displayed twice; copies differ physicalsourceonly."
+  }
+}

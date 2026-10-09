@@ -1,0 +1,107 @@
+[
+  {
+    "screen": 1,
+    "title": "All",
+    "file": "design/mocks/01-all.png"
+  },
+  {
+    "screen": 2,
+    "title": "Date scrub",
+    "file": "design/mocks/02-date-scrub.png"
+  },
+  {
+    "screen": 3,
+    "title": "Selection and organize",
+    "file": "design/mocks/03-selection-and-organize.png"
+  },
+  {
+    "screen": 4,
+    "title": "Folders",
+    "file": "design/mocks/04-folders.png"
+  },
+  {
+    "screen": 5,
+    "title": "Explore",
+    "file": "design/mocks/05-explore.png"
+  },
+  {
+    "screen": 6,
+    "title": "Semantic search",
+    "file": "design/mocks/06-semantic-search.png"
+  },
+  {
+    "screen": 7,
+    "title": "People",
+    "file": "design/mocks/07-people.png"
+  },
+  {
+    "screen": 8,
+    "title": "People corrections",
+    "file": "design/mocks/08-people-corrections.png"
+  },
+  {
+    "screen": 9,
+    "title": "Viewer",
+    "file": "design/mocks/09-viewer.png"
+  },
+  {
+    "screen": 10,
+    "title": "Crop",
+    "file": "design/mocks/10-crop.png"
+  },
+  {
+    "screen": 11,
+    "title": "Private share",
+    "file": "design/mocks/11-private-share.png"
+  },
+  {
+    "screen": 12,
+    "title": "Wardrobe setup",
+    "file": "design/mocks/12-wardrobe-setup.png"
+  },
+  {
+    "screen": 13,
+    "title": "Wardrobe review",
+    "file": "design/mocks/13-wardrobe-review.png"
+  },
+  {
+    "screen": 14,
+    "title": "Wardrobe items",
+    "file": "design/mocks/14-wardrobe-items.png"
+  },
+  {
+    "screen": 15,
+    "title": "Item detail",
+    "file": "design/mocks/15-item-detail.png"
+  },
+  {
+    "screen": 16,
+    "title": "Outfit builder",
+    "file": "design/mocks/16-outfit-builder.png"
+  },
+  {
+    "screen": 17,
+    "title": "Saved outfit",
+    "file": "design/mocks/17-saved-outfit.png"
+  },
+  {
+    "screen": 18,
+    "title": "Sources and recovery",
+    "file": "design/mocks/18-sources-and-recovery.png"
+  },
+  {
+    "screen": 19,
+    "title": "Generation choice",
+    "file": "design/mocks/19-generation-choice.png"
+  },
+  {
+    "screen": 20,
+    "title": "Generated preview",
+    "file": "design/mocks/20-generated-preview.png"
+  },
+  {
+    "screen": 21,
+    "title": "Duplicate review",
+    "file": "design/mocks/21-duplicate-review.png"
+  }
+]
