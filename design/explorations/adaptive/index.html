@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery · Adaptive layouts</title>
+<link rel="stylesheet" href="../tokens.css">
+<style>
+  body { min-height: 100dvh; overflow: hidden; }
+  .shell { display: grid; grid-template-rows: auto auto 1fr; height: 100dvh; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 16px 24px 12px; }
+  .topbar h1 { font: var(--type-headline); margin: 0; letter-spacing: -0.01em; }
+  .topbar .spacer { flex: 1; }
+  .seg { display: inline-flex; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--divider); border-radius: 18px; padding: 3px; }
+  .seg button { font: 500 13px/18px var(--font-sans); color: var(--content); background: none; border: 0; padding: 7px 12px; border-radius: var(--r-pill); cursor: pointer; white-space: nowrap; }
+  .seg button[aria-pressed="true"] { background: var(--sand); font-weight: 600; }
+  .seg button:hover:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .readout { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 6px 24px 12px; color: var(--secondary); border-bottom: 1px solid var(--divider); font-variant-numeric: tabular-nums; }
+  .readout b { color: var(--content); font-weight: 500; }
+  .readout .hint { margin-left: auto; }
+  .arena { position: relative; overflow: hidden; display: grid; place-items: center; }
+  .scaler { transform-origin: center center; position: relative; }
+  .device { position: relative; background: var(--canvas); border-radius: 20px; overflow: hidden; box-shadow: 0 0 0 8px #1c1915, 0 24px 70px rgba(0,0,0,.22); container-type: size; }
+  html.dark .device { box-shadow: 0 0 0 8px #2B2621, 0 24px 70px rgba(0,0,0,.5); }
+  .handle { position: absolute; right: -22px; bottom: -22px; width: 28px; height: 28px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px var(--outline), 0 4px 12px rgba(0,0,0,.15); cursor: nwse-resize; display: grid; place-items: center; z-index: 30; color: var(--secondary); }
+  .hinge { position: absolute; z-index: 25; pointer-events: none; }
+  .hinge.h { left: 0; right: 0; height: 2px; background: rgba(48,38,27,.14); }
+  .hinge.v { top: 0; bottom: 0; width: 2px; background: rgba(48,38,27,.10); }
+  html.dark .hinge.h, html.dark .hinge.v { background: rgba(255,252,246,.10); }
+
+  /* -------- App surfaces inside the device -------- */
+  .app { position: absolute; inset: 0; }
+  svg.ic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.ic.s20 { width: 20px; height: 20px; } svg.ic.s16 { width: 16px; height: 16px; }
+  .pane { position: absolute; overflow: hidden; }
+  .pane.scroll { overflow-y: auto; scrollbar-width: none; }
+  .pane.scroll::-webkit-scrollbar { display: none; }
+  .divider-v { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--divider); }
+  .root-h { display: flex; align-items: flex-start; justify-content: space-between; }
+  .root-h h3 { font: 400 40px/44px var(--font-serif); margin: 0; letter-spacing: -0.015em; }
+  .root-h.small h3 { font: var(--type-headline); }
+  .root-h .sub { color: var(--secondary); margin-top: 2px; }
+  .iconbtn { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: none; border: 0; color: inherit; cursor: pointer; flex: none; }
+  .iconbtn.well { background: var(--surface); box-shadow: inset 0 0 0 1px var(--chrome-edge); }
+  .pointer .iconbtn:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .datehdr { display: flex; align-items: center; gap: 12px; font: var(--type-title); }
+  .datehdr::after { content: ""; flex: 1; height: 1px; background: var(--divider); }
+  .datehdr small { font: inherit; color: var(--secondary); }
+  .grid { display: grid; }
+  .tile { aspect-ratio: 1; border-radius: var(--r-tile); position: relative; background: var(--g); outline: none; cursor: default; }
+  .tile .wash { position: absolute; inset: 0; border-radius: inherit; background: #6B4423; opacity: 0; transition: opacity 90ms; pointer-events: none; }
+  .tile .ring { position: absolute; top: 6px; left: 6px; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1.6px #FFFCF6, 0 0 0 1px rgba(30,20,10,.25); opacity: 0; transition: opacity 120ms; cursor: pointer; }
+  .pointer .tile:hover .wash { opacity: .06; }
+  .pointer .tile:hover .ring { opacity: 1; }
+  .tile:focus-visible { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--accent); }
+  .tile.sel { box-shadow: inset 0 0 0 2px var(--selection-stroke); background: var(--canvas); }
+  .tile.sel::before { content: ""; position: absolute; inset: 4px; border-radius: 5px; background: var(--g); }
+  .tile.sel .ring { opacity: 1; background: #FFFCF6; box-shadow: none; display: grid; place-items: center; color: #30261B; }
+  .tile.sel:focus-visible { box-shadow: inset 0 0 0 2px var(--selection-stroke), 0 0 0 2px var(--canvas), 0 0 0 4px var(--accent); }
+  .scrubber { position: absolute; width: 4px; border-radius: 2px; background: var(--divider); }
+  .scrubber i { position: absolute; left: -3px; width: 10px; height: 44px; border-radius: 5px; background: var(--outline); }
+  .bubble { position: absolute; background: var(--sand); color: var(--content); font: 500 14px/20px var(--font-sans); padding: 8px 14px; border-radius: var(--r-pill); white-space: nowrap; }
+
+  /* Dock: bottom (horizontal) or rail (vertical) — same material, same 52dp breadth */
+  .dock { position: absolute; display: flex; gap: var(--dock-gap); z-index: 10; }
+  .dock .bar { background: var(--surface); border-radius: var(--r-pill); display: flex; align-items: center; padding: 6px; gap: 2px; box-shadow: 0 6px 20px rgba(80,55,30,.10), inset 0 0 0 1px var(--chrome-edge); }
+  html.dark .dock .bar, html.dark .dock .ai { background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--chrome-edge); }
+  .dock .d { height: 40px; padding: 0 14px; border-radius: var(--r-pill); display: flex; align-items: center; gap: 8px; font: 500 14px/20px var(--font-sans); color: var(--secondary); cursor: pointer; }
+  .dock .d.on { background: var(--sand); color: var(--content); }
+  .pointer .dock .d:not(.on):hover { background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--content); }
+  .dock .ai { width: 52px; height: 52px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; box-shadow: 0 6px 20px rgba(80,55,30,.10), inset 0 0 0 1px var(--chrome-edge); cursor: pointer; }
+  .dock.rail { flex-direction: column; }
+  .dock.rail .bar { flex-direction: column; padding: 6px; width: 64px; }
+  .dock.rail .d { flex-direction: column; height: auto; width: 52px; padding: 8px 0 6px; gap: 2px; border-radius: 20px; font: 500 11px/14px var(--font-sans); }
+  .dock.rail .ai { margin: 0 6px; }
+
+  /* Folder / people list rows */
+  .lrow { display: flex; align-items: center; gap: 14px; height: 72px; padding: 0 12px; border-radius: 14px; cursor: pointer; }
+  .lrow .cv { width: 52px; height: 52px; border-radius: var(--r-tile); background: var(--g); flex: none; }
+  .lrow .t { flex: 1; min-width: 0; }
+  .lrow .t div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: var(--type-control); }
+  .lrow .t small { display: block; color: var(--secondary); font: var(--type-body); }
+  .lrow.on { background: var(--sand); }
+  .lrow.on .t small { color: var(--secondary-on-tint); }
+  .pointer .lrow:not(.on):hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .fcard .cv { aspect-ratio: 1; border-radius: var(--r-tile); background: var(--g); }
+  .fcard .nm { font: var(--type-control); margin-top: 8px; }
+  .fcard small { color: var(--secondary); }
+  .pcard .cv { aspect-ratio: 1; border-radius: var(--r-card); background: var(--g); }
+  .pcard .nm { font: var(--type-control); margin-top: 8px; }
+
+  /* Viewer */
+  .stage { background: #12100D; color: #F1E9DD; }
+  .vimg { position: absolute; background: var(--g); border-radius: 2px; }
+  .vbar { position: absolute; display: flex; align-items: center; gap: 4px; z-index: 5; }
+  .vbar h3 { font: var(--type-title); margin: 0; }
+  .vacts { position: absolute; display: flex; z-index: 5; }
+  .vacts div { display: grid; justify-items: center; gap: 4px; font: var(--type-caption); min-width: 64px; padding: 6px 0; border-radius: 14px; cursor: pointer; }
+  .pointer .vacts div:hover { background: rgba(255,252,246,.08); }
+  .vacts.col { flex-direction: column; gap: 6px; }
+  .vacts.pill { background: rgba(35,31,27,.86); border-radius: var(--r-pill); padding: 4px 8px; gap: 4px; box-shadow: inset 0 0 0 1px rgba(255,252,246,.07); }
+  .vacts.pill div { grid-auto-flow: column; gap: 8px; align-items: center; padding: 10px 14px; font: 500 14px/20px var(--font-sans); border-radius: var(--r-pill); }
+  .info { position: absolute; background: #1B1815; color: #F1E9DD; padding: 20px; z-index: 6; }
+  .info h4 { font: var(--type-section); margin: 0 0 4px; }
+  .info .k { color: #A99B8A; margin-top: 14px; font: var(--type-caption); }
+  .filmstrip { position: absolute; display: flex; gap: 4px; z-index: 5; overflow: hidden; }
+  .filmstrip div { flex: none; border-radius: 6px; background: var(--g); opacity: .7; cursor: pointer; }
+  .filmstrip div.on { opacity: 1; box-shadow: 0 0 0 2px #F1E9DD; }
+  .navarrow { position: absolute; top: 50%; width: 48px; height: 48px; margin-top: -24px; border-radius: 50%; background: rgba(35,31,27,.7); display: grid; place-items: center; z-index: 5; opacity: 0; transition: opacity 160ms; cursor: pointer; }
+  .pointer .stage:hover .navarrow { opacity: 1; }
+
+  /* Editor */
+  .ecanvas { position: absolute; background: #1B1815; overflow: hidden; }
+  .ecanvas .img { position: absolute; inset: 0; background: var(--g); filter: brightness(.5); }
+  .ecanvas .crop { position: absolute; background: var(--g); box-shadow: 0 0 0 1.5px rgba(255,252,246,.92); background-size: cover; }
+  .ecanvas .crop::before, .ecanvas .crop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 33.1%, rgba(255,252,246,.4) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,252,246,.4) 66.7%, transparent 66.9%); }
+  .ecanvas .crop::after { background: linear-gradient(0deg, transparent 33.1%, rgba(255,252,246,.4) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,252,246,.4) 66.7%, transparent 66.9%); }
+  .ecanvas .h { position: absolute; width: 18px; height: 18px; border-radius: 50%; background: #FFFCF6; margin: -9px 0 0 -9px; }
+  .etools { position: absolute; background: var(--surface); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  html.dark .etools { background: var(--surface-raised); }
+  .ehead { display: flex; align-items: center; justify-content: space-between; }
+  .ehead h3 { font: var(--type-headline); margin: 0; }
+  .modes { display: flex; background: var(--canvas); border-radius: var(--r-pill); padding: 4px; }
+  .modes.vert { flex-direction: row; }
+  .modes div { flex: 1; height: 40px; border-radius: var(--r-pill); display: flex; align-items: center; justify-content: center; gap: 6px; font: 500 14px/20px var(--font-sans); color: var(--secondary); cursor: pointer; }
+  .modes div.on { background: var(--sand); color: var(--content); }
+  .ratios { display: grid; gap: 8px; }
+  .ratios div { height: 56px; border-radius: 12px; background: var(--canvas); display: grid; place-items: center; font: var(--type-caption); cursor: pointer; }
+  .ratios div.on { background: var(--sand); box-shadow: inset 0 -3px 0 var(--accent); }
+  .pointer .ratios div:not(.on):hover { background: color-mix(in srgb, var(--accent) 8%, var(--canvas)); }
+  .ruler { height: 30px; background: repeating-linear-gradient(90deg, var(--outline) 0 1px, transparent 1px 10px); opacity: .5; -webkit-mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
+  .btn { font: var(--type-control); height: 44px; padding: 0 18px; border-radius: var(--r-pill); border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; color: var(--content); background: var(--sand); }
+  .btn.quiet { background: none; padding: 0 10px; }
+  .btn.ghost { background: none; box-shadow: inset 0 0 0 1px var(--outline); }
+  .kbd { font: 500 11px/14px var(--font-sans); color: var(--secondary); border: 1px solid var(--divider); border-radius: 5px; padding: 1px 5px; margin-left: 6px; }
+
+  /* Context menu + shortcuts overlay + toast */
+  .menu { position: absolute; z-index: 40; min-width: 232px; background: var(--surface-raised); border-radius: 14px; padding: 6px; box-shadow: 0 16px 40px rgba(50,35,20,.18), inset 0 0 0 1px var(--chrome-edge); animation: pop 140ms var(--ease-standard) both; }
+  html.dark .menu { background: var(--surface-overlay); }
+  .menu div { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 10px; border-radius: 9px; font: 400 14px/20px var(--font-sans); cursor: pointer; }
+  .menu div span { margin-left: auto; color: var(--secondary); font-size: 12px; }
+  .menu div:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .menu hr { border: 0; height: 1px; background: var(--divider); margin: 6px 4px; }
+  .menu .danger { color: var(--error); }
+  @keyframes pop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+  .keys { position: absolute; inset: 0; z-index: 45; background: rgba(48,38,27,.32); display: grid; place-items: center; }
+  html.dark .keys { background: rgba(0,0,0,.56); }
+  .keys .card { background: var(--surface); border-radius: var(--r-sheet); padding: 24px 28px; width: min(640px, 92%); max-height: 88%; overflow: auto; }
+  html.dark .keys .card { background: var(--surface-overlay); }
+  .keys h4 { font: var(--type-section); margin: 0 0 14px; }
+  .keys dl { display: grid; grid-template-columns: repeat(2, auto 1fr); gap: 8px 14px; margin: 0; align-items: center; }
+  .keys dt { text-align: right; } .keys dd { margin: 0; color: var(--secondary); }
+  .keys kbd { font: 500 12px/16px var(--font-sans); border: 1px solid var(--outline); border-bottom-width: 2px; border-radius: 6px; padding: 2px 7px; color: var(--content); background: var(--canvas); }
+  .toast { position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; z-index: 35; background: var(--surface-raised); border-radius: var(--r-card); padding: 12px 8px 12px 16px; display: flex; align-items: center; gap: 12px; box-shadow: 0 10px 30px rgba(80,55,30,.14), inset 0 0 0 1px var(--chrome-edge); animation: pop 160ms both; white-space: nowrap; }
+  .toast button { color: var(--accent); background: none; border: 0; font: 500 14px/20px var(--font-sans); padding: 8px 10px; cursor: pointer; }
+  .seltitle { font: var(--type-section); }
+  @media (prefers-reduced-motion: reduce) { .menu, .toast { animation: none; } }
+  .varea { position: absolute; container-type: size; display: grid; place-items: center; z-index: 1; }
+  .varea .vimg { position: static; width: min(100cqw, 75cqh); height: min(100cqh, 133.333cqw); }
+  .vband { position: absolute; inset: 0; }
+  .info-open .vband { right: 360px; }
+  .stage .info { transition: transform var(--t-sheet) var(--ease-standard), visibility var(--t-sheet); }
+  .stage:not(.info-open) .info { transform: translateX(100%); visibility: hidden; }
+  .num { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <h1>Adaptive layouts</h1>
+    <div class="seg" role="group" aria-label="Device" id="presets"></div>
+    <div class="spacer"></div>
+    <div class="seg" role="group" aria-label="Screen" id="screens"></div>
+    <div class="seg" role="group" aria-label="Input" id="inputs"><button data-in="touch" aria-pressed="false">Touch</button><button data-in="pointer" aria-pressed="true">Mouse and keyboard</button></div>
+    <div class="seg" role="group" aria-label="Theme"><button data-theme="light" aria-pressed="true">Pearl</button><button data-theme="dark" aria-pressed="false">Umber night</button></div>
+  </header>
+  <div class="readout" id="readout" aria-live="polite"></div>
+  <div class="arena" id="arena"><div class="scaler" id="scaler"><div class="device" id="device"><div class="app" id="app" tabindex="-1"></div></div><div class="handle" id="handle" title="Drag to resize" aria-label="Resize window"><svg class="ic s16" viewBox="0 0 24 24"><path d="M9 20L20 9M14 20l6-6"/></svg></div></div></div>
+</div>
+
+<script>
+const I = {
+  back: '<path d="M15 5l-7 7 7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', more: '<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  image: '<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4.5 16l4.5-4.5 4 4 2.5-2.5 4 4"/><circle cx="15.5" cy="9.5" r="1.4"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>', explore: '<circle cx="12" cy="12" r="8"/><path d="M15 9l-1.8 4.2L9 15l1.8-4.2z"/>',
+  aisearch: '<circle cx="10.5" cy="11.5" r="5.5"/><path d="M15 16l4.5 4.5"/><path d="M18.5 3.5v3M17 5h3"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  share: '<circle cx="17" cy="6" r="2.2"/><circle cx="7" cy="12" r="2.2"/><circle cx="17" cy="18" r="2.2"/><path d="M9 11l6-3.8M9 13l6 3.8"/>',
+  edit: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="17.5" cy="17" r="1.6"/>',
+  heart: '<path d="M12 19s-7-4.3-7-9.2A3.8 3.8 0 0112 7.6a3.8 3.8 0 017 2.2C19 14.7 12 19 12 19z"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.2"/>',
+  trash: '<path d="M5 7h14M10 4h4M7 7l.8 12a1.5 1.5 0 001.5 1.4h5.4a1.5 1.5 0 001.5-1.4L17 7"/>', next: '<path d="M9 5l7 7-7 7"/>', prev: '<path d="M15 5l-7 7 7 7"/>',
+  organize: '<path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>', swap: '<path d="M7 8h11l-3-3M17 16H6l3 3"/>',
+  sparkle: '<path d="M12 4l1.6 4.8L18.5 10.5l-4.9 1.6L12 17l-1.6-4.9-4.9-1.6 4.9-1.7z"/>', undo: '<path d="M5 12a7 7 0 102.1-5"/><path d="M5 4.5V8h3.5"/>',
+};
+const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const PAL = [['#ffe2a8','#f6b46b','#d9774f','#4a3328'],['#fff1d6','#a7c7cf','#e2b48a','#5c4636'],['#ffd497','#ee9d55','#7b5547','#2a221d'],['#f6e8cf','#c4d3bb','#7d9674','#38452f'],['#fae0cf','#e0ae96','#a46c56','#3c2a21'],['#e7f0f0','#a6c3cf','#5d8aa0','#233844'],['#fff0dc','#f1c9a0','#c48867','#674737'],['#f2e4d4','#d6bf9f','#8b765f','#383027'],['#ffe7c2','#f7c27b','#bd6b4c','#3a2620'],['#eef0e2','#cdd5b5','#97a27a','#4a4c35']];
+function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); return ((n ^ (n >>> 15)) >>> 0) / 4294967295; }
+function photo(i) { const p = PAL[i % PAL.length]; const x = 20 + hash(i * 7 + 1) * 60, y = 22 + hash(i * 13 + 2) * 30, hz = 52 + hash(i * 3 + 5) * 18; return `radial-gradient(circle at ${x}% ${y}%, ${p[0]} 0 5%, transparent 14%), linear-gradient(180deg, ${p[0]} 0%, ${p[1]} ${hz - 18}%, ${p[2]} ${hz}%, ${p[3]} 100%)`; }
+
+/* ---------------- Devices and screens ---------------- */
+const PRESETS = [
+  { id: 'phone', name: 'Phone', w: 412, h: 915 },
+  { id: 'phone-land', name: 'Phone landscape', w: 915, h: 412 },
+  { id: 'fold', name: 'Fold open', w: 851, h: 882, fold: 'v' },
+  { id: 'tabletop', name: 'Fold tabletop', w: 882, h: 851, fold: 'h', posture: 'tabletop' },
+  { id: 'tab-port', name: 'Tablet portrait', w: 800, h: 1280 },
+  { id: 'tab-land', name: 'Tablet landscape', w: 1280, h: 800 },
+  { id: 'desktop', name: 'Desktop window', w: 1600, h: 1000 },
+];
+const SCREENS = ['All', 'Folders', 'People', 'Viewer', 'Editor'];
+const S = { w: 851, h: 882, preset: 'fold', screen: 'All', input: 'pointer', density: 0, sel: new Set(), focus: 0, photo: 4, info: false, folder: 1, person: 0, menu: null, keys: false, toast: null, mode: 'Frame', ratio: '4:3' };
+const DENS = [1, 1.33, 0.75, 0.5]; const DENS_NAME = ['Default', 'Comfortable', 'Compact', 'Dense'];
+
+/* ---------------- Layout model (the spec, in code) ---------------- */
+function classes(w, h) {
+  const wc = w < 600 ? 'Compact' : w < 840 ? 'Medium' : w < 1200 ? 'Expanded' : w < 1600 ? 'Large' : 'Extra-large';
+  const hc = h < 480 ? 'Compact' : h < 900 ? 'Medium' : 'Expanded';
+  return { wc, hc };
+}
+function model() {
+  const { w, h } = S; const { wc, hc } = classes(w, h);
+  const posture = (PRESETS.find(p => p.id === S.preset) || {}).posture && w === PRESETS.find(p => p.id === S.preset).w && h === PRESETS.find(p => p.id === S.preset).h ? 'tabletop' : 'flat';
+  const rail = hc === 'Compact' || ['Expanded', 'Large', 'Extra-large'].includes(wc);
+  const navW = rail ? 88 : 0; // 12 margin + 64 rail + 12 gap
+  const inset = wc === 'Compact' || hc === 'Compact' ? 8 : wc === 'Medium' ? 16 : 24;
+  const gutter = ['Compact', 'Medium'].includes(wc) || hc === 'Compact' ? 4 : 6;
+  const baseTarget = hc === 'Compact' ? 128 : wc === 'Compact' ? 128 : wc === 'Medium' ? 140 : 152;
+  const target = baseTarget * DENS[S.density];
+  const listDetail = ['Expanded', 'Large', 'Extra-large'].includes(wc) && hc !== 'Compact';
+  const pr = PRESETS.find(p => p.id === S.preset); const hingeV = pr && pr.fold === 'v' && pr.w === w && pr.h === h;
+  const listW = hingeV ? w / 2 - (rail ? 88 : 0) : wc === 'Expanded' ? 320 : 400;
+  return { w, h, wc, hc, posture, rail, navW, inset, gutter, target, listDetail, listW, hingeV };
+}
+function cols(avail, m) { return Math.max(m.wc === 'Compact' && m.hc !== 'Compact' ? [3, 2, 4, 6][S.density] : 3, Math.min(12, Math.floor((avail - 2 * m.inset + m.gutter) / (m.target + m.gutter)))); }
+
+/* ---------------- Rendering ----------------
+ * Performance rules (CLAUDE.md): a full render happens only on navigation (screen, preset) or when a
+ * window-size breakpoint / column count changes. Everything else (focus, selection, density, photo,
+ * Info pane, ratio, menus, toasts, readout) updates the one element that changed.
+ */
+const app = document.getElementById('app');
+const $ = (sel, root = app) => root.querySelector(sel);
+const setText = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
+
+function dockHTML(m, on) {
+  const items = [['All', 'image'], ['Folders', 'folder'], ['Explore', 'explore']];
+  if (m.rail) {
+    const pos = m.posture === 'tabletop' ? `top:${m.h / 2 + 16}px` : 'top:50%; transform: translateY(-50%)';
+    return `<nav class="dock rail" style="left:12px; ${pos}" aria-label="Main"><div class="bar">${items.map(([n, i]) => `<div class="d ${n === on ? 'on' : ''}" data-nav="${n}">${ic(i, 's20')}${n}</div>`).join('')}</div><div class="ai" aria-label="AI Search">${ic('aisearch')}</div></nav>`;
+  }
+  return `<nav class="dock" style="left:0; right:0; bottom:24px; justify-content:center" aria-label="Main"><div class="bar">${items.map(([n, i]) => `<div class="d ${n === on ? 'on' : ''}" data-nav="${n}">${n === on ? ic(i, 's20') : ''}${n}</div>`).join('')}</div><div class="ai" aria-label="AI Search">${ic('aisearch')}</div></nav>`;
+}
+function tileHTML(id) {
+  const sel = S.sel.has(id);
+  return `<div class="tile ${sel ? 'sel' : ''}" role="gridcell" tabindex="${id === S.focus ? 0 : -1}" data-tile="${id}" style="--g:${photo(id)}" aria-label="Photo ${id + 1}${sel ? ', selected' : ''}"><span class="wash"></span><span class="ring" data-check="${id}">${sel ? ic('check', 's16') : ''}</span></div>`;
+}
+function gridHTML(avail, c, m, offset = 0) {
+  let out = '', idx = 0;
+  const dates = [['24 Aug 2026', 'Goa'], ['23 Aug 2026', ''], ['19 Aug 2026', 'Panaji']];
+  dates.forEach(([d, p], di) => {
+    const count = di === 0 ? Math.max(c * 2, 9) : di === 1 ? Math.max(c * 2 - 1, 7) : c * 3;
+    out += `<div class="datehdr" style="padding: ${di ? 20 : 8}px ${m.inset + 8}px 8px">${d}${p ? ` <small>· ${p}</small>` : ''}</div>`;
+    out += `<div class="grid" role="grid" data-avail="${avail}" style="grid-template-columns: repeat(${c}, 1fr); gap:${m.gutter}px; padding: 0 ${m.inset}px">`;
+    for (let k = 0; k < count; k++, idx++) out += tileHTML(idx + offset);
+    out += `</div>`;
+  });
+  return out;
+}
+function headerInner(title, sub, m, small) {
+  if (S.sel.size) return `<div class="root-h" data-mode="sel" style="padding: 14px ${m.inset + 8}px 6px; align-items:center"><div style="display:flex; align-items:center; gap:4px"><button class="iconbtn" data-act="clearsel" aria-label="Clear selection">${ic('close')}</button><span class="seltitle"><span class="num" data-selcount>${S.sel.size}</span> selected</span></div><div style="display:flex">${['share', 'organize', 'trash', 'more'].map(i => `<button class="iconbtn" aria-label="${i}" ${i === 'trash' ? 'data-act="trash"' : ''}>${ic(i)}</button>`).join('')}</div></div>`;
+  if (m.hc === 'Compact') return `<div class="root-h small" data-mode="browse" style="padding: 8px ${m.inset + 8}px 0; align-items:center"><div style="display:flex; align-items:baseline; gap:12px"><h3>${title}</h3><div class="sub">${sub}</div></div><button class="iconbtn well" aria-label="View options">${ic('grid')}</button></div>`;
+  return `<div class="root-h ${small ? 'small' : ''}" data-mode="browse" style="padding: 14px ${m.inset + 8}px 6px"><div><h3>${title}</h3><div class="sub">${sub}</div></div><button class="iconbtn well" aria-label="View options">${ic('grid')}</button></div>`;
+}
+function headerHTML(title, sub, m, small = false) { S.hdr = [title, sub, small]; return `<div data-hdr>${headerInner(title, sub, m, small)}</div>`; }
+const scrubberHTML = () => `<div class="scrubber" style="right:6px; top:120px; bottom:140px"><i style="top:18%"></i></div><div class="bubble" style="right:18px; top:calc(120px + 18%); opacity:${S.input === 'pointer' ? 0 : 1}">24 Aug 2026</div>`;
+
+function renderAll(m) {
+  const availW = m.w - m.navW, c = cols(availW, m);
+  const html = `<div class="pane scroll" style="left:${m.navW}px; top:24px; right:0; bottom:0; padding-bottom:${m.rail ? 24 : 100}px">${headerHTML('All', '12,584 photos', m, m.hc === 'Compact')}${gridHTML(availW, c, m)}</div>${scrubberHTML()}${dockHTML(m, 'All')}`;
+  return { html, note: `Grid ${c} columns · tile ≈ ${Math.round((availW - 2 * m.inset - (c - 1) * m.gutter) / c)} dp · gutter ${m.gutter} · inset ${m.inset}` };
+}
+
+const FOLDERS = [['Camera', 'Internal · DCIM', 4812], ['Goa', 'Internal · Pictures', 386], ['Screenshots', 'Internal · Pictures', 1204], ['WhatsApp Images', 'Internal · Android/media', 2290], ['Camera', 'SD card · DCIM · Unavailable', 1630], ['Downloads', 'Internal', 214], ['Receipts', 'Internal · Downloads', 0], ['Edits', 'Internal · Pictures/Gallery', 58]];
+const coverStyle = (x, i) => `${x[2] === 0 ? 'background:none; box-shadow: inset 0 0 0 1px var(--divider)' : `--g:${photo(i * 5 + 3)}`}; ${i === 4 ? 'opacity:.42; filter:saturate(.35)' : ''}`;
+function folderDetailHTML(m) {
+  const left = m.navW + m.listW + 1, detailW = m.w - m.navW - m.listW, c = cols(detailW, m), f = FOLDERS[S.folder];
+  return `<div class="pane scroll" data-detail style="left:${left}px; top:24px; right:0; bottom:0; padding-bottom:24px"><div style="padding: 14px ${m.inset + 8}px 6px"><div style="font: var(--type-headline)">${f[0]}</div><div style="color:var(--secondary)">${f[1]} · ${f[2].toLocaleString('en-GB')} photos</div></div>${f[2] === 0 ? `<div style="padding: 40px ${m.inset + 8}px; max-width:560px"><div style="font: var(--type-headline); margin-bottom:8px">Nothing in ${f[0]}</div><div style="color:var(--secondary)">This folder has no photos or videos. Its other files are untouched.</div></div>` : gridHTML(detailW, c, m, S.folder * 40)}</div>`;
+}
+function renderFolders(m) {
+  if (m.listDetail) {
+    const lw = m.listW, detailW = m.w - m.navW - lw, c = cols(detailW, m);
+    const html = `<div class="pane scroll" style="left:${m.navW}px; top:24px; width:${lw}px; bottom:0; padding: 0 12px 24px 4px">${headerHTML('Folders', '68 folders', m, true)}<div style="padding: 4px 4px 0">${FOLDERS.map((x, i) => `<div class="lrow ${i === S.folder ? 'on' : ''}" data-folder="${i}" tabindex="0"><div class="cv" style="${coverStyle(x, i)}"></div><div class="t"><div>${x[0]}</div><small>${x[1]} · ${x[2].toLocaleString('en-GB')}</small></div></div>`).join('')}</div></div><div class="divider-v" style="left:${m.navW + lw}px"></div>${folderDetailHTML(m)}${dockHTML(m, 'Folders')}`;
+    return { html, note: `List-detail · list ${Math.round(lw)} dp${m.hingeV ? ' (split on the hinge)' : ''} · detail grid ${c} columns` };
+  }
+  const c = Math.max(2, Math.min(6, Math.floor((m.w - m.navW - 32 + 16) / (176 + 16))));
+  const html = `<div class="pane scroll" style="left:${m.navW}px; top:24px; right:0; bottom:0; padding-bottom:${m.rail ? 24 : 100}px">${headerHTML('Folders', '68 folders', m, m.hc === 'Compact')}<div class="grid" style="grid-template-columns: repeat(${c}, 1fr); gap: 20px 16px; padding: 8px 16px">${FOLDERS.map((x, i) => `<div class="fcard" data-folder="${i}"><div class="cv" style="${coverStyle(x, i)}"></div><div class="nm">${x[0]}</div><small>${x[1].split(' · ').slice(0, 2).join(' · ')} · ${x[2].toLocaleString('en-GB')}</small></div>`).join('')}</div></div>${dockHTML(m, 'Folders')}`;
+  return { html, note: `Folder cover grid ${c} columns (target 176 dp)` };
+}
+
+const PEOPLE = ['Asha', 'Meera', 'Kabir', 'Dev', 'Nani', 'Rohan', 'Ishita', 'Arjun'];
+const SELRING = 'box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--selection-stroke)';
+function personDetailHTML(m) {
+  const lw = m.listW - 20, detailW = m.w - m.navW - lw, c = cols(detailW, m);
+  return `<div class="pane scroll" data-detail style="left:${m.navW + lw + 1}px; top:24px; right:0; bottom:0"><div style="padding: 14px ${m.inset + 8}px 6px"><div style="font: var(--type-headline)">${PEOPLE[S.person]}</div><div style="color:var(--secondary)">${412 - S.person * 37} photos · Review 4 matches</div></div>${gridHTML(detailW, c, m, S.person * 30)}</div>`;
+}
+function renderPeople(m) {
+  if (m.listDetail) {
+    const lw = m.listW - 20, c = cols(m.w - m.navW - lw, m);
+    const html = `<div class="pane scroll" style="left:${m.navW}px; top:24px; width:${lw}px; bottom:0; padding: 0 12px 24px">${headerHTML('People', '24 people', m, true)}<div class="grid" style="grid-template-columns: 1fr 1fr; gap: 16px 12px; padding: 8px 4px">${PEOPLE.map((p, i) => `<div class="pcard" data-person="${i}" tabindex="0"><div class="cv" style="--g:${photo(i * 4 + 2)}; ${i === S.person ? SELRING : ''}"></div><div class="nm">${p}</div></div>`).join('')}</div></div><div class="divider-v" style="left:${m.navW + lw}px"></div>${personDetailHTML(m)}${dockHTML(m, 'Explore')}`;
+    return { html, note: `List-detail · people ${lw} dp (2-column covers) · photos ${c} columns` };
+  }
+  const c = Math.max(2, Math.min(5, Math.floor((m.w - m.navW - 32 + 12) / (168 + 12))));
+  const html = `<div class="pane scroll" style="left:${m.navW}px; top:24px; right:0; bottom:0"><div style="display:flex; align-items:center; padding: 8px 8px 0 4px"><button class="iconbtn" data-act="back">${ic('back')}</button><div style="font: var(--type-section); flex:1">People</div><button class="iconbtn">${ic('more')}</button></div><div class="grid" style="grid-template-columns: repeat(${c}, 1fr); gap: 20px 12px; padding: 8px 16px 32px">${PEOPLE.map((p, i) => `<div class="pcard" data-person="${i}"><div class="cv" style="--g:${photo(i * 4 + 2)}"></div><div class="nm">${p}</div></div>`).join('')}</div></div>`;
+  return { html, note: `Person covers ${c} columns (child screen, no dock)` };
+}
+
+/* Viewer: the photo is fitted by CSS container-query units inside .varea, so resizing and the Info pane need no JS geometry. */
+function renderViewer(m) {
+  const acts = [['share', 'Share'], ['edit', 'Edit'], ['heart', 'Favorite'], ['info', 'Info'], ['more', 'More']];
+  const img = `<div class="vimg" style="--g:${photo(S.photo)}"></div>`;
+  let html = `<div class="app stage ${S.info ? 'info-open' : ''}" data-stage>`, note;
+  if (m.posture === 'tabletop') {
+    html += `<div class="vbar" style="left:4px; top:28px; right:8px"><button class="iconbtn" data-act="back">${ic('back')}</button><h3 style="flex:1">24 Aug 2026 · Goa</h3><button class="iconbtn">${ic('more')}</button></div>`;
+    html += `<div class="varea" style="left:24px; right:24px; top:76px; bottom:calc(50% + 4px)">${img}</div>`;
+    html += `<div class="filmstrip" style="left:24px; right:24px; top:calc(50% + 28px)">${Array.from({ length: 16 }, (_, k) => `<div data-photo="${k}" class="${k === S.photo ? 'on' : ''}" style="width:64px; height:64px; --g:${photo(k)}"></div>`).join('')}</div>`;
+    html += `<div class="vacts" style="left:0; right:0; top:calc(50% + 120px); justify-content:center; gap:16px">${acts.map(([i, n]) => `<div>${ic(i)}${n}</div>`).join('')}</div>`;
+    html += `<div style="position:absolute; left:24px; right:24px; top:calc(50% + 210px); color:#A99B8A">Pixel 9 · 24 mm · f/1.7 · 1/320 s · ISO 50<br>Goa, India · 4080 × 3072</div>`;
+    note = 'Tabletop: photo above the hinge; filmstrip, actions and details below it';
+  } else if (m.hc === 'Compact') {
+    html += `<div class="varea" style="left:96px; right:96px; top:0; bottom:0">${img}</div>`;
+    html += `<div class="vbar" style="left:4px; top:12px"><button class="iconbtn" data-act="back">${ic('back')}</button></div><div style="position:absolute; left:16px; bottom:16px; font: var(--type-title); color:#F1E9DD; width:80px">24 Aug<br><span style="color:#A99B8A; font: var(--type-caption)">2026 · Goa</span></div>`;
+    html += `<div class="vacts col" style="right:16px; top:50%; transform: translateY(-50%)">${acts.map(([i, n]) => `<div ${n === 'Info' ? 'data-act="info"' : ''}>${ic(i)}${n}</div>`).join('')}</div>`;
+    note = 'Phone landscape: photo keeps full height; actions become an end-edge column';
+  } else if (m.wc === 'Compact') {
+    html += `<div class="vbar" style="left:4px; top:28px; right:8px"><button class="iconbtn" data-act="back">${ic('back')}</button><h3 style="flex:1">24 Aug 2026</h3><button class="iconbtn">${ic('more')}</button></div>`;
+    html += `<div class="varea" style="left:0; right:0; top:104px; bottom:106px">${img}</div>`;
+    html += `<div class="vacts" style="left:0; right:0; bottom:22px; justify-content:space-around">${acts.filter(a => a[1] !== 'Info').map(([i, n]) => `<div>${ic(i)}${n}</div>`).join('')}</div>`;
+    note = 'Viewer: bottom action row (mock 09)';
+  } else {
+    html += `<div class="vband"><div class="vbar" style="left:4px; top:28px; right:8px"><button class="iconbtn" data-act="back">${ic('back')}</button><h3 style="flex:1">24 Aug 2026 · Goa</h3><button class="iconbtn">${ic('more')}</button></div>`;
+    html += `<div class="varea" style="left:72px; right:72px; top:92px; bottom:88px">${img}</div>`;
+    html += `<div style="position:absolute; left:0; right:0; bottom:28px; display:flex; justify-content:center; z-index:5"><div class="vacts pill" style="position:static">${acts.map(([i, n]) => `<div ${n === 'Info' ? 'data-act="info"' : ''}>${ic(i, 's20')}${n}</div>`).join('')}</div></div>`;
+    html += `<div class="navarrow" style="left:16px" data-act="prev">${ic('prev')}</div><div class="navarrow" style="right:16px" data-act="next">${ic('next')}</div></div>`;
+    html += `<aside class="info" style="right:0; top:0; bottom:0; width:360px; padding-top:44px" aria-label="Info"><div style="display:flex; justify-content:space-between; align-items:center"><h4>Info</h4><button class="iconbtn" data-act="info" aria-label="Close Info">${ic('close')}</button></div><div class="k">Taken</div>Sat 24 Aug 2026, 18:42<div class="k">Camera</div>Pixel 9 · 24 mm · f/1.7 · 1/320 s · ISO 50<div class="k">File</div>PXL_20260824_184211.jpg · 4080 × 3072 · 3.4 MB<div class="k">Location</div>Anjuna, Goa<div class="k">Folder</div>Internal · DCIM/Camera<div class="k">People</div>Asha</aside>`;
+    note = 'Viewer: floating action pill; Info is a pushing 360 dp side pane (I); hover shows previous/next';
+  }
+  return { html: html + `</div>`, note };
+}
+
+/* Editor: crop geometry is computed once per render and re-placed in place on ratio change (no layout animation). */
+const RATIO = { 'Free': 4 / 3, 'Original': 4 / 3, '1:1': 1, '4:3': 4 / 3, '3:2': 1.5, '16:9': 16 / 9 };
+function fitRect(bw, bh, ar) { let w = bw, h = bw / ar; if (h > bh) { h = bh; w = bh * ar; } return { w, h, x: (bw - w) / 2, y: (bh - h) / 2 }; }
+function placeCrop(ec) {
+  const w = +ec.dataset.w, h = +ec.dataset.h, r = fitRect(w * .88, h * .84, RATIO[S.ratio]); const cx = (w - r.w) / 2, cy = (h - r.h) / 2;
+  Object.assign(ec.querySelector('.crop').style, { left: cx + 'px', top: cy + 'px', width: r.w + 'px', height: r.h + 'px' });
+  [[cx, cy], [cx + r.w, cy], [cx, cy + r.h], [cx + r.w, cy + r.h]].forEach(([a, b], i) => Object.assign(ec.querySelectorAll('.h')[i].style, { left: a + 'px', top: b + 'px' }));
+}
+function renderEditor(m) {
+  const g = photo(0); let html = `<div class="app" style="background:var(--canvas)">`, note;
+  const modes = `<div class="modes">${['Frame', 'Adjust', 'Markup'].map(x => `<div class="${x === S.mode ? 'on' : ''}" data-mode="${x}">${x}</div>`).join('')}</div>`;
+  const ratios = n => `<div class="ratios" style="grid-template-columns: repeat(${n}, 1fr)">${Object.keys(RATIO).slice(0, n === 5 ? 5 : 6).map(x => `<div class="${x === S.ratio ? 'on' : ''}" data-ratio="${x}">${x}</div>`).join('')}</div>`;
+  const straighten = `<div style="display:flex; justify-content:space-between"><span>Straighten</span><span class="num">0°</span></div><div class="ruler"></div>`;
+  const suggest = `<button class="btn ghost" style="justify-content:center">${ic('sparkle', 's20')}Suggest frame</button>`;
+  const canvas = (x, y, w, h) => `<div class="ecanvas" data-w="${w}" data-h="${h}" style="left:${x}px; top:${y}px; width:${w}px; height:${h}px"><div class="img" style="--g:${g}"></div><div class="crop" style="--g:${g}"></div><div class="h"></div><div class="h"></div><div class="h"></div><div class="h"></div></div>`;
+  const head = `<div class="ehead"><button class="btn quiet">Cancel</button><h3>Frame</h3><button class="btn">Done</button></div>`;
+  if (m.posture === 'tabletop') {
+    html += canvas(0, 24, m.w, m.h / 2 - 24) + `<div class="etools" style="left:0; right:0; top:${m.h / 2}px; bottom:0; padding: 20px 32px">${head}${modes}${ratios(6)}${straighten}</div>`;
+    note = 'Tabletop: canvas above the hinge, every tool below it';
+  } else if (m.wc === 'Medium' && m.hc !== 'Compact') {
+    const th = 330; html += canvas(0, 88, m.w, m.h - th - 88) + `<div style="position:absolute; left:16px; right:16px; top:32px">${head}</div><div class="etools" style="left:0; right:0; bottom:0; height:${th}px; border-radius: 24px 24px 0 0; padding: 20px max(24px, calc((100% - 640px) / 2))">${modes}${ratios(6)}${straighten}${suggest}</div>`;
+    note = 'Medium: canvas above, tool sheet capped at 640 dp wide';
+  } else if (m.hc === 'Compact' || m.wc !== 'Compact') {
+    const pw = m.hc === 'Compact' ? 320 : 380, short = m.hc === 'Compact';
+    html += canvas(0, 0, m.w - pw, m.h) + `<div class="etools" style="right:0; top:0; bottom:0; width:${pw}px; padding-top:${short ? 28 : 36}px; ${short ? 'gap:10px' : ''}">${head}${modes}${ratios(3)}${straighten}${short ? '' : suggest + `<div style="margin-top:auto; color:var(--secondary); font: var(--type-caption)">Ratio <span class="kbd">[</span><span class="kbd">]</span> · rotate <span class="kbd">R</span> · flip <span class="kbd">H</span> · compare <span class="kbd">\\</span> · undo <span class="kbd">Ctrl Z</span></div>`}</div>`;
+    note = `${short ? 'Phone landscape' : 'Expanded and wider'}: canvas on the start side, ${pw} dp tool panel on the end side with Cancel and Done at its top`;
+  } else {
+    html += `<div style="position:absolute; left:16px; right:12px; top:32px">${head}</div>` + canvas(0, 96, m.w, 460) + `<div class="etools" style="left:0; right:0; top:536px; bottom:0; border-radius: 24px 24px 0 0">${modes}${ratios(5)}${straighten}${suggest}</div>`;
+    note = 'Phone portrait: mock 10';
+  }
+  return { html: html + `</div>`, note };
+}
+
+const RENDER = { All: renderAll, Folders: renderFolders, People: renderPeople, Viewer: renderViewer, Editor: renderEditor };
+function mainCols(m) {
+  if (S.screen === 'All') return cols(m.w - m.navW, m);
+  if ((S.screen === 'Folders' || S.screen === 'People') && m.listDetail) return cols(m.w - m.navW - m.listW, m);
+  return 0;
+}
+const signature = m => [S.screen, m.wc, m.hc, m.posture, m.rail, m.listDetail, Math.round(m.listW), mainCols(m)].join('|');
+let lastSig = '';
+
+/* Readout: built once, updated with textContent. */
+const ro = document.getElementById('readout');
+ro.innerHTML = `<span><b class="num" data-r="size"></b></span><span>Width <b data-r="wc"></b></span><span>Height <b data-r="hc"></b></span><span>Posture <b data-r="po"></b></span><span>Navigation <b data-r="nav"></b></span><span data-r="note"></span><span>Density <b data-r="den"></b></span><span class="hint">Drag the corner handle · press ? for shortcuts</span>`;
+const R = k => ro.querySelector(`[data-r="${k}"]`);
+function updateReadout(m, note) {
+  setText(R('size'), `${m.w} × ${m.h} dp`); setText(R('wc'), m.wc); setText(R('hc'), m.hc); setText(R('po'), m.posture === 'tabletop' ? 'Tabletop' : 'Flat');
+  setText(R('nav'), S.screen === 'Viewer' || S.screen === 'Editor' || (S.screen === 'People' && !m.listDetail) ? 'Hidden (task screen)' : m.rail ? 'Start-edge rail' : 'Bottom dock');
+  if (note != null) setText(R('note'), note); setText(R('den'), DENS_NAME[S.density]);
+}
+
+const device = document.getElementById('device');
+function render() {
+  const m = model(); lastSig = signature(m);
+  device.style.width = m.w + 'px'; device.style.height = m.h + 'px';
+  device.classList.toggle('pointer', S.input === 'pointer');
+  const r = RENDER[S.screen](m);
+  const preset = PRESETS.find(p => p.id === S.preset);
+  const hinge = preset && preset.fold && preset.w === m.w && preset.h === m.h ? (preset.fold === 'h' ? `<div class="hinge h" style="top:${m.h / 2 - 1}px"></div>` : `<div class="hinge v" style="left:${m.w / 2 - 1}px"></div>`) : '';
+  app.innerHTML = `<div class="status" style="position:absolute; top:0; left:0; right:0; height:24px; z-index:20; display:flex; justify-content:space-between; padding:4px 20px; font: 500 12px/16px var(--font-sans); color:${S.screen === 'Viewer' ? '#F1E9DD' : 'var(--content)'}"><span>9:30</span><span aria-hidden="true">▮▮▮</span></div>${r.html}${hinge}`;
+  app.querySelectorAll('.ecanvas').forEach(placeCrop);
+  if (S.keys) app.insertAdjacentHTML('beforeend', keysHTML());
+  updateReadout(m, r.note); fit();
+}
+const noteNow = () => RENDER[S.screen](model()).note; // string only, no DOM work
+
+/* ---------------- Leaf updates ---------------- */
+function setSel(id, on) {
+  on ? S.sel.add(id) : S.sel.delete(id);
+  const t = $(`[data-tile="${id}"]`); if (!t) return;
+  t.classList.toggle('sel', on); t.querySelector('.ring').innerHTML = on ? ic('check', 's16') : ''; t.setAttribute('aria-label', `Photo ${id + 1}${on ? ', selected' : ''}`);
+}
+function syncHeader() {
+  const h = $('[data-hdr]'); if (!h || !S.hdr) return;
+  const mode = S.sel.size ? 'sel' : 'browse', cur = h.firstElementChild && h.firstElementChild.dataset.mode;
+  if (cur !== mode) h.innerHTML = headerInner(S.hdr[0], S.hdr[1], model(), S.hdr[2]); // swaps the header row only
+  else if (mode === 'sel') setText($('[data-selcount]'), String(S.sel.size));
+}
+function setFocus(f) {
+  const old = $(`[data-tile="${S.focus}"]`), nu = $(`[data-tile="${f}"]`); if (!nu) return;
+  if (old) old.tabIndex = -1; nu.tabIndex = 0; S.focus = f; nu.focus({ preventScroll: true }); nu.scrollIntoView({ block: 'nearest' });
+}
+function setDensity(d) {
+  if (d === S.density) return; S.density = d; const m = model();
+  app.querySelectorAll('.grid[role=grid]').forEach(g => { g.style.gridTemplateColumns = `repeat(${cols(+g.dataset.avail, m)}, 1fr)`; });
+  lastSig = signature(m); updateReadout(m, noteNow());
+}
+function closeMenu() { const n = $('.menu'); if (n) n.remove(); S.menu = null; }
+function openMenu(x, y, id) { closeMenu(); S.menu = { x, y, id }; app.insertAdjacentHTML('beforeend', menuHTML(S.menu, model())); }
+function toggleKeys() { S.keys = !S.keys; const n = $('.keys'); if (n) n.remove(); else app.insertAdjacentHTML('beforeend', keysHTML()); }
+let toastTimer;
+function toast(t) { const old = $('.toast'); if (old) old.remove(); clearTimeout(toastTimer); app.insertAdjacentHTML('beforeend', `<div class="toast" role="status">${t}<button data-act="undo">Undo</button></div>`); toastTimer = setTimeout(() => { const n = $('.toast'); if (n) n.remove(); }, 6000); }
+function trashSelection() { const n = S.sel.size || 1; [...S.sel].forEach(id => setSel(id, false)); syncHeader(); toast(`${n} ${n > 1 ? 'photos' : 'photo'} moved to trash`); }
+function setPhoto(i) { S.photo = (i + 10) % 10; const v = $('.vimg'); if (v) v.style.setProperty('--g', photo(S.photo)); app.querySelectorAll('[data-photo]').forEach(f => f.classList.toggle('on', +f.dataset.photo === S.photo)); }
+function toggleInfo() { S.info = !S.info; const st = $('[data-stage]'); if (st) st.classList.toggle('info-open', S.info); }
+function setRatio(r) { S.ratio = r; app.querySelectorAll('[data-ratio]').forEach(x => x.classList.toggle('on', x.dataset.ratio === r)); app.querySelectorAll('.ecanvas').forEach(placeCrop); }
+function go(screen) { S.screen = screen; closeMenu(); markScreen(); render(); }
+
+function menuHTML({ x, y, id }, m) {
+  const n = S.sel.size > 1 && S.sel.has(id) ? S.sel.size : 1; const lbl = n > 1 ? `${n} photos` : 'photo';
+  const mx = Math.min(x, m.w - 248), my = Math.min(y, m.h - 400);
+  return `<div class="menu" style="left:${mx}px; top:${my}px" role="menu"><div data-act="open">${ic('image', 's20')}Open<span>Enter</span></div><div data-act="select" data-id="${id}">${ic('check', 's20')}${S.sel.has(id) ? 'Deselect' : 'Select'}<span>Space</span></div><hr><div>${ic('share', 's20')}Share ${lbl}<span>Ctrl S</span></div><div>${ic('organize', 's20')}Add to collection<span>C</span></div><div>${ic('folder', 's20')}Move to folder…<span>M</span></div><div data-act="fav">${ic('heart', 's20')}Favorite<span>F</span></div><div>${ic('edit', 's20')}Edit<span>E</span></div><div>${ic('info', 's20')}Info<span>I</span></div><hr><div class="danger" data-act="trash" data-id="${id}">${ic('trash', 's20')}Move ${lbl} to trash<span>Del</span></div></div>`;
+}
+function keysHTML() {
+  const k = [['← → ↑ ↓', 'Move focus in the grid'], ['Enter', 'Open photo'], ['Space', 'Select or deselect'], ['Shift + click', 'Select a range'], ['Ctrl A', 'Select all in view'], ['Esc', 'Clear selection, close, back'], ['Del', 'Move to trash (Undo)'], ['F', 'Favorite'], ['E', 'Edit'], ['I', 'Info pane'], ['/ or Ctrl F', 'AI Search'], ['Ctrl + / −', 'Grid density'], ['Page Up / Down', 'Previous / next month'], ['Home / End', 'Newest / oldest'], ['Ctrl Z', 'Undo last action'], ['?', 'This sheet']];
+  return `<div class="keys" data-act="keys"><div class="card" role="dialog" aria-label="Keyboard shortcuts"><h4>Keyboard shortcuts</h4><dl>${k.map(([a, b]) => `<dt>${a.split(' ').map(x => ['+', '/', 'or', '·'].includes(x) ? x : `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${b}</dd>`).join('')}</dl></div></div>`;
+}
+
+/* ---------------- Scale to fit + resize (rAF-coalesced; re-layout only on breakpoint crossings) ---------------- */
+const arena = document.getElementById('arena'), scaler = document.getElementById('scaler');
+let scale = 1;
+function fit() { const aw = arena.clientWidth - 80, ah = arena.clientHeight - 80; scale = Math.min(1, aw / S.w, ah / S.h); scaler.style.transform = `scale(${scale})`; scaler.style.width = S.w + 'px'; scaler.style.height = S.h + 'px'; }
+let fitRaf = 0; window.addEventListener('resize', () => { if (!fitRaf) fitRaf = requestAnimationFrame(() => { fitRaf = 0; fit(); }); });
+let sizeRaf = 0, settle = 0, pending = null;
+function applySize() {
+  sizeRaf = 0; if (!pending) return; S.w = pending.w; S.h = pending.h; pending = null;
+  const m = model();
+  if (signature(m) !== lastSig) render(); // a breakpoint or column count changed
+  else { device.style.width = m.w + 'px'; device.style.height = m.h + 'px'; fit(); setText(R('size'), `${m.w} × ${m.h} dp`); } // CSS (1fr, container units) handles the rest
+  clearTimeout(settle); settle = setTimeout(render, 160); // one exact pass after the drag rests
+}
+const handle = document.getElementById('handle');
+handle.addEventListener('pointerdown', e => {
+  e.preventDefault(); handle.setPointerCapture(e.pointerId); const sx = e.clientX, sy = e.clientY, sw = S.w, sh = S.h, sc = scale;
+  S.preset = null; markPreset();
+  const mv = ev => { pending = { w: Math.round(Math.max(320, Math.min(1920, sw + (ev.clientX - sx) * 2 / sc))), h: Math.round(Math.max(320, Math.min(1400, sh + (ev.clientY - sy) * 2 / sc))) }; if (!sizeRaf) sizeRaf = requestAnimationFrame(applySize); };
+  const up = () => { handle.removeEventListener('pointermove', mv); handle.removeEventListener('pointerup', up); };
+  handle.addEventListener('pointermove', mv); handle.addEventListener('pointerup', up);
+});
+
+/* ---------------- Controls ---------------- */
+const presetsEl = document.getElementById('presets');
+presetsEl.innerHTML = PRESETS.map(p => `<button data-p="${p.id}">${p.name}</button>`).join('');
+function markPreset() { presetsEl.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === S.preset)); }
+presetsEl.onclick = e => { const b = e.target.closest('button'); if (!b) return; const p = PRESETS.find(x => x.id === b.dataset.p); S.w = p.w; S.h = p.h; S.preset = p.id; S.menu = null; markPreset(); render(); };
+const screensEl = document.getElementById('screens');
+screensEl.innerHTML = SCREENS.map(s => `<button data-s="${s}">${s}</button>`).join('');
+function markScreen() { screensEl.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === S.screen)); }
+screensEl.onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.s); };
+document.getElementById('inputs').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.input = b.dataset.in; document.querySelectorAll('#inputs button').forEach(x => x.setAttribute('aria-pressed', x === b)); device.classList.toggle('pointer', S.input === 'pointer'); const bb = $('.bubble'); if (bb) bb.style.opacity = S.input === 'pointer' ? 0 : 1; };
+document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { document.documentElement.classList.toggle('dark', b.dataset.theme === 'dark'); document.querySelectorAll('[data-theme]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+
+/* ---------------- In-app interaction ---------------- */
+let anchor = null;
+app.addEventListener('click', e => {
+  const t = e.target;
+  if (S.menu && !t.closest('.menu')) { closeMenu(); return; }
+  const a = t.closest('[data-act]');
+  if (a) {
+    const act = a.dataset.act, menuId = S.menu && S.menu.id;
+    if (act === 'keys') { if (t === a) toggleKeys(); return; }
+    closeMenu();
+    if (act === 'clearsel') { [...S.sel].forEach(id => setSel(id, false)); syncHeader(); }
+    else if (act === 'open') { S.photo = (menuId ?? S.focus) % 10; go('Viewer'); }
+    else if (act === 'select') { const id = +a.dataset.id; setSel(id, !S.sel.has(id)); syncHeader(); }
+    else if (act === 'trash') { if (!S.sel.size && a.dataset.id) S.sel.add(+a.dataset.id); trashSelection(); }
+    else if (act === 'fav') toast('Added to Favorites');
+    else if (act === 'undo') { const n = $('.toast'); if (n) n.remove(); }
+    else if (act === 'back') go('All');
+    else if (act === 'info') toggleInfo();
+    else if (act === 'next') setPhoto(S.photo + 1); else if (act === 'prev') setPhoto(S.photo - 1);
+    return;
+  }
+  const chk = t.closest('[data-check]');
+  if (chk && S.input === 'pointer') { const id = +chk.dataset.check; setSel(id, !S.sel.has(id)); anchor = id; setFocus(id); syncHeader(); return; }
+  const tl = t.closest('[data-tile]');
+  if (tl) { const id = +tl.dataset.tile;
+    if (e.shiftKey && anchor != null) { for (let k = Math.min(anchor, id); k <= Math.max(anchor, id); k++) setSel(k, true); syncHeader(); setFocus(id); }
+    else if (e.ctrlKey || e.metaKey || S.sel.size) { setSel(id, !S.sel.has(id)); anchor = id; syncHeader(); setFocus(id); }
+    else { S.focus = id; S.photo = id % 10; go('Viewer'); }
+    return; }
+  const fo = t.closest('[data-folder]');
+  if (fo) { const m = model(); if (!m.listDetail) return; S.folder = +fo.dataset.folder; app.querySelectorAll('.lrow').forEach(r => r.classList.toggle('on', +r.dataset.folder === S.folder)); $('[data-detail]').outerHTML = folderDetailHTML(m); return; }
+  const pe = t.closest('[data-person]');
+  if (pe) { const m = model(); if (!m.listDetail) return; S.person = +pe.dataset.person; app.querySelectorAll('.pcard .cv').forEach((c, i) => { c.style.boxShadow = i === S.person ? '0 0 0 2px var(--canvas), 0 0 0 4px var(--selection-stroke)' : ''; }); $('[data-detail]').outerHTML = personDetailHTML(m); return; }
+  const fp = t.closest('[data-photo]'); if (fp) { setPhoto(+fp.dataset.photo); return; }
+  const md = t.closest('[data-mode]'); if (md) { S.mode = md.dataset.mode; app.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === md)); return; }
+  const ra = t.closest('[data-ratio]'); if (ra) { setRatio(ra.dataset.ratio); return; }
+  const nv = t.closest('[data-nav]'); if (nv) go(nv.dataset.nav === 'Explore' ? 'People' : nv.dataset.nav);
+});
+app.addEventListener('contextmenu', e => {
+  const tl = e.target.closest('[data-tile]'); if (!tl) return; e.preventDefault();
+  const rect = device.getBoundingClientRect(), id = +tl.dataset.tile; setFocus(id);
+  openMenu((e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale, id);
+});
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('.topbar')) return;
+  if (e.key === '?') { toggleKeys(); return; }
+  if (e.key === 'Escape') { if (S.keys) toggleKeys(); else if (S.menu) closeMenu(); else if (S.sel.size) { [...S.sel].forEach(id => setSel(id, false)); syncHeader(); } else if (S.info && S.screen === 'Viewer') toggleInfo(); else if (S.screen !== 'All') go('All'); return; }
+  if (S.screen === 'Viewer') {
+    if (e.key === 'ArrowRight') setPhoto(S.photo + 1); else if (e.key === 'ArrowLeft') setPhoto(S.photo - 1); else if (e.key.toLowerCase() === 'i') toggleInfo(); else if (e.key.toLowerCase() === 'e') go('Editor'); else return;
+    e.preventDefault(); return;
+  }
+  if (S.screen === 'Editor') { const K = Object.keys(RATIO); if (e.key === ']' || e.key === '[') setRatio(K[(K.indexOf(S.ratio) + (e.key === ']' ? 1 : K.length - 1)) % K.length]); return; }
+  const tiles = app.querySelectorAll('[data-tile]'); if (!tiles.length) return;
+  const g = (document.activeElement && document.activeElement.closest('.grid[role=grid]')) || $('.grid[role=grid]');
+  const c = g.style.gridTemplateColumns.match(/repeat\((\d+)/) ? +RegExp.$1 : 3;
+  const ids = [...tiles].map(t => +t.dataset.tile), min = Math.min(...ids), max = Math.max(...ids);
+  let f = S.focus; const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (e.key === 'ArrowRight') f++; else if (e.key === 'ArrowLeft') f--; else if (e.key === 'ArrowDown') f += c; else if (e.key === 'ArrowUp') f -= c;
+  else if (e.key === ' ') { setSel(f, !S.sel.has(f)); anchor = f; syncHeader(); e.preventDefault(); return; }
+  else if (e.key === 'Enter') { S.photo = f % 10; go('Viewer'); return; }
+  else if (mod && k === 'a') { ids.forEach(id => setSel(id, true)); syncHeader(); e.preventDefault(); return; }
+  else if (e.key === 'Delete') { if (!S.sel.size) S.sel.add(f); trashSelection(); return; }
+  else if (mod && (e.key === '=' || e.key === '+')) { setDensity(S.density === 3 ? 2 : S.density === 2 ? 0 : 1); e.preventDefault(); return; }
+  else if (mod && e.key === '-') { setDensity(S.density === 1 ? 0 : S.density === 0 ? 2 : 3); e.preventDefault(); return; }
+  else if (k === 'f') { toast('Added to Favorites'); return; }
+  else return;
+  e.preventDefault(); setFocus(Math.max(min, Math.min(max, f)));
+});
+app.addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey) || !['All', 'Folders', 'People'].includes(S.screen)) return; e.preventDefault(); setDensity(e.deltaY < 0 ? (S.density === 3 ? 2 : S.density === 2 ? 0 : 1) : (S.density === 1 ? 0 : S.density === 0 ? 2 : 3)); }, { passive: false });
+
+/* Boot: query string ?p=<preset>&s=<screen>&dark&touch&info&menu&sel */
+const q = new URLSearchParams(location.search);
+if (q.get('p')) { const p = PRESETS.find(x => x.id === q.get('p')); if (p) { S.w = p.w; S.h = p.h; S.preset = p.id; } }
+if (q.get('s')) S.screen = q.get('s');
+if (q.has('dark')) document.querySelector('[data-theme=dark]').click();
+if (q.has('touch')) { S.input = 'touch'; document.querySelectorAll('#inputs button').forEach(x => x.setAttribute('aria-pressed', x.dataset.in === 'touch')); }
+if (q.has('info')) S.info = true;
+if (q.has('sel')) [2, 3, 7].forEach(k => S.sel.add(k));
+markPreset(); markScreen(); render();
+if (q.has('menu')) openMenu(360, 260, 5);
+</script>
+</body>
+</html>
