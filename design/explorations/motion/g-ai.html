@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: g. AI moments</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<link rel="stylesheet" href="lib/phone.css">
+<style>
+  .scene { position: absolute; inset: 40px 0 0; opacity: 0; pointer-events: none; will-change: opacity, transform; }
+  .scene.on { pointer-events: auto; }
+  .tabs { position: absolute; left: 16px; right: 16px; bottom: 28px; z-index: 16; height: 48px; border-radius: var(--r-pill); background: var(--sand); display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; }
+  .tabs button { position: relative; z-index: 1; border: 0; background: transparent; border-radius: var(--r-pill); font: var(--type-control); color: var(--secondary); cursor: pointer; }
+  .tabs button[aria-pressed="true"] { color: var(--content); }
+  .tabs .thumb { position: absolute; top: 4px; left: 4px; height: 40px; border-radius: var(--r-pill); background: var(--surface); will-change: transform; }
+
+  /* sparkle states */
+  .spk-wrap { position: relative; width: 20px; height: 20px; flex: none; }
+  .spk-wrap svg { width: 20px; height: 20px; fill: var(--accent); overflow: visible; }
+  .spk-wrap .ray { transform-box: view-box; transform-origin: 12px 12px; }
+  .thinking .spk-wrap .ray { animation: petal calc(1200ms * var(--slow)) cubic-bezier(0.4,0,0.2,1) infinite; }
+  .thinking .spk-wrap .r2 { animation-delay: calc(150ms * var(--slow)); }
+  .thinking .spk-wrap .r3 { animation-delay: calc(300ms * var(--slow)); }
+  .thinking .spk-wrap .r4 { animation-delay: calc(450ms * var(--slow)); }
+  @keyframes petal { 0%, 60%, 100% { opacity: 1; } 30% { opacity: .35; } }
+  html.reduced .thinking .spk-wrap .ray { animation: none; }
+  .glint { position: absolute; inset: -2px; overflow: hidden; pointer-events: none; -webkit-mask: var(--spk-mask) center / 100% 100% no-repeat; mask: var(--spk-mask) center / 100% 100% no-repeat; }
+  .glint i { position: absolute; top: -10px; left: 0; width: 8px; height: 44px; background: linear-gradient(90deg, transparent, rgba(255,250,235,.95), transparent); transform: translateX(-14px) rotate(25deg); will-change: transform; }
+
+  /* search */
+  .sfield { position: absolute; left: 16px; right: 16px; top: 12px; height: 52px; border-radius: var(--r-pill); background: var(--surface-raised); border: 1px solid var(--divider); display: flex; align-items: center; gap: 12px; padding: 0 16px; font: var(--type-control); overflow: hidden; }
+  .sfield .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); will-change: transform, opacity; }
+  .status { position: absolute; left: 24px; right: 24px; top: 76px; height: 24px; display: flex; align-items: center; gap: 10px; font: var(--type-body); color: var(--secondary); }
+  .status .t { font-variant-numeric: tabular-nums; }
+  .results { position: absolute; left: 8px; right: 8px; top: 112px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .res { position: relative; aspect-ratio: 1; border-radius: var(--r-tile); overflow: hidden; opacity: 0; will-change: transform, opacity; }
+  .res i { position: absolute; inset: 0; }
+  .res .mc { filter: blur(7px) saturate(.85); transform: scale(1.08); }
+  .res .px { opacity: 0; transition: opacity calc(120ms * var(--slow)) cubic-bezier(0.05,0.7,0.1,1); }
+  .res.dev .px { opacity: 1; }
+  .refined { position: absolute; left: 50%; top: 104px; z-index: 3; height: 36px; padding: 0 16px; border-radius: var(--r-pill); background: var(--surface-raised); border: 1px solid var(--divider); display: flex; align-items: center; gap: 8px; font: 500 14px/16px var(--font-sans); cursor: pointer; opacity: 0; pointer-events: none; transform: translateX(-50%); will-change: transform, opacity; }
+
+  /* people */
+  .ph-title { position: absolute; left: 24px; top: 12px; font: var(--type-display); }
+  .card { position: absolute; left: 16px; right: 16px; top: 72px; border-radius: var(--r-card); background: var(--sand); padding: 14px 16px; display: flex; gap: 12px; align-items: center; will-change: transform, opacity; }
+  .card .faces { display: flex; }
+  .card .faces i { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--sand); }
+  .card .faces i + i { margin-left: -10px; }
+  .card .q { flex: 1; font: var(--type-control); }
+  .card .q span { display: block; font: var(--type-body); color: var(--secondary-on-tint); }
+  .card .btns { display: flex; gap: 6px; }
+  .card button { height: 36px; padding: 0 12px; border-radius: var(--r-pill); font: 500 14px/16px var(--font-sans); cursor: pointer; border: 1px solid var(--outline); background: transparent; color: var(--content); }
+  .card button.yes { background: var(--surface); border-color: transparent; }
+  .people { position: absolute; left: 16px; right: 16px; top: 160px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px 12px; }
+  .person { position: relative; will-change: transform, opacity; }
+  .person .cv { position: relative; aspect-ratio: 1; border-radius: var(--r-card); }
+  .person .ring { position: absolute; inset: -4px; border-radius: 20px; border: 2px solid var(--selection-stroke); opacity: 0; will-change: transform, opacity; }
+  .person .nm { font: var(--type-control); margin-top: 8px; }
+  .person .ct { font: var(--type-body); color: var(--secondary); height: 20px; position: relative; overflow: hidden; }
+  .person .ct span { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+
+  /* wardrobe */
+  .stagebox { position: absolute; left: 24px; right: 24px; top: 72px; height: 440px; border-radius: var(--r-card); background: var(--surface); overflow: hidden; }
+  .stagebox svg.item { position: absolute; left: 50%; top: 50%; width: 260px; height: 300px; margin: -150px 0 0 -130px; overflow: visible; will-change: transform, opacity; }
+  .stagebox .gen { opacity: 0; }
+  .tracer { position: absolute; left: 50%; top: 50%; margin: -150px 0 0 -130px; width: 260px; height: 300px; pointer-events: none; opacity: 0; }
+  .tracer i { position: absolute; left: 0; top: 0; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: radial-gradient(circle, var(--accent) 0 30%, transparent 70%); offset-path: path('M130 22 C150 30 170 30 186 26 L246 70 L222 122 L198 108 L200 278 L60 278 L62 108 L38 122 L14 70 L74 26 C90 30 110 30 130 22 Z'); offset-distance: 0%; offset-rotate: 0deg; }
+  .thinking .tracer i { animation: trace calc(1600ms * var(--slow)) linear infinite; }
+  html.reduced .thinking .tracer i { animation: none; }
+  @keyframes trace { to { offset-distance: 100%; } }
+  .wtitle { position: absolute; left: 24px; top: 12px; font: var(--type-display); }
+  .wstatus { position: absolute; left: 24px; right: 24px; top: 528px; display: flex; gap: 10px; align-items: center; font: var(--type-body); color: var(--secondary); height: 24px; }
+  .chip-gen { position: absolute; left: 36px; top: 84px; z-index: 2; height: 30px; padding: 0 12px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--surface-raised) 92%, transparent); border: 1px solid var(--divider); display: flex; align-items: center; gap: 6px; font: 500 13px/16px var(--font-sans); opacity: 0; will-change: transform, opacity; }
+  .chip-gen .spk-wrap, .chip-gen .spk-wrap svg { width: 14px; height: 14px; }
+  .wbtns { position: absolute; left: 24px; right: 24px; top: 572px; display: flex; gap: 8px; }
+  .wbtns button { flex: 1; height: 48px; border-radius: var(--r-pill); border: 0; background: var(--sand); font: var(--type-control); color: var(--content); cursor: pointer; }
+  .wbtns button.ghost { background: transparent; border: 1px solid var(--outline); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone-wrap"><div class="phone" id="phone">
+    <section class="scene on" id="scSearch">
+      <div class="sfield" id="sfield"><span class="spk-wrap" id="sspk"></span><span>Asha in a white shirt at the beach</span><span class="bar" id="sbar"></span></div>
+      <div class="status" id="sstatus"><span class="t" id="stext">Ready</span></div>
+      <button class="refined" id="refined">Show refined results</button>
+      <div class="results" id="results"></div>
+    </section>
+    <section class="scene" id="scPeople">
+      <div class="ph-title">People</div>
+      <div class="card" id="card"><span class="faces"><i id="fa"></i><i id="fb"></i></span><span class="q">Same person?<span>23 photos look like Asha</span></span><span class="btns"><button id="notB">No</button><button class="yes" id="yesB">Same</button></span></div>
+      <div class="people" id="people"></div>
+    </section>
+    <section class="scene" id="scWard">
+      <div class="wtitle">New item</div>
+      <span class="chip-gen" id="chip"><span class="spk-wrap"></span>Generated preview</span>
+      <div class="stagebox" id="sbox"></div>
+      <div class="wstatus" id="wstatus"><span class="spk-wrap" id="wspk"></span><span id="wtext">White linen shirt, from 14 photos</span></div>
+      <div class="wbtns"><button id="gen">Make clean product shot</button><button class="ghost" id="cmp">Hold to compare</button></div>
+    </section>
+    <nav class="tabs" id="tabs"><span class="thumb" id="tthumb"></span><button aria-pressed="true" data-s="scSearch">Search</button><button aria-pressed="false" data-s="scPeople">People</button><button aria-pressed="false" data-s="scWard">Wardrobe</button></nav>
+  </div></div>
+  <aside class="notes">
+    <h1>g. AI moments</h1>
+    <p>Intelligence in Gallery never spins. It <strong>thinks in the sparkle</strong>: the four petals dim in sequence, like aperture blades, only while work is running, and a bronze hairline shows real progress. When the work lands, light passes once across the sparkle. That is the glint, and it never loops.</p>
+    <p><strong>Search</strong>: coarse results arrive at 220ms as soft previews in reading order and come into focus as they decode. At 900ms the refined ranking glides tiles to new places on the slow drift spring. If you touch a result first, nothing under your finger moves: the refinement waits behind a quiet pill.</p>
+    <p><strong>People</strong>: say they are the same person and the unnamed group glides into Asha, her cover locks focus, and the count rolls. <strong>Wardrobe</strong>: while the clean shot is made, a point of light traces the garment's outline; the generated image develops over the source on the drift spring, then the label that says it is generated arrives.</p>
+    <div class="btn-row"><button class="demo-btn" id="again">Run search again</button></div>
+    <dl class="readout" id="ro"></dl>
+    <h2>Haptics</h2>
+    <div class="haplog"></div>
+  </aside>
+</div>
+<script src="lib/lens.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+Lens.mountBar('g. AI moments');
+const phone = document.getElementById('phone');
+Lens.fitPhone(phone); Phone.chrome(phone);
+const snack = Phone.snackbar(phone);
+const ro = Lens.readout(document.getElementById('ro'), [['phase', 'Phase'], ['n', 'Results']]);
+
+// sparkle markup with a glint clipped to the glyph (mask = the sparkle shape)
+const SPK_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>${Lens.SPARKLE.replace(/class="[^"]*"/g, '')}</svg>`;
+document.documentElement.style.setProperty('--spk-mask', `url("data:image/svg+xml,${encodeURIComponent(SPK_SVG)}")`);
+function mountSparkle(el) { el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${Lens.SPARKLE}</svg><span class="glint"><i></i></span>`; return el; }
+document.querySelectorAll('.spk-wrap').forEach(mountSparkle);
+function glint(wrap) {
+  const i = wrap.querySelector('.glint i'); if (Lens.reduced) return;
+  const g = Lens.spring(0, 'drift', (v) => (i.style.transform = `translateX(${Lens.lerp(-14, 30, v)}px) rotate(25deg)`)); g.to(1, { role: 'drift' });
+}
+
+// ---------- scene tabs (local segmented control, focus spring) ----------
+const tabs = document.getElementById('tabs'), tth = document.getElementById('tthumb');
+let tw = 0; const ts = Lens.spring(0, 'focus', (v) => (tth.style.transform = `translateX(${v * tw}px)`));
+requestAnimationFrame(() => { tw = (tabs.clientWidth - 8) / 3; tth.style.width = tw + 'px'; }); /* perf-lint: ok once at boot: measure the tabs, size the thumb */
+let curScene = document.getElementById('scSearch');
+const sceneS = new Map();
+document.querySelectorAll('.scene').forEach((s) => sceneS.set(s, Lens.spring(s === curScene ? 1 : 0, 'focus', (v) => { s.style.opacity = s._in ? Lens.smoothstep(0.3, 1, v) : v; s.style.transform = `scale(${s._in ? Lens.lerp(1.015, 1, v) : Lens.lerp(0.99, 1, v)})`; })));
+curScene.style.opacity = 1;
+tabs.querySelectorAll('button').forEach((b, i) => b.addEventListener('click', () => {
+  const next = document.getElementById(b.dataset.s); if (next === curScene) return;
+  tabs.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); ts.to(i, { role: 'focus' });
+  curScene._in = false; curScene.classList.remove('on'); sceneS.get(curScene).to(0, { role: 'lock' });
+  next._in = true; next.classList.add('on'); sceneS.get(next).set(0); sceneS.get(next).to(1, { role: 'focus' });
+  curScene = next;
+}));
+
+// ================= SEARCH =================
+const results = document.getElementById('results'), sfield = document.getElementById('sfield'), sbar = document.getElementById('sbar');
+const stext = document.getElementById('stext'), refinedPill = document.getElementById('refined');
+const coarse = [11, 23, 35, 47, 59, 71, 83, 95, 107, 119, 131, 143];
+const refined = [23, 11, 35, 160, 59, 47, 71, 83, 172, 95, 119, 131]; // 2 new (160, 172), 2 dropped (107, 143), 3 swapped
+const resEls = new Map();
+function resEl(id) {
+  if (resEls.has(id)) return resEls.get(id);
+  const e = document.createElement('div'); e.className = 'res'; const bg = Lens.photo(id, 8 - (id % 3));
+  e.innerHTML = `<i class="mc" style="background:${bg}"></i><i class="px" style="background:${bg}"></i>`;
+  e._in = Lens.spring(0, 'focus', (v) => { e.style.opacity = v; e._sc = Lens.lerp(Lens.DIST.breath, 1, v); applyT(e); });
+  e._dx = 0; e._dy = 0; e._sc = 1; resEls.set(id, e); return e;
+}
+function applyT(e) { e.style.transform = `translate(${e._dx}px, ${e._dy}px) scale(${e._sc})`; }
+let run = 0, touched = false, pending = null;
+const barS = Lens.spring(0, 'drift', (v) => (sbar.style.transform = `scaleX(${v})`));
+const throttle = Lens.textThrottle(4);
+function search() {
+  const my = ++run; touched = false; pending = null; refinedPill.style.opacity = 0; refinedPill.style.pointerEvents = 'none';
+  results.textContent = ''; resEls.clear();
+  sfield.classList.add('thinking'); sbar.style.opacity = 1; barS.set(0); stext.textContent = 'Looking through 7,651 photos';
+  ro.set('phase', 'Thinking', true); ro.set('n', '0', true);
+  // progress is real work, not a loop: it fills as candidate vectors are scored
+  const t0 = performance.now(); let scored = 0;
+  const prog = Lens.ticker(() => { if (my !== run) return false; scored = Math.min(7651, Math.round((performance.now() - t0) * Lens.timeScale * 8.5)); barS.to(scored / 7651, { role: 'drift' }); return scored < 7651; });
+  setTimeout(() => { if (my !== run) return; showCoarse(); }, 220 / Lens.timeScale);
+  setTimeout(() => { if (my !== run) return; if (touched) offerRefined(); else applyRefined(); }, 900 / Lens.timeScale);
+}
+function showCoarse() {
+  coarse.forEach((id, k) => {
+    const e = resEl(id); results.appendChild(e); /* perf-lint: ok bounded: 12 coarse results, container cleared per search */
+    setTimeout(() => { e._in.to(1, { role: 'focus' }); setTimeout(() => e.classList.add('dev'), (60 + Math.random() * 140) / Lens.timeScale); }, (Lens.reduced ? 0 : k * 18) / Lens.timeScale);
+  });
+  ro.set('phase', 'Coarse results', true); ro.set('n', String(coarse.length), true);
+  stext.textContent = '12 so far';
+}
+function applyRefined() {
+  // 1. dropped results lose focus in place; 2. then one FLIP: read rects, reorder, read, animate transforms
+  const keep = new Set(refined), idOf = new Map([...resEls].map(([id, e]) => [e, id]));
+  const drops = [...results.children].filter((e) => !keep.has(idOf.get(e)));
+  drops.forEach((e) => e._in.to(0, { role: 'lock' }));
+  setTimeout(() => {
+    const before = new Map([...results.children].map((e) => [e, e.getBoundingClientRect()]));
+    const s = phone._scale || 1;
+    drops.forEach((e) => e.remove());
+    refined.forEach((id) => results.appendChild(resEl(id)));
+    [...results.children].forEach((e) => {
+      const a = before.get(e);
+      if (!a) { e._in.set(0); setTimeout(() => { e._in.to(1, { role: 'focus' }); setTimeout(() => e.classList.add('dev'), 120 / Lens.timeScale); }, 120 / Lens.timeScale); return; }
+      const r = e.getBoundingClientRect(), dx = (a.left - r.left) / s, dy = (a.top - r.top) / s;
+      if (Math.abs(dx) + Math.abs(dy) < 1) return;
+      e._dx = dx; e._dy = dy; applyT(e);
+      const m = Lens.spring(1, 'drift', (v) => { e._dx = dx * v; e._dy = dy * v; applyT(e); }); m.to(0, { role: 'drift' });
+    });
+  }, (Lens.reduced ? 0 : 160) / Lens.timeScale);
+  finish();
+}
+function offerRefined() {
+  pending = true; ro.set('phase', 'Refined, waiting for you', true);
+  const p = Lens.spring(0, 'focus', (v) => { refinedPill.style.opacity = v; refinedPill.style.transform = `translateX(-50%) translateY(${(1 - v) * -6}px)`; });
+  p.to(1); refinedPill.style.pointerEvents = 'auto';
+  finish(true);
+}
+refinedPill.onclick = () => { refinedPill.style.opacity = 0; refinedPill.style.pointerEvents = 'none'; applyRefined(); };
+function finish(waiting) {
+  sfield.classList.remove('thinking'); barS.to(1, { role: 'drift' });
+  setTimeout(() => { const f = Lens.spring(1, 'focus', (v) => (sbar.style.opacity = v)); f.to(0); }, 300 / Lens.timeScale);
+  glint(document.getElementById('sspk'));
+  stext.textContent = waiting ? '12 photos, refined ranking ready' : '12 photos';
+  if (!waiting) { ro.set('phase', 'Refined', true); ro.set('n', String(refined.length), true); }
+}
+results.addEventListener('pointerdown', () => { touched = true; });
+document.getElementById('again').onclick = () => { if (curScene.id !== 'scSearch') tabs.querySelector('[data-s="scSearch"]').click(); search(); };
+setTimeout(search, 500);
+
+// ================= PEOPLE =================
+const people = document.getElementById('people');
+const P0 = [['Asha', 482, 30], ['Rohan', 216, 40], ['Meera', 189, 50], ['Unnamed', 23, 31], ['Kabir', 96, 60], ['Unnamed', 12, 70]];
+people.innerHTML = P0.map(([n, c, seed], i) => `<div class="person" data-i="${i}"><div class="cv" style="background:${Lens.photo(seed, 8)}"><span class="ring"></span></div><div class="nm">${n}</div><div class="ct"><span>${c} photos</span><span style="opacity:0"></span></div></div>`).join('');
+document.getElementById('fa').style.background = Lens.photo(30, 8); document.getElementById('fb').style.background = Lens.photo(31, 8);
+const pEls = [...people.children];
+function rollCount(el, from, to) {
+  const [a, b] = el.querySelectorAll('span'); b.textContent = to + ' photos';
+  const s = Lens.spring(0, 'lock', (v) => { a.style.transform = `translateY(${-14 * v}px)`; a.style.opacity = 1 - v; b.style.transform = `translateY(${14 * (1 - v)}px)`; b.style.opacity = v; });
+  s.to(1, { role: 'lock', onRest: () => { a.textContent = to + ' photos'; a.style.transform = ''; a.style.opacity = 1; b.style.opacity = 0; } });
+}
+let merged = false;
+document.getElementById('yesB').onclick = () => merge();
+document.getElementById('notB').onclick = () => { dismissCard(); };
+const card = document.getElementById('card');
+function dismissCard(after) {
+  const before = new Map(pEls.map((e) => [e, e.getBoundingClientRect()]));
+  const c = Lens.spring(1, 'lock', (v) => { card.style.opacity = v; card.style.transform = `scale(${Lens.lerp(0.98, 1, v)})`; });
+  c.to(0, { role: 'lock', onRest: () => {
+    card.style.visibility = 'hidden'; people.style.top = '72px';
+    flipFrom(before, after);
+  } });
+}
+function flipFrom(before, after) {
+  const s = phone._scale || 1;
+  pEls.forEach((e, k) => {
+    if (e.style.display === 'none') return; const a = before.get(e), r = e.getBoundingClientRect();
+    const dx = (a.left - r.left) / s, dy = (a.top - r.top) / s; if (Math.abs(dx) + Math.abs(dy) < 1) return;
+    e.style.transform = `translate(${dx}px, ${dy}px)`;
+    const sp = Lens.spring(1, 'glide', (v) => (e.style.transform = `translate(${dx * v}px, ${dy * v}px)`));
+    setTimeout(() => sp.to(0, { role: 'glide' }), (Lens.reduced ? 0 : Math.min(120, k * 10)) / Lens.timeScale);
+  });
+  after && after();
+}
+function merge() {
+  if (merged) return; merged = true;
+  const asha = pEls[0], un = pEls[3], s = phone._scale || 1;
+  const ra = asha.getBoundingClientRect(), ru = un.getBoundingClientRect();
+  const dx = (ra.left - ru.left) / s, dy = (ra.top - ru.top) / s;
+  // the unnamed group glides into Asha and is absorbed; Asha's cover locks focus as it lands
+  const g = Lens.spring(0, 'glide', (v) => { un.style.transform = `translate(${dx * v}px, ${dy * v}px) scale(${Lens.lerp(1, 0.92, v)})`; un.style.opacity = 1 - Lens.smoothstep(0.55, 1, v); });
+  g.to(1, { role: 'glide', onRest: () => {
+    const ring = asha.querySelector('.ring');
+    const l = Lens.spring(0, 'lock', (v) => { ring.style.opacity = v * (1 - Lens.smoothstep(0.8, 1, v) * 0); ring.style.transform = `scale(${Lens.lerp(Lens.DIST.lockRing * 0.94, 1, v)})`; });
+    l.to(1, { role: 'lock', onRest: () => { const f = Lens.spring(1, 'drift', (v) => (ring.style.opacity = v)); setTimeout(() => f.to(0), 500 / Lens.timeScale); } });
+    rollCount(asha.querySelector('.ct'), 482, 505);
+    Lens.haptic('CONFIRM', { why: 'merged into Asha' });
+    const before = new Map(pEls.map((e) => [e, e.getBoundingClientRect()]));
+    un.style.display = 'none';
+    dismissCard();
+    snack.show('Merged into Asha', Lens.photo(31, 8), unmerge);
+  } });
+}
+function unmerge() {
+  merged = false; const un = pEls[3]; const before = new Map(pEls.map((e) => [e, e.getBoundingClientRect()]));
+  un.style.display = ''; un.style.transform = ''; un.style.opacity = 0;
+  card.style.visibility = ''; people.style.top = '160px'; const c = Lens.spring(0, 'focus', (v) => { card.style.opacity = v; card.style.transform = `scale(${Lens.lerp(0.98, 1, v)})`; }); c.to(1);
+  flipFrom(before);
+  const f = Lens.spring(0, 'focus', (v) => { un.style.opacity = v; un.style.transform = `scale(${Lens.lerp(0.92, 1, v)})`; }); setTimeout(() => f.to(1), 120 / Lens.timeScale);
+  rollCount(pEls[0].querySelector('.ct'), 505, 482);
+}
+
+// ================= WARDROBE =================
+const SHIRT = 'M130 22 C150 30 170 30 186 26 L246 70 L222 122 L198 108 L200 278 L60 278 L62 108 L38 122 L14 70 L74 26 C90 30 110 30 130 22 Z';
+const sbox = document.getElementById('sbox');
+sbox.innerHTML = `
+  <div style="position:absolute;inset:0;background:${Lens.photo(5, 0)};opacity:.9"></div>
+  <svg class="item src" viewBox="0 0 260 300"><defs><linearGradient id="lin" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F3EEE6"/><stop offset=".55" stop-color="#E9DCCB"/><stop offset="1" stop-color="#C9A98C"/></linearGradient></defs>
+    <path d="${SHIRT}" fill="url(#lin)" opacity=".96"/><path d="M130 22 L130 278" stroke="#D8C7B2" stroke-width="1.2"/><path d="M110 60 C120 140 100 200 120 270" stroke="#C7AE95" stroke-width="2" fill="none" opacity=".6"/></svg>
+  <div class="gen-bg" style="position:absolute;inset:0;background:var(--surface);opacity:0"></div>
+  <svg class="item gen" viewBox="0 0 260 300"><defs><linearGradient id="clean" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBF8F2"/><stop offset="1" stop-color="#EDE5D8"/></linearGradient></defs>
+    <ellipse cx="130" cy="288" rx="92" ry="8" fill="rgba(48,38,27,.10)"/>
+    <path d="${SHIRT}" fill="url(#clean)" stroke="#DCCFBD" stroke-width="1.2"/><path d="M130 30 L130 278" stroke="#E2D6C6" stroke-width="1.2"/>
+    <circle cx="130" cy="70" r="2.2" fill="#CDBEA9"/><circle cx="130" cy="110" r="2.2" fill="#CDBEA9"/><circle cx="130" cy="150" r="2.2" fill="#CDBEA9"/><circle cx="130" cy="190" r="2.2" fill="#CDBEA9"/></svg>
+  <div class="tracer" id="tracer"><i></i></div>`;
+const src = sbox.querySelector('.src'), gen = sbox.querySelector('.gen'), genBg = sbox.querySelector('.gen-bg'), tracer = document.getElementById('tracer');
+const chip = document.getElementById('chip'), wstatus = document.getElementById('wstatus'), wtext = document.getElementById('wtext');
+let generated = false;
+const dev = Lens.spring(0, 'drift', (v) => {
+  // develop: the generated shot comes into focus over the source (opacity + 1.5% scale settle)
+  gen.style.opacity = v; genBg.style.opacity = v; gen.style.transform = `scale(${Lens.lerp(1.015, 1, v)})`;
+  src.style.opacity = 1 - Lens.smoothstep(0.4, 1, v);
+});
+document.getElementById('gen').onclick = () => {
+  if (generated) { generated = false; dev.to(0, { role: 'carry' }); chipS.to(0); wtext.textContent = 'White linen shirt, from 14 photos'; return; }
+  wstatus.classList.add('thinking'); sbox.classList.add('thinking'); tracer.style.opacity = 1;
+  wtext.textContent = 'Making a clean product shot on this phone';
+  setTimeout(() => {
+    sbox.classList.remove('thinking'); wstatus.classList.remove('thinking'); tracer.style.opacity = 0;
+    dev.to(1, { role: 'drift', onRest: () => { chipS.to(1, { role: 'focus' }); glint(chip.querySelector('.spk-wrap')); } });
+    wtext.textContent = 'Review before adding to your wardrobe'; generated = true;
+  }, 2400 / Lens.timeScale);
+};
+const chipS = Lens.spring(0, 'focus', (v) => { chip.style.opacity = v; chip.style.transform = `translateY(${(1 - v) * 4}px)`; });
+const cmp = document.getElementById('cmp');
+cmp.addEventListener('pointerdown', () => { if (generated) dev.to(0, { role: 'focus' }); });
+const cmpUp = () => { if (generated) dev.to(1, { role: 'focus' }); };
+cmp.addEventListener('pointerup', cmpUp); cmp.addEventListener('pointerleave', cmpUp);
+</script>
+</body>
+</html>

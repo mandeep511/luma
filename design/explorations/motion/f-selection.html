@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: f. Press, selection, delete and favourites</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<link rel="stylesheet" href="lib/phone.css">
+<style>
+  .topbar { position: absolute; left: 0; right: 0; top: 40px; height: 96px; z-index: 6; }
+  .allhead, .selhead { position: absolute; inset: 0; top: 0; will-change: transform, opacity; }
+  .selhead { display: flex; align-items: center; gap: 8px; padding: 0 12px; opacity: 0; pointer-events: none; background: var(--canvas); }
+  .selhead .n { font: 500 22px/28px var(--font-sans); flex: 1; }
+  .selhead .all { height: 40px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--divider); background: transparent; font: var(--type-control); color: var(--content); cursor: pointer; }
+  .scroller { position: absolute; left: 0; right: 0; top: 136px; bottom: 0; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; padding: 0 8px 120px; }
+  .scroller.selecting { touch-action: none; }
+  .scroller::-webkit-scrollbar { display: none; }
+  .dh { height: 52px; display: flex; align-items: center; padding-left: 4px; font: var(--type-title); }
+  .rows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 4px; }
+  .cell { position: relative; aspect-ratio: 1; will-change: transform, opacity; }
+  .cell .ph { position: absolute; inset: 0; border-radius: var(--r-tile); will-change: transform; transition: transform calc(150ms * var(--slow)) cubic-bezier(0.2,0,0,1); }
+  .cell.pressed .ph { transform: scale(0.975); transition-duration: calc(90ms * var(--slow)); transition-timing-function: cubic-bezier(0,0,0.2,1); }
+  .cell .ph.sprung { transition: none; }
+  .cell .wash { position: absolute; inset: 0; border-radius: var(--r-tile); background: var(--tile-wash); opacity: 0; pointer-events: none; transition: opacity calc(150ms * var(--slow)); }
+  .cell.pressed .wash { opacity: 1; transition-duration: calc(90ms * var(--slow)); }
+  .sel-ring, .sel-check, .sel-check .full, .sel-check .empty { will-change: transform, opacity; }
+  .sel-check .empty { opacity: 0; }
+  .fav { position: absolute; left: 8px; bottom: 8px; width: 20px; height: 20px; color: #fff; opacity: 0; will-change: transform, opacity; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+  .fav svg { width: 20px; height: 20px; fill: #fff; stroke: #fff; }
+  .actions { position: absolute; left: 16px; right: 16px; bottom: 24px; height: 72px; z-index: 15; border-radius: var(--r-sheet); background: var(--surface-raised); border: 1px solid var(--divider); display: grid; grid-template-columns: repeat(4, 1fr); opacity: 0; pointer-events: none; will-change: transform, opacity; }
+  .actions button { border: 0; background: transparent; display: grid; justify-items: center; align-content: center; gap: 2px; font: 400 13px/16px var(--font-sans); color: var(--content); cursor: pointer; border-radius: var(--r-card); }
+  .actions button:active { background: var(--tile-wash); }
+  .actions svg { width: 22px; height: 22px; }
+  .dock-row { will-change: transform, opacity; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone-wrap"><div class="phone" id="phone">
+    <div class="topbar">
+      <header class="allhead" id="ah"><div><h1 class="app-title">All</h1><div class="app-sub">7,651 photos</div></div><button class="icon-btn" aria-label="View options" id="vo"></button></header>
+      <div class="selhead" id="sh"><button class="icon-btn" id="sx" aria-label="Clear selection"></button><span class="n" id="sn">1 selected</span><button class="all" id="sall">Select all</button></div>
+    </div>
+    <div class="scroller" id="sc"></div>
+    <div class="dock-row" id="dock"></div>
+    <div class="actions" id="acts"></div>
+  </div></div>
+  <aside class="notes">
+    <h1>f. Press, select, delete</h1>
+    <p><strong>Press</strong> any photo: it settles to 97.5% with a warm wash in 90ms, so even a 30ms tap is seen. <strong>Hold</strong> for 400ms to select. The photo locks like autofocus: it insets 4dp inside its cell and a ring closes in from 118% to its edge on the lock spring (about 155ms, no bounce). Every other photo's empty ring then appears, spreading outward from your finger.</p>
+    <p>Keep holding and <strong>drag</strong> to select a range in reading order; drag back to shrink it. Near the top or bottom edge the grid scrolls faster the deeper you go. Each new row gives one quiet tick, never one per photo.</p>
+    <p><strong>Trash</strong>: the photos lose focus (to 92% and transparent), then their neighbours glide into the gaps, nearest first. <strong>Undo</strong> reverses exactly that. <strong>Favourite</strong>: a heart locks onto each selected photo.</p>
+    <dl class="readout" id="ro"></dl>
+    <h2>Haptics</h2>
+    <div class="haplog"></div>
+  </aside>
+</div>
+<script src="lib/lens.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+Lens.mountBar('f. Selection');
+const phone = document.getElementById('phone');
+Lens.fitPhone(phone); Phone.chrome(phone);
+const dockRow = document.getElementById('dock'); Phone.dock(dockRow, 'All');
+document.getElementById('vo').innerHTML = Lens.icon('grid');
+document.getElementById('sx').innerHTML = Lens.icon('close');
+const acts = document.getElementById('acts');
+acts.innerHTML = [['share', 'Share'], ['heart', 'Favourite'], ['trash', 'Trash'], ['more', 'More']].map(([i, t]) => `<button data-a="${t}">${Lens.icon(i)}${t}</button>`).join('');
+const snack = Phone.snackbar(phone);
+
+// ---------- grid (built once) ----------
+const days = Lens.library(1).slice(0, 12);
+const sc = document.getElementById('sc');
+sc.innerHTML = days.map((d) => `<div class="dh">${Lens.fmtDay(d)}${d.place ? ' · ' + d.place : ''}</div><div class="rows">${d.items.map((id) => `<div class="cell" data-id="${id}"><div class="ph" style="background:${Lens.photo(id)}"></div><div class="wash"></div><div class="sel-ring"></div><div class="fav">${Lens.icon('heart')}</div><div class="sel-check"><span class="empty"></span><span class="full">${Lens.icon('check')}</span></div></div>`).join('')}</div>`).join('');
+const cells = [...sc.querySelectorAll('.cell')];
+cells.forEach((c, i) => { c._i = i; c._ph = c.firstChild; c._ring = c.querySelector('.sel-ring'); c._empty = c.querySelector('.empty'); c._full = c.querySelector('.full'); c._fav = c.querySelector('.fav'); });
+let cellSize = 0;
+requestAnimationFrame(() => { cellSize = cells[0].offsetWidth; }); /* perf-lint: ok once at boot */
+
+// per-cell springs, created lazily
+function lockS(c) {
+  return c._lock || (c._lock = Lens.spring(0, 'lock', (v) => {
+    const inset = cellSize ? (cellSize - 8) / cellSize : 0.96;
+    c._ph.classList.add('sprung');
+    c._ph.style.transform = `scale(${Lens.lerp(1, inset, v)})`;
+    c._ring.style.opacity = v; c._ring.style.transform = `scale(${Lens.lerp(Lens.DIST.lockRing, 1, v)})`;
+    c._full.style.opacity = v; c._full.style.transform = `scale(${Lens.lerp(0.8, 1, v)})`;
+  }));
+}
+function modeS(c) { return c._mode || (c._mode = Lens.spring(0, 'focus', (v) => { c._empty.style.opacity = v; })); }
+function favS(c) { return c._favS || (c._favS = Lens.spring(0, 'lock', (v) => { c._fav.style.opacity = v; c._fav.style.transform = `scale(${Lens.lerp(0.6, 1, v)})`; })); }
+
+// ---------- selection model ----------
+let selecting = false; const sel = new Set();
+const sn = document.getElementById('sn');
+function setSel(c, on, haptic) {
+  if (on === sel.has(c)) return;
+  on ? sel.add(c) : sel.delete(c);
+  lockS(c).to(on ? 1 : 0, { role: 'lock' });
+  if (haptic) Lens.haptic(on ? 'TOGGLE_ON' : 'TOGGLE_OFF', { why: on ? 'selected' : 'deselected' });
+  sn.textContent = sel.size + ' selected';
+  ro.set('n', String(sel.size), true);
+}
+const ah = document.getElementById('ah'), shd = document.getElementById('sh');
+const chromeS = Lens.spring(0, 'focus', (v) => {
+  // rack focus between browsing chrome and selection chrome; no slides
+  ah.style.opacity = 1 - v; ah.style.transform = `scale(${Lens.lerp(1, Lens.DIST.breath, v)})`;
+  shd.style.opacity = v; shd.style.transform = `scale(${Lens.lerp(1.015, 1, v)})`;
+  dockRow.style.opacity = 1 - v; dockRow.style.transform = `translateY(${12 * v}px)`;
+  acts.style.opacity = v; acts.style.transform = `translateY(${(1 - v) * 12}px)`;
+});
+function enterSelection(origin) {
+  selecting = true; sc.classList.add('selecting');
+  shd.style.pointerEvents = 'auto'; acts.style.pointerEvents = 'auto'; dockRow.style.pointerEvents = 'none';
+  chromeS.to(1, { role: 'focus' });
+  // empty rings spread from the finger: 8ms per 100dp of distance, capped at 160ms; visible cells only
+  const o = origin.getBoundingClientRect(), view = sc.getBoundingClientRect();
+  cells.forEach((c) => {
+    const r = c.getBoundingClientRect(); if (r.bottom < view.top - 200 || r.top > view.bottom + 200) { modeS(c).set(1); return; }
+    const dist = Math.hypot(r.left - o.left, r.top - o.top) / (phone._scale || 1);
+    const delay = Lens.reduced ? 0 : Math.min(160, dist * 0.08);
+    setTimeout(() => modeS(c).to(1, { role: 'focus' }), delay / Lens.timeScale);
+  });
+  ro.set('mode', 'Selecting', true);
+}
+function exitSelection() {
+  selecting = false; sc.classList.remove('selecting');
+  shd.style.pointerEvents = 'none'; acts.style.pointerEvents = 'none'; dockRow.style.pointerEvents = '';
+  [...sel].forEach((c) => setSel(c, false));
+  cells.forEach((c) => c._mode && c._mode.to(0, { role: 'lock' }));
+  chromeS.to(0, { role: 'focus' });
+  ro.set('mode', 'Browsing', true);
+}
+document.getElementById('sx').onclick = exitSelection;
+addEventListener('keydown', (e) => e.key === 'Escape' && selecting && exitSelection());
+document.getElementById('sall').onclick = () => { cells.filter((c) => !c._gone).forEach((c) => setSel(c, true)); Lens.haptic('TOGGLE_ON', { why: 'select all' }); };
+
+// ---------- press, long press, drag select ----------
+let press = null;
+const LONG = 400, SLOP = 8;
+sc.addEventListener('pointerdown', (e) => {
+  const c = e.target.closest('.cell'); if (!c || c._gone) return;
+  const p = Lens.local(e, phone);
+  press = { c, x: p.x, y: p.y, id: e.pointerId, long: false, drag: false, anchor: c._i, range: new Set(), lastRow: -1, py: p.y, base: new Set(sel) };
+  if (!selecting) {
+    c.classList.add('pressed');
+    press.timer = setTimeout(() => {
+      if (!press) return; press.long = true; c.classList.remove('pressed');
+      Lens.capture(sc, e);
+      Lens.haptic('LONG_PRESS', { why: 'selection starts', force: true });
+      enterSelection(c); setSel(c, true); press.range.add(c);
+    }, LONG / Lens.timeScale);
+  } else { Lens.capture(sc, e); press.long = true; press.toggle = true; }
+});
+sc.addEventListener('pointermove', (e) => {
+  if (!press) return; const p = Lens.local(e, phone); press.py = p.y; press.px = p.x;
+  if (!press.long) { if (Math.hypot(p.x - press.x, p.y - press.y) > SLOP) cancelPress(); return; }
+  if (!press.drag && Math.hypot(p.x - press.x, p.y - press.y) > SLOP) { press.drag = true; press.toggle = false; cacheGeo(); startAuto(); }
+  if (press.drag) dragSelect();
+});
+function cancelPress() { if (!press) return; clearTimeout(press.timer); press.c.classList.remove('pressed'); press = null; }
+function upPress() {
+  if (!press) return; const pr = press; clearTimeout(pr.timer); pr.c.classList.remove('pressed'); press = null; stopAuto();
+  if (pr.toggle && !pr.drag) { setSel(pr.c, !sel.has(pr.c), true); if (!sel.size) exitSelection(); }
+  else if (!pr.long && !selecting) ro.set('mode', 'Tap opens the viewer (demo a)', true);
+}
+sc.addEventListener('pointerup', upPress); sc.addEventListener('pointercancel', cancelPress);
+// hit-testing uses geometry cached once when the drag starts: no layout reads inside frames
+let geo = null;
+function cacheGeo() { geo = cells.filter((c) => !c._gone).map((c) => ({ c, x: c.offsetLeft, y: c.offsetTop })); } /* perf-lint: ok once per drag start, before any write; frames hit-test this cache */
+function cellAt(px, py) {
+  const y = py - 136 + sc.scrollTop, x = px; let best = null;
+  for (const g of geo) if (x >= g.x - 2 && x < g.x + cellSize + 2 && y >= g.y - 2 && y < g.y + cellSize + 2) { best = g; break; }
+  return best;
+}
+function dragSelect() {
+  const g = cellAt(press.px, press.py); if (!g) return; const c = g.c;
+  const a = press.anchor, b = c._i, lo = Math.min(a, b), hi = Math.max(a, b);
+  const adding = !press.base.has(cells[a]) || press.range.size > 0;
+  cells.forEach((x, i) => {
+    const inRange = i >= lo && i <= hi && !x._gone;
+    if (inRange) setSel(x, true); else if (!press.base.has(x)) setSel(x, false);
+  });
+  // one tick per new row reached, never per tile
+  const row = g.y;
+  if (row !== press.lastRow) { if (press.lastRow !== -1) Lens.haptic('SEGMENT_FREQUENT_TICK', { why: 'row', minGap: 50 }); press.lastRow = row; }
+}
+// auto-scroll near edges: speed grows with depth into a 72dp zone, max 1400dp/s
+let auto = null;
+function startAuto() {
+  auto = Lens.ticker((dt) => {
+    if (!press) return false;
+    const top = 136, bot = 915 - 24, zone = 72, y = press.py;
+    let v = 0; if (y < top + zone) v = -1400 * Math.pow(Lens.clamp((top + zone - y) / zone, 0, 1), 2); else if (y > bot - zone) v = 1400 * Math.pow(Lens.clamp((y - (bot - zone)) / zone, 0, 1), 2);
+    if (v) { sc.scrollTop += v * dt; dragSelect(); }
+    return true;
+  });
+}
+function stopAuto() { if (auto) Lens.stop(auto); auto = null; }
+
+// ---------- trash, undo, favourite ----------
+let lastTrash = [];
+acts.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.a === 'Trash' && sel.size) trash([...sel]);
+  if (b.dataset.a === 'Favourite' && sel.size) { const on = [...sel].some((c) => !c._isFav); [...sel].forEach((c) => { c._isFav = on; favS(c).to(on ? 1 : 0, { role: 'lock' }); }); Lens.haptic(on ? 'TOGGLE_ON' : 'TOGGLE_OFF', { why: on ? 'favourite' : 'unfavourite' }); }
+});
+function flip(mutate, exclude) {
+  // FLIP: read all rects once, mutate, read once more, then animate transforms only
+  const live = cells.filter((c) => !c._gone && !exclude.has(c));
+  const before = new Map(live.map((c) => [c, c.getBoundingClientRect()]));
+  mutate();
+  const s = phone._scale || 1;
+  live.forEach((c, k) => {
+    const a = before.get(c), r = c.getBoundingClientRect(), dx = (a.left - r.left) / s, dy = (a.top - r.top) / s;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    c.style.transform = `translate(${dx}px, ${dy}px)`;
+    c._flip = Lens.spring(1, 'glide', (v) => (c.style.transform = v > 0.0005 ? `translate(${dx * v}px, ${dy * v}px)` : ''));
+  });
+  // nearest first: stagger by reading-order distance from the first gap, 10ms each, capped at 120ms
+  const moved = live.filter((c) => c._flip);
+  moved.forEach((c, k) => { const sp = c._flip; c._flip = null; setTimeout(() => sp.to(0, { role: 'glide' }), (Lens.reduced ? 0 : Math.min(120, k * 10)) / Lens.timeScale); });
+}
+function trash(list) {
+  lastTrash = list.slice();
+  list.forEach((c) => { c._gone = true; c._out = Lens.spring(1, 'focus', (v) => { c.style.opacity = v; c._ph.style.transform = `scale(${Lens.lerp(0.92, (cellSize - 8) / cellSize, v)})`; }); c._out.to(0, { role: 'focus' }); });
+  setTimeout(() => {
+    flip(() => list.forEach((c) => (c.style.display = 'none')), new Set(list));
+  }, 90 / Lens.timeScale);
+  Lens.haptic('CONFIRM', { why: list.length + ' moved to trash' });
+  const bgImg = list[0]._ph.style.background;
+  exitSelection();
+  snack.show(`${list.length} ${list.length === 1 ? 'photo' : 'photos'} moved to trash`, bgImg, undo);
+}
+function undo() {
+  const list = lastTrash; lastTrash = [];
+  flip(() => list.forEach((c) => { c.style.display = ''; }), new Set(list));
+  list.forEach((c) => { c._gone = false; c._ph.classList.add('sprung'); const s = Lens.spring(0, 'focus', (v) => { c.style.opacity = v; c._ph.style.transform = `scale(${Lens.lerp(0.92, 1, v)})`; }); setTimeout(() => s.to(1, { role: 'focus' }), 90 / Lens.timeScale); if (c._lock) c._lock.set(0); });
+}
+
+const ro = Lens.readout(document.getElementById('ro'), [['mode', 'Mode'], ['n', 'Selected']]);
+ro.set('mode', 'Browsing', true); ro.set('n', '0', true);
+</script>
+</body>
+</html>

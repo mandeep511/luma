@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: three candidate ideas</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<style>
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 24px 80px; }
+  .intro h1 { font: var(--type-display); margin: 0 0 12px; }
+  .intro p { font: 400 16px/25px var(--font-sans); color: var(--secondary); max-width: 68ch; margin: 0 0 12px; }
+  .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 32px; }
+  @media (max-width: 980px) { .cols { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 16px; }
+  .col h2 { font: var(--type-section); margin: 0; }
+  .col .metaphor { font: 400 14px/21px var(--font-sans); color: var(--secondary); margin: 0; min-height: 84px; }
+  .col.pick h2::after { content: ' (chosen)'; color: var(--accent); font: 500 14px/20px var(--font-sans); }
+  .panel { position: relative; background: var(--surface); border-radius: var(--r-card); border: 1px solid var(--divider); overflow: hidden; touch-action: none; user-select: none; }
+  .cap { font: 500 13px/18px var(--font-sans); color: var(--secondary); padding: 12px 16px 0; }
+
+  /* scrub strip */
+  .strip { height: 168px; }
+  .film { position: absolute; left: 0; top: 40px; height: 56px; display: flex; will-change: transform; }
+  .film div { flex: 0 0 96px; height: 56px; margin-right: 4px; border-radius: 6px; display: flex; align-items: flex-end; padding: 6px 8px; font: 500 12px/14px var(--font-sans); color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+  .lens-cursor { position: absolute; top: 34px; left: 50%; width: 2px; height: 68px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
+  .track { position: absolute; left: 20px; right: 20px; bottom: 32px; height: 2px; background: var(--divider); }
+  .tick { position: absolute; top: -4px; width: 1px; height: 10px; background: var(--outline); }
+  .thumb { position: absolute; left: 0; top: -13px; width: 12px; height: 28px; margin-left: -6px; border-radius: 6px; background: var(--content); will-change: transform; }
+  .finger { position: absolute; left: 0; top: -17px; width: 36px; height: 36px; margin-left: -18px; border-radius: 50%; border: 1.5px dashed var(--secondary); opacity: 0; will-change: transform; }
+  .strip.held .finger { opacity: .7; }
+  .label { position: absolute; left: 16px; bottom: 6px; font: var(--type-title); }
+
+  /* open */
+  .opener { height: 300px; }
+  .mini { position: absolute; left: 16px; right: 16px; top: 40px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .mini .t { aspect-ratio: 1; border-radius: 6px; cursor: pointer; }
+  .scrim { position: absolute; inset: 0; background: var(--surface); opacity: 0; pointer-events: none; }
+  .fly { position: absolute; left: 0; top: 0; overflow: hidden; pointer-events: auto; cursor: pointer; display: none; transform-origin: 0 0; will-change: transform; }
+  .fly .img { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  .fly .img i { position: absolute; inset: 0; background: inherit; }
+  .fly .img .soft { filter: blur(4px); }
+  .fly .img .sharp { opacity: 0; will-change: opacity; }
+  .shadow { position: absolute; left: 0; top: 0; border-radius: 10px; box-shadow: 0 26px 50px rgba(40,28,16,.36); opacity: 0; pointer-events: none; transform-origin: 0 0; will-change: transform, opacity; }
+  .st .lift { position: absolute; inset: 0; border-radius: 6px; box-shadow: 0 10px 22px rgba(40,28,16,.25); opacity: 0; pointer-events: none; }
+
+  /* select */
+  .selector { height: 132px; }
+  .row4 { position: absolute; left: 16px; right: 16px; top: 40px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .st { position: relative; aspect-ratio: 1; cursor: pointer; border-radius: 6px; }
+  .st .in { position: absolute; inset: 0; border-radius: 6px; overflow: hidden; }
+  .st .ring { position: absolute; inset: 0; border-radius: 8px; border: 2px solid var(--selection-stroke); opacity: 0; pointer-events: none; }
+  .st .chk { position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); color: var(--content); display: grid; place-items: center; opacity: 0; }
+  .st .chk svg { width: 14px; height: 14px; stroke-width: 2.2; }
+  .st .rip { position: absolute; border-radius: 50%; background: rgba(255,255,255,.55); pointer-events: none; }
+
+  .verdict { font: 400 14px/21px var(--font-sans); color: var(--secondary); margin: 0; }
+  .verdict b { color: var(--content); }
+  .why { margin-top: 48px; max-width: 72ch; }
+  .why h2 { font: var(--type-headline); margin: 0 0 12px; }
+  .why p { font: 400 16px/25px var(--font-sans); color: var(--secondary); }
+  .why p b { color: var(--content); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="intro">
+    <h1>Three ways Gallery could move</h1>
+    <p>Each column runs the same three interactions on a different physical idea: scrubbing through months, opening a photo, and selecting one. Drag the strips slowly, then quickly. Turn on Slow 0.25x in the bar above to study the endings.</p>
+    <p>The filmstrip is the content; the bronze line is where the screen is looking. The dashed ring is your finger.</p>
+  </section>
+  <div class="cols" id="cols"></div>
+  <section class="why">
+    <h2>Why the lens wins</h2>
+    <p><b>It never moves your finger.</b> Magnets and surface tension both have to displace something you are holding to make a snap. The lens never does. The thumb stays under your finger and the content thickens near a boundary instead: it lingers, then catches up. That is the founder's "ultra subtle snap points, not hard snaps" as physics, with no hysteresis bookkeeping and no tremor ping-pong, because the warp is a pure function of position.</p>
+    <p><b>It belongs to photography.</b> Material was paper and ink. iOS is glass and rubber. A photo app that moves like a fine cinema lens (weighted, damped, de-clicked) is a vocabulary nobody else can claim as naturally. The light table is paper again with a new name. The water idea wobbles, which is charming on day one and noisy by day three, and it competes with the pictures.</p>
+    <p><b>It is free at runtime.</b> "Coming into focus" is not a decorative effect. It is the real image pipeline: a tiny cached preview resolves into the decoded thumbnail. Loading states become the signature instead of a grey shimmer, and there is no live blur. Shadows (the light table's language) don't exist in the dark theme; focus works the same in both.</p>
+  </section>
+</div>
+<script src="lib/lens.js"></script>
+<script>
+Lens.mountBar('Candidates');
+const MODELS = [
+  { key: 'lens', name: 'The lens', pick: true,
+    metaphor: 'A cinema lens: weighted, critically damped, de-clicked. Snap points are places where the medium thickens; things arrive by coming into focus.',
+    verdict: '<b>Chosen.</b> The finger is never displaced, endings are calm, and focus is the real loading pipeline.' },
+  { key: 'table', name: 'The light table',
+    metaphor: 'Slides on a lit table. Pressing lifts a photo toward you, motion carries a little mass, and snap points are magnets that pull the handle into place.',
+    verdict: '<b>Rejected.</b> Magnets pull the thumb off the finger, which reads as a hard snap. Lift relies on shadows that vanish in the dark theme. It is paper again.' },
+  { key: 'water', name: 'Surface tension',
+    metaphor: 'Water on glass. The handle clings to a boundary like a droplet, then breaks free and catches up; shapes morph like liquid; selection ripples.',
+    verdict: '<b>Rejected.</b> Clinging then breaking free is a snap with a pop. Underdamped wobble is charming once and tiring by the hundredth time, and it pulls attention from the photos.' },
+];
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const cols = document.getElementById('cols');
+
+MODELS.forEach((M) => {
+  const col = document.createElement('div'); col.className = 'col' + (M.pick ? ' pick' : '');
+  col.innerHTML = `<h2>${M.name}</h2><p class="metaphor">${M.metaphor}</p>
+    <div class="panel strip"><div class="cap">Scrub months</div><div class="film"></div><div class="lens-cursor"></div>
+      <div class="track"><div class="finger"></div><div class="thumb"></div></div><div class="label">Jan 2024</div></div>
+    <div class="panel opener"><div class="cap">Open a photo</div><div class="mini"></div><div class="scrim"></div><div class="shadow"></div><div class="fly"><div class="img"><i class="soft"></i><i class="sharp"></i></div></div></div>
+    <div class="panel selector"><div class="cap">Select</div><div class="row4"></div></div>
+    <p class="verdict">${M.verdict}</p>`;
+  cols.appendChild(col);
+  buildStrip(col.querySelector('.strip'), M.key);
+  buildOpener(col.querySelector('.opener'), M.key);
+  buildSelect(col.querySelector('.selector'), M.key);
+});
+
+// ---------- Scrub strip ----------
+function buildStrip(panel, model) {
+  const film = panel.querySelector('.film'), track = panel.querySelector('.track');
+  const thumb = panel.querySelector('.thumb'), finger = panel.querySelector('.finger'), label = panel.querySelector('.label');
+  for (let i = 0; i < 12; i++) {
+    const d = document.createElement('div'); d.textContent = MONTHS[i] + ' 2024';
+    d.style.background = Lens.photo(100 + i * 7); film.appendChild(d);
+    const t = document.createElement('div'); t.className = 'tick'; t.style.left = (i / 11 * 100) + '%'; track.appendChild(t);
+  }
+  const vt = new Lens.VelocityTracker();
+  let W = 0, f = 0, sv = 0, held = false, lastT = 0;
+  let pos = Lens.spring(0, 'detent', render);       // what the content shows (track px)
+  let thumbX = 0, captured = -1, broke = -1;
+  const tickX = (i) => i / 11 * W, nearest = (x) => Lens.clamp(Math.round(x / W * 11), 0, 11);
+  function render() {
+    const c = pos.x, frac = W ? c / W : 0;
+    const half = halfW;
+    film.style.transform = `translateX(${half - frac * 11 * 100}px)`; // 100px per month in the film
+    thumb.style.transform = `translateX(${model === 'lens' ? (held ? f : c) : thumbX}px)`;
+    finger.style.transform = `translateX(${f}px)`;
+    const lt = MONTHS[Lens.clamp(Math.floor(c / (W / 11) + 0.02), 0, 11)] + ' 2024';
+    if (lt !== label._t) { label.textContent = lt; label._t = lt; } // text node only when it changes
+  }
+  let halfW = 150;
+  function measure() { W = track.clientWidth; halfW = panel.clientWidth / 2; render(); } /* perf-lint: ok resize only; both reads happen before render() writes */
+  new ResizeObserver(measure).observe(track);
+  panel.addEventListener('pointerdown', (e) => {
+    Lens.capture(panel, e); held = true; panel.classList.add('held');
+    vt.reset(); pos.catch(); move(e, true);
+  });
+  panel.addEventListener('pointermove', (e) => { if (held) move(e); });
+  panel.addEventListener('pointerup', release); panel.addEventListener('pointercancel', release);
+  function move(e, first) {
+    if (first || !trackLeft) trackLeft = track.getBoundingClientRect().left; // perf-lint: ok read once at pointerdown, before any write
+    f = Lens.clamp(e.clientX - trackLeft, 0, W);
+    const now = performance.now(); vt.add(f, 0, now);
+    const v = vt.get().x, dt = Math.max(1, now - lastT) / 1000; lastT = now;
+    sv += (Math.abs(v) - sv) * Math.min(1, dt / 0.06); // 60ms low-pass of speed
+    const b = nearest(f), bx = tickX(b), spacing = W / 11;
+    if (model === 'lens') {
+      const s = 1 - Lens.smoothstep(80, 240, sv), w = Math.min(10, 0.35 * spacing);
+      const c = Lens.warp(f, bx, w, 0.85, s);
+      if (Math.sign(pos.x - bx) !== Math.sign(c - bx) && !first) Lens.haptic('SEGMENT_FREQUENT_TICK', { why: 'month' });
+      pos.set(c);
+    } else if (model === 'table') {
+      const d = bx - f; const t = Math.abs(d) < 12 ? f + d * 0.65 : f;
+      if (Math.abs(d) < 12 && Math.abs(thumbX - bx) > 3) Lens.haptic('SEGMENT_TICK', { why: 'magnet catches' });
+      thumbX = t; pos.set(t);
+    } else {
+      if (captured >= 0) {
+        const cx = tickX(captured);
+        if (Math.abs(f - cx) > 10) { broke = captured; captured = -1; Lens.haptic('SEGMENT_TICK', { why: 'breaks free' }); waterChase(); }
+        else { thumbX = cx + (f - cx) * 0.15; pos.set(thumbX); }
+      } else if (Math.abs(f - bx) < 3 && b !== broke) { captured = b; Lens.haptic('SEGMENT_TICK', { why: 'clings' }); }
+      else if (!chasing) { thumbX = f; pos.set(f); }
+      if (Math.abs(f - tickX(broke)) > 14) broke = -1;
+    }
+    render();
+  }
+  let chasing = null, trackLeft = 0;
+  function waterChase() {
+    const sp = Lens.spring(thumbX, { k: 420, z: 0.5 }, (x) => { thumbX = x; pos.x = x; render(); });
+    chasing = Lens.ticker(() => { sp.to(f); if (Math.abs(sp.x - f) < 0.5 && Math.abs(sp.v) < 5) { chasing = null; return false; } return true; });
+    sp.to(f);
+  }
+  function release() {
+    if (!held) return; held = false; panel.classList.remove('held');
+    const b = tickX(nearest(f));
+    if (model === 'lens') {
+      const s = 1 - Lens.smoothstep(80, 240, sv), w = Math.min(10, 0.35 * W / 11);
+      if (s > 0.5 && Math.abs(f - b) < w / 2) pos.setRole('detent').to(b);
+    } else if (model === 'table') {
+      const sp = Lens.spring(thumbX, { k: 300, z: 0.72 }, (x) => { thumbX = x; pos.x = x; render(); }); sp.to(b);
+    } else if (captured < 0 && Math.abs(f - b) < 10) {
+      const sp = Lens.spring(thumbX, { k: 420, z: 0.5 }, (x) => { thumbX = x; pos.x = x; render(); }); sp.to(b);
+    }
+    render();
+  }
+  measure();
+}
+
+// ---------- Open a photo ----------
+function buildOpener(panel, model) {
+  const mini = panel.querySelector('.mini'), fly = panel.querySelector('.fly'), img = fly.querySelector('.img'), scrim = panel.querySelector('.scrim');
+  const ids = [3, 11, 19, 27, 35, 43];
+  ids.forEach((id) => { const t = document.createElement('div'); t.className = 't ph'; t.style.background = Lens.photo(id); t.dataset.id = id; mini.appendChild(t); });
+  let from = null, to = null, open = false, tile = null;
+  const role = model === 'lens' ? 'glide' : model === 'table' ? { k: 260, z: 0.82 } : { k: 300, z: 0.55 };
+  const p = Lens.spring(0, role, draw);
+  function rectOf(el) { const a = el.getBoundingClientRect(), b = panel.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; }
+  const sharp = img.querySelector('.sharp'), shadow = panel.querySelector('.shadow');
+  function draw(t) {
+    if (!from) return;
+    const r = Lens.lerpRect(from, to, t), t1 = Lens.clamp(t, 0, 1);
+    const show = t > 0.001 || open;
+    if (show !== fly._shown) { fly.style.display = show ? 'block' : 'none'; fly._shown = show; tile && (tile.style.visibility = show ? 'hidden' : 'visible'); }
+    // transform-only: fixed base size, scaled to the rect; the image is counter-scaled to cover
+    const sx = r.w / to.w, sy = r.h / to.h, cover = Math.max(r.w, r.h) / Math.max(to.w, to.h);
+    const iw = to.w * Math.max(r.w / to.w, r.h / to.h), ih = to.h * Math.max(r.w / to.w, r.h / to.h);
+    fly.style.transform = `translate(${r.x}px, ${r.y}px) scale(${sx}, ${sy})`;
+    img.style.transform = `translate(${((r.w - iw) / 2) / sx}px, ${((r.h - ih) / 2) / sy}px) scale(${iw / to.w / sx}, ${ih / to.h / sy})`;
+    scrim.style.opacity = t1 * 0.96;
+    const rad = model === 'water' ? Lens.lerp(60, 12, t1) : model === 'lens' ? Lens.lerp(6, 12, t1) : 8;
+    fly.style.borderRadius = `${rad / sx}px / ${rad / sy}px`;
+    if (model === 'lens') sharp.style.opacity = Lens.reduced ? 1 : Lens.clamp((t - 0.15) / 0.45, 0, 1); // develop: soft preview focuses into the image
+    else sharp.style.opacity = 1;
+    if (model === 'table') {
+      const lift = Math.sin(Math.PI * t1);
+      shadow.style.transform = `translate(${r.x}px, ${r.y}px) scale(${sx}, ${sy})`;
+      shadow.style.opacity = show ? 0.35 + lift * 0.65 : 0;
+    }
+  }
+  mini.addEventListener('pointerdown', (e) => {
+    const t = e.target.closest('.t'); if (!t || open) return;
+    if (model === 'table') { t.style.transition = `transform calc(90ms * var(--slow))`; t.style.transform = 'scale(1.05)'; }
+    else if (model === 'lens') { t.style.transition = `transform calc(90ms * var(--slow))`; t.style.transform = `scale(${Lens.DIST.pressScale})`; }
+    else { t.style.transition = `transform calc(90ms * var(--slow))`; t.style.transform = 'scale(0.94)'; }
+  });
+  const unpress = (e) => mini.querySelectorAll('.t').forEach((t) => { t.style.transform = ''; });
+  mini.addEventListener('pointerup', (e) => {
+    const t = e.target.closest('.t'); unpress(); if (!t || open) return;
+    tile = t; from = rectOf(t); const pw = panel.clientWidth, ph = panel.clientHeight;
+    to = { x: 16, y: 36, w: pw - 32, h: ph - 52 };
+    // layout sizes once per open; frames are transform-only
+    fly.style.width = img.style.width = shadow.style.width = to.w + 'px'; fly.style.height = img.style.height = shadow.style.height = to.h + 'px';
+    img.style.background = t.style.background;
+    open = true; p.to(1, { velocity: 0 });
+    if (Lens.reduced) { fly.style.opacity = 0; requestAnimationFrame(() => { fly.style.transition = 'opacity 120ms'; fly.style.opacity = 1; }); }
+  });
+  mini.addEventListener('pointerleave', unpress);
+  fly.addEventListener('click', () => { if (!open) return; open = false; fly.style.transition = ''; fly.style.opacity = 1; p.to(0, { onRest: () => { fly.style.display = 'none'; tile.style.visibility = 'visible'; } }); });
+}
+
+// ---------- Select ----------
+function buildSelect(panel, model) {
+  const row = panel.querySelector('.row4');
+  for (let i = 0; i < 4; i++) {
+    const st = document.createElement('div'); st.className = 'st';
+    st.innerHTML = `<div class="in ph" style="background:${Lens.photo(60 + i * 5)}"></div><div class="lift"></div><div class="ring"></div><div class="chk">${Lens.icon('check')}</div>`;
+    row.appendChild(st);
+    const inn = st.querySelector('.in'), ring = st.querySelector('.ring'), chk = st.querySelector('.chk'), lift = st.querySelector('.lift');
+    let on = false;
+    const role = model === 'lens' ? 'lock' : model === 'table' ? { k: 500, z: 0.62 } : { k: 700, z: 0.42 };
+    const s = Lens.spring(0, role, (x) => {
+      const w = st._w || (st._w = st.clientWidth), inset = model === 'lens' ? (w - 8) / w : 1;
+      if (model === 'lens') {
+        inn.style.transform = `scale(${Lens.lerp(1, inset, x)})`;
+        ring.style.opacity = x; ring.style.transform = `scale(${Lens.lerp(Lens.DIST.lockRing, 1, x)})`;
+        chk.style.opacity = x; chk.style.transform = `scale(${Lens.lerp(0.8, 1, x)})`;
+      } else if (model === 'table') {
+        st.style.transform = `scale(${1 + 0.04 * x})`; lift.style.opacity = Lens.clamp(x, 0, 1);
+        chk.style.opacity = Lens.clamp(x, 0, 1); chk.style.transform = `scale(${Lens.lerp(1.6, 1, x)})`;
+      } else {
+        chk.style.opacity = Lens.clamp(x, 0, 1); chk.style.transform = `scale(${x})`;
+        ring.style.opacity = Lens.clamp(x, 0, 1); ring.style.transform = 'none';
+      }
+    });
+    s.fixedPrecision = 0.0005;
+    st.addEventListener('pointerdown', (e) => {
+      on = !on; s.to(on ? 1 : 0);
+      Lens.haptic(on ? 'TOGGLE_ON' : 'TOGGLE_OFF', { why: model });
+      if (model === 'water' && on && !Lens.reduced) {
+        const r = st.getBoundingClientRect(), rp = document.createElement('div'); rp.className = 'rip';
+        const x = e.clientX - r.left, y = e.clientY - r.top; rp.style.left = x - 10 + 'px'; rp.style.top = y - 10 + 'px'; rp.style.width = rp.style.height = '20px';
+        inn.appendChild(rp);
+        const g = Lens.spring(0, 'drift', (v) => { rp.style.transform = `scale(${1 + v * 6})`; rp.style.opacity = 1 - v; }); g.to(1, { onRest: () => rp.remove() });
+      }
+    });
+  }
+}
+</script>
+</body>
+</html>

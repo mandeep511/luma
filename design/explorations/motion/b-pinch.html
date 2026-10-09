@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: b. Pinch density</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<link rel="stylesheet" href="lib/phone.css">
+<style>
+  .view { position: absolute; left: 0; right: 0; top: 136px; bottom: 0; overflow: hidden; touch-action: none; cursor: grab; }
+  .view:active { cursor: grabbing; }
+  .it { position: absolute; left: 0; top: 0; border-radius: var(--r-tile); transform-origin: 0 0; will-change: transform; background-size: cover; }
+  .it.anchor { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .hd { position: absolute; left: 0; top: 0; height: 44px; display: flex; align-items: center; padding-left: 12px; font: var(--type-title); white-space: nowrap; will-change: transform; transform-origin: 0 50%; }
+  .cols { position: absolute; top: 52px; right: 64px; z-index: 6; font: 500 13px/16px var(--font-sans); color: var(--secondary); }
+  .fingers { position: absolute; z-index: 9; pointer-events: none; }
+  .fingers i { position: absolute; left: 0; top: 0; width: 40px; height: 40px; margin: -20px; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; will-change: transform, opacity; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone-wrap"><div class="phone" id="phone">
+    <header class="allhead"><div><h1 class="app-title">All</h1><div class="app-sub">7,651 photos</div></div><button class="icon-btn" id="vo" aria-label="View options"></button></header>
+    <div class="cols" id="cols" aria-live="polite">3 columns</div>
+    <div class="view" id="view"></div>
+    <div class="fingers"><i id="f1"></i><i id="f2"></i></div>
+    <div class="dock-row" id="dock"></div>
+  </div></div>
+  <aside class="notes">
+    <h1>b. Pinch to change density</h1>
+    <p>Pinch on a touch screen, pinch on a trackpad, or hold <kbd>Alt</kbd> and drag up and down with a mouse. Columns move through <strong>3, 4, 5 and 7</strong>. The photo under your fingers (outlined) stays under your fingers the whole way, horizontally and vertically.</p>
+    <p>The gesture drives one continuous value. Every tile interpolates between its position in the two neighbouring layouts, so the grid behaves like one fabric rather than snapping between pages. Each density is a <strong>de-clicked stop</strong>: the same soft warp as the date rail, so a slow pinch lingers at 4 columns before it lets go.</p>
+    <p>Release and the nearest stop is chosen from where your fingers were heading (position plus 0.18s of velocity), then settles on the carry spring with that velocity. Past 3 or 7 columns the grid resists and springs back. Drag with one finger to scroll.</p>
+    <div class="btn-row"><button class="demo-btn" id="denser">Denser</button><button class="demo-btn ghost" id="looser">Larger</button></div>
+    <dl class="readout" id="ro"></dl>
+    <h2>Why it is cheap</h2>
+    <p>While pinching, nothing is laid out. Tiles are drawn from the thumbnails already in memory and only their transforms change; the real grid is swapped in, at the new column count and the same anchor, on the frame the settle ends. In Compose this is one draw node over the visible items, not a LazyGrid relayout per frame.</p>
+    <h2>Haptics</h2>
+    <div class="haplog"></div>
+  </aside>
+</div>
+<script src="lib/lens.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+Lens.mountBar('b. Pinch density');
+const phone = document.getElementById('phone');
+Lens.fitPhone(phone); Phone.chrome(phone); Phone.dock(document.getElementById('dock'), 'All');
+document.getElementById('vo').innerHTML = Lens.icon('grid');
+
+const COLS = [3, 4, 5, 7], VW = 412, VH = 915 - 136, HEAD = 44;
+const days = Lens.library(1).slice(0, 34);
+const ids = []; days.forEach((d) => d.items.forEach((id) => ids.push(id)));
+const gut = (c) => (c >= 5 ? 2 : 4);
+const tsize = (c) => (VW - 16 - (c - 1) * gut(c)) / c;
+const BASE = tsize(3);
+
+// Precompute each layout once: item rects and header y. Gestures never lay out.
+const layouts = COLS.map((c) => {
+  const t = tsize(c), g = gut(c), pos = new Map(), heads = []; let y = 0;
+  days.forEach((d) => {
+    heads.push(y); y += HEAD;
+    d.items.forEach((id, i) => { const col = i % c, row = Math.floor(i / c); pos.set(id, { x: 8 + col * (t + g), y: y + row * (t + g), w: t, h: t }); });
+    y += Math.ceil(d.items.length / c) * (t + g);
+  });
+  return { c, t, pos, heads, H: y + 110 };
+});
+
+const view = document.getElementById('view');
+const els = new Map(), hds = [];
+ids.forEach((id) => { const e = document.createElement('div'); e.className = 'it'; e.style.width = e.style.height = BASE + 'px'; e.style.backgroundImage = Lens.photo(id); view.appendChild(e); els.set(id, e); });
+days.forEach((d) => { const h = document.createElement('div'); h.className = 'hd'; h.textContent = Lens.fmtDay(d) + (d.place ? ' · ' + d.place : ''); view.appendChild(h); hds.push(h); });
+
+// ---------- state ----------
+let L = 0, scrollY = 0, offX = 0, anchor = null; // L: continuous level index into COLS
+const logSize = COLS.map((c) => Math.log(tsize(c)));
+const clampL = (l) => Lens.clamp(l, 0, COLS.length - 1);
+function sizeAt(l) { const lo = Math.floor(clampL(l)), hi = Math.min(lo + 1, COLS.length - 1), f = clampL(l) - lo; return Math.exp(Lens.lerp(logSize[lo], logSize[hi], f)); }
+function levelForSize(s) {
+  if (s >= Math.exp(logSize[0])) return -Math.log(s / Math.exp(logSize[0])) / (logSize[0] - logSize[1]);
+  for (let i = 0; i < COLS.length - 1; i++) if (s >= Math.exp(logSize[i + 1])) return i + (logSize[i] - Math.log(s)) / (logSize[i] - logSize[i + 1]);
+  const n = COLS.length - 1; return n + (logSize[n] - Math.log(s)) / (logSize[n - 1] - logSize[n]);
+}
+/** Rect of an item at continuous level l (layout space, before scroll/offset). */
+function rectAt(id, l) {
+  const cl = clampL(l), lo = Math.floor(cl), hi = Math.min(lo + 1, COLS.length - 1), f = cl - lo;
+  const r = Lens.lerpRect(layouts[lo].pos.get(id), layouts[hi].pos.get(id), f);
+  const ex = sizeAt(l) / sizeAt(cl); // viscous over-pinch magnifies around the layout origin
+  return ex === 1 ? r : { x: r.x * ex, y: r.y * ex, w: r.w * ex, h: r.h * ex };
+}
+function headAt(i, l) { const cl = clampL(l), lo = Math.floor(cl), hi = Math.min(lo + 1, COLS.length - 1); return Lens.lerp(layouts[lo].heads[i], layouts[hi].heads[i], cl - lo) * (sizeAt(l) / sizeAt(cl)); }
+function contentH(l) { const cl = clampL(l), lo = Math.floor(cl), hi = Math.min(lo + 1, COLS.length - 1); return Lens.lerp(layouts[lo].H, layouts[hi].H, cl - lo); }
+
+function draw() {
+  const top = scrollY - 200, bot = scrollY + VH + 200;
+  ids.forEach((id) => {
+    const r = rectAt(id, L), e = els.get(id);
+    const vis = r.y + r.h > top && r.y < bot;
+    if (vis !== e._vis) { e.style.opacity = vis ? 1 : 0; e._vis = vis; }
+    if (vis) e.style.transform = `translate(${r.x + offX}px, ${r.y - scrollY}px) scale(${r.w / BASE})`;
+  });
+  hds.forEach((h, i) => { const y = headAt(i, L); h.style.transform = `translate(${offX}px, ${y - scrollY}px)`; });
+  const c = COLS[Lens.clamp(Math.round(L), 0, COLS.length - 1)];
+  if (colsText !== c) { colsText = c; colsEl.textContent = c + ' columns'; }
+  readout();
+}
+let colsText = 3; const colsEl = document.getElementById('cols');
+
+// ---------- anchoring ----------
+function itemAt(px, py) { // px, py in view coords
+  for (const id of ids) { const r = rectAt(id, L); const x = r.x + offX, y = r.y - scrollY; if (px >= x && px < x + r.w + 4 && py >= y && py < y + r.h + 4) return { id, u: Lens.clamp((px - x) / r.w, 0, 1), v: Lens.clamp((py - y) / r.h, 0, 1) }; }
+  return null;
+}
+function setAnchor(a) { if (anchor) els.get(anchor.id).classList.remove('anchor'); anchor = a; if (a) els.get(a.id).classList.add('anchor'); }
+function applyAnchor(cx, cy) { // keep anchor's (u, v) point at (cx, cy)
+  if (!anchor) return; const r = rectAt(anchor.id, L);
+  offX = cx - (r.x + anchor.u * r.w); scrollY = r.y + anchor.v * r.h - cy;
+}
+
+// ---------- pinch ----------
+let pinch = null; const lvt = new Lens.VelocityTracker();
+function startPinch(cx, cy) {
+  levelS.catch(); offS.catch(); scrollS.catch(); fling && fling.cancel();
+  const a = itemAt(cx, cy) || { id: ids[0], u: 0.5, v: 0.5 };
+  setAnchor(a);
+  pinch = { cx, cy, l0: L, size0: sizeAt(L), raw: L, lastRound: Math.round(clampL(L)), speed: 0, lastT: performance.now() };
+  lvt.reset(); lvt.add(L, 0);
+}
+function movePinch(scale, cx, cy) {
+  const now = performance.now();
+  let raw = levelForSize(pinch.size0 * scale);
+  // viscous ends: past 3 or 7 columns the gesture meets resistance (at most a quarter step)
+  if (raw < 0) raw = -Lens.viscous(-raw, 0.25); if (raw > 3) raw = 3 + Lens.viscous(raw - 3, 0.25);
+  const dt = Math.max(1, now - pinch.lastT) / 1000; pinch.lastT = now;
+  pinch.speed += (Math.abs(raw - pinch.raw) / dt - pinch.speed) * Math.min(1, dt / 0.06); pinch.raw = raw;
+  // de-clicked stops: the same warp as the date rail, around the nearest density
+  const n = Math.round(clampL(raw)), s = 1 - Lens.smoothstep(0.6, 2.2, pinch.speed);
+  L = raw >= 0 && raw <= 3 ? Lens.warp(raw, n, 0.22, 0.75, s) : raw;
+  lvt.add(L, 0, now);
+  const r = Math.round(clampL(L));
+  if (r !== pinch.lastRound) { pinch.lastRound = r; Lens.haptic('SEGMENT_TICK', { why: COLS[r] + ' columns' }); }
+  pinch.cx = cx; pinch.cy = cy; applyAnchor(cx, cy); draw();
+}
+const levelS = Lens.spring(0, 'carry', (v) => { L = v; afterSpring(); });
+const offS = Lens.spring(0, 'carry', (v) => { offX = v; draw(); });
+const scrollS = Lens.spring(0, 'carry', (v) => { scrollY = v; draw(); });
+let rel = null;
+function afterSpring() { if (rel) { const r = rectAt(anchor.id, L); scrollY = r.y + anchor.v * r.h - rel.cy; } draw(); }
+function endPinch() {
+  if (!pinch) return; const v = lvt.get().x; const p = pinch; pinch = null;
+  const target = Lens.clamp(Math.round(Lens.project(L, v)), 0, 3);
+  const limited = target;
+  rel = { cy: p.cy };
+  levelS.set(L); levelS.to(limited, { role: Lens.reduced ? 'detent' : 'carry', velocity: v, onRest: () => { rel = null; settleBounds(); } });
+  // the grid's left edge must end aligned; the anchor glides the last few dp horizontally
+  offS.set(offX); offS.to(0, { role: 'carry' });
+}
+function settleBounds() {
+  const maxY = Math.max(0, contentH(L) - VH);
+  const t = Lens.clamp(scrollY, 0, maxY); if (Math.abs(t - scrollY) > 0.5) { scrollS.set(scrollY); scrollS.to(t, { role: 'carry' }); }
+  setTimeout(() => setAnchor(null), 500 / Lens.timeScale);
+}
+
+// pointer handling: two touches pinch, one pointer pans, Alt+drag pinches with a mouse
+const pts = new Map(); let pan = null, fling = null, altPinch = null;
+const pvt = new Lens.VelocityTracker();
+const f1 = document.getElementById('f1'), f2 = document.getElementById('f2');
+const local = (e) => { const p = Lens.local(e, phone); return { x: p.x, y: p.y - 136 }; };
+function showFingers() { const a = [...pts.values()]; [f1, f2].forEach((f, i) => { const p = a[i]; f.style.opacity = p && pts.size > 1 ? 0.8 : 0; if (p) f.style.transform = `translate(${p.x}px, ${p.y + 136}px)`; }); }
+view.addEventListener('pointerdown', (e) => {
+  Lens.capture(view, e); const p = local(e); pts.set(e.pointerId, p);
+  if (e.altKey && e.pointerType === 'mouse') { altPinch = { y0: p.y }; startPinch(p.x, p.y); return; }
+  if (pts.size === 2) { pan = null; const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); startPinch((a.x + b.x) / 2, (a.y + b.y) / 2); }
+  else if (pts.size === 1) { fling && fling.cancel(); scrollS.catch(); pan = { y: p.y, s: scrollY }; pvt.reset(); pvt.add(0, p.y); }
+});
+let pinch0 = 1;
+view.addEventListener('pointermove', (e) => {
+  if (!pts.has(e.pointerId)) return; const p = local(e); pts.set(e.pointerId, p); showFingers();
+  if (altPinch) { movePinch(Math.exp((altPinch.y0 - p.y) / 160), pinch.cx, pinch.cy); return; }
+  if (pinch && pts.size >= 2) { const [a, b] = [...pts.values()]; movePinch(Math.hypot(a.x - b.x, a.y - b.y) / pinch0, (a.x + b.x) / 2, (a.y + b.y) / 2); }
+  else if (pan) { const maxY = Math.max(0, contentH(L) - VH); let y = pan.s - (p.y - pan.y); if (y < 0) y = -Lens.viscous(-y, 80); if (y > maxY) y = maxY + Lens.viscous(y - maxY, 80); scrollY = y; pvt.add(0, p.y); draw(); }
+});
+function up(e) {
+  pts.delete(e.pointerId); showFingers();
+  if (altPinch) { altPinch = null; endPinch(); return; }
+  if (pinch && pts.size < 2) { endPinch(); pan = null; return; }
+  if (pan && pts.size === 0) {
+    const v = -pvt.get().y; pan = null; const maxY = Math.max(0, contentH(L) - VH);
+    if (scrollY < 0 || scrollY > maxY) { scrollS.set(scrollY); scrollS.to(Lens.clamp(scrollY, 0, maxY), { role: 'carry', velocity: v }); return; }
+    fling = Lens.decay(scrollY, v, (y) => { if (y < 0 || y > maxY) { scrollS.set(y); scrollS.to(Lens.clamp(y, 0, maxY), { role: 'carry', velocity: fling.v }); return false; } scrollY = y; draw(); });
+  }
+}
+view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+// trackpad pinch arrives as ctrl+wheel; plain wheel scrolls
+let wheelEnd = 0, wheelScale = 1;
+view.addEventListener('wheel', (e) => {
+  e.preventDefault(); const p = local(e);
+  if (e.ctrlKey) {
+    if (!pinch) { startPinch(p.x, p.y); wheelScale = 1; }
+    wheelScale *= Math.exp(-e.deltaY * 0.01); movePinch(wheelScale, pinch.cx, pinch.cy);
+    clearTimeout(wheelEnd); wheelEnd = setTimeout(endPinch, 120);
+  } else { const maxY = Math.max(0, contentH(L) - VH); scrollY = Lens.clamp(scrollY + e.deltaY, 0, maxY); draw(); }
+}, { passive: false });
+// accessible alternative: buttons step one density around the screen centre
+function step(dir) { const t = Lens.clamp(Math.round(L) + dir, 0, 3); if (t === Math.round(L)) return; startPinch(VW / 2, VH / 2); pinch = null; rel = { cy: VH / 2 }; Lens.haptic('SEGMENT_TICK', { why: COLS[t] + ' columns' }); levelS.set(L); levelS.to(t, { role: 'glide', onRest: () => { rel = null; settleBounds(); } }); }
+document.getElementById('denser').onclick = () => step(1);
+document.getElementById('looser').onclick = () => step(-1);
+
+const ro = Lens.readout(document.getElementById('ro'), [['l', 'Level'], ['c', 'Columns'], ['a', 'Anchor']]);
+function readout() { ro.set('l', L.toFixed(2)); ro.set('c', String(COLS[Lens.clamp(Math.round(L), 0, 3)])); ro.set('a', anchor ? 'photo ' + anchor.id + ' at ' + anchor.u.toFixed(2) + ', ' + anchor.v.toFixed(2) : '-'); }
+draw();
+</script>
+</body>
+</html>

@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: c. Date scrubber</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<link rel="stylesheet" href="lib/phone.css">
+<style>
+  .scroller { position: absolute; left: 0; right: 0; top: 136px; bottom: 0; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; overscroll-behavior: contain; }
+  .scroller::-webkit-scrollbar { display: none; }
+  .spacer { position: relative; width: 100%; }
+  .blk { position: absolute; left: 8px; right: 8px; will-change: transform; }
+  .blk.h { height: 52px; display: flex; align-items: center; font: var(--type-title); padding-left: 4px; }
+  .blk.r { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .tile { aspect-ratio: 1; border-radius: var(--r-tile); overflow: hidden; position: relative; }
+  .tile .mc, .tile .px { position: absolute; inset: 0; }
+  .tile .mc { filter: blur(7px) saturate(0.85); transform: scale(1.08); }   /* static: stands in for an upscaled 32px micro-thumb */
+  .tile .px { opacity: 1; transition: opacity calc(120ms * var(--slow)) cubic-bezier(0.05,0.7,0.1,1); }
+  .tile .px.cold { opacity: 0; transition: none; filter: none; transform: none; }
+  html.reduced .tile .px { transition: none; }
+
+  .rail { position: absolute; right: 0; width: 48px; top: 152px; height: 651px; z-index: 12; opacity: 0; pointer-events: none; cursor: grab; }
+  .rail.on { pointer-events: auto; }
+  .rail .track { position: absolute; right: 9px; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: color-mix(in srgb, var(--content) 14%, transparent); }
+  .rail .yr { position: absolute; right: 7px; width: 7px; height: 1px; background: var(--outline); opacity: .0; }
+  .rail.active .yr { opacity: .9; }
+  .rail .yl { position: absolute; right: 22px; font: 500 11px/12px var(--font-sans); color: var(--secondary); opacity: 0; transform: translateY(-6px); }
+  .rail.active .yl { opacity: 1; }
+  .rail .thumb { position: absolute; right: 7.5px; top: 0; width: 6px; height: 28px; margin-top: -14px; border-radius: 4px; background: var(--content); will-change: transform; }
+  .rail.active .thumb { width: 8px; right: 6.5px; height: 36px; margin-top: -18px; background: var(--accent); }
+
+  .bubble { position: absolute; right: 0; top: 0; z-index: 13; height: 32px; padding: 0 12px; border-radius: var(--r-pill); background: var(--sand); color: var(--content); display: flex; align-items: center; gap: 8px; font: 500 14px/16px var(--font-sans); white-space: nowrap; opacity: 0; pointer-events: none; will-change: transform, opacity; }
+  .bubble .cap { font: 400 12px/14px var(--font-sans); color: var(--secondary-on-tint); }
+  .bubble .cap:empty { display: none; }
+  .bubble .conn { position: absolute; right: -14px; top: 50%; width: 14px; height: 1px; background: var(--outline); opacity: .6; }
+  .bubble .d.roll-down { animation: rollDown calc(90ms * var(--slow)) cubic-bezier(0.05,0.7,0.1,1); }
+  .bubble .d.roll-up { animation: rollUp calc(90ms * var(--slow)) cubic-bezier(0.05,0.7,0.1,1); }
+  @keyframes rollDown { from { transform: translateY(-3px); opacity: .35; } }
+  @keyframes rollUp { from { transform: translateY(3px); opacity: .35; } }
+  html.reduced .bubble .d { animation: none !important; }
+
+  .backchip { position: absolute; left: 50%; top: 144px; z-index: 14; transform: translateX(-50%); height: 36px; padding: 0 16px; border-radius: var(--r-pill); background: var(--surface-raised); border: 1px solid var(--divider); display: flex; align-items: center; gap: 8px; font: 500 14px/16px var(--font-sans); cursor: pointer; opacity: 0; pointer-events: none; }
+  .backchip svg { width: 18px; height: 18px; }
+  canvas.gain { width: 100%; height: 120px; display: block; border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider); margin: 8px 0; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone-wrap"><div class="phone" id="phone">
+    <header class="allhead">
+      <div><h1 class="app-title">All</h1><div class="app-sub" id="count"></div></div>
+      <button class="icon-btn" aria-label="View options"></button>
+    </header>
+    <div class="scroller" id="sc"><div class="spacer" id="sp"></div></div>
+    <div class="rail" id="rail" role="slider" aria-label="Date" tabindex="0"><div class="track"></div><div class="thumb" id="thumb"></div></div>
+    <div class="bubble" id="bubble"><span class="d" id="bd"></span><span class="cap" id="bc"></span><i class="conn"></i></div>
+    <button class="backchip" id="back"></button>
+    <div class="dock-row" id="dock"></div>
+  </div></div>
+
+  <aside class="notes">
+    <h1>c. Date scrubber</h1>
+    <p>Scroll the grid (wheel, trackpad, touch, or drag with the mouse) and the rail fades in. Grab the rail on the right edge. Move slowly near a month or a year and the content is <strong>drawn in, lingers, then lets go</strong>. The thumb never leaves your finger. Move fast and the grid is completely free.</p>
+    <p>Pull your finger <strong>inward</strong>, away from the rail, to scrub finer: by month after 48dp, by day after 140dp. Detents follow the finest level that is at least 16dp apart under your finger.</p>
+    <p>Release near a boundary while moving slowly and the grid settles onto it (at most 1.5 rows, 120ms). Release anywhere else and it stays exactly where you left it. The rail never flings. Press <kbd>Esc</kbd> mid-scrub to abandon and go back.</p>
+    <div class="btn-row">
+      <button class="demo-btn" id="jump">Jump to May 2019</button>
+      <button class="demo-btn ghost" id="cold">Make storage cold</button>
+      <button class="demo-btn ghost" id="ab" aria-pressed="true">Detents on</button>
+    </div>
+    <h2>Gain under the finger</h2>
+    <p>Content speed divided by finger speed around the nearest boundary. Below 1 the content thickens; above 1 it catches up. The curve flattens to 1 as you move faster.</p>
+    <canvas class="gain" id="gain" width="1000" height="240"></canvas>
+    <dl class="readout" id="ro"></dl>
+    <h2>Haptics</h2>
+    <div class="haplog"></div>
+  </aside>
+</div>
+<script src="lib/lens.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+Lens.mountBar('c. Date scrubber');
+const phone = document.getElementById('phone');
+Lens.fitPhone(phone); Phone.chrome(phone); Phone.dock(document.getElementById('dock'), 'All');
+
+// ---------- Layout ----------
+const days = Lens.library(1);
+const total = days.reduce((a, d) => a + d.items.length, 0);
+document.getElementById('count').textContent = total.toLocaleString('en-GB') + ' photos';
+const TILE = (412 - 16 - 8) / 3, PITCH = TILE + 4, HEAD = 52, TOP_PAD = 0, BOTTOM_PAD = 96;
+const blocks = []; let y = TOP_PAD;
+const dayTop = [];
+days.forEach((d, di) => {
+  dayTop.push(y);
+  blocks.push({ t: 'h', y, h: HEAD, di }); y += HEAD;
+  for (let i = 0; i < d.items.length; i += 3) { blocks.push({ t: 'r', y, h: PITCH, di, ids: d.items.slice(i, i + 3) }); y += PITCH; }
+});
+const H = y + BOTTOM_PAD;
+const sc = document.getElementById('sc'), sp = document.getElementById('sp');
+sp.style.height = H + 'px';
+const VH = 915 - 136;
+const maxScroll = () => H - VH;
+const RAIL_L = 651;
+const eOf = (st) => st / maxScroll() * RAIL_L, stOf = (e) => e / RAIL_L * maxScroll();
+
+// boundaries in e-space (ascending): one per level
+const B = { year: [], month: [], day: [] };
+const isYearStart = new Set();
+days.forEach((d, i) => {
+  const prev = days[i - 1];
+  const e = eOf(Math.min(dayTop[i], maxScroll()));
+  B.day.push(e);
+  if (!prev || prev.m !== d.m || prev.y !== d.y) B.month.push(e);
+  if (!prev || prev.y !== d.y) { B.year.push(e); isYearStart.add(e); }
+});
+
+// year ticks on the rail
+const rail = document.getElementById('rail');
+days.forEach((d, i) => {
+  if (i && days[i - 1].y === d.y) return;
+  const e = eOf(Math.min(dayTop[i], maxScroll()));
+  const t = document.createElement('div'); t.className = 'yr'; t.style.top = e + 'px'; rail.appendChild(t);
+  if (d.y % 2 === 0) { const l = document.createElement('div'); l.className = 'yl'; l.textContent = d.y; l.style.top = e + 'px'; rail.appendChild(l); }
+});
+
+// ---------- Virtualised rendering with focus-develop ----------
+const warm = new Map(); // id -> last used
+let queue = [];
+function blockIndexAt(yy) { let lo = 0, hi = blocks.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (blocks[m].y <= yy) lo = m; else hi = m - 1; } return lo; }
+// Two pools (headers, rows) so recycling never toggles display; spare elements park off-screen by transform.
+const pools = { h: [], r: [] };
+function getEl(kind, i) {
+  const pool = pools[kind]; let el = pool[i];
+  if (!el) {
+    el = document.createElement('div'); el.className = 'blk ' + kind; el._bi = -1;
+    if (kind === 'r') el.innerHTML = '<div class="tile"><div class="mc"></div><div class="px"></div></div>'.repeat(3); // once per pooled element
+    sp.appendChild(el); pool[i] = el;
+  }
+  return el;
+}
+let fastMotion = false;
+function render() {
+  const st = sc.scrollTop, a = blockIndexAt(Math.max(0, st - 300)), b = blockIndexAt(st + VH + 300);
+  const n = { h: 0, r: 0 };
+  for (let i = a; i <= b; i++) {
+    const bl = blocks[i], el = getEl(bl.t, n[bl.t]++);
+    if (el._y !== bl.y) { el.style.transform = `translateY(${bl.y}px)`; el._y = bl.y; }
+    if (el._bi === i) continue;
+    el._bi = i;
+    if (bl.t === 'h') { const d = days[bl.di]; el.textContent = Lens.fmtDay(d) + (d.place ? ' · ' + d.place : ''); continue; }
+    el.querySelectorAll('.tile').forEach((t, k) => {
+      const id = bl.ids[k];
+      if (id === undefined) { if (t._id !== -1) { t.style.visibility = 'hidden'; t._id = -1; } return; }
+      if (t._id === -1) t.style.visibility = '';
+      t._id = id;
+      const mc = t.firstChild, px = t.lastChild, bg = Lens.photo(id);
+      px.style.background = bg; px.style.transition = 'none'; // recycled tiles swap instantly, never crossfade
+      if (warm.has(id)) { px.classList.remove('cold'); warm.set(id, performance.now()); }
+      else { mc.style.background = bg; px.classList.add('cold'); queue.push(t); }
+    });
+  }
+  ['h', 'r'].forEach((k) => { for (let i = n[k]; i < pools[k].length; i++) { const el = pools[k][i]; if (el._y !== -9999) { el.style.transform = 'translateY(-9999px)'; el._y = -9999; el._bi = -1; } } });
+}
+// decode queue: nothing decodes during fast motion; on settle decode outward from the centre
+function pumpDecode() {
+  if (fastMotion || !queue.length) return;
+  const mid = sc.scrollTop + VH / 2;
+  queue = queue.filter((t) => t._id !== -1);
+  const yOf = (t) => { const bi = t.parentElement._bi; return bi >= 0 ? blocks[bi].y : 1e9; };
+  queue.sort((p, q) => Math.abs(yOf(p) - mid) - Math.abs(yOf(q) - mid));
+  const batch = queue.splice(0, 18);
+  batch.forEach((t, i) => {
+    const id = t._id;
+    const delay = (coldStorage ? 80 + Math.random() * 260 : 20 + Math.random() * 60) / Lens.timeScale;
+    setTimeout(() => {
+      warm.set(id, performance.now());
+      if (warm.size > 900) { const old = [...warm.entries()].sort((a, b) => a[1] - b[1]).slice(0, 200); old.forEach(([k]) => warm.delete(k)); }
+      if (t._id !== id) return;
+      t.lastChild.style.transition = ''; t.lastChild.classList.remove('cold'); // opacity crossfade: the micro preview focuses into the thumbnail
+    }, delay);
+  });
+}
+let coldStorage = false;
+
+// ---------- Scroll state, rail visibility ----------
+const thumb = document.getElementById('thumb'), bubble = document.getElementById('bubble');
+const bd = document.getElementById('bd'), bc = document.getElementById('bc');
+let lastSt = 0, lastT = performance.now(), scrollV = 0, idleTimer = 0, railShown = false;
+const railVis = Lens.spring(0, 'focus', (v) => { rail.style.opacity = v; bubble.style.opacity = v; });
+const bubbleOff = Lens.spring(18, 'focus', placeBubble);
+function showRail() {
+  if (!railShown) { railShown = true; rail.classList.add('on'); if (Lens.reduced) railVis.set(1); else railVis.to(1, { role: 'focus' }); }
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (scrub) return; railShown = false; rail.classList.remove('on'); railVis.to(0, { role: 'glide' }); }, 1500 / Lens.timeScale);
+}
+let thumbE = 0;
+function placeThumb(e) { thumbE = e; thumb.style.transform = `translateY(${e}px)`; placeBubble(); }
+function placeBubble() {
+  const yy = 152 + thumbE - 16;
+  bubble.style.transform = `translate(${-(10 + bubbleOff.x)}px, ${Lens.clamp(yy, 140, 915 - 140)}px)`;
+}
+let lastLabel = '', lastLabelT = 0, lastKey = null;
+function topDay(st) { const i = blockIndexAt(st + 1); return days[blocks[i].di]; }
+function setLabel(d, speed, gain) {
+  // Granularity follows speed: fast shows the year, medium the month, slow or fine the day.
+  let txt, cap = '';
+  if (!scrub) txt = Math.abs(scrollV) > 3000 ? `${Lens.MONTHS[d.m]} ${d.y}` : Lens.fmtDay(d);
+  else if (gain < 0.1 || speed < 150) txt = Lens.fmtDay(d);
+  else if (speed < 700 || gain < 0.5) txt = `${Lens.MONTHS[d.m]} ${d.y}`;
+  else txt = String(d.y);
+  if (scrub && gain < 0.6) cap = gain < 0.1 ? 'By day' : 'By month';
+  const now0 = performance.now();
+  if (txt !== lastLabel && (now0 - lastLabelT > 60 || !scrub)) { // label changes at most ~16 Hz
+    const now = now0, dir = lastLabel && txt < lastLabel ? 'roll-up' : 'roll-down';
+    bd.textContent = txt;
+    if (now - lastLabelT > 60 && !Lens.reduced) bd.animate([{ transform: `translateY(${dir === 'roll-up' ? 3 : -3}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 90 / Lens.timeScale, easing: 'cubic-bezier(0.05,0.7,0.1,1)' });
+    lastLabel = txt; lastLabelT = now;
+  }
+  if (bc.textContent !== cap) bc.textContent = cap;
+}
+
+let dirty = true;
+sc.addEventListener('scroll', () => {
+  dirty = true; // rendering is coalesced into the frame loop
+  if (!scrub) showRail();
+}, { passive: true });
+
+// per-frame: velocity, decode pump, label
+Lens.ticker((simDt) => {
+  const now = performance.now(), st = sc.scrollTop, dt = Math.max(0.001, simDt / Lens.timeScale); // real seconds this frame
+  if (dirty) { dirty = false; render(); if (!scrub) placeThumb(eOf(st)); }
+  const v = (st - lastSt) / dt; scrollV += (v - scrollV) * Math.min(1, dt / 0.08);
+  lastSt = st; lastT = now;
+  fastMotion = Math.abs(scrollV) > 2500;
+  pumpDecode();
+  if (railShown || scrub) {
+    const d = topDay(st); setLabel(d, scrub ? scrub.speed : Math.abs(scrollV) / 60, scrub ? scrub.gain : 1);
+    if (scrub) haptics(d);
+  }
+  drawGain(); readout();
+  return true;
+});
+
+// ---------- Mouse drag-to-scroll with fling (touch uses native scrolling) ----------
+let mdrag = null, fling = null;
+sc.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'mouse') { fling && fling.cancel(); settle.catch(); return; }
+  fling && fling.cancel(); settle.catch();
+  mdrag = { y: e.clientY, st: sc.scrollTop, vt: new Lens.VelocityTracker() };
+  Lens.capture(sc, e);
+});
+sc.addEventListener('pointermove', (e) => {
+  if (!mdrag) {
+    if (e.pointerType === 'mouse') { const p = Lens.local(e, phone); if (p.x > 412 - 40) showRail(); }
+    return;
+  }
+  const s = phone._scale || 1, dy = (e.clientY - mdrag.y) / s;
+  sc.scrollTop = mdrag.st - dy; mdrag.vt.add(0, -dy);
+});
+sc.addEventListener('pointerup', () => {
+  if (!mdrag) return; const v = mdrag.vt.get().y; mdrag = null;
+  if (Math.abs(v) > 50) fling = Lens.decay(sc.scrollTop, v, (x) => { sc.scrollTop = x; if (x <= 0 || x >= maxScroll()) return false; }, null, 0.4);
+});
+
+// ---------- Scrub ----------
+const DET = {
+  year:  { w: 14, depth: 0.9 },
+  month: { w: 10, depth: 0.85 },
+  day:   { w: 8,  depth: 0.7 },
+};
+let scrub = null, detentsOn = true;
+const settle = Lens.spring(0, 'detent', (x) => { sc.scrollTop = x; });
+settle.fixedPrecision = 0.3;
+
+function nearestIn(arr, e) {
+  let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < e) lo = m + 1; else hi = m; }
+  let i = lo;
+  if (i >= arr.length || (i > 0 && e - arr[i - 1] < arr[i] - e)) i = i - 1;
+  return { b: arr[i], i };
+}
+/** The finest level whose boundaries are at least 16dp apart under the finger. */
+function detentFor(e, gain) {
+  for (const lvl of ['day', 'month', 'year']) {
+    const arr = B[lvl]; const { b, i } = nearestIn(arr, e);
+    const gap = Math.min(i > 0 ? b - arr[i - 1] : Infinity, i < arr.length - 1 ? arr[i + 1] - b : Infinity) / gain;
+    if (gap >= 16) {
+      const L = isYearStart.has(b) ? 'year' : lvl, spec = DET[L];
+      const wF = Math.min(spec.w, 0.35 * gap);
+      return { b, level: lvl, strongLevel: L, w: wF * gain, wF, depth: spec.depth };
+    }
+  }
+  return null;
+}
+function gainFor(inward) {
+  // 1 on the rail; 1/4 after 48..96dp inward; 1/16 after 140..190dp. Interpolated in log space, so no step.
+  const a = Lens.smoothstep(48, 96, inward), b = Lens.smoothstep(140, 190, inward);
+  return Math.pow(2, -2 * a - 2 * b);
+}
+
+rail.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation(); Lens.capture(rail, e);
+  fling && fling.cancel(); settle.catch();
+  const p = Lens.local(e, phone), ey = Lens.clamp(p.y - 152, 0, RAIL_L);
+  scrub = { e: ey, lastY: e.clientY, startSt: sc.scrollTop, vt: new Lens.VelocityTracker(), speed: 0, s: 1, gain: 1, det: null, lastT: performance.now() };
+  rail.classList.add('active'); clearTimeout(idleTimer);
+  bubbleOff.to(56, { role: 'focus' });
+  Lens.haptic('GESTURE_THRESHOLD_ACTIVATE', { why: 'scrub begins', force: true });
+  lastKey = null; applyScrub(true);
+});
+rail.addEventListener('pointermove', (e) => {
+  if (!scrub) return;
+  // deltas in client space divided by the phone scale: immune to page scroll and scroll anchoring
+  const p = Lens.local(e, phone), now = performance.now(), sc_ = phone._scale || 1;
+  const dy = (e.clientY - scrub.lastY) / sc_; scrub.lastY = e.clientY;
+  scrub.vt.add(0, e.clientY / sc_, now);
+  const fv = Math.abs(scrub.vt.get().y), dt = Math.max(1, now - scrub.lastT) / 1000; scrub.lastT = now;
+  scrub.speed += (fv - scrub.speed) * Math.min(1, dt / 0.06);           // 60ms low-pass
+  scrub.gain = gainFor(Math.max(0, 412 - 10 - p.x));
+  scrub.e = Lens.clamp(scrub.e + dy * scrub.gain, 0, RAIL_L);
+  applyScrub();
+});
+function applyScrub(first) {
+  const s = detentsOn ? 1 - Lens.smoothstep(80, 240, scrub.speed) : 0;
+  scrub.s = s;
+  const det = detentFor(scrub.e, scrub.gain); scrub.det = det;
+  const c = det ? Lens.warp(scrub.e, det.b, det.w, det.depth, s) : scrub.e;
+  placeThumb(scrub.e);
+  const target = Lens.clamp(stOf(c), 0, maxScroll());
+  if (first && Math.abs(target - sc.scrollTop) > VH * 2) cutTo(target); else sc.scrollTop = target;
+}
+function endScrub(abandon) {
+  if (!scrub) return;
+  const sd = scrub; scrub = null; rail.classList.remove('active');
+  bubbleOff.to(18, { role: 'focus' });
+  if (abandon) { cutTo(sd.startSt); placeThumb(eOf(sd.startSt)); showRail(); return; }
+  const det = sd.det;
+  if (det && sd.s > 0.5 && Math.abs(sd.e - det.b) < det.w / 2 && !Lens.reduced) {
+    const to = Lens.clamp(stOf(det.b), 0, maxScroll());
+    if (Math.abs(to - sc.scrollTop) <= PITCH * 1.5) { settle.set(sc.scrollTop); settle.to(to, { role: 'detent' }); }
+  }
+  if (Math.abs(sc.scrollTop - sd.startSt) > VH * 3) offerBack(sd.startSt);
+  showRail();
+}
+rail.addEventListener('pointerup', () => endScrub(false));
+rail.addEventListener('pointercancel', () => endScrub(true));
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && scrub) endScrub(true); });
+
+function haptics(d) {
+  const key = { y: d.y, m: d.m, d: d.d };
+  if (!lastKey) { lastKey = key; return; }
+  const det = scrub.det, lvl = det ? det.level : 'year';
+  if (key.y !== lastKey.y) Lens.haptic('SEGMENT_TICK', { why: 'year ' + d.y, minGap: 80 });
+  else if (key.m !== lastKey.m && (lvl !== 'year' || scrub.speed < 400)) Lens.haptic('SEGMENT_FREQUENT_TICK', { why: Lens.MONTHS[d.m], minGap: 80 });
+  else if (key.d !== lastKey.d && lvl === 'day') Lens.haptic('SEGMENT_FREQUENT_TICK', { why: 'day ' + d.d, minGap: 80 });
+  lastKey = key;
+}
+
+// ---------- Far jumps: cut, never animate across more than two screens ----------
+const layerFade = Lens.spring(1, 'focus', (v) => (sp.style.opacity = v));
+function cutTo(st) {
+  if (Lens.reduced) { sc.scrollTop = st; return; }
+  sp.style.opacity = 0.0; sc.scrollTop = st; render();
+  layerFade.set(0.0); layerFade.to(1, { role: 'focus' });
+}
+const back = document.getElementById('back');
+back.innerHTML = Lens.icon('back') + '<span></span>'; const backText = back.lastChild;
+const backVis = Lens.spring(0, 'focus', (v) => { back.style.opacity = v; back.style.transform = `translateX(-50%) translateY(${(1 - v) * -8}px)`; back.style.pointerEvents = v > 0.5 ? 'auto' : 'none'; });
+let backTarget = 0, backTimer = 0;
+function offerBack(st) {
+  backTarget = st; backText.textContent = 'Back to ' + Lens.fmtDay(topDay(st));
+  backVis.to(1); clearTimeout(backTimer); backTimer = setTimeout(() => backVis.to(0), 6000 / Lens.timeScale);
+}
+back.addEventListener('click', () => { cutTo(backTarget); backVis.to(0); });
+document.getElementById('jump').addEventListener('click', () => {
+  const i = days.findIndex((d) => d.y === 2019 && d.m === 4);
+  const from = sc.scrollTop; cutTo(Math.min(dayTop[i], maxScroll())); placeThumb(eOf(sc.scrollTop)); showRail(); offerBack(from);
+});
+document.getElementById('cold').addEventListener('click', (e) => { warm.clear(); coldStorage = !coldStorage; e.target.textContent = coldStorage ? 'Storage is cold' : 'Make storage cold'; });
+document.getElementById('ab').addEventListener('click', (e) => { detentsOn = !detentsOn; e.target.textContent = detentsOn ? 'Detents on' : 'Detents off'; e.target.setAttribute('aria-pressed', detentsOn); });
+
+// keyboard / TalkBack-style access: arrows move a month, PageUp/Down a year
+rail.addEventListener('keydown', (e) => {
+  const arr = e.key.startsWith('Page') ? B.year : B.month, cur = eOf(sc.scrollTop);
+  let t = null;
+  if (e.key === 'ArrowDown' || e.key === 'PageDown') t = arr.find((x) => x > cur + 0.5);
+  if (e.key === 'ArrowUp' || e.key === 'PageUp') t = [...arr].reverse().find((x) => x < cur - 0.5);
+  if (t !== undefined && t !== null) { e.preventDefault(); sc.scrollTop = Math.min(stOf(t), maxScroll()); showRail(); }
+});
+
+// ---------- Study panel ----------
+const gc = document.getElementById('gain'), g = gc.getContext('2d');
+let gainKey = '', gainT = 0, gainCss = null;
+Lens.listeners.theme.push(() => { gainCss = null; gainKey = ''; });
+function drawGain() {
+  const k = scrub && scrub.det ? [scrub.det.b, scrub.s.toFixed(2), ((scrub.e - scrub.det.b) / scrub.det.w).toFixed(2)].join() : 'idle';
+  const now = performance.now();
+  if (k === gainKey || now - gainT < 33) return;
+  gainKey = k; gainT = now;
+  const css = gainCss || (gainCss = getComputedStyle(document.documentElement));
+  const W = gc.width, Hh = gc.height; g.clearRect(0, 0, W, Hh);
+  const ink = css.getPropertyValue('--secondary').trim(), acc = css.getPropertyValue('--accent').trim(), div = css.getPropertyValue('--divider').trim();
+  const y1 = Hh * 0.62, scaleY = Hh * 0.28;
+  g.strokeStyle = div; g.lineWidth = 2; g.beginPath(); g.moveTo(0, y1); g.lineTo(W, y1); g.stroke();
+  const det = scrub && scrub.det; const s = scrub ? scrub.s : 1, depth = det ? det.depth : 0.85;
+  g.strokeStyle = acc; g.lineWidth = 4; g.beginPath();
+  for (let i = 0; i <= 200; i++) { const x = (i / 200) * 2.6 - 1.3; const gn = Lens.warpGain(x, depth, s); const px = i / 200 * W, py = y1 - (gn - 1) * scaleY; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+  g.stroke();
+  g.fillStyle = ink; g.font = '24px Figtree, sans-serif';
+  g.fillText('gain 1', 8, y1 - 8); g.fillText('boundary', W / 2 - 44, Hh - 10);
+  g.strokeStyle = ink; g.lineWidth = 1; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(W / 2, 10); g.lineTo(W / 2, Hh - 36); g.stroke(); g.setLineDash([]);
+  if (det) {
+    const x = (scrub.e - det.b) / det.w; const px = ((x + 1.3) / 2.6) * W, py = y1 - (Lens.warpGain(x, depth, s) - 1) * scaleY;
+    g.fillStyle = acc; g.beginPath(); g.arc(Lens.clamp(px, 6, W - 6), py, 10, 0, 7); g.fill();
+  }
+}
+const ro = Lens.readout(document.getElementById('ro'), [['state', 'State'], ['speed', 'Finger speed'], ['gain', 'Gain'], ['s', 'Detent strength'], ['lvl', 'Detent level'], ['grid', 'Grid speed']]);
+function readout() {
+  const det = scrub && scrub.det;
+  ro.set('state', scrub ? 'Scrubbing' : railShown ? 'Rail visible' : 'Resting');
+  ro.set('speed', scrub ? Math.round(scrub.speed) + ' dp/s' : '-');
+  ro.set('gain', scrub ? (scrub.gain >= 0.99 ? '1' : '1/' + Math.round(1 / scrub.gain)) : '-');
+  ro.set('s', scrub ? scrub.s.toFixed(2) : '-');
+  ro.set('lvl', det ? det.strongLevel + ', ' + det.wF.toFixed(1) + 'dp window' : '-');
+  ro.set('grid', Math.round(Math.abs(scrollV)) + ' px/s' + (fastMotion ? ', decoding paused' : ''));
+}
+Lens.onReduced(() => {});
+render(); placeThumb(0);
+</script>
+</body>
+</html>

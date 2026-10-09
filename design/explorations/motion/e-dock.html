@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: e. Dock and AI Search</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<link rel="stylesheet" href="lib/phone.css">
+<style>
+  .screen { position: absolute; inset: 0; will-change: transform, opacity; }
+  .screen .head { position: absolute; left: 24px; top: 52px; }
+  .screen .body { position: absolute; left: 0; right: 0; top: 136px; bottom: 0; overflow-y: auto; scrollbar-width: none; padding: 0 8px 110px; }
+  .screen .body::-webkit-scrollbar { display: none; }
+  .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .g3 div { aspect-ratio: 1; border-radius: var(--r-tile); }
+  .dh { height: 52px; display: flex; align-items: center; padding-left: 4px; font: var(--type-title); }
+  .g2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 12px; padding: 8px 8px 0; }
+  .g2 .cv { aspect-ratio: 1; border-radius: var(--r-card); }
+  .g2 .nm { font: var(--type-control); margin-top: 8px; }
+  .g2 .ct { font: var(--type-body); color: var(--secondary); }
+  .space { margin: 8px 8px 16px; }
+  .space .top { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px 8px; }
+  .space .top b { font: var(--type-section); font-weight: 400; }
+  .space .top span { font: var(--type-body); color: var(--accent); }
+  .space .strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .space .strip div { aspect-ratio: 1; border-radius: var(--r-tile); }
+  .space .strip.round div { border-radius: 50%; }
+
+  .search { position: absolute; inset: 0; z-index: 18; pointer-events: none; }
+  .search.live { pointer-events: auto; }
+  .morph { position: absolute; left: 0; top: 0; width: 380px; height: 52px; transform-origin: 0 0; background: var(--surface-raised); border: 1px solid var(--divider); will-change: transform; }
+  .sicon { position: absolute; left: 0; top: 0; width: 24px; height: 24px; margin: -12px; color: var(--content); will-change: transform, opacity; z-index: 3; pointer-events: none; }
+  .sicon .sparkle { position: absolute; width: 11px; height: 11px; right: -6px; top: -5px; will-change: transform; }
+  .field { position: absolute; left: 68px; right: 32px; top: 52px; height: 52px; display: flex; align-items: center; font: var(--type-control); color: var(--secondary); opacity: 0; will-change: opacity; }
+  .field .caret { width: 1.5px; height: 22px; background: var(--accent); margin-right: 4px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  html.reduced .field .caret { animation: none; }
+  .sback { position: absolute; left: 16px; top: 52px; width: 48px; will-change: opacity; height: 52px; opacity: 0; border: 0; background: transparent; cursor: pointer; color: var(--content); display: grid; place-items: center; z-index: 2; }
+  .scontent { position: absolute; left: 0; right: 0; top: 124px; padding: 0 16px; opacity: 0; will-change: transform, opacity; }
+  .scontent h3 { font: 500 14px/20px var(--font-sans); color: var(--secondary); margin: 8px 8px 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  .chips span { height: 36px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--divider); display: inline-flex; align-items: center; gap: 8px; font: var(--type-body); color: var(--content); }
+  .chips span i { width: 22px; height: 22px; border-radius: 50%; display: inline-block; }
+  .sugg div { height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 8px; font: var(--type-control); }
+  .sugg svg { width: 20px; height: 20px; color: var(--accent); }
+  .kbd { position: absolute; left: 0; right: 0; bottom: 0; height: 300px; background: color-mix(in srgb, var(--surface-overlay) 85%, var(--canvas)); transform: translateY(300px); will-change: transform; display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; padding: 12px 6px 40px; }
+  .kbd .r { display: flex; gap: 6px; justify-content: center; }
+  .kbd .r i { flex: 0 0 34px; border-radius: 6px; background: var(--surface); }
+  .kbd .r i.w { flex: 0 0 190px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone-wrap"><div class="phone" id="phone">
+    <div class="screen" id="sAll"><div class="head"><h1 class="app-title">All</h1><div class="app-sub">7,651 photos</div></div><div class="body" id="bAll"></div></div>
+    <div class="screen" id="sFolders" style="opacity:0;pointer-events:none"><div class="head"><h1 class="app-title">Folders</h1><div class="app-sub">38 folders</div></div><div class="body" id="bFolders"></div></div>
+    <div class="screen" id="sExplore" style="opacity:0;pointer-events:none"><div class="head"><h1 class="app-title">Explore</h1><div class="app-sub">Your pinned spaces</div></div><div class="body" id="bExplore"></div></div>
+    <div class="dock-row" id="dock"></div>
+    <div class="search" id="search">
+      <div class="morph" id="morph"></div>
+      <button class="sback" id="sback" aria-label="Close search"></button>
+      <div class="sicon" id="sicon"></div>
+      <div class="field" id="field"><span class="caret"></span>Search your photos</div>
+      <div class="scontent" id="scontent">
+        <h3>People</h3>
+        <div class="chips" id="chips"></div>
+        <h3>Try</h3>
+        <div class="sugg" id="sugg"></div>
+      </div>
+      <div class="kbd" id="kbd"></div>
+    </div>
+  </div></div>
+  <aside class="notes">
+    <h1>e. Dock and AI Search</h1>
+    <p>Switch between All, Folders and Explore. The pill's two edges are separate critically damped springs, the leading edge stiffer than the trailing one, so it <strong>stretches a few dp toward where it is going and gathers as it lands</strong>. It never overshoots.</p>
+    <p>Screens don't slide; they are not pages of a pager. The outgoing screen leaves in about 150ms while the incoming one <strong>comes into focus</strong>: opacity with a 1.5% scale settle (1.015 to 1). Each tab keeps its own scroll. Tap the active tab to go to the top.</p>
+    <p>Tap the AI Search circle. The circle becomes the search field: one glide carries its bounds to the top of the screen while the glass icon travels with it and the sparkle turns a quarter. The screen behind recedes out of focus, the keyboard follows the platform's inset animation, and suggestions arrive as one group. Back reverses the same path.</p>
+    <dl class="readout" id="ro"></dl>
+    <h2>Haptics</h2>
+    <p>None. Navigation is silent; haptics are reserved for moments that need confirming.</p>
+  </aside>
+</div>
+<script src="lib/lens.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+Lens.mountBar('e. Dock and AI Search');
+const phone = document.getElementById('phone');
+Lens.fitPhone(phone); Phone.chrome(phone);
+
+// ---------- content (built once) ----------
+const days = Lens.library(1).slice(0, 12);
+document.getElementById('bAll').innerHTML = days.map((d) => `<div class="dh">${Lens.fmtDay(d)}${d.place ? ' · ' + d.place : ''}</div><div class="g3">${d.items.map((id) => `<div style="background:${Lens.photo(id)}"></div>`).join('')}</div>`).join('');
+const folders = [['Camera', '4,812'], ['WhatsApp Images', '1,206'], ['Screenshots', '644'], ['Instagram', '213'], ['Downloads', '158'], ['Edited', '96'], ['Snapseed', '41'], ['Telegram', '37']];
+document.getElementById('bFolders').innerHTML = `<div class="g2">${folders.map(([n, c], i) => `<div><div class="cv" style="background:${Lens.photo(900 + i * 3)}"></div><div class="nm">${n}</div><div class="ct">${c} items</div></div>`).join('')}</div>`;
+const spaces = [['People', 'See all', true], ['Things', 'See all'], ['Documents', 'See all'], ['Wardrobe', 'See all']];
+document.getElementById('bExplore').innerHTML = spaces.map(([n, a, r], i) => `<div class="space"><div class="top"><b>${n}</b><span>${a}</span></div><div class="strip${r ? ' round' : ''}">${[0, 1, 2, 3].map((k) => `<div style="background:${Lens.photo(700 + i * 9 + k, r ? 8 : undefined)}"></div>`).join('')}</div></div>`).join('');
+document.getElementById('chips').innerHTML = ['Asha', 'Rohan', 'Meera'].map((n, i) => `<span><i style="background:${Lens.photo(30 + i, 8)}"></i>${n}</span>`).join('');
+document.getElementById('sugg').innerHTML = ['Sunsets in Goa', 'Receipts from last month', 'Asha in a white shirt'].map((t) => `<div>${Lens.sparkle('ic')}${t}</div>`).join('');
+document.getElementById('kbd').innerHTML = [10, 9, 9, 1].map((n, r) => `<div class="r">${Array.from({ length: n }, () => `<i${r === 3 ? ' class="w"' : ''}></i>`).join('')}</div>`).join('');
+document.getElementById('sback').innerHTML = Lens.icon('back');
+document.getElementById('sicon').innerHTML = Lens.icon('search') + Lens.sparkle('sparkle');
+
+// ---------- tab switch: rack focus ----------
+const screens = { All: document.getElementById('sAll'), Folders: document.getElementById('sFolders'), Explore: document.getElementById('sExplore') };
+let current = 'All';
+function screenSpring(el) {
+  return Lens.spring(el === screens.All ? 1 : 0, 'focus', (v) => {
+    // in: opacity eases in late (after the old screen has mostly gone), scale 1.015 to 1
+    el.style.opacity = el._in ? Lens.smoothstep(0.3, 1, v) : v;
+    el.style.transform = el._in ? `scale(${Lens.lerp(1.015, 1, v)})` : `scale(${Lens.lerp(0.99, 1, v)})`;
+  });
+}
+Object.values(screens).forEach((el) => { el._s = screenSpring(el); });
+const dock = Phone.dock(document.getElementById('dock'), 'All', (t, again) => {
+  if (again) { toTop(screens[t].querySelector('.body')); return; }
+  const out = screens[current], inn = screens[t];
+  out._in = false; out.style.pointerEvents = 'none'; out._s.to(0, { role: 'lock' });
+  inn._in = true; inn.style.pointerEvents = ''; inn._s.set(0); inn._s.to(1, { role: 'focus' });
+  if (Lens.reduced) { out._s.set(0); inn._s.set(1); }
+  current = t; ro.set('tab', t, true);
+}, openSearch);
+function toTop(body) {
+  // never animate across more than two screens: cut to one screen away, then glide
+  const vh = body.clientHeight; if (body.scrollTop > vh * 2) body.scrollTop = vh;
+  const s = Lens.spring(body.scrollTop, 'glide', (v) => (body.scrollTop = v)); s.to(0, { role: 'glide' });
+}
+
+// ---------- AI Search: container transform ----------
+const search = document.getElementById('search'), morph = document.getElementById('morph'), sicon = document.getElementById('sicon');
+const spk = sicon.querySelector('.sparkle'), field = document.getElementById('field'), sback = document.getElementById('sback');
+const scontent = document.getElementById('scontent'), kbd = document.getElementById('kbd'), dockRow = document.getElementById('dock');
+const FIELD = { x: 16, y: 52, w: 380, h: 52 };
+let CIRCLE = null;
+function rectIn(el) { const a = el.getBoundingClientRect(), b = phone.getBoundingClientRect(), s = phone._scale || 1; return { x: (a.left - b.left) / s, y: (a.top - b.top) / s, w: a.width / s, h: a.height / s }; }
+const sp = Lens.spring(0, 'glide', drawSearch);
+const kb = Lens.spring(0, 'glide', (v) => (kbd.style.transform = `translateY(${(1 - v) * 300}px)`));
+function drawSearch(p) {
+  if (!CIRCLE) return;
+  const r = Lens.lerpRect(CIRCLE, FIELD, p), sx = r.w / FIELD.w, sy = r.h / FIELD.h;
+  morph.style.transform = `translate(${r.x}px, ${r.y}px) scale(${sx}, ${sy})`;
+  const rr = `${(26 / sx).toFixed(1)}px / ${(26 / sy).toFixed(1)}px`; if (morph._r !== rr) { morph.style.borderRadius = rr; morph._r = rr; }
+  // the glass travels from the circle's centre to the field's leading slot; the sparkle turns 90 degrees
+  // the glass travels into the leading slot and hands over to the back arrow there
+  const ix = Lens.lerp(CIRCLE.x + CIRCLE.w / 2, FIELD.x + 24, p), iy = Lens.lerp(CIRCLE.y + CIRCLE.h / 2, FIELD.y + 26, p);
+  const late = Lens.smoothstep(0.55, 1, p);
+  sicon.style.transform = `translate(${ix}px, ${iy}px)`; sicon.style.opacity = 1 - Lens.smoothstep(0.7, 1, p);
+  spk.style.transform = `rotate(${90 * p}deg)`;
+  field.style.opacity = late; sback.style.opacity = Lens.smoothstep(0.7, 1, p);
+  scontent.style.opacity = late; scontent.style.transform = `scale(${Lens.lerp(1.015, 1, late)})`;
+  const sc = screens[current]; sc.style.opacity = 1 - Lens.smoothstep(0, 0.6, p); sc.style.transform = `scale(${Lens.lerp(1, Lens.DIST.breath, p)})`;
+  dockRow.style.opacity = 1 - Lens.smoothstep(0, 0.35, p); dockRow.style.transform = `translateY(${12 * p}px)`;
+  ro.set('p', p.toFixed(2));
+}
+let searching = false;
+function openSearch(btn) {
+  if (searching) return; searching = true;
+  CIRCLE = rectIn(btn); search.classList.add('live'); dockRow.style.pointerEvents = 'none';
+  drawSearch(0); btn.style.opacity = 0; // the circle itself becomes the field, in the same frame
+  if (Lens.reduced) { sp.set(1); kb.set(1); return; }
+  sp.to(1, { role: 'glide' });
+  setTimeout(() => kb.to(1, { role: 'glide' }), 60 / Lens.timeScale); // IME follows a frame or so later
+}
+function closeSearch() {
+  if (!searching) return; searching = false;
+  kb.to(0, { role: 'carry' });
+  sp.to(0, { role: 'glide', onRest: () => { search.classList.remove('live'); dockRow.style.pointerEvents = ''; document.querySelector('.ai-circle').style.opacity = 1; morph.style.transform = 'scale(0)'; sicon.style.transform = 'translate(-99px,-99px)'; } });
+  if (Lens.reduced) { sp.set(0); kb.set(0); }
+}
+sback.onclick = closeSearch; addEventListener('keydown', (e) => e.key === 'Escape' && closeSearch());
+morph.style.transform = 'scale(0)'; sicon.style.transform = 'translate(-99px,-99px)';
+const ro = Lens.readout(document.getElementById('ro'), [['tab', 'Tab'], ['p', 'Search progress']]);
+ro.set('tab', 'All', true);
+</script>
+</body>
+</html>

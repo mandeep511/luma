@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: d. Sheets, dialogs and predictive back</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<link rel="stylesheet" href="lib/phone.css">
+<style>
+  .bggrid { position: absolute; left: 8px; right: 8px; top: 188px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .bggrid div { aspect-ratio: 1; border-radius: var(--r-tile); }
+  .dh { position: absolute; left: 12px; top: 140px; font: var(--type-title); }
+  .scrim { position: absolute; inset: 0; z-index: 20; background: var(--ink-scrim); opacity: 0; pointer-events: none; will-change: opacity; }
+  .scrim.live { pointer-events: auto; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 880px; z-index: 21; background: var(--surface); border-radius: var(--r-sheet) var(--r-sheet) 0 0; transform: translateY(880px); transform-origin: 50% 100%; will-change: transform; touch-action: none; border-top: 1px solid var(--chrome-edge); }
+  .grab { height: 28px; display: grid; place-items: center; cursor: grab; }
+  .grab i { width: 32px; height: 4px; border-radius: 2px; background: var(--outline); opacity: .6; }
+  .sheet h2 { font: var(--type-headline); margin: 4px 24px 16px; }
+  .sheet h3 { font: 500 14px/20px var(--font-sans); color: var(--secondary); margin: 20px 24px 8px; }
+  .seg { margin: 0 16px; height: 44px; border-radius: var(--r-pill); background: var(--sand); display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px; position: relative; }
+  .seg button { position: relative; z-index: 1; border: 0; background: transparent; font: var(--type-control); color: var(--secondary); border-radius: var(--r-pill); cursor: pointer; }
+  .seg button[aria-pressed="true"] { color: var(--content); }
+  .seg .thumb { position: absolute; top: 4px; left: 4px; height: 36px; border-radius: var(--r-pill); background: var(--surface); will-change: transform; }
+  .row { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font: var(--type-control); }
+  .row span { font: var(--type-body); color: var(--secondary); }
+  .dialog { position: absolute; left: 44px; right: 44px; top: 330px; z-index: 23; background: var(--surface-raised); border-radius: var(--r-sheet); padding: 24px; opacity: 0; pointer-events: none; will-change: transform, opacity; transform: scale(0.96); border: 1px solid var(--chrome-edge); }
+  .dialog.live { pointer-events: auto; }
+  .dialog h2 { font: var(--type-section); margin: 0 0 8px; }
+  .dialog p { margin: 0 0 24px; color: var(--secondary); }
+  .dialog .acts { display: flex; justify-content: flex-end; gap: 8px; }
+  .dialog .acts button { height: 44px; padding: 0 18px; border-radius: var(--r-pill); font: var(--type-control); cursor: pointer; }
+  .dialog .cancel { background: transparent; border: 1px solid var(--outline); color: var(--content); }
+  .dialog .destroy { background: var(--destructive); color: var(--on-destructive); border: 0; }
+  .edge { position: absolute; top: 0; bottom: 0; width: 20px; z-index: 30; touch-action: none; }
+  .edge.l { left: 0; } .edge.r { right: 0; }
+  .backarrow { position: absolute; left: 0; top: 0; z-index: 31; width: 36px; height: 36px; margin-top: -18px; border-radius: 50%; background: var(--surface-overlay); display: grid; place-items: center; opacity: 0; pointer-events: none; will-change: transform, opacity; }
+  .backarrow svg { width: 20px; height: 20px; }
+  .inphone-btns { position: absolute; left: 16px; right: 16px; top: 650px; display: flex; gap: 8px; z-index: 5; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone-wrap"><div class="phone" id="phone">
+    <header class="allhead"><div><h1 class="app-title">All</h1><div class="app-sub">7,651 photos</div></div><button class="icon-btn" id="vo" aria-label="View options"></button></header>
+    <div class="dh">24 Aug 2026 · Goa</div>
+    <div class="bggrid" id="bg"></div>
+    <div class="dock-row" id="dock"></div>
+    <div class="scrim" id="scrim"></div>
+    <section class="sheet" id="sheet" role="dialog" aria-label="View options">
+      <div class="grab" id="grab"><i></i></div>
+      <h2>View</h2>
+      <h3>Columns</h3>
+      <div class="seg" id="seg"><span class="thumb" id="segT"></span><button aria-pressed="false">3</button><button aria-pressed="true">4</button><button aria-pressed="false">5</button><button aria-pressed="false">7</button></div>
+      <h3>Show</h3>
+      <div class="row">Thumbnails <span>Square</span></div>
+      <div class="row">Sort by <span>Date taken</span></div>
+      <div class="row">Sources <span>All accessible photos</span></div>
+      <h3>Filters</h3>
+      <div class="row">Photos and videos <span>Both</span></div>
+      <div class="row">Screenshots <span>Shown</span></div>
+      <div class="row">Hidden folders <span>2 hidden</span></div>
+      <div class="row">Favourites only <span>Off</span></div>
+    </section>
+    <div class="dialog" id="dialog" role="alertdialog" aria-labelledby="dlgT">
+      <h2 id="dlgT">Move 3 photos to trash?</h2>
+      <p>They stay in trash for 30 days, then they are deleted from this phone.</p>
+      <div class="acts"><button class="cancel" id="dCancel">Cancel</button><button class="destroy" id="dOk">Move to trash</button></div>
+    </div>
+    <div class="edge l" data-edge="-1"></div><div class="edge r" data-edge="1"></div>
+    <div class="backarrow" id="barrow"></div>
+  </div></div>
+  <aside class="notes">
+    <h1>d. Sheets, dialogs and back</h1>
+    <p>Open View options (the grid icon). The sheet arrives on the carry spring (about 240ms, no overshoot) and the scrim is not animated separately: it is a function of the sheet's position, so drag and animation can never disagree.</p>
+    <p><strong>Drag</strong> the sheet: it is 1:1 with your finger, resists past full height, and on release picks half, full or closed from where your finger was heading. The release velocity is handed to the spring.</p>
+    <p><strong>Predictive back</strong>: swipe in from the left or right edge of the phone. The sheet previews leaving (scales to 95% from its bottom edge and lowers 16dp) and you can change your mind. Past the system's commit point, release to dismiss from wherever it is. Dialogs do the same: they recede to 94% and fade a fifth.</p>
+    <div class="btn-row"><button class="demo-btn" id="oSheet">Open View options</button><button class="demo-btn ghost" id="oDlg">Open delete dialog</button></div>
+    <dl class="readout" id="ro"></dl>
+    <h2>Rules</h2>
+    <div class="timeline">
+      <div><b>Enter</b><span>Carry spring from 0 to the half stop. Content inside does not stagger; the sheet arrives as one object.</span></div>
+      <div><b>Drag</b><span>1:1. Past full height: viscous edge, at most 32dp of give.</span></div>
+      <div><b>Release</b><span>Target = nearest stop to height plus 0.18s of velocity. Dismiss only below half of the half stop.</span></div>
+      <div><b>Back</b><span>Scale 1 to 0.95 and down 16dp with the system back progress (already eased by the platform). Commit glides out carrying the current transform. Cancel returns on carry.</span></div>
+      <div><b>Dialog</b><span>Opacity and 0.96 to 1 scale on the focus spring; scrim on its own 180ms tween. Exit 120ms.</span></div>
+    </div>
+  </aside>
+</div>
+<script src="lib/lens.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+Lens.mountBar('d. Sheets, dialogs, predictive back');
+const phone = document.getElementById('phone');
+Lens.fitPhone(phone); Phone.chrome(phone); Phone.dock(document.getElementById('dock'), 'All');
+document.getElementById('vo').innerHTML = Lens.icon('grid');
+document.getElementById('barrow').innerHTML = Lens.icon('back');
+const bg = document.getElementById('bg');
+for (let i = 0; i < 12; i++) { const d = document.createElement('div'); d.style.background = Lens.photo(400 + i, i % 3 === 0 ? 0 : i % 3 === 1 ? 1 : 8); bg.appendChild(d); }
+
+const SH = 880, HALF = 470, FULL = 860;
+const sheet = document.getElementById('sheet'), scrim = document.getElementById('scrim');
+let h = 0, back = 0, open = false; // h: visible height of the sheet; back: predictive-back progress 0..1
+function drawSheet() {
+  // reduced motion: back previews with opacity only, no scale or travel
+  const s = Lens.reduced ? 1 : 1 - 0.05 * back, dy = Lens.reduced ? 0 : 16 * back;
+  sheet.style.transform = `translateY(${SH - h + dy}px) scale(${s})`;
+  sheet.style.opacity = Lens.reduced ? 1 - 0.2 * back : 1;
+  scrim.style.opacity = Lens.clamp(h / HALF, 0, 1) * (1 - 0.4 * back);
+  ro.set('h', Math.round(h) + 'dp'); ro.set('b', back.toFixed(2));
+}
+const hS = Lens.spring(0, 'carry', (v) => { h = v; drawSheet(); });
+const bS = Lens.spring(0, 'carry', (v) => { back = v; drawSheet(); });
+function openSheet() {
+  if (open) return; open = true; scrim.classList.add('live');
+  if (Lens.reduced) { hS.set(HALF); sheet.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120 / Lens.timeScale }); return; }
+  hS.to(HALF, { role: 'carry' });
+}
+function closeSheet(v = 0) { open = false; scrim.classList.remove('live'); hS.to(0, { role: 'carry', velocity: v }); bS.to(0, { role: 'carry' }); }
+document.getElementById('vo').onclick = openSheet; document.getElementById('oSheet').onclick = openSheet;
+scrim.addEventListener('click', () => { if (dlgOpen) closeDialog(); else closeSheet(); });
+
+// drag
+let drag = null; const vt = new Lens.VelocityTracker();
+sheet.addEventListener('pointerdown', (e) => { if (e.target.closest('.seg button')) return; Lens.capture(sheet, e); hS.catch(); const p = Lens.local(e, phone); drag = { y: p.y, h0: h }; vt.reset(); vt.add(0, p.y); });
+sheet.addEventListener('pointermove', (e) => {
+  if (!drag) return; const p = Lens.local(e, phone); vt.add(0, p.y);
+  let nh = drag.h0 - (p.y - drag.y);
+  if (nh > FULL) nh = FULL + Lens.viscous(nh - FULL, 32);
+  hS.set(Math.max(0, nh));
+});
+function release() {
+  if (!drag) return; drag = null; const v = -vt.get().y; // dp/s, positive = growing
+  const proj = Lens.project(h, v);
+  if (proj < HALF * 0.5) { closeSheet(v); return; }
+  const target = Math.abs(proj - HALF) < Math.abs(proj - FULL) ? HALF : FULL;
+  hS.to(target, { role: 'carry', velocity: v });
+}
+sheet.addEventListener('pointerup', release); sheet.addEventListener('pointercancel', release);
+
+// segmented control inside the sheet: focus spring thumb, transform only
+const seg = document.getElementById('seg'), segT = document.getElementById('segT');
+let segW = 0; const segS = Lens.spring(1, 'focus', (v) => (segT.style.transform = `translateX(${v * segW}px)`));
+requestAnimationFrame(() => { segW = (seg.clientWidth - 8) / 4; segT.style.width = segW + 'px'; segS.set(1); }); /* perf-lint: ok once at boot: measure the segment, size the thumb */
+seg.querySelectorAll('button').forEach((b, i) => b.addEventListener('click', () => { seg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); segS.to(i, { role: 'focus' }); }));
+
+// dialog
+const dlg = document.getElementById('dialog'); let dlgOpen = false;
+const dS = Lens.spring(0, 'focus', (v) => drawDlg(v)); let dBack = 0;
+function drawDlg(v = dS.x) { dlg.style.opacity = v * (1 - 0.2 * dBack); dlg.style.transform = `scale(${Lens.reduced ? 1 : Lens.lerp(0.96, 1, v) * (1 - 0.06 * dBack)})`; if (!open) scrim.style.opacity = v * (1 - 0.4 * dBack); }
+const dbS = Lens.spring(0, 'carry', (v) => { dBack = v; drawDlg(); });
+function openDialog() { dlgOpen = true; dlg.classList.add('live'); scrim.classList.add('live'); if (Lens.reduced) { dS.set(1); return; } dS.to(1, { role: 'focus' }); }
+function closeDialog() { dlgOpen = false; dlg.classList.remove('live'); if (!open) scrim.classList.remove('live'); dS.to(0, { role: 'lock' }); dbS.to(0, { role: 'lock' }); }
+document.getElementById('oDlg').onclick = openDialog;
+document.getElementById('dCancel').onclick = closeDialog;
+document.getElementById('dOk').onclick = () => { Lens.haptic('CONFIRM', { why: 'moved to trash' }); closeDialog(); };
+
+// predictive back from either edge
+const barrow = document.getElementById('barrow');
+let bk = null;
+document.querySelectorAll('.edge').forEach((ed) => {
+  ed.addEventListener('pointerdown', (e) => { if (!open && !dlgOpen) return; Lens.capture(ed, e); const p = Lens.local(e, phone); bk = { x: p.x, y: p.y, edge: +ed.dataset.edge, target: dlgOpen ? 'dialog' : 'sheet' }; (bk.target === 'sheet' ? bS : dbS).catch(); });
+  ed.addEventListener('pointermove', (e) => {
+    if (!bk) return; const p = Lens.local(e, phone);
+    const raw = Lens.clamp(((p.x - bk.x) * -bk.edge) / (412 * 0.4), 0, 1);
+    const prog = 1 - Math.pow(1 - raw, 2); // the platform hands apps an eased progress; mimic it
+    bk.p = prog;
+    (bk.target === 'sheet' ? bS : dbS).set(prog);
+    barrow.style.opacity = Lens.clamp(prog * 3, 0, 1);
+    barrow.style.transform = `translate(${bk.edge < 0 ? 8 + prog * 20 : 412 - 44 - prog * 20}px, ${p.y}px)`;
+  });
+  const up = () => {
+    if (!bk) return; const b = bk; bk = null; barrow.style.opacity = 0;
+    if ((b.p || 0) > 0.35) { b.target === 'sheet' ? closeSheet() : closeDialog(); }
+    else (b.target === 'sheet' ? bS : dbS).to(0, { role: 'carry' });
+  };
+  ed.addEventListener('pointerup', up); ed.addEventListener('pointercancel', up);
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (dlgOpen) closeDialog(); else if (open) closeSheet(); } });
+
+const ro = Lens.readout(document.getElementById('ro'), [['h', 'Sheet height'], ['b', 'Back progress']]);
+drawSheet();
+</script>
+</body>
+</html>

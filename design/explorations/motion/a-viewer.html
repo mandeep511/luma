@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: a. Grid and viewer</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<link rel="stylesheet" href="lib/phone.css">
+<style>
+  .scroller { position: absolute; left: 0; right: 0; top: 136px; bottom: 0; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; padding: 0 8px 110px; }
+  .scroller::-webkit-scrollbar { display: none; }
+  .dh { height: 52px; display: flex; align-items: center; padding-left: 4px; font: var(--type-title); }
+  .rows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 4px; }
+  .tile { aspect-ratio: 1; border-radius: var(--r-tile); background-size: cover; cursor: pointer; transition: transform calc(150ms * var(--slow)) cubic-bezier(0.2,0,0,1); }
+  .tile.pressed { transform: scale(0.975); transition-duration: calc(90ms * var(--slow)); transition-timing-function: cubic-bezier(0,0,0.2,1); }
+  .tile.hole { visibility: hidden; }
+
+  .viewer { position: absolute; inset: 0; z-index: 20; display: none; touch-action: none; }
+  .viewer.on { display: block; }
+  .vbg { position: absolute; inset: 0; background: var(--canvas); opacity: 0; }
+  .clip { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; will-change: transform; }
+  .clip .img { position: absolute; left: 0; top: 0; transform-origin: 0 0; background-size: 100% 100%; will-change: transform, filter; }
+  .clip .img i { position: absolute; inset: 0; background: inherit; background-size: 100% 100%; }
+  .clip .img .soft { filter: blur(2.5px); }   /* static stand-in for the upscaled grid thumbnail */
+  .clip .img .sharp { opacity: 1; }
+  .clip .img.wait .sharp { opacity: 0; }
+  .clip .img.dev .sharp { transition: opacity calc(160ms * var(--slow)) cubic-bezier(0.05,0.7,0.1,1); }
+  .side { position: absolute; left: 0; top: 0; overflow: hidden; display: none; will-change: transform; }
+  .side .img { position: absolute; inset: 0; background-size: 100% 100%; }
+  .vtop, .vbot { position: absolute; left: 0; right: 0; opacity: 0; pointer-events: none; }
+  .vtop { top: 40px; height: 64px; display: flex; align-items: center; padding: 0 8px; gap: 4px; background: linear-gradient(var(--canvas), color-mix(in srgb, var(--canvas) 0%, transparent)); }
+  .vtop .t { flex: 1; font: var(--type-section); }
+  .vbot { bottom: 0; height: 104px; padding: 8px 8px 28px; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--canvas); }
+  .vbot button { border: 0; background: transparent; display: grid; justify-items: center; gap: 4px; font: 400 14px/18px var(--font-sans); color: var(--content); cursor: pointer; border-radius: var(--r-card); padding-top: 6px; }
+  .vbot button:active { background: var(--tile-wash); }
+  .viewer.chrome .vtop, .viewer.chrome .vbot { pointer-events: auto; }
+  .backarrow { position: absolute; left: 0; top: 50%; will-change: transform, opacity; width: 36px; height: 36px; margin-top: -18px; border-radius: 50%; background: var(--surface-overlay); display: grid; place-items: center; opacity: 0; z-index: 3; }
+  .backarrow svg { width: 20px; height: 20px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone-wrap"><div class="phone" id="phone">
+    <header class="allhead"><div><h1 class="app-title">All</h1><div class="app-sub" id="count"></div></div><button class="icon-btn" aria-label="View options"></button></header>
+    <div class="scroller" id="sc"></div>
+    <div class="dock-row" id="dock"></div>
+    <div class="viewer" id="viewer">
+      <div class="vbg" id="vbg"></div>
+      <div class="side" id="prev"><div class="img"></div></div>
+      <div class="side" id="next"><div class="img"></div></div>
+      <div class="clip" id="clip"><div class="img" id="img"><i class="soft"></i><i class="sharp"></i></div></div>
+      <div class="vtop" id="vtop"><button class="icon-btn" id="vback" aria-label="Back"></button><span class="t" id="vdate"></span><button class="icon-btn" aria-label="More"></button></div>
+      <div class="vbot" id="vbot"></div>
+      <div class="backarrow" id="barrow"></div>
+    </div>
+  </div></div>
+  <aside class="notes">
+    <h1>a. Grid to viewer</h1>
+    <p>Tap a photo. It leaves its tile from the <strong>exact bounds and crop</strong> and opens to its full shape on one critically damped glide (k 380, about 300ms). The image arrives a little soft and comes into focus when the screen-size preview lands. Chrome fades in last.</p>
+    <p><strong>Drag down</strong> to dismiss: the point under your finger stays under it while the photo shrinks, the grid shows through, and its tile waits as a hole. Release fast or far and it flies home carrying your velocity. Release gently and it settles back.</p>
+    <p><strong>Swipe sideways</strong> to page a few photos, then close. The grid has already scrolled behind the viewer, so the photo lands in its own tile. Grab the photo while it is still opening: every motion can be caught. Swipe in from the left or right edge for <strong>predictive back</strong>; it is the same dismissal, previewed.</p>
+    <dl class="readout" id="ro"></dl>
+    <h2>Choreography (120 Hz frames)</h2>
+    <div class="timeline">
+      <div><b>Down</b><span>Press scales the tile to 0.975 in 90ms. Preview decode starts now, before the tap is confirmed, and is cancelled if this becomes a scroll.</span></div>
+      <div><b>F0</b><span>On up, the decoded thumbnail is promoted into the overlay at the tile's rect in the same frame. The tile becomes a hole. Nothing waits.</span></div>
+      <div><b>F0 to F36</b><span>Bounds, crop and corner radius share one progress value on the glide spring. Background canvas opacity follows the same progress.</span></div>
+      <div><b>F11 to F22</b><span>Preview lands (90 to 180ms warm). Soft thumbnail focuses into the preview over 160ms.</span></div>
+      <div><b>From p 0.55</b><span>Chrome fades in on the focus spring. No travel.</span></div>
+      <div><b>Close</b><span>Chrome out in 90ms. Grid already holds the target tile on screen. Glide back with the gesture velocity; the tile reappears in the frame the photo lands.</span></div>
+    </div>
+    <h2>Haptics</h2>
+    <div class="haplog"></div>
+  </aside>
+</div>
+<script src="lib/lens.js"></script>
+<script src="lib/phone.js"></script>
+<script>
+Lens.mountBar('a. Grid and viewer');
+const phone = document.getElementById('phone');
+Lens.fitPhone(phone); Phone.chrome(phone); Phone.dock(document.getElementById('dock'), 'All');
+document.querySelector('.allhead .icon-btn').innerHTML = Lens.icon('grid');
+document.getElementById('vback').innerHTML = Lens.icon('back');
+document.querySelector('.vtop .icon-btn:last-child').innerHTML = Lens.icon('more');
+document.getElementById('vbot').innerHTML = [['share', 'Share'], ['edit', 'Edit'], ['heart', 'Favorite'], ['more', 'More']].map(([i, t]) => `<button>${Lens.icon(i)}${t}</button>`).join('');
+document.getElementById('barrow').innerHTML = Lens.icon('back');
+
+// ---------- Grid ----------
+const days = Lens.library(1).slice(0, 26);
+const items = []; days.forEach((d) => d.items.forEach((id) => items.push({ id, day: d })));
+document.getElementById('count').textContent = '7,651 photos';
+const sc = document.getElementById('sc');
+const tiles = new Map();
+sc.innerHTML = days.map((d) => `<div class="dh">${Lens.fmtDay(d)}${d.place ? ' · ' + d.place : ''}</div><div class="rows">${d.items.map((id) => `<div class="tile" data-id="${id}" style="background-image:${Lens.photo(id)}"></div>`).join('')}</div>`).join('');
+sc.querySelectorAll('.tile').forEach((t) => tiles.set(+t.dataset.id, t));
+
+// ---------- Geometry ----------
+const PW = 412, PH = 915;
+function phoneRect(el) {
+  const a = el.getBoundingClientRect(), b = phone.getBoundingClientRect(), s = phone._scale || 1;
+  return { x: (a.left - b.left) / s, y: (a.top - b.top) / s, w: a.width / s, h: a.height / s };
+}
+function fitRect(id) {
+  const a = Lens.aspect(id); let w = PW, h = PW / a;
+  if (h > PH) { h = PH; w = PH * a; }
+  return { x: (PW - w) / 2, y: (PH - h) / 2, w, h };
+}
+/** Snapshot = clip rect + image rect + radius. Every state of the photo is one of these. */
+function tileSnap(id) {
+  const t = phoneRect(tiles.get(id)), a = Lens.aspect(id);
+  let w = t.w, h = t.h;
+  if (a > 1) w = t.h * a; else h = t.w / a;
+  return { clip: t, img: { x: t.x - (w - t.w) / 2, y: t.y - (h - t.h) / 2, w, h }, r: 8 };
+}
+function fitSnap(id) { const f = fitRect(id); return { clip: f, img: { ...f }, r: 0 }; }
+function lerpSnap(A, Bs, t) { return { clip: Lens.lerpRect(A.clip, Bs.clip, t), img: Lens.lerpRect(A.img, Bs.img, t), r: Lens.lerp(A.r, Bs.r, t) }; }
+function transformSnap(S, g, s, dx, dy) {
+  const f = (R) => ({ x: g.x + (R.x - g.x) * s + dx, y: g.y + (R.y - g.y) * s + dy, w: R.w * s, h: R.h * s });
+  return { clip: f(S.clip), img: f(S.img), r: S.r };
+}
+const center = (R) => ({ x: R.x + R.w / 2, y: R.y + R.h / 2 });
+
+// ---------- Viewer state ----------
+const viewer = document.getElementById('viewer'), vbg = document.getElementById('vbg');
+const clip = document.getElementById('clip'), img = document.getElementById('img');
+const vtop = document.getElementById('vtop'), vbot = document.getElementById('vbot');
+let idx = -1, from = null, to = null, cur = null, mode = 'closed', bgTarget = 1;
+let openT0 = 0, frames = 0, previewMs = 0;
+const prog = Lens.spring(0, 'glide', (p) => { cur = lerpSnap(from, to, p); draw(cur); frames++; });
+prog.fixedPrecision = 0.0005;
+const chrome = Lens.spring(0, 'focus', (v) => { vtop.style.opacity = v; vbot.style.opacity = v; viewer.classList.toggle('chrome', v > 0.5); });
+const bgS = Lens.spring(0, 'glide', (v) => (vbg.style.opacity = v));
+
+function draw(S) { Lens.paintSnap(clip, img, S); }
+function setPhoto(i) {
+  idx = i; const it = items[i];
+  // layout sizes are set once per photo; every frame after this is transform-only
+  const f = fitRect(it.id); Lens.setBase(clip, f.w, f.h); Lens.setBase(img, f.w, f.h);
+  setSides();
+  img.style.backgroundImage = Lens.photo(it.id);
+  document.getElementById('vdate').textContent = Lens.fmtDay(it.day);
+  if (holeEl) holeEl.classList.remove('hole'); holeEl = tiles.get(it.id); holeEl.classList.add('hole');
+}
+function softThenFocus() {
+  img.classList.remove('dev'); img.classList.toggle('wait', !Lens.reduced);
+  const ms = (90 + Math.random() * 90);
+  setTimeout(() => { previewMs = Math.round(ms); img.classList.add('dev'); img.classList.remove('wait'); }, ms / Lens.timeScale);
+}
+
+// ---------- Open ----------
+let pressT = null;
+sc.addEventListener('pointerdown', (e) => { const t = e.target.closest('.tile'); if (t) { t.classList.add('pressed'); pressT = t; } });
+const unpress = () => { pressT && pressT.classList.remove('pressed'); };
+sc.addEventListener('pointercancel', unpress); sc.addEventListener('scroll', unpress, { passive: true });
+sc.addEventListener('click', (e) => {
+  unpress(); const t = e.target.closest('.tile'); if (!t || mode !== 'closed') return;
+  open(items.findIndex((x) => x.id === +t.dataset.id));
+});
+function open(i) {
+  setPhoto(i); viewer.classList.add('on'); mode = 'opening';
+  from = tileSnap(items[i].id); to = fitSnap(items[i].id);
+  openT0 = performance.now(); frames = 0; softThenFocus();
+  if (Lens.reduced) {
+    prog.set(1); bgS.set(1); clip.style.opacity = 0; fadeIn(clip, 120); chrome.set(1); mode = 'open'; return;
+  }
+  clip.style.opacity = 1;
+  prog.set(0); bgS.to(1, { role: 'glide' });
+  prog.to(1, { role: 'glide', onRest: () => { mode = 'open'; readout(); } });
+  const chromeWatch = Lens.ticker(() => { if (prog.x > 0.55 || mode !== 'opening') { if (mode !== 'closing') chrome.to(1, { role: 'focus' }); return false; } return true; });
+}
+function fadeIn(el, ms) { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms / Lens.timeScale, fill: 'forwards' }); }
+
+// ---------- Close (button, Esc, drag, predictive back) ----------
+function ensureVisible(id) {
+  const t = tiles.get(id), top = t.offsetTop - sc.offsetTop, pitch = t.offsetHeight + 4, vh = sc.clientHeight - 110;
+  if (top < sc.scrollTop + 8) sc.scrollTop = Math.max(0, top - pitch * 0.5);
+  else if (top + t.offsetHeight > sc.scrollTop + vh) sc.scrollTop = top + t.offsetHeight - vh + pitch * 0.5;
+}
+function close(velocity = { x: 0, y: 0 }) {
+  const id = items[idx].id;
+  ensureVisible(id);
+  mode = 'closing'; chrome.to(0, { role: 'lock' });
+  if (Lens.reduced) {
+    clip.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120 / Lens.timeScale, fill: 'forwards' }).onfinish = finish;
+    bgS.set(0); return;
+  }
+  from = cur || fitSnap(id); to = tileSnap(id);
+  const d = { x: center(to.clip).x - center(from.clip).x, y: center(to.clip).y - center(from.clip).y };
+  const d2 = d.x * d.x + d.y * d.y || 1;
+  const vp = Lens.clamp((velocity.x * d.x + velocity.y * d.y) / d2, 0, 10);
+  frames = 0; openT0 = performance.now();
+  prog.set(0); prog.to(1, { role: 'glide', velocity: vp, onRest: finish });
+  bgS.to(0, { role: 'glide', velocity: -vp * vbg.style.opacity });
+  lastClose = { vp: vp.toFixed(2), v: Math.round(Math.hypot(velocity.x, velocity.y)) };
+}
+let lastClose = null;
+let holeEl = null;
+function finish() {
+  if (holeEl) { holeEl.classList.remove('hole'); holeEl = null; }
+  viewer.classList.remove('on'); mode = 'closed'; clip.getAnimations().forEach((a) => a.cancel()); clip.style.opacity = 1; readout();
+}
+document.getElementById('vback').addEventListener('click', () => close());
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && (mode === 'open' || mode === 'opening')) close(); });
+
+// ---------- Gestures inside the viewer ----------
+let g = null; const vt = new Lens.VelocityTracker();
+const prevEl = document.getElementById('prev'), nextEl = document.getElementById('next');
+const pageX = Lens.spring(0, 'carry', (x) => drawPaging(x));
+const barrow = document.getElementById('barrow');
+viewer.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('.vtop, .vbot')) return;
+  if (mode === 'closing') return;
+  Lens.capture(viewer, e);
+  const p = Lens.local(e, phone);
+  // catch whatever is moving; within 2% of the end counts as arrived
+  const settled = mode === 'open' || (mode === 'opening' && prog.x > 0.98);
+  prog.catch(); pageX.catch();
+  if (settled) { mode = 'open'; cur = fitSnap(items[idx].id); draw(cur); }
+  const base = cur || fitSnap(items[idx].id);
+  const edge = p.x < 16 ? -1 : p.x > PW - 16 ? 1 : 0;
+  g = { start: p, base, kind: edge ? 'back' : null, edge, t0: performance.now(), armed: false, wasOpening: !settled };
+  vt.reset(); vt.add(p.x, p.y);
+});
+viewer.addEventListener('pointermove', (e) => {
+  if (!g) return;
+  const p = Lens.local(e, phone), dx = p.x - g.start.x, dy = p.y - g.start.y; vt.add(p.x, p.y);
+  if (!g.kind) {
+    if (Math.hypot(dx, dy) < 8) return;
+    const atFit = !g.wasOpening;
+    g.kind = Math.abs(dy) > Math.abs(dx) || !atFit ? 'dismiss' : 'page';
+    if (g.kind === 'dismiss') chrome.to(0, { role: 'lock' });
+  }
+  if (g.kind === 'dismiss') {
+    const down = Math.max(0, dy), up = Math.min(0, dy);
+    const s = 1 - (1 - Lens.DIST.dismissScaleMin) * Lens.clamp(down / 600, 0, 1);
+    cur = transformSnap(g.base, g.start, s, dx, down + Lens.viscous(up, 48));
+    draw(cur);
+    vbg.style.opacity = 1 - 0.92 * Lens.clamp(down / 260, 0, 1); bgS.x = +vbg.style.opacity;
+    const armed = Lens.project(down, Math.max(0, vt.get().y)) > 120;
+    if (armed !== g.armed) { g.armed = armed; Lens.haptic(armed ? 'GESTURE_THRESHOLD_ACTIVATE' : 'GESTURE_THRESHOLD_DEACTIVATE', { why: armed ? 'release to close' : 'release to stay' }); }
+  } else if (g.kind === 'page') {
+    const atStart = idx === 0 && dx > 0, atEnd = idx === items.length - 1 && dx < 0;
+    pageX.set(atStart || atEnd ? Lens.viscous(dx, 60) : dx);
+  } else if (g.kind === 'back') {
+    const prog01 = Lens.clamp((g.edge < 0 ? dx : -dx) / (PW * 0.5), 0, 1);
+    g.back = prog01;
+    // predictive back: the same dismissal, previewed. Shrink toward the gesture edge.
+    const s = Lens.reduced ? 1 : 1 - 0.1 * Lens.smoothstep(0, 1, prog01);
+    const pivot = { x: g.edge < 0 ? PW : 0, y: PH / 2 };
+    cur = transformSnap(g.base, pivot, s, Lens.reduced ? 0 : -g.edge * 8 * prog01, 0); draw(cur);
+    if (Lens.reduced) clip.style.opacity = 1 - 0.2 * prog01; // opacity-only preview
+    vbg.style.opacity = 1 - 0.35 * prog01; chrome.set(1 - Lens.clamp(prog01 * 3, 0, 1));
+    barrow.style.opacity = Lens.clamp(prog01 * 3, 0, 1); barrow.style.transform = `translateX(${g.edge < 0 ? 8 + prog01 * 24 : PW - 44 - prog01 * 24}px)`;
+    const armed = prog01 > 0.35; if (armed !== g.armed) { g.armed = armed; Lens.haptic(armed ? 'GESTURE_THRESHOLD_ACTIVATE' : 'GESTURE_THRESHOLD_DEACTIVATE', { why: 'back ' + (armed ? 'armed' : 'released') }); }
+  }
+});
+function endGesture() {
+  if (!g) return; const v = vt.get(), k = g.kind, gg = g; g = null;
+  barrow.style.opacity = 0;
+  if (!k) { // tap
+    if (gg.wasOpening) { resumeOpen(); return; }
+    chrome.to(chrome.target > 0.5 ? 0 : 1, { role: 'focus' }); return;
+  }
+  if (k === 'dismiss') {
+    const down = Math.max(0, center(cur.clip).y - center(gg.base.clip).y);
+    if (Lens.project(down, v.y) > 120 || v.y > 900) close(v);
+    else returnToFit(v);
+  } else if (k === 'page') {
+    const dx = pageX.x, proj = Lens.project(dx, v.x);
+    let dir = 0; if (proj < -PW / 2 && idx < items.length - 1) dir = 1; if (proj > PW / 2 && idx > 0) dir = -1;
+    pageX.to(-dir * (PW + 16), { role: 'carry', velocity: v.x, onRest: () => { if (dir) { setPhoto(idx + dir); ensureVisible(items[idx].id); cur = fitSnap(items[idx].id); draw(cur); softThenFocus(); } pageX.set(0); } });
+  } else if (k === 'back') {
+    if (gg.back > 0.35) close({ x: 0, y: 0 }); else returnToFit({ x: 0, y: 0 });
+  }
+}
+viewer.addEventListener('pointerup', endGesture); viewer.addEventListener('pointercancel', endGesture);
+function returnToFit(v) {
+  from = cur; to = fitSnap(items[idx].id);
+  const d = { x: center(to.clip).x - center(from.clip).x, y: center(to.clip).y - center(from.clip).y }, d2 = d.x * d.x + d.y * d.y || 1;
+  const vp = Lens.clamp((v.x * d.x + v.y * d.y) / d2, -4, 10);
+  prog.set(0); prog.to(1, { role: 'carry', velocity: vp, onRest: () => (mode = 'open') });
+  bgS.set(+vbg.style.opacity); bgS.to(1, { role: 'carry' }); chrome.to(1, { role: 'focus' });
+}
+function resumeOpen() { from = cur; to = fitSnap(items[idx].id); prog.set(0); prog.to(1, { role: 'glide', onRest: () => (mode = 'open') }); chrome.to(1); }
+
+const sides = [[prevEl, -1], [nextEl, 1]];
+function setSides() {
+  sides.forEach(([el, side]) => {
+    const j = idx + side; el._j = j;
+    if (j < 0 || j >= items.length) return;
+    const r = fitRect(items[j].id); el._r = r;
+    el.firstChild.style.backgroundImage = Lens.photo(items[j].id);
+    el.style.width = r.w + 'px'; el.style.height = r.h + 'px';
+  });
+}
+let sidesShown = false;
+function drawPaging(x) {
+  const show = Math.abs(x) > 0.5;
+  cur = transformSnap(fitSnap(items[idx].id), { x: 0, y: 0 }, 1, x, 0); draw(cur);
+  sides.forEach(([el, side]) => {
+    const ok = show && el._j >= 0 && el._j < items.length;
+    if (ok !== el._shown) { el.style.display = ok ? 'block' : 'none'; el._shown = ok; }
+    if (ok) el.style.transform = `translate(${el._r.x + x + side * (PW + 16)}px, ${el._r.y}px)`;
+  });
+}
+
+// ---------- Readout ----------
+const ro = Lens.readout(document.getElementById('ro'), [['state', 'State'], ['motion', 'Last motion'], ['preview', 'Preview ready'], ['vel', 'Close velocity']]);
+function readout() {
+  const ms = Math.round(performance.now() - openT0);
+  ro.set('state', mode, true);
+  ro.set('motion', `${frames} frames, ${ms}ms wall${Lens.timeScale < 1 ? ' (slowed)' : ''}`, true);
+  ro.set('preview', previewMs ? previewMs + 'ms after tap' : '-', true);
+  ro.set('vel', lastClose ? lastClose.v + ' px/s, ' + lastClose.vp + ' progress/s' : '-', true);
+}
+readout();
+</script>
+</body>
+</html>

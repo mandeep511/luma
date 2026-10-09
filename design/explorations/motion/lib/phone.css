@@ -1,0 +1,35 @@
+/* In-phone product chrome shared by the motion prototypes (root header, dock, tiles, snackbar). */
+.allhead { position: absolute; left: 0; right: 0; top: 40px; height: 96px; padding: 12px 12px 0 24px; display: flex; align-items: flex-start; justify-content: space-between; z-index: 5; background: var(--canvas); }
+.allhead .icon-btn { margin-top: 4px; }
+.cold { filter: blur(7px) saturate(0.85); transform: scale(1.06); }
+
+/* Dock: 52dp, 204dp min, 8dp gap, 52dp AI Search circle, 12dp above the safe area */
+.dock-row { position: absolute; left: 0; right: 0; bottom: 28px; height: 52px; display: flex; justify-content: center; gap: 8px; z-index: 15; pointer-events: none; }
+.dock { position: relative; pointer-events: auto; height: 52px; min-width: 272px; padding: 6px; border-radius: var(--r-pill); background: var(--surface-raised); border: 1px solid var(--chrome-edge); box-shadow: 0 6px 22px rgba(48, 38, 27, 0.10); display: flex; }
+html.dark .dock, html.dark .ai-circle { box-shadow: none; }
+.dock .pill { position: absolute; top: 6px; left: 0; height: 40px; width: 0; }
+.dock .pill i { position: absolute; top: 0; left: 0; height: 40px; background: var(--sand); will-change: transform; }
+.dock .pill .cap { width: 20px; }
+.dock .pill .cap.l { border-radius: 20px 0 0 20px; }
+.dock .pill .cap.r { border-radius: 0 20px 20px 0; }
+.dock .pill .mid { width: 1px; transform-origin: 0 0; }
+.dock button { position: relative; z-index: 1; height: 40px; border: 0; background: transparent; padding: 0 16px; display: flex; align-items: center; gap: 8px; border-radius: var(--r-pill); font: 500 15px/20px var(--font-sans); color: var(--secondary); cursor: pointer; }
+.dock button[aria-current="page"] { color: var(--content); }
+.dock button svg { width: 20px; height: 20px; display: none; }
+.dock button[aria-current="page"] svg { display: block; }
+.ai-circle { pointer-events: auto; width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--chrome-edge); background: var(--surface-raised); box-shadow: 0 6px 22px rgba(48, 38, 27, 0.10); display: grid; place-items: center; cursor: pointer; color: var(--content); position: relative; }
+.ai-circle .sparkle { position: absolute; width: 11px; height: 11px; right: 12px; top: 11px; }
+
+/* Snackbar */
+.snack { position: absolute; left: 16px; right: 16px; bottom: 96px; z-index: 25; min-height: 56px; border-radius: var(--r-card); background: var(--surface-raised); border: 1px solid var(--divider); box-shadow: 0 8px 28px rgba(48, 38, 27, .14); display: flex; align-items: center; gap: 12px; padding: 0 8px 0 12px; opacity: 0; pointer-events: none; }
+html.dark .snack { box-shadow: none; border-color: var(--chrome-edge); background: var(--surface-overlay); }
+.snack .stack { width: 32px; height: 32px; border-radius: 6px; flex: none; }
+.snack .msg { flex: 1; font: var(--type-body); color: var(--content); }
+.snack .act { height: 40px; padding: 0 12px; border: 0; background: transparent; color: var(--accent); font: var(--type-control); cursor: pointer; border-radius: var(--r-pill); }
+.snack .act:active { background: var(--tile-wash); }
+
+.sel-ring { position: absolute; inset: 0; border-radius: calc(var(--r-tile) + 2px); border: 2px solid var(--selection-stroke); pointer-events: none; opacity: 0; }
+.sel-check { position: absolute; left: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; pointer-events: none; }
+.sel-check .empty { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25), inset 0 0 0 1px rgba(0,0,0,.18); }
+.sel-check .full { position: absolute; inset: 0; border-radius: 50%; background: var(--surface); color: var(--content); display: grid; place-items: center; opacity: 0; }
+.sel-check .full svg { width: 16px; height: 16px; stroke-width: 2.2; }

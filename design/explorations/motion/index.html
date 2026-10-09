@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery motion: the lens</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="lib/lens.css">
+<style>
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 56px 24px 96px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 64px; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; gap: 40px; } }
+  h1 { font: 400 52px/56px var(--font-serif); letter-spacing: -0.01em; margin: 0 0 24px; }
+  .lede { font: 400 19px/30px var(--font-serif); color: var(--content); max-width: 34ch; margin: 0 0 24px; }
+  .lede + p, .body p { font: 400 15px/24px var(--font-sans); color: var(--secondary); max-width: 58ch; margin: 0 0 14px; }
+  .laws { margin: 32px 0 0; border-top: 1px solid var(--divider); }
+  .laws div { padding: 16px 0; border-bottom: 1px solid var(--divider); }
+  .laws b { display: block; font: 400 18px/24px var(--font-serif); color: var(--content); margin-bottom: 4px; }
+  .laws span { font: 400 14px/21px var(--font-sans); color: var(--secondary); }
+  nav.demos { display: flex; flex-direction: column; }
+  nav.demos a { display: grid; grid-template-columns: 28px 1fr; gap: 4px 12px; padding: 16px 0; border-bottom: 1px solid var(--divider); text-decoration: none; color: var(--content); }
+  nav.demos a:first-child { border-top: 1px solid var(--divider); }
+  nav.demos a:hover b { color: var(--accent); }
+  nav.demos i { font: 400 18px/24px var(--font-serif); font-style: italic; color: var(--accent); grid-row: span 2; }
+  nav.demos b { font: 500 16px/22px var(--font-sans); }
+  nav.demos span { font: 400 14px/20px var(--font-sans); color: var(--secondary); }
+  .ring-demo { position: relative; width: 120px; height: 120px; margin: 8px 0 32px; cursor: pointer; }
+  .ring-demo .ph { position: absolute; inset: 0; border-radius: 10px; will-change: transform; }
+  .ring-demo .ring { position: absolute; inset: 0; border-radius: 12px; border: 2px solid var(--selection-stroke); opacity: 0; will-change: transform, opacity; }
+  .ring-demo .cap { position: absolute; left: 136px; top: 44px; width: 220px; font: 400 13px/18px var(--font-sans); color: var(--secondary); }
+  .foot { font: 400 13px/20px var(--font-sans); color: var(--secondary); margin-top: 24px; }
+  .foot a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section>
+    <h1>The lens</h1>
+    <p class="lede">Gallery moves like a fine cinema lens: weighted, damped, never bouncy. Its snap points are de-clicked: the medium thickens around a moment and nothing jumps. Things arrive by coming into focus.</p>
+    <p>Material had paper and ink. iOS has glass and rubber. A photo library deserves the instrument that made the photos. You feel it in the first second: the date rail lingers on a month without ever pulling your thumb, a photo opens from its exact tile and lands without a wobble, and a picture that is still loading looks out of focus rather than grey. That last part is not decoration; it is the real image pipeline.</p>
+    <div class="ring-demo" id="rd"><div class="ph"></div><div class="ring"></div><span class="cap">Tap: the selection lock. A ring closes in from 118% on a critically damped spring, about 155ms.</span></div>
+    <div class="laws">
+      <div><b>Weight, not bounce</b><span>Every spring is critically damped. Momentum from your finger is carried, never amplified.</span></div>
+      <div><b>De-clicked detents</b><span>Snap points warp the gain under your finger. Your thumb is never moved; the content lingers, then lets go.</span></div>
+      <div><b>Focus is arrival</b><span>Entrances are opacity plus a 1.5% scale settle. Loading is a soft preview resolving into the sharp image.</span></div>
+      <div><b>Quiet hands</b><span>Haptics confirm intent at thresholds and boundaries, a few times a second at most, never per row.</span></div>
+    </div>
+  </section>
+  <section class="body">
+    <nav class="demos" aria-label="Prototypes">
+      <a href="00-candidates.html"><i>0</i><b>Three candidate ideas</b><span>The lens, the light table and surface tension, side by side. Why the lens.</span></a>
+      <a href="a-viewer.html"><i>a</i><b>Grid and viewer</b><span>Shared element from the exact tile, drag to dismiss with velocity, paging, predictive back.</span></a>
+      <a href="b-pinch.html"><i>b</i><b>Pinch density</b><span>3, 4, 5 and 7 columns. The photo under your fingers stays there.</span></a>
+      <a href="c-scrubber.html"><i>c</i><b>Date scrubber</b><span>De-clicked month and year detents, fine scrub, granular bubble, far jumps with cold thumbnails.</span></a>
+      <a href="d-sheets.html"><i>d</i><b>Sheets, dialogs, back</b><span>Velocity hand-off, stops, viscous edge, Android predictive back.</span></a>
+      <a href="e-dock.html"><i>e</i><b>Dock and AI Search</b><span>A pill that pours between tabs; the circle that becomes the search field.</span></a>
+      <a href="f-selection.html"><i>f</i><b>Press, select, delete</b><span>Focus lock, drag-select with edge scrolling, trash and undo, favourites.</span></a>
+      <a href="g-ai.html"><i>g</i><b>AI moments</b><span>Thinking without spinners, coarse then refined, the glint, face merge, wardrobe reveal.</span></a>
+    </nav>
+    <p class="foot">Every page has Dark, Reduced motion, Slow 0.25x and Pause with frame stepping (press the full stop key) in the bar at the top. Specification: <a href="../../../docs/design/motion.md">docs/design/motion.md</a>.</p>
+  </section>
+</div>
+<script src="lib/lens.js"></script>
+<script>
+Lens.mountBar('Index');
+const rd = document.getElementById('rd'), ph = rd.querySelector('.ph'), ring = rd.querySelector('.ring');
+ph.style.background = Lens.photo(19, 0);
+let on = false;
+const s = Lens.spring(0, 'lock', (v) => { ph.style.transform = `scale(${Lens.lerp(1, 112 / 120, v)})`; ring.style.opacity = v; ring.style.transform = `scale(${Lens.lerp(Lens.DIST.lockRing, 1, v)})`; });
+rd.addEventListener('click', () => { on = !on; s.to(on ? 1 : 0, { role: 'lock' }); Lens.haptic(on ? 'TOGGLE_ON' : 'TOGGLE_OFF', { why: 'lock' }); });
+</script>
+</body>
+</html>
