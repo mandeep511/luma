@@ -235,8 +235,6 @@ html.dark .spot::before { background: radial-gradient(46% 50% at 34% 44%, rgba(2
 .aisearch.st-learning .lr, .aisearch.st-done .lr { opacity: 1; }
 .aisearch.st-paused .lr { opacity: .45; }
 .aisearch.st-gone circle { opacity: 0; transition-duration: 600ms; }
-.aisearch.pulse { animation: pulse 700ms var(--ease-standard); }
-@keyframes pulse { 0% { transform: scale(1) } 40% { transform: scale(1.07) } 100% { transform: scale(1) } }
 .aisearch .glyph { position: relative; width: 24px; height: 24px; }
 .aisearch .glyph svg { position: absolute; inset: 0; }
 .aisearch .glyph .lit { opacity: 0; transition: opacity 300ms; }

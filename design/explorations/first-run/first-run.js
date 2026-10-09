@@ -176,7 +176,8 @@
     $('#dock').classList.add('hidden');
     show('intro', { instant: true, push: false }); S.history = [];
     setIntroStep(step);
-    void intro.offsetWidth; intro.classList.add('hung', 'lightson');
+    // Restart the CSS entrance without a forced reflow: re-add the classes two frames later.
+    requestAnimationFrame(() => requestAnimationFrame(() => intro.classList.add('hung', 'lightson')));
   }
   $('#goAccess').addEventListener('click', () => setIntroStep('access'));
   $('#askAccess').addEventListener('click', () => openSys('first'));
@@ -309,7 +310,7 @@
       for (let i = 0; i < firstN; i++) {   // the hang: transform only
         const from = rectIn(wallPh[i].parentNode), to = rectIn(vt[i]), f = flyers[i];
         const sx = from.w / to.w, sy = from.h / to.h, s = Math.max(sx, sy);
-        f.style.width = to.w + 'px'; f.style.height = to.h + 'px'; f._in.style.background = bgOf(vt[i]);
+        f.style.width = to.w + 'px'; f.style.height = to.h + 'px'; f._in.style.background = bgOf(vt[i]); /* perf-lint: ok FLIP setup */
         f.classList.add('on');
         const opt = { duration: 420, delay: i * 18, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'both' };
         anims.push(f.animate([{ transform: `translate(${from.x}px, ${from.y}px) scale(${sx}, ${sy})` }, { transform: `translate(${to.x}px, ${to.y}px) scale(1, 1)` }], opt));
@@ -460,7 +461,7 @@
   function updateAI() {
     const btn = $('#aiBtn'), t = total();
     const ringOn = S.ai === 'ring' && L.on && L.phase !== 'off' && !L.upgrade;
-    const cls = 'aisearch' + (ringOn ? ' st-' + (L.gone ? 'gone' : L.phase) : '') + (L.readyShown ? ' ready' : '') + (btn.classList.contains('pulse') ? ' pulse' : '');
+    const cls = 'aisearch' + (ringOn ? ' st-' + (L.gone ? 'gone' : L.phase) : '') + (L.readyShown ? ' ready' : '');
     if (btn.className !== cls) btn.className = cls;
     if (ringOn) {
       setAttr($('#arcDl'), 'stroke-dashoffset', (182.2 * (1 - L.mb / PACK_MB)).toFixed(1));
@@ -495,7 +496,7 @@
   function onReady() {
     tel('search.ready');
     if (S.ai === 'edition') return;
-    if (S.ai === 'ring' && !rm()) { const b = $('#aiBtn'); b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 800); }
+    if (S.ai === 'ring' && !rm()) $('#aiBtn').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.07)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 700, easing: 'cubic-bezier(0.2, 0, 0, 1)' });   // WAAPI: no reflow to restart
     pill(`Search is ready for your newest ${readyAt().toLocaleString('en-US')} photos`, 'Still learning the rest. Try "beach at sunset".', 'Try it', () => show('search'));
   }
   function onDone() {
