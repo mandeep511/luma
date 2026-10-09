@@ -15,7 +15,7 @@ Kotlin findings were read from the working tree, which other agents were editing
 
 | Area | Critical | High | Medium | Low | Total | Fixed |
 |---|---|---|---|---|---|---|
-| Prototypes (HTML/JS/CSS) | 2 | 7 | 10 | 13 | 32 | 30 (2 Low open, motion) |
+| Prototypes (HTML/JS/CSS) | 2 | 7 | 10 | 13 | 32 | 32 |
 | `core/designsystem` | 0 | 5 | 6 | 12 | 23 | 0 (sent) |
 | `core/*` data and imaging, `feature/all`, `app`, benchmarks | 0 | 3 | 8 | 10 | 21 | 1 partly (benchmark side of #K-12) |
 
@@ -92,8 +92,8 @@ Owner codes:
 | P-28 | states | `states/index.html:596`, `636`, `695`, `774` | Low | One-shot completion swaps through `innerHTML`/`outerHTML` inside timers. | Prebuilt alternatives toggled with `hidden`, and `textContent`. | ST/AD | Fixed 8010109 |
 | P-29 | adaptive | `adaptive/index.html:471` (settle timer) | Medium | 160 ms after every pause in a resize drag, the whole app is rebuilt with `innerHTML` even when nothing structural changed. | Re-render only on a signature change, and through `LumaPatch.patch`. | ST/AD | Fixed 8010109 |
 | P-30 | motion | `00-candidates.html` (scroll and pointer handlers) | Medium | `style.left`/`top`/`width`/`height` are written in scroll and pointermove handlers. | Transform. | MO | Fixed (owner) |
-| P-31 | motion | `c-scrubber.html:220`, `lib/lens.js:188` | Low | Forced-reflow restarts. | `el.animate()`. | MO | Sent |
-| P-32 | motion | `lib/phone.js:29` | Low | Dock bounds are read inside rAF `place()`. | Cache them per tab change or resize. | MO | Sent |
+| P-31 | motion | `c-scrubber.html:220`, `lib/lens.js:188` | Low | Forced-reflow restarts. | `el.animate()`. | MO | Fixed (owner) |
+| P-32 | motion | `lib/phone.js:29` | Low | Dock bounds are read inside rAF `place()`. | Cache them per tab change or resize. | MO | Fixed (owner) |
 
 ### `core/designsystem`
 
@@ -201,7 +201,7 @@ To accept a deliberate exception, put `/* perf-lint: ok <why> */` on the line. T
 | `put(el, html)` | Same, but skips the work when the HTML is unchanged. |
 | `text(el, s)` | Writes `textContent` only when it changes. |
 
-Result at the end of the audit: **0 errors in 42 files**. 14 warnings remain, all in motion, which is still in progress (P-31, P-32 and accepted boot-time reads).
+Result at the end of the audit: **0 errors in 42 files**. Motion is now at 0 errors and 0 warnings (13 files). P-31 and P-32 are fixed, and the boot, resize and drag-start reads carry `perf-lint: ok` notes. A runtime MutationObserver replay of every motion demo confirms the per-frame writes are transform and opacity only. The one exception is the corner radius of a single shared-element layer, the equivalent of a draw-phase `graphicsLayer` shape (see `docs/design/motion.md` section 7.4).
 
 ### Compose
 
