@@ -80,6 +80,8 @@ fun LumaRootDock(
     modifier: Modifier = Modifier,
     items: List<LumaDockItem> = LumaDockDefaults.Items,
     searchContentDescription: String = "Search",
+    /** Applied to the AI Search circle, e.g. a draw-only progress or awakening ring. */
+    searchModifier: Modifier = Modifier,
 ) {
     val dock = LumaTheme.layout.dock
     Row(
@@ -88,7 +90,11 @@ fun LumaRootDock(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LumaDockBar(selectedIndex, onSelect, items)
-        LumaAiSearchButton(onClick = onSearch, contentDescription = searchContentDescription)
+        LumaAiSearchButton(
+            onClick = onSearch,
+            contentDescription = searchContentDescription,
+            modifier = searchModifier,
+        )
     }
 }
 

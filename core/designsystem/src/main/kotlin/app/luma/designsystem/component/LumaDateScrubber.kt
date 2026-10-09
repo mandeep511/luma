@@ -128,8 +128,23 @@ fun LumaDateBubble(
     }
 }
 
-/** Month landmark on the rail, as a fraction of the rail (monotonic with the real library). */
-@Immutable class LumaRailTicks(val fractions: FloatArray, val majorEvery: Int = 12)
+/**
+ * Month landmarks on the rail, as fractions of the rail (monotonic with the real library). Majors
+ * (longer ticks, for example year starts) come from [major] when given, one flag per fraction;
+ * otherwise every [majorEvery]th tick is major.
+ */
+@Immutable
+class LumaRailTicks(
+    val fractions: FloatArray,
+    val majorEvery: Int = 12,
+    val major: BooleanArray? = null,
+) {
+    init {
+        require(major == null || major.size == fractions.size) { "one major flag per tick" }
+    }
+
+    fun isMajor(index: Int): Boolean = major?.get(index) ?: (index % majorEvery == 0)
+}
 
 /**
  * The transient date rail plus finger-clear bubble (spec, mock 02). Visual only: the grid owns
@@ -142,6 +157,10 @@ fun LumaDateBubble(
  * ticks are recorded once per size into a graphics layer; each frame draws that layer, the thumb
  * and the label. The rail never takes a grid column: lay it over the grid's end edge. Hit width
  * comes from [LumaScrubTokens.railHitWidth].
+ *
+ * The bubble is placed only while [active] (finger on the rail), so it is not a resting tap target:
+ * [onBubbleClick] fires only for a tap that lands on it mid-scrub. Hosts should open the month/date
+ * picker from a plain tap on the rail (and from the date headers) instead.
  */
 @Composable
 fun LumaDateScrubber(
@@ -197,7 +216,7 @@ fun LumaDateScrubber(
                         )
                         ticks?.fractions?.forEachIndexed { i, f ->
                             val y = top + (bottom - top) * f
-                            val len = if (i % ticks.majorEvery == 0) majorTick else tick
+                            val len = if (ticks.isMajor(i)) majorTick else tick
                             drawLine(
                                 colors.outline,
                                 Offset(cx - len / 2f, y),
