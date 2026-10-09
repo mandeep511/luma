@@ -14,7 +14,7 @@ Dark is the default for this screen (it is a night-time instrument), light is fu
 
 Principles applied (from the three design skills and the dataviz skill):
 
-1. **Precise typography with numerals that line up.** Figtree tabular figures in every column and readout, proportional figures only for the one hero number (56 dp, one per view). Serif is reserved for section titles, as in the rest of the app.
+1. **Precise typography with numerals that line up.** Figtree tabular figures in every column and readout, the 56 dp hero number included: it ticks at 1 Hz, so proportional figures would make it shift (CLAUDE.md performance rules). Serif is reserved for section titles, as in the rest of the app.
 2. **Structure by space and hairlines, not by boxes.** Cards are used nowhere. The only elevated surfaces are the sheet, dialog, toast and tooltip, where elevation means something.
 3. **Colour is computed, then doubled up.** The class ramp C0 to C4 is one bronze hue stepping in lightness, validated with the dataviz `validate_palette.js --ordinal` for both surfaces (light end at least 2:1, steps at least 0.06 OKLCH L apart). Every encoding has a second channel: class letters on segments of 12 dp or more, hatching for speculative C2 and for over-deadline bars, status shapes (check, half circle, triangle) with words.
 4. **Motion that answers something.** The only continuous motion is the data itself. The lane timeline eases left between 4 Hz redraws so it never steps; the live dot pulses once a second; tabs slide a thumb in 180 ms. Reduced motion stops the dot and the timeline easing (the tick then steps).
@@ -166,7 +166,8 @@ Rules:
 5. **No binder calls of our own for system signals.** Thermal, battery and memory come from the governor's pushes (§6.4 of telemetry); the screen never calls `getThermalHeadroom` or `getMemoryInfo` itself.
 6. **Skip while scrolling.** While the Diagnostics list is itself scrolling or flinging, the ticker coalesces: it skips ticks and applies one catch-up on settle. The screen therefore never competes with its own gesture.
 7. **Canvas draws only when dirty and only the dirty chart.** The timeline redraws into a bitmap at 4 Hz and is slid with a `graphicsLayer` translation read in the draw phase (no recomposition). Under power saver or thermal headroom above 0.7 the slide is dropped and it steps at 4 Hz, which was the budget in §12 of telemetry. Reduced motion does the same.
-8. **History reads are on demand.** Range changes read segment files on `luma-telemetry`'s lowest priority, one tier at a time, and cache the decoded result per `(range, minute)`; the 1 s and slower slots never re-decode.
+8. **Update in place, never rebuild.** Every slot updates only its leaves: in Compose, each slot is its own composable reading its own snapshot of the ticker (`derivedStateOf` on the value rounded to its displayed precision), numbers are `Text` leaves with tabular figures, and charts read their series in `drawWithCache`/`onDrawBehind`. A slot whose displayed value did not change does no work at all. The prototype follows the same rule (`put()` in `design/explorations/_lib/patch.js`); the audit measured 0 nodes added or removed per tick on every tab, against a full subtree swap per slot per tick before.
+9. **History reads are on demand.** Range changes read segment files on `luma-telemetry`'s lowest priority, one tier at a time, and cache the decoded result per `(range, minute)`; the 1 s and slower slots never re-decode.
 
 | Slot | Rate | Source | Cost note |
 |---|---|---|---|

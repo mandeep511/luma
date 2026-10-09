@@ -261,6 +261,13 @@ Colour roles: sheet `surfaceRaised`; print shadow (light only) warm `rgba(70,45,
 
 Performance: the print is a `graphicsLayer` transform of the already-decoded viewer bitmap (no re-decode); progress is read in layout/draw only; sections are a `LazyColumn` with stable keys; the map thumbnail is rasterised once per photo and cached.
 
+Compose rules from the performance audit (docs/architecture/performance-audit.md):
+
+- **The open progress `p` is a `Float` state read only in lambdas.** The print reads it in `graphicsLayer { }` (translation, scale, shape, shadow elevation), the sheet in `Modifier.offset { }` and `graphicsLayer { alpha }`, the viewer chrome in `graphicsLayer { alpha }`. Nothing reads `p` in composition, so a drag or the spring never recomposes. Thresholds such as the "Swipe down" hint text and `pointerEvents` use `derivedStateOf { p > 0.5f }`, which recomposes once per crossing, not per frame.
+- **Do not broadcast `p` through a CompositionLocal or a parent parameter.** The prototype used to set `--p` on the whole phone, which restyled every descendant per frame; only the four consumers read it now. The same applies in Compose: pass `() -> Float` to the print, the sheet, the annotation layer and the caption card only.
+- **Toggling a row or a switch changes that row only.** Section expansion is `animateContentSize()` on the tapped row (layout animation, allowed because it is not during scroll or drag). Switch thumbs move with `offset { }` and scale with `graphicsLayer`. "Leave out location", "Revert" and "Saved: watermark found" update their own row state; the sheet is never rebuilt, and focus and scroll position survive.
+- **Section items are keyed by section id** (`when`, `place`, `people`, `things`, `text`, `rows`) with a `contentType` per section kind.
+
 ## 10. Accessibility
 
 - **TalkBack order:** Back, headline, second line (links as separate items), AI line, When (button, "Expand date details"), camera spec (one item), Place (map as button "Baga Beach, Goa, India. Open in Maps"), coordinates, switch, actions, People (each face: "Asha. Named. Double-tap to outline in photo. Actions available: correct, open photos"), Tag, things chips, text block, rows (each "Edits, Edited in Gallery on 25 Aug, 3 changes, collapsed, button"), footer.

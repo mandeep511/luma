@@ -255,6 +255,7 @@ Gallery controls no notification animation. Rules that affect perceived motion:
 - The understanding FGS posts its notification from the `:ml` process; it uses the same notifier code and the same IDs.
 - Notification IDs: understanding `1001`, model downloads `1100 + pack`, previews `hash(renderId)`, file jobs `hash(opId)`, trash `1300`, storage `1400`, group summaries `1900 + group`.
 - Cancel rules: opening Explore › Index cancels understanding results; opening the outfit cancels its ready notification; opening Trash cancels the reminder; completing a review cancels its problem notification.
+- Progress updates are throttled to at most 1 per second per notification ID before `notify()` (the system rate-limits harder anyway), and only when the displayed text or the integer percent changes. The in-app mirrors of these jobs (Library status row, Explore › Index, export sheet) follow the CLAUDE.md performance rules: progress is passed as `() -> Float` and read in a draw lambda (`LumaLinearProgress`), counts use tabular figures (`fontFeatureSettings = "tnum"`) so "1,240 of 8,240" never shifts, and the row recomposes only when its state (running, paused, failed) changes, never per tick. The prototype now patches the same nodes in place each second; a regression shows as node churn in DevTools.
 - Tests: snapshot the eight channels; robolectric tests for every state's title/text/actions/public version; a throttle test (100 updates/s → ≤ 1/s posted); a denied-permission test (work completes, nothing posted, in-app state correct).
 
 ## 11. Open decisions

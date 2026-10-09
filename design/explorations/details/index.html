@@ -119,7 +119,7 @@
   .r .chev { transition: transform var(--t-sheet) var(--ease-standard); }
   .r[aria-expanded="true"] .chev { transform: rotate(180deg); }
   .r + .r { border-top: 1px solid var(--divider); }
-  .expand { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-sheet) var(--ease-standard); }
+  .expand { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-sheet) var(--ease-standard); } /* perf-lint: ok tap-to-expand row, never during scroll or drag; Compose uses animateContentSize on the row only */
   .expand.open { grid-template-rows: 1fr; }
   .expand > div { overflow: hidden; }
   .exp-in { padding: 0 24px 16px 64px; }
@@ -140,9 +140,9 @@
   .switchrow .t { font: 500 14px/20px var(--font-sans); }
   .switchrow .s { color: var(--secondary); font: var(--type-caption); grid-column: 1; }
   .sw { width: 52px; height: 32px; border-radius: 99px; position: relative; border: 0; cursor: pointer; background: transparent; box-shadow: inset 0 0 0 2px var(--outline); grid-row: span 2; }
-  .sw::after { content: ""; position: absolute; top: 8px; left: 8px; width: 16px; height: 16px; border-radius: 99px; background: var(--outline); transition: all 180ms var(--ease-standard); }
+  .sw::after { content: ""; position: absolute; top: 0; left: 0; width: 24px; height: 24px; border-radius: 99px; background: var(--outline); transform-origin: 0 0; transform: translate(8px, 8px) scale(calc(2 / 3)); transition: transform 180ms var(--ease-standard), background-color 180ms var(--ease-standard); } /* knob moves and grows by transform only */
   .sw[aria-checked="true"] { background: var(--sand); box-shadow: inset 0 0 0 2px var(--accent); }
-  .sw[aria-checked="true"]::after { left: 24px; top: 4px; width: 24px; height: 24px; background: var(--content); }
+  .sw[aria-checked="true"]::after { transform: translate(24px, 4px); background: var(--content); }
   .acts-row { display: flex; gap: 8px; padding: 12px 24px 0; flex-wrap: wrap; }
   .empty-line { padding: 24px 24px 0; color: var(--secondary); font: var(--type-body); }
   .pending { margin: 12px 24px 0; padding: 12px 14px; border-radius: 12px; background: var(--canvas); color: var(--secondary); display: grid; gap: 8px; }
@@ -193,7 +193,7 @@
   .opt .ic { color: var(--secondary); grid-row: span 2; align-self: start; padding-top: 2px; }
   .facecrop { width: 88px; height: 88px; border-radius: 16px; overflow: hidden; margin: 4px 24px 14px; }
   .facecrop svg { width: 100%; height: 100%; display: block; }
-  .snack { position: absolute; left: 12px; right: 12px; bottom: 108px; z-index: 45; background: var(--surface-overlay); color: var(--content); border-radius: 16px; padding: 12px 8px 12px 16px; display: flex; align-items: center; gap: 12px; transform: translateY(20px); opacity: 0; pointer-events: none; transition: all 200ms var(--ease-standard); box-shadow: 0 10px 30px -12px rgba(40,25,10,.4), 0 0 0 1px var(--chrome-edge); }
+  .snack { position: absolute; left: 12px; right: 12px; bottom: 108px; z-index: 45; background: var(--surface-overlay); color: var(--content); border-radius: 16px; padding: 12px 8px 12px 16px; display: flex; align-items: center; gap: 12px; transform: translateY(20px); opacity: 0; pointer-events: none; transition: transform 200ms var(--ease-standard), opacity 200ms var(--ease-standard); box-shadow: 0 10px 30px -12px rgba(40,25,10,.4), 0 0 0 1px var(--chrome-edge); }
   .snack.on { transform: none; opacity: 1; pointer-events: auto; }
   .snack span { flex: 1; }
   .snack button { border: 0; background: none; color: var(--accent); font: 500 14px/20px var(--font-sans); padding: 10px 12px; cursor: pointer; border-left: 1px solid var(--divider); }
@@ -271,7 +271,10 @@
   </aside>
 </div>
 
+<script src="../_lib/patch.js"></script>
 <script>
+// Renders patch the live DOM in place (patch) instead of rebuilding it; layout() writes text only when it changes.
+const { patch, text } = window.LumaPatch;
 /* ============ icons (24 grid, 1.6 stroke, mirrors LumaIcons) ============ */
 const I = {
   back:'<path d="M20 12H5M11 5l-7 7 7 7"/>',
@@ -504,6 +507,8 @@ const artOf = (s, crop) => s.art === 'corrupt' ? corruptArt() : ART[s.art](crop)
 const VIEW = { x:0, y:183, w:412 }; // viewer fit for 3:4
 const TARGET = { A:{x:62,y:44,w:288}, B:{x:16,y:108,w:72}, C:{x:0,y:183,w:412} };
 let scrollY = 0;
+let pElsCache = null;
+const pEls = () => pElsCache || (pElsCache = [$('photo'), $('annot'), $('cardC'), phone.querySelector('.grab-hint')].filter(Boolean));
 function layout() {
   const p = st.p, t = TARGET[st.dir];
   const w = VIEW.w + (t.w - VIEW.w) * p, x = VIEW.x + (t.x - VIEW.x) * p;
@@ -515,7 +520,8 @@ function layout() {
   ph.style.borderRadius = `${(st.dir === 'C' ? 0 : 16 * p) / s}px`;
   ph.style.zIndex = st.dir === 'B' && p > .5 ? 15 : 5;
   ph.style.opacity = S().dim ? .55 + .2 * p : 1;
-  phone.style.setProperty('--p', p);
+  // --p only on the four elements that read it: on .phone it restyled the whole subtree every frame.
+  for (const el of pEls()) el.style.setProperty('--p', p);
   const chrome = st.dir === 'C' ? 1 - p * .0 : 1 - p;
   $('vTop').style.opacity = st.dir === 'C' ? 1 : Math.max(0, 1 - p * 2.2);
   $('vBottom').style.opacity = st.dir === 'C' ? Math.max(0, 1 - p * 1.6) : Math.max(0, 1 - p * 2.2);
@@ -530,7 +536,7 @@ function layout() {
   if (st.dir === 'B') { b.style.transform = `translateY(${(1 - p) * 915}px)`; b.classList.toggle('live', p > .98); }
   const tOp = st.dir === 'A' ? Math.max(0, Math.min(1, (scrollY - 330) / 60)) * p : 0;
   $('scrimTop').style.opacity = tOp; $('scrimTop').style.pointerEvents = tOp > .5 ? 'auto' : 'none';
-  $('toggleDetails').textContent = p > .5 ? 'Swipe down: back to photo' : 'Swipe up: show details';
+  text($('toggleDetails'), p > .5 ? 'Swipe down: back to photo' : 'Swipe up: show details');
 }
 
 /* ============ spring animation ============ */
@@ -569,7 +575,7 @@ phone.addEventListener('pointermove', e => {
   const now = performance.now(); drag.v = (e.clientY - drag.last) / Math.max(1, now - drag.lt); drag.last = e.clientY; drag.lt = now;
   const range = st.dir === 'B' ? 600 : 420;
   st.p = Math.max(0, Math.min(1, drag.p0 - dy / range));
-  if (st.p > 0 && !$('sheetA').innerHTML) render();
+  if (st.p > 0 && !$('sheetA').firstChild) render(); /* perf-lint: ok one-time lazy build; firstChild, not innerHTML, which serialised the whole sheet on every move */
   layout();
 });
 phone.addEventListener('pointerup', e => {
@@ -673,7 +679,7 @@ function renderA() {
   const missing = [];
   if (!s.place && s.placeWhy) missing.push(s.placeWhy);
   if (Array.isArray(s.people) && !s.people.length && s.art !== 'flatlay' && s.art !== 'dunes') missing.push('No people found.');
-  $('sheetA').innerHTML = `<div class="spacer" data-close></div><div class="paper">
+  patch($('sheetA'), `<div class="spacer" data-close></div><div class="paper">
     <div class="grabber" data-close></div>
     ${s.banner ? `<div class="banner" role="note"><span style="color:var(--secondary)">${ico(s.banner.ic)}</span><span class="t">${s.banner.t}</span><span class="b">${s.banner.b}</span><span class="acts">${s.banner.acts.map(([a]) => `<button class="chipbtn out" data-act="banner">${a}</button>`).join('')}</span></div>` : ''}
     <div class="pad">
@@ -692,7 +698,7 @@ function renderA() {
     ${missing.length ? `<p class="empty-line">${missing.join(' ')}</p>` : ''}
     <div class="sec">${rowsBlock(s, pv)}</div>
     <p class="footer-note">Everything here was read or worked out on this phone.</p>
-  </div>`;
+  </div>`);
 }
 
 /* ============ B: Ledger ============ */
@@ -700,7 +706,7 @@ function renderB() {
   const s = S(), pv = P();
   const g = (title, items) => `<div class="lg"><h4>${title}</h4>${items.map(([k, v, sm]) => `<div class="li"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div>`;
   const w = s.when;
-  $('sheetB').innerHTML = `<div style="position:absolute;top:36px;left:4px;z-index:2"><button class="icon-btn" data-close aria-label="Back to photo">${ico('back')}</button></div>
+  patch($('sheetB'), `<div style="position:absolute;top:36px;left:4px;z-index:2"><button class="icon-btn" data-close aria-label="Back to photo">${ico('back')}</button></div>
    <div class="ledger-head"><div class="hph"></div><div><h2 tabindex="-1">${s.headline}</h2><p>${s.file[0][1]}</p></div></div>
    ${s.banner ? `<div class="banner" style="margin:0 16px 12px"><span style="color:var(--secondary)">${ico(s.banner.ic)}</span><span class="t">${s.banner.t}</span><span class="b">${s.banner.b}</span></div>` : ''}
    ${g('When', [[w.tag, w.v, w.src], ...w.rows.slice(1).map(r => [r[0], r[1]])])}
@@ -711,7 +717,7 @@ function renderB() {
    ${g('Lives in', [['Folder', s.lives.folder, s.lives.where], ...(s.lives.cols.length ? [['Collections', s.lives.cols.join(', ')]] : [])])}
    ${s.edits ? g('Edits', s.edits.steps.map(e => [e[1].split(',')[0], e[0]])) : ''}
    ${g('File and camera', s.file)}
-   <p class="footer-note" style="padding-bottom:40px">Everything here was read or worked out on this phone.</p>`;
+   <p class="footer-note" style="padding-bottom:40px">Everything here was read or worked out on this phone.</p>`);
 }
 
 /* ============ C: Margin notes ============ */
@@ -726,12 +732,12 @@ function renderC() {
   if (s.art === 'beach') notes.push(`<button class="note" style="left:${236 * sc}px;top:${oy + 92 * sc}px" data-thing="Palm trees" data-ring="ring-palm">Palm trees</button>`);
   if (s.text) notes.push(`<button class="note" style="left:206px;top:${oy + 300}px" data-act="copytext">Copy text <small>PNR K7QZ2M</small></button>`);
   if (pv.head) notes.push(`<button class="note" style="left:206px;top:${oy + 12}px" data-goto="ai">${pv.t}</button>`);
-  $('annot').innerHTML = notes.join('');
-  $('cardC').innerHTML = `<h2 tabindex="-1">${s.headline}</h2>
+  patch($('annot'), notes.join(''));
+  patch($('cardC'), `<h2 tabindex="-1">${s.headline}</h2>
     <div class="meta"><span class="tag ${s.when.flag ? 'flag' : ''}" style="margin-right:8px">${s.when.tag}</span>${s.when.v}</div>
     <div class="meta">${s.place ? `${s.place.n}, ${s.place.r}` : (s.placeWhy || '')}</div>
     <div class="meta">${s.spec.split('<br>')[0].replace(/<[^>]+>/g, '')}</div>
-    <div class="rowc"><button class="chipbtn" data-act="allC">All details</button>${s.place ? '<button class="chipbtn out" data-act="maps">Map</button>' : ''}${s.similar ? '<button class="chipbtn out" data-act="compare">Similar</button>' : ''}</div>`;
+    <div class="rowc"><button class="chipbtn" data-act="allC">All details</button>${s.place ? '<button class="chipbtn out" data-act="maps">Map</button>' : ''}${s.similar ? '<button class="chipbtn out" data-act="compare">Similar</button>' : ''}</div>`);
 }
 
 const NOTES = {
@@ -742,17 +748,17 @@ const NOTES = {
 
 function render() {
   const s = S();
-  $('photo').innerHTML = artOf(s);
+  patch($('photo'), artOf(s));
   $('dateBtn').textContent = s.date; $('topTitle').textContent = s.headline;
   if (st.dir === 'A') renderA(); else if (st.dir === 'B') renderB(); else renderC();
-  $('dirNote').innerHTML = `<h2>${NOTES[st.dir].h}</h2>${NOTES[st.dir].body}`;
+  patch($('dirNote'), `<h2>${NOTES[st.dir].h}</h2>${NOTES[st.dir].body}`);
   if (st.activeP) { const p = Array.isArray(s.people) && s.people.find(x => x.id === st.activeP); p && document.getElementById(p.ring)?.classList.add('on'); }
   layout();
 }
 
 /* ============ interactions ============ */
 function toast(t, undo) { $('snackT').textContent = t; $('snackB').style.display = undo ? 'block' : 'none'; $('snackB').onclick = () => { undo && undo(); $('snack').classList.remove('on'); }; $('snack').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('snack').classList.remove('on'), 6000); }
-function openModal(html) { $('modal').innerHTML = `<div class="grabber"></div>${html}`; $('modal').classList.add('on'); $('mScrim').classList.add('on'); setTimeout(() => $('modal').querySelector('button')?.focus(), 50); }
+function openModal(html) { $('modal').innerHTML = `<div class="grabber"></div>${html}`; /* perf-lint: ok one-shot mount when a sheet opens */ $('modal').classList.add('on'); $('mScrim').classList.add('on'); setTimeout(() => $('modal').querySelector('button')?.focus(), 50); }
 function closeModal() { $('modal').classList.remove('on'); $('mScrim').classList.remove('on'); }
 $('mScrim').onclick = closeModal;
 
