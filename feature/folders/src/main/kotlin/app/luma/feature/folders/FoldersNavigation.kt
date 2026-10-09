@@ -1,27 +1,28 @@
 package app.luma.feature.folders
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.NavKey
-import app.luma.core.model.FolderId
 import kotlinx.serialization.Serializable
 
-/** Navigation 3 key for this feature. Ids are raw longs so the key stays trivially serializable. */
-@Serializable data object FoldersRoute : NavKey
+// Navigation 3 keys for this feature. Ids are raw longs so every key stays trivially serializable.
+// `:app` owns the back stack and wires each key to its screen in `LumaNavDisplay` (see WIRING.md):
+//
+//   FoldersRoute          -> FoldersScreen        (root tab)
+//   FolderDetailRoute     -> FolderDetailScreen
+//   CollectionRoute       -> CollectionScreen
+//   RecentlyDeletedRoute  -> RecentlyDeletedScreen
+//   SourcesRoute          -> SourcesScreen
 
-/**
- * Folder grid: cached places, never a storage walk on open.
- *
- * Placeholder entry point. Navigation out of the feature is a callback; `:app` owns the back stack.
- */
-@Composable
-fun FoldersScreen(
-    onOpenFolder: (FolderId) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BasicText("Folders") }
-}
+/** Folders root: the physical folder grid. */
+@Serializable public data object FoldersRoute : NavKey
+
+/** One folder's media. */
+@Serializable public data class FolderDetailRoute(val folderId: Long) : NavKey
+
+/** One collection's members. */
+@Serializable public data class CollectionRoute(val collectionId: Long) : NavKey
+
+/** Trash with expiry and restore. */
+@Serializable public data object RecentlyDeletedRoute : NavKey
+
+/** Sources and recovery (mock 18). */
+@Serializable public data object SourcesRoute : NavKey

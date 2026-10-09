@@ -1,0 +1,133 @@
+package app.luma.feature.folders
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.luma.core.common.Outcome
+import app.luma.core.data.LibraryStatus
+import app.luma.core.data.LibrarySync
+import app.luma.core.data.MediaRepository
+import app.luma.core.data.api.CollectionsRepository
+import app.luma.core.data.api.FoldersRepository
+import app.luma.core.data.api.TrashRepository
+import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.model.CollectionId
+import app.luma.core.model.FolderId
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * Folders root. Everything it shows comes from cached catalog rows (counts, covers, preferences),
+ * so opening it never walks storage. The list is partitioned once on a background dispatcher and
+ * published as one immutable [FoldersUiState]; the main thread only draws.
+ */
+@Inject
+@ViewModelKey
+@ContributesIntoMap(AppScope::class)
+public class FoldersViewModel(
+    private val folders: FoldersRepository,
+    private val collections: CollectionsRepository,
+    trash: TrashRepository,
+    media: MediaRepository,
+    private val sync: LibrarySync,
+    public val thumbnails: ThumbnailPipeline,
+) : ViewModel(), FolderMessageSource {
+    public val covers: CoverRefs = CoverRefs(media)
+
+    public val state: StateFlow<FoldersUiState> =
+        combine(folders.observeFolders(), collections.observeCollections(), trash.observeCount()) {
+                all,
+                cols,
+                trashed ->
+                buildFoldersState(all, cols, trashed)
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FoldersUiState())
+
+    /** Photo access and detached-source count, for the empty and partial states. */
+    public val library: StateFlow<LibraryStatus> = sync.status
+
+    private val outbox = Channel<FolderMessage>(Channel.BUFFERED)
+    override val messages: Flow<FolderMessage> = outbox.receiveAsFlow()
+
+    public fun refreshAccess() = sync.refreshAccess()
+
+    public fun setPinned(id: Long, pinned: Boolean) {
+        viewModelScope.launch { report(folders.setPinned(FolderId(id), pinned)) }
+    }
+
+    /** Hides a folder from All, search and AI. Reversible: the snackbar offers Undo. */
+    public fun exclude(id: Long, name: String) {
+        viewModelScope.launch {
+            if (report(folders.setExcluded(FolderId(id), true))) {
+                outbox.trySend(FolderMessage.Excluded(id, name))
+            }
+        }
+    }
+
+    public fun include(id: Long) {
+        viewModelScope.launch { report(folders.setExcluded(FolderId(id), false)) }
+    }
+
+    /** Display label only. Blank restores the on-disk name. Files are never renamed. */
+    public fun setLabel(id: Long, label: String) {
+        val trimmed = label.trim()
+        viewModelScope.launch {
+            report(folders.setCustomLabel(FolderId(id), trimmed.ifEmpty { null }))
+        }
+    }
+
+    public fun createCollection(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            if (report(collections.createManual(trimmed))) {
+                outbox.trySend(FolderMessage.CollectionCreated(trimmed))
+            }
+        }
+    }
+
+    public fun setCollectionPinned(id: CollectionId, pinned: Boolean) {
+        viewModelScope.launch { report(collections.setPinned(id, pinned)) }
+    }
+
+    /** Deletes the arrangement only; media is untouched. Undo restores it. */
+    public fun deleteCollection(id: CollectionId, name: String) {
+        viewModelScope.launch {
+            when (val outcome = collections.delete(id)) {
+                is Outcome.Success ->
+                    outbox.trySend(FolderMessage.CollectionDeleted(name, outcome.value))
+                is Outcome.Failure -> outbox.trySend(FolderMessage.Failed(outcome.error))
+            }
+        }
+    }
+
+    override fun undo(message: FolderMessage) {
+        when (message) {
+            is FolderMessage.Excluded -> include(message.folderId)
+            is FolderMessage.CollectionDeleted ->
+                viewModelScope.launch { report(collections.undo(message.undo)) }
+            else -> Unit
+        }
+    }
+
+    private fun report(outcome: Outcome<*>): Boolean =
+        when (outcome) {
+            is Outcome.Success -> true
+            is Outcome.Failure -> {
+                outbox.trySend(FolderMessage.Failed(outcome.error))
+                false
+            }
+        }
+}

@@ -1,0 +1,90 @@
+# :feature:folders
+
+Folders root (physical folders + virtual collections), folder/collection detail, Organize (add to collection, move, copy), Recently deleted, and Sources & recovery. Spec: [docs/spec.md](../../docs/spec.md) (Folders, mocks 03/04/18), [research](../../docs/research/folders-organization.md), [edge states](../../docs/design/empty-edge-states.md), [adaptive](../../docs/design/adaptive-layouts.md).
+
+## Entry points
+
+| Key (`FoldersNavigation.kt`) | Composable | Notes |
+|---|---|---|
+| `FoldersRoute` | `FoldersScreen(onOpenFolder, dock, onOpen*, splitAt, ...)` | Root tab; list-detail at >= 840dp wide, >= 480dp high |
+| `FolderDetailRoute(folderId)` | `FolderDetailScreen(folderId, onBack?, onOpenMedia, ...)` | `onBack = null` inside list-detail |
+| `CollectionRoute(collectionId)` | `CollectionScreen(...)` | Same grid and VM as folder detail |
+| `RecentlyDeletedRoute` | `RecentlyDeletedScreen(onBack, ...)` | Grouped by days left |
+| `SourcesRoute` | `SourcesScreen(onBack, ...)` | Mock 18 |
+
+Public ViewModels: `FoldersViewModel`, `FolderDetailViewModel`, `RecentlyDeletedViewModel`, `SourcesViewModel`. Public port: `FileActivitySource`.
+
+## How it works
+
+```
+Repos (cached catalog) --Flow--> VM (partition on Default) --StateFlow<immutable UiState>--> Screen
+FoldersRepository.mediaPage --keyset--> FolderDetailViewModel.items (PersistentList) --> MediaGrid
+Selection (ids, inverted select-all) --snapshot--> VM.resolve --> trash | organize | share
+OrganizeController: Menu -> Choose* -> Review(MovePlan) -> Running -> Idle | Result
+TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -> onConsentResult
+```
+
+- `FoldersUiState`: pinned / folders / excluded / collections / ambiguous ids, built by `buildFoldersState` (pure).
+- `GridItems`: loaded media, append-only; keys are media ids. `reload()` re-reads the loaded extent and swaps once.
+- `CoverRefs`: lazy cover id -> uri cache; cards resolve their own cover.
+- `SelectionState` + `SelectionSnapshot`: by id, "select all" stored as exclusions so unloaded items count.
+- `FolderMessage` + `CollectMessages`: every outcome is a snackbar; Undo routes to `undo(message)`.
+
+## Decisions and why
+
+| Decision | Why | Rejected |
+|---|---|---|
+| One detail VM for folder and collection (`GridSource`) | Same grid, selection, trash, organize | Two VMs duplicating paging |
+| Media-id keys in the detail grid | Ids known per page; reload never re-anchors | Ordinals like the timeline (needs a layout) |
+| Selection stored inverted | Select-all over 100k photos is free | Materializing ids |
+| Move is always reviewed first (`MovePlan`) | Spec: capability-aware review; no silent overwrite | Instant move with undo only |
+| Undo of move = reverse move to origin | Contract has no `undoMove` | Hiding Undo entirely |
+| Hide = app exclusion, rename = label only | Never touch disk; reversible | Writing `.nomedia` / renaming dirs |
+| Fixed header above the folder grid | No double inset, simpler grid | Title as a scrolling grid item |
+| List-detail is a custom `Row`, selection is a draw-phase read | Selecting recomposes no row | `ListDetailPaneScaffold` |
+| `FileActivitySource` port | Core exposes no ledger yet | Reaching into repository internals |
+
+## Performance contracts
+
+- Opening Folders reads cached rows only; never walks storage. All repository calls are main-safe; partitioning runs on `Dispatchers.Default`.
+- Lazy grids have stable keys and `contentType`; item lambdas (`FolderGridActions`, `CellActions`) are one instance per screen; key/type lambdas are top-level vals.
+- Pinning/excluding one folder must not recompose other cards (`FolderProbe` test). Selection toggles recompose only the toggled cell and the count text.
+- Pixels arrive via `ThumbnailPainter` (read in draw). Cover `ref` flips once per card.
+- Move progress is read only inside `MoveProgressLine` lambdas (<= ~4 Hz from the repo). Never read `progressDone` in a screen-level composable.
+- No I/O, hashing or JSON on main. `StatFs` runs on IO. No allocations in cell composition (no per-cell strings except `remember`ed captions).
+
+## How to extend
+
+- **New folder action:** `FolderActionsSheet` row (FolderSheets.kt) -> `FolderOverlays` flag + dialog in `FoldersOverlays` -> `FoldersViewModel` method -> `FolderMessage` + `render` if undoable.
+- **New selection action:** `SelectionActionBar` (FolderDetailScreen.kt) -> `FolderDetailViewModel` method using `resolve(snapshot)`.
+- **New Organize step:** add an `OrganizeStage`, a transition in `OrganizeController`, a sheet in `OrganizeSheets.kt`, a branch in `OrganizeHost`.
+- **New edge state:** add a branch in `DetailContent` / `EmptyFolders` (priority order in empty-edge-states.md), strings, one test.
+- **New source row on Sources:** extend `SourceRow`/`buildSourceRows`, render in `Sources.kt`.
+- **New string:** `res/values/strings.xml` (`folders_` prefix); plurals for any count.
+
+## Gotchas and TODOs
+
+- Cover cache is keyed by media id only; a changed cover revision is stale until the process restarts.
+- `hiddenByNoMedia` has no Gallery-side override API; "Show in Gallery" only clears exclusions.
+- Excluded destinations are hidden from the move picker; new folders are created under `Pictures`.
+- Cancelling a running move (Stop) leaves moved items moved; reload shows truth.
+- List-detail selected row keeps `contentSecondary` (spec wants `contentSecondaryOnTint`).
+- Hinge/posture come from `:app` via `splitAt`; no `androidx.window` dependency here.
+- TODO: grid/list toggle and sort for the root, breadcrumbs/hierarchy browse, drag-and-drop onto folder rows, folder cover picker, per-source "Show source" sheet, interrupted-move resume (needs ledger), pin reorder UI (`reorderPinned`).
+- TODO: macrobenchmark for the detail grid (`FOLDER_GRID_TEST_TAG`).
+- Tests and snapshots were written but not run; first run: `./gradlew :feature:folders:recordRoborazziDebug`.
+
+## Wiring
+
+See [WIRING.md](WIRING.md): nav entries, required bindings, and the `:core:data` contract gaps.
+
+## Tests (`src/test`)
+
+| File | Covers |
+|---|---|
+| `FoldersModelsTest` | partition, ambiguity, excluded, days left, trash grouping, source rows |
+| `FoldersViewModelTest` | pin/exclude+undo, label, collections, access refresh |
+| `FolderDetailViewModelTest` | paging, reload, resolve, trash + consent, organize move/copy/undo/partial failure |
+| `FoldersScreenTest` | light/dark/expanded snapshots, recomposition scope, empty and unavailable states |
+| `ChildScreensTest` | folder detail (selection, trash, move flow, edge states), Recently deleted, Sources |
+| `Fakes.kt` | in-memory repos, scripted consent, solid-colour thumbnails |

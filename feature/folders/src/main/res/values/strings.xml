@@ -1,0 +1,311 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Root -->
+    <string name="folders_title">Folders</string>
+    <string name="folders_tab_folders">Folders</string>
+    <string name="folders_tab_collections">Collections</string>
+    <string name="folders_more">More</string>
+    <string name="folders_more_options">More options for %1$s</string>
+    <string name="folders_recently_deleted">Recently deleted</string>
+    <string name="folders_section_pinned">Pinned</string>
+    <string name="folders_section_device">On device</string>
+    <string name="folders_pinned">Pinned</string>
+    <string name="folders_pick_one">Choose a folder to see its photos</string>
+    <plurals name="folders_count">
+        <item quantity="one">%1$s folder</item>
+        <item quantity="other">%1$s folders</item>
+    </plurals>
+    <plurals name="folders_item_count">
+        <item quantity="one">%1$s item</item>
+        <item quantity="other">%1$s items</item>
+    </plurals>
+    <plurals name="folders_recently_deleted_count">
+        <item quantity="one">Recently deleted, %1$s item</item>
+        <item quantity="other">Recently deleted, %1$s items</item>
+    </plurals>
+    <string name="folders_caption_empty">Empty</string>
+    <string name="folders_caption_nomedia">Hidden by .nomedia</string>
+    <string name="folders_unavailable">Not connected</string>
+    <string name="folders_unavailable_since">Not connected · last seen %1$s</string>
+    <string name="folders_notice_source_removed">Storage removed</string>
+    <plurals name="folders_notice_stay_listed">
+        <item quantity="one">%1$s folder stays listed</item>
+        <item quantity="other">%1$s folders stay listed</item>
+    </plurals>
+    <string name="folders_notice_partial">Showing folders from the photos you chose.</string>
+    <string name="folders_manage_access">Manage access</string>
+    <string name="folders_open_settings">Open settings</string>
+    <string name="folders_photo">Photo</string>
+    <string name="folders_video">Video</string>
+
+    <!-- Root empty states -->
+    <string name="folders_empty_access_title">Photo access is off</string>
+    <string name="folders_empty_access_body">Folders appear once Gallery can see your photos. Your photos stay on your phone.</string>
+    <string name="folders_empty_all_excluded_title">All your folders are hidden</string>
+    <string name="folders_empty_all_excluded_body">You chose to hide them from Gallery. The photos are still on your phone and nothing was changed.</string>
+    <string name="folders_show_excluded">Show hidden folders</string>
+    <string name="folders_empty_finding_title">Finding your folders</string>
+    <string name="folders_empty_finding_body">They show up here as Gallery reads your photos. You can keep using the app.</string>
+    <string name="folders_empty_title">No folders with photos yet</string>
+    <string name="folders_empty_body">Photos you take or save on this phone appear in their folders by themselves.</string>
+
+    <!-- Collections tab -->
+    <string name="folders_collections_intro">Collections group photos without moving them.</string>
+    <string name="folders_collections_empty_title">No collections yet</string>
+    <string name="folders_collections_empty_body">A collection keeps photos together from any folder. The files stay where they are.</string>
+    <string name="folders_collection_caption">Collection</string>
+    <string name="folders_new_collection">New collection</string>
+    <string name="folders_new_collection_body">Name it. You can add photos from any folder.</string>
+    <string name="folders_collection_name">Collection name</string>
+    <string name="folders_create">Create</string>
+    <string name="folders_delete_collection_title">Delete %1$s?</string>
+    <string name="folders_delete_collection_body">Only the collection goes. The photos stay in their folders.</string>
+    <string name="folders_delete_collection_confirm">Delete collection</string>
+    <string name="folders_rename_collection">Rename collection</string>
+    <string name="folders_action_pin_collection_help">Keeps it first in Collections.</string>
+
+    <!-- Folder actions -->
+    <string name="folders_action_pin">Pin to top</string>
+    <string name="folders_action_unpin">Unpin</string>
+    <string name="folders_action_pin_help">Pinned folders stay first. New photos never reorder them.</string>
+    <string name="folders_action_rename">Rename label</string>
+    <string name="folders_action_rename_help">Changes the name shown here. The folder on your phone keeps its name.</string>
+    <string name="folders_action_exclude">Hide from Gallery</string>
+    <string name="folders_action_exclude_help">Hides it from All, search and AI. The files are not changed or encrypted.</string>
+    <string name="folders_action_inspect">Show source</string>
+    <string name="folders_action_inspect_help">See where this folder really lives.</string>
+    <string name="folders_more_sources">Sources and recovery</string>
+    <string name="folders_more_sources_help">Storage, photo access and recent file activity.</string>
+    <string name="folders_more_excluded">Hidden folders</string>
+    <plurals name="folders_more_excluded_help">
+        <item quantity="one">%1$s folder hidden from Gallery</item>
+        <item quantity="other">%1$s folders hidden from Gallery</item>
+    </plurals>
+    <string name="folders_excluded_title">Hidden folders</string>
+    <string name="folders_excluded_body">These stay on your phone. Gallery skips them in All, search and AI.</string>
+    <string name="folders_excluded_none">Nothing is hidden.</string>
+    <string name="folders_excluded_show">Show again</string>
+    <string name="folders_rename_title">Rename label</string>
+    <string name="folders_rename_body">This only changes the name Gallery shows. The folder on your phone stays “%1$s”.</string>
+    <string name="folders_rename_label">Label</string>
+    <string name="folders_rename_helper">Leave empty to use the folder’s own name.</string>
+    <string name="folders_inspect_path">Path: %1$s</string>
+    <string name="folders_inspect_source">Source: %1$s</string>
+    <string name="folders_inspect_available">Connected</string>
+    <string name="folders_inspect_unavailable">Not connected. Its photos stay listed.</string>
+    <string name="folders_inspect_nomedia">Contains a .nomedia file.</string>
+    <string name="folders_cap_full">Gallery can move, copy and trash photos here.</string>
+    <string name="folders_cap_no_trash">Gallery can move and copy photos here. Deleting is permanent: this storage has no Trash.</string>
+    <string name="folders_cap_read_only">Gallery can only read this folder.</string>
+    <string name="folders_nomedia_title">What .nomedia does</string>
+    <string name="folders_nomedia_body">A .nomedia file tells apps to skip a folder, including music and backup apps. It is not encryption: the photos are still on your phone and any file manager can open them.</string>
+    <string name="folders_what_is_nomedia">What .nomedia does</string>
+
+    <!-- Detail -->
+    <string name="folders_back">Back</string>
+    <string name="folders_back_to_folders">Back to Folders</string>
+    <string name="folders_select">Select</string>
+    <string name="folders_select_title">Select photos</string>
+    <string name="folders_select_all">Select all</string>
+    <string name="folders_cancel_selection">Cancel selection</string>
+    <plurals name="folders_selected_count">
+        <item quantity="one">%1$s selected</item>
+        <item quantity="other">%1$s selected</item>
+    </plurals>
+    <string name="folders_share">Share</string>
+    <string name="folders_organize">Organize</string>
+    <string name="folders_remove">Remove</string>
+    <string name="folders_trash">Trash</string>
+    <string name="folders_sort_taken">Sort by date taken</string>
+    <string name="folders_sort_added">Sort by date added</string>
+    <string name="folders_sort_modified">Sort by date modified</string>
+    <string name="folders_tile_unavailable">On %1$s, unavailable</string>
+    <string name="folders_detail_source_removed">%1$s removed</string>
+    <string name="folders_sources_link">Sources</string>
+    <string name="folders_detail_unavailable_title">%1$s is not connected</string>
+    <string name="folders_detail_unavailable_body">Its photos stay listed and nothing was deleted. Reconnect it to open them.</string>
+    <string name="folders_missing_title">This folder is gone</string>
+    <string name="folders_missing_body">Gallery can’t find it. It may have been moved or removed by another app.</string>
+    <string name="folders_hidden_title">Hidden from the gallery</string>
+    <string name="folders_hidden_body_excluded">You chose to hide this folder. The photos are still on your phone.</string>
+    <string name="folders_hidden_body_nomedia">A .nomedia file tells apps to skip this folder. The photos are still on your phone, not encrypted.</string>
+    <string name="folders_show_in_gallery">Show in Gallery</string>
+    <string name="folders_empty_folder_title">Nothing in %1$s</string>
+    <string name="folders_empty_folder_body">%1$s has no photos or videos. Its other files are untouched.</string>
+    <string name="folders_move_photos_here">Move photos here</string>
+    <string name="folders_empty_collection_title">Nothing here yet</string>
+    <string name="folders_empty_collection_body">Add photos from All or any folder. They stay where they are.</string>
+
+    <!-- Organize -->
+    <plurals name="folders_organize_title">
+        <item quantity="one">Organize %1$s photo</item>
+        <item quantity="other">Organize %1$s photos</item>
+    </plurals>
+    <string name="folders_organize_add">Add to collection</string>
+    <string name="folders_organize_add_help">Keep photos where they are</string>
+    <string name="folders_organize_move">Move to folder</string>
+    <string name="folders_organize_move_help">Change their storage location</string>
+    <string name="folders_organize_copy">Copy to folder</string>
+    <string name="folders_organize_copy_help">Make another copy. It uses more storage.</string>
+    <plurals name="folders_add_to_collection_title">
+        <item quantity="one">Add %1$s photo to a collection</item>
+        <item quantity="other">Add %1$s photos to a collection</item>
+    </plurals>
+    <string name="folders_add_new_help">Start a new collection with these photos</string>
+    <plurals name="folders_move_to_title">
+        <item quantity="one">Move %1$s photo to…</item>
+        <item quantity="other">Move %1$s photos to…</item>
+    </plurals>
+    <plurals name="folders_copy_to_title">
+        <item quantity="one">Copy %1$s photo to…</item>
+        <item quantity="other">Copy %1$s photos to…</item>
+    </plurals>
+    <string name="folders_find_folder">Find a folder</string>
+    <string name="folders_new_folder">New folder</string>
+    <string name="folders_new_folder_help">Created under Pictures</string>
+    <string name="folders_new_folder_body">It is created on your phone when you confirm the move.</string>
+    <string name="folders_folder_name">Folder name</string>
+    <string name="folders_continue">Continue</string>
+    <string name="folders_no_destinations">No folder matches. You can create a new one.</string>
+    <plurals name="folders_review_move_title">
+        <item quantity="one">Move %1$s photo to %2$s</item>
+        <item quantity="other">Move %1$s photos to %2$s</item>
+    </plurals>
+    <plurals name="folders_review_copy_title">
+        <item quantity="one">Copy %1$s photo to %2$s</item>
+        <item quantity="other">Copy %1$s photos to %2$s</item>
+    </plurals>
+    <string name="folders_review_to">To %1$s</string>
+    <string name="folders_review_cross_move">This is a different storage. Gallery copies each photo, checks it, then removes the original.</string>
+    <string name="folders_review_cross_copy">This is a different storage. The originals stay where they are.</string>
+    <plurals name="folders_review_conflicts">
+        <item quantity="one">%1$s photo has the same name as one already there. Both are kept.</item>
+        <item quantity="other">%1$s photos have the same name as ones already there. Both are kept.</item>
+    </plurals>
+    <string name="folders_review_space">Needs %1$s · %2$s free</string>
+    <string name="folders_review_space_unknown">Needs %1$s</string>
+    <plurals name="folders_review_skipped">
+        <item quantity="one">%1$s photo can’t be moved here and stays where it is.</item>
+        <item quantity="other">%1$s photos can’t be moved here and stay where they are.</item>
+    </plurals>
+    <string name="folders_review_confirm_move">Move %1$s</string>
+    <string name="folders_review_confirm_copy">Copy %1$s</string>
+    <string name="folders_progress_moving">Moving %1$s of %2$s to %3$s</string>
+    <string name="folders_progress_copying">Copying %1$s of %2$s to %3$s</string>
+    <string name="folders_stop">Stop</string>
+    <string name="folders_result_title_move">Moved %1$s · %2$s didn’t move</string>
+    <string name="folders_result_title_copy">Copied %1$s · %2$s didn’t copy</string>
+    <string name="folders_result_body">Those photos haven’t changed. They stay selected so you can try again.</string>
+    <string name="folders_result_body_cross">Copied; the originals are still where they were. Nothing was lost.</string>
+    <string name="folders_retry">Retry %1$s</string>
+    <string name="folders_done">Done</string>
+    <string name="folders_close">Close</string>
+    <string name="folders_cancel">Cancel</string>
+    <string name="folders_save">Save</string>
+
+    <!-- Messages -->
+    <string name="folders_undo">Undo</string>
+    <string name="folders_msg_excluded">%1$s hidden from Gallery</string>
+    <string name="folders_msg_collection_created">Created %1$s</string>
+    <string name="folders_msg_collection_deleted">Deleted %1$s</string>
+    <plurals name="folders_msg_trashed">
+        <item quantity="one">%1$s item moved to Trash</item>
+        <item quantity="other">%1$s items moved to Trash</item>
+    </plurals>
+    <plurals name="folders_msg_restored">
+        <item quantity="one">%1$s item restored</item>
+        <item quantity="other">%1$s items restored</item>
+    </plurals>
+    <plurals name="folders_msg_deleted_forever">
+        <item quantity="one">%1$s item deleted for good</item>
+        <item quantity="other">%1$s items deleted for good</item>
+    </plurals>
+    <string name="folders_msg_trash_emptied">Trash emptied</string>
+    <plurals name="folders_msg_added_to_collection">
+        <item quantity="one">%1$s photo added to %2$s</item>
+        <item quantity="other">%1$s photos added to %2$s</item>
+    </plurals>
+    <plurals name="folders_msg_removed_from_collection">
+        <item quantity="one">%1$s photo removed from %2$s</item>
+        <item quantity="other">%1$s photos removed from %2$s</item>
+    </plurals>
+    <plurals name="folders_msg_moved">
+        <item quantity="one">%1$s photo moved to %2$s</item>
+        <item quantity="other">%1$s photos moved to %2$s</item>
+    </plurals>
+    <plurals name="folders_msg_copied">
+        <item quantity="one">%1$s photo copied to %2$s</item>
+        <item quantity="other">%1$s photos copied to %2$s</item>
+    </plurals>
+    <string name="folders_msg_consent_declined">Nothing was changed.</string>
+    <string name="folders_error_access">Gallery no longer has access to those photos.</string>
+    <string name="folders_error_source">That storage isn’t connected. Nothing was changed.</string>
+    <string name="folders_error_not_found">Gallery couldn’t find that anymore.</string>
+    <string name="folders_error_no_space">Not enough space. Nothing was changed.</string>
+    <string name="folders_error_io">Something went wrong. Nothing was lost.</string>
+
+    <!-- Recently deleted -->
+    <plurals name="folders_trash_subtitle">
+        <item quantity="one">%1$s item · kept for 30 days</item>
+        <item quantity="other">%1$s items · kept for 30 days</item>
+    </plurals>
+    <string name="folders_trash_empty_title">Trash is empty</string>
+    <string name="folders_trash_empty_body">Photos you trash stay here for 30 days, then go for good. Photos on an SD card use that card’s own trash.</string>
+    <string name="folders_recent_activity">Recent file activity</string>
+    <plurals name="folders_days_left">
+        <item quantity="one">%1$s day left</item>
+        <item quantity="other">%1$s days left</item>
+    </plurals>
+    <string name="folders_expires_today">Goes today</string>
+    <string name="folders_restore">Restore</string>
+    <string name="folders_delete_forever">Delete forever</string>
+    <plurals name="folders_delete_forever_title">
+        <item quantity="one">Delete %1$s item forever?</item>
+        <item quantity="other">Delete %1$s items forever?</item>
+    </plurals>
+    <string name="folders_delete_forever_body">This can’t be undone.</string>
+    <string name="folders_empty_trash_action">Empty</string>
+    <string name="folders_empty_trash_title">Empty Trash?</string>
+    <string name="folders_empty_trash_body">Everything in Recently deleted goes for good. This can’t be undone.</string>
+    <string name="folders_empty_trash_confirm">Empty Trash</string>
+
+    <!-- Sources and recovery -->
+    <string name="folders_sources_title">Sources</string>
+    <string name="folders_storage_internal">Internal storage</string>
+    <string name="folders_storage_reading">Checking…</string>
+    <string name="folders_storage_status">%1$s available of %2$s</string>
+    <string name="folders_storage_used">Storage used</string>
+    <plurals name="folders_source_status">
+        <item quantity="one">%1$s folders · %2$s item</item>
+        <item quantity="other">%1$s folders · %2$s items</item>
+    </plurals>
+    <string name="folders_source_unavailable">Unavailable</string>
+    <string name="folders_source_unavailable_help">Its photos remain listed. Reconnect it to open them.</string>
+    <string name="folders_access_title">Photo access</string>
+    <string name="folders_access_full">All photos</string>
+    <string name="folders_access_partial">Selected photos</string>
+    <string name="folders_access_none">No access</string>
+    <string name="folders_indexing_title">Photo understanding</string>
+    <string name="folders_indexing_idle">Nothing to do right now</string>
+    <string name="folders_indexing_running">Learning your photos quietly</string>
+    <string name="folders_indexing_finishing">Finishing now</string>
+    <string name="folders_indexing_complete">Ready</string>
+    <string name="folders_indexing_paused">Paused</string>
+    <string name="folders_indexing_counts">%1$s of %2$s accessible photos</string>
+    <string name="folders_indexing_resume">Resume when ready</string>
+    <string name="folders_wait_charger">Waiting for a charger</string>
+    <string name="folders_wait_battery">Paused: battery is low</string>
+    <string name="folders_wait_power_saver">Paused: battery saver is on</string>
+    <string name="folders_wait_thermal">Paused to keep your phone cool</string>
+    <string name="folders_wait_in_use">Paused while you use your phone</string>
+    <string name="folders_wait_model">Waiting for the model download</string>
+    <string name="folders_wait_consent">Needs your permission</string>
+    <string name="folders_wait_storage">Paused: storage is almost full</string>
+    <string name="folders_activity_empty">Moves, copies and restores appear here.</string>
+    <string name="folders_activity_move_stopped">Move to %1$s stopped after %2$s of %3$s</string>
+    <string name="folders_activity_copy_stopped">Copy to %1$s stopped after %2$s of %3$s</string>
+    <string name="folders_activity_finish">Finish %1$s</string>
+    <string name="folders_trash_capability_default">Recoverable where the storage supports it.</string>
+    <string name="folders_trash_capability_has">%1$s: kept for 30 days, then deleted.</string>
+    <string name="folders_trash_capability_none">%1$s: no Trash. Deleting here is permanent.</string>
+</resources>
