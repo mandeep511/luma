@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery · Photo details explorations</title>
+<link rel="stylesheet" href="../tokens.css">
+<style>
+  /* ---------- page ---------- */
+  body { min-height: 100dvh; }
+  .page { display: grid; grid-template-columns: minmax(440px, 1fr) minmax(340px, 460px); gap: 48px; max-width: 1180px; margin: 0 auto; padding: 32px 32px 64px; align-items: start; }
+  .stage { display: grid; justify-items: center; gap: 16px; position: sticky; top: 24px; }
+  .notes h1 { font: var(--type-headline); margin: 0 0 4px; }
+  .notes .lede { color: var(--secondary); margin: 0 0 24px; max-width: 52ch; }
+  .ctl { display: grid; gap: 8px; margin-bottom: 20px; }
+  .ctl label, .ctl .lbl { font: 500 12px/16px var(--font-sans); color: var(--secondary); }
+  .seg { display: inline-grid; grid-auto-flow: column; background: var(--surface); border: 1px solid var(--divider); border-radius: 14px; padding: 3px; gap: 2px; }
+  .seg button { font: 500 14px/20px var(--font-sans); color: var(--content); border: 0; background: transparent; padding: 8px 14px; border-radius: 11px; cursor: pointer; min-height: 40px; }
+  .seg button[aria-pressed="true"] { background: var(--sand); }
+  .seg button:focus-visible, select:focus-visible, .btn:focus-visible, .phone button:focus-visible, .phone [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  select { font: 400 14px/20px var(--font-sans); color: var(--content); background: var(--surface); border: 1px solid var(--outline); border-radius: 12px; padding: 10px 12px; min-height: 44px; }
+  .btn { font: 500 14px/20px var(--font-sans); color: var(--content); background: var(--sand); border: 0; border-radius: 999px; padding: 10px 16px; cursor: pointer; min-height: 40px; }
+  .btn.ghost { background: transparent; border: 1px solid var(--outline); }
+  .btn:active { transform: scale(.98); }
+  .row-ctl { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .direction-note { background: var(--surface); border: 1px solid var(--divider); border-radius: 16px; padding: 20px; margin-top: 8px; }
+  .direction-note h2 { font: var(--type-section); margin: 0 0 6px; }
+  .direction-note p { margin: 0 0 10px; max-width: 60ch; }
+  .direction-note .verdict { color: var(--accent); font-weight: 500; }
+  .hint { color: var(--secondary); font: var(--type-caption); }
+  @media (max-width: 960px) { .page { grid-template-columns: 1fr; } .stage { position: static; } }
+
+  /* ---------- phone ---------- */
+  .phone { --p: 0; touch-action: none; user-select: none; -webkit-user-select: none; isolation: isolate; }
+  html.dark .phone { box-shadow: 0 0 0 10px #050403, 0 30px 80px rgba(0,0,0,.5); }
+  .statusbar { position: absolute; inset: 0 0 auto 0; height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font: 500 14px/20px var(--font-sans); z-index: 30; color: var(--content); pointer-events: none; }
+  .statusbar .sys { display: flex; gap: 6px; align-items: center; }
+  .viewer-top { position: absolute; top: 36px; left: 0; right: 0; height: 56px; display: flex; align-items: center; padding: 0 4px; z-index: 20; transition: opacity var(--t-tab) var(--ease-standard); }
+  .viewer-top .date { font: var(--type-title); flex: 1; padding-left: 4px; background: none; border: 0; color: var(--content); text-align: left; cursor: pointer; min-height: 48px; border-radius: 12px; }
+  .icon-btn { width: 48px; height: 48px; display: grid; place-items: center; border: 0; background: transparent; color: var(--content); border-radius: 999px; cursor: pointer; }
+  .icon-btn:active { background: color-mix(in srgb, var(--content) 9%, transparent); }
+  .viewer-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: var(--surface); display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px 8px 24px; z-index: 20; border-top: 1px solid var(--chrome-edge); transition: opacity var(--t-tab) var(--ease-standard); }
+  .viewer-bottom button { border: 0; background: none; color: var(--content); display: grid; justify-items: center; gap: 4px; font: 400 13px/16px var(--font-sans); cursor: pointer; border-radius: 16px; padding-top: 6px; }
+  .viewer-bottom button:active { background: color-mix(in srgb, var(--content) 9%, transparent); }
+  .grab-hint { position: absolute; left: 50%; bottom: 100px; width: 36px; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--content) 28%, transparent); transform: translateX(-50%); z-index: 21; opacity: calc(1 - var(--p) * 4); }
+  #photo { position: absolute; left: 0; top: 0; width: 412px; transform-origin: 0 0; z-index: 5; overflow: hidden; will-change: transform; box-shadow: 0 calc(var(--p) * 18px) calc(var(--p) * 40px) -18px rgba(70,45,20,calc(var(--p) * .45)); }
+  html.dark #photo { box-shadow: 0 0 0 calc(var(--p) * 1px) var(--chrome-edge); }
+  #photo svg { display: block; width: 100%; height: auto; }
+  .face-ring { fill: none; stroke: #FFFCF6; stroke-width: 2; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity 180ms var(--ease-standard); }
+  .face-ring.on { opacity: 1; }
+  .obj-ring { fill: rgba(255,252,246,.08); stroke: #FFFCF6; stroke-width: 1.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity 180ms var(--ease-standard); }
+  .obj-ring.on { opacity: 1; }
+  .scrim-top { position: absolute; inset: 0 0 auto 0; height: 92px; padding: 36px 4px 0; display: flex; align-items: center; gap: 4px; background: var(--surface-raised); z-index: 26; opacity: 0; pointer-events: none; border-bottom: 1px solid var(--divider); font: var(--type-title); }
+  .scrim-top span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 16px; }
+
+  /* ---------- sheets ---------- */
+  .sheet { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; z-index: 10; pointer-events: none; scrollbar-width: none; overscroll-behavior: contain; }
+  .sheet::-webkit-scrollbar { display: none; }
+  .sheet.live { pointer-events: auto; }
+  .sheet .spacer { height: 444px; }
+  .paper { background: var(--surface-raised); border-radius: 24px 24px 0 0; min-height: 520px; padding: 8px 0 48px; box-shadow: 0 -1px 0 var(--chrome-edge); }
+  html:not(.dark) .paper { box-shadow: 0 -12px 32px -20px rgba(70,45,20,.35); }
+  .grabber { width: 32px; height: 4px; border-radius: 4px; background: var(--outline); opacity: .5; margin: 0 auto 16px; }
+  .pad { padding: 0 24px; }
+
+  /* A: story */
+  .story-h { font: var(--type-headline); letter-spacing: -.2px; margin: 0; text-wrap: balance; }
+  .story-with { color: var(--secondary); margin: 6px 0 0; }
+  .story-with a, .link { color: var(--accent); text-decoration: none; font-weight: 500; cursor: pointer; }
+  .ai-line { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: var(--sand); color: var(--content); cursor: pointer; border: 0; width: 100%; text-align: left; font: inherit; }
+  .ai-line .t { font: 500 14px/20px var(--font-sans); }
+  .ai-line .s { color: var(--secondary-on-tint); font: var(--type-caption); }
+  .when { margin-top: 18px; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: baseline; border: 0; background: none; padding: 0; text-align: left; color: inherit; font: inherit; width: 100%; cursor: pointer; }
+  .tag { font: 500 11px/14px var(--font-sans); letter-spacing: .2px; padding: 3px 8px; border-radius: 999px; background: var(--sand); color: var(--content); align-self: center; white-space: nowrap; }
+  .tag.flag { background: transparent; box-shadow: inset 0 0 0 1px var(--outline); }
+  .when .v { font: var(--type-title); }
+  .when .src { grid-column: 2 / 4; color: var(--secondary); font: var(--type-caption); }
+  .flagnote { margin: 10px 0 0; padding: 10px 12px; border-left: 2px solid var(--accent); color: var(--content); font: var(--type-body); background: color-mix(in srgb, var(--sand) 45%, transparent); border-radius: 0 10px 10px 0; }
+  .spec { margin-top: 14px; color: var(--secondary); font: var(--type-body); font-variant-numeric: tabular-nums; }
+  .spec b { color: var(--content); font-weight: 500; }
+  .banner { margin: 0 24px 18px; padding: 14px 16px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--divider); display: grid; grid-template-columns: 24px 1fr; gap: 4px 12px; }
+  .banner .t { font: 500 15px/20px var(--font-sans); }
+  .banner .b { grid-column: 2; color: var(--secondary); }
+  .banner .acts { grid-column: 2; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .chipbtn { font: 500 14px/20px var(--font-sans); border: 0; background: var(--sand); color: var(--content); border-radius: 999px; padding: 8px 14px; min-height: 36px; cursor: pointer; }
+  .chipbtn.out { background: transparent; box-shadow: inset 0 0 0 1px var(--outline); }
+  .chipbtn:disabled { opacity: .45; cursor: not-allowed; }
+  .chipbtn:active:not(:disabled) { transform: scale(.98); }
+  .sec { margin-top: 28px; }
+  .sec-h { display: flex; align-items: center; gap: 10px; padding: 0 24px; min-height: 32px; }
+  .sec-h h3 { font: 500 15px/20px var(--font-sans); margin: 0; flex: 1; }
+  .sec-h .count { color: var(--secondary); font: var(--type-caption); }
+  .map { margin: 10px 24px 0; height: 148px; border-radius: 16px; overflow: hidden; position: relative; cursor: pointer; }
+  .map svg { display: block; width: 100%; height: 100%; }
+  .map .lbl { position: absolute; left: 12px; bottom: 12px; background: var(--surface); padding: 8px 12px; border-radius: 12px; box-shadow: 0 4px 14px -6px rgba(0,0,0,.25); }
+  .map .lbl .n { font: 500 14px/18px var(--font-sans); }
+  .map .lbl .rg { font: var(--type-caption); color: var(--secondary); }
+  .people { display: flex; gap: 16px; padding: 12px 24px 0; overflow-x: auto; scrollbar-width: none; }
+  .person { display: grid; justify-items: center; gap: 6px; width: 72px; border: 0; background: none; color: inherit; cursor: pointer; padding: 4px 0; border-radius: 12px; font: inherit; }
+  .person .face { width: 60px; height: 60px; border-radius: 999px; overflow: hidden; box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 3px var(--divider); }
+  .person.active .face { box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 4px var(--accent); }
+  .person .face svg { width: 100%; height: 100%; display: block; }
+  .person .nm { font: 500 13px/16px var(--font-sans); text-align: center; }
+  .person .st { font: var(--type-caption); color: var(--secondary); margin-top: -4px; }
+  .person.add .face { display: grid; place-items: center; background: transparent; box-shadow: inset 0 0 0 1px var(--outline); color: var(--secondary); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 24px 0; }
+  .chip { font: 400 14px/20px var(--font-sans); padding: 6px 12px; border-radius: 999px; background: transparent; color: var(--content); box-shadow: inset 0 0 0 1px var(--outline); border: 0; cursor: pointer; min-height: 36px; display: inline-flex; align-items: center; gap: 6px; }
+  .chip.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .evidence { padding: 8px 24px 0; color: var(--secondary); font: var(--type-caption); }
+  .quote { margin: 12px 24px 0; padding: 12px 14px; border-radius: 12px; background: var(--canvas); font: 400 14px/22px var(--font-sans); font-variant-numeric: tabular-nums; }
+  .quote mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
+  .rows { margin-top: 8px; }
+  .r { display: grid; grid-template-columns: 24px 1fr auto; gap: 2px 16px; align-items: center; padding: 12px 24px; min-height: 64px; border: 0; background: none; width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+  .r:active { background: color-mix(in srgb, var(--content) 6%, transparent); }
+  .r .ic { color: var(--secondary); grid-row: span 2; align-self: start; padding-top: 2px; }
+  .r .t { font: 500 15px/20px var(--font-sans); }
+  .r .s { color: var(--secondary); grid-column: 2; }
+  .r .tr { grid-row: span 2; color: var(--secondary); display: flex; align-items: center; gap: 6px; }
+  .r .chev { transition: transform var(--t-sheet) var(--ease-standard); }
+  .r[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .r + .r { border-top: 1px solid var(--divider); }
+  .expand { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-sheet) var(--ease-standard); }
+  .expand.open { grid-template-rows: 1fr; }
+  .expand > div { overflow: hidden; }
+  .exp-in { padding: 0 24px 16px 64px; }
+  .kv { display: grid; grid-template-columns: 112px 1fr; gap: 8px 12px; font: var(--type-body); }
+  .kv dt { color: var(--secondary); }
+  .kv dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-word; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+  .steps li { display: grid; grid-template-columns: 12px 1fr auto; gap: 12px; align-items: center; padding: 6px 0; }
+  .steps li .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--accent); justify-self: center; }
+  .steps li.off .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--outline); }
+  .steps li.off .lab { color: var(--secondary); text-decoration: line-through; text-decoration-color: var(--outline); }
+  .steps li .when2 { color: var(--secondary); font: var(--type-caption); }
+  .thumbs { display: flex; gap: 6px; margin-top: 4px; }
+  .thumbs .th { width: 56px; height: 56px; border-radius: 8px; overflow: hidden; position: relative; }
+  .thumbs .th svg { width: 100%; height: 100%; display: block; }
+  .thumbs .th.cur { box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 3.5px var(--selection-stroke); }
+  .switchrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center; padding: 14px 24px 0; }
+  .switchrow .t { font: 500 14px/20px var(--font-sans); }
+  .switchrow .s { color: var(--secondary); font: var(--type-caption); grid-column: 1; }
+  .sw { width: 52px; height: 32px; border-radius: 99px; position: relative; border: 0; cursor: pointer; background: transparent; box-shadow: inset 0 0 0 2px var(--outline); grid-row: span 2; }
+  .sw::after { content: ""; position: absolute; top: 8px; left: 8px; width: 16px; height: 16px; border-radius: 99px; background: var(--outline); transition: all 180ms var(--ease-standard); }
+  .sw[aria-checked="true"] { background: var(--sand); box-shadow: inset 0 0 0 2px var(--accent); }
+  .sw[aria-checked="true"]::after { left: 24px; top: 4px; width: 24px; height: 24px; background: var(--content); }
+  .acts-row { display: flex; gap: 8px; padding: 12px 24px 0; flex-wrap: wrap; }
+  .empty-line { padding: 24px 24px 0; color: var(--secondary); font: var(--type-body); }
+  .pending { margin: 12px 24px 0; padding: 12px 14px; border-radius: 12px; background: var(--canvas); color: var(--secondary); display: grid; gap: 8px; }
+  .bar { height: 4px; border-radius: 4px; background: var(--divider); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+  .tier { font: 500 11px/14px var(--font-sans); padding: 2px 7px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--outline); color: var(--secondary); }
+  .tier.v { box-shadow: none; background: var(--sand); color: var(--content); }
+  .footer-note { padding: 28px 24px 0; color: var(--secondary); font: var(--type-caption); }
+
+  /* B: ledger */
+  .ledger-head { display: grid; grid-template-columns: 72px 1fr; gap: 16px; padding: 108px 16px 16px; align-items: end; }
+  .ledger-head .hph { height: 96px; }
+  .ledger-head h2 { font: var(--type-title); margin: 0; }
+  .ledger-head p { margin: 2px 0 0; color: var(--secondary); font: var(--type-caption); word-break: break-all; }
+  .lg { margin: 0 16px 12px; background: var(--surface); border-radius: 16px; overflow: hidden; }
+  html.dark .lg { background: var(--surface); }
+  .lg h4 { margin: 0; padding: 12px 16px 4px; font: 500 12px/16px var(--font-sans); color: var(--secondary); }
+  .lg .li { display: grid; grid-template-columns: 104px 1fr; gap: 12px; padding: 10px 16px; font: var(--type-body); font-variant-numeric: tabular-nums; }
+  .lg .li + .li { border-top: 1px solid var(--divider); }
+  .lg .li .k { color: var(--secondary); }
+  .lg .li .v small { display: block; color: var(--secondary); font: var(--type-caption); }
+  .sheetB { background: var(--canvas); }
+  .sheetB .closeB { position: absolute; }
+
+  /* C: margin notes */
+  .annot { position: absolute; inset: 0; z-index: 8; pointer-events: none; opacity: var(--p); }
+  .note { position: absolute; transform: translate(-50%, 0); background: rgba(255,252,246,.94); color: #30261B; font: 500 13px/16px var(--font-sans); padding: 6px 10px; border-radius: 999px; white-space: nowrap; pointer-events: auto; border: 0; cursor: pointer; box-shadow: 0 4px 14px -6px rgba(0,0,0,.35); }
+  .note small { font-weight: 400; color: #786B5C; }
+  .note.q { background: rgba(48,38,27,.78); color: #FFFCF6; }
+  .leader { position: absolute; width: 1px; background: rgba(255,252,246,.85); transform-origin: top; }
+  .cardC { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 12; background: var(--surface-raised); border-radius: 24px; padding: 18px 20px 16px; transform: translateY(calc((1 - var(--p)) * 340px)); box-shadow: 0 18px 40px -16px rgba(40,25,10,.45), 0 0 0 1px var(--chrome-edge); }
+  .cardC h2 { font: var(--type-section); margin: 0; }
+  .cardC .meta { color: var(--secondary); margin-top: 4px; }
+  .cardC .rowc { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+
+  /* overlays */
+  .modal-scrim { position: absolute; inset: 0; background: rgba(30,20,10,.32); z-index: 40; opacity: 0; pointer-events: none; transition: opacity var(--t-sheet) var(--ease-standard); }
+  html.dark .modal-scrim { background: rgba(0,0,0,.56); }
+  .modal-scrim.on { opacity: 1; pointer-events: auto; }
+  .modal { position: absolute; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--surface-overlay); border-radius: 24px 24px 0 0; padding: 8px 0 28px; transform: translateY(105%); transition: transform var(--t-sheet) var(--ease-standard); box-shadow: 0 -1px 0 var(--chrome-edge); }
+  .modal.on { transform: none; }
+  .modal h3 { font: var(--type-section); margin: 0 24px 4px; }
+  .modal p { margin: 0 24px 12px; color: var(--secondary); }
+  .opt { display: grid; grid-template-columns: 24px 1fr; gap: 2px 16px; align-items: center; padding: 12px 24px; min-height: 56px; border: 0; background: none; width: 100%; text-align: left; color: var(--content); font: inherit; cursor: pointer; }
+  .opt:active { background: color-mix(in srgb, var(--content) 6%, transparent); }
+  .opt .t { font: 500 15px/20px var(--font-sans); }
+  .opt .s { grid-column: 2; color: var(--secondary); font: var(--type-caption); }
+  .opt .ic { color: var(--secondary); grid-row: span 2; align-self: start; padding-top: 2px; }
+  .facecrop { width: 88px; height: 88px; border-radius: 16px; overflow: hidden; margin: 4px 24px 14px; }
+  .facecrop svg { width: 100%; height: 100%; display: block; }
+  .snack { position: absolute; left: 12px; right: 12px; bottom: 108px; z-index: 45; background: var(--surface-overlay); color: var(--content); border-radius: 16px; padding: 12px 8px 12px 16px; display: flex; align-items: center; gap: 12px; transform: translateY(20px); opacity: 0; pointer-events: none; transition: all 200ms var(--ease-standard); box-shadow: 0 10px 30px -12px rgba(40,25,10,.4), 0 0 0 1px var(--chrome-edge); }
+  .snack.on { transform: none; opacity: 1; pointer-events: auto; }
+  .snack span { flex: 1; }
+  .snack button { border: 0; background: none; color: var(--accent); font: 500 14px/20px var(--font-sans); padding: 10px 12px; cursor: pointer; border-left: 1px solid var(--divider); }
+  .skel { background: linear-gradient(90deg, var(--divider) 0, color-mix(in srgb, var(--divider) 40%, var(--surface-raised)) 50%, var(--divider) 100%); background-size: 300% 100%; animation: shimmer 1400ms linear infinite; border-radius: 8px; }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+  .reduce * { transition-duration: 1ms !important; animation-duration: 1ms !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="stage">
+    <div class="phone" id="phone" aria-label="Phone prototype">
+      <div class="statusbar"><span>9:30</span><span class="sys">
+        <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true"><path d="M8 11.5 0.5 3.5a10.6 10.6 0 0 1 15 0Z" fill="currentColor"/></svg>
+        <svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true"><path d="M13 0.5v11H1.5Z" fill="currentColor"/></svg>
+        <svg width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><rect x=".5" y="1.5" width="7" height="11" rx="1.5" fill="currentColor"/><rect x="2.5" y="0" width="3" height="2" rx=".5" fill="currentColor"/></svg>
+      </span></div>
+
+      <div id="photo" aria-hidden="true"></div>
+      <div class="scrim-top" id="scrimTop"><button class="icon-btn" data-close aria-label="Back to photo" id="topBack"></button><span id="topTitle"></span></div>
+      <div class="annot" id="annot"></div>
+
+      <div class="viewer-top" id="vTop">
+        <button class="icon-btn" id="backBtn" aria-label="Back"></button>
+        <button class="date" id="dateBtn" aria-label="Show details">24 Aug 2026</button>
+        <button class="icon-btn" aria-label="More options" data-ico="more"></button>
+      </div>
+      <div class="grab-hint" aria-hidden="true"></div>
+      <nav class="viewer-bottom" id="vBottom" aria-label="Photo actions">
+        <button data-act="share"><span data-ico="share"></span>Share</button>
+        <button data-act="edit"><span data-ico="edit"></span>Edit</button>
+        <button data-act="fav"><span data-ico="heart"></span>Favourite</button>
+        <button data-act="more" id="moreBtn"><span data-ico="more"></span>More</button>
+      </nav>
+
+      <div class="sheet" id="sheetA" role="region" aria-label="Photo details"></div>
+      <div class="sheet sheetB" id="sheetB" role="region" aria-label="Photo details"></div>
+      <div class="cardC" id="cardC" role="region" aria-label="Photo summary"></div>
+
+      <div class="modal-scrim" id="mScrim"></div>
+      <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
+      <div class="snack" id="snack" role="status"><span id="snackT"></span><button id="snackB">Undo</button></div>
+    </div>
+    <div class="row-ctl">
+      <button class="btn" id="toggleDetails">Swipe up: show details</button>
+      <span class="hint">Or drag the photo upward. Drag the photo area down, or press Back, to return.</span>
+    </div>
+  </div>
+
+  <aside class="notes">
+    <h1>Photo details</h1>
+    <p class="lede">Swipe up on a photo and Gallery tells you what it knows, starting with a sentence a person would say and ending with every byte. Each fact says where it came from.</p>
+
+    <div class="ctl"><span class="lbl">Direction</span>
+      <div class="seg" id="dirSeg" role="group" aria-label="Direction">
+        <button data-dir="A" aria-pressed="true">A · Story</button>
+        <button data-dir="B" aria-pressed="false">B · Ledger</button>
+        <button data-dir="C" aria-pressed="false">C · Margin notes</button>
+      </div>
+    </div>
+    <div class="ctl"><label for="scn">Photo</label>
+      <select id="scn"></select>
+    </div>
+    <div class="ctl"><label for="prov">AI info state</label>
+      <select id="prov"></select>
+      <span class="hint">Each photo opens in its natural state. Override it to see every AI-info state on any photo.</span>
+    </div>
+    <div class="ctl"><span class="lbl">Theme and motion</span>
+      <div class="row-ctl">
+        <div class="seg" id="themeSeg" role="group" aria-label="Theme"><button data-theme="light" aria-pressed="true">Pearl</button><button data-theme="dark" aria-pressed="false">Umber night</button></div>
+        <div class="seg" id="motionSeg" role="group" aria-label="Motion"><button data-m="full" aria-pressed="true">Motion</button><button data-m="reduced" aria-pressed="false">Reduced</button></div>
+      </div>
+    </div>
+    <div class="direction-note" id="dirNote"></div>
+  </aside>
+</div>
+
+<script>
+/* ============ icons (24 grid, 1.6 stroke, mirrors LumaIcons) ============ */
+const I = {
+  back:'<path d="M20 12H5M11 5l-7 7 7 7"/>',
+  more:'<circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/>',
+  share:'<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1"/>',
+  edit:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/><path d="M4 12h4M12 12h8"/><circle cx="10" cy="12" r="2"/>',
+  heart:'<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z"/>',
+  clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  pin:'<path d="M12 21s6.5-6.1 6.5-11.2a6.5 6.5 0 0 0-13 0C5.5 14.9 12 21 12 21Z"/><circle cx="12" cy="9.8" r="2.3"/>',
+  camera:'<path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3v10H4Z"/><circle cx="12" cy="13.3" r="3.4"/>',
+  people:'<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.8 14.2c2.4 0 4.1 1.5 4.7 4.3"/>',
+  eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  folder:'<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/>',
+  history:'<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/><path d="M12 8v4.2l2.8 1.8"/>',
+  copies:'<rect x="8" y="8" width="11.5" height="11.5" rx="2"/><path d="M5 15.5V6.5a2 2 0 0 1 2-2h8.5"/>',
+  sparkle:'<path d="M12 3.5c.7 4.4 2.6 6.3 7 7-4.4.7-6.3 2.6-7 7-.7-4.4-2.6-6.3-7-7 4.4-.7 6.3-2.6 7-7Z"/><path d="M18.5 3.5v3M17 5h3"/>',
+  seal:'<path d="M12 3.5 18.5 6v5.5c0 4-2.8 7.2-6.5 8.5-3.7-1.3-6.5-4.5-6.5-8.5V6Z"/><path d="m9 12 2.2 2.2L15.3 10"/>',
+  sealq:'<path d="M12 3.5 18.5 6v5.5c0 4-2.8 7.2-6.5 8.5-3.7-1.3-6.5-4.5-6.5-8.5V6Z"/><path d="M10.2 10a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"/><circle cx="12" cy="15.6" r=".6" fill="currentColor"/>',
+  file:'<path d="M6.5 3.5h7l4 4v13h-11Z"/><path d="M13.5 3.5v4h4"/>',
+  chev:'<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>',
+  right:'<path d="m9.5 6 6 6-6 6"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  text:'<path d="M5 6.5V5h14v1.5M12 5v14M9 19h6"/>',
+  check:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  close:'<path d="M6 6l12 12M18 6 6 18"/>',
+  swap:'<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
+  warn:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5"/><circle cx="12" cy="16.2" r=".7" fill="currentColor"/>',
+  sd:'<path d="M8 3.5h8.5a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V8.5Z"/><path d="M10 3.5V7M13 3.5V7M16 3.5V7"/>',
+  cloud:'<path d="M7 18.5a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10a4.3 4.3 0 0 1-.5 8.5Z"/>',
+  ext:'<path d="M13.5 4.5h6v6M19.5 4.5l-8 8M18 14v5.5h-13.5V6H10"/>',
+  undo:'<path d="M9 7 4.5 11.5 9 16"/><path d="M4.5 11.5H14a5.5 5.5 0 0 1 0 11h-2"/>',
+  map:'<path d="m3.5 6.5 5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2Z"/><path d="M9 4.5v13M15 6.5v13"/>',
+  hanger:'<path d="M12 7.5a2 2 0 1 1 2-2c0 1-.8 1.4-1.4 1.8-.4.3-.6.6-.6 1V9l8.3 6.2c.8.6.4 1.8-.6 1.8H4.3c-1 0-1.4-1.2-.6-1.8L12 9"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+};
+const ico = (n, s=24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]||''}</svg>`;
+document.querySelectorAll('[data-ico]').forEach(e => e.innerHTML = ico(e.dataset.ico));
+document.getElementById('backBtn').innerHTML = ico('back'); document.getElementById('topBack').innerHTML = ico('back');
+
+/* ============ photo art (abstract, no external images) ============ */
+const ART = {
+ beach: (crop) => `<svg viewBox="${crop||'0 0 300 400'}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E9B98F"/><stop offset=".45" stop-color="#F1A66E"/><stop offset=".62" stop-color="#F6C48A"/></linearGradient>
+  <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B98A73"/><stop offset="1" stop-color="#8E7468"/></linearGradient>
+  <linearGradient id="sand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D7AE86"/><stop offset="1" stop-color="#B98C66"/></linearGradient>
+  <radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFF4D8"/><stop offset=".4" stop-color="#FFE0A6" stop-opacity=".9"/><stop offset="1" stop-color="#F6B57A" stop-opacity="0"/></radialGradient>
+  <linearGradient id="shirt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F8F1E6"/><stop offset="1" stop-color="#E2D3C0"/></linearGradient></defs>
+  <rect width="300" height="400" fill="url(#sky)"/>
+  <circle cx="92" cy="146" r="46" fill="url(#sun)"/><circle cx="92" cy="146" r="7" fill="#FFF6E2"/>
+  <path d="M30 90c30-8 60-6 90 0M150 70c30-6 70-4 110 4M60 118c26-4 50-3 74 2" stroke="#F7D2B0" stroke-width="3" stroke-linecap="round" fill="none" opacity=".7"/>
+  <rect y="172" width="300" height="70" fill="url(#sea)"/>
+  <path d="M0 186h300M0 200h300M0 216h300M0 230h300" stroke="#E7C3A2" stroke-width="1" opacity=".35"/>
+  <path d="M60 178h70" stroke="#FFE7C2" stroke-width="2" opacity=".8"/>
+  <path d="M0 236c60-10 140-12 300-4v168H0Z" fill="url(#sand)"/>
+  <g fill="#4A3527" opacity=".85"><path d="M262 400V150c0-8 3-14 6-20" stroke="#4A3527" stroke-width="4" fill="none"/>
+  <path d="M268 130c-14-10-30-10-44-2 14-2 28 0 42 6ZM268 130c10-14 24-20 36-18-12 4-24 10-34 20ZM268 130c-4-16-14-26-28-30 10 8 18 18 24 32Z"/>
+  <path d="M232 400V190c0-6 2-10 4-14" stroke="#4A3527" stroke-width="3" fill="none"/><path d="M236 176c-10-8-22-8-32-2 10-1 20 0 30 4ZM236 176c8-10 18-14 26-12-8 3-16 7-24 14Z"/></g>
+  <g><path d="M70 214c4-10 12-14 18-14s12 6 12 16l2 30H70Z" fill="#5E4434" opacity=".9"/><circle cx="85" cy="194" r="9" fill="#6A4B38"/></g>
+  <path d="M150 400c-8-60 4-140 52-150 44 6 60 70 56 150Z" fill="url(#shirt)"/>
+  <path d="M206 240c-6 22-4 60 4 110" stroke="#D9C7B0" stroke-width="2" fill="none"/>
+  <ellipse cx="204" cy="196" rx="24" ry="28" fill="#A8745A"/>
+  <path d="M176 196c-4-30 14-46 32-44 22 2 32 20 26 44-6-12-16-20-30-20s-22 8-28 20Z" fill="#2E2019"/>
+  <path d="M178 200c-6 16-4 34 6 46M234 196c6 14 4 30-4 44" stroke="#2E2019" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <ellipse class="face-ring" id="ring-asha" cx="205" cy="198" rx="30" ry="34"/>
+  <ellipse class="face-ring" id="ring-u1" cx="85" cy="196" rx="15" ry="17"/>
+  <rect class="obj-ring" id="ring-shirt" x="146" y="246" width="116" height="152" rx="10"/>
+  <rect class="obj-ring" id="ring-palm" x="200" y="104" width="100" height="120" rx="10"/>
+  <rect class="obj-ring" id="ring-sea" x="4" y="172" width="292" height="66" rx="8"/>
+ </svg>`,
+ screenshot: (crop) => `<svg viewBox="${crop||'0 0 300 400'}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <rect width="300" height="400" fill="#F2F1EE"/><rect width="300" height="54" fill="#1F3B73"/>
+  <rect x="20" y="22" width="80" height="10" rx="3" fill="#fff" opacity=".9"/>
+  <rect x="20" y="72" width="260" height="250" rx="14" fill="#fff"/>
+  <rect x="38" y="92" width="60" height="22" rx="4" fill="#1F3B73"/><rect x="200" y="92" width="62" height="22" rx="4" fill="#1F3B73"/>
+  <path d="M110 103h80" stroke="#9AA5BE" stroke-dasharray="3 4"/>
+  <rect x="38" y="132" width="90" height="8" rx="3" fill="#C9CED9"/><rect x="172" y="132" width="90" height="8" rx="3" fill="#C9CED9"/>
+  <rect x="38" y="160" width="54" height="14" rx="3" fill="#2C3445"/><rect x="120" y="160" width="54" height="14" rx="3" fill="#2C3445"/><rect x="204" y="160" width="58" height="14" rx="3" fill="#2C3445"/>
+  <path d="M36 196h228" stroke="#E2E5EC" stroke-dasharray="5 4"/>
+  <g transform="translate(110 210)" fill="#2C3445"><rect width="80" height="80" fill="#fff"/>${Array.from({length:64},(_,i)=>((i*37)%5<2)?`<rect x="${(i%8)*10}" y="${Math.floor(i/8)*10}" width="10" height="10"/>`:'').join('')}<rect width="24" height="24" fill="none" stroke="#2C3445" stroke-width="5"/><rect x="56" width="24" height="24" fill="none" stroke="#2C3445" stroke-width="5"/><rect y="56" width="24" height="24" fill="none" stroke="#2C3445" stroke-width="5"/></g>
+  <rect x="20" y="340" width="260" height="40" rx="20" fill="#1F3B73"/>
+  <rect class="obj-ring" id="ring-qr" x="104" y="204" width="92" height="92" rx="8"/>
+ </svg>`,
+ city: (crop) => `<svg viewBox="${crop||'0 0 300 400'}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <defs><linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4566"/><stop offset=".6" stop-color="#A76F6A"/><stop offset="1" stop-color="#E3A777"/></linearGradient></defs>
+  <rect width="300" height="400" fill="url(#dusk)"/>
+  <g fill="#231B1C">${[[0,250,40],[36,220,30],[62,270,46],[104,200,34],[134,240,50],[180,180,30],[206,230,44],[246,210,54]].map(([x,y,w])=>`<rect x="${x}" y="${y}" width="${w}" height="${400-y}"/>`).join('')}</g>
+  <g fill="#F4C97C" opacity=".9">${Array.from({length:40},(_,i)=>`<rect x="${8+(i*29)%280}" y="${230+((i*53)%150)}" width="4" height="5"/>`).join('')}</g>
+  <rect y="360" width="300" height="40" fill="#1A1415"/>
+  <circle cx="226" cy="70" r="14" fill="#F7E3C4" opacity=".85"/>
+ </svg>`,
+ flatlay: (crop) => `<svg viewBox="${crop||'0 0 300 400'}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <rect width="300" height="400" fill="#E9DCCB"/><rect width="300" height="400" fill="url(#none)"/>
+  <path d="M84 52l-46 26 14 40 20-8v86h108v-86l20 8 14-40-46-26c-6 14-20 22-42 22s-36-8-42-22Z" fill="#F7F1E7" stroke="#D8CBB8"/>
+  <path d="M126 74v120" stroke="#D8CBB8"/>
+  <path d="M108 214h84l10 160h-40l-12-120-12 120H98Z" fill="#5A7392"/><path d="M150 214v40" stroke="#48607D"/>
+  <g fill="#9A6A45"><rect x="210" y="300" width="34" height="78" rx="16"/><rect x="250" y="292" width="34" height="78" rx="16"/></g>
+  <g stroke="#7A5233" stroke-width="5" fill="none"><path d="M212 322h30M252 314h30"/></g>
+ </svg>`,
+ dunes: (crop) => `<svg viewBox="${crop||'0 0 300 400'}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <defs><linearGradient id="nsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B2A44"/><stop offset="1" stop-color="#8C6A7E"/></linearGradient></defs>
+  <rect width="300" height="400" fill="url(#nsky)"/><circle cx="196" cy="120" r="54" fill="#F3E6CF"/><circle cx="214" cy="108" r="54" fill="#2F2D47" opacity=".18"/>
+  <path d="M0 260c60-40 120-40 170-10s90 20 130-10v160H0Z" fill="#C79A72"/><path d="M0 300c80-30 150-20 200 10s70 10 100-6v96H0Z" fill="#A9795A"/><path d="M0 350c90-20 180-10 300 0v50H0Z" fill="#8C5F45"/>
+  <g fill="#3B2A2A"><rect x="88" y="268" width="5" height="22"/><circle cx="90.5" cy="264" r="4"/></g>
+ </svg>`,
+};
+const corruptArt = () => ART.beach().replace('</svg>', `<rect y="232" width="300" height="168" fill="#8F8578"/><rect y="232" width="300" height="3" fill="#6F6254"/></svg>`);
+
+/* ============ scenarios ============ */
+const SC = {
+ camera: {
+  label:'Camera photo on the beach (full metadata)', art:'beach', date:'24 Aug 2026', prov:'NO_SIGNALS',
+  headline:'Saturday evening on Baga Beach', withLine:'With <a data-p="asha">Asha</a> and one person you haven\'t named',
+  when:{tag:'Taken', v:'6:27 pm, Sat 24 Aug 2026', src:'From the camera\'s clock, India time (UTC+5:30)', rows:[['Taken','24 Aug 2026, 6:27:34 pm'],['Source','Camera clock (EXIF DateTimeOriginal)'],['Time zone','UTC+5:30, recorded by the camera'],['Added','24 Aug 2026, 6:27 pm'],['Modified','24 Aug 2026, 6:27 pm']]},
+  spec:'<b>Pixel 9</b>, main camera<br>25 mm equiv., ƒ/1.68, 1/1250 s, ISO 45<br>12.2 MP, 3.8 MB, JPEG with Ultra HDR',
+  place:{n:'Baga Beach', r:'Goa, India', coords:'15.5553° N, 73.7517° E', acc:'Within 12 m, GPS from the camera'},
+  people:[{id:'asha', n:'Asha', st:'Named', ring:'ring-asha', crop:'176 160 58 64'},{id:'u1', n:'Not named', st:'Who is this?', ring:'ring-u1', crop:'68 176 34 40', unnamed:true}],
+  things:[['Sunset','ring-sea'],['Sea','ring-sea'],['Palm trees','ring-palm'],['Linen shirt','ring-shirt'],['Sand',null]],
+  text:null,
+  similar:{n:4, note:'4 shots from the same minute', copies:'1 exact copy in Downloads'},
+  lives:{folder:'Camera', where:'Internal storage, DCIM/Camera', cols:['Goa 2026','Favourites']},
+  edits:{when:'Edited in Gallery on 25 Aug', steps:[['Crop to 4:3','25 Aug, 8:02 am'],['Straighten −1.2°','25 Aug, 8:02 am'],['Warmth +8','25 Aug, 8:04 am']], exported:'1 exported copy in Pictures/Gallery'},
+  file:[['Name','PXL_20260824_125734123.jpg'],['Format','JPEG with Ultra HDR gain map'],['Size','3.8 MB (3,984,211 bytes)'],['Resolution','3024 × 4032 (12.2 MP)'],['Colour','Display P3'],['Camera','Google Pixel 9'],['Lens','Main, 6.9 mm (25 mm equiv.)'],['Aperture','ƒ/1.68'],['Shutter','1/1250 s'],['ISO','45'],['Exposure','0 EV, auto'],['Flash','Off, didn\'t fire'],['White balance','Auto'],['Orientation','Stored landscape, shown rotated 90°'],['Path','DCIM/Camera/PXL_20260824_125734123.jpg']],
+ },
+ screenshot: {
+  label:'Screenshot (no camera, no location)', art:'screenshot', date:'21 Aug 2026', prov:'NO_SIGNALS',
+  headline:'Screenshot from IndiGo', withLine:'Contains text you can copy or search',
+  when:{tag:'From file name', flag:true, v:'7:14 am, Wed 21 Aug 2026', src:'PNG files carry no capture date. Gallery read it from the file name.', rows:[['Date','21 Aug 2026, 7:14:02 am'],['Source','File name Screenshot_20260821-071402'],['Time zone','Phone\'s time zone at the time (UTC+5:30)'],['Added','21 Aug 2026, 7:14 am'],['Modified','21 Aug 2026, 7:14 am']]},
+  spec:'<b>Screenshot</b> on this phone<br>1080 × 2424, PNG, 612 KB',
+  place:null, placeWhy:'Screenshots don\'t record a location.',
+  people:[], things:[['Document','ring-qr'],['QR code','ring-qr']],
+  text:{snip:'BLR → GOI · 6E 5312 · Gate 14 · Boarding 07:55 · Seat 14C · PNR <mark>K7QZ2M</mark>', warn:'Looks like it includes a booking code. Share safely can hide it.'},
+  similar:null,
+  lives:{folder:'Screenshots', where:'Internal storage, Pictures/Screenshots', cols:[]},
+  edits:null,
+  file:[['Name','Screenshot_20260821-071402_IndiGo.png'],['Format','PNG'],['Size','612 KB (626,688 bytes)'],['Resolution','1080 × 2424 (2.6 MP)'],['Colour','sRGB'],['Camera','None (screen capture)'],['Path','Pictures/Screenshots/Screenshot_20260821-071402_IndiGo.png']],
+ },
+ whatsapp: {
+  label:'WhatsApp image (metadata removed, not indexed yet)', art:'city', date:'3 Sep 2026', prov:'NO_SIGNALS',
+  headline:'Saved from WhatsApp', withLine:'Arrived on Tuesday night',
+  when:{tag:'Added', flag:true, v:'9:14 pm, Tue 3 Sep 2026', src:'When it arrived on this phone, not when it was taken.', note:'This file has no capture date. Messaging apps usually remove it when sending.', rows:[['Added','3 Sep 2026, 9:14 pm'],['Taken','Not in the file'],['Source','Date added to this phone (MediaStore)'],['Modified','3 Sep 2026, 9:14 pm']], fix:'Set date taken'},
+  spec:'No camera information. WhatsApp removes it when sending.<br>1600 × 1200, JPEG, 214 KB',
+  place:null, placeWhy:'WhatsApp removes the location when sending.',
+  people:'pending', things:'pending', text:null,
+  similar:{n:0, copies:'1 exact copy in Downloads'},
+  lives:{folder:'WhatsApp Images', where:'Internal storage, Android/media/com.whatsapp/WhatsApp/Media', cols:[]},
+  edits:null,
+  file:[['Name','IMG-20260903-WA0017.jpg'],['Format','JPEG'],['Size','214 KB (219,140 bytes)'],['Resolution','1600 × 1200 (1.9 MP)'],['Colour','sRGB (assumed, no profile)'],['Camera','Unknown'],['Path','Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/IMG-20260903-WA0017.jpg']],
+ },
+ generated: {
+  label:'Generated in Gallery (studio preview)', art:'flatlay', date:'6 Oct 2026', prov:'AI_LUMA',
+  headline:'Beach evening, studio preview', withLine:'Made from 3 of your wardrobe items. <a data-go="items">View source items</a>',
+  when:{tag:'Created', v:'8:41 pm, Mon 6 Oct 2026', src:'Recorded by Gallery when the preview was saved', rows:[['Created','6 Oct 2026, 8:41 pm'],['Source','Gallery\'s own record'],['Added','6 Oct 2026, 8:41 pm']]},
+  spec:'<b>Flat-lay preview</b>, OpenRouter with Gemini 3 Pro Image<br>1024 × 1536, PNG, 1.9 MB, saved exactly as returned',
+  place:null, placeWhy:null, people:[], things:[['Linen shirt',null],['Straight jeans',null],['Leather sandals',null]], text:null, similar:null,
+  lives:{folder:'Gallery previews', where:'Internal storage, Pictures/Gallery/Previews', cols:['Outfit: Beach evening']},
+  edits:null,
+  file:[['Name','beach-evening-preview-2.png'],['Format','PNG'],['Size','1.9 MB (1,992,004 bytes)'],['Resolution','1024 × 1536 (1.6 MP)'],['Made with','OpenRouter, Gemini 3 Pro Image'],['Request','6 Oct 2026, 8:40 pm, 3 item cutouts sent'],['Path','Pictures/Gallery/Previews/beach-evening-preview-2.png']],
+ },
+ aidl: {
+  label:'Downloaded AI image with Content Credentials', art:'dunes', date:'5 Oct 2026', prov:'AI_VERIFIED',
+  headline:'Saved to Downloads', withLine:'Added on Sunday afternoon',
+  when:{tag:'Added', flag:true, v:'2:12 pm, Sun 5 Oct 2026', src:'When it was saved to this phone.', note:'No capture date: it wasn\'t taken with a camera. Its Content Credentials say it was created at 2:10 pm the same day.', rows:[['Added','5 Oct 2026, 2:12 pm'],['Created','5 Oct 2026, 2:10 pm, from signed Content Credentials'],['Taken','Not applicable']]},
+  spec:'No camera information<br>1024 × 1536, PNG, 2.4 MB',
+  place:null, placeWhy:'No location in this file.', people:[], things:[['Desert',null],['Moon',null],['Night sky',null]], text:null, similar:null,
+  lives:{folder:'Download', where:'Internal storage, Download', cols:[]}, edits:null,
+  file:[['Name','dunes_moonrise.png'],['Format','PNG with C2PA manifest'],['Size','2.4 MB (2,518,330 bytes)'],['Resolution','1024 × 1536 (1.6 MP)'],['Path','Download/dunes_moonrise.png']],
+ },
+ sd: {
+  label:'Photo on an SD card that isn\'t connected', art:'beach', date:'24 Aug 2026', prov:'NO_SIGNALS', dim:true,
+  banner:{ic:'sd', t:'SD card not connected', b:'Showing details Gallery saved when it last saw this photo, 2 days ago. Reconnect the card to edit, share or move it.', acts:[['Sources',false]]},
+  headline:'Saturday evening on Baga Beach', withLine:'With <a data-p="asha">Asha</a> and one person you haven\'t named',
+  when:{tag:'Taken', v:'6:27 pm, Sat 24 Aug 2026', src:'From the camera\'s clock, India time (UTC+5:30)', rows:[['Taken','24 Aug 2026, 6:27:34 pm'],['Source','Camera clock (EXIF DateTimeOriginal)'],['Last seen','7 Oct 2026, 10:12 am']]},
+  spec:'<b>Pixel 9</b>, main camera<br>25 mm equiv., ƒ/1.68, 1/1250 s, ISO 45<br>12.2 MP, 3.8 MB, JPEG',
+  place:{n:'Baga Beach', r:'Goa, India', coords:'15.5553° N, 73.7517° E', acc:'Within 12 m, GPS from the camera'},
+  people:[{id:'asha', n:'Asha', st:'Named', ring:'ring-asha', crop:'176 160 58 64'},{id:'u1', n:'Not named', st:'Who is this?', ring:'ring-u1', crop:'68 176 34 40', unnamed:true}],
+  things:[['Sunset','ring-sea'],['Sea','ring-sea'],['Palm trees','ring-palm'],['Linen shirt','ring-shirt']], text:null,
+  similar:{n:4, note:'4 shots from the same minute', copies:null},
+  lives:{folder:'DCIM', where:'SD card (not connected), DCIM/Camera', cols:['Goa 2026']},
+  edits:{when:'Edited in Gallery on 25 Aug', steps:[['Crop to 4:3','25 Aug, 8:02 am']], exported:null, locked:'Reconnect the SD card to revert or change edits.'},
+  file:[['Name','PXL_20260824_125734123.jpg'],['Size','3.8 MB'],['Resolution','3024 × 4032 (12.2 MP)'],['Path','SD card, DCIM/Camera/PXL_20260824_125734123.jpg'],['Status','Not connected since 7 Oct, 10:12 am']], disabled:true,
+ },
+ cloud: {
+  label:'Stored in Drive (only a preview on this phone)', art:'city', date:'12 Jun 2026', prov:'NO_SIGNALS',
+  banner:{ic:'cloud', t:'Stored in Drive', b:'Only a preview is on this phone. Camera, location and AI details load when Drive downloads the original (4.2 MB).', acts:[['Download original',false]]},
+  headline:'Thursday evening in Bengaluru', withLine:'From your Drive folder Trips',
+  when:{tag:'Taken', v:'7:48 pm, Thu 12 Jun 2026', src:'Reported by Drive. Gallery will check it against the file.', rows:[['Taken','12 Jun 2026, 7:48 pm (reported by Drive)'],['Source','Document provider, not yet read from the file']]},
+  spec:'Camera details load with the original<br>4032 × 3024, JPEG, 4.2 MB (reported by Drive)',
+  place:null, placeWhy:'Location loads with the original.', people:'remote', things:'remote', text:null, similar:null,
+  lives:{folder:'Trips', where:'Drive, My Drive/Trips/Bengaluru', cols:[]}, edits:null,
+  file:[['Name','IMG_4471.JPG'],['Size','4.2 MB (reported)'],['Source','Google Drive through Android\'s file picker'],['On this phone','Preview only, 412 × 309']],
+ },
+ corrupt: {
+  label:'Corrupt or incomplete file', art:'corrupt', date:'24 Aug 2026', prov:'NO_SIGNALS',
+  banner:{ic:'warn', t:'Gallery can\'t fully open this photo', b:'The file ends early: 1.1 MB of the 3.6 MB it declares. It may still be copying, or a copy was interrupted. Gallery hasn\'t changed it.', acts:[['Try again',false],['Open with…',false],['Show in folder',false]]},
+  headline:'Saturday evening', withLine:'Part of this photo is missing',
+  when:{tag:'Taken', v:'6:31 pm, Sat 24 Aug 2026', src:'Read from the intact start of the file', rows:[['Taken','24 Aug 2026, 6:31:02 pm'],['Source','Camera clock (EXIF, intact)'],['Added','2 Oct 2026, 11:20 am']]},
+  spec:'<b>Pixel 9</b>, main camera<br>Declared 3024 × 4032, JPEG, 1.1 MB of 3.6 MB on disk',
+  place:null, placeWhy:'No location found in the readable part.', people:'skip', things:'skip', text:null, similar:null,
+  lives:{folder:'Restored', where:'Internal storage, Pictures/Restored', cols:[]}, edits:null,
+  file:[['Name','PXL_20260824_130102877.jpg'],['Format','JPEG, truncated after scan 3 of 8'],['Size','1.1 MB on disk, 3.6 MB declared'],['Resolution','3024 × 4032 declared'],['Path','Pictures/Restored/PXL_20260824_130102877.jpg']],
+ },
+};
+
+/* ============ AI info (provenance) ============ */
+const PROV = {
+ AI_VERIFIED:{label:'Verified AI-generated', ic:'sparkle', head:true, t:'Made with AI', s:'Content Credentials from OpenAI, signature valid', body:'Tool: ChatGPT. Signed 5 Oct 2026, 2:10 pm.', ev:[['Content Credentials (C2PA)','Signed by OpenAI, valid, signer trusted','Verified'],['Digital source type','trainedAlgorithmicMedia','Verified']]},
+ AI_EDITED:{label:'AI-edited', ic:'sparkle', head:true, t:'Edited with AI', s:'Generative Edit changed parts of this photo', body:'Content Credentials from Samsung, signature valid. See the edits recorded in the file below.', ev:[['Content Credentials (C2PA)','Signed by Samsung Electronics, valid','Verified'],['Recorded action','Generative Edit, 2 regions','Verified']]},
+ AI_LUMA:{label:'Generated by Gallery', ic:'sparkle', head:true, t:'Generated in Gallery', s:'OpenRouter, Gemini 3 Pro Image, 6 Oct 2026', body:'Recorded by Gallery, not stored in the file. After you share it, only the provider\'s own signals can identify it.', ev:[['Gallery\'s record','Request 6 Oct 2026, 8:40 pm, 3 item cutouts','Recorded'],['Signals from the provider','None found in the returned file','Checked']]},
+ AI_WATERMARK_USER:{label:'Watermark (you checked)', ic:'sparkle', head:true, t:'SynthID watermark found', s:'You checked with Google on 7 Oct 2026', body:'Gallery can\'t verify this itself. It records what you told it.', ev:[['SynthID (Google)','Found, reported by you, 7 Oct 2026','You checked'],['Content Credentials','None in this file','Checked']]},
+ AI_TAGGED:{label:'Tagged as AI', ic:'sparkle', head:true, light:true, t:'Labelled as AI-generated', s:'By the file\'s metadata, which isn\'t signed', body:'DigitalSourceType says trainedAlgorithmicMedia. Metadata can be edited by anyone, so treat this as a label, not proof.', ev:[['IPTC digital source type','trainedAlgorithmicMedia','Tagged'],['Content Credentials','None in this file','Checked']], check:true},
+ CAMERA_CREDENTIALED:{label:'Camera-captured with credentials', ic:'seal', head:false, t:'Captured by Pixel 10 Pro', s:'Content Credentials valid. No AI edits recorded.', body:'The camera signed this photo when it was taken.', ev:[['Content Credentials (C2PA)','Signed by Google Pixel Camera, valid, trusted','Verified'],['Recorded actions','Capture only','Verified']]},
+ SIGNED_UNTRUSTED:{label:'Signed, signer unverified', ic:'sealq', head:false, t:'Has Content Credentials', s:'The signer couldn\'t be verified', body:'The certificate isn\'t on Gallery\'s trust list, so its claims can\'t be confirmed. The claims are listed below as written.', ev:[['Content Credentials (C2PA)','Signature intact, signer "Studio Lumen" not trusted','Unverified'],['Claimed tool','Lumen Render 4','Unverified']], check:true},
+ NO_SIGNALS:{label:'No signals', ic:'sparkle', head:false, none:true, t:'No AI information found', s:'This doesn\'t mean it\'s real or unedited', body:'Screenshots, edits and shared copies often lose this information. A watermark check needs Google or OpenAI.', ev:[['Content Credentials','None in this file','Checked'],['Metadata labels','None','Checked']], check:true},
+};
+
+/* ============ state ============ */
+const st = { dir:'A', scn:'camera', prov:null, p:0, theme:'light', reduced:false, open:{}, revert:false, shareStrip:true, activeP:null, activeT:null, userCheck:null };
+const phone = document.getElementById('phone');
+const $ = id => document.getElementById(id);
+const scnSel = $('scn'), provSel = $('prov');
+Object.entries(SC).forEach(([k,v]) => scnSel.insertAdjacentHTML('beforeend', `<option value="${k}">${v.label}</option>`));
+provSel.insertAdjacentHTML('beforeend', `<option value="">Photo's natural state</option>`);
+Object.entries(PROV).forEach(([k,v]) => provSel.insertAdjacentHTML('beforeend', `<option value="${k}">${v.label}</option>`));
+
+const S = () => SC[st.scn];
+const P = () => PROV[st.prov || S().prov];
+const artOf = (s, crop) => s.art === 'corrupt' ? corruptArt() : ART[s.art](crop);
+
+/* ============ geometry ============ */
+const VIEW = { x:0, y:183, w:412 }; // viewer fit for 3:4
+const TARGET = { A:{x:62,y:44,w:288}, B:{x:16,y:108,w:72}, C:{x:0,y:183,w:412} };
+let scrollY = 0;
+function layout() {
+  const p = st.p, t = TARGET[st.dir];
+  const w = VIEW.w + (t.w - VIEW.w) * p, x = VIEW.x + (t.x - VIEW.x) * p;
+  let y = VIEW.y + (t.y - VIEW.y) * p;
+  if (st.dir === 'A' || st.dir === 'B') y -= scrollY * p;
+  const s = w / VIEW.w;
+  const ph = $('photo');
+  ph.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+  ph.style.borderRadius = `${(st.dir === 'C' ? 0 : 16 * p) / s}px`;
+  ph.style.zIndex = st.dir === 'B' && p > .5 ? 15 : 5;
+  ph.style.opacity = S().dim ? .55 + .2 * p : 1;
+  phone.style.setProperty('--p', p);
+  const chrome = st.dir === 'C' ? 1 - p * .0 : 1 - p;
+  $('vTop').style.opacity = st.dir === 'C' ? 1 : Math.max(0, 1 - p * 2.2);
+  $('vBottom').style.opacity = st.dir === 'C' ? Math.max(0, 1 - p * 1.6) : Math.max(0, 1 - p * 2.2);
+  $('vBottom').style.pointerEvents = p > .4 ? 'none' : 'auto';
+  $('vTop').style.pointerEvents = (p > .4 && st.dir !== 'C') ? 'none' : 'auto';
+  const a = $('sheetA'), b = $('sheetB'), c = $('cardC');
+  a.style.display = st.dir === 'A' ? 'block' : 'none';
+  b.style.display = st.dir === 'B' ? 'block' : 'none';
+  c.style.display = st.dir === 'C' ? 'block' : 'none';
+  $('annot').style.display = st.dir === 'C' ? 'block' : 'none';
+  if (st.dir === 'A') { a.style.transform = `translateY(${(1 - p) * 520}px)`; a.style.opacity = Math.min(1, p * 2); a.classList.toggle('live', p > .98); }
+  if (st.dir === 'B') { b.style.transform = `translateY(${(1 - p) * 915}px)`; b.classList.toggle('live', p > .98); }
+  const tOp = st.dir === 'A' ? Math.max(0, Math.min(1, (scrollY - 330) / 60)) * p : 0;
+  $('scrimTop').style.opacity = tOp; $('scrimTop').style.pointerEvents = tOp > .5 ? 'auto' : 'none';
+  $('toggleDetails').textContent = p > .5 ? 'Swipe down: back to photo' : 'Swipe up: show details';
+}
+
+/* ============ spring animation ============ */
+let raf = null;
+function animateTo(target) {
+  cancelAnimationFrame(raf);
+  if (st.reduced) { st.p = target; layout(); afterSettle(); return; }
+  let v = 0; const k = 380, c = 2 * Math.sqrt(k); let last = performance.now();
+  const step = now => {
+    const dt = Math.min(.032, (now - last) / 1000); last = now;
+    const a = -k * (st.p - target) - c * v; v += a * dt; st.p += v * dt;
+    if (Math.abs(st.p - target) < .001 && Math.abs(v) < .01) { st.p = target; layout(); afterSettle(); return; }
+    layout(); raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+}
+function afterSettle() {
+  if (st.p === 0) { $('sheetA').scrollTop = 0; $('sheetB').scrollTop = 0; scrollY = 0; clearRings(); layout(); }
+  if (st.p === 1) { const f = st.dir === 'C' ? $('cardC').querySelector('button') : (st.dir === 'A' ? $('sheetA').querySelector('h2') : $('sheetB').querySelector('h2')); f && f.focus({preventScroll:true}); }
+}
+
+/* ============ drag ============ */
+let drag = null;
+phone.addEventListener('pointerdown', e => {
+  if (e.target.closest('button, a, select, .modal, .snack')) return;
+  const inPaper = e.target.closest('.paper, .lg, .cardC');
+  if (st.p > .5 && inPaper && !(st.dir === 'C')) return;
+  drag = { y0: e.clientY, p0: st.p, t0: performance.now(), moved:false, last:e.clientY, lt: performance.now(), v:0, id:e.pointerId };
+});
+phone.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dy = e.clientY - drag.y0;
+  if (!drag.moved && Math.abs(dy) < 8) return;
+  if (!drag.moved) { try { phone.setPointerCapture(drag.id); } catch (_) {} }
+  drag.moved = true; cancelAnimationFrame(raf);
+  const now = performance.now(); drag.v = (e.clientY - drag.last) / Math.max(1, now - drag.lt); drag.last = e.clientY; drag.lt = now;
+  const range = st.dir === 'B' ? 600 : 420;
+  st.p = Math.max(0, Math.min(1, drag.p0 - dy / range));
+  if (st.p > 0 && !$('sheetA').innerHTML) render();
+  layout();
+});
+phone.addEventListener('pointerup', e => {
+  if (!drag) return;
+  if (drag.moved) { const to = drag.v < -.3 ? 1 : drag.v > .3 ? 0 : (st.p > .35 ? 1 : 0); animateTo(to); }
+  drag = null;
+});
+$('sheetA').addEventListener('scroll', () => { scrollY = $('sheetA').scrollTop; layout(); }, {passive:true});
+$('sheetB').addEventListener('scroll', () => { scrollY = $('sheetB').scrollTop; layout(); }, {passive:true});
+$('sheetA').addEventListener('wheel', e => { if ($('sheetA').scrollTop <= 0 && e.deltaY < -30 && st.p === 1) animateTo(0); }, {passive:true});
+$('toggleDetails').onclick = () => animateTo(st.p > .5 ? 0 : 1);
+$('dateBtn').onclick = () => animateTo(1);
+$('backBtn').onclick = () => { if (st.p > 0) animateTo(0); else toast('Back to All'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('modal').classList.contains('on')) closeModal(); else if (st.p > 0) animateTo(0); } });
+
+/* ============ render helpers ============ */
+const faceSvg = (s, crop) => artOf(s, crop);
+function clearRings() { document.querySelectorAll('.face-ring, .obj-ring').forEach(r => r.classList.remove('on')); st.activeP = null; st.activeT = null; }
+function ring(id) { clearRings(); if (id) { const r = document.getElementById(id); r && r.classList.add('on'); } }
+
+function whenBlock(s) {
+  const w = s.when; const open = st.open.when;
+  return `<button class="when" data-tog="when" aria-expanded="${!!open}">
+      <span class="tag ${w.flag ? 'flag' : ''}">${w.tag}</span><span class="v">${w.v}</span><span class="chev" style="color:var(--secondary)">${ico('chev',20)}</span>
+      <span></span><span class="src">${w.src}</span></button>
+    ${w.note ? `<p class="flagnote">${w.note}</p>` : ''}
+    <div class="expand ${open ? 'open' : ''}"><div><dl class="kv" style="margin-top:14px">${w.rows.map(([k,v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    <div class="acts-row" style="padding:12px 0 0"><button class="chipbtn out" data-act="adjdate" ${s.disabled ? 'disabled' : ''}>${w.fix || 'Adjust date and time'}</button></div>
+    <p class="hint" style="margin:8px 0 0">Gallery keeps your change in its own records. The file isn't rewritten unless you choose Write to file.</p></div></div>`;
+}
+function aiHeadLine(pv) {
+  return `<button class="ai-line" data-goto="ai"><span style="color:var(--accent)">${ico(pv.ic,20)}</span><span><span class="t">${pv.t}</span><br><span class="s">${pv.s}</span></span></button>`;
+}
+function mapSvg() {
+  return `<svg viewBox="0 0 364 148" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="364" height="148" fill="${st.theme === 'dark' ? '#23201C' : '#EFE8DC'}"/>
+    <path d="M150 0c-10 30-6 52 6 70s16 44 4 78h204V0Z" fill="${st.theme === 'dark' ? '#1C2A2E' : '#D6E1E0'}"/>
+    <path d="M150 0c-10 30-6 52 6 70s16 44 4 78" fill="none" stroke="${st.theme === 'dark' ? '#3A4A4C' : '#B9CBC9'}" stroke-width="2"/>
+    <path d="M0 40h120M30 0v148M0 104c40-6 80-4 140 6M88 0c4 40 10 80 0 148" stroke="${st.theme === 'dark' ? '#332D27' : '#E2D8C8'}" stroke-width="3" fill="none"/>
+    <circle cx="160" cy="70" r="22" fill="${st.theme === 'dark' ? 'rgba(207,163,115,.16)' : 'rgba(122,84,46,.12)'}"/>
+    <circle cx="160" cy="70" r="7" fill="${st.theme === 'dark' ? '#CFA373' : '#7A542E'}" stroke="${st.theme === 'dark' ? '#1B1815' : '#FFFCF6'}" stroke-width="3"/>
+  </svg>`;
+}
+function peopleBlock(s, compact) {
+  if (s.people === 'pending') return `<div class="pending"><span>People and things appear when Gallery reaches this photo. 4,200 of 8,240 photos understood.</span><div class="bar"><i style="width:51%"></i></div><button class="chipbtn out" data-act="now" style="justify-self:start">Understand this photo now</button></div>`;
+  if (s.people === 'remote') return `<div class="pending">People and things appear after the original is downloaded and understood on this phone.</div>`;
+  if (s.people === 'skip') return `<div class="pending">Gallery couldn't analyse this photo because part of the file is missing.</div>`;
+  if (!s.people.length) return '';
+  return `<div class="people">${s.people.map(p => `<button class="person ${st.activeP === p.id ? 'active' : ''}" data-person="${p.id}" aria-label="${p.unnamed ? 'Unnamed person. Name or correct' : p.n + '. Show in photo or correct'}"><span class="face">${faceSvg(s, p.crop)}</span><span class="nm">${p.n}</span><span class="st">${p.st}</span></button>`).join('')}
+    <button class="person add" data-act="addperson" aria-label="Tag someone Gallery missed"><span class="face">${ico('plus')}</span><span class="nm">Tag</span><span class="st">Someone missing?</span></button></div>`;
+}
+function thingsBlock(s) {
+  if (!Array.isArray(s.things) || !s.things.length) return '';
+  return `<div class="chips">${s.things.map(([n, r]) => `<button class="chip ${st.activeT === n ? 'on' : ''}" data-thing="${n}" data-ring="${r || ''}">${n}</button>`).join('')}</div>
+   <p class="evidence">Recognised on this phone. Tap one to see where it is, then find more like it.</p>`;
+}
+function textBlock(s) {
+  if (!s.text) return '';
+  return `<div class="quote">${s.text.snip}</div><p class="evidence" style="color:var(--content)">${s.text.warn} <a class="link" data-act="safe">Share safely</a></p>
+   <div class="acts-row"><button class="chipbtn" data-act="copytext">${ico('copies',18).replace('width="18"','width="18" style="vertical-align:-4px;margin-right:4px"')}Copy text</button><button class="chipbtn out" data-act="seltext">Select text</button></div>`;
+}
+function editsInner(s) {
+  const e = s.edits; if (!e) return '';
+  const off = st.revert;
+  return `<ul class="steps">${e.steps.map(([l, w]) => `<li class="${off ? 'off' : ''}"><span class="dot"></span><span class="lab">${l}</span><span class="when2">${w}</span></li>`).join('')}</ul>
+   <p class="hint" style="margin:10px 0 0">${off ? 'Showing the original. Your edits are kept here, so you can reapply them.' : 'The original file is unchanged. Other apps see the original; Gallery shows this version.'}</p>
+   ${e.exported ? `<p class="hint" style="margin:6px 0 0">${e.exported}. <a class="link" data-act="openexp">Open</a></p>` : ''}
+   ${e.locked ? `<p class="hint" style="margin:6px 0 0;color:var(--content)">${e.locked}</p>` : ''}
+   <div class="acts-row" style="padding:12px 0 0">${off ? `<button class="chipbtn" data-act="reapply">Reapply edits</button>` : `<button class="chipbtn out" data-act="revert" ${e.locked ? 'disabled' : ''}>Revert to original</button>`}<button class="chipbtn out" data-act="editor" ${e.locked ? 'disabled' : ''}>Open in editor</button></div>`;
+}
+function aiInner(pv) {
+  const uc = st.userCheck;
+  return `<p style="margin:0 0 10px">${pv.body}</p>
+    <dl class="kv" style="grid-template-columns:1fr auto">${pv.ev.map(([k, v, t]) => `<dt style="color:var(--content)">${k}<br><span style="color:var(--secondary);font:var(--type-caption)">${v}</span></dt><dd style="align-self:start"><span class="tier ${t === 'Verified' || t === 'Recorded' ? 'v' : ''}">${t}</span></dd>`).join('')}</dl>
+    ${uc ? `<p class="hint" style="margin:10px 0 0;color:var(--content)">You checked with ${uc.svc} on 9 Oct 2026: ${uc.found ? 'SynthID watermark found.' : 'no watermark found.'} Gallery records this as your note.</p>` : ''}
+    <p class="hint" style="margin:10px 0 0">Checked on this phone on 9 Oct 2026 (reader 1.2, trust list Sep 2026).</p>
+    ${pv.check ? `<div class="acts-row" style="padding:12px 0 0"><button class="chipbtn out" data-act="check" data-svc="Google">Check with Google…</button><button class="chipbtn out" data-act="check" data-svc="OpenAI">Check with OpenAI…</button></div>` : ''}`;
+}
+function rowsBlock(s, pv) {
+  const rows = [];
+  const R = (key, icn, t, sub, inner, trail) => `<button class="r" data-tog="${key}" aria-expanded="${!!st.open[key]}" ${key === 'ai' ? 'id="aiRow"' : ''}><span class="ic">${icn}</span><span class="t">${t}</span><span class="tr">${trail || ''}<span class="chev">${ico('chev',20)}</span></span><span class="s">${sub}</span></button><div class="expand ${st.open[key] ? 'open' : ''}"><div><div class="exp-in">${inner}</div></div></div>`;
+  if (s.similar) {
+    const th = Array.from({length: Math.min(4, s.similar.n)}, (_, i) => `<span class="th ${i === 1 ? 'cur' : ''}">${artOf(s, `${10 + i * 18} ${20 + i * 6} 280 380`)}</span>`).join('');
+    rows.push(R('sim', ico('copies'), 'Similar and copies', [s.similar.n ? s.similar.note : null, s.similar.copies].filter(Boolean).join('. '),
+      `${s.similar.n ? `<div class="thumbs">${th}</div><div class="acts-row" style="padding:12px 0 0"><button class="chipbtn" data-act="compare">Compare</button>` : '<div class="acts-row" style="padding:0">'}${s.similar.copies ? `<button class="chipbtn out" data-act="copies">Review copies</button>` : ''}</div>
+       <p class="hint" style="margin:8px 0 0">Similar means it looks alike. Exact copy means the bytes match. Only exact copies are offered for cleanup.</p>`));
+  }
+  rows.push(R('lives', ico('folder'), 'Where it lives', `${s.lives.folder}${s.lives.cols.length ? `, and in ${s.lives.cols.length} collection${s.lives.cols.length > 1 ? 's' : ''}` : ''}`,
+    `<dl class="kv"><dt>Folder</dt><dd>${s.lives.folder}<br><span class="hint">${s.lives.where}</span></dd>${s.lives.cols.length ? `<dt>Collections</dt><dd>${s.lives.cols.join('<br>')}</dd>` : ''}</dl>
+     <div class="acts-row" style="padding:12px 0 0"><button class="chipbtn out" data-act="openfolder" ${s.disabled ? 'disabled' : ''}>Open folder</button><button class="chipbtn out" data-act="addcol">Add to collection</button></div>`));
+  rows.push(R('edits', ico('history'), 'Edits', s.edits ? (st.revert ? 'Showing the original. Edits kept.' : `${s.edits.when}, ${s.edits.steps.length} change${s.edits.steps.length > 1 ? 's' : ''}`) : 'Not edited', s.edits ? editsInner(s) : `<p class="hint" style="margin:0">Edits you make in Gallery are kept as a recipe. The original file stays untouched.</p>`));
+  rows.push(R('ai', ico(pv.ic), 'AI info', pv.none ? 'No AI information found' : pv.t, aiInner(pv), pv.none ? '' : `<span class="tier ${pv.light ? '' : 'v'}">${pv.ev[0][2]}</span>`));
+  rows.push(R('file', ico('file'), 'File and camera', s.file[0][1], `<dl class="kv">${s.file.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><div class="acts-row" style="padding:12px 0 0"><button class="chipbtn out" data-act="copyall">Copy all details</button></div>`));
+  return `<div class="rows">${rows.join('')}</div>`;
+}
+
+/* ============ A: Story ============ */
+function renderA() {
+  const s = S(), pv = P();
+  const sec = (key, icn, title, count, body) => body ? `<section class="sec" aria-labelledby="h-${key}"><div class="sec-h"><span style="color:var(--secondary)">${icn}</span><h3 id="h-${key}">${title}</h3>${count ? `<span class="count">${count}</span>` : ''}</div>${body}</section>` : '';
+  const missing = [];
+  if (!s.place && s.placeWhy) missing.push(s.placeWhy);
+  if (Array.isArray(s.people) && !s.people.length && s.art !== 'flatlay' && s.art !== 'dunes') missing.push('No people found.');
+  $('sheetA').innerHTML = `<div class="spacer" data-close></div><div class="paper">
+    <div class="grabber" data-close></div>
+    ${s.banner ? `<div class="banner" role="note"><span style="color:var(--secondary)">${ico(s.banner.ic)}</span><span class="t">${s.banner.t}</span><span class="b">${s.banner.b}</span><span class="acts">${s.banner.acts.map(([a]) => `<button class="chipbtn out" data-act="banner">${a}</button>`).join('')}</span></div>` : ''}
+    <div class="pad">
+      <h2 class="story-h" tabindex="-1">${s.headline}</h2>
+      <p class="story-with">${s.withLine}</p>
+      ${pv.head ? aiHeadLine(pv) : ''}
+      ${whenBlock(s)}
+      <p class="spec">${s.spec}</p>
+    </div>
+    ${s.place ? sec('place', ico('pin', 20), 'Place', '', `<div class="map" data-act="maps" role="button" tabindex="0" aria-label="${s.place.n}, ${s.place.r}. Open in Maps">${mapSvg()}<div class="lbl"><div class="n">${s.place.n}</div><div class="rg">${s.place.r}</div></div></div>
+      <p class="evidence">${s.place.coords}. ${s.place.acc}. The map is drawn on your phone; nothing is looked up online.</p>
+      <div class="switchrow"><span class="t">Remove location from shared copies</span><button class="sw" role="switch" aria-checked="${st.shareStrip}" data-act="strip" aria-label="Remove location from shared copies"></button><span class="s">${st.shareStrip ? 'On for this photo. Shared copies leave out where it was taken.' : 'Off for this photo. Shared copies include the location.'}</span></div>
+      <div class="acts-row"><button class="chipbtn out" data-act="maps">Open in Maps</button><button class="chipbtn out" data-act="editloc" ${s.disabled ? 'disabled' : ''}>Edit location</button></div>`) : ''}
+    ${(s.people && s.people.length) || typeof s.people === 'string' ? sec('people', ico('people', 20), 'People', Array.isArray(s.people) ? `${s.people.length} found` : '', peopleBlock(s)) : ''}
+    ${(Array.isArray(s.things) && s.things.length) || s.text ? sec('things', ico('eye', 20), s.art === 'flatlay' ? 'Items in this preview' : 'In this photo', '', thingsBlock(s) + textBlock(s)) : ''}
+    ${missing.length ? `<p class="empty-line">${missing.join(' ')}</p>` : ''}
+    <div class="sec">${rowsBlock(s, pv)}</div>
+    <p class="footer-note">Everything here was read or worked out on this phone.</p>
+  </div>`;
+}
+
+/* ============ B: Ledger ============ */
+function renderB() {
+  const s = S(), pv = P();
+  const g = (title, items) => `<div class="lg"><h4>${title}</h4>${items.map(([k, v, sm]) => `<div class="li"><span class="k">${k}</span><span class="v">${v}${sm ? `<small>${sm}</small>` : ''}</span></div>`).join('')}</div>`;
+  const w = s.when;
+  $('sheetB').innerHTML = `<div style="position:absolute;top:36px;left:4px;z-index:2"><button class="icon-btn" data-close aria-label="Back to photo">${ico('back')}</button></div>
+   <div class="ledger-head"><div class="hph"></div><div><h2 tabindex="-1">${s.headline}</h2><p>${s.file[0][1]}</p></div></div>
+   ${s.banner ? `<div class="banner" style="margin:0 16px 12px"><span style="color:var(--secondary)">${ico(s.banner.ic)}</span><span class="t">${s.banner.t}</span><span class="b">${s.banner.b}</span></div>` : ''}
+   ${g('When', [[w.tag, w.v, w.src], ...w.rows.slice(1).map(r => [r[0], r[1]])])}
+   ${s.place ? g('Place', [['Place', `${s.place.n}, ${s.place.r}`], ['Coordinates', s.place.coords, s.place.acc], ['Shared copies', st.shareStrip ? 'Location removed' : 'Location included']]) : ''}
+   ${Array.isArray(s.people) && s.people.length ? g('People', s.people.map(p => [p.n, p.unnamed ? 'Not named yet' : 'Named by you'])) : ''}
+   ${Array.isArray(s.things) && s.things.length ? g('Recognised', [['Things', s.things.map(t => t[0]).join(', '), 'Found on this phone'], ...(s.text ? [['Text', s.text.snip.replace(/<[^>]+>/g, '')]] : [])]) : ''}
+   ${g('AI info', [[pv.none ? 'Status' : pv.ev[0][2], pv.t, pv.s], ...pv.ev.map(e => [e[2], e[0], e[1]])])}
+   ${g('Lives in', [['Folder', s.lives.folder, s.lives.where], ...(s.lives.cols.length ? [['Collections', s.lives.cols.join(', ')]] : [])])}
+   ${s.edits ? g('Edits', s.edits.steps.map(e => [e[1].split(',')[0], e[0]])) : ''}
+   ${g('File and camera', s.file)}
+   <p class="footer-note" style="padding-bottom:40px">Everything here was read or worked out on this phone.</p>`;
+}
+
+/* ============ C: Margin notes ============ */
+function renderC() {
+  const s = S(), pv = P();
+  const sc = 412 / 300, oy = 183;
+  const notes = [];
+  if (Array.isArray(s.people)) s.people.forEach(p => {
+    const r = p.id === 'asha' ? [205, 160] : [85, 176];
+    notes.push(`<button class="note ${p.unnamed ? 'q' : ''}" style="left:${r[0] * sc}px;top:${oy + r[1] * sc - 40}px" data-person="${p.id}">${p.unnamed ? 'Who is this?' : p.n}</button>`);
+  });
+  if (s.art === 'beach') notes.push(`<button class="note" style="left:${236 * sc}px;top:${oy + 92 * sc}px" data-thing="Palm trees" data-ring="ring-palm">Palm trees</button>`);
+  if (s.text) notes.push(`<button class="note" style="left:206px;top:${oy + 300}px" data-act="copytext">Copy text <small>PNR K7QZ2M</small></button>`);
+  if (pv.head) notes.push(`<button class="note" style="left:206px;top:${oy + 12}px" data-goto="ai">${pv.t}</button>`);
+  $('annot').innerHTML = notes.join('');
+  $('cardC').innerHTML = `<h2 tabindex="-1">${s.headline}</h2>
+    <div class="meta"><span class="tag ${s.when.flag ? 'flag' : ''}" style="margin-right:8px">${s.when.tag}</span>${s.when.v}</div>
+    <div class="meta">${s.place ? `${s.place.n}, ${s.place.r}` : (s.placeWhy || '')}</div>
+    <div class="meta">${s.spec.split('<br>')[0].replace(/<[^>]+>/g, '')}</div>
+    <div class="rowc"><button class="chipbtn" data-act="allC">All details</button>${s.place ? '<button class="chipbtn out" data-act="maps">Map</button>' : ''}${s.similar ? '<button class="chipbtn out" data-act="compare">Similar</button>' : ''}</div>`;
+}
+
+const NOTES = {
+ A: { h:'A. Story', body:`<p>The photo lifts into a held print and the sheet opens on a sentence built only from facts: weekday, part of day, place and named people. Below it, the date with an honest source tag, then a three-line camera spec. Rich visual evidence (map, faces, things) comes first; quiet one-line rows (copies, folders, edits, AI info, file) expand on demand.</p><p>Tap a face or a thing and it is outlined on the lifted print, so the evidence points at the subject.</p><p class="verdict">Recommended. It reads like a caption and keeps the photo in view. Depth costs one tap, and every fact says where it came from.</p>` },
+ B: { h:'B. Ledger', body:`<p>A full-height, grouped spec sheet: label on the left, value on the right, sources as small print. It is the fastest to scan and familiar to photographers, but it opens with a database, not a story. People corrections and edit history feel like table rows, not actions.</p><p class="verdict">Keep as the shape of the expanded "File and camera" row in A, and as the layout at font scale 1.8 and above or in landscape.</p>` },
+ C: { h:'C. Margin notes', body:`<p>The photo stays full size. Notes appear on it, attached to their subject: names on faces, labels on things, an AI-info tag at the top. A caption card rises with the essentials, and All details opens the ledger.</p><p>It is the most magical in a demo, but labels over faces hide what you came to look at, and it gets crowded on group photos and screenshots.</p><p class="verdict">Borrow one idea: in A, tapping a person or thing outlines it on the print.</p>` },
+};
+
+function render() {
+  const s = S();
+  $('photo').innerHTML = artOf(s);
+  $('dateBtn').textContent = s.date; $('topTitle').textContent = s.headline;
+  if (st.dir === 'A') renderA(); else if (st.dir === 'B') renderB(); else renderC();
+  $('dirNote').innerHTML = `<h2>${NOTES[st.dir].h}</h2>${NOTES[st.dir].body}`;
+  if (st.activeP) { const p = Array.isArray(s.people) && s.people.find(x => x.id === st.activeP); p && document.getElementById(p.ring)?.classList.add('on'); }
+  layout();
+}
+
+/* ============ interactions ============ */
+function toast(t, undo) { $('snackT').textContent = t; $('snackB').style.display = undo ? 'block' : 'none'; $('snackB').onclick = () => { undo && undo(); $('snack').classList.remove('on'); }; $('snack').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('snack').classList.remove('on'), 6000); }
+function openModal(html) { $('modal').innerHTML = `<div class="grabber"></div>${html}`; $('modal').classList.add('on'); $('mScrim').classList.add('on'); setTimeout(() => $('modal').querySelector('button')?.focus(), 50); }
+function closeModal() { $('modal').classList.remove('on'); $('mScrim').classList.remove('on'); }
+$('mScrim').onclick = closeModal;
+
+function personSheet(id) {
+  const s = S(); const p = s.people.find(x => x.id === id);
+  const crop = `<div class="facecrop">${faceSvg(s, p.crop)}</div>`;
+  if (p.unnamed) openModal(`<h3>Who is this?</h3><p>Seen in this photo only. Naming is private and stays on this phone.</p>${crop}
+    <button class="opt" data-m="name"><span class="ic">${ico('plus')}</span><span class="t">Name this person</span><span class="s">Gallery will look for them in other photos</span></button>
+    <button class="opt" data-m="same"><span class="ic">${ico('people')}</span><span class="t">Same as someone you've named…</span><span class="s">Asha, Kabir, Meera Nair, Ishita</span></button>
+    <button class="opt" data-m="stranger"><span class="ic">${ico('close')}</span><span class="t">Someone I don't know</span><span class="s">Stop asking about this face</span></button>
+    <button class="opt" data-m="notface"><span class="ic">${ico('eye')}</span><span class="t">Not a face</span><span class="s">A poster, statue or pattern</span></button>`);
+  else openModal(`<h3>Is this ${p.n}?</h3><p>Corrections stay on this phone and survive model updates.</p>${crop}
+    <button class="opt" data-m="yes"><span class="ic">${ico('check')}</span><span class="t">Yes, it's ${p.n}</span><span class="s">Helps Gallery recognise her more reliably</span></button>
+    <button class="opt" data-m="someone"><span class="ic">${ico('swap')}</span><span class="t">It's someone else…</span><span class="s">Choose a name or create a new person</span></button>
+    <button class="opt" data-m="untag"><span class="ic">${ico('close')}</span><span class="t">Not ${p.n}, leave unnamed</span><span class="s">Gallery won't suggest ${p.n} for this face again</span></button>
+    <button class="opt" data-m="open"><span class="ic">${ico('right')}</span><span class="t">Open ${p.n}'s photos</span><span class="s">412 photos</span></button>`);
+}
+function checkSheet(svc) {
+  const site = svc === 'Google' ? 'SynthID Detector' : 'OpenAI Verify';
+  openModal(`<h3>Check with ${svc}</h3><p>Gallery will open ${site} in your browser. You upload this photo there yourself, so ${svc} receives a copy. Gallery doesn't send anything and can't see the result.</p>
+   <button class="opt" data-m="go" data-svc="${svc}"><span class="ic">${ico('ext')}</span><span class="t">Open ${site}</span><span class="s">${svc === 'Google' ? 'synthid.com, daily upload limit applies' : 'Research preview, needs an OpenAI account'}</span></button>
+   ${svc === 'Google' ? `<button class="opt" data-m="go" data-svc="Google"><span class="ic">${ico('share')}</span><span class="t">Share to Gemini instead</span><span class="s">Ask Gemini whether it has a SynthID watermark</span></button>` : ''}
+   <button class="opt" data-m="cancel"><span class="ic">${ico('close')}</span><span class="t">Cancel</span></button>`);
+}
+function resultSheet(svc) {
+  openModal(`<h3>What did ${svc} say?</h3><p>Gallery saves your answer as a note, marked as checked by you.</p>
+   <button class="opt" data-m="found" data-svc="${svc}"><span class="ic">${ico('sparkle')}</span><span class="t">Watermark found</span></button>
+   <button class="opt" data-m="notfound" data-svc="${svc}"><span class="ic">${ico('close')}</span><span class="t">No watermark found</span><span class="s">Saved as a note. It doesn't prove the photo isn't AI.</span></button>
+   <button class="opt" data-m="cancel"><span class="ic">${ico('back')}</span><span class="t">I didn't check</span></button>`);
+}
+
+phone.addEventListener('click', e => {
+  const t = e.target;
+  const tog = t.closest('[data-tog]');
+  if (tog) { const k = tog.dataset.tog; st.open[k] = !st.open[k]; const exp = tog.nextElementSibling?.classList.contains('expand') ? tog.nextElementSibling : tog.parentElement.querySelector('.expand'); tog.setAttribute('aria-expanded', st.open[k]); (k === 'when' ? tog.parentElement.querySelector('.expand') : tog.nextElementSibling).classList.toggle('open', st.open[k]); return; }
+  if (t.closest('[data-close]') && st.p === 1) { animateTo(0); return; }
+  const go = t.closest('[data-goto]');
+  if (go) { if (st.dir === 'C') { st.dir = 'A'; syncSeg(); render(); } st.open.ai = true; render(); setTimeout(() => { const r = $('aiRow'); r && $('sheetA').scrollTo({top: r.offsetTop + 444 - 200, behavior: st.reduced ? 'auto' : 'smooth'}); }, 30); return; }
+  const per = t.closest('[data-person]');
+  if (per) { const s = S(); const p = s.people.find(x => x.id === per.dataset.person);
+    if (st.dir === 'A' && st.activeP !== p.id) { ring(p.ring); st.activeP = p.id; document.querySelectorAll('.person').forEach(b => b.classList.toggle('active', b.dataset.person === p.id)); if ($('sheetA').scrollTop > 40) $('sheetA').scrollTo({top:0, behavior: st.reduced ? 'auto' : 'smooth'}); return; }
+    personSheet(p.id); return; }
+  const th = t.closest('[data-thing]');
+  if (th) { const n = th.dataset.thing; if (st.activeT === n) { toast(`Searching for photos with ${n.toLowerCase()}`); return; } ring(th.dataset.ring); st.activeT = n; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.thing === n)); if (!th.dataset.ring) toast(`Tap again to find photos with ${n.toLowerCase()}`); return; }
+  const m = t.closest('[data-m]');
+  if (m) { const k = m.dataset.m; closeModal();
+    const msgs = { yes:'Confirmed as Asha', untag:'Asha removed from this face', someone:'Choose who it is', name:'Name this person', same:'Choose who it is', stranger:'Gallery won\'t ask about this face again', notface:'Marked as not a face', open:'Opening Asha' };
+    if (msgs[k]) toast(msgs[k] + (['yes','untag','stranger','notface'].includes(k) ? '. Other photos update in the background.' : ''), ['untag','stranger','notface'].includes(k) ? () => toast('Restored') : null);
+    if (k === 'go') setTimeout(() => resultSheet(m.dataset.svc), 500);
+    if (k === 'found') { st.userCheck = {svc: m.dataset.svc, found:true}; st.prov = 'AI_WATERMARK_USER'; provSel.value = st.prov; render(); toast('Saved: watermark found (checked by you)'); }
+    if (k === 'notfound') { st.userCheck = {svc: m.dataset.svc, found:false}; render(); toast('Saved: no watermark found (checked by you)'); }
+    return; }
+  const a = t.closest('[data-act]');
+  if (!a || a.disabled) return;
+  const act = a.dataset.act;
+  if (act === 'strip') { st.shareStrip = !st.shareStrip; render(); toast(st.shareStrip ? 'Shared copies of this photo leave out its location' : 'Shared copies of this photo include its location'); return; }
+  if (act === 'revert') { st.revert = true; st.open.edits = true; render(); toast('Showing the original. Edits kept.', () => { st.revert = false; render(); }); return; }
+  if (act === 'reapply') { st.revert = false; render(); toast('Edits reapplied'); return; }
+  if (act === 'check') { checkSheet(a.dataset.svc); return; }
+  if (act === 'addperson') { openModal(`<h3>Tag someone Gallery missed</h3><p>Choose who is in this photo. Gallery adds it to their photos as "Added by you" without guessing a face.</p>${['Asha','Kabir','Meera Nair','Ishita'].map(n => `<button class="opt" data-m="open"><span class="ic">${ico('people')}</span><span class="t">${n}</span></button>`).join('')}`); return; }
+  if (act === 'allC') { st.dir = 'B'; syncSeg(); render(); st.p = 0; animateTo(1); return; }
+  if (act === 'more') { animateTo(1); return; }
+  if (act === 'now') { a.textContent = 'Understanding…'; a.disabled = true; setTimeout(() => toast('Done. People and things updated.'), 1200); return; }
+  const generic = { copytext:'Text copied', seltext:'Select text on the photo', safe:'Opening Share safely', maps:'Opening Maps with this location', editloc:'Edit location', compare:'Opening Compare', copies:'Opening Review copies', openfolder:'Opening folder', addcol:'Add to collection', editor:'Opening editor', copyall:'Details copied', adjdate:'Adjust date and time', banner:a.textContent.trim(), share:'Share', edit:'Edit', fav:'Added to Favourites', openexp:'Opening exported copy' };
+  if (generic[act]) toast(generic[act]);
+});
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.map')) { e.preventDefault(); toast('Opening Maps with this location'); } });
+
+/* ============ controls ============ */
+function syncSeg() { document.querySelectorAll('#dirSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.dir === st.dir)); }
+$('dirSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.dir = b.dataset.dir; syncSeg(); clearRings(); scrollY = 0; render(); if (st.p === 1) { st.p = 0; animateTo(1); } };
+scnSel.onchange = () => { st.scn = scnSel.value; st.prov = null; provSel.value = ''; st.revert = false; st.open = {}; st.userCheck = null; clearRings(); render(); };
+provSel.onchange = () => { st.prov = provSel.value || null; st.open.ai = true; render(); };
+$('themeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.theme = b.dataset.theme; document.documentElement.classList.toggle('dark', st.theme === 'dark'); document.querySelectorAll('#themeSeg button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); };
+$('motionSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.reduced = b.dataset.m === 'reduced'; phone.classList.toggle('reduce', st.reduced); document.querySelectorAll('#motionSeg button').forEach(x => x.setAttribute('aria-pressed', x === b)); };
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) { st.reduced = true; phone.classList.add('reduce'); }
+if (matchMedia('(prefers-color-scheme: dark)').matches) { $('themeSeg').querySelector('[data-theme=dark]').click(); }
+render();
+</script>
+</body>
+</html>
