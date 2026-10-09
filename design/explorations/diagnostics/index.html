@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gallery Diagnostics: prototype</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="diagnostics.css">
+</head>
+<body>
+<!-- shared SVG defs: hatching for "over the deadline" and "speculative" so colour is never the only signal -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <pattern id="hatchErr" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--err-tint)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--error)" stroke-width="1.6" opacity=".7"/></pattern>
+</defs></svg>
+
+<div class="stage" id="stage">
+  <aside class="rail" aria-label="Prototype controls">
+    <div><h1>Diagnostics</h1><p>Where the engine breathes. Frames, memory, the ML scheduler, caches and thermal state, merged from the UI and :ml processes. Synthetic data, live.</p></div>
+    <div><h2>Appearance</h2><div class="grp"><button class="pill" id="themeBtn" aria-pressed="true">Dark</button><button class="pill" id="wallBtn" aria-pressed="false">Wall view</button></div></div>
+    <div><h2>Make something happen</h2><div class="grp" id="scn">
+      <button class="pill" data-scn="scroll">Scroll</button><button class="pill" data-scn="fling">Fling</button>
+      <button class="pill" data-scn="search">Press search</button><button class="pill" data-scn="index">Index burst</button>
+      <button class="pill" data-scn="thermal">Thermal soak</button><button class="pill" data-scn="squeeze">Memory squeeze</button></div>
+      <p class="hint" style="margin-top:8px" id="scnHint">Scenarios override the scripted session for a few seconds. Watch the lane timeline, the governor and the residency ladder react.</p></div>
+    <div><h2>Entry</h2><div class="grp"><button class="pill" id="entryBtn">Replay hidden entry</button></div>
+      <p class="hint" style="margin-top:8px">Settings, About, tap the version seven times. Then Labs, then the Diagnostics switch.</p></div>
+  </aside>
+
+  <main class="device">
+    <div class="phone" id="phone">
+      <div class="sys" aria-hidden="true"><span id="clock">9:41</span><span>5G &nbsp; 78%</span></div>
+
+      <!-- Settings > About: the hidden entry -->
+      <section class="screen" id="settings" hidden aria-label="About">
+        <div class="bar"><button class="ibtn" aria-label="Back" id="aboutBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div class="ttl">About</div></div>
+        <div class="list">
+          <button class="lrow" id="verRow"><span class="t">Version<span class="s" id="verSub">1.0.0 (412)</span></span></button>
+          <div class="lrow"><span class="t">Licences</span><span class="v">Open source</span></div>
+          <div class="lrow"><span class="t">Privacy<span class="s">Everything stays on this device</span></span></div>
+          <div id="labs" hidden>
+            <div class="lsec">Labs</div>
+            <div class="lrow"><span class="t">Show Diagnostics<span class="s">Adds a Diagnostics row to Settings</span></span><button class="sw" id="labsSw" role="switch" aria-checked="false" aria-label="Show Diagnostics"></button></div>
+            <button class="lrow" id="openDx" hidden><span class="t">Diagnostics<span class="s">Frames, memory, ML lanes, caches</span></span><span class="v">Open</span></button>
+          </div>
+        </div>
+        <div class="toast" id="toast" role="status"></div>
+      </section>
+
+      <!-- Diagnostics -->
+      <section class="screen" id="dx" aria-label="Diagnostics">
+        <div class="bar">
+          <button class="ibtn" aria-label="Back" id="dxBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <div class="ttl">Diagnostics</div>
+          <div class="live"><span class="dot pulse" id="liveDot"></span><span id="liveTxt">Live</span></div>
+        </div>
+        <div class="ribbon" id="ribbon" role="img" aria-label="Last 600 frames. Bars taller than the deadline line are missed frames."><canvas id="ribbonC"></canvas><span class="lbl" id="ribbonL"></span></div>
+        <div class="seg" id="seg" role="tablist" aria-label="Diagnostics sections">
+          <div class="thumb" id="segThumb"></div>
+          <button role="tab" data-tab="overview" aria-selected="true">Overview</button><button role="tab" data-tab="frames" aria-selected="false">Frames</button><button role="tab" data-tab="media" aria-selected="false">Media</button><button role="tab" data-tab="ml" aria-selected="false">ML</button><button role="tab" data-tab="errors" aria-selected="false">Errors</button><button role="tab" data-tab="storage" aria-selected="false">Storage</button>
+        </div>
+        <div class="chips tabs-only" id="ranges" role="group" aria-label="Time range">
+          <button class="chip" data-r="live" aria-pressed="true">Live</button><button class="chip" data-r="1h" aria-pressed="false">1 h</button><button class="chip" data-r="24h" aria-pressed="false">24 h</button><button class="chip" data-r="7d" aria-pressed="false">7 d</button><button class="chip" data-r="30d" aria-pressed="false">30 d</button><button class="chip" data-r="1y" aria-pressed="false">1 y</button>
+        </div>
+
+        <div class="scroll" id="scroll"><div class="scrollbody">
+
+          <section class="panel" data-tab="overview" data-title="Overview" role="tabpanel">
+            <div class="sec"><div class="sec-h"><h3>Smoothness</h3><span class="meta" data-slot="ov-hero-meta"></span></div><div data-slot="ov-hero"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Frame overrun by screen</h3><span class="meta">ms past the deadline</span></div><div data-slot="ov-screens"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Startup</h3><span class="meta">p50 dot, p95 bar</span></div><div data-slot="ov-start"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Memory</h3><span class="meta">per process</span></div><div data-slot="ov-mem"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Thermal and battery</h3><span class="meta" data-slot="ov-therm-meta"></span></div><div data-slot="ov-therm"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Indexing</h3><span class="meta" data-slot="ov-index-meta"></span></div><div data-slot="ov-index"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Exits, last 7 days</h3><span class="meta">UI and :ml</span></div><div data-slot="ov-exits"></div></div>
+            <div class="sec"><div data-slot="ov-foot"></div></div>
+          </section>
+
+          <section class="panel" data-tab="frames" data-title="Frames" role="tabpanel" hidden>
+            <div class="sec"><div class="sec-h"><h3>Filter</h3><span class="meta" data-slot="fr-filter-meta"></span></div><div data-slot="fr-filter"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Frame strip</h3><span class="meta">last 600 frames</span></div><div data-slot="fr-strip"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Frame time distribution</h3><span class="meta" data-slot="fr-hist-meta"></span></div><div data-slot="fr-hist"></div></div>
+            <div class="sec"><div class="sec-h"><h3>p95 frame time by interaction</h3><span class="meta">same scale on all four</span></div><div data-slot="fr-multi"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Where janky frames spend time</h3><span class="meta">Full level</span></div><div data-slot="fr-phase"></div></div>
+          </section>
+
+          <section class="panel" data-tab="media" data-title="Media pipeline" role="tabpanel" hidden>
+            <div class="sec"><div class="sec-h"><h3>Where thumbnails come from</h3><span class="meta" data-slot="md-tiers-meta"></span></div><div data-slot="md-tiers"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Decode time by format</h3><span class="meta">p50 tick, p95 bar</span></div><div data-slot="md-decode"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Queue by priority</h3><span class="meta">in flight, wait p95</span></div><div data-slot="md-queue"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Caches</h3><span class="meta">bytes against budget</span></div><div data-slot="md-cache"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Slowest database statements</h3><span class="meta">p95, ids only</span></div><div data-slot="md-db"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Library sync</h3><span class="meta">MediaStore and SAF</span></div><div data-slot="md-sync"></div></div>
+          </section>
+
+          <section class="panel" data-tab="ml" data-title="On-device ML" role="tabpanel" hidden>
+            <div class="sec"><div class="sec-h"><h3>Governor</h3><span class="meta" data-slot="ml-head-meta"></span></div><div data-slot="ml-head"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Lane timeline</h3><span class="meta" data-slot="ml-tl-meta"></span></div>
+              <div class="chips" style="padding:0 0 12px" id="tlCtl"><button class="chip quiet" data-win="10" aria-pressed="true">10 s</button><button class="chip quiet" data-win="2" aria-pressed="false">2 s</button><button class="chip quiet" data-win="0.4" aria-pressed="false">400 ms</button><button class="chip" id="freezeBtn" aria-pressed="false">Freeze</button></div>
+              <div class="lanes" id="lanes">
+                <div class="names" id="laneNames"></div>
+                <div class="tl" id="tl" data-slot-static="ml-tl"><canvas id="tlC"></canvas></div>
+              </div>
+              <div class="tl-axis" id="tlAxis"><span>10 s ago</span><span>now</span></div>
+              <div class="legend" id="tlLegend"></div>
+              <div class="sec-note">Segments are one quantum each. Letters appear once a segment is 12 dp wide, so narrow the window. A marker above a lane is a preemption: a touch arrived and the last background quantum on that lane finished. Press and hold the chart to freeze it.</div>
+            </div>
+            <div class="sec"><div class="sec-h"><h3>Queue depth</h3><span class="meta">jobs waiting, by class</span></div><div data-slot="ml-queue"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Model residency</h3><span class="meta" data-slot="ml-res-meta"></span></div><div data-slot="ml-res"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Speculation and preemption</h3><span class="meta">C2 waste budget, I2 proof</span></div><div data-slot="ml-spec"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Model speed by lane</h3><span class="meta">invoke p50 / p95, ms</span></div><div data-slot="ml-invoke"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Thermal headroom</h3><span class="meta">last 60 s</span></div><div data-slot="ml-therm"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Recent jobs</h3><span class="meta">sampled</span></div><div data-slot="ml-recent"></div></div>
+          </section>
+
+          <section class="panel" data-tab="errors" data-title="Errors and exits" role="tabpanel" hidden>
+            <div class="sec"><div class="sec-h"><h3>Process</h3></div><div data-slot="er-proc"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Why the app stopped</h3><span class="meta" data-slot="er-exits-meta"></span></div><div data-slot="er-exits"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Crashes and ANRs</h3><span class="meta">scrubbed, no messages</span></div><div data-slot="er-list"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Errors and recoveries</h3><span class="meta">domain and code</span></div><div data-slot="er-dom"></div></div>
+          </section>
+
+          <section class="panel" data-tab="storage" data-title="Storage and actions" role="tabpanel" hidden>
+            <div class="sec"><div class="sec-h"><h3>Telemetry on disk</h3><span class="meta">8 MiB hard cap</span></div><div data-slot="st-budget"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Everything else Gallery keeps</h3></div><div data-slot="st-caches"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Recording level</h3></div><div data-slot="st-level"></div></div>
+            <div class="sec"><div class="sec-h"><h3>Actions</h3></div><div data-slot="st-actions"></div></div>
+          </section>
+
+        </div></div>
+
+        <div class="sheet-scrim" id="scrim"></div>
+        <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Details"><div class="grab"></div><div id="sheetBody"></div></div>
+        <div class="dialog" id="dialog" role="alertdialog" aria-modal="true"><div id="dialogBody"></div></div>
+        <div class="toast" id="toast2" role="status"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<div id="tip" role="tooltip"></div>
+<script src="sim.js"></script>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
