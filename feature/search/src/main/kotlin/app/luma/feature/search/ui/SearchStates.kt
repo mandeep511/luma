@@ -1,0 +1,325 @@
+package app.luma.feature.search.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.luma.core.model.MediaKind
+import app.luma.core.model.SearchHit
+import app.luma.core.model.SearchQuery
+import app.luma.designsystem.component.LumaFilterChip
+import app.luma.designsystem.component.LumaLinkButton
+import app.luma.designsystem.component.LumaStateKind
+import app.luma.designsystem.component.LumaStateMaterial
+import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaStatePlacement
+import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.search.R
+import app.luma.feature.search.state.ReformulationKind
+import app.luma.feature.search.state.ReformulationResult
+import app.luma.feature.search.state.SearchController
+
+/**
+ * Idle (research "first state is mostly whitespace"): Recent queries, then Try chips that always
+ * work (metadata), then a quiet hint. Reads only `recent`.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun IdlePanel(controller: SearchController, contentPadding: PaddingValues) {
+    val recent = controller.recent
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
+            .padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp)
+    ) {
+        if (recent.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel(stringResource(R.string.search_recent), Modifier.weight(1f))
+                LumaLinkButton(
+                    stringResource(R.string.search_recent_clear),
+                    onClick = controller::clearRecent,
+                    quiet = true,
+                )
+            }
+            val similarLabel = stringResource(R.string.search_recent_image)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (q in recent.take(MAX_RECENT)) {
+                    LumaFilterChip(
+                        label = recentLabel(q, similarLabel),
+                        selected = false,
+                        onSelectedChange = { controller.runRecent(q) },
+                        icon = LumaIcons.Clock,
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+        SectionLabel(stringResource(R.string.search_try))
+        val today = stringResource(R.string.search_try_today)
+        val screenshots = stringResource(R.string.search_try_screenshots)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Metadata searches: they work from the first second, before any model is ready.
+            LumaFilterChip(
+                label = today,
+                selected = false,
+                onSelectedChange = { controller.onTextChange(today) },
+                icon = LumaIcons.Calendar,
+            )
+            LumaFilterChip(
+                label = stringResource(R.string.search_try_videos),
+                selected = false,
+                onSelectedChange = { controller.setKind(MediaKind.Video, true) },
+                icon = LumaIcons.Play,
+            )
+            LumaFilterChip(
+                label = screenshots,
+                selected = false,
+                onSelectedChange = { controller.onTextChange(screenshots) },
+                icon = LumaIcons.Phone,
+            )
+            LumaFilterChip(
+                label = stringResource(R.string.search_try_favorites),
+                selected = false,
+                onSelectedChange = { controller.setFavoritesOnly(true) },
+                icon = LumaIcons.Heart,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+        LumaText(
+            stringResource(R.string.search_idle_hint),
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+        )
+    }
+}
+
+private const val MAX_RECENT = 6
+
+private fun recentLabel(q: SearchQuery, similar: String): String =
+    q.text?.takeIf { it.isNotBlank() } ?: similar
+
+@Composable
+private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    LumaText(
+        text,
+        modifier.padding(vertical = 10.dp).semantics { heading() },
+        style = LumaTheme.typography.caption,
+        color = LumaTheme.colors.contentSecondary,
+    )
+}
+
+/**
+ * Nothing yet while the visual index is partial or unavailable (empty-edge-states.md
+ * `search_not_ready`): never claims there is no such photo. The counts come from coarse coverage
+ * (at most ~1 Hz) through a derived state, so the panel recomposes only when a shown number
+ * changes; results append below without reflow when they arrive.
+ */
+@Composable
+internal fun NotReadyPanel(controller: SearchController, contentPadding: PaddingValues) {
+    val formatter = rememberCountFormat()
+    val titleFormat = stringResource(R.string.search_not_ready_title)
+    val bodyFormat = stringResource(R.string.search_not_ready_body)
+    val generic = stringResource(R.string.search_no_results_generic)
+    val off = stringResource(R.string.search_coverage_off)
+    val similarTitle = stringResource(R.string.search_similar_none_title)
+    val similarBody = stringResource(R.string.search_similar_none_body)
+    val copy by remember(controller, formatter, titleFormat, bodyFormat, generic, off, similarTitle) {
+        derivedStateOf {
+            val c = controller.coverage
+            val similar = controller.image != null && controller.text.isBlank()
+            when {
+                similar -> similarTitle to similarBody
+                controller.unavailable != null || c.total <= 0 -> generic to off
+                else ->
+                    titleFormat.format(formatter.format(c.visualIndexed)) to
+                        bodyFormat.format(formatter.format(c.total))
+            }
+        }
+    }
+    LumaStatePanel(
+        kind = LumaStateKind.Partial,
+        title = copy.first,
+        body = copy.second,
+        modifier = Modifier.fillMaxSize().padding(contentPadding),
+        material = LumaStateMaterial.Frames(cells = 9, columns = 3),
+        placement = LumaStatePlacement.LowerStart,
+        action = {
+            LumaLinkButton(
+                stringResource(R.string.search_coverage),
+                onClick = { controller.coverageOpen = true },
+            )
+        },
+    )
+}
+
+/**
+ * Complete index, nothing above the floor (empty-edge-states.md `search_no_results`): the
+ * headline names the query, then reformulation chips with counts (tap applies, Back restores the
+ * original), then Closest matches at 72% (still openable).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NoResultsPanel(
+    controller: SearchController,
+    actions: ResultActions,
+    cellPx: Int,
+    contentPadding: PaddingValues,
+) {
+    val text = controller.text.trim()
+    val similar = controller.image != null && text.isEmpty()
+    val title =
+        when {
+            similar -> stringResource(R.string.search_similar_none_title)
+            text.isNotEmpty() -> stringResource(R.string.search_no_results_title, "“$text”")
+            else -> stringResource(R.string.search_no_results_generic)
+        }
+    val reformulations = controller.reformulations
+    val done = controller.reformulated
+    val formatter = rememberCountFormat()
+    val locale = LocalConfiguration.current.locales[0]
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
+            .padding(top = 24.dp, bottom = 24.dp)
+    ) {
+        LumaText(
+            title,
+            Modifier.padding(horizontal = 24.dp).semantics { heading() },
+            style = LumaTheme.typography.headline,
+            color = LumaTheme.colors.content,
+        )
+        Spacer(Modifier.height(12.dp))
+        when {
+            reformulations.isNotEmpty() -> {
+                LumaText(
+                    stringResource(R.string.search_no_results_reformulate),
+                    Modifier.padding(horizontal = 24.dp),
+                    style = LumaTheme.typography.body,
+                    color = LumaTheme.colors.contentSecondary,
+                )
+                Spacer(Modifier.height(12.dp))
+                FlowRow(
+                    Modifier.padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (r in reformulations) {
+                        val label = reformulationLabel(r, controller, locale)
+                        LumaFilterChip(
+                            label =
+                                stringResource(
+                                    R.string.search_reformulate_count,
+                                    label,
+                                    formatter.format(r.count),
+                                ),
+                            selected = false,
+                            onSelectedChange = { controller.applyReformulation(r) },
+                            icon = LumaIcons.Search,
+                        )
+                    }
+                }
+            }
+            done ->
+                LumaText(
+                    stringResource(R.string.search_no_results_fallback),
+                    Modifier.padding(horizontal = 24.dp),
+                    style = LumaTheme.typography.body,
+                    color = LumaTheme.colors.contentSecondary,
+                )
+            else -> Spacer(Modifier.height(LumaTheme.layout.chipHeight))
+        }
+        val closest = reformulations.firstOrNull()?.top.orEmpty()
+        if (closest.isNotEmpty()) {
+            Spacer(Modifier.height(28.dp))
+            SectionLabel(
+                stringResource(R.string.search_closest),
+                Modifier.padding(horizontal = LumaTheme.spacing.screenMargin),
+            )
+            ClosestStrip(closest, actions, cellPx)
+        }
+    }
+}
+
+@Composable
+private fun reformulationLabel(
+    r: ReformulationResult,
+    controller: SearchController,
+    locale: java.util.Locale,
+): String {
+    val f = r.reformulation
+    return when (f.kind) {
+        ReformulationKind.DropScope -> {
+            val name =
+                f.droppedPerson?.let { controller.personNames[it] }
+                    ?: stringResource(R.string.search_scope_person_unnamed)
+            stringResource(R.string.search_reformulate_without, name)
+        }
+        ReformulationKind.WidenDate -> {
+            val range = f.range
+            val label =
+                if (range == null) "" else remember(range, locale) { formatRange(range, locale) }
+            stringResource(R.string.search_reformulate_around, label)
+        }
+        ReformulationKind.DropTerm,
+        ReformulationKind.Synonym -> f.query.text.orEmpty()
+    }
+}
+
+/** Faint, openable nearest matches in the results grid's own geometry (3 columns). */
+@Composable
+private fun ClosestStrip(hits: List<SearchHit>, actions: ResultActions, cellPx: Int) {
+    val grid = LumaTheme.layout.photoGrid
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = grid.outerInset),
+        verticalArrangement = Arrangement.spacedBy(grid.gutter),
+    ) {
+        for (row in hits.chunked(grid.columns)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(grid.gutter)) {
+                for (hit in row) {
+                    ResultCell(
+                        id = hit.mediaId.value,
+                        uri = hit.uri,
+                        revision = hit.revision,
+                        video = hit.kind == MediaKind.Video,
+                        durationSeconds = (hit.durationMillis / 1000L).toInt(),
+                        cellPx = cellPx,
+                        actions = actions,
+                        faint = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(grid.columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}

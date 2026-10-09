@@ -1,0 +1,166 @@
+package app.luma.feature.search.state
+
+import androidx.compose.runtime.snapshots.Snapshot
+import app.luma.core.model.MediaId
+import app.luma.core.model.PersonId
+import app.luma.core.model.SearchCoverage
+import app.luma.core.model.SearchPhase
+import app.luma.core.model.SearchQuery
+import app.luma.core.model.SearchScope
+import app.luma.feature.search.ScriptedRepository
+import app.luma.feature.search.data.FakeSearchPeopleDirectory
+import app.luma.feature.search.data.FakeSearchRepository
+import app.luma.feature.search.data.FakeTiming
+import app.luma.feature.search.hit
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchControllerTest {
+    private fun TestScope.controller(repo: app.luma.core.data.api.SearchRepository) =
+        SearchController(
+            repo,
+            FakeSearchPeopleDirectory(),
+            backgroundScope,
+            StandardTestDispatcher(testScheduler),
+        )
+
+    @Test
+    fun blank_isIdle_andRunsNothing() = runTest {
+        val repo = ScriptedRepository(emptyMap())
+        val c = controller(repo)
+        c.start()
+        advanceUntilIdle()
+        assertEquals(SearchMode.Idle, c.mode)
+        assertTrue(repo.asked.isEmpty())
+    }
+
+    @Test
+    fun typing_supersedesWithoutDebounce_oneQueryOwnsDelivery() = runTest {
+        val repo = FakeSearchRepository(timing = FakeTiming.Realistic)
+        val c = controller(repo)
+        c.start()
+        for (t in listOf("b", "be", "bea", "beach")) {
+            c.onTextChange(t)
+            runCurrent()
+            // The previous query's collector is cancelled before the next one starts.
+            assertTrue("active=${repo.activeSearches}", repo.activeSearches <= 1)
+            advanceTimeBy(40)
+        }
+        advanceUntilIdle()
+        assertEquals(0, repo.activeSearches)
+        assertEquals("beach", repo.started.last().text)
+        assertEquals(SearchPhase.Final, c.phase)
+        assertFalse(c.running)
+        assertTrue(c.hits.isNotEmpty())
+        assertEquals(SearchMode.Results, c.mode)
+    }
+
+    @Test
+    fun touchedResults_doNotMove_refinedOrderWaits() = runTest {
+        val repo = FakeSearchRepository(timing = FakeTiming.Realistic)
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("beach")
+        advanceTimeBy(FakeTiming.Realistic.coarseMillis + 1)
+        runCurrent()
+        assertEquals(SearchPhase.Coarse, c.phase)
+        val coarse = c.hits.map { it.mediaId }
+        c.markTouched()
+        advanceUntilIdle()
+        // Everything shown keeps its slot; anything new appends after it.
+        assertEquals(coarse, c.hits.take(coarse.size).map { it.mediaId })
+        if (c.refinedPending) {
+            c.applyRefined()
+            assertFalse(c.refinedPending)
+        }
+    }
+
+    @Test
+    fun noResults_offersReformulations_andBackRestoresOriginal() = runTest {
+        val repo = ScriptedRepository(mapOf("umbrella" to listOf(hit(1), hit(2))))
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("red umbrella")
+        advanceUntilIdle()
+        assertEquals(SearchMode.NoResults, c.mode)
+        assertTrue(c.reformulated)
+        val drop = c.reformulations.single()
+        assertEquals(ReformulationKind.DropTerm, drop.reformulation.kind)
+        assertEquals(2, drop.count)
+
+        c.applyReformulation(drop)
+        advanceUntilIdle()
+        assertEquals("umbrella", c.text)
+        assertEquals(SearchMode.Results, c.mode)
+        assertTrue(c.canGoBack)
+
+        assertTrue(c.back())
+        advanceUntilIdle()
+        assertEquals("red umbrella", c.text)
+        assertFalse(c.canGoBack)
+    }
+
+    @Test
+    fun partialIndex_readsNotReady_neverNoResults() = runTest {
+        val repo = ScriptedRepository(emptyMap(), SearchCoverage(100, 40, 100, 0))
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("zebra")
+        advanceUntilIdle()
+        assertEquals(SearchMode.NotReady, c.mode)
+    }
+
+    @Test
+    fun scopeOnly_isAQuery() = runTest {
+        val repo = ScriptedRepository(emptyMap())
+        val c = controller(repo)
+        c.start()
+        c.runRecent(SearchQuery(scope = SearchScope(people = setOf(PersonId(1)))))
+        advanceUntilIdle()
+        assertEquals(1, repo.asked.size)
+        assertEquals(SearchMode.NoResults, c.mode)
+    }
+
+    @Test
+    fun findSimilar_setsImageQuery_andBackReturns() = runTest {
+        val repo = ScriptedRepository(mapOf("beach" to listOf(hit(7)), null to listOf(hit(8))))
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("beach")
+        advanceUntilIdle()
+        c.findSimilar(MediaId(7))
+        advanceUntilIdle()
+        assertEquals(MediaId(7), repo.asked.last().image?.mediaId)
+        assertEquals(listOf(8L), c.hits.map { it.mediaId.value })
+        assertTrue(c.back())
+        advanceUntilIdle()
+        assertEquals("beach", c.text)
+        assertEquals(null, c.image)
+    }
+
+    @Test
+    fun suggestions_followText() = runTest {
+        val repo = FakeSearchRepository(timing = FakeTiming.Instant)
+        val c = controller(repo)
+        c.start()
+        runCurrent()
+        c.onTextChange("as")
+        Snapshot.sendApplyNotifications()
+        advanceUntilIdle()
+        val asha = c.suggestions.first { it.label == "Asha" }
+        c.applySuggestion(asha)
+        advanceUntilIdle()
+        assertEquals("Asha", c.personNames[asha.query.scope.people.single()])
+        assertTrue(c.scope.people.isNotEmpty())
+    }
+}

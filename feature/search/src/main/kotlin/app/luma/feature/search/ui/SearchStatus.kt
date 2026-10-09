@@ -1,0 +1,200 @@
+package app.luma.feature.search.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import app.luma.core.model.SearchUnavailable
+import app.luma.designsystem.component.LumaIndexingState
+import app.luma.designsystem.component.LumaIndexingStatus
+import app.luma.designsystem.foundation.LumaSurface
+import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.theme.LumaElevationLevel
+import app.luma.designsystem.theme.LumaSprings
+import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.search.R
+import app.luma.feature.search.state.CoverageLine
+import app.luma.feature.search.state.SearchController
+import java.text.NumberFormat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+
+/**
+ * The 48dp status slot under the scope row: "Looking through 7,651 photos" with the thinking
+ * sparkle while a query runs (and for the glint after a result lands), otherwise the coverage line
+ * ("Indexed photos · Coverage ›"). One fixed slot, so switching never shifts the grid.
+ *
+ * Recomposes only when it switches between the two; the numbers are read in leaf texts and the
+ * ring fraction in draw.
+ */
+@Composable
+internal fun StatusSlot(controller: SearchController, modifier: Modifier = Modifier) {
+    val running by remember(controller) { derivedStateOf { controller.running } }
+    var glinting by remember { mutableStateOf(false) }
+    LaunchedEffect(controller) {
+        snapshotFlow { controller.glint }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect {
+                glinting = true
+                delay(GLINT_HOLD_MILLIS)
+                glinting = false
+            }
+    }
+    val formatter = rememberCountFormat()
+    Box(
+        modifier.fillMaxWidth().heightIn(min = LumaTheme.layout.minTouchTarget),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (running || glinting) ThinkingStatus(controller, formatter)
+        else CoverageStatus(controller, formatter)
+    }
+}
+
+private const val GLINT_HOLD_MILLIS = 640L
+
+@Composable
+private fun ThinkingStatus(controller: SearchController, formatter: NumberFormat) {
+    val many = stringResource(R.string.search_looking)
+    val generic = stringResource(R.string.search_looking_generic)
+    Row(
+        Modifier.padding(start = LumaTheme.spacing.screenMargin, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ThinkingSparkle(running = { controller.running }, glint = { controller.glint }, size = 18.dp)
+        Spacer(Modifier.width(10.dp))
+        LiveText(
+            text = {
+                val total = controller.coverage.total
+                if (total > 0) many.format(formatter.format(total)) else generic
+            },
+            style = LumaTheme.typography.bodyNumeric,
+            color = LumaTheme.colors.contentSecondary,
+        )
+    }
+}
+
+@Composable
+private fun CoverageStatus(controller: SearchController, formatter: NumberFormat) {
+    val line by remember(controller) {
+        derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailable) }
+    }
+    // The ring's category changes rarely; read it alone so a count tick never recomposes the row.
+    val state by remember(controller) {
+        derivedStateOf {
+            when (line) {
+                is CoverageLine.Done -> LumaIndexingState.Complete
+                is CoverageLine.DescribeUnavailable -> LumaIndexingState.Unavailable
+                CoverageLine.Unknown,
+                is CoverageLine.Learning -> LumaIndexingState.Running
+            }
+        }
+    }
+    val known by remember(controller) { derivedStateOf { line != CoverageLine.Unknown } }
+    if (!known) return
+    val learning = stringResource(R.string.search_coverage_learning)
+    val done = stringResource(R.string.search_coverage_done)
+    val off = stringResource(R.string.search_coverage_off)
+    val missing = stringResource(R.string.search_coverage_model_missing)
+    val unsupported = stringResource(R.string.search_coverage_unsupported)
+    LumaIndexingStatus(
+        state = state,
+        fraction = { (line as? CoverageLine.Learning)?.fraction ?: 1f },
+        label = {
+            when (val l = line) {
+                is CoverageLine.Learning ->
+                    learning.format(formatter.format(l.searchable), formatter.format(l.total))
+                is CoverageLine.Done -> done.format(formatter.format(l.total))
+                is CoverageLine.DescribeUnavailable ->
+                    when (l.reason) {
+                        SearchUnavailable.ModelMissing -> missing
+                        SearchUnavailable.DeviceUnsupported -> unsupported
+                        SearchUnavailable.IndexNotStarted -> off
+                    }
+                CoverageLine.Unknown -> ""
+            }
+        },
+        onCoverage = { controller.coverageOpen = true },
+        coverageLabel = stringResource(R.string.search_coverage),
+    )
+}
+
+/** A text leaf: [text] is read here only, so a changing value recomposes this node alone. */
+@Composable
+internal fun LiveText(
+    text: () -> String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    LumaText(
+        text(),
+        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = style,
+        color = color,
+        maxLines = 1,
+    )
+}
+
+/** Grouped integer format for the current locale ("8,240"), remembered per locale. */
+@Composable
+internal fun rememberCountFormat(): NumberFormat {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale) { NumberFormat.getIntegerInstance(locale) }
+}
+
+/**
+ * "Show refined results" (motion.md §g, touched first): fades in on `focus` when a refined order is
+ * waiting because the results were touched. Results never move under a finger; this is the only
+ * way the refined order is applied after a touch.
+ */
+@Composable
+internal fun RefinedPill(controller: SearchController, modifier: Modifier = Modifier) {
+    val visible by remember(controller) { derivedStateOf { controller.refinedPending } }
+    val motion = LumaTheme.motion
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(motion.opacity(LumaSprings.focus)),
+        exit = fadeOut(motion.opacity(LumaSprings.lock)),
+    ) {
+        LumaSurface(
+            onClick = controller::applyRefined,
+            shape = LumaTheme.shapes.pill,
+            color = LumaTheme.colors.surfaceRaised,
+            elevation = LumaElevationLevel.Floating,
+        ) {
+            LumaText(
+                stringResource(R.string.search_show_refined),
+                Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                style = LumaTheme.typography.control,
+                color = LumaTheme.colors.content,
+            )
+        }
+    }
+}

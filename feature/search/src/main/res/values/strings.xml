@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Query field -->
+    <string name="search_placeholder">Search your photos</string>
+    <string name="search_placeholder_similar">Describe what else to look for</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_back">Back</string>
+    <string name="search_image_query">Search with a photo</string>
+    <string name="search_filter">Filter</string>
+    <string name="search_remove_scope">Remove %1$s</string>
+    <string name="search_scope_person_unnamed">Someone</string>
+    <string name="search_scope_photos">Photos</string>
+    <string name="search_scope_videos">Videos</string>
+    <string name="search_scope_favorites">Favourites</string>
+    <string name="search_scope_similar">Similar to this photo</string>
+    <string name="search_scope_similar_region">Similar to this part</string>
+    <string name="search_scope_sources">%1$d sources</string>
+    <string name="search_scope_folders">%1$d folders</string>
+    <string name="search_scope_more_like">More like %1$d</string>
+
+    <!-- AI filters (ai-image-provenance.md §6.3). Copy never says "Not AI" or "Real". -->
+    <string name="search_ai_any">AI-generated</string>
+    <string name="search_ai_made">Made with AI</string>
+    <string name="search_ai_edited">Edited with AI</string>
+    <string name="search_ai_credentials">Has Content Credentials</string>
+    <string name="search_ai_estimates">Include estimates</string>
+    <string name="search_ai_estimates_supporting">Also match photos an on-device check thinks may be AI. Estimates can be wrong.</string>
+
+    <!-- Idle -->
+    <string name="search_recent">Recent</string>
+    <string name="search_recent_clear">Clear</string>
+    <string name="search_try">Try</string>
+    <string name="search_try_today">Today</string>
+    <string name="search_try_videos">Videos</string>
+    <string name="search_try_screenshots">Screenshots</string>
+    <string name="search_try_favorites">Favourites</string>
+    <string name="search_idle_hint">Describe a moment, a place or who was there.</string>
+    <string name="search_recent_image">Similar photos</string>
+
+    <!-- Thinking status (motion.md §g) -->
+    <string name="search_looking">Looking through %1$s photos</string>
+    <string name="search_looking_generic">Looking through your photos</string>
+    <string name="search_show_refined">Show refined results</string>
+
+    <!-- Coverage line (first-run.md §9.4, empty-edge-states.md search_not_ready) -->
+    <string name="search_coverage">Coverage</string>
+    <string name="search_coverage_learning">%1$s of %2$s photos searchable</string>
+    <string name="search_coverage_done">All %1$s photos searchable</string>
+    <string name="search_coverage_off">Dates, places and file names work now</string>
+    <string name="search_coverage_model_missing">Visual search needs a download. Dates, places and text work now</string>
+    <string name="search_coverage_unsupported">Describe-to-find isn\'t available on this phone. Dates, places and text work</string>
+    <string name="search_coverage_indexed">Indexed photos</string>
+
+    <!-- Coverage sheet -->
+    <string name="search_coverage_title">Search coverage</string>
+    <string name="search_coverage_visual">Visual search</string>
+    <string name="search_coverage_visual_status">Find photos by describing them</string>
+    <string name="search_coverage_text">Text in photos</string>
+    <string name="search_coverage_text_status">Words, numbers and names in screenshots and documents</string>
+    <string name="search_coverage_people">People</string>
+    <string name="search_coverage_people_status">Faces found and grouped on this phone</string>
+    <string name="search_coverage_count">%1$s of %2$s</string>
+    <string name="search_coverage_note">Newest photos are learned first. Dates, places and file names always search everything.</string>
+
+    <!-- Not ready / no results (empty-edge-states.md §5) -->
+    <string name="search_not_ready_title">No matches in the %1$s photos learned so far</string>
+    <string name="search_not_ready_body">Dates, places and text in photos already search all %1$s. Results appear here as Gallery learns the rest.</string>
+    <string name="search_no_results_title">No photos of %1$s</string>
+    <string name="search_no_results_title_scoped">No photos of %1$s %2$s</string>
+    <string name="search_no_results_generic">No photos match</string>
+    <string name="search_no_results_reformulate">These searches do find something</string>
+    <string name="search_no_results_fallback">Try describing a colour, a place or who was there</string>
+    <string name="search_closest">Closest</string>
+    <string name="search_reformulate_without">Without %1$s</string>
+    <string name="search_reformulate_around">Around %1$s</string>
+    <string name="search_reformulate_count">%1$s · %2$s</string>
+    <string name="search_similar_none_title">No similar photos found yet</string>
+    <string name="search_similar_none_body">Gallery compares photos it has learned. Try again as it learns more, or describe what you\'re looking for.</string>
+    <string name="search_similar_unavailable_title">This photo can\'t be compared</string>
+    <string name="search_similar_unavailable_body">It may have been moved, deleted or be on storage that\'s not connected.</string>
+    <string name="search_unavailable_title">Search needs photo access first</string>
+
+    <!-- Evidence sheet -->
+    <string name="search_evidence_title">Why this matched</string>
+    <string name="search_evidence_visual_strong">Strong visual match</string>
+    <string name="search_evidence_visual_good">Good visual match</string>
+    <string name="search_evidence_visual_weak">Weak visual match</string>
+    <string name="search_evidence_text">Text in photo</string>
+    <string name="search_evidence_person">%1$s is in this photo</string>
+    <string name="search_evidence_thing">Shows %1$s</string>
+    <string name="search_evidence_place">Taken in %1$s</string>
+    <string name="search_evidence_date">Taken %1$s</string>
+    <string name="search_evidence_metadata">%1$s: %2$s</string>
+    <string name="search_action_open">Open</string>
+    <string name="search_action_similar">Find similar</string>
+    <string name="search_action_more_like">More like this</string>
+    <string name="search_action_less_like">Less like this</string>
+
+    <!-- Filters sheet -->
+    <string name="search_filters_title">Filters</string>
+    <string name="search_filters_people">People</string>
+    <string name="search_filters_people_none">Add people by typing a name</string>
+    <string name="search_filters_date">Date</string>
+    <string name="search_filters_date_any">Any time</string>
+    <string name="search_filters_date_month">This month</string>
+    <string name="search_filters_date_year">This year</string>
+    <string name="search_filters_date_12">Last 12 months</string>
+    <string name="search_filters_type">Media type</string>
+    <string name="search_filters_ai">AI information</string>
+    <string name="search_filters_reset">Reset</string>
+    <string name="search_filters_done">Done</string>
+
+    <!-- Tiles -->
+    <string name="search_tile_photo">Photo</string>
+    <string name="search_tile_video">Video</string>
+    <string name="search_tile_evidence">Why this matched</string>
+
+    <!-- Explore (spec screen 05) -->
+    <string name="explore_title">Explore</string>
+    <string name="explore_edit">Edit</string>
+    <string name="explore_done">Done</string>
+    <string name="explore_see_all">See all</string>
+    <string name="explore_add_space">Add a space</string>
+    <string name="explore_add_space_supporting">Organise what matters to you</string>
+    <string name="explore_add_nothing">Every available space is already here.</string>
+    <string name="explore_pin">Pin</string>
+    <string name="explore_unpin">Unpin</string>
+    <string name="explore_move_up">Move up</string>
+    <string name="explore_move_down">Move down</string>
+    <string name="explore_remove">Remove %1$s</string>
+    <string name="explore_space_people">People</string>
+    <string name="explore_space_wardrobe">Wardrobe</string>
+    <string name="explore_space_documents">Documents</string>
+    <string name="explore_space_things">Things</string>
+    <string name="explore_space_collections">Collections</string>
+    <string name="explore_space_live">Saved search</string>
+    <string name="explore_space_cleanup">Cleanup</string>
+    <string name="explore_space_places">Places</string>
+    <string name="explore_space_people_add">Group faces and name the people you care about</string>
+    <string name="explore_space_wardrobe_add">Items and outfits from your photos</string>
+    <string name="explore_space_documents_add">Tickets, IDs, receipts and more</string>
+    <string name="explore_space_things_add">Objects Gallery recognises</string>
+    <string name="explore_space_collections_add">Trips, occasions and more</string>
+    <string name="explore_space_live_add">A search that keeps itself up to date</string>
+    <string name="explore_space_cleanup_add">Duplicates, blurry shots and large videos</string>
+    <string name="explore_space_places_add">Where your photos were taken</string>
+    <string name="explore_person_unnamed">Add name</string>
+    <string name="explore_empty_title">Nothing pinned yet</string>
+    <string name="explore_empty_body">Add the spaces you use most: people, documents, collections and more.</string>
+
+    <plurals name="explore_photos">
+        <item quantity="one">%1$s photo</item>
+        <item quantity="other">%1$s photos</item>
+    </plurals>
+</resources>

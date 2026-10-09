@@ -1,0 +1,83 @@
+# Search and Explore (`:feature:search`)
+
+## 1. What it does
+AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, evidence shows on long press, filters include "AI-generated", and coverage is honest. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit, and Add a space.
+
+## 2. Entry points
+| API | File |
+|---|---|
+| `SearchRoute`, `SearchQueryRoute(text)`, `FindSimilarRoute(mediaId, l,t,r,b)`, `ExploreRoute` | `SearchNavigation.kt` |
+| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin)`, `ExploreScreen(onOpenSpace, dock)` | `SearchNavigation.kt` |
+| `SearchViewModel`, `ExploreViewModel` | `SearchViewModels.kt` |
+| `SearchController`, `SearchEntry`, `SearchMode` (testable state, no Android) | `state/SearchController.kt` |
+| `SearchOrigin` (dock circle bounds), `SearchContent` (stateless, for tests) | `ui/SearchContent.kt` |
+| `ExploreController`, `ExploreContent` | `explore/` |
+| Ports `SearchPeopleDirectory`, `PreviewLookup`; stand-in bindings | `data/SearchPorts.kt`, `data/SearchBindings.kt` |
+
+## 3. How it works
+```
+field/chips/sheets ─edit─▶ SearchController ─queries: MutableStateFlow<SearchQuery>─┐
+                                                                     collectLatest │ (supersedes)
+SearchRepository.search(q) ─Coarse → Refined* → Final (≤4 Hz)─▶ run(): ResultMerge ─▶ hits / phase / running
+   observeCoverage ─▶ coverage     suggestions(text) ─flatMapLatest─▶ suggestions
+Final + empty ─▶ Reformulator.candidates ─▶ parallel searches ─▶ reformulations (+ Closest)
+UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | coverage)
+    · SearchBody(mode) ─▶ ResultsGrid(hits) | IdlePanel | NoResultsPanel | NotReadyPanel
+    · EvidenceSheet · FiltersSheet · CoverageSheet
+```
+- `SearchMode` is the one coarse value the screen switches on: Idle, Searching, Results, NoResults or NotReady. NotReady means the index is partial or unavailable, so the screen never claims there is no such photo.
+- `ResultMerge`: untouched results take the incoming order (one FLIP through `animateItem`). Once touched, shown hits keep their slots, new ones append, and the refined order waits behind "Show refined results".
+- `Reformulator` follows the [empty-edge-states.md](../design/empty-edge-states.md) `search_no_results` rules: widen the date or drop a person, drop the least informative term, add one synonym. Back restores the original query (`history`).
+- Explore: `ExploreRow.of(spaces)` makes People, Wardrobe and LiveCollection full-width rows and pairs the other spaces. Preview ids resolve to `PreviewRef` once each through `PreviewLookup`.
+- Motion ([motion.md](../design/motion.md) §e and §g): `SearchContent` draws the circle-to-field container transform (pill plus glass) behind the content, all in draw. `ThinkingSparkle` dims its petals while running and plays the glint once per landed result. `SearchHairline` steps through the phases on `drift`.
+
+## 4. Decisions & why
+| Decision | Why | Rejected |
+|---|---|---|
+| No debounce: `MutableStateFlow` plus `collectLatest` | Conflation plus cancellation means one query owns delivery, and coarse results show on the first frame they exist | A 150–250ms debounce, which adds latency to every query |
+| Old results stay until the new query's first snapshot | Typing never flashes an empty grid | Clearing on every keystroke |
+| Scope-only queries (a person chip, Favourites) run | A person chip alone is a valid search | Following `SearchQuery.isEmpty`, which ignores the scope (contract TODO) |
+| Cells take primitives and look hits up by id on click | Refinements change score and evidence; cells still skip | Passing `SearchHit` (every refine would recompose every cell) |
+| Thumbnail key uses rotation 0 | Shares the All grid's cache entries, so a result is often a memory hit | `orientationDegrees`, which caches a second copy |
+| Thinking lives in the coverage slot | Fixed 48dp slot, so the grid never shifts | A separate row or spinner |
+| Ports for People and previews | The module builds and runs before `PeopleRepository` is bound | Depending on an unbound interface |
+| Explore lives here | contracts.md: "until it gets its own module" | A new module now |
+
+## 5. Performance contracts
+- **Keystroke:** recomposes `QueryField` and, when suggestions change, `ScopeRow`. Never the screen, the grid or cells. Test: `SearchRecompositionTest`.
+- **Coverage tick:** recomposes one leaf text, and the ring's fraction is read in draw. The screen, grid and cells must not recompose. Test: same file.
+- **Refined snapshot:** only cells whose id, uri or revision changed recompose. Placement animates through `animateItem` (draw and placement, no relayout of other items).
+- **Petals, hairline, glint and morph:** state is read only in draw or `graphicsLayer`. Paths and brushes are cached per size, and the frame loops allocate nothing.
+- **Threading:** controller writes run on the main scope. Repositories are main-safe, and the touched merge runs on `cpu` (Default). There is no I/O or decoding in composition.
+- **Lazy lists:** keys are media id (grid), chip keys (scope row) or space id (Explore), with constant `contentType`s.
+
+## 6. How to extend
+- **A scope chip (for example Place):** add the field to `SearchScope` (core model), a setter in `SearchController`, an `item(key=…)` in `ScopeRow`, a section in `FiltersSheet`, and handling in `SearchController.merge`.
+- **An evidence kind:** add the `SearchEvidence` subtype (core model), a branch in `EvidenceRow` (`ui/EvidenceSheet.kt`) and a string.
+- **A reformulation rule:** add a `ReformulationKind` and its logic in `Reformulator.candidates`, a label in `reformulationLabel`, then extend `ReformulatorTest`.
+- **An Explore space kind:** add it to `ExploreSpaceKind`, then update `kindTitle`, `kindSupporting`, `kindIcon` and the preview branch in `SpaceCard`, `ExploreRow.isFullWidth` if it's wide, and the `onOpenSpace` mapping in `:app`.
+- **A status line state (Paused, Downloading):** add a `CoverageLine` case, map it in `CoverageStatus`, and add the [first-run.md §9.4](../design/first-run.md) copy.
+
+## 7. Wiring
+See [feature/search/WIRING.md](../../feature/search/WIRING.md): routes, the `onOpenSpace` mapping, the origin bounds for the morph, the viewer find-similar hand-off, and the stand-in DI bindings to delete when `:core:data` lands.
+
+## 8. Gotchas & TODOs
+- Stand-in bindings (`FakeSearchRepositoryBinding` and others) cause a duplicate-binding error once real ones exist, so delete them in the same change.
+- The fake library's URIs (`content://media/…/10000+`) don't exist on a device, so tiles show placeholders until the real repository lands.
+- `SearchQuery.isEmpty` ignores the scope. The repository must treat scope-only queries as metadata searches (TODO contract).
+- TODO contract: OCR-only reformulation ("Text in photos: …") needs a modality on `SearchQuery`. "Closest" uses the first reformulation's top hits, because the result has no below-floor hits field.
+- TODO: the IME composing span is not stripped (`LumaSearchField` takes a `String`). Supersession bounds the cost.
+- TODO: Paused, Waiting and Downloading coverage copy needs `IndexingStatusSource`. Today the slot shows Learning, Done or Unavailable.
+- TODO: editing sources and folders in Filters needs a sources list. A find-similar source that is inaccessible isn't detected yet. Telemetry `search.reformulate[kind]` is not yet recorded.
+- TODO: Explore People previews need `PeopleRepository`, and Documents shows a 2×2 grid rather than the mock's fanned cards.
+- Results aren't passed to the viewer as a collection: the viewer pages the whole library.
+
+## 9. Tests
+`feature/search/src/test/` (JVM, Robolectric for UI). Run `./gradlew :feature:search:testDebugUnitTest`. Record or verify goldens with `:feature:search:recordRoborazziDebug` and `verifyRoborazziDebug` (written to `src/test/snapshots/search/`).
+| Test | Covers |
+|---|---|
+| `state/StateLogicTest` | `ResultMerge`, `Reformulator`, `CoverageLine`, date presets and labels, petal timing |
+| `state/SearchControllerTest` | supersession (≤1 active search), touched freeze, reformulations and Back, NotReady vs NoResults, scope-only, find similar, suggestions |
+| `explore/ExploreControllerTest` | row pairing, preview resolution, add, move and remove |
+| `ui/SearchRecompositionTest` | a coverage tick and a keystroke recompose no screen, grid or cell |
+| `ui/SearchScreenshotTest` | idle, scoped results, not ready, no results, model missing, evidence, filters, similar, Explore (plus edit), light and dark |
