@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "45315c06ce9c39b272b86ddfcd527522",
+    "identityHash": "68d35d92ff540e28fb34446af5864517",
     "entities": [
       {
         "tableName": "media",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `source_id` INTEGER NOT NULL, `source_item_key` TEXT NOT NULL, `uri` TEXT NOT NULL, `mime_type` TEXT NOT NULL, `kind` INTEGER NOT NULL, `size_bytes` INTEGER NOT NULL, `width_px` INTEGER NOT NULL, `height_px` INTEGER NOT NULL, `orientation_degrees` INTEGER NOT NULL, `date_taken` INTEGER, `date_added` INTEGER NOT NULL, `date_modified` INTEGER NOT NULL, `sort_taken` INTEGER NOT NULL, `folder_id` INTEGER, `duration_ms` INTEGER, `revision` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `source_id` INTEGER NOT NULL, `source_item_key` TEXT NOT NULL, `uri` TEXT NOT NULL, `display_name` TEXT NOT NULL, `relative_path` TEXT, `mime_type` TEXT NOT NULL, `kind` INTEGER NOT NULL, `size_bytes` INTEGER NOT NULL, `width_px` INTEGER NOT NULL, `height_px` INTEGER NOT NULL, `orientation_degrees` INTEGER NOT NULL, `date_taken` INTEGER, `date_added` INTEGER NOT NULL, `date_modified` INTEGER NOT NULL, `sort_taken` INTEGER NOT NULL, `date_source` INTEGER NOT NULL, `day_taken` INTEGER NOT NULL, `day_added` INTEGER NOT NULL, `day_modified` INTEGER NOT NULL, `folder_id` INTEGER, `duration_ms` INTEGER, `revision` INTEGER NOT NULL, `accessible` INTEGER NOT NULL, `exif_pending` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -31,6 +31,17 @@
             "columnName": "uri",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "relativePath",
+            "columnName": "relative_path",
+            "affinity": "TEXT"
           },
           {
             "fieldPath": "mimeType",
@@ -92,6 +103,30 @@
             "notNull": true
           },
           {
+            "fieldPath": "dateSource",
+            "columnName": "date_source",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayTaken",
+            "columnName": "day_taken",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayAdded",
+            "columnName": "day_added",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayModified",
+            "columnName": "day_modified",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
             "fieldPath": "folderId",
             "columnName": "folder_id",
             "affinity": "INTEGER"
@@ -106,6 +141,18 @@
             "columnName": "revision",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "accessible",
+            "columnName": "accessible",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exifPending",
+            "columnName": "exif_pending",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -116,34 +163,40 @@
         },
         "indices": [
           {
-            "name": "index_media_sort_taken_id",
+            "name": "index_media_accessible_day_taken_sort_taken_id",
             "unique": false,
             "columnNames": [
+              "accessible",
+              "day_taken",
               "sort_taken",
               "id"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_sort_taken_id` ON `${TABLE_NAME}` (`sort_taken`, `id`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_accessible_day_taken_sort_taken_id` ON `${TABLE_NAME}` (`accessible`, `day_taken`, `sort_taken`, `id`)"
           },
           {
-            "name": "index_media_date_added_id",
+            "name": "index_media_accessible_day_added_date_added_id",
             "unique": false,
             "columnNames": [
+              "accessible",
+              "day_added",
               "date_added",
               "id"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_date_added_id` ON `${TABLE_NAME}` (`date_added`, `id`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_accessible_day_added_date_added_id` ON `${TABLE_NAME}` (`accessible`, `day_added`, `date_added`, `id`)"
           },
           {
-            "name": "index_media_date_modified_id",
+            "name": "index_media_accessible_day_modified_date_modified_id",
             "unique": false,
             "columnNames": [
+              "accessible",
+              "day_modified",
               "date_modified",
               "id"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_date_modified_id` ON `${TABLE_NAME}` (`date_modified`, `id`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_accessible_day_modified_date_modified_id` ON `${TABLE_NAME}` (`accessible`, `day_modified`, `date_modified`, `id`)"
           },
           {
             "name": "index_media_folder_id_sort_taken_id",
@@ -165,6 +218,138 @@
             ],
             "orders": [],
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_media_source_id_source_item_key` ON `${TABLE_NAME}` (`source_id`, `source_item_key`)"
+          },
+          {
+            "name": "index_media_source_id",
+            "unique": false,
+            "columnNames": [
+              "source_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_source_id` ON `${TABLE_NAME}` (`source_id`)"
+          },
+          {
+            "name": "index_media_exif_pending_id",
+            "unique": false,
+            "columnNames": [
+              "exif_pending",
+              "id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_exif_pending_id` ON `${TABLE_NAME}` (`exif_pending`, `id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "date_buckets",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sort` INTEGER NOT NULL, `day` INTEGER NOT NULL, `count` INTEGER NOT NULL, PRIMARY KEY(`sort`, `day`))",
+        "fields": [
+          {
+            "fieldPath": "sort",
+            "columnName": "sort",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "day",
+            "columnName": "day",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "count",
+            "columnName": "count",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sort",
+            "day"
+          ]
+        }
+      },
+      {
+        "tableName": "sources",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` INTEGER NOT NULL, `locator` TEXT NOT NULL, `display_name` TEXT NOT NULL, `access` INTEGER NOT NULL, `removable` INTEGER NOT NULL, `sync_version` TEXT, `sync_generation` INTEGER NOT NULL, `zone_id` TEXT, `last_sync_millis` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "locator",
+            "columnName": "locator",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "access",
+            "columnName": "access",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "removable",
+            "columnName": "removable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "syncVersion",
+            "columnName": "sync_version",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "syncGeneration",
+            "columnName": "sync_generation",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zoneId",
+            "columnName": "zone_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastSyncMillis",
+            "columnName": "last_sync_millis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sources_kind_locator",
+            "unique": true,
+            "columnNames": [
+              "kind",
+              "locator"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_sources_kind_locator` ON `${TABLE_NAME}` (`kind`, `locator`)"
           }
         ]
       },
@@ -284,7 +469,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '45315c06ce9c39b272b86ddfcd527522')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '68d35d92ff540e28fb34446af5864517')"
     ]
   }
 }

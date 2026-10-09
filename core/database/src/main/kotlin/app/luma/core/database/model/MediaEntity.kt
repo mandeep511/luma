@@ -6,19 +6,35 @@ import androidx.room3.Index
 import androidx.room3.PrimaryKey
 
 /**
- * One catalog row per media item. Sort keys are indexed together with the stable id so keyset
- * paging (`sort_key < ? OR (sort_key = ? AND id < ?)`) is an index range scan at any depth, with a
- * deterministic order for identical timestamps (burst shots, bulk imports).
+ * One catalog row per media item.
+ *
+ * Every sort mode has a key column and a precomputed local-day column (epoch day in the zone that
+ * was current at ingest, DST-correct). Timeline queries order by `(day, key, id)`, not by the key
+ * alone, so the order of rows is by construction identical to the order of the `date_buckets`
+ * counts the grid is laid out from, even across zone changes. Each mode has one composite index
+ * `(accessible, day, key, id)`: keyset paging is an index range scan at any depth, with a
+ * deterministic order for identical timestamps (bursts, bulk imports).
+ *
+ * `id` is AUTOINCREMENT, so it doubles as the ingest sequence: a timeline snapshot taken at max id
+ * `S` hides rows with `id > S`, and new imports wait behind the "New items" action instead of
+ * shifting the grid under the user's finger.
+ *
+ * `accessible = 0` hides a row that the current grant (partial access, detached SD card) cannot
+ * reach. Reduced scope is never treated as deletion; rows come back when access does.
  */
 @Entity(
     tableName = "media",
     indices =
         [
-            Index("sort_taken", "id"),
-            Index("date_added", "id"),
-            Index("date_modified", "id"),
+            Index("accessible", "day_taken", "sort_taken", "id"),
+            Index("accessible", "day_added", "date_added", "id"),
+            Index("accessible", "day_modified", "date_modified", "id"),
             Index("folder_id", "sort_taken", "id"),
             Index("source_id", "source_item_key", unique = true),
+            // (source_id, rowid): per-source keyset pages (reconcile, re-stamp) without sorting.
+            Index("source_id"),
+            // EXIF backfill finds pending rows without scanning the library.
+            Index("exif_pending", "id"),
         ],
 )
 data class MediaEntity(
@@ -26,6 +42,8 @@ data class MediaEntity(
     @ColumnInfo(name = "source_id") val sourceId: Long,
     @ColumnInfo(name = "source_item_key") val sourceItemKey: String,
     val uri: String,
+    @ColumnInfo(name = "display_name") val displayName: String,
+    @ColumnInfo(name = "relative_path") val relativePath: String?,
     @ColumnInfo(name = "mime_type") val mimeType: String,
     /** 0 = image, 1 = video. */
     val kind: Int,
@@ -33,12 +51,22 @@ data class MediaEntity(
     @ColumnInfo(name = "width_px") val widthPx: Int,
     @ColumnInfo(name = "height_px") val heightPx: Int,
     @ColumnInfo(name = "orientation_degrees") val orientationDegrees: Int,
+    /** Capture time as reported by the source; null when it reported none. */
     @ColumnInfo(name = "date_taken") val dateTakenMillis: Long?,
     @ColumnInfo(name = "date_added") val dateAddedMillis: Long,
     @ColumnInfo(name = "date_modified") val dateModifiedMillis: Long,
-    /** Normalized chronological key: date_taken when valid, else date_modified. Never null. */
+    /** Resolved chronological key (see MediaDateResolver). Long.MIN_VALUE when undated. */
     @ColumnInfo(name = "sort_taken") val sortTakenMillis: Long,
+    /** `DateSource` ordinal: where [sortTakenMillis] came from. */
+    @ColumnInfo(name = "date_source") val dateSource: Int,
+    @ColumnInfo(name = "day_taken") val dayTaken: Int,
+    @ColumnInfo(name = "day_added") val dayAdded: Int,
+    @ColumnInfo(name = "day_modified") val dayModified: Int,
     @ColumnInfo(name = "folder_id") val folderId: Long?,
     @ColumnInfo(name = "duration_ms") val durationMillis: Long?,
     val revision: Long,
+    /** 1 when the current grant can read the item; 0 = out of scope (not deleted). */
+    val accessible: Int = 1,
+    /** 1 = EXIF capture time not read yet (only items whose source had no capture time). */
+    @ColumnInfo(name = "exif_pending") val exifPending: Int = 0,
 )
