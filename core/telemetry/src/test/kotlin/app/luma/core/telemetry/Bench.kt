@@ -183,6 +183,39 @@ fun main() {
         }
     }
 
+    // The frame-listener callback body (docs/architecture/telemetry.md section 11.2: <= 5 us, 0 alloc)
+    // and the live rings, on one thread standing in for luma-signals.
+    Telemetry.start(
+        app.luma.core.telemetry.catalog.standardGroups,
+        TelemetryConfig(mainThread = Thread.currentThread(), level = Level.FULL),
+    )
+    run {
+        val screen = app.luma.core.telemetry.catalog.UiScreen.All
+        val mode = app.luma.core.telemetry.catalog.UiMode.Scroll
+        val fr = app.luma.core.telemetry.catalog.FrameTelemetry
+        bench("Frame callback body (6 records + ring)", "<= 5 us", ops = 2_000_000) {
+            val total = 4_000L + (it and 0xFFF)
+            val overrun = if (it and 15 == 0) 1_200L else 0L
+            fr.total.inc(screen, mode)
+            fr.totalUs.record(screen, mode, total)
+            fr.overrunUs.record(screen, mode, overrun)
+            if (overrun > 0L) fr.missed.inc(screen, mode)
+            app.luma.core.telemetry.live.LiveRings.frames.record(total, overrun, 0x0101)
+        }
+        bench("FrameRing.record", "<= 5 ns", ops = 20_000_000) {
+            app.luma.core.telemetry.live.LiveRings.frames.record(it.toLong() and 0xFFFF, 0L, 0x0101)
+        }
+        bench("LaneRing.record (Full)", "<= 10 ns", ops = 10_000_000) {
+            app.luma.core.telemetry.live.LiveRings.lanes.record(it.toLong(), 800L, 1, 2, 3, 4, it.toLong())
+        }
+        val live = Telemetry.live()!!
+        val snap = live.newSnapshot()
+        bench("LiveStats.capture (all cells copy)", "(report)", ops = 20_000, rounds = 5) {
+            live.capture(snap)
+        }
+    }
+    Telemetry.stop()
+
     // Contention: 4 threads hammering one shared-stripe counter (per-thread cost).
     Telemetry.start(listOf(BenchTelemetry), TelemetryConfig(mainThread = Thread.currentThread()))
     val c4 = contended(4, 5_000_000) { BenchTelemetry.c.inc() }

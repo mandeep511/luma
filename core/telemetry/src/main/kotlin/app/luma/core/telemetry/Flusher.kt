@@ -60,7 +60,11 @@ class Flusher(
     private var lastWall = clock.wallMs()
     private var lastNs = clock.nanos()
     private var first = true
-    private var lastUsage = HashMap<StoreTier, Long>()
+    @Volatile private var lastUsage = HashMap<StoreTier, Long>()
+
+    /** Bytes per tier as of the last persist: no file listing on a Diagnostics tick. */
+    val lastUsageBytes: Map<StoreTier, Long>
+        get() = lastUsage
 
     /** Bytes of the most recent encoded minute block, for `tel.encode_bytes`. */
     var lastBlockBytes = 0
@@ -130,6 +134,24 @@ class Flusher(
         store.persist(false)
     }
 
+    /**
+     * "Delete telemetry" (diagnostics.md section 4.6): flushes, then removes every segment, event
+     * and artifact under [root] (the crash mmap and the `ml/` subtree belong to other writers and
+     * stay), and re-seeds the dictionary. Cumulative cells are untouched, so later deltas are
+     * still correct.
+     */
+    fun deleteAllData(root: File) {
+        persist(false)
+        hourAcc.clear()
+        dayAcc.clear()
+        root
+            .walkBottomUp()
+            .filter { it != root && it.name != "crash.mmap" && !it.relativeTo(root).path.startsWith("ml") }
+            .forEach { it.delete() }
+        dictionary.rewriteAll(false)
+        lastUsage = HashMap(maintenance.usage())
+    }
+
     private fun dayStartMin(key: String): Long =
         LocalDate.parse(key).atStartOfDay(zone).toEpochSecond() / 60L
 
@@ -140,6 +162,7 @@ class Flusher(
         val t0 = System.nanoTime()
         val nowWall = clock.wallMs()
         val nowNs = clock.nanos()
+        Telemetry.revertDebugIfExpired(t0)
         val level = Cells.level
         if (level == Level.OFF) {
             // Off: nothing recorded, nothing written; keep the clock so a later window is sane.

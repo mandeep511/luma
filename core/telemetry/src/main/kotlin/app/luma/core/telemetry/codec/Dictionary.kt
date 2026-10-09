@@ -108,6 +108,21 @@ class Dictionary(private val file: File?) {
         pending.reset()
     }
 
+    /**
+     * Rewrites `dict.bin` from memory (after the telemetry directory was deleted), so ids already
+     * handed to the flusher stay valid for blocks written afterwards.
+     */
+    fun rewriteAll(sync: Boolean = false) {
+        pending.reset()
+        for (d in entries) {
+            scratch.reset()
+            encode(d, scratch)
+            Framing.write(pending, MAGIC, VERSION, scratch)
+        }
+        file?.delete()
+        persist(sync)
+    }
+
     companion object {
         const val MAGIC = 0x44
         const val VERSION = 1

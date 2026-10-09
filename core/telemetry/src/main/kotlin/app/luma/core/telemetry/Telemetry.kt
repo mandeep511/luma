@@ -83,12 +83,41 @@ object Telemetry {
     /** Perfetto hook. One implementation at runtime, so call sites stay monomorphic. */
     @JvmField var tracer: Tracer = NoopTracer
 
+    /** In release, Debug reverts to Full after this long (section 10). */
+    const val DEBUG_REVERT_MS = 30L * 60_000L
+
+    /** Monotonic nanos at which Debug was last entered, 0 when not in Debug. */
+    @Volatile private var debugSinceNanos = 0L
+
     /** Current runtime level (eventually visible; changes are rare). */
     var level: Int
         get() = Cells.level
         set(value) {
-            Cells.level = value.coerceIn(Level.OFF, TelemetryBuild.MAX_LEVEL)
+            val v = value.coerceIn(Level.OFF, TelemetryBuild.MAX_LEVEL)
+            if (v == Level.DEBUG && Cells.level != Level.DEBUG) debugSinceNanos = System.nanoTime()
+            if (v != Level.DEBUG) debugSinceNanos = 0L
+            Cells.level = v
         }
+
+    /** Milliseconds until Debug reverts to Full, or -1 when not in Debug (the visible countdown). */
+    fun debugRemainingMs(nowNanos: Long = System.nanoTime()): Long {
+        val since = debugSinceNanos
+        if (since == 0L || Cells.level != Level.DEBUG) return -1L
+        return maxOf(0L, DEBUG_REVERT_MS - (nowNanos - since) / 1_000_000L)
+    }
+
+    /** Called by the flusher each window: leaves Debug after [DEBUG_REVERT_MS]. */
+    fun revertDebugIfExpired(nowNanos: Long = System.nanoTime()) {
+        if (Cells.level == Level.DEBUG && debugRemainingMs(nowNanos) == 0L) level = Level.FULL
+    }
+
+    /** The frozen registry, or null before [start] / after [stop]. */
+    val registry: Registry?
+        get() = Cells.registry
+
+    /** In-memory aggregates for the Diagnostics Live range; null before [start]. */
+    fun live(): app.luma.core.telemetry.live.LiveStats? =
+        Cells.registry?.let { app.luma.core.telemetry.live.LiveStats(it) }
 
     /**
      * Freezes the registry: assigns slot offsets, sizes the recorder arrays once and validates
@@ -101,6 +130,7 @@ object Telemetry {
     ): Registry {
         val registry = Registry.freeze(groups, config)
         Cells.install(registry, config)
+        debugSinceNanos = if (Cells.level == Level.DEBUG) System.nanoTime() else 0L
         return registry
     }
 
