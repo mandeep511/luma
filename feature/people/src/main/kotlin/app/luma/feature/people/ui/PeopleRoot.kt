@@ -1,0 +1,598 @@
+package app.luma.feature.people.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import app.luma.core.model.FaceGroupingConsent
+import app.luma.designsystem.component.FrameShape
+import app.luma.designsystem.component.LumaBanner
+import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaButtonStyle
+import app.luma.designsystem.component.LumaDialog
+import app.luma.designsystem.component.LumaIconButton
+import app.luma.designsystem.component.LumaLinkButton
+import app.luma.designsystem.component.LumaProgressTone
+import app.luma.designsystem.component.LumaSearchField
+import app.luma.designsystem.component.LumaSelectionTopBar
+import app.luma.designsystem.component.LumaStateKind
+import app.luma.designsystem.component.LumaStateMaterial
+import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaStatePlacement
+import app.luma.designsystem.component.LumaStatusLead
+import app.luma.designsystem.component.LumaStatusLine
+import app.luma.designsystem.component.LumaStatusLineDefaults
+import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaHapticEvent
+import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.people.R
+import app.luma.feature.people.data.FaceImageLoader
+import app.luma.feature.people.data.FaceIndexProgress
+import app.luma.feature.people.model.PeopleList
+import app.luma.feature.people.model.PersonCard
+import java.text.NumberFormat
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Everything the People root can ask for. Built once per screen (remembered). */
+@Immutable
+internal class RootActions(
+    val onBack: (() -> Unit)?,
+    val onOpenPerson: (PersonCard) -> Unit,
+    val onReview: () -> Unit,
+    val onTurnOn: () -> Unit,
+    val onNotNow: () -> Unit,
+    val onNameAFace: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onMerge: (from: List<PersonCard>, into: PersonCard) -> Unit,
+    val onHide: (List<PersonCard>) -> Unit,
+    val onUnhide: (PersonCard) -> Unit,
+    val onChooseMe: () -> Unit,
+    val onPause: () -> Unit,
+    val onResume: () -> Unit,
+    val onTurnOff: (deleteData: Boolean) -> Unit,
+)
+
+/**
+ * People root (mock 07, spec 07): title with search and options, "Review 4 matches", and the
+ * 2-column person-cover grid, named people first. Also every state: consent off, still clustering
+ * (status line, covers fill frames as groups form), no groups yet, search with no match, hidden
+ * people. Long press selects covers for a whole-group merge (its own review) or hide.
+ *
+ * Recomposition: [progress] is only read by the status line leaf and one `derivedStateOf` flag;
+ * cells skip unless their own [PersonCard] changes.
+ *
+ * @param selectedId the person shown in the detail pane (list-detail), ringed in the grid.
+ */
+@Composable
+internal fun PeopleRootContent(
+    consent: FaceGroupingConsent?,
+    list: PeopleList,
+    reviewCount: Int,
+    progress: State<FaceIndexProgress>,
+    images: FaceImageLoader,
+    actions: RootActions,
+    modifier: Modifier = Modifier,
+    selectedId: Long? = null,
+    grid: LazyGridState = rememberLazyGridState(),
+) {
+    PeopleProbe.hit(PeopleProbe.ROOT)
+    var showHidden by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selection by rememberSaveable(stateSaver = SelectionSaver) { mutableStateOf(persistentSetOf<Long>()) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var mergeOpen by rememberSaveable { mutableStateOf(false) }
+    var confirmOff by rememberSaveable { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    // Merge motion (motion.md): covers being folded in, and the one receiving them.
+    var absorbing by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var landing by remember { mutableLongStateOf(NO_ID) }
+    val scope = rememberCoroutineScope()
+    val reduced = LumaTheme.motion.reduced
+    val view = LocalView.current
+    val haptics = LumaTheme.haptics
+
+    val clustering by remember(progress) { derivedStateOf { !progress.value.complete } }
+    val source = if (showHidden) list.hidden else list.people
+    val shown: ImmutableList<PersonCard> =
+        remember(source, query, searching) {
+            val q = query.trim()
+            if (!searching || q.isEmpty()) source
+            else source.filter { it.name?.contains(q, ignoreCase = true) == true }.toImmutableList()
+        }
+    val selectionMode = selection.isNotEmpty()
+
+    BackHandler(enabled = selectionMode || searching || showHidden) {
+        when {
+            selectionMode -> selection = persistentSetOf()
+            searching -> {
+                searching = false
+                query = ""
+            }
+            else -> showHidden = false
+        }
+    }
+
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            when {
+                selectionMode ->
+                    LumaSelectionTopBar(
+                        title = pluralStringResource(R.plurals.people_selected, selection.size, selection.size),
+                        onClose = { selection = persistentSetOf() },
+                        closeContentDescription = stringResource(R.string.people_cancel_selection),
+                    ) {
+                        if (showHidden) {
+                            LumaButton(
+                                stringResource(R.string.people_show),
+                                onClick = {
+                                    source.filter { it.key in selection }.forEach(actions.onUnhide)
+                                    selection = persistentSetOf()
+                                },
+                                style = LumaButtonStyle.Text,
+                            )
+                        } else {
+                            LumaButton(
+                                stringResource(R.string.people_hide),
+                                onClick = {
+                                    actions.onHide(source.filter { it.key in selection })
+                                    selection = persistentSetOf()
+                                },
+                                style = LumaButtonStyle.Text,
+                            )
+                            LumaButton(
+                                stringResource(R.string.people_merge),
+                                onClick = { mergeOpen = true },
+                                enabled = selection.size >= 2,
+                                style = LumaButtonStyle.Text,
+                            )
+                        }
+                    }
+                searching ->
+                    LumaSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.people_search_placeholder),
+                        onBack = {
+                            searching = false
+                            query = ""
+                        },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                else ->
+                    LumaTopAppBar(
+                        title =
+                            stringResource(if (showHidden) R.string.people_hidden_title else R.string.people_title),
+                        onBack = if (showHidden) ({ showHidden = false }) else actions.onBack,
+                        backContentDescription = stringResource(R.string.people_back),
+                    ) {
+                        if (consent == FaceGroupingConsent.Granted) {
+                            LumaIconButton(LumaIcons.Search, stringResource(R.string.people_search), onClick = {
+                                searching = true
+                            })
+                            LumaIconButton(LumaIcons.MoreVert, stringResource(R.string.people_more), onClick = {
+                                menuOpen = true
+                            })
+                        }
+                    }
+            }
+
+            when (consent) {
+                null -> Unit // First answer pending: draw nothing rather than flash the gate.
+                FaceGroupingConsent.Granted ->
+                    if (list.loaded) {
+                        PeopleGrid(
+                            shown = shown,
+                            showReview = !showHidden && !searching && reviewCount > 0,
+                            reviewCount = reviewCount,
+                            showStatus = clustering && !showHidden && !searching,
+                            progress = progress,
+                            images = images,
+                            grid = grid,
+                            selection = selection,
+                            selectedId = selectedId,
+                            absorbing = absorbing,
+                            landing = landing,
+                            onOpen = { card ->
+                                if (selectionMode) {
+                                    selection = selection.toggle(card.key)
+                                    haptics.perform(
+                                        view,
+                                        if (card.key in selection) LumaHapticEvent.SelectionOn
+                                        else LumaHapticEvent.SelectionOff,
+                                    )
+                                } else actions.onOpenPerson(card)
+                            },
+                            onLongPress = { card ->
+                                if (!selectionMode) haptics.perform(view, LumaHapticEvent.SelectionStart)
+                                selection = selection.add(card.key)
+                            },
+                            onReview = actions.onReview,
+                            onPause = actions.onPause,
+                            onResume = actions.onResume,
+                            empty = {
+                                when {
+                                    searching && query.isNotBlank() ->
+                                        LumaStatePanel(
+                                            kind = LumaStateKind.Empty,
+                                            title = stringResource(R.string.people_search_empty, query.trim()),
+                                            body = stringResource(R.string.people_search_empty_body),
+                                            icon = LumaIcons.Search,
+                                        )
+                                    showHidden ->
+                                        LumaStatePanel(
+                                            kind = LumaStateKind.Empty,
+                                            title = stringResource(R.string.people_hidden_empty_title),
+                                            body = stringResource(R.string.people_hidden_empty_body),
+                                            icon = LumaIcons.People,
+                                        )
+                                    clustering ->
+                                        LumaStatePanel(
+                                            kind = LumaStateKind.Partial,
+                                            title = stringResource(R.string.people_clustering_first_title),
+                                            body = stringResource(R.string.people_clustering_first_body),
+                                            material = CoverFrames,
+                                            placement = LumaStatePlacement.LowerStart,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    else ->
+                                        LumaStatePanel(
+                                            kind = LumaStateKind.Empty,
+                                            title = stringResource(R.string.people_none_title),
+                                            body = stringResource(R.string.people_none_body),
+                                            material = CoverFrames,
+                                            placement = LumaStatePlacement.LowerStart,
+                                            modifier = Modifier.fillMaxSize(),
+                                            action = {
+                                                LumaButton(
+                                                    stringResource(R.string.people_name_a_face),
+                                                    onClick = actions.onNameAFace,
+                                                )
+                                            },
+                                            secondaryAction = {
+                                                LumaButton(
+                                                    stringResource(R.string.people_settings),
+                                                    onClick = actions.onOpenSettings,
+                                                    style = LumaButtonStyle.Text,
+                                                )
+                                            },
+                                        )
+                                }
+                            },
+                        )
+                    }
+                else ->
+                    // faces_off: NotAsked or Declined. Nothing runs until the user says yes.
+                    LumaStatePanel(
+                        kind = LumaStateKind.Empty,
+                        title = stringResource(R.string.people_faces_off_title),
+                        body = stringResource(R.string.people_faces_off_body),
+                        material = CoverFrames,
+                        placement = LumaStatePlacement.LowerStart,
+                        modifier =
+                            Modifier.fillMaxSize().padding(WindowInsets.navigationBars.asPaddingValues()),
+                        action = {
+                            LumaButton(stringResource(R.string.people_faces_off_primary), onClick = actions.onTurnOn)
+                        },
+                        secondaryAction =
+                            if (consent == FaceGroupingConsent.NotAsked) {
+                                {
+                                    LumaButton(
+                                        stringResource(R.string.people_not_now),
+                                        onClick = actions.onNotNow,
+                                        style = LumaButtonStyle.Text,
+                                    )
+                                }
+                            } else null,
+                    )
+            }
+        }
+
+        MenuSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
+            if (!showHidden) {
+                SheetRow(
+                    stringResource(R.string.people_menu_hidden),
+                    onClick = {
+                        menuOpen = false
+                        showHidden = true
+                    },
+                    icon = LumaIcons.Lock,
+                    supporting =
+                        if (list.hidden.isEmpty()) null
+                        else NumberFormat.getIntegerInstance().format(list.hidden.size),
+                )
+            }
+            SheetRow(
+                stringResource(R.string.people_menu_choose_me),
+                onClick = {
+                    menuOpen = false
+                    actions.onChooseMe()
+                },
+                icon = LumaIcons.Person,
+            )
+            if (clustering) {
+                val paused = progress.value.paused
+                SheetRow(
+                    stringResource(if (paused) R.string.people_menu_resume else R.string.people_menu_pause),
+                    onClick = {
+                        menuOpen = false
+                        if (paused) actions.onResume() else actions.onPause()
+                    },
+                    icon = if (paused) LumaIcons.Play else LumaIcons.Pause,
+                )
+            }
+            SheetRow(
+                stringResource(R.string.people_menu_turn_off),
+                onClick = {
+                    menuOpen = false
+                    confirmOff = true
+                },
+                icon = LumaIcons.Close,
+            )
+            SheetRow(
+                stringResource(R.string.people_menu_delete),
+                onClick = {
+                    menuOpen = false
+                    confirmDelete = true
+                },
+                icon = LumaIcons.Trash,
+                destructive = true,
+            )
+        }
+
+        val chosen = remember(selection, source) { source.filter { it.key in selection }.toImmutableList() }
+        MergeSheet(
+            visible = mergeOpen,
+            people = chosen,
+            images = images,
+            onMerge = { into ->
+                mergeOpen = false
+                val from = chosen.filter { it.key != into.key }
+                selection = persistentSetOf()
+                if (reduced) {
+                    actions.onMerge(from, into)
+                } else {
+                    absorbing = from.mapTo(HashSet()) { it.key }
+                    landing = into.key
+                    scope.launch {
+                        // The absorbed covers glide out first; the commit then reflows the grid.
+                        delay(MERGE_GLIDE_MS)
+                        actions.onMerge(from, into)
+                        delay(MERGE_SETTLE_MS)
+                        absorbing = emptySet()
+                        landing = NO_ID
+                    }
+                }
+            },
+            onDismiss = { mergeOpen = false },
+        )
+
+        if (confirmOff) {
+            LumaDialog(
+                title = stringResource(R.string.people_turn_off_title),
+                body = stringResource(R.string.people_turn_off_body),
+                confirmLabel = stringResource(R.string.people_turn_off_confirm),
+                dismissLabel = stringResource(R.string.people_cancel),
+                icon = LumaIcons.People,
+                onConfirm = {
+                    confirmOff = false
+                    actions.onTurnOff(false)
+                },
+                onDismissRequest = { confirmOff = false },
+            )
+        }
+        if (confirmDelete) {
+            LumaDialog(
+                title = stringResource(R.string.people_delete_title),
+                body = stringResource(R.string.people_delete_body),
+                confirmLabel = stringResource(R.string.people_delete_confirm),
+                dismissLabel = stringResource(R.string.people_cancel),
+                icon = LumaIcons.Trash,
+                destructive = true,
+                onConfirm = {
+                    confirmDelete = false
+                    actions.onTurnOff(true)
+                },
+                onDismissRequest = { confirmDelete = false },
+            )
+        }
+    }
+}
+
+/** The cover grid with its full-width header rows. */
+@Composable
+private fun PeopleGrid(
+    shown: ImmutableList<PersonCard>,
+    showReview: Boolean,
+    reviewCount: Int,
+    showStatus: Boolean,
+    progress: State<FaceIndexProgress>,
+    images: FaceImageLoader,
+    grid: LazyGridState,
+    selection: PersistentSet<Long>,
+    selectedId: Long?,
+    absorbing: Set<Long>,
+    landing: Long,
+    onOpen: (PersonCard) -> Unit,
+    onLongPress: (PersonCard) -> Unit,
+    onReview: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    empty: @Composable () -> Unit,
+) {
+    val spec = LumaTheme.layout.coverGrid
+    val density = LocalDensity.current
+    var coverPx by remember { mutableIntStateOf(0) }
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val selectionMode = selection.isNotEmpty()
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(spec.columns),
+            state = grid,
+            modifier =
+                Modifier.fillMaxSize().onSizeChanged { size ->
+                    val inner = size.width - with(density) { (spec.outerInset * 2 + spec.gutter).roundToPx() }
+                    val px = (inner / spec.columns).coerceAtLeast(0)
+                    if (px != coverPx) coverPx = px
+                },
+            contentPadding =
+                PaddingValues(start = spec.outerInset, end = spec.outerInset, top = 4.dp, bottom = bottom + 96.dp),
+            horizontalArrangement = Arrangement.spacedBy(spec.gutter),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            if (showStatus) {
+                item(key = KEY_STATUS, span = { GridItemSpan(maxLineSpan) }, contentType = TYPE_STATUS) {
+                    ClusteringLine(progress, onPause, onResume, Modifier.animateItem())
+                }
+            }
+            if (showReview) {
+                item(key = KEY_REVIEW, span = { GridItemSpan(maxLineSpan) }, contentType = TYPE_REVIEW) {
+                    LumaBanner(
+                        text = pluralStringResource(R.plurals.people_review_matches, reviewCount, reviewCount),
+                        icon = LumaIcons.People,
+                        onClick = onReview,
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+            items(shown, key = { it.key }, contentType = { TYPE_COVER }) { card ->
+                PersonCoverCell(
+                    card = card,
+                    images = images,
+                    coverPx = coverPx,
+                    onClick = { onOpen(card) },
+                    onLongClick = { onLongPress(card) },
+                    selectionMode = selectionMode,
+                    selected = card.key in selection || (!selectionMode && card.key == selectedId),
+                    mergeRole =
+                        when (card.key) {
+                            landing -> MergeRole.Landing
+                            in absorbing -> MergeRole.Absorbing
+                            else -> MergeRole.None
+                        },
+                    // Merge reflow: FLIP on glide (placement only; never animates layout size).
+                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                )
+            }
+        }
+        if (shown.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(top = if (showStatus || showReview) 72.dp else 0.dp)) { empty() }
+        }
+    }
+}
+
+/**
+ * `people_clustering`: Grouping faces · **2,180 of 8,240** photos. The ring and the text read
+ * [progress] in their own leaves (draw for the ring), so a tick never recomposes the grid.
+ */
+@Composable
+internal fun ClusteringLine(
+    progress: State<FaceIndexProgress>,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PeopleProbe.hit(PeopleProbe.STATUS)
+    val resources = LocalContext.current.resources
+    val colors = LumaTheme.colors
+    val emphasis = remember(colors) { LumaStatusLineDefaults.emphasis(colors) }
+    val format = remember { NumberFormat.getIntegerInstance() }
+    val text: State<AnnotatedString> =
+        remember(progress, resources, emphasis) {
+            derivedStateOf {
+                val p = progress.value
+                buildAnnotatedString {
+                    append(
+                        resources.getString(
+                            if (p.paused) R.string.people_clustering_paused_prefix
+                            else R.string.people_clustering_prefix
+                        )
+                    )
+                    withStyle(emphasis) {
+                        append(
+                            resources.getQuantityString(
+                                R.plurals.people_clustering_count,
+                                p.total,
+                                format.format(p.done),
+                                format.format(p.total),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    val lead = remember(progress) { LumaStatusLead.Progress({ progress.value.fraction }, LumaProgressTone.Learning) }
+    val paused by remember(progress) { derivedStateOf { progress.value.paused } }
+    LumaStatusLine(
+        text = { text.value },
+        lead = lead,
+        modifier = modifier.fillMaxWidth(),
+        action = {
+            LumaLinkButton(
+                stringResource(if (paused) R.string.people_resume else R.string.people_pause),
+                onClick = if (paused) onResume else onPause,
+            )
+        },
+    )
+}
+
+private fun PersistentSet<Long>.toggle(id: Long): PersistentSet<Long> = if (id in this) remove(id) else add(id)
+
+private val SelectionSaver: Saver<PersistentSet<Long>, LongArray> =
+    Saver(save = { it.toLongArray() }, restore = { it.toList().toPersistentSet() })
+
+internal val CoverFrames = LumaStateMaterial.Frames(cells = 4, columns = 2, shape = FrameShape.Cover)
+
+internal const val NO_ID = Long.MIN_VALUE
+private const val MERGE_GLIDE_MS = 300L
+private const val MERGE_SETTLE_MS = 450L
+private const val KEY_STATUS = "status"
+private const val KEY_REVIEW = "review"
+private const val TYPE_STATUS = 1
+private const val TYPE_REVIEW = 2
+private const val TYPE_COVER = 3

@@ -1,0 +1,610 @@
+package app.luma.feature.people.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.imageloading.compose.ThumbnailPainter
+import app.luma.core.imageloading.compose.thumbnail
+import app.luma.core.model.MediaId
+import app.luma.core.model.TimelineItem
+import app.luma.designsystem.component.LumaActionBar
+import app.luma.designsystem.component.LumaBanner
+import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaButtonSize
+import app.luma.designsystem.component.LumaButtonStyle
+import app.luma.designsystem.component.LumaIconButton
+import app.luma.designsystem.component.LumaMediaTile
+import app.luma.designsystem.component.LumaSelectionTopBar
+import app.luma.designsystem.component.LumaStateKind
+import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaTileSelection
+import app.luma.designsystem.component.LumaToolbarAction
+import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.foundation.LumaSurface
+import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.people.R
+import app.luma.feature.people.data.FaceImageLoader
+import app.luma.feature.people.model.MergeSuggestion
+import app.luma.feature.people.model.PersonCard
+import app.luma.feature.people.model.PersonDetailModel
+import app.luma.feature.people.model.PersonHeader
+import java.text.NumberFormat
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+
+/** What a person page can ask of its host. */
+@Immutable
+internal class DetailActions(
+    /** Null inside the list-detail pane (no back arrow there). */
+    val onBack: (() -> Unit)?,
+    val onOpenMedia: (MediaId) -> Unit,
+    val onReview: () -> Unit,
+    /** The person disappeared (merged away, hidden): a single-pane host pops back. */
+    val onGone: () -> Unit,
+)
+
+/** Every person-page command, so the stateless body stays testable. */
+@Immutable
+internal class DetailCommands(
+    val rename: (String) -> Unit,
+    val setHidden: (Boolean) -> Unit,
+    val setMe: (Boolean) -> Unit,
+    val resetCover: () -> Unit,
+    val mergeIn: (List<PersonCard>) -> Unit,
+    val mergeInto: (PersonCard) -> Unit,
+    val acceptSuggestion: (MergeSuggestion) -> Unit,
+    val rejectSuggestion: (MergeSuggestion) -> Unit,
+    val splitOff: (Collection<Long>) -> Unit,
+    val removeFrom: (Collection<Long>) -> Unit,
+    val moveTo: (Collection<Long>, PersonCard) -> Unit,
+    val loadMore: () -> Unit,
+)
+
+/** A person page bound to its model. */
+@Composable
+internal fun PersonDetailPane(
+    model: PersonDetailModel,
+    images: FaceImageLoader,
+    thumbnails: ThumbnailPipeline,
+    actions: DetailActions,
+    modifier: Modifier = Modifier,
+) {
+    val header by model.header.collectAsStateWithLifecycle()
+    val suggestions by model.suggestions.collectAsStateWithLifecycle()
+    val others by model.others.collectAsStateWithLifecycle()
+    val photos = model.photos
+    val commands =
+        remember(model) {
+            DetailCommands(
+                rename = model::rename,
+                setHidden = { model.setHidden(it) },
+                setMe = { model.setMe(it) },
+                resetCover = { model.resetCover() },
+                mergeIn = { model.mergeIn(it) },
+                mergeInto = { model.mergeInto(it) },
+                acceptSuggestion = model::acceptSuggestion,
+                rejectSuggestion = model::rejectSuggestion,
+                splitOff = { model.splitOff(it) },
+                removeFrom = { model.removeFrom(it) },
+                moveTo = { ids, to -> model.moveTo(ids, to) },
+                loadMore = photos::loadMore,
+            )
+        }
+    LaunchedEffect(model) { if (!photos.started) photos.loadMore() }
+    val onGone by rememberUpdatedState(actions.onGone)
+    LaunchedEffect(header.gone) { if (header.gone) onGone() }
+    // A new person in the pane starts at the top; the same person keeps its scroll.
+    val grid = rememberSaveable(model.id.value, saver = LazyGridState.Saver) { LazyGridState() }
+    PersonDetailBody(
+        header = header,
+        photos = photos.items,
+        endReached = photos.endReached,
+        started = photos.started,
+        suggestions = suggestions,
+        others = others,
+        images = images,
+        thumbnails = thumbnails,
+        actions = actions,
+        commands = commands,
+        grid = grid,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Person page (research: "media, search-within-person and an overflow for rename, cover, hide,
+ * correction"): name and count, a "same person?" hint per unnamed look-alike group, the person's
+ * review entry, and their photos (3 columns, newest first). Long press selects photos to split
+ * off, remove ("Not Asha") or move; only this person's face in each photo is affected.
+ */
+@Composable
+internal fun PersonDetailBody(
+    header: PersonHeader,
+    photos: ImmutableList<TimelineItem>,
+    endReached: Boolean,
+    started: Boolean,
+    suggestions: ImmutableList<MergeSuggestion>,
+    others: ImmutableList<PersonCard>,
+    images: FaceImageLoader,
+    thumbnails: ThumbnailPipeline,
+    actions: DetailActions,
+    commands: DetailCommands,
+    modifier: Modifier = Modifier,
+    grid: LazyGridState = rememberLazyGridState(),
+) {
+    val card = header.card
+    var selection by rememberSaveable(stateSaver = MediaSelectionSaver) { mutableStateOf(persistentSetOf<Long>()) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var nameOpen by rememberSaveable { mutableStateOf(false) }
+    var mergePickOpen by rememberSaveable { mutableStateOf(false) }
+    var mergeWith by rememberSaveable { mutableStateOf(NO_ID) }
+    var movePickOpen by rememberSaveable { mutableStateOf(false) }
+    val selectionMode = selection.isNotEmpty()
+    BackHandler(enabled = selectionMode) { selection = persistentSetOf() }
+
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            val unnamed = stringResource(R.string.people_unnamed)
+            if (selectionMode) {
+                LumaSelectionTopBar(
+                    title = pluralStringResource(R.plurals.people_selected, selection.size, selection.size),
+                    onClose = { selection = persistentSetOf() },
+                    closeContentDescription = stringResource(R.string.people_cancel_selection),
+                )
+            } else {
+                val format = remember { NumberFormat.getIntegerInstance() }
+                LumaTopAppBar(
+                    title = card?.name ?: unnamed,
+                    subtitle =
+                        card?.let {
+                            pluralStringResource(R.plurals.people_photo_count, it.photoCount, format.format(it.photoCount))
+                        },
+                    onBack = actions.onBack,
+                    backContentDescription = stringResource(R.string.people_back),
+                ) {
+                    if (card != null) {
+                        LumaIconButton(LumaIcons.MoreVert, stringResource(R.string.people_more), onClick = {
+                            menuOpen = true
+                        })
+                    }
+                }
+            }
+            when {
+                !header.loaded -> Unit
+                header.gone || card == null ->
+                    LumaStatePanel(
+                        kind = LumaStateKind.Unavailable,
+                        title = stringResource(R.string.people_gone_title),
+                        body = stringResource(R.string.people_gone_body),
+                        icon = LumaIcons.People,
+                    )
+                else ->
+                    PhotoGrid(
+                        card = card,
+                        photos = photos,
+                        endReached = endReached,
+                        started = started,
+                        suggestions = suggestions,
+                        images = images,
+                        thumbnails = thumbnails,
+                        grid = grid,
+                        selection = selection,
+                        onToggle = { id -> selection = selection.toggleId(id) },
+                        onSelect = { id -> selection = selection.add(id) },
+                        onOpen = { id -> actions.onOpenMedia(MediaId(id)) },
+                        onName = { nameOpen = true },
+                        onReview = actions.onReview,
+                        commands = commands,
+                    )
+            }
+        }
+
+        if (selectionMode && card != null) {
+            SelectionBar(
+                card = card,
+                onSplit = {
+                    commands.splitOff(selection)
+                    selection = persistentSetOf()
+                },
+                onRemove = {
+                    commands.removeFrom(selection)
+                    selection = persistentSetOf()
+                },
+                onMove = { movePickOpen = true },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        if (card != null) {
+            MenuSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
+                SheetRow(
+                    stringResource(if (card.named) R.string.people_rename else R.string.people_add_name),
+                    onClick = {
+                        menuOpen = false
+                        nameOpen = true
+                    },
+                    icon = LumaIcons.Pencil,
+                )
+                SheetRow(
+                    stringResource(if (card.isMe) R.string.people_not_me else R.string.people_this_is_me),
+                    onClick = {
+                        menuOpen = false
+                        commands.setMe(!card.isMe)
+                    },
+                    icon = LumaIcons.Person,
+                )
+                SheetRow(
+                    stringResource(R.string.people_merge_with),
+                    onClick = {
+                        menuOpen = false
+                        mergePickOpen = true
+                    },
+                    icon = LumaIcons.People,
+                )
+                if (card.coverPinned) {
+                    SheetRow(
+                        stringResource(R.string.people_reset_cover),
+                        onClick = {
+                            menuOpen = false
+                            commands.resetCover()
+                        },
+                        icon = LumaIcons.Reset,
+                    )
+                }
+                SheetRow(
+                    stringResource(if (card.hidden) R.string.people_unhide_person else R.string.people_hide_person),
+                    onClick = {
+                        menuOpen = false
+                        commands.setHidden(!card.hidden)
+                    },
+                    icon = LumaIcons.Lock,
+                )
+            }
+
+            NameSheet(
+                visible = nameOpen,
+                initial = card.name,
+                selfId = card.key,
+                others = others,
+                onSave = {
+                    nameOpen = false
+                    commands.rename(it)
+                },
+                onMergeWith = { other ->
+                    nameOpen = false
+                    mergeWith = other.key
+                },
+                onDismiss = { nameOpen = false },
+            )
+
+            PersonPickerSheet(
+                visible = mergePickOpen,
+                title = stringResource(R.string.people_merge_with),
+                people = others,
+                excludeId = card.key,
+                suggestedId = null,
+                images = images,
+                confirmLabel = { stringResource(R.string.people_merge) },
+                onPick = {
+                    mergePickOpen = false
+                    mergeWith = it.key
+                },
+                onDismiss = { mergePickOpen = false },
+            )
+
+            val other = others.firstOrNull { it.key == mergeWith }
+            val pair = remember(card, other) { if (other == null) persistentListOf() else persistentListOf(card, other) }
+            MergeSheet(
+                visible = other != null,
+                people = pair,
+                images = images,
+                onMerge = { into ->
+                    mergeWith = NO_ID
+                    // Folding this person into the other ends this page (the host follows onGone).
+                    if (into.key == card.key) commands.mergeIn(listOfNotNull(other))
+                    else commands.mergeInto(into)
+                },
+                onDismiss = { mergeWith = NO_ID },
+            )
+
+            PersonPickerSheet(
+                visible = movePickOpen,
+                title = stringResource(R.string.people_move_title),
+                people = others,
+                excludeId = card.key,
+                suggestedId = null,
+                images = images,
+                confirmLabel = { moveLabel(it) },
+                onPick = { to ->
+                    movePickOpen = false
+                    commands.moveTo(selection, to)
+                    selection = persistentSetOf()
+                },
+                onDismiss = { movePickOpen = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhotoGrid(
+    card: PersonCard,
+    photos: ImmutableList<TimelineItem>,
+    endReached: Boolean,
+    started: Boolean,
+    suggestions: ImmutableList<MergeSuggestion>,
+    images: FaceImageLoader,
+    thumbnails: ThumbnailPipeline,
+    grid: LazyGridState,
+    selection: PersistentSet<Long>,
+    onToggle: (Long) -> Unit,
+    onSelect: (Long) -> Unit,
+    onOpen: (Long) -> Unit,
+    onName: () -> Unit,
+    onReview: () -> Unit,
+    commands: DetailCommands,
+) {
+    val spec = LumaTheme.layout.photoGrid
+    val density = LocalDensity.current
+    var cellPx by remember { mutableIntStateOf(0) }
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val selectionMode = selection.isNotEmpty()
+    val loadMore by rememberUpdatedState(commands.loadMore)
+    // Next page when the last loaded row nears the viewport (per row change, not per frame).
+    LaunchedEffect(grid, photos.size, endReached) {
+        if (endReached) return@LaunchedEffect
+        snapshotFlow {
+                val info = grid.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                last >= info.totalItemsCount - PREFETCH_ITEMS
+            }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect { loadMore() }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(spec.columns),
+            state = grid,
+            modifier =
+                Modifier.fillMaxSize().onSizeChanged { size ->
+                    val gutters = with(density) { (spec.outerInset * 2 + spec.gutter * (spec.columns - 1)).roundToPx() }
+                    val px = ((size.width - gutters) / spec.columns).coerceAtLeast(0)
+                    if (px != cellPx) cellPx = px
+                },
+            contentPadding =
+                PaddingValues(start = spec.outerInset, end = spec.outerInset, top = 4.dp, bottom = bottom + 96.dp),
+            horizontalArrangement = Arrangement.spacedBy(spec.gutter),
+            verticalArrangement = Arrangement.spacedBy(spec.gutter),
+        ) {
+            if (!card.named) {
+                item(key = KEY_NAME, span = { GridItemSpan(maxLineSpan) }, contentType = TYPE_HEADER) {
+                    WhoIsThis(onName, Modifier.padding(bottom = 8.dp))
+                }
+            }
+            items(
+                suggestions,
+                key = { "s" + it.key },
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = { TYPE_HEADER },
+            ) { s ->
+                SameMaybeCard(
+                    s,
+                    images,
+                    onYes = { commands.acceptSuggestion(s) },
+                    onNo = { commands.rejectSuggestion(s) },
+                    modifier = Modifier.padding(bottom = 8.dp).animateItem(),
+                )
+            }
+            if (card.pendingReview > 0) {
+                item(key = KEY_REVIEW, span = { GridItemSpan(maxLineSpan) }, contentType = TYPE_HEADER) {
+                    LumaBanner(
+                        text = pluralStringResource(R.plurals.people_detail_review, card.pendingReview, card.pendingReview),
+                        icon = LumaIcons.People,
+                        onClick = onReview,
+                        modifier = Modifier.padding(bottom = 8.dp).animateItem(),
+                    )
+                }
+            }
+            items(photos, key = { it.id.value }, contentType = { TYPE_PHOTO }) { item ->
+                val painter = remember { ThumbnailPainter() }
+                val id = item.id.value
+                LumaMediaTile(
+                    painter = painter,
+                    onClick = { if (selectionMode) onToggle(id) else onOpen(id) },
+                    onLongClick = { if (selectionMode) onToggle(id) else onSelect(id) },
+                    modifier =
+                        Modifier.thumbnail(
+                            pipeline = thumbnails,
+                            painter = painter,
+                            mediaId = id,
+                            revision = item.revision,
+                            rotationDegrees = 0,
+                            uri = item.uri,
+                            sizePx = cellPx,
+                        ),
+                    selection =
+                        when {
+                            !selectionMode -> LumaTileSelection.None
+                            id in selection -> LumaTileSelection.Selected
+                            else -> LumaTileSelection.Unselected
+                        },
+                )
+            }
+        }
+        // Grid layout is already in place (header items), so the panel sits under them.
+        if (started && photos.isEmpty() && endReached) {
+            LumaStatePanel(
+                kind = LumaStateKind.Empty,
+                title = stringResource(R.string.people_photos_empty_title),
+                body = stringResource(R.string.people_photos_empty_body),
+                icon = LumaIcons.Image,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+    }
+}
+
+/** Unnamed group: "Who is this?" with Add a name (names are user-provided only). */
+@Composable
+private fun WhoIsThis(onName: () -> Unit, modifier: Modifier = Modifier) {
+    LumaSurface(modifier = modifier.fillMaxWidth(), shape = LumaTheme.shapes.card, color = LumaTheme.colors.surfaceTint) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            LumaText(
+                stringResource(R.string.people_who_is_this),
+                style = LumaTheme.typography.section,
+                modifier = Modifier.weight(1f),
+            )
+            LumaButton(
+                stringResource(R.string.people_add_name),
+                onClick = onName,
+                size = LumaButtonSize.Compact,
+                leadingIcon = LumaIcons.Pencil,
+            )
+        }
+    }
+}
+
+/**
+ * "Same person?" (motion.md face-group merge entry): the look-alike group's face and count, with
+ * Same person / Not the same. Both are reversible from the snackbar.
+ */
+@Composable
+private fun SameMaybeCard(
+    s: MergeSuggestion,
+    images: FaceImageLoader,
+    onYes: () -> Unit,
+    onNo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val format = remember { NumberFormat.getIntegerInstance() }
+    LumaSurface(
+        modifier = modifier.fillMaxWidth(),
+        shape = LumaTheme.shapes.card,
+        color = LumaTheme.colors.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, LumaTheme.colors.divider),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FaceDot(s.other, images, size = 56.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    LumaText(stringResource(R.string.people_same_person_title), style = LumaTheme.typography.title)
+                    LumaText(
+                        pluralStringResource(
+                            R.plurals.people_same_person_supporting,
+                            s.other.photoCount,
+                            format.format(s.other.photoCount),
+                        ),
+                        style = LumaTheme.typography.bodyNumeric,
+                        color = LumaTheme.colors.contentSecondary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LumaButton(
+                    stringResource(R.string.people_same_person_no),
+                    onClick = onNo,
+                    style = LumaButtonStyle.Secondary,
+                    size = LumaButtonSize.Compact,
+                    modifier = Modifier.weight(1f),
+                )
+                LumaButton(
+                    stringResource(R.string.people_same_person_yes),
+                    onClick = onYes,
+                    size = LumaButtonSize.Compact,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+/** Selected photos: Split off, Not {name}, Move to… (face-level; the rest of each photo stays). */
+@Composable
+private fun SelectionBar(
+    card: PersonCard,
+    onSplit: () -> Unit,
+    onRemove: () -> Unit,
+    onMove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LumaActionBar(
+        modifier = modifier.padding(WindowInsets.navigationBars.asPaddingValues()).padding(bottom = 12.dp)
+    ) {
+        LumaToolbarAction(
+            LumaIcons.Swap,
+            stringResource(R.string.people_split_off),
+            onSplit,
+        )
+        LumaToolbarAction(
+            LumaIcons.Close,
+            card.name?.let { stringResource(R.string.people_not_named, it) }
+                ?: stringResource(R.string.people_not_this_person),
+            onRemove,
+        )
+        LumaToolbarAction(
+            LumaIcons.Person,
+            stringResource(R.string.people_move_to),
+            onMove,
+        )
+    }
+}
+
+private fun PersistentSet<Long>.toggleId(id: Long): PersistentSet<Long> = if (id in this) remove(id) else add(id)
+
+private val MediaSelectionSaver: Saver<PersistentSet<Long>, LongArray> =
+    Saver(save = { it.toLongArray() }, restore = { it.toList().toPersistentSet() })
+
+private const val PREFETCH_ITEMS = 30
+private const val KEY_NAME = "name"
+private const val KEY_REVIEW = "review"
+private const val TYPE_HEADER = 1
+private const val TYPE_PHOTO = 2

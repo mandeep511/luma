@@ -1,0 +1,130 @@
+package app.luma.feature.people.model
+
+import app.luma.core.data.api.PeopleRepository
+import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.Person
+import app.luma.core.model.PersonCorrection
+import app.luma.feature.people.data.FaceIndexProgress
+import app.luma.feature.people.data.PeopleIndexing
+import app.luma.feature.people.data.PersonCoverResolver
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
+
+/**
+ * The People root: consent, the list (visible plus hidden), the review total and the face pass
+ * progress. Each is its own flow so a progress tick never rebuilds the list, and a list change
+ * never touches the status line.
+ */
+class PeopleRootModel(
+    private val repo: PeopleRepository,
+    private val covers: PersonCoverResolver,
+    private val indexing: PeopleIndexing,
+    private val commands: PeopleCommands,
+    scope: CoroutineScope,
+    cpu: CoroutineDispatcher,
+) {
+    /** Null until the first answer (draw nothing rather than flash the consent gate). */
+    val consent: StateFlow<FaceGroupingConsent?> =
+        repo.consent.stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), null)
+
+    val list: StateFlow<PeopleList> =
+        peopleCards(repo, covers, includeHidden = true)
+            .map { all ->
+                PeopleList(
+                    people = all.filter { !it.hidden }.toImmutableList(),
+                    hidden = all.filter { it.hidden }.toImmutableList(),
+                    loaded = true,
+                )
+            }
+            .distinctUntilChanged()
+            .flowOn(cpu)
+            .stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), PeopleList.Loading)
+
+    /** "Review 4 matches". */
+    val reviewCount: StateFlow<Int> =
+        repo.observeReviewQueue(null)
+            .map { it.size }
+            .distinctUntilChanged()
+            .flowOn(cpu)
+            .stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), 0)
+
+    /** Coarse already (contract); read it in a leaf only. */
+    val progress: StateFlow<FaceIndexProgress>
+        get() = indexing.faces
+
+    fun turnOn() = commands.launch { repo.setConsent(FaceGroupingConsent.Granted) }
+
+    fun notNow() = commands.launch { repo.setConsent(FaceGroupingConsent.Declined) }
+
+    /** Off keeps groups and names; [deleteData] also purges vectors, clusters and names. */
+    fun turnOff(deleteData: Boolean) =
+        commands.launch { repo.setConsent(FaceGroupingConsent.Declined, purge = deleteData) }
+
+    fun pauseGrouping() = commands.launch { indexing.pause() }
+
+    fun resumeGrouping() = commands.launch { indexing.resume() }
+
+    /** Whole-group merge: [from] fold into [into]. Posts "Merged into {name}" with Undo. */
+    fun merge(from: List<PersonCard>, into: PersonCard) =
+        commands.launch {
+            val donors = from.filter { it.id != into.id }
+            if (donors.isEmpty()) return@launch
+            commands.correct(
+                PersonCorrection.Merge(donors.map { it.id }, into.id),
+                MessageKind.Merged,
+                into.name ?: donors.firstNotNullOfOrNull { it.name },
+            )
+        }
+
+    fun hide(people: List<PersonCard>) = commands.launch { commands.hideAll(people) }
+
+    fun unhide(person: PersonCard) = commands.launch { commands.setHidden(person.id, false, person.name) }
+
+    /** "This is me" from the chooser; null clears it. */
+    fun chooseMe(person: PersonCard?) =
+        commands.launch {
+            val previous = repo.observeMe().first()?.id
+            if (previous == person?.id) return@launch
+            commands.setMe(person?.id, previous, person?.name)
+        }
+
+    private companion object {
+        const val STOP_MS = 5_000L
+    }
+}
+
+/**
+ * People as cards, covers included. Emits at once with whatever covers are cached, then once more
+ * after the missing ones resolve (in parallel, bounded inside the resolver), so the grid appears
+ * immediately and covers fill in without a second layout.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun peopleCards(
+    repo: PeopleRepository,
+    covers: PersonCoverResolver,
+    includeHidden: Boolean,
+): Flow<List<PersonCard>> =
+    repo.observePeople(includeHidden).transformLatest { people ->
+        emit(people.toCards(covers))
+        val missing = people.filter { it.coverMediaId != null && covers.peek(it) == null }
+        if (missing.isNotEmpty()) {
+            coroutineScope { for (p in missing) launch { covers.cover(p) } }
+            emit(people.toCards(covers))
+        }
+    }
+
+internal fun List<Person>.toCards(covers: PersonCoverResolver): List<PersonCard> =
+    map { PersonCard.of(it, covers.peek(it)) }

@@ -1,0 +1,75 @@
+# People (`:feature:people`)
+
+## What it does
+Face groups like Google Photos, but conservative: named and unnamed people in a 2-column cover grid, one-at-a-time review of ambiguous faces, and reversible corrections (merge, split, move, not this person, stranger, not a face, manual tag). Also hosts "This is me", which Wardrobe uses later. Product: `docs/spec.md` §07/§08, `docs/research/search-people.md`; states: `docs/design/empty-edge-states.md` (`faces_off`, `people_none`, `people_clustering`); layout: `docs/design/adaptive-layouts.md` §5.
+
+## Entry points
+| What | Where |
+|---|---|
+| `PeopleRoute`, `PersonRoute(personId)`, `PeopleReviewRoute(personId = ALL_PEOPLE)`, `PeopleChooseMeRoute`, `PeopleTagRoute(mediaId)` | `PeopleNavigation.kt` |
+| `PeopleScreen(onOpenMedia, onBack?, onOpenPerson?, onOpenReview?, onChooseMe?, onNameAFace, onOpenSettings)`: root, plus in-place person/review/"me" pages when a callback is null | `PeopleNavigation.kt` |
+| `PersonScreen`, `PeopleReviewScreen`, `ChooseMeScreen`, `TagFaceScreen` (stand-alone destinations) | `PeopleNavigation.kt` |
+| `PeopleViewModel` (one for all surfaces) | `PeopleViewModel.kt` |
+
+## How it works
+```
+PeopleRepository (core:data contract) ──flows──▶ models (feature/model) ──StateFlow──▶ stateless UI (feature/ui)
+     ▲  correct/undo/rename/...                    PeopleRootModel   list, consent, reviewCount, progress
+     └──────────── PeopleCommands ◀── UI events    PersonDetailModel header, PersonPhotos (keyset), suggestions
+                    │ posts PeopleMessage          ReviewModel       queue + Session(skipped/resolved/committed/pinned)
+                    ▼
+            snackbar host (Undo → commands.undo)
+PersonCoverResolver: Person ids → FaceRef(uri, revision, orientation, box)     FaceImageLoader: FaceRef → crop Bitmap
+```
+- `PersonCard`/`PeopleList`/`ReviewState` are immutable UI models; `PersonCard.of(person, cover)`.
+- Covers: `peopleCards()` emits at once with cached covers, then again after missing ones resolve.
+- Pixels: `Modifier.faceCrop` + `FaceCropPainter` (same shape as the grid's `Modifier.thumbnail`): sync memory peek on attach, else load in the node scope.
+- Review: a decision hides the item at once (`resolved`); when it leaves the repo queue it becomes `committed`; if Undo brings it back it is `pinned` as current again.
+- Person photos: `TimelineItem` keyset pages via `mediaPage`, drawn with `LumaMediaTile` + `Modifier.thumbnail`.
+
+## Decisions & why
+| Decision | Why | Rejected |
+|---|---|---|
+| Person/review/"me" open in place by default (internal saved stack) | One ViewModel + one snackbar host, so Undo survives page changes | Separate routes only (Undo lost when the entry is popped) |
+| One `PeopleViewModel` with sub-models | Each surface pays only for what it shows; list-detail shares state | Assisted ViewModels per screen |
+| Face crops by `BitmapRegionDecoder` when orientation is known | Sharp covers for a few hundred KB per face | Cropping the 512px centre-square grid thumbnail (blurry, face may be cut off) |
+| Review photo fitted in a fixed 1.12 stage | No layout shift when pixels land | Aspect-ratio box from the decoded bitmap |
+| Merge hints only for unnamed look-alike groups | Identity is the user's call; named groups never get auto-hinted | Hints across named people |
+| Split/"Not X"/Move act on this person's face in selected photos | Spec: moving observations never merges identities; others in a group photo stay put | Acting on whole photos |
+| Merge motion is scale 0.92 + fade, ring lock, count roll, FLIP reflow | All `graphicsLayer`/draw; no position plumbing | Cover glides onto the target (needs cross-item bounds) |
+
+## Performance contracts
+- Progress ticks recompose neither `PeopleRootContent` nor any cover: `progress` is passed as `State` and read only in `ClusteringLine` leaves and one `derivedStateOf` flag (tested by `PeopleRecompositionTest` via `PeopleProbe`).
+- A cover changes only when its `PersonCard` changes; cover pixels and merge motion are read in draw/layer blocks only. `FaceCropPainter` has no intrinsic size (no re-measure on load).
+- Every lazy list has stable keys (`PersonCard.key`, media id) and `contentType`.
+- Main thread: no decode, DB or face lookup. Decodes on `@Dispatcher(IO)` (max 2 at once, 28 MB LRU, hardware bitmaps); list mapping on `@Dispatcher(Default)`; cover resolution bounded to 4.
+- Live text: tabular figures (`bodyNumeric`), count roll only on change.
+
+## How to extend
+- **New correction:** add to `PersonCorrection` (core:model), implement in the repository (+ the fixture's `apply`), add a `MessageKind` + string, call `commands.correct(...)` from the model, add a button/sheet row.
+- **New root state:** branch in `PeopleRootContent` (`when (consent)` / `empty` slot), copy from `empty-edge-states.md`, add a shot to `PeopleScreenshotTest`.
+- **New person-page action:** `PersonDetailModel` fun → `DetailCommands` field → overflow row in `PersonDetailBody`.
+- **New snackbar text:** `MessageKind` + `PeopleMessage.text()` in `ui/PeopleMessages.kt` + `strings.xml`.
+
+## Wiring
+- `:app` today calls `PeopleScreen(onOpenMedia = openMedia)`, which works as is (in-place pages). Optionally pass `onBack = { backStack.removeLastOrNull() }`, `onNameAFace`, `onOpenSettings`, and add entries for `PeopleChooseMeRoute` (Wardrobe "Choose who you are") and `PeopleTagRoute` (Viewer "Name a face"); `PersonRoute`/`PeopleReviewRoute` are for deep links.
+- DI bindings contributed here (`@ContributesBinding(AppScope)`): `PlatformFaceImageLoader`, `CatalogPersonCoverResolver`, and two stand-ins: **`InMemoryPeopleRepository`** (fixture, mock 07/08 data) and **`FakePeopleIndexing`** (face pass complete).
+  - When `:core:data` binds `PeopleRepository`, delete the fixture's `@ContributesBinding` (else duplicate binding).
+  - When `IndexingStatusSource`/`IndexingControl` are bound, replace `FakePeopleIndexing` with `StatusPeopleIndexing(status, control, @ApplicationScope scope)` via a `@Provides`.
+- Needs `Context`, `ThumbnailPipeline`, `MediaRepository` and dispatcher bindings (all exist). `:feature:people` is already an `:app` dependency.
+- Build: `androidResources`, `activity-compose`, `compose-animation`, Roborazzi/Robolectric test deps (`feature/people/build.gradle.kts`).
+
+## Gotchas & TODOs
+- Fixture media ids are synthetic (`luma-synthetic://people/<id>`); opening one in the Viewer finds nothing or a wrong catalog row. Resolver asks `SyntheticMediaSource` first for that reason.
+- Route-based destinations each get their own ViewModel: a snackbar's Undo is lost if that entry is popped.
+- Cover resolution misses are cached for the process; a photo that becomes available later keeps the placeholder until its cover changes.
+- TODO: "Change cover" picker (contract's `FaceCluster.representatives` has face ids but no media ids); hinge-snapped split (`WindowLayoutInfo`) for list-detail; cluster-level split review; "Hide person" vs "exclude their photos from discovery" distinction; drag-to-folder from the detail pane.
+- TODO: consent is not read from `SettingKeys.AiFaces`; onboarding writes both, People reads the repository only.
+
+## Tests
+`feature/people/src/test/kotlin/app/luma/feature/people/`
+- `data/FaceFramingTest`: crop framing, orientation mapping, sample size.
+- `model/NameRulesTest`, `model/PeopleFlowsTest`: fixture consent gating, ordering/threshold, merge+undo exactness, split, not-a-face, review advance/skip/Undo-returns-same-candidate, root hidden split.
+- `ui/PeopleScreenshotTest` (Roborazzi, phone + 1280dp tablet, light/dark): root, faces_off, clustering, first-groups, people_none, person, unnamed person, review, review + move sheet (mock 08), done, choose me, list-detail.
+- `ui/PeopleRecompositionTest`: progress ticks don't recompose root/covers.
+- Run: `./gradlew :feature:people:testDebugUnitTest`, record `:feature:people:recordRoborazziDebug`. Snapshots in `feature/people/src/test/snapshots` (not recorded yet).

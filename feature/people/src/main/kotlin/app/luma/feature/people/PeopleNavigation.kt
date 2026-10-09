@@ -1,27 +1,385 @@
 package app.luma.feature.people
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.model.MediaId
+import app.luma.core.model.PersonId
+import app.luma.designsystem.component.LumaSnackbarHost
+import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.people.ui.ChooseMeContent
+import app.luma.feature.people.ui.DetailActions
+import app.luma.feature.people.ui.PeopleMessagesEffect
+import app.luma.feature.people.ui.PeopleRootContent
+import app.luma.feature.people.ui.PersonDetailPane
+import app.luma.feature.people.ui.ReviewCommands
+import app.luma.feature.people.ui.ReviewContent
+import app.luma.feature.people.ui.RootActions
+import app.luma.feature.people.ui.TagFaceContent
+import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.serialization.Serializable
 
-/** Navigation 3 key for this feature. Ids are raw longs so the key stays trivially serializable. */
+/** Navigation 3 keys. Ids are raw longs so the keys stay trivially serializable. */
 @Serializable data object PeopleRoute : NavKey
 
+/** One person's page (deep links; the People root can also show it in place). */
+@Serializable data class PersonRoute(val personId: Long) : NavKey
+
+/** Review matches; [personId] [ALL_PEOPLE] reviews everyone's queue. */
+@Serializable
+data class PeopleReviewRoute(val personId: Long = ALL_PEOPLE) : NavKey {
+    companion object {
+        const val ALL_PEOPLE: Long = -1L
+    }
+}
+
+/** "Which one is you?" (Wardrobe setup "Choose who you are", People options). */
+@Serializable data object PeopleChooseMeRoute : NavKey
+
+/** Manual tag of a face the detector missed, in one photo (Viewer details, "Name a face"). */
+@Serializable data class PeopleTagRoute(val mediaId: Long) : NavKey
+
+/** In-place pages of [PeopleScreen] when the host doesn't route them. */
+private sealed interface Page {
+    data class Person(val id: Long) : Page
+
+    data class Review(val personId: Long) : Page
+
+    data object ChooseMe : Page
+}
+
+private val PageStackSaver: Saver<List<Page>, LongArray> =
+    Saver(
+        save = { pages ->
+            LongArray(pages.size * 2).also { out ->
+                pages.forEachIndexed { i, p ->
+                    out[i * 2] =
+                        when (p) {
+                            is Page.Person -> 0L
+                            is Page.Review -> 1L
+                            Page.ChooseMe -> 2L
+                        }
+                    out[i * 2 + 1] =
+                        when (p) {
+                            is Page.Person -> p.id
+                            is Page.Review -> p.personId
+                            Page.ChooseMe -> 0L
+                        }
+                }
+            }
+        },
+        restore = { a ->
+            (0 until a.size / 2).map { i ->
+                when (a[i * 2]) {
+                    0L -> Page.Person(a[i * 2 + 1])
+                    1L -> Page.Review(a[i * 2 + 1])
+                    else -> Page.ChooseMe
+                }
+            }
+        },
+    )
+
 /**
- * People: conservative face groups with review and corrections.
+ * People: conservative, editable face groups (spec 07/08). Child task screen (no root dock).
  *
- * Placeholder entry point. Navigation out of the feature is a callback; `:app` owns the back stack.
+ * By default the person page, review and "This is me" open in place on a small internal stack that
+ * shares one ViewModel and one snackbar host, so Undo survives moving between them. Pass a callback
+ * to route a page through `:app`'s back stack instead (see README "Wiring"). At Expanded width (and
+ * not Compact height) it is list-detail: covers 320/400dp, a divider, then the person page.
  */
 @Composable
 fun PeopleScreen(
     onOpenMedia: (MediaId) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    onOpenPerson: ((PersonId) -> Unit)? = null,
+    onOpenReview: ((PersonId?) -> Unit)? = null,
+    onChooseMe: (() -> Unit)? = null,
+    onNameAFace: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    viewModel: PeopleViewModel = metroViewModel(),
 ) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BasicText("People") }
+    val vm = viewModel
+    var stack by rememberSaveable(stateSaver = PageStackSaver) { mutableStateOf(emptyList<Page>()) }
+    var selectedId by rememberSaveable { mutableStateOf(NO_SELECTION) }
+    val push: (Page) -> Unit = { stack = stack + it }
+    val pop: () -> Unit = { stack = stack.dropLast(1) }
+    BackHandler(enabled = stack.isNotEmpty()) { pop() }
+
+    PeopleHost(vm, modifier) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val listDetail = maxWidth >= EXPANDED_WIDTH && maxHeight >= COMPACT_HEIGHT
+            val listWidth = if (maxWidth >= LARGE_WIDTH) 400.dp else 320.dp
+            // Rotating into list-detail folds an open person page into the detail pane.
+            LaunchedEffect(listDetail) {
+                val top = stack.lastOrNull()
+                if (listDetail && top is Page.Person) {
+                    selectedId = top.id
+                    stack = stack.dropLast(1)
+                }
+            }
+            val openPerson: (Long) -> Unit = { id ->
+                when {
+                    listDetail -> selectedId = id
+                    onOpenPerson != null -> onOpenPerson(PersonId(id))
+                    else -> push(Page.Person(id))
+                }
+            }
+            val openReview: (Long) -> Unit = { id ->
+                if (onOpenReview != null) onOpenReview(if (id == PeopleReviewRoute.ALL_PEOPLE) null else PersonId(id))
+                else push(Page.Review(id))
+            }
+            val rootActions =
+                remember(vm, onBack, onOpenPerson, onOpenReview, onChooseMe, onNameAFace, onOpenSettings, listDetail) {
+                    RootActions(
+                        onBack = onBack,
+                        onOpenPerson = { openPerson(it.key) },
+                        onReview = { openReview(PeopleReviewRoute.ALL_PEOPLE) },
+                        onTurnOn = { vm.root.turnOn() },
+                        onNotNow = {
+                            vm.root.notNow()
+                            onBack?.invoke()
+                        },
+                        onNameAFace = onNameAFace,
+                        onOpenSettings = onOpenSettings,
+                        onMerge = { from, into -> vm.root.merge(from, into) },
+                        onHide = { vm.root.hide(it) },
+                        onUnhide = { vm.root.unhide(it) },
+                        onChooseMe = { onChooseMe?.invoke() ?: push(Page.ChooseMe) },
+                        onPause = { vm.root.pauseGrouping() },
+                        onResume = { vm.root.resumeGrouping() },
+                        onTurnOff = { vm.root.turnOff(it) },
+                    )
+                }
+
+            when (val top = stack.lastOrNull()) {
+                is Page.Review -> ReviewPane(vm, top.personId, onBack = pop)
+                Page.ChooseMe -> ChooseMePane(vm, onDone = pop)
+                is Page.Person ->
+                    PersonPane(
+                        vm,
+                        top.id,
+                        DetailActions(
+                            onBack = pop,
+                            onOpenMedia = onOpenMedia,
+                            onReview = { openReview(top.id) },
+                            onGone = pop,
+                        ),
+                    )
+                null ->
+                    if (listDetail) {
+                        val list by vm.root.list.collectAsStateWithLifecycle()
+                        // Default selection: the first person; a vanished one falls back the same way.
+                        val fallback = list.people.firstOrNull()?.key ?: NO_SELECTION
+                        val shown =
+                            if (list.people.any { it.key == selectedId }) selectedId else fallback
+                        Row(Modifier.fillMaxSize()) {
+                            RootPane(vm, rootActions, Modifier.width(listWidth).fillMaxHeight(), selectedId = shown)
+                            Box(Modifier.width(1.dp).fillMaxHeight().background(LumaTheme.colors.divider))
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                if (shown != NO_SELECTION) {
+                                    PersonPane(
+                                        vm,
+                                        shown,
+                                        DetailActions(
+                                            onBack = null,
+                                            onOpenMedia = onOpenMedia,
+                                            onReview = { openReview(shown) },
+                                            onGone = { selectedId = NO_SELECTION },
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        RootPane(vm, rootActions, Modifier.fillMaxSize(), selectedId = null)
+                    }
+            }
+        }
+    }
 }
+
+/** A person page as its own destination ([PersonRoute]). */
+@Composable
+fun PersonScreen(
+    personId: PersonId,
+    onBack: () -> Unit,
+    onOpenMedia: (MediaId) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenReview: ((PersonId) -> Unit)? = null,
+    viewModel: PeopleViewModel = metroViewModel(),
+) {
+    var reviewing by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = reviewing) { reviewing = false }
+    PeopleHost(viewModel, modifier) {
+        if (reviewing) {
+            ReviewPane(viewModel, personId.value, onBack = { reviewing = false })
+        } else {
+            PersonPane(
+                viewModel,
+                personId.value,
+                DetailActions(
+                    onBack = onBack,
+                    onOpenMedia = onOpenMedia,
+                    onReview = { onOpenReview?.invoke(personId) ?: run { reviewing = true } },
+                    onGone = onBack,
+                ),
+            )
+        }
+    }
+}
+
+/** Review matches as its own destination ([PeopleReviewRoute]); null [personId] = everyone. */
+@Composable
+fun PeopleReviewScreen(
+    personId: PersonId?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: PeopleViewModel = metroViewModel(),
+) {
+    PeopleHost(viewModel, modifier) {
+        ReviewPane(viewModel, personId?.value ?: PeopleReviewRoute.ALL_PEOPLE, onBack)
+    }
+}
+
+/** "Which one is you?" ([PeopleChooseMeRoute]). [onDone] after a choice or back. */
+@Composable
+fun ChooseMeScreen(onDone: () -> Unit, modifier: Modifier = Modifier, viewModel: PeopleViewModel = metroViewModel()) {
+    PeopleHost(viewModel, modifier) { ChooseMePane(viewModel, onDone) }
+}
+
+/** Manual face tag in one photo ([PeopleTagRoute]). [onDone] after tagging or back. */
+@Composable
+fun TagFaceScreen(
+    mediaId: MediaId,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: PeopleViewModel = metroViewModel(),
+) {
+    PeopleHost(viewModel, modifier) {
+        var uri by remember(mediaId) { mutableStateOf<String?>(null) }
+        var resolved by remember(mediaId) { mutableStateOf(false) }
+        LaunchedEffect(mediaId) {
+            uri = viewModel.mediaUri(mediaId)
+            resolved = true
+        }
+        val list by viewModel.root.list.collectAsStateWithLifecycle()
+        TagFaceContent(
+            uri = uri,
+            uriResolved = resolved,
+            people = list.people,
+            images = viewModel.faces,
+            onTag = { box, person ->
+                viewModel.tag(mediaId, box, person)
+                onDone()
+            },
+            onBack = onDone,
+        )
+    }
+}
+
+// --- Panes ---------------------------------------------------------------------------------------
+
+/** Canvas, content, and the snackbar host (the content never reads the current message). */
+@Composable
+private fun PeopleHost(vm: PeopleViewModel, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    val host = remember { LumaSnackbarHostState() }
+    PeopleMessagesEffect(vm.commands, host)
+    Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+        content()
+        LumaSnackbarHost(host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun RootPane(vm: PeopleViewModel, actions: RootActions, modifier: Modifier, selectedId: Long?) {
+    val consent by vm.root.consent.collectAsStateWithLifecycle()
+    val list by vm.root.list.collectAsStateWithLifecycle()
+    val reviewCount by vm.root.reviewCount.collectAsStateWithLifecycle()
+    // Passed as State and read only in the status line's leaves.
+    val progress = vm.root.progress.collectAsStateWithLifecycle()
+    PeopleRootContent(
+        consent = consent,
+        list = list,
+        reviewCount = reviewCount,
+        progress = progress,
+        images = vm.faces,
+        actions = actions,
+        modifier = modifier,
+        selectedId = selectedId,
+    )
+}
+
+@Composable
+private fun PersonPane(vm: PeopleViewModel, id: Long, actions: DetailActions) {
+    val model = remember(vm, id) { vm.detail(PersonId(id)) }
+    PersonDetailPane(model, vm.faces, vm.thumbnails, actions)
+}
+
+@Composable
+private fun ReviewPane(vm: PeopleViewModel, personId: Long, onBack: () -> Unit) {
+    val model =
+        remember(vm, personId) { vm.review(if (personId == PeopleReviewRoute.ALL_PEOPLE) null else PersonId(personId)) }
+    val state by model.state.collectAsStateWithLifecycle()
+    val people by model.people.collectAsStateWithLifecycle()
+    val commands =
+        remember(model) {
+            ReviewCommands(
+                confirm = model::confirm,
+                skip = model::skip,
+                notThisPerson = model::notThisPerson,
+                stranger = model::stranger,
+                notAFace = model::notAFace,
+                moveTo = model::moveTo,
+                moveToNewPerson = model::moveToNewPerson,
+                reviewSkipped = { model.reviewSkipped() },
+            )
+        }
+    ReviewContent(state, people, vm.faces, commands, onBack)
+}
+
+@Composable
+private fun ChooseMePane(vm: PeopleViewModel, onDone: () -> Unit) {
+    val consent by vm.root.consent.collectAsStateWithLifecycle()
+    val list by vm.root.list.collectAsStateWithLifecycle()
+    val done by rememberUpdatedState(onDone)
+    ChooseMeContent(
+        consent = consent,
+        list = list,
+        images = vm.faces,
+        onChoose = {
+            vm.root.chooseMe(it)
+            done()
+        },
+        onTurnOn = { vm.root.turnOn() },
+        onBack = onDone,
+    )
+}
+
+private const val NO_SELECTION = Long.MIN_VALUE
+private val EXPANDED_WIDTH: Dp = 840.dp
+private val LARGE_WIDTH: Dp = 1200.dp
+private val COMPACT_HEIGHT: Dp = 480.dp

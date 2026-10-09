@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Root (mock 07) -->
+    <string name="people_title">People</string>
+    <string name="people_hidden_title">Hidden people</string>
+    <string name="people_back">Back</string>
+    <string name="people_search">Search people</string>
+    <string name="people_search_placeholder">Search by name</string>
+    <string name="people_close_search">Close search</string>
+    <string name="people_more">More options</string>
+    <string name="people_unnamed">Unnamed</string>
+    <string name="people_you">You</string>
+    <plurals name="people_photo_count">
+        <item quantity="one">%s photo</item>
+        <item quantity="other">%s photos</item>
+    </plurals>
+    <plurals name="people_review_matches">
+        <item quantity="one">Review %s match</item>
+        <item quantity="other">Review %s matches</item>
+    </plurals>
+    <string name="people_review_supporting">One face at a time, with its photo</string>
+    <plurals name="people_selected">
+        <item quantity="one">%s selected</item>
+        <item quantity="other">%s selected</item>
+    </plurals>
+    <string name="people_cancel_selection">Cancel selection</string>
+    <string name="people_merge">Merge</string>
+    <string name="people_hide">Hide</string>
+    <string name="people_show">Show</string>
+    <string name="people_selected_state">Selected</string>
+    <string name="people_search_empty">No one called “%s”</string>
+    <string name="people_search_empty_body">Names are the ones you gave. Unnamed groups are under Unnamed.</string>
+
+    <!-- States (empty-edge-states.md: faces_off, people_none, people_clustering) -->
+    <string name="people_faces_off_title">Group photos by who\'s in them</string>
+    <string name="people_faces_off_body">Gallery can recognise faces on this phone to group them. Face data stays on the phone, and you can delete it at any time.</string>
+    <string name="people_faces_off_primary">Turn on face groups</string>
+    <string name="people_not_now">Not now</string>
+    <string name="people_none_title">No one appears often enough yet</string>
+    <string name="people_none_body">A group forms when someone is in at least 3 photos. You can also name a face yourself.</string>
+    <string name="people_name_a_face">Name a face</string>
+    <string name="people_settings">People settings</string>
+    <string name="people_clustering_prefix">Grouping faces · </string>
+    <string name="people_clustering_paused_prefix">Face grouping paused · </string>
+    <plurals name="people_clustering_count">
+        <item quantity="one">%1$s of %2$s photo</item>
+        <item quantity="other">%1$s of %2$s photos</item>
+    </plurals>
+    <string name="people_clustering_first_title">Finding faces</string>
+    <string name="people_clustering_first_body">The first groups appear after a few hundred photos.</string>
+    <string name="people_pause">Pause</string>
+    <string name="people_resume">Resume</string>
+    <string name="people_hidden_empty_title">No hidden people</string>
+    <string name="people_hidden_empty_body">People you hide stay here with their names and photos, and you can bring them back at any time.</string>
+
+    <!-- Root overflow -->
+    <string name="people_menu_hidden">Hidden people</string>
+    <string name="people_menu_choose_me">Choose which one is you</string>
+    <string name="people_menu_pause">Pause face grouping</string>
+    <string name="people_menu_resume">Resume face grouping</string>
+    <string name="people_menu_turn_off">Turn off face groups</string>
+    <string name="people_menu_delete">Delete face data</string>
+    <string name="people_turn_off_title">Turn off face groups?</string>
+    <string name="people_turn_off_body">Gallery stops looking for faces. Your groups and names stay until you delete them.</string>
+    <string name="people_turn_off_confirm">Turn off</string>
+    <string name="people_delete_title">Delete face data?</string>
+    <string name="people_delete_body">This deletes face groups, names and corrections on this phone. Your photos aren\'t touched.</string>
+    <string name="people_delete_confirm">Delete face data</string>
+    <string name="people_cancel">Cancel</string>
+
+    <!-- Person page -->
+    <string name="people_add_name">Add a name</string>
+    <string name="people_who_is_this">Who is this?</string>
+    <string name="people_rename">Rename</string>
+    <string name="people_name_title">Name this person</string>
+    <string name="people_name_label">Name</string>
+    <string name="people_name_helper">Only you see this name. It stays on this phone.</string>
+    <string name="people_save">Save</string>
+    <string name="people_remove_name">Remove name</string>
+    <string name="people_name_taken">Someone else is called %s. If they\'re the same person, merge them instead.</string>
+    <string name="people_merge_with_named">Merge with %s</string>
+    <string name="people_this_is_me">This is me</string>
+    <string name="people_not_me">This isn\'t me</string>
+    <string name="people_hide_person">Hide from People</string>
+    <string name="people_unhide_person">Show in People</string>
+    <string name="people_merge_with">Merge with…</string>
+    <string name="people_reset_cover">Use automatic cover</string>
+    <string name="people_same_person_title">Same person?</string>
+    <plurals name="people_same_person_supporting">
+        <item quantity="one">An unnamed group with %s photo</item>
+        <item quantity="other">An unnamed group with %s photos</item>
+    </plurals>
+    <string name="people_same_person_yes">Same person</string>
+    <string name="people_same_person_no">Not the same</string>
+    <plurals name="people_detail_review">
+        <item quantity="one">Review %s possible match</item>
+        <item quantity="other">Review %s possible matches</item>
+    </plurals>
+    <string name="people_photos_empty_title">No photos here yet</string>
+    <string name="people_photos_empty_body">Photos appear as you confirm matches or tag faces.</string>
+    <string name="people_gone_title">This person isn\'t here anymore</string>
+    <string name="people_gone_body">They may have been merged into someone else or hidden.</string>
+    <string name="people_split_off">Split off</string>
+    <string name="people_not_named">Not %s</string>
+    <string name="people_not_this_person">Not this person</string>
+    <string name="people_move_to">Move to…</string>
+    <string name="people_pick_person">Choose a person</string>
+    <string name="people_select_none_detail">Choose someone to see their photos.</string>
+
+    <!-- Merge review -->
+    <plurals name="people_merge_title">
+        <item quantity="one">Merge %s person?</item>
+        <item quantity="other">Merge %s people?</item>
+    </plurals>
+    <string name="people_merge_body">Their photos become one person. Choose the name to keep. You can undo this.</string>
+    <string name="people_merge_into">Merge into %s</string>
+    <string name="people_merge_into_unnamed">Merge into this group</string>
+
+    <!-- Review (mock 08) -->
+    <string name="people_review_title">Review matches</string>
+    <string name="people_skip">Skip</string>
+    <string name="people_review_progress">%1$s of %2$s</string>
+    <string name="people_is_this">Is this %s?</string>
+    <string name="people_yes">Yes</string>
+    <string name="people_no">No</string>
+    <string name="people_not_sure">Not sure</string>
+    <string name="people_new_person_question">Who is this?</string>
+    <string name="people_new_person_body">Gallery hasn\'t seen this face with anyone you\'ve named.</string>
+    <string name="people_now_in_group">Now in an unnamed group</string>
+    <string name="people_move_title">Move to a different person</string>
+    <string name="people_create_person">Create person</string>
+    <string name="people_move_to_named">Move to %s</string>
+    <string name="people_move_to_unnamed">Move to this person</string>
+    <string name="people_create_named">Create %s</string>
+    <string name="people_create_unnamed">Create without a name</string>
+    <string name="people_not_named_leave">Not %s, leave unnamed</string>
+    <string name="people_stranger">Someone I don\'t know</string>
+    <string name="people_not_a_face">Not a face</string>
+    <string name="people_other_answers">Who is it?</string>
+    <string name="people_review_done_title">All caught up</string>
+    <string name="people_review_done_body">There\'s nothing left to review. New matches show up here as Gallery learns.</string>
+    <plurals name="people_review_skipped">
+        <item quantity="one">Review %s skipped</item>
+        <item quantity="other">Review %s skipped</item>
+    </plurals>
+    <string name="people_face_evidence">The selected face, enlarged</string>
+    <string name="people_photo_evidence">The photo, with the selected face outlined</string>
+    <string name="people_photo_unavailable">This photo can\'t be shown right now</string>
+
+    <!-- This is me -->
+    <string name="people_choose_me_title">Which one is you?</string>
+    <string name="people_choose_me_body">Wardrobe uses this to find the clothes you wear. It stays on this phone.</string>
+    <string name="people_choose_me_confirm">This is me</string>
+    <string name="people_choose_me_none">None of these</string>
+
+    <!-- Manual tag -->
+    <string name="people_tag_title">Name a face</string>
+    <string name="people_tag_hint">Drag the frame onto the face, then choose who it is.</string>
+    <string name="people_tag_confirm">Tag %s</string>
+    <string name="people_tag_confirm_unnamed">Tag this person</string>
+    <string name="people_tag_frame">Face frame. Drag to move, drag the corner to resize.</string>
+
+    <!-- Snackbars -->
+    <string name="people_undo">Undo</string>
+    <string name="people_msg_named">Named %s</string>
+    <string name="people_msg_name_cleared">Name removed</string>
+    <string name="people_msg_hidden_named">%s is hidden</string>
+    <plurals name="people_msg_hidden">
+        <item quantity="one">%s person hidden</item>
+        <item quantity="other">%s people hidden</item>
+    </plurals>
+    <string name="people_msg_unhidden_named">%s is back in People</string>
+    <string name="people_msg_unhidden">Back in People</string>
+    <string name="people_msg_merged_named">Merged into %s</string>
+    <string name="people_msg_merged">Merged</string>
+    <string name="people_msg_moved_named">Moved to %s</string>
+    <string name="people_msg_moved">Moved</string>
+    <string name="people_msg_moved_new_named">Moved to %s</string>
+    <string name="people_msg_moved_new">Moved to a new person</string>
+    <string name="people_msg_confirmed">Added to %s</string>
+    <string name="people_msg_not_this_named">Not %s</string>
+    <string name="people_msg_not_this">Left unnamed</string>
+    <string name="people_msg_stranger">Marked as someone you don\'t know</string>
+    <string name="people_msg_not_face">Marked as not a face</string>
+    <string name="people_msg_tagged_named">Tagged %s</string>
+    <string name="people_msg_tagged">Tagged</string>
+    <string name="people_msg_split">Split into a new person</string>
+    <plurals name="people_msg_removed">
+        <item quantity="one">%s photo removed</item>
+        <item quantity="other">%s photos removed</item>
+    </plurals>
+    <string name="people_msg_me_set_named">%s is you</string>
+    <string name="people_msg_me_set">Marked as you</string>
+    <string name="people_msg_me_cleared">No one is marked as you</string>
+    <string name="people_msg_cover_reset">The cover is automatic again</string>
+    <string name="people_msg_undo_failed">Couldn\'t undo that</string>
+    <string name="people_msg_failed">That didn\'t work. Try again.</string>
+    <string name="people_msg_needs_consent">Turn on face groups first</string>
+</resources>
