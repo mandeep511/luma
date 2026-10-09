@@ -54,3 +54,4 @@ desktop.ini
 ml/.venv/
 ml/models/
 ml/out/
+ml/data/
