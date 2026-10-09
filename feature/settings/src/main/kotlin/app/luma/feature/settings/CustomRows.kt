@@ -8,6 +8,8 @@ import app.luma.feature.settings.about.aboutRows
 import app.luma.feature.settings.ai.aiPageBodies
 import app.luma.feature.settings.ai.aiRows
 import app.luma.feature.settings.appearance.appearanceRows
+import app.luma.feature.settings.library.libraryPageBodies
+import app.luma.feature.settings.library.libraryRows
 import app.luma.feature.settings.privacy.privacyPageBodies
 import app.luma.feature.settings.privacy.privacyRows
 import app.luma.feature.settings.ui.CustomRow
@@ -27,10 +29,10 @@ typealias PageBody = @Composable (page: SettingsPage, c: SettingsController, arg
  */
 object CustomRows {
     private val rows: Map<String, CustomRow> =
-        appearanceRows + aiRows + wardrobeRows + privacyRows + aboutRows
+        appearanceRows + libraryRows + aiRows + wardrobeRows + privacyRows + aboutRows
 
     val pageBodies: Map<String, PageBody> =
-        aiPageBodies + wardrobePageBodies + privacyPageBodies + aboutPageBodies + changedPageBodies
+        libraryPageBodies + aiPageBodies + wardrobePageBodies + privacyPageBodies + aboutPageBodies + changedPageBodies
 
     fun contentType(d: SettingDescriptor): Any = if (d.id in rows) d.id else d.type
 
