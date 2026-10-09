@@ -47,6 +47,8 @@
   <div class="seg" data-ctl="storage"><button data-v="ok">Plenty free</button><button data-v="low">260 MB free</button></div>
   <h2>Sources</h2>
   <div class="seg" data-ctl="sd"><button data-v="on">SD card in</button><button data-v="off">No SD card</button></div>
+  <h2>Photo access card (limited access)</h2>
+  <div class="seg" data-ctl="limCard"><button data-v="invite">Invite</button><button data-v="snoozed">After Not now</button><button data-v="retired">After 3 times</button></div>
   <h2>Motion</h2>
   <div class="seg" data-ctl="motion"><button data-v="full">Full</button><button data-v="reduced">Reduced</button></div>
   <h2>Start from</h2>
@@ -105,6 +107,13 @@
           </div></div>
           <!-- The library grid is built once at load; access changes only toggle `hidden` -->
           <div id="gridHost"></div>
+          <!-- Both end-of-selection variants are built once; applyAccess() only toggles `hidden` (spec section 7) -->
+          <section class="placard invite" id="limCard" aria-labelledby="limTitle" hidden><div>
+            <h3 id="limTitle">That's the whole guest list</h3>
+            <p>Gallery can see the <span class="num" id="lcN"></span> <span id="lcUnit">photos</span> you invited. Allow all photos and the rest can join too.</p>
+            <p style="font:var(--type-caption)">Fine either way. The rest stay untouched on your phone.</p>
+            <div class="acts"><button class="btn primary" id="lcAllow">Allow all photos</button><button class="btn quiet" id="lcLater">Not now</button></div>
+          </div></section>
           <section class="placard" id="placard" aria-label="About limited access" hidden><div>
             <h3>That's everything you've shared</h3>
             <p>Gallery can see the <span class="num" id="plN"></span> <span id="plUnit">photos</span> you picked. The rest are still on your phone, untouched.</p>
@@ -184,7 +193,7 @@
           <div class="step" data-step="back" hidden>
             <div class="mark-slot" aria-hidden="true">mark</div>
             <h1 class="h-access" tabindex="-1">Welcome back</h1>
-            <p class="body">Your settings came back with this phone's backup: face groups on, learning above 50% battery. Gallery will learn your photos again, on this phone.</p>
+            <p class="body">Your settings came back with this phone's backup: face groups on, new photos added above 50% battery. Gallery will learn your photos again, on this phone.</p>
             <div class="row-actions">
               <button class="btn quiet" id="fresh">Start fresh</button>
               <button class="btn primary" id="keepGo">Show my photos</button>
@@ -296,13 +305,13 @@
         <ul class="facts">
           <li data-dl="ok"><span class="well"><svg width="20" height="20"><use href="#i-dl"/></svg></span><div><b>One download, 388 MB</b><span data-net="wifi">Over Wi-Fi, in the background</span><span data-net="cell" hidden>Waits for Wi-Fi, unless you choose mobile data</span><span data-net="offline" hidden>Starts when you're back online</span></div></li>
           <li data-dl="low" class="err" hidden><span class="well"><svg width="20" height="20"><use href="#i-dl"/></svg></span><div><b>Needs 420 MB free</b><span>260 MB free now. Browsing works as usual.</span></div></li>
-          <li><span class="well"><svg width="20" height="20"><use href="#i-batt"/></svg></span><div><b>Works while charging, or above <span class="num" data-thr>50</span>% battery</b><span>Pauses when your phone is warm or saving battery</span></div></li>
+          <li><span class="well"><svg width="20" height="20"><use href="#i-batt"/></svg></span><div><b>The first pass waits for a charger</b><span>After that, new photos are added above <span class="num" data-thr>50</span>% battery. Pauses when your phone is warm or saving battery</span></div></li>
           <li><span class="well"><svg width="20" height="20"><use href="#i-lock"/></svg></span><div><b>Your photos stay on this phone</b><span><button class="link" data-privacy style="font-size:12px;line-height:16px">What leaves this phone</button></span></div></li>
         </ul>
         <details class="details"><summary>How it works <span aria-hidden="true">+</span></summary>
           <p>Newest photos first, so recent ones are searchable soonest. Dates, places and file names work straight away.</p>
-          <p>When you leave Gallery it keeps going quietly while charging or above your battery level. Nothing pops up; to watch progress from the notification shade, use Finish now.</p>
-          <div class="slider"><label for="thr">Keep going on battery above <span><span class="num" data-thr>50</span>%</span></label><input id="thr" data-thr-input type="range" min="20" max="90" step="5" value="50"></div>
+          <p>When you leave Gallery it keeps going quietly while charging. Nothing pops up; to watch progress from the notification shade, use Finish now.</p>
+          <div class="slider"><label for="thr">After the first pass, keep going on battery above <span><span class="num" data-thr>50</span>%</span></label><input id="thr" data-thr-input type="range" min="20" max="90" step="5" value="50"></div>
           <p>Once done, it takes about 3 MB of space for every 10,000 photos.</p></details>
         <div class="acts">
           <button class="btn primary block" id="lnStorage" data-dl="low" hidden>Free up space</button>
@@ -325,7 +334,7 @@
         <div class="handle"></div><h3 id="shStatusT" tabindex="-1">Photo understanding</h3>
         <p class="body" id="stWhy"></p>
         <div class="learnline"><div class="txt"><span class="num" id="stN"></span> of <span class="num" id="stT"></span> <span id="stU">photos</span></div><div class="bar" id="stBar"><i class="dl"></i><i class="lr"></i></div></div>
-        <div class="slider"><label for="thr2">Keep going on battery above <span><span class="num" data-thr>50</span>%</span></label><input id="thr2" data-thr-input type="range" min="20" max="90" step="5" value="50"></div>
+        <div class="slider"><label for="thr2">After the first pass, keep going on battery above <span><span class="num" data-thr>50</span>%</span></label><input id="thr2" data-thr-input type="range" min="20" max="90" step="5" value="50"></div>
         <div class="acts"><button class="btn primary block" id="stFinish">Finish now</button><p class="tiny" id="stFinishNote" style="margin:-4px 0 4px">Finish now works while charging. It shows progress in your notifications, with Pause.</p><button class="btn secondary block" id="stPause">Pause</button><button class="btn quiet block" id="stCell" hidden>Download now on mobile data</button><button class="btn quiet block" data-privacy>What stays on this phone</button></div>
       </div>
 

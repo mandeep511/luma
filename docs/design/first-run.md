@@ -80,7 +80,7 @@ All colour, type, spacing, shape and motion come from `design-system.md` / `toke
 | `LumaReadyPill` | **NEW** (a `LumaSnackbar` variant without Undo: title, caption, one action) | Search ready / photos ready |
 | `LumaExampleQuery` | **NEW** (a `LumaLabelChip` variant: Newsreader italic 15/20 on sand 60%) | Example searches in sheet 1/2 |
 | `LumaDisclosure` | **NEW** | "How it works" expander, 48dp header row in `accent` |
-| `LumaPlacard` | **NEW** | End-of-selection label in limited access (§7) |
+| `LumaPlacard` | **NEW** | End-of-selection note in limited access (§7). Two variants: `Invite` (the access card) and `Plain` |
 | `LumaPermissionChoices` | **NEW** (simple two-column list) | Explains Android's options before the dialog |
 
 ## 4. Welcome
@@ -243,12 +243,39 @@ The limited state must never look like missing photos. It says plainly that this
 
 - **Subtitle** (replaces the count): "{n} photos you chose · **Show more**". Use "items" when the selection includes videos and photos and "videos" when only videos were picked (rule from `empty-edge-states.md`). "Show more" re-requests the permission, which on Android 14 shows the system's limited-access dialog (Select more photos and videos / Allow all / Keep current selection **[verify wording]**).
 - **Grid**: only the chosen items, in normal date sections. No ghost tiles and no blank gaps, because Gallery can't know what it can't see.
-- **End-of-selection placard** (`LumaPlacard`, NEW), after the last tile: 28dp top margin, hairline `divider` on top, a 4dp `selectionStroke` bar on the left, 14dp gap.
-  - Title (18/24 serif): That's everything you've shared
-  - Body: Gallery can see the {n} photos you picked. The rest are still on your phone, untouched.
-  - Caption: New photos you take won't appear here until you add them.
-  - Action (secondary): Show more photos
-- **Coordination:** `empty-edge-states.md` specifies `access_limited` as a dismissible status line above the grid. First run proposes the subtitle plus placard instead: it uses the existing count slot, adds no chrome above the photos, and explains itself where the person runs out of photos. Pick one for both specs (see §16).
+- **End-of-selection note** (`LumaPlacard`, NEW), after the last tile, always one of two variants:
+  - Geometry (both): 28dp top margin, 16dp side margin, hairline `divider` on top, a 4dp `selectionStroke` bar on the start edge that stretches to the content height, 14dp gap, 16dp top padding, 24dp bottom margin. No surface, no elevation, no photo ghosts (Plate/Ink voice, `empty-edge-states.md` §1: Gallery must not imply photos it cannot see).
+  - **`Invite` (the access card)**, shown while the card is eligible (below):
+    - Title (`title` 18/24 Newsreader, balanced wrapping): **That's the whole guest list**
+    - Body (`body` 14/20, `contentSecondary`): Gallery can see the {n} photos you invited. Allow all photos and the rest can join too.
+    - Caption (`caption` 12/16, `contentSecondary`): Fine either way. The rest stay untouched on your phone.
+    - Actions, 14dp below the caption, start-aligned, 8dp gap: **Allow all photos** (primary sand `LumaButton`, 48dp) and **Not now** (`LumaTextButton`, quiet, 48dp). One primary only; the subtitle's "Show more" is the quiet path to the picker.
+  - **`Plain`**, shown otherwise: title **That's everything you've shared**; body Gallery can see the {n} photos you picked. The rest are still on your phone, untouched.; caption New photos you take won't appear here until you add them.; one secondary action **Show more photos** (outline `LumaButton`).
+  - Units: "photos" by default, "items" when the selection mixes photos and videos, "videos" when only videos were picked; "the 1 photo you invited" for one.
+- **Action behaviour.** *Allow all photos* re-requests the media permission. On Android 14+ the system shows its limited-access dialog (Select more photos and videos / Allow all / Keep current selection **[verify wording]**). Allow all: the card leaves and the rest of the library fills in place under the §6 develop rule, with the subtitle moving to the full count. Keep current selection: counts as a dismissal. If the request returns without showing a dialog (the system suppresses repeats **[verify]**), the same tap opens Android's app settings on Permissions › Photos and videos, with the three-step help of the blocked state (§5, "Choose Allow all"). *Not now* swaps the card for the `Plain` variant in place (180ms cross-fade, no travel; it is at the end of the grid, so nothing above moves).
+- **Dismissal and reappearance.** The card is gentle by construction: it exists only at the end of the selection, so it appears only when the person has scrolled there. No timer, no notification, no banner, no top-of-screen chrome.
+  - Persisted in preferences: `dismissedAtEpochDay` and `dismissCount` (0 to 3). Neither carries an identifier.
+  - After *Not now* (or *Keep current selection*) the card does not return for **30 days**. After 30 days it returns once, again only at the end of the grid. Its lifetime limit is **3 dismissals**; after the third, the `Plain` placard stays for good, and Settings › Sources › Photo access always offers *Allow all photos*.
+  - Never shown: while the grid shows `first_sync` or the placeholder, with 0 items chosen (the `access_limited_none` panel owns that), on Android 13 and earlier (no limited state), while a higher-precedence state shows (`empty-edge-states.md` §6), or after the person has granted all photos. Changing the selection through the picker does not reset the counter.
+- **Copy options** (title / line; all keep the caption above; sentence case, no exclamation marks, no emoji):
+
+  | # | Title | Line | Verdict |
+  |---|---|---|---|
+  | 1 | **That's the whole guest list** | Gallery can see the 48 photos you invited. Allow all photos and the rest can join too. | **Chosen** |
+  | 2 | Your other photos are waiting outside | Politely, we hope. Allow all photos and Gallery will let them in. | Runner-up |
+  | 3 | Gallery is peeking through a keyhole | It can see 48 photos. Allow all for the full view, or carry on choosing. | Runner-up |
+  | 4 | Roll call: 48 present | The rest of your photos haven't been asked in yet. Allow all photos to take attendance. | Runner-up |
+  | 5 | Only 48? You've surely taken more | Allow all photos and Gallery can meet the rest. | Rejected: teases the person about their own library |
+  | 6 | Shall we open the whole album? | Gallery sees 48 photos now. Allow all photos and it can show the rest too. | Rejected: correct but forgettable |
+  | 7 | A small favour, whenever you like | Allow all photos and Gallery can find the rest. | Rejected: asks without a reason or a smile |
+  | 8 | Plot twist: there's more | Allow all photos and Gallery can find the other ones too. | Rejected: jokey without saying what Gallery can see |
+
+  **Why #1.** It extends the placard's own idea (a selection) into one image, "invited", so the person is the host and not a defaulter. It states the true cause (Gallery sees only what you invited) without implying photos are missing. "Can join too" is an offer, and the caption's "Fine either way" removes any pressure. It uses plain words, one smile and no exclamation mark, so it still reads well on the third viewing. The alternates stay here for a future copy test.
+- **Dark mode.** Tokens only: title and primary label in `content`, body and caption in `contentSecondary` (5.52:1 dark, 4.64:1 light), primary fill `sand` (dark variant) with its on-sand text, bar `selectionStroke`, hairline `divider`. No shadow, no tint, nothing hard-coded, so the card needs no dark-specific asset.
+- **Font scale 1.3 to 2.0.** The title wraps to as many lines as it needs (balanced); the bar grows with the content; at 1.5x and above the two actions stack in one start-aligned column with a 4dp gap (each 48dp tall, the primary at the full text-column width at 2.0x). At 2.0x on a 412dp phone the card is about 300dp tall and fits above the dock on one screen.
+- **TalkBack.** The card is a container read in order after the last photo: title (heading) "That's the whole guest list", the body, the caption, then "Allow all photos, button, opens Android's photo access choices", then "Not now, button, hides this note for 30 days". The `Plain` variant reads title, body, caption, "Show more photos, button". No live region and no announcement on appearance. Targets are 48dp. Reduced motion: the swap is a 120ms fade.
+- **Telemetry** (enums and numbers only; also in §17): `permission.card_shown` (once per eligible appearance, by `dismiss_count`), `permission.card_action` (`allow_all` or `not_now`, by `dismiss_count`), `permission.card_outcome` (`full`, `partial`, `keep`, `settings`, `no_dialog`). The generic `ui.state_shown[access_limited × all]` fires as for any state (`empty-edge-states.md` §5).
+- **Coordination.** `empty-edge-states.md` `access_limited` specifies the same treatment: the subtitle plus this end-of-selection card, with no status line above the grid. Both prototypes build the two variants once and toggle `hidden`: `design/explorations/first-run` (control "Photo access card") and `design/explorations/states` (`access_limited`).
 - Understanding works on the chosen photos only. Search's ready threshold (§9.3) uses the chosen count. Folders shows only folders that contain chosen items, with the same subtitle wording.
 - When the selection changes (re-prompt or Settings), tiles appear or disappear in place, without a screen change. Removed items fade out over 120 ms. The anchor is kept using the media-ID-plus-offset rule from the spec.
 
@@ -276,17 +303,17 @@ The limited state must never look like missing photos. It says plainly that this
 | Body | Gallery looks at each photo once and remembers what's in it, so a few words find it later. |
 | Examples (`LumaExampleQuery`) | mum's birthday cake · receipt from the dentist · red bicycle |
 | Fact 1 (download) | **One download, 388 MB**: Over Wi-Fi, in the background |
-| Fact 2 (power) | **Works while charging, or above 50% battery**: Pauses when your phone is warm or saving battery |
+| Fact 2 (power) | **The first pass waits for a charger**: After that, new photos are added above 50% battery. Pauses when your phone is warm or saving battery |
 | Fact 3 (privacy) | **Your photos stay on this phone**: What leaves this phone (link → §11) |
 | Disclosure | How it works |
 | …inside | Newest photos first, so recent ones are searchable soonest. Dates, places and file names work straight away. |
-| | When you leave Gallery it keeps going quietly while charging or above your battery level. Nothing pops up; to watch progress from the notification shade, use Finish now. |
-| | Slider: Keep going on battery above **50%** (20–90%, step 5) |
+| | When you leave Gallery it keeps going quietly while charging. Nothing pops up; to watch progress from the notification shade, use Finish now. |
+| | Slider: After the first pass, keep going on battery above **50%** (20–90%, step 5) |
 | | Once done, it takes about 3 MB of space for every 10,000 photos. |
 | Primary | Turn on |
 | Quiet | Not now |
 
-The 50% always shows the current threshold (ml-runtime D2). 388 MB is the publisher's figure for `embeddinggemma-2-text-vision-440m-litert-lm` (spec §Model choices). Show the real pack size from the manifest at runtime. "About 3 MB per 10,000" is D4 arithmetic (288 B/item).
+The 50% always shows the current threshold (ml-runtime §4.4, D2). 388 MB is the publisher's figure for `embeddinggemma-2-text-vision-440m-litert-lm` (spec §Model choices). Show the real pack size from the manifest at runtime. "About 3 MB per 10,000" is D4 arithmetic (288 B/item).
 
 Variants (only the affected rows change):
 
@@ -356,7 +383,7 @@ Coverage line, 56dp minimum, below the field; tapping it opens the status sheet 
 | Waiting, space | The download needs 420 MB free. There's 260 MB free now. |
 | Downloading | Downloading the search pack: **212** of 388 MB. Dates, places and file names work now. |
 | Understanding | **2,140** of **8,240** photos searchable. Still learning, newest first. |
-| Paused | {reason} **4,200** of **8,240** photos are searchable. Reasons: Paused by you. / Paused to keep your phone cool. / Paused while battery saver is on. / Waiting for the charger or 50% battery. |
+| Paused | {reason} **4,200** of **8,240** photos are searchable. Reasons: Paused by you. / Paused to keep your phone cool. / Paused while battery saver is on. / Waiting for the charger (first pass). / Waiting for 50% battery (after it). |
 | Done | All **8,240** photos searchable. |
 | Upgrade | Improving search with the new model: **31,200** of **52,000**. Search works fully meanwhile. |
 | No access | Search needs photo access first. |
@@ -381,16 +408,16 @@ Status sheet (`LumaBottomSheet`), opened from the coverage line or direction B's
 - Headline: Photo understanding
 - Sentence (changes only with the state): Newest photos first. Search already covers what is done. / Downloading the search pack. Dates, places and file names work now. / {pause reason} / Every photo is understood.
 - Progress: "**4,200** of **8,240** photos" (or "**212** of **388** MB") over a `LumaLinearProgress`
-- Slider: Keep going on battery above **50%**
+- Slider: After the first pass, keep going on battery above **50%**
 - **Finish now** (primary): only while understanding is incomplete. Enabled only while charging; otherwise disabled with the caption "Finish now works while charging. Plug in to use it." When enabled, the caption reads "Shows progress in your notifications, with Pause. Runs only while charging."
 - Pause / Resume (secondary) · Download now on mobile data (quiet, only when waiting for Wi-Fi) · What stays on this phone (quiet)
 
 Background behaviour, following `notifications.md` §5.1 and ml-runtime §4.4:
 
-- By default, after consent, the download and understanding run as ordinary background work: WorkManager with `requiresCharging` for the initial index or `batteryNotLow` plus the user threshold (default 50%) for battery, unmetered network for the download, and pauses on battery saver or thermal ≥ moderate. **No notification is posted on this path.**
+- By default, after consent, the download and understanding run as ordinary background work: WorkManager with `requiresCharging` for the first full index; once it has completed, top-ups also run with `batteryNotLow` plus the user threshold (default 50%), unmetered network for the download, and pauses on battery saver or thermal ≥ moderate. **No notification is posted on this path.**
 - **Finish now** starts the `mediaProcessing` foreground service (API 35; charging only; 6 h per 24 h) with the `understanding` channel notification exactly as `notifications.md` §5.1 specifies (title "Understanding your photos", text "4,200 of 8,240. Runs only while charging.", actions Pause / Also on battery).
 - The first time Finish now is tapped on Android 13+ without `POST_NOTIFICATIONS`, show the pre-prompt from `notifications.md` §2 ("Show progress while you're away?" / Not now / Continue) and then the system dialog. If the person declines, Finish now still runs. First run never asks for notifications at launch.
-- **Conflict to resolve:** ml-runtime D2 says background indexing "runs as a mediaProcessing/dataSync foreground service with a quiet, informative notification", while `notifications.md` §5.1 says the normal WorkManager path never posts. This spec follows `notifications.md` (the owner of notifications) and its copy promises "Nothing pops up". If D2 wins, change the sheet's disclosure copy to "…with a quiet notification you can pause" and drop Finish now.
+- Background indexing posts no notification; only Finish now (or an equivalent explicit long run) does. This matches ml-runtime §4.4 and §15 D2 and `notifications.md` §5.1. During the first full index Finish now runs only while charging; afterwards it may also run above the battery threshold.
 
 ### 9.7 Directions B and C (not recommended)
 
@@ -436,11 +463,11 @@ Truth checks: telemetry is local-first, and its optional OTLP exporter is off un
 | Variant | Behaviour |
 |---|---|
 | Returning, cold start | System splash → All, restored to the media-ID anchor. No onboarding, no prompts. The ring reflects current understanding. A "ready" or "done" moment that happened while away is delivered once (§9.5). Re-check the grant in `onResume` |
-| Returning, access reduced (full → selected) | Limited state (§7), no announcement beyond the subtitle |
+| Returning, access reduced (full → selected) | Limited state (§7), no announcement beyond the subtitle; the access card appears only when the person scrolls to the end |
 | Returning, access revoked | Revoked panel (§5.4). Understanding pauses; vectors are kept but hidden (ml-runtime §9) |
 | Returning after Not now | Nothing is asked again automatically. Entry points: Search coverage line, Settings › Photo understanding |
 | Update | No what's-new screen and no badge. A model upgrade builds a shadow index (ml-runtime §3.4); only Search's coverage line mentions it ("Improving search with the new model…"); no ring. A new feature that needs consent asks in context when first opened. Notes live in Settings › About › What's new |
-| Reinstall, settings restored (Auto Backup restored preferences; runtime permissions and `noBackupFilesDir` are not restored) | Welcome screen with the panel: headline "Welcome back", body "Your settings came back with this phone's backup: face groups on, learning above 50% battery. Gallery will learn your photos again, on this phone.", actions Start fresh (quiet) / Show my photos (primary) → access step. After the grant, understanding resumes under the restored consents, on the restored network rule (Wi-Fi by default), with no sheets. Start fresh clears consents and returns to the normal first run. Names and collections come back only from a Gallery metadata file (folders research P1), offered in Settings › Backup, not here |
+| Reinstall, settings restored (Auto Backup restored preferences; runtime permissions and `noBackupFilesDir` are not restored) | Welcome screen with the panel: headline "Welcome back", body "Your settings came back with this phone's backup: face groups on, new photos added above 50% battery. Gallery will learn your photos again, on this phone.", actions Start fresh (quiet) / Show my photos (primary) → access step. After the grant, understanding resumes under the restored consents, on the restored network rule (Wi-Fi by default), with no sheets. Start fresh clears consents and returns to the normal first run. Names and collections come back only from a Gallery metadata file (folders research P1), offered in Settings › Backup, not here |
 
 ## 13. States and errors (first-run scope)
 
@@ -452,7 +479,7 @@ Truth checks: telemetry is local-first, and its optional OTLP exporter is off un
 | Download corrupt (SHA mismatch) | Delete and re-download once silently; then "The download didn't check out. **Try again**." |
 | Low storage before download | Sheet 1 low-storage variant; ring dashed; rechecked on resume and on `ACTION_DEVICE_STORAGE_OK` |
 | Storage fills during understanding | Stop writes, keep what's committed (ml-runtime §9); Paused with "Paused: phone storage is full. **Manage storage**" |
-| Battery saver, battery below the threshold off-charger, thermal | Paused with its reason; resumes on its own; no notification on the default path |
+| Battery saver, off-charger during the first full index, battery below the threshold afterwards, thermal | Paused with its reason; resumes on its own; no notification on the default path |
 | 4 GB device | Same flow. Single-heavy-model mode (ml-runtime §9). Search's ready threshold is unchanged |
 | Tiny library (< 500) | Ready only at 100%; ready and done collapse into one pill ("Your photos are ready to search") |
 | Huge library (100k+) | Ready at 2,000 newest; ring fraction is of accessible photos; coverage numbers keep fixed slots for 6–7 digits |
@@ -555,6 +582,9 @@ All events follow telemetry.md T4: no strings at record time, enum dimensions, b
 | `permission.result_on_resume` | counter | result | Returns from Settings |
 | `permission.scope_change` | counter | from × to (none/partial/full) | Detected in `onResume` |
 | `permission.partial_bucket` | gauge | 1–9, 10–99, 100–999, 1000+ | Selection size, bucketed |
+| `permission.card_shown` | counter | dismiss_count: 0, 1, 2 | Access card reached the end of the grid |
+| `permission.card_action` | counter | action: allow_all, not_now × dismiss_count: 0, 1, 2 | Card engagement |
+| `permission.card_outcome` | counter | result: full, partial, keep, settings, no_dialog | What the system returned after Allow all photos |
 | `first_grid.first_frame_us` | histogram | direction | Dismiss → first All frame |
 | `first_grid.first_tile_us` | histogram | direction | Dismiss → first developed tile |
 | `first_grid.viewport_complete_us` | histogram | direction × library_size_bucket | The headline number |
@@ -585,9 +615,8 @@ The prototype logs these names with `console.debug` so the funnel can be traced 
 
 ## 19. Open items
 
-1. **Limited-access treatment:** subtitle plus placard (this spec) or a status line (`empty-edge-states.md` `access_limited`). Recommend the subtitle plus placard; one owner should decide for both.
-2. **Background notification:** ml-runtime D2 versus `notifications.md` §5.1 (§9.6). Recommend notifications.md: no notification on the default path, Finish now for visible progress.
-3. **Sizes:** verify the face pack (about 40 MB) and whether OCR ships in the APK or with the search pack. Show manifest sizes at runtime.
+1. **Limited-access card copy:** the chosen copy is the current design; the alternates in §7 are kept for a copy test.
+2. **Sizes:** verify the face pack (about 40 MB) and whether OCR ships in the APK or with the search pack. Show manifest sizes at runtime.
 4. **Android 14 limited re-prompt wording and auto-block behaviour** **[verify]**.
 5. **`motion.md`:** replace the starting durations in §15 with its curves and springs when it lands.
 6. **App icon:** the mark slot (40dp, r12) and the splash icon slot are reserved; nothing ships until the icon exists.

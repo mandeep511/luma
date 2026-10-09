@@ -202,6 +202,9 @@ html.dark .spot::before { background: radial-gradient(46% 50% at 34% 44%, rgba(2
 .placard h3 { font: var(--type-title); margin: 0 0 6px; }
 .placard p { font: var(--type-body); color: var(--secondary); margin: 0 0 4px; }
 .placard .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+/* Access invitation: the placard's voice (hairline, bronze bar, serif title) with a sand primary and a quiet dismiss. Actions wrap at large font scales. */
+.placard.invite .acts { gap: 4px 8px; margin-top: 14px; }
+.placard.invite h3 { text-wrap: balance; }
 
 .needs { position: absolute; left: 0; right: 0; top: 136px; padding: 0 16px; }
 .needs .frames { display: flex; gap: 16px; align-items: flex-end; margin: 24px 0 36px; }

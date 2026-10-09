@@ -21,7 +21,7 @@
     ai: params.get('ai') || 'ring',
     android: '14', net: 'wifi', power: 'charging', storage: 'ok', sd: 'on',
     motion: params.get('motion') || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full'),
-    speed: 1, access: 'unasked', denials: 0, chosen: [], empty: false, placeholder: false,
+    speed: 1, limCard: 'invite', limNot: 0, access: 'unasked', denials: 0, chosen: [], empty: false, placeholder: false,
     screen: 'intro', introStep: 'welcome', history: [], choreo: null, results: null, sysKind: 'first', openSheet: null,
   };
   const L = {};
@@ -250,7 +250,10 @@
       secs.forEach((s, si) => setHidden(s, !LIB.some(it => it.sec === si && visible(it.id))));
     }
     const n = S.chosen.length;
-    setHidden($('#placard'), S.placeholder || S.access !== 'partial' || !n);
+    const endNote = !S.placeholder && S.access === 'partial' && !!n;
+    setHidden($('#limCard'), !endNote || S.limCard !== 'invite');
+    setHidden($('#placard'), !endNote || S.limCard === 'invite');
+    setNum($('#lcN'), n); writeText($('#lcUnit'), n === 1 ? 'photo' : 'photos');
     setNum($('#plN'), n); writeText($('#plUnit'), n === 1 ? 'photo' : 'photos');
     setHidden($('#subFull'), S.placeholder || S.access !== 'full' || S.empty);
     setHidden($('#subSd'), S.sd !== 'on');
@@ -266,6 +269,12 @@
     else openSys(a === 'more' ? 'more' : 'first');
   }));
   $('#morePhotos').addEventListener('click', () => openSys('more'));
+  /* Access card: primary re-prompts (system dialog); "Not now" snoozes it for 30 days; the third Not now retires it */
+  $('#lcAllow').addEventListener('click', () => { tel('permission.card_action', 'allow_all'); openSys('more'); });
+  $('#lcLater').addEventListener('click', () => {
+    S.limNot++; S.limCard = S.limNot >= 3 ? 'retired' : 'snoozed'; tel('permission.card_action', 'not_now', Math.min(S.limNot, 3));
+    applyAccess(); syncControls();
+  });
   $('#srcMore').addEventListener('click', () => openSys('more'));
   $('#srcLink').addEventListener('click', () => openSheet('sh-sources'));
   $('#addFolder').addEventListener('click', () => toast('Opens Android’s folder picker. Gallery only sees the folder you choose.'));
@@ -399,12 +408,13 @@
 
   /* ---------------- AI simulation ---------------- */
   const peopleCount = () => Math.max(1, Math.round(14 * Math.min(1, frac() / .7)));
+  const firstPass = () => !L.upgrade && L.phase !== 'done';   // the first full index always waits for a charger
   function eligible() {
     if (L.userPaused) return 'user';
     if (S.power === 'hot') return 'hot';
     if (S.power === 'saver') return 'saver';
     if (S.screen === 'home') {
-      if (L.chargingOnly && S.power !== 'charging') return 'charging';
+      if ((L.chargingOnly || firstPass()) && S.power !== 'charging') return 'charging';
       if (S.power !== 'charging' && +S.power < L.threshold) return 'battery';
     }
     return null;
@@ -446,7 +456,7 @@
       default: return '';
     }
   }
-  const whyPaused = () => ({ user: 'Paused by you.', hot: 'Paused to keep your phone cool.', saver: 'Paused while battery saver is on.', battery: `Waiting for the charger or ${L.threshold}% battery.`, charging: 'Waiting for the charger.' }[L.pause] || '');
+  const whyPaused = () => ({ user: 'Paused by you.', hot: 'Paused to keep your phone cool.', saver: 'Paused while battery saver is on.', battery: `Waiting for ${L.threshold}% battery.`, charging: 'Waiting for the charger.' }[L.pause] || '');
   function statusSentence() {
     switch (L.phase) {
       case 'waiting': return L.block === 'wifi' ? 'The 388 MB download starts on Wi-Fi.' : L.block === 'offline' ? "The 388 MB download starts when you're back online." : 'The download needs 420 MB free. There’s 260 MB free now.';
@@ -568,9 +578,9 @@
     if (on) {
       writeText($('#nTitle'), L.phase === 'paused' ? 'Photo understanding paused' : 'Understanding your photos');
       setNum($('#nN'), Math.floor(L.indexed / 10) * 10); setNum($('#nT'), total());
-      writeText($('#nCond'), L.phase === 'paused' ? 'Resume here or from Explore.' : L.chargingOnly ? 'Runs only while charging.' : `Pauses below ${L.threshold}% battery.`);
+      writeText($('#nCond'), L.phase === 'paused' ? 'Resume here or from Explore.' : L.chargingOnly || firstPass() ? 'Runs only while charging.' : `Pauses below ${L.threshold}% battery.`);
       setScaleX($('#nBar'), frac());
-      writeText($('#nPause'), L.userPaused ? 'Resume' : 'Pause'); writeText($('#nChg'), L.chargingOnly ? 'Also on battery' : 'Only while charging');
+      writeText($('#nPause'), L.userPaused ? 'Resume' : 'Pause'); writeText($('#nChg'), L.chargingOnly ? 'Also on battery' : 'Only while charging'); setHidden($('#nChg'), firstPass());
       writeText($('#homeReason'), 'Silent, low-priority foreground-service notification, posted only because you tapped Finish now. See docs/design/notifications.md.');
     } else {
       writeText($('#homeReason'), !L.on ? 'Photo understanding is off, so Gallery does nothing in the background.' : L.phase === 'done' ? 'Every photo is understood. Gallery runs nothing in the background.' : L.phase === 'paused' ? `Gallery isn't running: ${shortStatus().toLowerCase()}. No notification, no battery used.` : L.phase === 'waiting' ? `Waiting: ${shortStatus().toLowerCase()}.` : 'Gallery keeps going quietly in the background while charging or above your battery level. No notification: that appears only after Finish now.');
@@ -585,19 +595,19 @@
     if (k === 'theme' || k === 'motion') applyTheme();
     if (k === 'welcome' && S.screen === 'intro') startIntro(S.introStep);
     if (k === 'android' && S.screen === 'intro') setIntroStep(S.introStep);
-    if (k === 'sd') applyAccess();
+    if (k === 'sd' || k === 'limCard') applyAccess();
     if (k === 'ai') { L.lineGone = false; updateAI(); }
     if (['net', 'storage', 'power'].includes(k)) { tick(true); if (S.openSheet === 'sh-learn') prepLearn(); }
   }));
   function reset() {
     Object.assign(L, L0);
-    Object.assign(S, { access: 'unasked', denials: 0, chosen: [], empty: false, results: null, pendingEdition: false, placeholder: false, choreo: null });
+    Object.assign(S, { limCard: 'invite', limNot: 0, access: 'unasked', denials: 0, chosen: [], empty: false, results: null, pendingEdition: false, placeholder: false, choreo: null });
     pending = null; closeSheet(); closeSys();
     ['#toast', '#callout', '#pill'].forEach(s => $(s).classList.remove('on'));
     $('#dock').classList.add('hidden'); flyers.forEach(f => f.classList.remove('on'));
     tiles.forEach(t => t.classList.remove('wait', 'ghost', 'dev'));
     [...peopleEls, ...thingEls].forEach(e => { e.hidden = true; e.classList.remove('in'); });
-    covK = '';
+    covK = ''; syncControls();
   }
   function go(kind) {
     reset();
