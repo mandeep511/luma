@@ -149,3 +149,33 @@ Short ADR-style record of choices that had real alternatives. `spec.md` describe
 - **Decision:** when the user grants only "Select photos" (Android 14+), All shows the subtitle "48 photos you chose · Show more" and, after the last selected photo, a single card that invites them to allow all photos: **That's the whole guest list** / Gallery can see the 48 photos you invited. Allow all photos and the rest can join too. One primary action (Allow all photos, which re-requests permission or opens Android settings) and a quiet Not now. Not now swaps the card for the plain end-of-selection note, and the card does not return for 30 days, only at the end of the grid, at most 3 times. No status line above the grid. Spec: `design/first-run.md` §7 and `design/empty-edge-states.md` `access_limited`; prototypes `design/explorations/first-run` and `design/explorations/states`.
 - **Alternatives:** a status line above the grid (the earlier `access_limited` design); a dismissible card at the top of the grid; a one-time dialog; a persistent banner; alternate copy lines kept in first-run.md §7 for a copy test.
 - **Why:** the founder asked for a witty, polite card that asks for full access. Placing it where the person runs out of photos asks at the moment of need, adds no chrome above the photos, and cannot nag, because it exists only when scrolled to and it retires. The voice follows Plate/Ink (a smile, never guilt, and the honest fact that Gallery sees only what was invited).
+
+## D26. Motion is "the lens": critically damped springs and de-clicked detents (9 Oct)
+
+- **Decision:** Gallery's motion language is the lens. Every spring is critically damped (no bounce), direct manipulation is 1:1 and never smoothed, snap points are de-clicked detents that bend content gain while the finger stays put, and arrivals come into focus. Details and tokens: `design/motion.md`.
+- **Alternatives:** the light table (magnets and lift shadows), surface tension (cling and release on an underdamped spring).
+- **Why:** both alternatives measured worse in the prototype: the magnet moved the thumb 32px away from the finger, the release popped 13px, and lift depends on shadows that do not exist in the dark theme. The lens costs nothing at runtime and reuses the image pipeline's progressive loading.
+
+## D27. Phone grid densities are 3 / 4 / 5 / 7, default 3 (9 Oct)
+
+- **Decision:** pinch steps through 3, 4, 5 and 7 columns on phones; 2 is available only in the View sheet. The spec's default stays 3 equal square columns.
+- **Alternatives:** 2 / 3 / 4 / 6 (`design-system.md`, `adaptive-layouts.md` §4.1).
+- **Why:** the motion design interpolates every visible tile between neighbouring layouts, and 7 gives the dense overview the date lens needs. `design-system.md` and `adaptive-layouts.md` still list 2 / 3 / 4 / 6 and should be aligned by their owners.
+
+## D28. Settings is six rooms plus About, with a status sentence on top (9 Oct)
+
+- **Decision:** Appearance, Library, Editing & sharing, AI & search, Wardrobe, Privacy & data, then About. The root reads as a short status report with live summaries, search finds any setting, and deep links open the exact row. Diagnostics hides behind seven taps on Version (Labs). `design/settings.md` §1.
+- **Alternatives:** a long grouped list; a search-first flat page; context-only entry points.
+- **Why:** the only layout that is obvious to a newcomer, auditable for privacy and spend, and still calm.
+
+## D29. Empty and edge states use the Plate voice (9 Oct)
+
+- **Decision:** a state uses the surface's own geometry (hairline frames in the real grid cells) and the person's ghosted photos, with copy low and left-aligned; Ink (type only) is the fallback. Each state takes the lightest surface that can carry its action (status line, tile state, panel, snackbar, sheet). `design/empty-edge-states.md`.
+- **Alternatives:** Ink everywhere; Line (a bronze drawing above centred copy).
+- **Why:** no layout jump from empty to full, honesty on the items (an ejected card dims its own photos), and nothing that reads as a generic empty-state kit.
+
+## D30. Viewer details tell the photo's story; notifications are opt-in and quiet (9 Oct)
+
+- **Decision:** swiping up opens a sheet that starts with a fact-built sentence and labels every fact with its source; AI info shows positive provenance with tiers and never a verdict (`design/viewer-details.md`). Notifications use eight silent channels, are never requested at first launch, and the permission is asked once in context (`design/notifications.md`).
+- **Alternatives:** a key/value ledger; labels drawn over the photo; asking for notification permission at install.
+- **Why:** the brief asks the app to tell the photo's story, not dump EXIF; absence of a signal proves nothing, so no "Not AI" claim; a quiet app earns the permission later.

@@ -8,12 +8,12 @@ Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded ima
 
 Product name: Gallery. Internal codename/package prefix: Luma (app.luma.*); applicationId app.luma.gallery.
 
-Status: build phase. Gradle multi-module scaffold and design system exist; features are placeholders.
+Status: build phase. Gradle multi-module scaffold, design system, settings, onboarding, telemetry and preferences modules exist; features are mostly placeholders.
 
 ## Source of truth (highest first)
 
 1. `docs/spec.md`: product, design and engineering spec. It wins every conflict.
-2. `design/mocks/` (current screens), then `design/system/` (component boards; raster references, so values are proposals). Per-screen contracts: `docs/screen-specs/`.
+2. The design docs `docs/spec.md` links (`docs/design/`, `docs/architecture/`), then `design/mocks/` (current screens), then `design/system/` (component boards; raster references, so values are proposals). Per-screen contracts: `docs/screen-specs/`.
 3. Rationale and evidence: `docs/decisions.md`, `docs/research/*.md`.
 
 Read `docs/brief.md`, the user's original brief kept verbatim, before any product or UX decision. Never edit it.
@@ -21,12 +21,16 @@ Read `docs/brief.md`, the user's original brief kept verbatim, before any produc
 ## Layout
 
 ```
-docs/      brief.md, spec.md, decisions.md, design-tokens.md, research/, screen-specs/
-design/    mocks/ (21 PNG screens), system/ (7 boards), prototype/ (interactive HTML mock)
-docs/architecture/ml-runtime.md   on-device AI scheduler/runtime design
+docs/      brief.md, spec.md, decisions.md, design-tokens.md, design-system.md, research/, screen-specs/
+docs/design/        design specs: motion (lens), first-run, settings, viewer-details, notifications, empty-edge-states, adaptive-layouts, diagnostics
+docs/architecture/  ml-runtime, telemetry, generation-providers, performance-audit
+design/    mocks/ (21 PNG screens), system/ (7 boards), prototype/ (interactive HTML mock),
+           explorations/ (design references: HTML prototypes, not the app; served on :8765 by .claude/launch.json)
+tools/perf-lint/    check_prototypes.mjs (prototype performance lint)
 app/       application (Metro graph, Navigation 3 back stack, MainActivity)
-core/      common, model (pure JVM) · database (Room 3) · media · imageloading · data · designsystem · ml
-feature/   all, folders, viewer, editor, search, people, wardrobe
+core/      common, model (pure JVM) · database (Room 3) · media · imageloading · data · designsystem (tokens, components, motion)
+           · ml (AI runtime client; work runs in the :ml process) · preferences (settings storage) · telemetry (local metrics, pure JVM)
+feature/   all, folders, viewer, editor, search, people, wardrobe · settings (six rooms + About) · onboarding (first run, access, AI awakening)
 build-logic/  convention plugins (all build config lives here)
 baselineprofile/, benchmark/   profile generation and macrobenchmarks
 ml/        Python experiments, scripts, model registry (models/ and .venv/ are git-ignored)
@@ -34,12 +38,16 @@ ml/        Python experiments, scripts, model registry (models/ and .venv/ are g
 
 The HTML prototype is very large and has its images embedded. Do not read or edit it wholesale; use grep with output limits.
 
+Build in Kotlin/Compose. HTML prototypes in design/explorations are references only; do not create new HTML prototypes unless explicitly asked.
+
 ## Key product invariants (from the spec)
 
 - Root navigation is All / Folders / Explore plus a separate AI Search circle. Child tasks replace the root chrome.
-- Visual direction is the light pearl theme (ivory, dark taupe, restrained bronze, editorial serif titles) plus a dark theme; the app ships both.
+- Visual direction is the light pearl theme (ivory, dark taupe, restrained bronze, editorial serif titles) plus the Umber night dark theme; the app ships both. Motion follows the lens language (`docs/design/motion.md`).
 - Continuity: date, photo, selection and scroll position survive round trips.
 - Gestures never wait for inference. Operations are reversible. AI results show source evidence and conservative review.
+- Background indexing is quiet (no notification); the first full index waits for a charger; only Finish now is a foreground service.
+- Generation uploads cutouts plus the chosen reference photo only; original library photos are never uploaded. No visible mark or embedded metadata on generated images.
 - Performance numbers in the docs are targets. Validate them on physical devices.
 
 ## Performance rules (non-negotiable)

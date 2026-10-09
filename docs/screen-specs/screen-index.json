@@ -2,106 +2,358 @@
   {
     "screen": 1,
     "title": "All",
-    "file": "design/mocks/01-all.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#01-all",
+    "mock": "design/mocks/01-all.png"
   },
   {
     "screen": 2,
     "title": "Date scrub",
-    "file": "design/mocks/02-date-scrub.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#02-date-scrub",
+    "mock": "design/mocks/02-date-scrub.png"
   },
   {
     "screen": 3,
     "title": "Selection and organize",
-    "file": "design/mocks/03-selection-and-organize.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#03-selection-and-organize",
+    "mock": "design/mocks/03-selection-and-organize.png"
   },
   {
     "screen": 4,
     "title": "Folders",
-    "file": "design/mocks/04-folders.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#04-folders",
+    "mock": "design/mocks/04-folders.png"
   },
   {
     "screen": 5,
     "title": "Explore",
-    "file": "design/mocks/05-explore.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#05-explore",
+    "mock": "design/mocks/05-explore.png"
   },
   {
     "screen": 6,
     "title": "Semantic search",
-    "file": "design/mocks/06-semantic-search.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#06-semantic-search",
+    "mock": "design/mocks/06-semantic-search.png"
   },
   {
     "screen": 7,
     "title": "People",
-    "file": "design/mocks/07-people.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#07-people",
+    "mock": "design/mocks/07-people.png"
   },
   {
     "screen": 8,
     "title": "People corrections",
-    "file": "design/mocks/08-people-corrections.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#08-people-corrections",
+    "mock": "design/mocks/08-people-corrections.png"
   },
   {
     "screen": 9,
     "title": "Viewer",
-    "file": "design/mocks/09-viewer.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#09-viewer",
+    "mock": "design/mocks/09-viewer.png"
   },
   {
     "screen": 10,
     "title": "Crop",
-    "file": "design/mocks/10-crop.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#10-crop",
+    "mock": "design/mocks/10-crop.png"
   },
   {
     "screen": 11,
     "title": "Private share",
-    "file": "design/mocks/11-private-share.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#11-private-share",
+    "mock": "design/mocks/11-private-share.png"
   },
   {
     "screen": 12,
     "title": "Wardrobe setup",
-    "file": "design/mocks/12-wardrobe-setup.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#12-wardrobe-setup",
+    "mock": "design/mocks/12-wardrobe-setup.png"
   },
   {
     "screen": 13,
     "title": "Wardrobe review",
-    "file": "design/mocks/13-wardrobe-review.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#13-wardrobe-review",
+    "mock": "design/mocks/13-wardrobe-review.png"
   },
   {
     "screen": 14,
     "title": "Wardrobe items",
-    "file": "design/mocks/14-wardrobe-items.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#14-wardrobe-items",
+    "mock": "design/mocks/14-wardrobe-items.png"
   },
   {
     "screen": 15,
     "title": "Item detail",
-    "file": "design/mocks/15-item-detail.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#15-item-detail",
+    "mock": "design/mocks/15-item-detail.png"
   },
   {
     "screen": 16,
     "title": "Outfit builder",
-    "file": "design/mocks/16-outfit-builder.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#16-outfit-builder",
+    "mock": "design/mocks/16-outfit-builder.png"
   },
   {
     "screen": 17,
     "title": "Saved outfit",
-    "file": "design/mocks/17-saved-outfit.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#17-saved-outfit",
+    "mock": "design/mocks/17-saved-outfit.png"
   },
   {
     "screen": 18,
     "title": "Sources and recovery",
-    "file": "design/mocks/18-sources-and-recovery.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#18-sources-and-recovery",
+    "mock": "design/mocks/18-sources-and-recovery.png"
   },
   {
     "screen": 19,
     "title": "Generation choice",
-    "file": "design/mocks/19-generation-choice.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#19-generation-choice",
+    "mock": "design/mocks/19-generation-choice.png"
   },
   {
     "screen": 20,
     "title": "Generated preview",
-    "file": "design/mocks/20-generated-preview.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#20-generated-preview",
+    "mock": "design/mocks/20-generated-preview.png"
   },
   {
     "screen": 21,
     "title": "Duplicate review",
-    "file": "design/mocks/21-duplicate-review.png"
+    "kind": "screen",
+    "spec": "docs/spec.md#21-duplicate-review",
+    "mock": "design/mocks/21-duplicate-review.png"
+  },
+  {
+    "screen": 22,
+    "title": "Reference picker",
+    "kind": "screen",
+    "spec": "docs/spec.md#22-reference-picker",
+    "mock": null
+  },
+  {
+    "screen": 23,
+    "title": "Settings > Wardrobe > Reference photo",
+    "kind": "screen",
+    "spec": "docs/spec.md#23-settings--wardrobe--reference-photo",
+    "mock": null
+  },
+  {
+    "screen": 24,
+    "title": "Welcome",
+    "kind": "screen",
+    "spec": "docs/design/first-run.md §4",
+    "mock": null
+  },
+  {
+    "screen": 25,
+    "title": "Photo access explainer",
+    "kind": "screen",
+    "spec": "docs/design/first-run.md §5",
+    "mock": null
+  },
+  {
+    "screen": 26,
+    "title": "Instant first grid",
+    "kind": "screen",
+    "spec": "docs/design/first-run.md §6",
+    "mock": null
+  },
+  {
+    "screen": 27,
+    "title": "Limited access: guest list card",
+    "kind": "card",
+    "spec": "docs/design/first-run.md §7; docs/design/empty-edge-states.md",
+    "mock": null
+  },
+  {
+    "screen": 28,
+    "title": "AI invitation",
+    "kind": "callout",
+    "spec": "docs/design/first-run.md §8.1",
+    "mock": null
+  },
+  {
+    "screen": 29,
+    "title": "Consent sheet 1 of 2: search",
+    "kind": "sheet",
+    "spec": "docs/design/first-run.md §8.2",
+    "mock": null
+  },
+  {
+    "screen": 30,
+    "title": "Consent sheet 2 of 2: faces",
+    "kind": "sheet",
+    "spec": "docs/design/first-run.md §8.3",
+    "mock": null
+  },
+  {
+    "screen": 31,
+    "title": "Photo understanding status sheet",
+    "kind": "sheet",
+    "spec": "docs/design/first-run.md §9.6",
+    "mock": null
+  },
+  {
+    "screen": 32,
+    "title": "Settings root",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §1.3",
+    "mock": null
+  },
+  {
+    "screen": 33,
+    "title": "Settings: Appearance",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §2.1",
+    "mock": null
+  },
+  {
+    "screen": 34,
+    "title": "Settings: Library",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §9",
+    "mock": null
+  },
+  {
+    "screen": 35,
+    "title": "Settings: Editing & sharing",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §9",
+    "mock": null
+  },
+  {
+    "screen": 36,
+    "title": "Settings: AI & search",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §2.2",
+    "mock": null
+  },
+  {
+    "screen": 37,
+    "title": "Settings: Photo understanding and battery threshold",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §2.3",
+    "mock": null
+  },
+  {
+    "screen": 38,
+    "title": "Settings: Wardrobe",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §1.2",
+    "mock": null
+  },
+  {
+    "screen": 39,
+    "title": "Settings: Image generation",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §2.4",
+    "mock": null
+  },
+  {
+    "screen": 40,
+    "title": "Add provider",
+    "kind": "sheet",
+    "spec": "docs/design/settings.md §2.5",
+    "mock": null
+  },
+  {
+    "screen": 41,
+    "title": "Test connection result",
+    "kind": "sheet",
+    "spec": "docs/design/settings.md §2.6",
+    "mock": null
+  },
+  {
+    "screen": 42,
+    "title": "Settings: Privacy & data",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §2.8",
+    "mock": null
+  },
+  {
+    "screen": 43,
+    "title": "Settings: Storage & cache",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §2.9",
+    "mock": null
+  },
+  {
+    "screen": 44,
+    "title": "Settings: About Gallery",
+    "kind": "screen",
+    "spec": "docs/design/settings.md §1.2",
+    "mock": null
+  },
+  {
+    "screen": 45,
+    "title": "Viewer details",
+    "kind": "sheet",
+    "spec": "docs/design/viewer-details.md §4",
+    "mock": null
+  },
+  {
+    "screen": 46,
+    "title": "AI info",
+    "kind": "sheet",
+    "spec": "docs/design/viewer-details.md §6",
+    "mock": null
+  },
+  {
+    "screen": 47,
+    "title": "Check with Google or OpenAI",
+    "kind": "sheet",
+    "spec": "docs/design/viewer-details.md §6",
+    "mock": null
+  },
+  {
+    "screen": 48,
+    "title": "Notification permission pre-prompt",
+    "kind": "sheet",
+    "spec": "docs/design/notifications.md §2",
+    "mock": null
+  },
+  {
+    "screen": 49,
+    "title": "Notifications: every channel and state",
+    "kind": "catalogue",
+    "spec": "docs/design/notifications.md §5",
+    "mock": null
+  },
+  {
+    "screen": 50,
+    "title": "Diagnostics",
+    "kind": "screen",
+    "spec": "docs/design/diagnostics.md §3-§4",
+    "mock": null
+  },
+  {
+    "screen": 51,
+    "title": "Empty and edge states",
+    "kind": "catalogue",
+    "spec": "docs/design/empty-edge-states.md §5",
+    "mock": null
   }
 ]

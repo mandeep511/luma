@@ -1,16 +1,41 @@
 # Gallery specification
 
-Source of truth for the product. Gallery is an open-source, native Android gallery (primarily personal use initially) with on-device AI. When sources disagree: this spec, then `../design/mocks/`, then `../design/system/`.
+Source of truth for the product. Gallery is an open-source, native Android gallery (primarily personal use initially) with on-device AI. The product name is Gallery; Luma is the internal codename (package prefix `app.luma.*`, applicationId `app.luma.gallery`, code identifiers such as `LumaReferenceChip`). When sources disagree: this spec, then the design docs it links (`design/`), then `../design/mocks/`, then `../design/system/`. Rationale for each choice: `decisions.md`.
 
 ## Summary
 
-- **Visual direction:** the pearl light theme (warm pearl/ivory, dark taupe, pale sand selection, restrained bronze; editorial serif titles/date groups and readable modern sans controls) plus a dark theme. The app ships light and dark; the dark theme is in design.
-- **Screen coverage:** 21 task families (`../design/mocks/`, interactive `../design/prototype/end-to-end-mock.html`). Crop visibly includes Freeform, Original, 1:1, 4:3, More/custom ratios, orientation swap, straightening/reset and Suggest frame.
+- **Visual direction:** the pearl light theme (warm pearl/ivory, dark taupe, pale sand selection, restrained bronze; editorial serif titles/date groups and readable modern sans controls) plus the Umber night dark theme. The app ships both.
+- **Motion:** the lens language (weighted, critically damped, de-clicked detents, focus as arrival): `design/motion.md`.
+- **Screen coverage:** 21 mocked task families (`../design/mocks/`, interactive `../design/prototype/end-to-end-mock.html`), contracts 22-23 without mocks, and designed flows with HTML prototypes (first run, Settings, viewer details, notifications, diagnostics, empty states, adaptive layouts). All are indexed in `screen-specs/screen-index.json`. Crop visibly includes Freeform, Original, 1:1, 4:3, More/custom ratios, orientation swap, straightening/reset and Suggest frame.
 - **Navigation:** All / Folders / Explore only; compact light floating root dock with a separate AI Search circle. Child tasks replace root browsing chrome with task controls.
 - **Product contracts:** source evidence, reversible operations, conservative person/item review and explicit generated derivatives are integral.
 - **Stack:** native Kotlin + Jetpack Compose; Room/SQLite catalog, Paging, bounded image pipeline, MediaStore/SAF adapters, LiteRT for on-device models. The grid renderer is behind an interface. iOS via Kotlin Multiplatform shared logic is a possible future direction.
-- **AI stack:** EmbeddingGemma 2 (retrieval), YOLO (detection), a segmentation model (selection in `research/segmentation.md`), OCR, face models.
+- **AI stack:** EmbeddingGemma 2 (retrieval), YOLO (detection), SAM-family segmentation (EdgeTAM first; `research/segmentation.md`), OCR, face models. All run in a separate `:ml` process behind one scheduler (`architecture/ml-runtime.md`).
+- **Background work:** quiet by default. Indexing runs through WorkManager and posts no notification; the first full index waits for a charger; only an explicit Finish now is a foreground service with a progress notification.
+- **Privacy:** nothing leaves the phone unless the user starts it. Generation uploads garment cutouts plus the user's chosen reference photo when included; original library photos are never uploaded. Gallery adds no visible mark and no embedded metadata to generated images. Telemetry is local-only.
 - **Targets:** numeric tokens, motion timings, performance budgets and model packs are starting targets, validated on physical devices during the build. Rationale for key choices: `decisions.md`.
+
+## Design docs
+
+Each area is specified in a design doc; this spec states the product contract and links out for detail. Prototypes run from `design/explorations/` (`README.md` explains how to preview).
+
+| Area | Doc | Prototype (`design/explorations/`) |
+|---|---|---|
+| Motion: the lens, springs, haptics, reduced motion, 3/4/5/7 density | `design/motion.md` | `motion/` |
+| First run: welcome, photo access, instant grid, limited access, AI awakening | `design/first-run.md` | `first-run/` |
+| Settings: six rooms plus About, inventory, deep links | `design/settings.md` | `settings/` |
+| Viewer details and AI info | `design/viewer-details.md` | `details/` |
+| Notifications: channels, every notification, permission ask | `design/notifications.md` | `notifications/` |
+| Empty and edge states: the Plate voice | `design/empty-edge-states.md` | `states/` |
+| Adaptive layouts: landscape, tablets, foldables, pointer, keyboard | `design/adaptive-layouts.md` | `adaptive/` |
+| Diagnostics screen (Labs) | `design/diagnostics.md` | `diagnostics/` |
+| ML runtime: scheduler, residency, governor, `:ml` process | `architecture/ml-runtime.md` | none |
+| Telemetry: metrics, storage, levels, exporter | `architecture/telemetry.md` | none |
+| Generation providers: adapters, privacy, spend | `architecture/generation-providers.md` | none |
+| Performance audit and regression guards | `architecture/performance-audit.md` | none |
+| Segmentation model decision | `research/segmentation.md` | none |
+| AI-image provenance signals | `research/ai-image-provenance.md` | none |
+| Tokens and component boards | `design-tokens.md`, `design-system.md` | none |
 
 ## Visual and component rules
 
@@ -50,7 +75,7 @@ Specified under "Your reference" in the Wardrobe section and in screens 19, 20, 
 
 These formalise the light theme; they are not exact raster pixel samples. Dark-theme tokens are defined with the dark design. Verify contrast for each foreground/background pairing during implementation. Status colours belong to status cues, not arbitrary decoration.
 
-### Dimensions and motion (starting values)
+### Dimensions (starting values)
 
 | Family | Starting specification |
 |---|---|
@@ -59,11 +84,15 @@ These formalise the light theme; they are not exact raster pixel samples. Dark-t
 | Radii | Image 8dp; card 16dp; sheet 24dp; pills fully rounded |
 | Core targets | At least 48dp where applicable; readable large-font reflow |
 | Dock starting geometry | 52dp high; at 360dp width, dock 204dp + 8dp gap + 52dp Search, about 74%; adapt for font scaling and wider layouts |
-| Photo grid | 3 equal square columns; 4dp gutters; 8dp outer inset |
+| Photo grid | Phone default 3 equal square columns; 4dp gutters; 8dp outer inset. Pinch densities 3 / 4 / 5 / 7 on phones, with 2 offered only in the View sheet (`design/motion.md` §8b). Wider windows derive columns from tile size (`design/adaptive-layouts.md` §4) |
 | Wardrobe grid | 2 equal square columns; 12dp gutters; 16dp outer inset |
-| Motion | Press 90ms; sheet 240ms; local tab 180ms; interruptible; reduced motion uses minimal fades |
 
-Do not treat these as achieved measurements or force an undersized dock when text scaling needs more space. Keep system gesture insets and scrolling content clear of floating controls.
+Do not treat these as achieved measurements or force an undersized dock when text scaling needs more space. Keep system gesture insets and scrolling content clear of floating controls. On landscape phones and wide windows the dock stands up into a start-edge rail of the same material (`design/adaptive-layouts.md` §3).
+
+### Motion: the lens
+
+Gallery moves like a fine cinema lens: weighted and damped, never bouncy; snap points are de-clicked detents that thicken content around a boundary while the finger stays 1:1; arrivals come into focus (opacity plus a 1.5% settle, no travel). The finger always wins, every release hands its velocity to a critically damped spring, and any motion can be caught. Springs: `detent`, `lock`, `focus`, `carry`, `glide`, `drift`; non-spatial fades keep short tweens (press 90ms, reduced-motion fade 120ms). Reduced motion removes travel, scale and settle, keeps 120ms fades and never alters direct manipulation. Haptics confirm intent at thresholds, at most about 12 a second. Tokens, choreography for every signature moment, and the reduced-motion table: `design/motion.md`. All values are starting values to tune on a physical device at 120 Hz.
+
 
 ## Product specification
 
@@ -104,7 +133,7 @@ High-confidence constraints and findings:
 | Editor | Image canvas, Frame/Adjust/Markup modes, Done | Ratio controls in Frame; one adjustment slider; mask tools for selected mask | Custom ratios, precise values, export format/settings |
 | Wardrobe | Items/Outfits local switch, photographic item grid | Candidate review, selected item actions, outfit tray | Source evidence, merge/split, availability, generation settings |
 
-Search opens a dedicated focused surface, not a chat assistant. AI Search is an action beside the three-destination dock, not a fourth permanent navigation destination. Utilities become visible when relevant; meaningful failures must stay discoverable rather than disappearing behind elegance.
+Settings is six rooms plus About, reached from the root chrome and by deep links from anywhere (`design/settings.md`). Diagnostics is hidden in Labs (`design/diagnostics.md` §2). Search opens a dedicated focused surface, not a chat assistant. AI Search is an action beside the three-destination dock, not a fourth permanent navigation destination. Utilities become visible when relevant; meaningful failures must stay discoverable rather than disappearing behind elegance.
 
 Folders are real storage locations. Collections are references or saved queries. A task space presents those references for a job such as wardrobe or document retrieval. **Move file**, **Add to collection** and **Use in outfit** have different labels and outcomes.
 
@@ -112,11 +141,13 @@ Folders are real storage locations. Collections are references or saved queries.
 
 Use a uniform grid by default: predictable scanning, strong photo density and a steady date rhythm. Offer fit/full-aspect thumbnails and adjustable density in a View sheet; pinch-to-density anchors the item under the fingers. Natural-aspect layout is optional and must retain the same navigation contracts. No inference update may reshuffle the familiar grid.
 
+Limited access (Android 14+ Select photos) never looks like missing photos: the subtitle reads "48 photos you chose · Show more", and after the last selected photo one "guest list" card ("That's the whole guest list") offers Allow all photos, with a quiet Not now that retires it for 30 days, at most 3 times. No status line above the grid (`design/first-run.md` §7, `design/empty-edge-states.md`). All empty, partial and error states follow the Plate voice and escalation ladder in `design/empty-edge-states.md`.
+
 Sort semantics are explicit: **Taken, Added, Modified**, with stable identity tie-breaks. Details expose the timestamp source and fallback. Undated media should not acquire fabricated precision. New imports arriving during old-date browsing appear behind a quiet New items action; the user chooses when to update the current arrangement.
 
 ### The time lens
 
-Ordinary touch drag/fling stays continuous. Date feedback follows the current section. An explicit rail drag reveals a finger-offset date pill and gives broad navigation across years. Pulling inward from the rail is an experimental way to reduce gain and land on a week/day. A date picker and previous/next period actions provide discoverable and accessible alternatives.
+Physics and choreography: `design/motion.md` §3.5 and §8c. Ordinary touch drag/fling stays continuous. Date feedback follows the current section. An explicit rail drag reveals a finger-offset date pill and gives broad navigation across years. Pulling inward from the rail is an experimental way to reduce gain and land on a week/day. A date picker and previous/next period actions provide discoverable and accessible alternatives.
 
 Only deliberate rail navigation gets weak, bounded assistance near a date boundary at low speed. Assistance immediately yields to the finger; no normal-fling snapping, no delayed jump to a distant section. Engineering experiments can start with a tiny capture window and critically damped settlement, then tune from measured overshoot and perceived control. Reduced motion removes decorative travel; it never slows direct input.
 
@@ -126,7 +157,7 @@ Month landmarks map monotonically to the actual library. Decide photo-count vers
 
 Long press activates selection, changes the existing chrome and shows actual file counts. Select all applies to the filtered result set, including unloaded pages. A collapsed burst explicitly distinguishes cover-only from all members. Metadata bursts and visually similar candidates are separate categories. Users can expand/unstack without destroying anything.
 
-Grid-to-viewer continuity starts at the selected tile bounds and returns to its identity. Density changes, rotation, new indexing and process restoration use media ID plus local offset rather than fragile pixel positions. If the item disappears, return to a surviving neighbor. A temporary Back to where you were action makes deep date jumps reversible.
+Pinch changes density continuously between 3, 4, 5 and 7 columns, anchored on the photo under the fingers and settling on the nearest stop. Grid-to-viewer continuity starts at the selected tile bounds and returns to its identity. Density changes, rotation, new indexing and process restoration use media ID plus local offset rather than fragile pixel positions. If the item disappears, return to a surviving neighbor. A temporary Back to where you were action makes deep date jumps reversible.
 
 ## Folders: turn storage complexity into understandable places
 
@@ -146,7 +177,7 @@ Cleanup is finite and reviewable. First reconcile duplicate references to one ph
 
 ## Viewer and editor: precision without a control wall
 
-The viewer fits the source image, promotes detail progressively, and preserves zoom/pan across data refreshes. Pinch keeps the source coordinate beneath its centroid. While zoomed, drag pans; paging requires deliberate movement beyond an edge. Tap toggles chrome. An accessible Fit control and explicit next/previous actions supplement gestures.
+Swiping up at fit scale opens details, "the photo's story": a fact-built sentence, an honest date with its source, place, people, things and text, and quiet expandable rows down to EXIF and edit recipe. AI info shows positive provenance with its tier (Verified, Recorded, Tagged, Unverified, You checked) and never says "Not AI" or "Real"; everything is computed on the phone and the only network actions are ones the user starts (`design/viewer-details.md`). The viewer fits the source image, promotes detail progressively, and preserves zoom/pan across data refreshes. Pinch keeps the source coordinate beneath its centroid. While zoomed, drag pans; paging requires deliberate movement beyond an edge. Tap toggles chrome. An accessible Fit control and explicit next/previous actions supplement gestures.
 
 Compare two selected shots with synchronized framing, detail zoom and a Keep marker. Subject alignment can help similar compositions. Blur/eye-open signals are optional reasons, not an objective aesthetic verdict. RAW preview, RAW development, HDR, animated images, motion photos and videos each have tested capabilities; an embedded RAW preview must be described accurately.
 
@@ -209,7 +240,42 @@ Three representations:
 
 A garment worn on a body does not reveal its hidden back, seams or full drape. Ghost mannequin output invents missing pixels. Virtual try-on is a different conditioned synthesis problem. Neither guarantees physical fit. Exact outfit collages should be immediately useful even if generation fails, is canceled or is unavailable.
 
+**Generated images.** Generation uploads garment cutouts, plus the reference photo only when it is included in that request; original library photos are never uploaded (`architecture/generation-providers.md` §3.4). A disclosure is shown once per provider, then a light per-request indicator. Gallery adds no visible mark and no embedded metadata (no C2PA, IPTC or XMP) to generated images; "Generated in Gallery" lives in the app database and the in-app AI info. Provider-embedded signals in returned bytes are left as returned. See `research/ai-image-provenance.md` §6.5 and `design/viewer-details.md` §6.
+
 The outfit builder uses a canvas and a local item tray, selected categories, one-tap placement, Pin rest and Swap selected. Clothes can be Owned, Borrowed or Retired. “Seen in photos” is truthful; automatically counting every wear is not. Include Indian/global attire without forcing every garment into a Western taxonomy.
+
+### Your reference (optional)
+
+A reference lets a generated outfit show the user wearing the clothes. It is optional everywhere: the exact collage, cutouts and flat-lay or ghost-mannequin previews work without it, and nothing prompts for it twice after a skip.
+
+| Aspect | Specification |
+|---|---|
+| What it is | One to three private photos of the user: a **full-body** photo with the face visible (required for "on you"), plus optional **face close-up** and a second full-body angle. Maximum three. |
+| Choose from the gallery | Smart suggestions come from the user's own face group (the person chosen in setup or marked "This is me"). Ranked on-device: single person, face large and frontal, sharp, evenly lit, head to feet in frame, recent, enough resolution. Each suggestion states why: "Full body · facing camera · well lit · Aug 2026". Without face-recognition consent there are no suggestions; the picker is an ordinary gallery browse with the same quality checks (detection only, no identity). |
+| Take a new one | A framing card before the camera: stand about two metres back, head to toe, even light, relaxed pose, one person. v1 uses the system camera with that card; an in-app guide overlay (silhouette) is later. The capture goes to app-private storage only and never appears in the gallery. |
+| Quality checks (on-device, async) | Face visible and not covered; whole body in frame; one person (or the chosen person clearly dominant); minimum resolution (short edge 768 px for full body, 384 px face for a close-up); not heavily filtered. Results are gentle badges with a fix: "Crop to you", "Try a brighter photo", "Retake". Only no-person or unusably small images block; everything else is "Use anyway". |
+| Storage | A re-encoded copy (JPEG, long edge up to 2048 px, no EXIF/GPS) in app-private `noBackupFilesDir`, encrypted at rest (Tink streaming AEAD under the Keystore-wrapped key used for provider keys). Originals are never modified, moved or linked by path. |
+| Removal | Remove is a labelled destructive action with a short Undo (the file is purged after the snackbar). Removing offers "Also delete N previews made on you" (off by default). Deletion cannot recall what a provider already received; the copy says so plainly. |
+| Consent and scope | The reference is used only in a generation the user starts with the reference included. It is never used by People, search, face matching, sharing, telemetry or any other feature. |
+| Staleness | A reference older than the chosen interval (default 12 months, can be Never) or failing re-checks shows a quiet "Update?" state. Previews record the reference revision, so an older one is labelled "Made with an earlier reference" with a one-tap redo. |
+
+**Where it is set.** (a) Wardrobe setup (screen 12): one quiet optional row, "Show outfits on you (optional)", Add or Skip; skipped is remembered. (b) Settings > Wardrobe > Reference photo (screen 23). (c) Inline anywhere it is used, through the reference chip and sheet (screens 16, 19, 20), without leaving the task: the sheet opens the picker (screen 22) and returns to the same place.
+
+**Reference chip.** Compact avatar plus label ("You · reference" / "No reference"), an include switch for this generation, and a sheet. Long-press shows what would be uploaded.
+
+| State | Look | Tap on body | Switch |
+|---|---|---|---|
+| None | Dashed outline avatar, "No reference" | Opens picker (or the setup card) | Absent |
+| Set, included | Avatar, "You · reference" | Sheet | On |
+| Set, excluded | Avatar dimmed, "Not included" | Sheet | Off |
+| Needs update (old or low quality) | Avatar with a small bronze mark, "Update reference?" | Sheet opens on the reason and a fix | Still usable |
+| Preparing / sending | Progress ring on avatar, "Sending reference…" (this is the per-request indicator for the reference) | Sheet (read-only while sending) | Disabled |
+| Model can't use it | Avatar dimmed, "This model can't use a reference" | Sheet with "Choose another model" | Off, disabled |
+| Unavailable (file or key lost) | Treated as None, one-line "Reference unavailable. Add it again." | Picker | Absent |
+
+State is never colour alone: each state changes the label and the switch. The chip appears only where generation is enabled: the builder's AI row (avatar variant), Generation choice (row variant), the retry sheet and the preview details. It never shows on Collage, Items or the gallery.
+
+**Generation behaviour.** Include on: an "on you" preview. Include off: a flat-lay for outfits and a ghost-mannequin image for single items. Default for a new generation comes from Settings (include when a usable reference exists); a changed choice is remembered per outfit for its retries. If the chosen provider and model cannot take the garments plus the reference, the app asks before degrading (screen 19 states); it never drops the reference silently. Details: `architecture/generation-providers.md` §2.8.
 
 ## Model choices and deployment policy
 
@@ -219,8 +285,8 @@ The outfit builder uses a canvas and a local item tray, selected categories, one
 | General object boxes | `yolo26n.pt` | Export/parity/INT8 calibration and physical-phone benchmark; YOLO26n-seg when masks pay for their cost [10] |
 | Faces | Specialized face + landmark detector; YOLO specialization or YuNet/MediaPipe baseline | General COCO detector is insufficient; no verified ready-made publisher YOLO26 face checkpoint selected |
 | Face identity | Evaluate SFace + YuNet; independently review weight/training provenance | Separate from semantic embeddings; licensed MobileFaceNet alternative; InsightFace standard pretrained packs are not a permissive shipping shortcut |
-| Garment masks | Custom fashion instance segmentation + wearer association | Rights-cleared data, regional clothing evaluation; background matting alone cannot separate layered clothes |
-| Segmentation (point-to-find, cutouts, redaction regions) | SAM-family promptable segmentation model; selection in `research/segmentation.md` | Runs through LiteRT; tap-prompted, on demand; benchmarked on physical phones before adoption |
+| Garment masks | Fashionpedia-fine-tuned detector (YOLO26) box-prompting EdgeTAM masks + wearer association | Rights-cleared data, regional clothing evaluation; background matting alone cannot separate layered clothes |
+| Segmentation (point-to-find, cutouts, redaction regions) | EdgeTAM image mode (SAM 2.1 Hiera-Tiny as quality runner-up); BiRefNet_lite for one-tap subject lift; MediaPipe Interactive Segmenter as the no-NPU fallback (`research/segmentation.md`) | Runs through LiteRT; tap-prompted, on demand; gated by on-device benchmarks on the Pixel 9 first; SAM 3 is a desktop-side evaluator only |
 | Literal text | On-device OCR, evaluate ML Kit Latin/Devanagari initially; Tesseract packs for evaluated non-GMS/other-script paths | Exact retrieval and document tools; readiness explicit; do not promise all Indian scripts |
 | Garment reconstruction/editing | `black-forest-labs/FLUX.2-klein-4B` experiment | Apache 2.0; publisher roughly 13 GB GPU footprint; optional server/API initially, not assumed phone-ready [11] |
 | Local image generation R&D | Z-Image-Turbo LiteRT INT8 community conversion | Real low-res handset proof, but multi-GB graphs, compile/load cost and no validated wardrobe editing; not default [12] |
@@ -236,7 +302,7 @@ Quantization experiments compare FP16/BF16 → INT8 → INT4 on the same authori
 
 ## Architecture that earns the speed ambition
 
-Native Kotlin and Jetpack Compose. Room/SQLite catalog, Paging, bounded cancellable image loading, MediaStore/SAF adapters, LiteRT for models, and a single admitted AI work lane initially. The grid renderer sits behind an interface so a RecyclerView/custom-View grid can replace the Compose grid if benchmarks on measured journeys require it. Kotlin Multiplatform for shared logic (enabling an iOS app) is a possible future direction, not in scope.
+Native Kotlin and Jetpack Compose. Room/SQLite catalog, Paging, bounded cancellable image loading, MediaStore/SAF adapters, LiteRT for models. ML runs in a separate `:ml` process from the start, so a model crash or out-of-memory kill never takes down the UI; a single-process mode remains a debug fallback. One scheduler enforces five invariants: inference never steals a frame, interactive work waits at most one quantum, no work is done twice or lost, memory is a budget, and the gallery is fully usable with zero models (`architecture/ml-runtime.md`). Feature modules depend only on core modules; telemetry and user preferences are core modules every feature may use. The grid renderer sits behind an interface so a RecyclerView/custom-View grid can replace the Compose grid if benchmarks on measured journeys require it. Kotlin Multiplatform for shared logic (enabling an iOS app) is a possible future direction, not in scope.
 
 Separate metadata, EXIF, thumb cache, edit recipes, OCR, identity vectors and semantic vectors. Stable source/volume/item identities, asset revisions and model/preprocess hashes govern invalidation. Per-volume version/generation sync requires deletion reconciliation; a detached volume or reduced grant is not mass deletion. Cache source folder covers/counts rather than recursively scanning when opening Folders.
 
@@ -244,13 +310,19 @@ Visible/touched work wins over neighbor prefetch, which wins over bulk indexing.
 
 At 100k images, 256D FP16 vectors alone are 51.2 MB decimal; 768D FP32 are 307.2 MB, excluding graph/metadata/crop overhead. A 12 MP RGBA decode is about 48 MB decimal. These arithmetic budgets explain why full-library bitmap/vector residency is unsuitable.
 
-Bulk indexing is incremental and resumable. Prefer recent/requested photos, then eligible idle/charging WorkManager batches. Pause under interaction, battery saver or thermal pressure; respect job/foreground-service rules. Search shows its indexed coverage and keeps exact metadata/OCR results useful during partial indexing.
+Bulk indexing is incremental and resumable, and quiet: it runs as WorkManager batches in its allowed windows and posts no notification. The first full index waits for a charger; afterwards top-ups also run on battery at or above the user's threshold (default 50%, battery saver off, thermal at most moderate). Recent and requested photos go first. Only the user's explicit Finish now runs a `mediaProcessing` foreground service with the progress notification in `design/notifications.md` §5.1. Notification permission is never asked at first launch. Pause under interaction, battery saver or thermal pressure. Search shows its indexed coverage and keeps exact metadata/OCR results useful during partial indexing.
+
+Telemetry is aggregate-only, allocation-free on the hot path and local: the release default level is Full, stored in a bounded 8 MiB area, with no user content recordable by construction. An exporter exists but is off unless configured. One `INTERNET`-declaring module holds all network code; network features degrade and self-heal at runtime rather than through a no-network flavour (`architecture/telemetry.md`, `architecture/generation-providers.md` §2.7). The performance rules in `CLAUDE.md` and the audit in `architecture/performance-audit.md` govern every hot path.
+
+### Modules
+
+`:app`; `:core:` common, model, database, media, imageloading, data, designsystem, ml, preferences, telemetry; `:feature:` all, folders, viewer, editor, search, people, wardrobe, settings, onboarding; `:baselineprofile`, `:benchmark`. Planned and not yet in `settings.gradle.kts`: `:core:generation-remote` (the only `INTERNET` module), `:core:telemetry-android`, `:core:telemetry-otlp`, `:feature:diagnostics`.
 
 ## State and accessibility contract
 
 Every surface specifies resting, pressed, selected, focused, optional pointer hover, loading, partial, empty, unavailable, failed, canceled, undo and restored states. Failures retain useful existing content and expose retry at the smallest affected scope.
 
-Touch targets are at least 48dp where applicable, even when chrome is visually small. Large fonts, localized ratios/date labels, RTL, TalkBack, switch access, keyboard, stylus, foldables and predictive back belong in the first slice. Hover supplements visible actions. Use non-color selection indication and contrast checks; subdued must not mean unreadable. Reduced motion and disabled haptics retain full function.
+Touch targets are at least 48dp where applicable, even when chrome is visually small. Large fonts, localized ratios/date labels, RTL, TalkBack, switch access, keyboard, stylus, foldables and predictive back belong in the first slice. Layouts, pointer, keyboard and posture rules for larger windows: `design/adaptive-layouts.md`. Hover supplements visible actions. Use non-color selection indication and contrast checks; subdued must not mean unreadable. Reduced motion and disabled haptics retain full function.
 
 Failure fixtures: partial/revoked grant; SD card removed; corrupt file; huge panorama/200 MP input; no space; source changed externally; killed process during move/export; offline generation; failed model download; index upgrade; face false merge; wrong wardrobe wearer; generated garment distortion. The outcome must stay understandable and recoverable.
 
@@ -258,7 +330,7 @@ Failure fixtures: partial/revoked grant; SD card removed; corrupt file; huge pan
 
 | Phase | Scope | Gate to proceed |
 |---|---|---|
-| 0 — measured vertical slice | All, Folders, Viewer, source access, date navigation, state restoration | Useful visible tiles respond during discovery; benchmark 30k/100k libraries before extra polish |
+| 0 — measured vertical slice | First run and photo access, All, Folders, Viewer, source access, date navigation, state restoration | Useful visible tiles respond during discovery; benchmark 30k/100k libraries before extra polish |
 | 1 — daily gallery | Reversible crop/edit/export, favorites/collections, safe moves, trash/recovery, source diagnostics | No source loss under fault injection; edit/operation recovery after process death; accessible core |
 | 2 — local intelligence | EmbeddingGemma search, People corrections, OCR, compare, smart framing/privacy sharing | Core frame performance sustained while indexing; evaluated false matches and correction loops |
 | 3 — wardrobe | Confirmed observations, masks, inventory corrections, exact outfits/capsules | Measured owner/item/mask accuracy; useful without generation |
@@ -287,6 +359,8 @@ Detailed evidence, additional papers, model licenses and community links are in 
 
 
 ## Final screen-by-screen feature contracts
+
+Screens 1-21 have mocks. Screens 22-23 are contracts without mocks. Flows designed after the mocks (first run, Settings, viewer details, notifications, diagnostics, empty states) are specified in their design docs and indexed with ids in `screen-specs/screen-index.json`.
 
 ### 01. All
 
@@ -494,39 +568,6 @@ Remove sensitive details only from the exported copy.
 **Behaviour and placement**
 
 - The preview makes exactly what will be shared visible. Masks remain adjustable.
-### Your reference (optional)
-
-A reference lets a generated outfit show the user wearing the clothes. It is optional everywhere: the exact collage, cutouts and flat-lay or ghost-mannequin previews work without it, and nothing prompts for it twice after a skip.
-
-| Aspect | Specification |
-|---|---|
-| What it is | One to three private photos of the user: a **full-body** photo with the face visible (required for "on you"), plus optional **face close-up** and a second full-body angle. Maximum three. |
-| Choose from the gallery | Smart suggestions come from the user's own face group (the person chosen in setup or marked "This is me"). Ranked on-device: single person, face large and frontal, sharp, evenly lit, head to feet in frame, recent, enough resolution. Each suggestion states why: "Full body · facing camera · well lit · Aug 2026". Without face-recognition consent there are no suggestions; the picker is an ordinary gallery browse with the same quality checks (detection only, no identity). |
-| Take a new one | A framing card before the camera: stand about two metres back, head to toe, even light, relaxed pose, one person. v1 uses the system camera with that card; an in-app guide overlay (silhouette) is later. The capture goes to app-private storage only and never appears in the gallery. |
-| Quality checks (on-device, async) | Face visible and not covered; whole body in frame; one person (or the chosen person clearly dominant); minimum resolution (short edge 768 px for full body, 384 px face for a close-up); not heavily filtered. Results are gentle badges with a fix: "Crop to you", "Try a brighter photo", "Retake". Only no-person or unusably small images block; everything else is "Use anyway". |
-| Storage | A re-encoded copy (JPEG, long edge up to 2048 px, no EXIF/GPS) in app-private `noBackupFilesDir`, encrypted at rest (Tink streaming AEAD under the Keystore-wrapped key used for provider keys). Originals are never modified, moved or linked by path. |
-| Removal | Remove is a labelled destructive action with a short Undo (the file is purged after the snackbar). Removing offers "Also delete N previews made on you" (off by default). Deletion cannot recall what a provider already received; the copy says so plainly. |
-| Consent and scope | The reference is used only in a generation the user starts with the reference included. It is never used by People, search, face matching, sharing, telemetry or any other feature. |
-| Staleness | A reference older than the chosen interval (default 12 months, can be Never) or failing re-checks shows a quiet "Update?" state. Previews record the reference revision, so an older one is labelled "Made with an earlier reference" with a one-tap redo. |
-
-**Where it is set.** (a) Wardrobe setup (screen 12): one quiet optional row, "Show outfits on you (optional)", Add or Skip; skipped is remembered. (b) Settings > Wardrobe > Reference photo (screen 23). (c) Inline anywhere it is used, through the reference chip and sheet (screens 16, 19, 20), without leaving the task: the sheet opens the picker (screen 22) and returns to the same place.
-
-**Reference chip.** Compact avatar plus label ("You · reference" / "No reference"), an include switch for this generation, and a sheet. Long-press shows what would be uploaded.
-
-| State | Look | Tap on body | Switch |
-|---|---|---|---|
-| None | Dashed outline avatar, "No reference" | Opens picker (or the setup card) | Absent |
-| Set, included | Avatar, "You · reference" | Sheet | On |
-| Set, excluded | Avatar dimmed, "Not included" | Sheet | Off |
-| Needs update (old or low quality) | Avatar with a small bronze mark, "Update reference?" | Sheet opens on the reason and a fix | Still usable |
-| Preparing / sending | Progress ring on avatar, "Sending reference…" (this is the per-request indicator for the reference) | Sheet (read-only while sending) | Disabled |
-| Model can't use it | Avatar dimmed, "This model can't use a reference" | Sheet with "Choose another model" | Off, disabled |
-| Unavailable (file or key lost) | Treated as None, one-line "Reference unavailable. Add it again." | Picker | Absent |
-
-State is never colour alone: each state changes the label and the switch. The chip appears only where generation is enabled: the builder's AI row (avatar variant), Generation choice (row variant), the retry sheet and the preview details. It never shows on Collage, Items or the gallery.
-
-**Generation behaviour.** Include on: an "on you" preview. Include off: a flat-lay for outfits and a ghost-mannequin image for single items. Default for a new generation comes from Settings (include when a usable reference exists); a changed choice is remembered per outfit for its retries. If the chosen provider and model cannot take the garments plus the reference, the app asks before degrading (screen 19 states); it never drops the reference silently. Details: `architecture/generation-providers.md` §2.8.
-
 - Location and selected redactions apply to a flattened share copy; originals remain available.
 - More options holds quality, size and additional metadata choices. Review precedes the system share destination.
 
@@ -669,6 +710,7 @@ Understand partial access, paused analysis and safe recovery.
 
 - Partial permission, unavailable storage and paused analysis are different states.
 - Resume is a low priority action; opening photos stays fast while understanding catches up.
+- The first full index waits for a charger; afterwards top-ups may use battery above the user threshold. Finish now is the only foreground path and needs a charger during the first index.
 - Recent file activity records moves and interrupted operations. Trash reflects the actual source recovery capability.
 
 ### 19. Generation choice

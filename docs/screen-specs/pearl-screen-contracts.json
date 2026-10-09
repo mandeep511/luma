@@ -6,13 +6,16 @@
       "Compact All title and View options; no redundant search when dock AI Search is present",
       "Equal 3-column square grid with consistent gutters and discreet dates",
       "24 Aug 2026 · Goa, followed by 23 Aug 2026",
-      "Photo → Viewer; selection, Sources and date scrub available"
+      "Photo → Viewer; selection, Sources and date scrub available",
+      "Pinch density stops 3 / 4 / 5 / 7 (2 only in the View sheet); 3 is the default (docs/design/motion.md)",
+      "Limited access: subtitle \"48 photos you chose · Show more\" and, after the last photo, one \"That's the whole guest list\" card with Allow all photos and Not now (docs/design/first-run.md section 7)"
     ],
     "avoid": [
       "Oversized brand hero",
       "Random repeated photos presented as meaningful different items",
       "Masonry or variable widths",
-      "Extra roots or repeated navigation dots"
+      "Extra roots or repeated navigation dots",
+      "A status line or banner above the grid for limited access"
     ],
     "primaryAction": "Open a photo",
     "sampleData": "Fictional Asha, dark wavy shoulder-length hair, white linen shirt; Goa warm beach evening, 24 Aug 2026 and 23 Aug 2026."
@@ -355,12 +358,14 @@
       "Photo access:Selected photos / Manage access",
       "Photo understanding:Paused to keep phone cool;4,200 of8,240 accessible photos / Resume when ready",
       "Recent file activity; Trash capability-specific recovery",
-      "3 photos moved to Goa / Undo"
+      "3 photos moved to Goa / Undo",
+      "Photo understanding: the first full index waits for a charger; Finish now is the only foreground path"
     ],
     "avoid": [
       "Paused scan confused with permission failure",
       "Universal trash expiry promise",
-      "Offline SD photos decode as though online"
+      "Offline SD photos decode as though online",
+      "A notification for quiet background indexing"
     ],
     "primaryAction": "Manage access or resume",
     "sampleData": {
