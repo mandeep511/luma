@@ -1,0 +1,56 @@
+# Gradle / Android build
+.gradle/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+output-metadata.json
+
+# Local config / secrets
+local.properties
+*.keystore
+*.jks
+google-services.json
+
+# Kotlin
+.kotlin/
+*.kotlin_module
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.fleet/
+
+# Logs / profiling
+*.log
+*.hprof
+*.trace
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Model weights (download/provision separately; force-add to LFS only if deliberately versioned)
+*.tflite
+*.litertlm
+*.onnx
+*.pt
+*.bin
+*.safetensors
+*.gguf
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# ML experiments (ml/)
+ml/.venv/
+ml/models/
+ml/out/

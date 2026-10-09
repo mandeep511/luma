@@ -1,0 +1,23 @@
+# LF in the working tree on every OS (matches .editorconfig and spotless), regardless of
+# core.autocrlf. *.bat keeps CRLF below.
+* text=auto eol=lf
+
+# Git LFS: large design binaries
+design/prototype/*.html filter=lfs diff=lfs merge=lfs -text
+design/archive/*.html filter=lfs diff=lfs merge=lfs -text
+*.png filter=lfs diff=lfs merge=lfs -text
+
+# Git LFS: model weights (git-ignored by default; applies if force-added)
+*.tflite filter=lfs diff=lfs merge=lfs -text
+*.litertlm filter=lfs diff=lfs merge=lfs -text
+*.onnx filter=lfs diff=lfs merge=lfs -text
+*.pt filter=lfs diff=lfs merge=lfs -text
+*.bin filter=lfs diff=lfs merge=lfs -text
+*.safetensors filter=lfs diff=lfs merge=lfs -text
+*.gguf filter=lfs diff=lfs merge=lfs -text
+
+# Android
+*.jar binary
+*.webp binary
+gradlew text eol=lf
+*.bat text eol=crlf
