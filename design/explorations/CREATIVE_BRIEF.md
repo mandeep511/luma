@@ -20,6 +20,14 @@ Gallery should make today's Apple and Google photo apps look like they're stuck 
 - Current screens: `design/mocks/*.png` (21). Component boards: `design/system/*.png`. Spec: `docs/spec.md`. Components: `docs/design-system.md`.
 - Root navigation: All / Folders / Explore dock plus a separate AI Search circle.
 
+## Performance (top priority, also applies to prototypes)
+Prototypes teach the implementation. Follow the **Performance rules** in `CLAUDE.md`:
+- Live values (progress, counts, timers) update only their own text node: `textContent`, tabular figures, throttled to about 4 Hz.
+- Never rebuild `innerHTML` of a container on a timer or event.
+- Animate only transform and opacity.
+- Check with DevTools paint flashing.
+Write the Compose equivalent into your spec: leaf composable, draw-phase reads, no full-screen recomposition. A flickering or re-rendering prototype is a defect.
+
 ## Deliverables (every creative agent)
 1. Skills: invoke `anthropic-skills:frontend-design`, `frontend-design:frontend-design` and `anthropic-skills:design-taste-frontend` first.
 2. **HTML/CSS prototype(s)** in your own folder `design/explorations/<area>/`. Use `../tokens.css`, a 412×915 phone frame, and light/dark toggles. Make them interactive where it matters: real transitions, press states, and flows you can click through. Use realistic content and copy, never lorem ipsum. Photos: CSS gradients or tasteful abstract placeholders. Do not hotlink random images.

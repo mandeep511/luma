@@ -42,6 +42,20 @@ The HTML prototype is very large and has its images embedded. Do not read or edi
 - Gestures never wait for inference. Operations are reversible. AI results show source evidence and conservative review.
 - Performance numbers in the docs are targets. Validate them on physical devices.
 
+## Performance rules (non-negotiable)
+
+Performance is the top priority. A change that makes the UI redo work it doesn't need to redo is a bug, not a style issue.
+
+- **Update in place, never rebuild.** A changing value (progress, counts, timers, scroll position, sensor or telemetry data) updates only the leaf that shows it. In Compose that means reading the state in the smallest composable, in layout/draw lambdas where possible, with `derivedStateOf` and coarse steps. In HTML prototypes that means `textContent` or attribute updates, never an `innerHTML` rebuild of a container on a timer or event.
+- **No full-screen recomposition or re-render** because of a value that only affects one element. Verify with Compose recomposition counts or layout inspector, and in HTML with DevTools paint flashing.
+- **No layout shift from changing numbers.** Use tabular figures and fixed-width slots.
+- **Throttle live updates** to what the eye needs: at most ~4 Hz for text, and once per frame for motion. Never faster than display refresh.
+- **Nothing on the main thread that isn't drawing:** no I/O, decoding, hashing, DB access, model inference or JSON parsing.
+- **No allocations in hot paths:** composition of list items, draw, scroll and gesture callbacks, telemetry record calls.
+- **Stable keys and `contentType` for every lazy list or grid.** Immutable or stable models only.
+- **Animate only `graphicsLayer`/transform/opacity during scroll**, never layout properties.
+- **Measure, don't assume.** Benchmark build type on a physical device for performance claims, and add a Macrobenchmark or microbenchmark when touching a hot path.
+
 ## Conventions
 
 - **Build:** `./gradlew assembleDebug testDebugUnitTest :app:lintDebug`. Run `./gradlew spotlessApply` before committing (ktfmt, all `**/*.kt`). Judge performance only on the `benchmark` build type on a physical device (primary: Google Pixel 9, Tensor G4), never debug.
