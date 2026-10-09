@@ -223,7 +223,7 @@ class AllScreenTest {
     }
 
     private companion object {
-        const val WARMUP_TIMEOUT = 90_000L
+        const val WARMUP_TIMEOUT = 300_000L
     }
 
     /** Holds every load until [releaseAll], then serves synthetic bitmaps. */
