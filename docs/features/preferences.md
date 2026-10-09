@@ -1,9 +1,10 @@
 # :core:preferences
 
 ## 1. What it does
-Typed, observable user settings (DataStore, one string token per key) plus encrypted secret storage (Tink AEAD + Android Keystore) and the generated settings registry that drives the Settings UI, search and deep links. Spec: [docs/design/settings.md](../../docs/design/settings.md), decisions D21 to D25 in [docs/decisions.md](../../docs/decisions.md).
+Typed, observable user settings (DataStore, one string token per key) plus encrypted secret storage (Tink AEAD + Android Keystore) and the generated settings registry that drives the Settings UI, search and deep links. Spec: [docs/design/settings.md](../design/settings.md), decisions D21 to D25 in [docs/decisions.md](../decisions.md).
 
 ## 2. Entry points
+Files in `core/preferences/src/main/kotlin/app/luma/core/preferences/`.
 | API | Use |
 |---|---|
 | `SettingsStore.observe(key): StateFlow<T>` | One narrow flow per key; read it in the smallest composable. |
@@ -27,7 +28,7 @@ SecretStore <- DataStoreSecretStore(ciphertext b64 + plaintext hint) <- TinkSecr
 - `SettingDescriptor` describes a row (label, type, options, synonyms, page, anchor, `countsAsChanged`); `key` links to the typed key.
 - Secrets are encrypted with the secret id as associated data, so a ciphertext copied under another id fails to decrypt.
 
-## 4. Decisions and why
+## 4. Decisions & why
 | Decision | Why | Rejected |
 |---|---|---|
 | One string token per key | Single representation, option tokens compare directly, file stays small | Proto DataStore (schema churn per setting), one typed key per type |
@@ -51,16 +52,20 @@ SecretStore <- DataStoreSecretStore(ciphertext b64 + plaintext hint) <- TinkSecr
 - **Per-provider value:** add a `provider.*` template in the registry; read it with `ProviderKeys.of`.
 - **New secret:** add an id helper to `SecretIds`; store through `SecretStore`.
 
-## 7. Gotchas and TODOs
+## 7. Wiring
+- `DataStoreSettingsStore` and `KeystoreSecretStore` are `@ContributesBinding(AppScope)`; `:app` must depend on `:core:preferences` directly.
+- Exclude `luma_secrets` and `luma_secrets_keyset_prefs` from backup rules.
+- Settings UI wiring: [settings.md](settings.md).
+
+## 8. Gotchas & TODOs
 - Generated files carry a header; the generator output must match `SettingsRegistryTest` (140 descriptors, 88 keys).
 - `SettingKey.isValid` rejects values outside the option set (battery floor is 20..90 in steps of 10).
-- `luma_secrets` and `luma_secrets_keyset_prefs` must be excluded from backup (app backup rules).
 - Registry subtitles are prototype mock text for some rows; the feature overrides them with live values (`SettingsCopy.liveIds`).
 - TODO: migration path when a token set changes (decode falls back to default today).
 
-## 8. Tests (`src/test`)
+## 9. Tests
+Run: `./gradlew :core:preferences:testDebugUnitTest`; files in `core/preferences/src/test`.
 - `SettingsRegistryTest`: unique ids, inventory counts, defaults valid, every id resolves to a page, personal data not counted, constraints.
 - `DataStoreSettingsStoreTest` (Robolectric): round trip across instances, changed/reset, narrow per-key flows, invalid values rejected.
 - `SecretStoreTest`: encrypt/decrypt via a fake cipher, hint masking, removal, `resetProvider`.
 
-Wiring into the app: [feature/settings/WIRING.md](../../feature/settings/WIRING.md).

@@ -1,91 +1,111 @@
-# :feature:viewer
+# Viewer (`:feature:viewer`)
 
 ## 1. What it does
-Full-screen photo/video viewer (spec 09): keyed pager over the library, zoom/pan/fling, tiled
-decoding for huge images, one shared video decoder, lens open/close and drag-to-dismiss, and the
-"Story" details sheet (or a side pane in larger windows) with people corrections, edits and AI info.
+Full-screen photo/video viewer ([spec 09](../spec.md)). It pages through the library and supports zoom, pan and fling, tiled decoding for huge images, a single shared video decoder, the lens open/close and drag-to-dismiss. Details is the "Story" sheet on phones and a side pane in larger windows, with people corrections, edits and AI info ([viewer-details.md](../design/viewer-details.md)).
 
 ## 2. Entry points
-| API | Where |
+| API | File |
 |---|---|
-| `ViewerRoute(mediaId, details)`, `ViewerScreen(...)` | `ViewerNavigation.kt` |
-| `ViewerDestination`, `ViewerNotice`, `NoticeKind`, `UndoRef` | `ViewerContract.kt` |
-| `ViewerContent(...)` (stateless; previews/tests), `ViewerLayout` | `ViewerContent.kt` |
-| `ViewerReturnTarget` (grid hand-off) | `transition/ViewerMotion.kt` |
+| `ViewerRoute(mediaId, details)`, `ViewerScreen(mediaId, onNavigate, onBack, returnTarget, openDetails, onCurrentChanged)` | `ViewerNavigation.kt` |
+| `ViewerDestination` (hand-offs), `ViewerNotice` / `NoticeKind` / `UndoRef` (snackbars) | `ViewerContract.kt` |
+| `ViewerContent(...)` (stateless, used by previews and tests), `ViewerLayout` | `ViewerContent.kt` |
+| `ViewerReturnTarget` (grid tile bounds by id) | `transition/ViewerMotion.kt` |
 | `ViewerDetailsSource`, `DetailsActions`, `ViewerDetailsLayer`, `ViewerDetailsPane` | `details/` |
-
-Wiring, DI and build changes: [WIRING.md](WIRING.md).
+| Fakes: `FakeViewerMediaSource`, `FakeFavoritesRepository`, `FakeDetailsActions`, `FakeViewerDetailsSource` | `fake/`, `details/ViewerDetailsSource.kt` |
 
 ## 3. How it works
 ```
-ViewerMediaSource ──item/neighbours/mutations──▶ ViewerPagerController ──window──▶ HorizontalPager
-FavoritesRepository ─observeIsFavorite────────────┘   (ViewModel)                 └ ViewerPage
-                                                                                      ├ ViewerPhoto (thumb → preview → tiles)
-repos (details, provenance, people, edits,                                            └ ViewerVideoSurface (shared ViewerPlayer)
- collections, folders, indexing, settings) ─▶ RepositoryViewerDetailsSource ─▶ storyDetails() ─▶ MediaDetails (UI) ─▶ DetailsSheet
-DetailsSheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repos ─▶ ViewerNotice ─▶ snackbar (+Undo)
+ViewerMediaSource ─item/neighbours/mutations─▶ ViewerPagerController ─window─▶ HorizontalPager ─▶ ViewerPage
+FavoritesRepository ─observeIsFavorite──────────┘    (in ViewerViewModel)        ├ ViewerPhoto: thumb → preview → tiles
+                                                                                 └ ViewerVideoSurface: shared ViewerPlayer
+details, provenance, people, edits, collections, folders, indexing, settings
+   ─▶ RepositoryViewerDetailsSource ─▶ storyDetails() ─▶ UI MediaDetails ─▶ DetailsSheet / ViewerDetailsPane
+sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶ ViewerNotice ─▶ snackbar (+Undo)
 ```
-- `ViewerWindow`: immutable bounded slice (≤240 items, loads 24 ahead), keyed by media id.
-- `ViewerMotion`: open/close progress, dismiss drag, predictive back, chrome alpha (float states).
-- `ViewerZoomState`: per page scale/offset; `ViewerDetailsProgress`: sheet progress `p`.
-- `details/DetailsMapper.kt`: pure mapping repo facts → `MediaDetails`; `DetailsCopy` builds every
-  sentence. Design: [viewer-details.md](../../docs/design/viewer-details.md),
-  [motion.md](../../docs/design/motion.md), [adaptive-layouts.md](../../docs/design/adaptive-layouts.md).
+- `ViewerWindow` is an immutable, bounded slice of the collection: at most 240 items, loaded 24 at a time, keyed by media id.
+- `ViewerMotion` holds the open/close progress, dismiss drag, predictive back and chrome alpha. `ViewerZoomState` is per page. `ViewerDetailsProgress` is the sheet's `p`.
+- `details/DetailsMapper.kt` is a pure mapping from repository facts to the sheet model, and `DetailsCopy` writes every sentence.
+- Layout classes: `Portrait` (phone portrait and Medium), `Landscape` (end-edge action column plus a 320dp pane) and `Expanded` (floating pill plus a 360dp pushing pane), per [adaptive-layouts.md](../design/adaptive-layouts.md). Motion: [motion.md](../design/motion.md).
 
 ## 4. Decisions & why
 | Decision | Why | Rejected |
 |---|---|---|
-| Own motion (snapshot transforms) instead of `SharedTransitionLayout` | drag-to-dismiss, zoomed close and predictive back fly home from wherever the photo is | `lumaSharedMedia` bounds morph (can't start from a zoomed/dragged state) |
-| Feature-local UI `MediaDetails` built by a pure mapper | copy rules unit-testable without Android; repos stay presentation-free | rendering `core.model.MediaDetails` directly |
-| Commands on the ViewModel scope, results as notices | corrections/reverts finish if the user leaves; sheet never rebuilt | composable-scope launches |
-| Catalog `mutations` signal for deletion/refresh | one indexed row read per change | observing details (EXIF read) per settled page |
-| Side pane in landscape and Expanded | 384dp print band doesn't fit a 412dp-high window | sheet in landscape |
-| TextureView video surface | follows graphicsLayer scale/alpha during dismiss | SurfaceView |
-| Layout class via `derivedStateOf` over window size | resizes inside a class recompose nothing | `BoxWithConstraints` |
+| Own snapshot transforms for open/close | Close flies home from any zoom, drag or back-gesture state | `lumaSharedMedia` bounds morph, which can't start mid-gesture |
+| Feature-local UI `MediaDetails` built by a pure mapper | Copy rules are unit-testable on the JVM, and repositories stay free of presentation | Rendering `core.model.MediaDetails` directly |
+| Commands run on the ViewModel scope; results come back as notices | Corrections and reverts finish even if the user leaves at once, and the sheet is never rebuilt | Launching from composable scopes |
+| Catalog `mutations` (`LibrarySync.version`) drive deletion and refresh | One indexed row read per change | Observing details for every settled page, which costs an EXIF read |
+| Info is a side pane in landscape | The 384dp print band doesn't fit a 412dp-tall window | The sheet in landscape |
+| TextureView for video | Follows the graphicsLayer scale and alpha during dismiss | SurfaceView |
+| Layout class from `derivedStateOf` over the window size | A resize inside one class recomposes nothing | `BoxWithConstraints` |
 
 ## 5. Performance contracts
-- Per-frame values (zoom, drag, `p`, open progress, pane shift, playhead) are read only in
-  `graphicsLayer`/layout/draw lambdas. Composition reads only coarse flags (phase, chrome shown,
-  details open, layout class). A pinch, drag or sheet glide recomposes nothing.
-- Pixels land via `ViewerPhotoNode` (draw-only invalidation); tiles plan only when zoom settles.
-- Gesture callbacks write float state, never allocate or launch per event (except details
-  `dragBy`, which is coalesced in the layer by `DragPump`).
-- Pager: stable keys = media id; window trims, never remounts the current page.
-- Details: collected only while engaged (`DetailsHost`), mapped on `Default`, distinct output.
-- Threading: all decode/DB/EXIF work in loaders/repositories on IO; nothing on Main but drawing.
-- One video decoder total; neighbours show posters.
+- Zoom, drag, `p`, open progress, pane shift and the playhead are read only in `graphicsLayer`, layout or draw lambdas. Composition reads only coarse flags: phase, chrome shown, details open, layout class.
+- Pixels arrive through `ViewerPhotoNode`, which invalidates draw only. Tiles are planned only when zoom settles, and the tile cache has a byte budget (an LRU).
+- Gesture callbacks write float state only. Details drags are coalesced by `DragPump`.
+- Pager keys are media ids. Trimming or prepending never remounts the current page.
+- Details are collected only while engaged (`DetailsHost`), merged and mapped on `Default`, with a distinct output.
+- All decode, database and EXIF work happens in loaders and repositories on IO. Nothing runs on Main except drawing.
+- There is one video decoder in total. Neighbouring pages show posters only.
 
 ## 6. How to extend
-- **New details row**: add a key in `Keys` + section in `sectionsFor`, a composable in
-  `DetailsSheet.kt`, copy in `DetailsCopy`, field in UI `MediaDetails`, mapping in `storyDetails`,
-  test in `DetailsMapperTest`/`DetailsCopyTest`.
-- **New command from details**: add to `DetailsActions` (+ `None`, `FakeDetailsActions`),
-  implement in `ViewerViewModel`, add a `NoticeKind` + string + `noticeText` branch.
-- **New hand-off**: add a `ViewerDestination` subtype; map it in `:app`.
-- **Another collection (folder/person/search)**: implement `ViewerMediaSource` and choose it from a
-  route field; needs bidirectional keyset paging in `:core:data`.
-- **Keyboard shortcut**: `onKeyEvent` in `ViewerContent`.
+- **Details row:** add a key to `Keys` and a section to `sectionsFor`, a composable in `DetailsSheet.kt`, copy in `DetailsCopy`, a field on the UI `MediaDetails`, a mapping in `storyDetails`, and a test in `DetailsMapperTest` / `DetailsCopyTest`.
+- **Details command:** add it to `DetailsActions`, then to `None` and `FakeDetailsActions`. Implement it in `ViewerViewModel`, and add a `NoticeKind`, a string and a branch in `noticeText`.
+- **Hand-off:** add a `ViewerDestination` subtype and map it in `:app`.
+- **Another collection** (folder, person, search): implement `ViewerMediaSource` and select it from a route field. This needs bidirectional keyset paging in `:core:data`.
+- **Shortcut:** add it to `onKeyEvent` in `ViewerContent`.
 
-## 7. Gotchas and open TODOs
-- The `core.data.api` implementations don't exist yet; the graph won't resolve until they do.
-- Shared-element return needs :app to keep All composed under the viewer (see WIRING.md).
-- `CatalogViewerMediaSource` pages the All timeline only (Taken sort); per-id item reads.
-- Not built yet (TODO in code): point-to-find object actions (Find similar / Add to wardrobe; no
-  per-photo objects API), date adjust and location edit sheets, manual face Tag, OCR select /
-  Share safely, Download original, privacy share honouring "Remove location" (Share sends the
-  original), things/text/similar data (no API), opt-in classifier copy, persisted video mute,
-  tabletop/book postures, deep-link sections (`#ai`, `#edits`), hover prev/next arrows.
-- Hand-off URLs (`DetailsSheets.kt`) need product confirmation.
-- `ViewerLayout.Landscape` uses a 320dp pane; spec only fixes 360dp for Expanded.
+## 7. Wiring
+- **Route** in `app/navigation/LumaNavDisplay.kt`:
+  ```kotlin
+  entry<ViewerRoute> { key ->
+      ViewerScreen(
+          mediaId = MediaId(key.mediaId), openDetails = key.details,
+          onBack = { backStack.removeLastOrNull() },
+          onNavigate = { d -> if (d is ViewerDestination.Editor) backStack.add(EditorRoute(d.mediaId.value)) },
+      )
+  }
+  ```
+  Edit (from the bar and from Details › Edits) arrives as `ViewerDestination.Editor`. There is no `onEdit` parameter.
+- **Shared element:** the grid only shows through the fading canvas if :app keeps All composed under the viewer (an overlay scene strategy) and turns NavDisplay transitions off for this entry. All then supplies a `ViewerReturnTarget` (`boundsOf` in root px, `ensureVisible`, `setHidden`). Without that, pass `null` and the viewer fades in place.
+- **Contributed here:** `CatalogViewerMediaSource` (bound as `ViewerMediaSource`), `PlatformViewerImageLoader` (`ViewerImageLoader`), `RepositoryViewerDetailsSource` (`ViewerDetailsSource`), and `ViewerViewModel` through `@ContributesIntoMap`.
+- **Consumed** (AppScope):
+  - From `:core:data` api: `FavoritesRepository`, `MediaDetailsRepository`, `EditRepository`, `PeopleRepository`, `ProvenanceRepository`, `CollectionsRepository`, `FoldersRepository`, `IndexingStatusSource`.
+  - From `:core:data`: `TimelineRepository`, `MediaRepository`, `LibrarySync`.
+  - `SettingsStore` from `:core:preferences`, `ThumbnailPipeline` from `:core:imageloading`.
+  - From the app graph: `Context` and the `@Dispatcher(IO)` / `@Dispatcher(Default)` dispatchers.
+- **Build:** `feature/viewer/build.gradle.kts` adds `projects.core.preferences`. `:core:preferences` must stay a direct `:app` dependency. No version-catalog changes.
 
-## 8. Tests (`src/test`, Robolectric + Roborazzi, goldens in `src/test/snapshots`)
+## 8. Gotchas & TODOs
+- **Blocking:** the `core.data.api` interfaces have no implementations yet, so the graph won't resolve until they do.
+- **Theme:** when Viewer background is "dark" (the default) and the app theme is light, the whole viewer, chrome included, switches to Umber night.
+- **Paging:** the viewer pages through the All timeline only (Taken sort), with one catalog read per item.
+- **TODO, no API yet:**
+  - point-to-find (Find similar / Add to wardrobe)
+  - things, text and similar-shot data
+  - Download original
+  - copy for the opt-in AI classifier
+- **TODO, UI not built:**
+  - the date-adjust and edit-location sheets
+  - manual face Tag
+  - OCR Select text and Share safely
+  - tabletop and book postures
+  - `#ai` / `#edits` deep-link sections
+  - hover arrows
+- **TODO, behaviour gaps:**
+  - Share sends the original, so "Remove location" isn't applied yet (private share)
+  - video mute isn't persisted
+- **Hand-off URLs:** the URLs in `details/DetailsSheets.kt` need product confirmation.
+
+## 9. Tests
+All tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with goldens in `src/test/snapshots`.
+
 | Test | Covers |
 |---|---|
-| `pager/ViewerPagerControllerTest`, `ViewerWindowTest` | window loading/trim, favourites (optimistic, failure), deletion/refresh |
-| `details/DetailsMapperTest`, `CatalogDetailsTest`, `DetailsCopyTest` | repo → story mapping, sentence rules |
-| `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | gesture/tile/transition math |
-| `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` | viewer portrait, landscape, Expanded + pane, light/dark |
-| `details/ViewerDetailsScreenshotTest`, `DetailsPaneScreenshotTest` | sheet, pane, correction sheets |
-| `image/ViewerPhotoScreenshotTest`, `video/ViewerVideoScreenshotTest` | progressive photo, video controls |
+| `pager/ViewerPagerControllerTest`, `ViewerWindowTest` | Window loading and trimming; favourites, including optimistic flips and failures; deletion and refresh |
+| `details/DetailsMapperTest`, `CatalogDetailsTest`, `DetailsCopyTest` | Repository-to-story mapping and the sentence rules |
+| `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
+| `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` | Portrait, landscape, Expanded and the pane, in light and dark |
+| `details/ViewerDetailsScreenshotTest`, `DetailsPaneScreenshotTest` | Sheet, pane and correction sheets |
+| `image/ViewerPhotoScreenshotTest`, `video/ViewerVideoScreenshotTest` | Progressive photo and video controls |
 
-Record: `./gradlew :feature:viewer:recordRoborazziDebug`; verify: `verifyRoborazziDebug`.
+Run them with `./gradlew :feature:viewer:testDebugUnitTest`, and record goldens with `:feature:viewer:recordRoborazziDebug`.
