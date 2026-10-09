@@ -101,7 +101,7 @@ function tokenOf(s, v) {
 function options(s) {
   if (!s.o || RUNTIME_OPTIONS.has(s.k)) {
     if (s.k === "ai.this_is_me") return [[NULL, "Not chosen", null]];
-    if (s.k === "wardrobe.person") return [["manual", "Chosen photos only", null]];
+    if (s.k === "wardrobe.person") return [[NULL, "Not set", null], ["manual", "Chosen photos only", null]];
     return [];
   }
   return s.o.map(([v, l, d]) => {
