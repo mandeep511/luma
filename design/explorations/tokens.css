@@ -1,0 +1,84 @@
+/*
+ * Gallery design tokens for HTML explorations.
+ * Mirrors core/designsystem (Kotlin). This file mirrors the Kotlin tokens; if they disagree, the Kotlin side wins.
+ * Usage: <link rel="stylesheet" href="../tokens.css"> and add class "dark" on <html> for the dark theme.
+ */
+@import url("https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap");
+
+:root {
+  /* Color — pearl light */
+  --canvas: #F6F2EB;
+  --surface: #FFFCF6;
+  --surface-raised: #FFFCF6;
+  --surface-overlay: #FFFCF6;
+  --content: #30261B;
+  --secondary: #786B5C;
+  --secondary-on-tint: #6F6254;
+  --accent: #7A542E;
+  --sand: #EEDFCB;
+  --sand-pressed: #E4D0B6;
+  --divider: #DDD3C5;          /* decorative only */
+  --outline: #8F8578;          /* control boundaries, 3:1 */
+  --selection-stroke: #D9BE96;
+  --success: #586A48;
+  --error: #9A423C;
+  --destructive: #9A423C;
+  --on-destructive: #FFFFFF;
+  --chrome-edge: transparent;  /* dark theme adds a faint ivory edge to floating chrome */
+
+  /* Type — Newsreader (serif, editorial) + Figtree (sans, every control/label/body) */
+  --font-serif: "Newsreader", Georgia, serif;
+  --font-sans: "Figtree", system-ui, sans-serif;
+  --type-display: 400 32px/36px var(--font-serif);
+  --type-headline: 400 26px/32px var(--font-serif);
+  --type-section: 400 21px/28px var(--font-serif);
+  --type-title: 400 18px/24px var(--font-serif);   /* dates, card titles */
+  --type-control: 500 16px/20px var(--font-sans);
+  --type-body: 400 14px/20px var(--font-sans);
+  --type-caption: 400 12px/16px var(--font-sans);
+
+  /* Space — 4dp rhythm (1 CSS px == 1 dp in these explorations) */
+  --s-2: 2px; --s-4: 4px; --s-8: 8px; --s-12: 12px; --s-16: 16px; --s-24: 24px; --s-32: 32px;
+  --screen-margin: 16px;
+
+  /* Shape */
+  --r-tile: 8px; --r-card: 16px; --r-sheet: 24px; --r-pill: 999px;
+
+  /* Geometry */
+  --dock-h: 52px; --dock-w: 204px; --ai-search: 52px; --dock-gap: 8px; --dock-offset: 12px;
+  --touch: 48px; --row: 72px; --row-compact: 56px; --root-header: 96px;
+  --grid-gutter: 4px; --grid-inset: 8px;
+
+  /* Motion (current tokens — the motion agent may propose refinements) */
+  --t-press: 90ms; --t-tab: 180ms; --t-sheet: 240ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+
+  /* Phone frame for explorations: Pixel 9, 412 x 915 dp */
+  --phone-w: 412px; --phone-h: 915px;
+}
+
+html.dark {
+  --canvas: #12100D;
+  --surface: #1B1815;
+  --surface-raised: #231F1B;
+  --surface-overlay: #2B2621;
+  --content: #F1E9DD;
+  --secondary: #A99B8A;
+  --secondary-on-tint: #B8AA98;
+  --accent: #CFA373;
+  --sand: #3B3127;
+  --sand-pressed: #473B2F;
+  --divider: #332D27;
+  --outline: #807364;
+  --selection-stroke: #C9A574;
+  --success: #A3BA8E;
+  --error: #E8907F;
+  --destructive: #A84B41;
+  --chrome-edge: rgba(255, 252, 246, 0.07);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--content); font: var(--type-body); -webkit-font-smoothing: antialiased; }
+.phone { width: var(--phone-w); height: var(--phone-h); background: var(--canvas); border-radius: 36px; overflow: hidden; position: relative; box-shadow: 0 0 0 10px #111, 0 30px 80px rgba(0,0,0,.25); }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
