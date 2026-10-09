@@ -18,6 +18,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import app.luma.designsystem.theme.LocalLumaMotion
+import app.luma.designsystem.theme.LumaSprings
 
 /**
  * Shared-element plumbing. Screens don't pass scopes through every signature: the app wraps
@@ -44,12 +45,29 @@ sealed interface LumaSharedKey {
     data class Item(val itemId: Long) : LumaSharedKey
 }
 
-/** Critically damped bounds spring (about 300ms, no overshoot), interruptible mid-flight. */
+/**
+ * Critically damped bounds spring ([LumaSprings.glide], about 300ms, no overshoot), interruptible
+ * mid-flight: a new target retargets from the current bounds and velocity.
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 val LumaBoundsTransform = BoundsTransform { _, _ ->
     spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 380f,
+        stiffness = LumaSprings.GLIDE,
+        visibilityThreshold = Rect.VisibilityThreshold,
+    )
+}
+
+/**
+ * Container transforms that should land a little sooner than a photo (AI Search circle to field,
+ * folder cover to header): [LumaSprings.glide] as well, named separately so the two can be tuned
+ * apart on devices (motion.md 10.2).
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LumaContainerBoundsTransform = BoundsTransform { _, _ ->
+    spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = LumaSprings.GLIDE,
         visibilityThreshold = Rect.VisibilityThreshold,
     )
 }
@@ -106,9 +124,9 @@ fun Modifier.lumaSharedContainer(key: LumaSharedKey, enabled: Boolean = true): M
         this@lumaSharedContainer.sharedBounds(
             shared.rememberSharedContentState(key),
             visibility,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            boundsTransform = LumaBoundsTransform,
+            enter = fadeIn(LumaSprings.focus),
+            exit = fadeOut(LumaSprings.lock),
+            boundsTransform = LumaContainerBoundsTransform,
         )
     }
 }

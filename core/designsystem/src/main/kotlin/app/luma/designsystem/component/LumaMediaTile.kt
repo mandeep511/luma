@@ -69,6 +69,7 @@ import app.luma.designsystem.theme.LumaMediaTileColors
 import app.luma.designsystem.theme.LumaTheme
 import kotlin.math.max
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Selection state of a tile. [None] = not in selection mode (no badge drawn). */
@@ -192,6 +193,9 @@ value class LumaTileState internal constructor(internal val bits: Int) {
 /** Default for [LumaMediaTile]'s `alpha`: a shared instance, so default callers compare equal. */
 val LumaTileOpaque: () -> Float = { 1f }
 
+/** Default for [LumaMediaTile]'s `hidden`: a shared instance, so default callers compare equal. */
+val LumaTileShown: () -> Boolean = { false }
+
 /** English fallback when the caller passes no `stateDescription` (pass a localised one). */
 private fun defaultStateDescription(state: LumaTileState): String? =
     when (state.kind) {
@@ -240,6 +244,19 @@ private fun defaultStateDescription(state: LumaTileState): String? =
  * @param alpha whole-tile alpha read in draw only (viewer shared-element hand-off, onboarding ghost
  *   tiles): a changing value invalidates draw, never composition. Pass a remembered lambda; the
  *   default [LumaTileOpaque] is shared.
+ * @param hidden the shared-element hole (motion.md 8a): while true the tile draws nothing (no
+ *   image, badges or wash) but keeps its layout, semantics and click, so the grid never reflows
+ *   and the tile is tappable from the frame the photo lands. Read in draw only, like [alpha]; for
+ *   example `hidden = { viewerState.flyingId == id }` remembered per id. Default [LumaTileShown].
+ * @param selectionRevealDelayMillis delay before this tile's empty selection ring fades in when
+ *   selection mode starts, so focus spreads outward from the finger
+ *   ([app.luma.designsystem.theme.LumaLens.rippleDelayMillis] of the tile's distance from the
+ *   long-pressed tile). Ignored on lazy reuse (off-screen tiles get rings at once).
+ *
+ * Lens motion (motion.md 8f): the press scales the tile to 0.975 inside the indication's draw; a
+ * selected tile locks focus (the 4dp inset and the outline ring closing from 118% on
+ * [app.luma.designsystem.theme.LumaSprings.lock], the check from 0.8 to 1); a favourite heart
+ * locks on (0.6 to 1). Under reduced motion they all appear at once.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -256,9 +273,11 @@ fun LumaMediaTile(
     fileName: String? = null,
     stateDescription: String? = null,
     alpha: () -> Float = LumaTileOpaque,
+    hidden: () -> Boolean = LumaTileShown,
+    selectionRevealDelayMillis: Int = 0,
 ) {
     val shape = LumaTheme.shapes.gridTile
-    val indication = remember(shape) { LumaIndication(shape) }
+    val indication = remember(shape) { LumaIndication.pressScaling(shape) }
     Spacer(
         modifier
             .then(if (square) Modifier.aspectRatio(1f) else Modifier)
@@ -289,7 +308,18 @@ fun LumaMediaTile(
                 onLongClick = onLongClick,
                 onClick = onClick,
             )
-            .then(MediaTileElement(painter, selection, badges, state, fileName, alpha))
+            .then(
+                MediaTileElement(
+                    painter,
+                    selection,
+                    badges,
+                    state,
+                    fileName,
+                    alpha,
+                    hidden,
+                    selectionRevealDelayMillis,
+                )
+            )
     )
 }
 
@@ -300,11 +330,14 @@ private data class MediaTileElement(
     val state: LumaTileState,
     val fileName: String?,
     val alpha: () -> Float,
+    val hidden: () -> Boolean,
+    val revealDelayMillis: Int,
 ) : ModifierNodeElement<MediaTileNode>() {
-    override fun create() = MediaTileNode(painter, selection, badges, state, fileName, alpha)
+    override fun create() =
+        MediaTileNode(painter, selection, badges, state, fileName, alpha, hidden, revealDelayMillis)
 
     override fun update(node: MediaTileNode) =
-        node.update(painter, selection, badges, state, fileName, alpha)
+        node.update(painter, selection, badges, state, fileName, alpha, hidden, revealDelayMillis)
 
     override fun InspectorInfo.inspectableProperties() {
         name = "lumaMediaTile"
@@ -341,6 +374,8 @@ private class MediaTileNode(
     private var state: LumaTileState,
     private var fileName: String?,
     private var alpha: () -> Float,
+    private var hidden: () -> Boolean,
+    private var revealDelayMillis: Int,
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     override val shouldAutoInvalidate: Boolean
@@ -358,6 +393,9 @@ private class MediaTileNode(
     /** 0 = no source veil, 1 = SourceUnavailable veil and badge fully shown. */
     private var veil by mutableFloatStateOf(veilTarget(state))
     private var veilJob: Job? = null
+    /** 0 = no heart, 1 = favourite heart fully locked on. */
+    private var favourite by mutableFloatStateOf(if (badges.isFavorite) 1f else 0f)
+    private var favouriteJob: Job? = null
     private var justReset = false
     // Image layer record key: re-record only when what the layer shows changes, not on every
     // press, hover or focus frame (those invalidate the whole node's draw).
@@ -404,9 +442,11 @@ private class MediaTileNode(
         selectedJob?.cancel()
         badgeJob?.cancel()
         veilJob?.cancel()
+        favouriteJob?.cancel()
         selected = selectedTarget(selection)
         modeBadge = badgeTarget(selection)
         veil = veilTarget(state)
+        favourite = if (badges.isFavorite) 1f else 0f
         selectedVelocity = 0f
         recordedPainter = null // force a fresh image record for the new item
     }
@@ -418,20 +458,26 @@ private class MediaTileNode(
         state: LumaTileState,
         fileName: String?,
         alpha: () -> Float,
+        hidden: () -> Boolean,
+        revealDelayMillis: Int,
     ) {
         val selectionChanged = selection != this.selection
         val stateChanged = state != this.state
+        val favouriteChanged = badges.isFavorite != this.badges.isFavorite
         val needsRedraw =
             painter !== this.painter ||
                 badges != this.badges ||
                 stateChanged ||
                 fileName !== this.fileName ||
-                alpha !== this.alpha
+                alpha !== this.alpha ||
+                hidden !== this.hidden
         this.painter = painter
         this.badges = badges
         this.state = state
         this.fileName = fileName
         this.alpha = alpha
+        this.hidden = hidden
+        this.revealDelayMillis = revealDelayMillis
         if (justReset) {
             // A different media item now owns this node: jump straight to its state.
             justReset = false
@@ -439,6 +485,15 @@ private class MediaTileNode(
             snapToTargets()
             invalidateDraw()
             return
+        }
+        if (favouriteChanged) {
+            // The heart locks on (0.6 to 1 and opacity) or releases, on lock.
+            val target = if (badges.isFavorite) 1f else 0f
+            val spec = currentValueOf(LocalLumaMotion).selection
+            favouriteJob?.cancel()
+            favouriteJob = coroutineScope.launch {
+                animate(favourite, target, 0f, spec) { v, _ -> favourite = v }
+            }
         }
         if (stateChanged) {
             // Only the veil (and the badge riding on it) animates; everything else snaps.
@@ -463,8 +518,14 @@ private class MediaTileNode(
                 selectedVelocity = 0f
             }
             badgeJob?.cancel()
+            // Entering selection: empty rings come into focus, spreading out from the finger.
+            // Leaving: they release together on lock.
+            val entering = targetBadge > modeBadge
+            val delayMillis = if (entering) revealDelayMillis.toLong() else 0L
+            val spec = if (entering) motion.arrive else motion.loseFocus
             badgeJob = coroutineScope.launch {
-                animate(modeBadge, targetBadge, 0f, motion.fade) { v, _ -> modeBadge = v }
+                if (delayMillis > 0L) delay(delayMillis)
+                animate(modeBadge, targetBadge, 0f, spec) { v, _ -> modeBadge = v }
             }
         }
         if (needsRedraw || selectionChanged) invalidateDraw()
@@ -473,7 +534,7 @@ private class MediaTileNode(
     override fun ContentDrawScope.draw() {
         // Whole-tile alpha hook (shared-element hand-off, ghost tiles): read here only, so a
         // changing value invalidates draw and nothing else.
-        val tileAlpha = alpha().coerceIn(0f, 1f)
+        val tileAlpha = if (hidden()) 0f else alpha().coerceIn(0f, 1f)
         if (tileAlpha <= 0.001f) {
             justReset = false
             return
@@ -601,21 +662,26 @@ private class MediaTileNode(
 
         if (showsImage) {
             if (veilAlpha > 0.001f) drawSourceBadge(theme, veilAlpha)
-            if (badges.isVideo || badges.isBurst || badges.isFavorite) {
+            if (badges.isVideo || badges.isBurst || favourite > 0.001f) {
                 drawMediaBadges(colors, kind == LumaTileStateKind.SourceUnavailable)
             }
         }
 
         if (sel > 0.001f) {
             val sw = 2.dp.toPx()
-            drawRoundRect(
-                colors.selectionStroke,
-                topLeft = Offset(sw / 2f, sw / 2f),
-                size = Size(size.width - sw, size.height - sw),
-                cornerRadius = CornerRadius(radius),
-                style = outlineStroke,
-                alpha = sel.coerceIn(0f, 1f),
-            )
+            // Lock focus: the ring closes in from 118% as the selection lands (1 when reduced).
+            val ringFrom = currentValueOf(LocalLumaMotion).scales.lockRingFrom
+            val ringScale = ringFrom + (1f - ringFrom) * sel.coerceIn(0f, 1f)
+            scale(ringScale, pivot = center) {
+                drawRoundRect(
+                    colors.selectionStroke,
+                    topLeft = Offset(sw / 2f, sw / 2f),
+                    size = Size(size.width - sw, size.height - sw),
+                    cornerRadius = CornerRadius(radius),
+                    style = outlineStroke,
+                    alpha = sel.coerceIn(0f, 1f),
+                )
+            }
         }
         if (mode > 0.001f) drawSelectionBadge(colors, sel, mode)
     }
@@ -728,7 +794,8 @@ private class MediaTileNode(
             )
         }
         if (sel > 0f) {
-            val pop = 0.6f + 0.4f * sel
+            // The check appears from 0.8 to 1 as focus locks (motion.md 8f).
+            val pop = 0.8f + 0.2f * sel
             scale(pop, pivot = c) {
                 drawCircle(colors.badgeFill, r, c, alpha = mode * sel.coerceIn(0f, 1f))
                 translate(c.x - r, c.y - r) {
@@ -789,13 +856,24 @@ private class MediaTileNode(
                 }
             }
         }
-        if (badges.isFavorite) {
-            // Beside the source badge (22dp + 4dp gap) when one is shown, never under it.
+        val fav = favourite
+        if (fav > 0.001f) {
+            // Beside the source badge (22dp + 4dp gap) when one is shown, never under it. Locks on
+            // from 0.6 to 1 about its own centre.
             val x = if (sourceBadge) m + 26.dp.toPx() else m
+            val a = fav.coerceIn(0f, 1f)
+            val pop = 0.6f + 0.4f * fav
             translate(x, size.height - m - glyph) {
-                scale(glyph / 24f, pivot = Offset.Zero) {
-                    drawPath(Glyphs.heart, colors.badgeScrim, style = Glyphs.haloStroke)
-                    drawPath(Glyphs.heart, colors.onMedia)
+                scale(pop, pivot = Offset(glyph / 2f, glyph / 2f)) {
+                    scale(glyph / 24f, pivot = Offset.Zero) {
+                        drawPath(
+                            Glyphs.heart,
+                            colors.badgeScrim,
+                            alpha = a,
+                            style = Glyphs.haloStroke,
+                        )
+                        drawPath(Glyphs.heart, colors.onMedia, alpha = a)
+                    }
                 }
             }
         }

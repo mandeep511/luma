@@ -76,6 +76,72 @@ class LumaMediaTileColors(
     val unavailableVeil: Color,
 )
 
+/**
+ * Diagnostics chart colours (docs/design/diagnostics.md 4.4 and 5). [classes] is the validated
+ * ordinal class ramp C0 to C4 (one bronze hue stepping in lightness, its own steps per theme, not
+ * an inversion) with matching letter inks in [classInk]. Text never wears a series colour: values
+ * and labels use [label]. It is a data palette rather than a UI role, so it is the one component
+ * set with its own raw values.
+ */
+@Immutable
+class LumaChartColors(
+    val classes: List<Color>,
+    val classInk: List<Color>,
+    /** The thing being measured: lines, the p95 marker, sparkline end dot. */
+    val accent: Color,
+    /** A missed target (deadline line, over-deadline hatch). Never alone: shape and word too. */
+    val alert: Color,
+    /** Grid hairlines and tracks, one step off the surface. */
+    val grid: Color,
+    /** Axis text, p50/p99 markers, neutral bars. */
+    val label: Color,
+    /** Gaps between touching fills and marker rings. */
+    val surface: Color,
+    /** Area wash under lines (10% opacity of [accent]). */
+    val areaAlpha: Float = 0.10f,
+) {
+    /** Colour of class [index] (0..4), clamped. */
+    fun classColor(index: Int): Color = classes[index.coerceIn(0, classes.size - 1)]
+
+    fun classInkColor(index: Int): Color = classInk[index.coerceIn(0, classInk.size - 1)]
+
+    companion object {
+        fun from(c: LumaColors): LumaChartColors {
+            val p = LumaPalette
+            return if (c.isDark) {
+                LumaChartColors(
+                    classes =
+                        listOf(p.ClassDark0, p.ClassDark1, p.ClassDark2, p.ClassDark3, p.ClassDark4),
+                    classInk =
+                        listOf(p.Taupe900, p.Taupe900, p.Night900, p.Parchment100, p.Parchment100),
+                    accent = c.accent,
+                    alert = c.error,
+                    grid = c.divider,
+                    label = c.contentSecondary,
+                    surface = c.surface,
+                )
+            } else {
+                LumaChartColors(
+                    classes =
+                        listOf(
+                            p.ClassLight0,
+                            p.ClassLight1,
+                            p.ClassLight2,
+                            p.ClassLight3,
+                            p.ClassLight4,
+                        ),
+                    classInk = listOf(p.Ivory50, p.Ivory50, p.Ivory50, p.Taupe900, p.Taupe900),
+                    accent = c.accent,
+                    alert = c.error,
+                    grid = c.divider,
+                    label = c.contentSecondary,
+                    surface = c.surface,
+                )
+            }
+        }
+    }
+}
+
 @Immutable
 class LumaComponentTokens(
     val primaryButton: LumaButtonColors,
@@ -91,6 +157,7 @@ class LumaComponentTokens(
     val check: LumaToggleColors,
     val field: LumaFieldColors,
     val mediaTile: LumaMediaTileColors,
+    val chart: LumaChartColors,
 ) {
     /** Returns a copy with some component sets replaced (per-component overrides). */
     fun copy(
@@ -107,6 +174,7 @@ class LumaComponentTokens(
         check: LumaToggleColors = this.check,
         field: LumaFieldColors = this.field,
         mediaTile: LumaMediaTileColors = this.mediaTile,
+        chart: LumaChartColors = this.chart,
     ): LumaComponentTokens =
         LumaComponentTokens(
             primaryButton,
@@ -122,6 +190,7 @@ class LumaComponentTokens(
             check,
             field,
             mediaTile,
+            chart,
         )
 
     companion object {
@@ -287,6 +356,7 @@ class LumaComponentTokens(
                         badgeScrim = c.mediaBadgeScrim,
                         unavailableVeil = c.canvas.copy(alpha = 0.45f),
                     ),
+                chart = LumaChartColors.from(c),
             )
     }
 }

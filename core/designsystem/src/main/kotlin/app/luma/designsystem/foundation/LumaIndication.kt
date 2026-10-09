@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
@@ -47,26 +48,39 @@ import kotlinx.coroutines.launch
  * - Press supersedes hover; the two never stack into a muddy double wash.
  *
  * @param shape outline of the wash and focus ring. Match the component's shape.
+ * @param pressScale the lens press (motion.md 8f): the pressed content also scales to
+ *   [app.luma.designsystem.theme.LumaMotionScales.press] (0.975) about its centre on the same 90ms
+ *   press curve. Drawn with a canvas scale inside this node's draw, so it never relayouts,
+ *   recomposes or allocates; 1 under reduced motion. Use it for tiles and cards, not for rows,
+ *   chips or text buttons.
  */
 @Stable
 class LumaIndication(
     private val shape: Shape = RectangleShape,
     private val showFocusRing: Boolean = true,
+    private val pressScale: Boolean = false,
 ) : IndicationNodeFactory {
 
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        LumaIndicationNode(interactionSource, shape, showFocusRing)
+        LumaIndicationNode(interactionSource, shape, showFocusRing, pressScale)
 
     override fun equals(other: Any?): Boolean =
-        other is LumaIndication && other.shape == shape && other.showFocusRing == showFocusRing
+        other is LumaIndication &&
+            other.shape == shape &&
+            other.showFocusRing == showFocusRing &&
+            other.pressScale == pressScale
 
-    override fun hashCode(): Int = 31 * shape.hashCode() + showFocusRing.hashCode()
+    override fun hashCode(): Int =
+        (31 * shape.hashCode() + showFocusRing.hashCode()) * 31 + pressScale.hashCode()
 
     companion object {
         val Default = LumaIndication()
         val Pill = LumaIndication(RoundedCornerShape(percent = 50))
         /** Same fully rounded shape as [Pill]; one instance, two names for readability. */
         val Circle = Pill
+
+        /** Wash, ring and the 0.975 lens press scale, for cards and tiles shaped like [shape]. */
+        fun pressScaling(shape: Shape): LumaIndication = LumaIndication(shape, pressScale = true)
     }
 }
 
@@ -74,6 +88,7 @@ private class LumaIndicationNode(
     private val interactionSource: InteractionSource,
     private val shape: Shape,
     private val showFocusRing: Boolean,
+    private val pressScale: Boolean,
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     private val press = Animatable(0f)
@@ -149,8 +164,19 @@ private class LumaIndicationNode(
     }
 
     override fun ContentDrawScope.draw() {
-        drawContent()
         val p = press.value
+        val pressed = if (pressScale && p > 0f) currentValueOf(LocalLumaMotion).scales.press else 1f
+        if (pressed < 1f) {
+            val s = 1f - (1f - pressed) * p
+            // The wash and ring scale with the content, so the pressed object reads as one piece.
+            scale(s, pivot = center) { this@draw.drawIndicated(p) }
+        } else {
+            drawIndicated(p)
+        }
+    }
+
+    private fun ContentDrawScope.drawIndicated(p: Float) {
+        drawContent()
         val h = hover.value
         val f = if (showFocusRing) focus.value else 0f
         if (p == 0f && h == 0f && f == 0f) return

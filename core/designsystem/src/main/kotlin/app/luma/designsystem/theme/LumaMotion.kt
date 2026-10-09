@@ -172,20 +172,30 @@ class LumaDetentTokens(
 )
 
 /**
- * Predictive back (Android 14+) for sheets and dialogs, after Material's predictive-back motion but
- * quieter. Values are at full gesture progress (1.0); the surface interpolates linearly with the
- * system-eased progress. Scale pivots at the bottom centre for sheets and the centre for dialogs.
+ * Predictive back (Android 14+), motion.md 8a and 8d. Values are at full gesture progress (1.0); a
+ * surface interpolates linearly with the system-eased progress (the platform already eases it).
+ * [app.luma.designsystem.foundation.LumaPredictiveBackMapping] turns progress into transforms.
  */
 @Immutable
 class LumaPredictiveBackTokens(
-    /** Sheet scale at full progress (412dp phone: about 25dp narrower). */
-    val sheetScale: Float = 0.94f,
-    /** Dialog scale at full progress. */
-    val dialogScale: Float = 0.92f,
-    /** Scrim alpha multiplier at full progress, so the screen behind starts to come back. */
+    /** Sheet scale at full progress, pivoted at the bottom centre. */
+    val sheetScale: Float = 0.95f,
+    /** Sheet travel down at full progress. */
+    val sheetTranslation: Dp = 16.dp,
+    /** Dialog scale at full progress (`1 - 0.06p`), pivoted at the centre. */
+    val dialogScale: Float = 0.94f,
+    /** Dialog opacity at full progress (`1 - 0.2p`). */
+    val dialogAlpha: Float = 0.8f,
+    /** Scrim alpha multiplier at full progress (`1 - 0.4p`), so the screen behind comes back. */
     val scrimAlpha: Float = 0.6f,
-    /** Reduced motion: no scale; the surface fades to this alpha instead. */
-    val reducedAlpha: Float = 0.5f,
+    /** Viewer photo scale at full progress, toward the edge opposite the gesture. */
+    val viewerScale: Float = 0.9f,
+    /** Viewer photo shift toward the gesture edge at full progress. */
+    val viewerShift: Dp = 8.dp,
+    /** Viewer canvas opacity at full progress. */
+    val viewerCanvasAlpha: Float = 0.65f,
+    /** Reduced motion: no scale or travel; the surface fades to this alpha instead (1 to 0.8). */
+    val reducedAlpha: Float = 0.8f,
 )
 
 /**
@@ -243,27 +253,46 @@ class LumaMotion(
         tween(LumaDurations.PRESS_RELEASE, easing = LumaEasing.Standard)
 
     /**
-     * Local segmented control / tab indicator travel. Reduced: instant (the label crossfade
-     * remains).
+     * Local segmented control / tab indicator travel: [LumaSprings.focus] (motion.md 4.1).
+     * Reduced: instant (the label weight change remains).
      */
-    val tab: FiniteAnimationSpec<Float> =
-        if (reduced) snap() else tween(LumaDurations.TAB, easing = LumaEasing.Standard)
-    val dockSwitch: FiniteAnimationSpec<Float> =
-        if (reduced) snap() else tween(LumaDurations.DOCK_SWITCH, easing = LumaEasing.Standard)
+    val tab: FiniteAnimationSpec<Float> = spatial(LumaSprings.focus)
+    /**
+     * Dock pill and icon reveal: [LumaSprings.focus]. The pill's leading edge uses [dockLead]
+     * ([LumaSprings.lock]) so it stretches toward its destination and gathers as it lands.
+     */
+    val dockSwitch: FiniteAnimationSpec<Float> = spatial(LumaSprings.focus)
+    /** The dock pill edge leading the direction of travel. */
+    val dockLead: FiniteAnimationSpec<Float> = spatial(LumaSprings.lock)
+    /** Switch thumb and fill: [LumaSprings.lock] (toggles). Reduced: the switch jumps. */
+    val toggle: FiniteAnimationSpec<Float> = spatial(LumaSprings.lock)
 
+    /**
+     * Sheet entry (programmatic): [LumaSprings.carry], the same physics as a drag release, so a
+     * sheet opened by a tap and one flung open land identically. Reduced: a 120ms fade.
+     */
     val sheetEnter: FiniteAnimationSpec<Float> =
-        if (reduced) tween(LumaDurations.FADE_REDUCED)
-        else tween(LumaDurations.SHEET, easing = LumaEasing.Decelerate)
+        if (reduced) tween(LumaDurations.FADE_REDUCED, easing = LumaEasing.Standard)
+        else LumaSprings.carry
+    /** Sheet exit: [LumaSprings.carry] (it carries any release velocity). Reduced: a fade. */
     val sheetExit: FiniteAnimationSpec<Float> =
-        if (reduced) tween(LumaDurations.FADE_REDUCED)
-        else tween(LumaDurations.SHEET, easing = LumaEasing.Accelerate)
+        if (reduced) tween(LumaDurations.FADE_REDUCED, easing = LumaEasing.Standard)
+        else LumaSprings.carry
     /** Sheet settle after a drag release: [LumaSprings.carry], keeps finger velocity. */
     val sheetSettle: FiniteAnimationSpec<Float> = spatial(LumaSprings.carry)
 
-    /** Predictive back cancelled: spring back to rest, critically damped. Reduced: a short fade. */
+    /** Dialog card arrival (opacity and 0.96 to 1): [LumaSprings.focus]. */
+    val dialogEnter: FiniteAnimationSpec<Float> = opacity(LumaSprings.focus)
+    /** Dialog card exit: [LumaSprings.lock] (about 120ms visible). */
+    val dialogExit: FiniteAnimationSpec<Float> = opacity(LumaSprings.lock)
+
+    /**
+     * Predictive back cancelled: back to rest on [LumaSprings.carry] (motion.md 8d). Reduced: a
+     * short fade.
+     */
     val predictiveBackCancel: FiniteAnimationSpec<Float> =
-        if (reduced) tween(LumaDurations.FADE_REDUCED)
-        else spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium)
+        if (reduced) tween(LumaDurations.FADE_REDUCED, easing = LumaEasing.Standard)
+        else LumaSprings.carry
 
     val fade: FiniteAnimationSpec<Float> =
         tween(
@@ -275,17 +304,26 @@ class LumaMotion(
     val selection: FiniteAnimationSpec<Float> =
         if (reduced) tween(LumaDurations.FADE_REDUCED) else LumaSprings.lock
 
-    val datePillIn: FiniteAnimationSpec<Float> =
-        tween(LumaDurations.DATE_PILL_IN, easing = LumaEasing.Decelerate)
-    val datePillOut: FiniteAnimationSpec<Float> =
-        tween(LumaDurations.DATE_PILL_OUT, easing = LumaEasing.Standard)
+    /** Date pill and rail appear (opacity): [LumaSprings.focus]. Reduced: a 120ms fade. */
+    val datePillIn: FiniteAnimationSpec<Float> = opacity(LumaSprings.focus)
+    /** Date pill and rail hide (opacity): [LumaSprings.glide]. Reduced: a 120ms fade. */
+    val datePillOut: FiniteAnimationSpec<Float> = opacity(LumaSprings.glide)
 
+    /** Snackbar in (opacity plus 16dp rise): [LumaSprings.focus]. Reduced: fade only. */
     val snackbarEnter: FiniteAnimationSpec<Float> =
-        if (reduced) tween(LumaDurations.FADE_REDUCED)
-        else tween(LumaDurations.SNACKBAR_IN, easing = LumaEasing.Decelerate)
+        if (reduced) tween(LumaDurations.FADE_REDUCED, easing = LumaEasing.Standard)
+        else LumaSprings.focus
+    /** Snackbar out: [LumaSprings.carry] (motion.md 4.2). Reduced: fade only. */
     val snackbarExit: FiniteAnimationSpec<Float> =
-        if (reduced) tween(LumaDurations.FADE_REDUCED)
-        else tween(LumaDurations.SNACKBAR_OUT, easing = LumaEasing.Accelerate)
+        if (reduced) tween(LumaDurations.FADE_REDUCED, easing = LumaEasing.Standard)
+        else LumaSprings.carry
+
+    /** Small arrivals (chips, pills, return pill, rings fading in): opacity on [LumaSprings.focus]. */
+    val arrive: FiniteAnimationSpec<Float> = opacity(LumaSprings.focus)
+    /** Losing focus in place (delete, dropped result, ring release): [LumaSprings.lock]. */
+    val loseFocus: FiniteAnimationSpec<Float> = opacity(LumaSprings.lock)
+    /** Ambient AI moves (hairline, rerank, glint): [LumaSprings.drift]. */
+    val ambient: FiniteAnimationSpec<Float> = spatial(LumaSprings.drift)
 
     /** Crop ratio change: preserves focal centre; [LumaSprings.carry]. */
     val ratioChange: FiniteAnimationSpec<Float> = spatial(LumaSprings.carry)
@@ -294,6 +332,10 @@ class LumaMotion(
      * Grid to viewer shared bounds: [LumaSprings.glide], about 300ms, no overshoot, interruptible.
      */
     fun <T> sharedBounds(): FiniteAnimationSpec<T> = LumaSprings.glide()
+
+    /** [sharedBounds] or a snap under reduced motion. */
+    fun <T> spatialGlide(visibilityThreshold: T? = null): FiniteAnimationSpec<T> =
+        if (reduced) snap() else LumaSprings.glide(visibilityThreshold)
 
     /** Generic standard tween for any type (e.g. Color, Dp). */
     fun <T> standard(durationMillis: Int = LumaDurations.CROSSFADE): TweenSpec<T> =

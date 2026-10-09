@@ -1,0 +1,97 @@
+# :core:designsystem
+
+## 1. What it does
+Luma's Compose design system on `foundation` only (no Material 3): theme and tokens, ~60 components, the lens motion language, adaptive navigation, settings and diagnostics building blocks. Long reference: [docs/design-system.md](../design-system.md). Motion: [docs/design/motion.md](../design/motion.md).
+
+## 2. Entry points
+Package `app.luma.designsystem` in `core/designsystem/src/main/kotlin/app/luma/designsystem/`.
+
+| API | File | One line |
+|---|---|---|
+| `LumaTheme { }`, `LumaTheme.colors/typography/motion/…` | `theme/LumaTheme.kt` | Root; follows dark mode and Remove animations; `hapticsEnabled`, `reducedMotion` overrides. |
+| `LumaText`, `LumaIcon`, `LumaSurface`, `Modifier.lumaClickable` | `foundation/LumaPrimitives.kt`, `LumaClickable.kt` | Basics; clickables use `LumaIndication` (no ripple). |
+| `LumaButton`, `LumaIconButton`, `LumaLinkButton` | `component/LumaButtons.kt` | Sand primary, outline secondary, text, destructive. |
+| `LumaMediaTile` | `component/LumaMediaTile.kt` | One-node grid cell: selection, badges, states, `alpha`/`hidden` hooks. |
+| `LumaRootDock(orientation)` | `component/LumaDock.kt` | Bottom dock or start-edge rail + AI Search circle. |
+| `LumaSegmentedControl`, `LumaSwitch`, `LumaCheckbox`, `LumaRadioCard` | `LumaSegmentedControl.kt`, `LumaSelectionControls.kt` | Local switches and toggles. |
+| `LumaListRow`, `LumaStatusRow` | `component/LumaRows.kt` | 56/72dp rows. |
+| `LumaBottomSheet`, `LumaDialog`, `LumaSnackbarHost` | `component/LumaOverlays.kt` | Predictive back, carry springs, 6s Undo. |
+| `LumaStatePanel`, `LumaStatusLine`, `LumaSkeleton*` | `LumaStates.kt`, `LumaStatusLine.kt` | Empty/partial/unavailable/error. |
+| `LumaProgressRing`, `LumaLinearProgress` | `component/LumaProgress.kt` | Lambda progress, draw-only. |
+| `LumaSetting*Row`, `LumaBatteryThreshold`, `LumaThemePicker`, … | `LumaSettings.kt`, `LumaSettingsControls.kt`, `LumaReorder.kt` | The 16 settings components ([settings.md](../design/settings.md) §4). |
+| `LumaSparkline`, `LumaHistogram`, `LumaLaneTimeline` | `component/LumaCharts.kt` | Diagnostics charts on `LumaRingSeries`/`LumaBarSeries`/`LumaLaneSeries`. |
+| `LumaAiThinkingSparkle`, `LumaAiHairline` | `component/LumaAiMotion.kt` | Thinking petals, rare glint, AI progress hairline. |
+| Lens helpers, window classes | `foundation/LumaLensMotion.kt`, `LumaSharedBounds.kt`, `LumaWindow.kt` | See §3. |
+
+## 3. How it works
+**Token layers** (components read only 2 and 3):
+```
+LumaPalette (raw hex) -> LumaColors (semantic roles, PearlLight / PearlDark) -> LumaComponentTokens.from(colors)
+```
+Other tokens (`LumaTypography`, `LumaShapes`, `LumaSpacing`/`LumaLayout`, `LumaMotion`, `LumaHaptics`, `LumaElevation`) are `@Immutable`, provided with `staticCompositionLocalOf`. `LumaChartColors` is the one component set with raw values (a validated data palette).
+
+**Lens motion, which role when** (`LumaSprings`, all ζ = 1):
+
+| Role | Settle | Use |
+|---|---|---|
+| `detent` | 120ms | scrub settle, pinch stops, battery knob |
+| `lock` | 155ms | selection ring/inset/check, toggles, favourites, quick exits, dock leading edge |
+| `focus` | 195ms | chips, pills, segment thumb, snackbar in, arrivals |
+| `carry` | 240ms | gesture hand-offs: sheets, cancel-returns, paging, reorder settle |
+| `glide` | 300ms | shared bounds, container transforms, FLIP reflow |
+| `drift` | 460ms | ambient AI: rerank, hairline, glint |
+
+Wrap with `motion.spatial(spec)` (snap when reduced) or `motion.opacity(spec)` (120ms fade). Helpers: `lensAnimateTo`/`carryTo` (velocity carried), `lumaArrival`/`lumaDevelop`/`lumaFocus`, `LumaFlipState`+`lumaFlip`, `LumaSheetPhysics`, `LumaPredictiveBackMapping`+`lumaPredictiveBack`, `LumaSharedMedia`/`LumaMediaSnapshot`, `LumaGlintState`, `LumaLens` (projection, viscous edge, staggers, closed-form spring). Press 0.975: `LumaIndication(shape, pressScale = true)`.
+
+**Adaptive:** `rememberLumaWindowInfo(posture, hinge…)` → `ProvideLumaWindowInfo` → `LumaWindow.info.navigation` / `.dockOrientation` / `.listDetail`; `LumaPhotoGridCells` computes columns in measure.
+
+## 4. Decisions & why
+| Decision | Why | Rejected |
+|---|---|---|
+| Foundation only, own indication and icons | Pearl look, no ripple, small APK | Material 3, material-icons-extended |
+| Newsreader + Figtree, bundled variable fonts | Closest open match to mocks; no GMS, no fallback flash | Downloadable fonts, Inter, Roboto |
+| Critically damped springs everywhere spatial | Lens: weight not bounce; interruptible with velocity | Tweens, bouncy selection spring |
+| Grid tile radius 4dp | Matches mock 01; 8dp read as separate cards | Spec's single 8dp |
+| Bronze-filled switch ON track | 6.5:1 ON vs OFF (WCAG 1.4.11) | Mock 11's sand track |
+| Rail is the dock stood up | One component, same physics | Material navigation rail |
+| Window info from `LocalConfiguration`, posture passed in | Keeps the module free of `androidx.window` | Depending on window/material3-adaptive here |
+| Glint policy app-wide (6s) | "Rare by rule" | Per-sparkle throttling |
+
+## 5. Performance contracts
+- Streaming values are lambdas read in a leaf, in layout or in draw; `lumaProbe` guards it in tests.
+- `LumaMediaTile`: one layout node; image layer re-recorded only when what it shows changes; selection, ring scale, check, heart, veil, `alpha`, `hidden` are draw-phase reads; snaps on lazy reuse.
+- Animations read in `graphicsLayer`/draw only: dock pill edges, segment thumb, sheet offset, back preview, arrivals, FLIP, reorder lift, battery fill/knob, meters, chart slides.
+- No allocation per frame: cached paths/strokes in `drawWithCache` or node fields; `LumaMediaSnapshot` and chart series are rewritten in place.
+- No `composed {}`; nodes (`Modifier.Node`) for indication, tile, arrival, highlight.
+- Nothing here touches I/O or the main-thread-heavy work; fonts are resources.
+
+## 6. How to extend
+- **Add a component:** `component/LumaX.kt`; `modifier` first optional param; hoist state; semantic/component tokens only (never `LumaPalette`); `lumaClickable`/`LumaIndication`; stream values as lambdas; add `lumaProbe("LumaX")` if it streams; document in `docs/design-system.md`.
+- **Add a theme:** new `LumaColors` (e.g. `PearlLight.copy(...)` or `withAccent(seed)`), pass to `LumaTheme(colors = …)`, add pairs to `ContrastTest`.
+- **Add component colours:** a class in `LumaComponentTokens.kt`, a field in `LumaComponentTokens` + `copy`, derive it in `from(c)`.
+- **Add a motion role:** constant + `SpringSpec` in `LumaSprings` (`theme/LumaLens.kt`), a named spec in `LumaMotion` via `spatial`/`opacity`, table row in motion.md §3.1, `LensMotionTest`.
+- **Add an icon:** `icons/LumaIcons.kt`, 24 grid, 1.6 stroke, `by lazy`.
+- **Add a Roborazzi golden:** a `snap.shot("dir/name_$theme", dark) { … }` line in a `screenshot/*ScreenshotTest` (use `Snapshotter`, `Themes`), then `./gradlew :core:designsystem:recordRoborazziDebug`; goldens live in `src/test/snapshots` (LFS).
+
+## 7. Wiring
+- No DI. `:app` wraps content in `LumaTheme`, `LumaSharedTransitionLayout`, and (TODO) `ProvideLumaWindowInfo`.
+- Build: `luma.android.library` + `luma.android.compose` + Roborazzi; namespace `app.luma.designsystem`; api deps on Compose foundation/animation/ui; `activity-compose` for `PredictiveBackHandler`.
+- `:app` manifest: `android:enableOnBackInvokedCallback="true"` for the back preview.
+
+## 8. Gotchas & TODOs
+- Tile `hidden` blanks the tile node only; the indication's press wash (its own node) still draws while the finger is down.
+- `LumaReorderRow` neighbours glide only inside a lazy list with `animateItem`; `LumaReorderList` (Column) jumps.
+- Chart series are main-thread objects: push and `commit()` from the UI ticker, at most 4 Hz.
+- TODO: wire `rememberLumaWindowInfo` + rail in `app/navigation/LumaNavDisplay.kt` (posture/hinge from `WindowInfoTracker`).
+- TODO: move `feature/settings` `TODO-move` copies (`SettingRow`, `CheckSequence`, `ReturnPill`, more section) and the viewer's private springs (`ViewerMotion`) onto these APIs.
+- TODO: date rail still uses `LumaDateAttraction`; move to `LumaDetentWarp`.
+- TODO: add the new components to `DesignSystemCatalog` (baseline-profile warm-up).
+- TODO: re-record goldens: bottom sheet back preview (0.95 + 16dp) changed; new suites have no goldens yet.
+
+## 9. Tests
+`core/designsystem/src/test/kotlin/app/luma/designsystem/` (Robolectric, JVM):
+- `LensMotionTest`, `LensHelpersTest`, `MotionTokensTest`, `WarpDetentTest`: springs, lens physics, snapshots, sheet/back mapping, glint policy, window classes and the adaptive column table, battery and highlight math, series.
+- `RecompositionTest`, `NewComponentsTest`: leaf-only recomposition, rail, switch row, battery semantics, check sequence, hidden tile.
+- `ContrastTest`, `InteractionTest`, `StatesTest`, `ReferenceComponentsTest`.
+- `screenshot/*`: catalog, component states, overlays, settings/charts/rail goldens.
+- Run: `./gradlew :core:designsystem:testDebugUnitTest`; goldens: `verifyRoborazziDebug` / `recordRoborazziDebug`.

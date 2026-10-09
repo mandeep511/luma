@@ -789,6 +789,56 @@ object LumaIcons {
             }
         }
     }
+
+    val Minus by lazy {
+        icon("Minus") {
+            stroke {
+                moveTo(5f, 12f)
+                horizontalLineTo(19f)
+            }
+        }
+    }
+    /** Reorder handle: three short rules. */
+    val DragHandle by lazy {
+        icon("DragHandle") {
+            stroke {
+                moveTo(6f, 8.5f)
+                horizontalLineTo(18f)
+                moveTo(6f, 12f)
+                horizontalLineTo(18f)
+                moveTo(6f, 15.5f)
+                horizontalLineTo(18f)
+            }
+        }
+    }
+    /** Leaves the app (opens Android settings or a web page). */
+    val External by lazy {
+        icon("External") {
+            stroke {
+                moveTo(9f, 6f)
+                horizontalLineTo(18f)
+                verticalLineTo(15f)
+                moveTo(18f, 6f)
+                lineTo(6.5f, 17.5f)
+            }
+        }
+    }
+    val Shield by lazy {
+        icon("Shield") {
+            stroke {
+                moveTo(12f, 3.8f)
+                lineTo(19f, 6.5f)
+                verticalLineTo(11.5f)
+                curveTo(19f, 15.8f, 16f, 18.9f, 12f, 20.3f)
+                curveTo(8f, 18.9f, 5f, 15.8f, 5f, 11.5f)
+                verticalLineTo(6.5f)
+                close()
+                moveTo(9f, 12f)
+                lineTo(11.2f, 14.2f)
+                lineTo(15.2f, 10f)
+            }
+        }
+    }
 }
 
 // Builders

@@ -26,7 +26,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.foundation.LumaIcon
@@ -50,7 +49,8 @@ data class LumaSegment(
  * Items/Outfits, Source/Cutout/Studio, Collage/AI preview, Frame/Adjust/Markup, Folders/Collections
  * and Exact copies/Similar shots.
  *
- * The thumb slides in 180ms (spec "local tab") and is drawn in the draw phase from an [Animatable],
+ * The thumb slides on [app.luma.designsystem.theme.LumaSprings.focus] (lens role for the spec's
+ * 180ms "local tab") and is drawn in the draw phase from an [Animatable],
  * so switching recomposes only the two labels that change weight. Selection is also carried by
  * weight (medium vs regular) and by Tab semantics, not just by the sand fill. Reduced motion: the
  * thumb jumps; labels still change.
@@ -70,7 +70,7 @@ fun LumaSegmentedControl(
     LaunchedEffect(selectedIndex) { position.animateTo(selectedIndex.toFloat(), motion.tab) }
 
     val type = LumaTheme.typography
-    val regular = remember(type) { type.control.copy(fontWeight = FontWeight.Normal) }
+    val regular = type.controlRegular
     val count = segments.size.coerceAtLeast(1)
     Row(
         modifier

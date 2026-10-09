@@ -12,7 +12,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.TransformOrigin
+import app.luma.designsystem.foundation.LumaBackSurface
+import app.luma.designsystem.foundation.LumaPredictiveBackMapping
 import app.luma.designsystem.theme.LumaMotion
 import app.luma.designsystem.theme.LumaTheme
 import kotlin.coroutines.cancellation.CancellationException
@@ -69,21 +70,12 @@ internal fun rememberLumaPredictiveBack(enabled: Boolean, onBack: () -> Unit): L
 }
 
 /**
- * Applies predictive-back motion inside a graphics layer block: scale toward [scaleAtFull] about
- * [origin], or under reduced motion a fade only. Returns the alpha multiplier so callers can
- * combine it with their own enter/exit alpha.
+ * Applies predictive-back motion for [surface] inside a graphics layer block (motion.md 8d via
+ * [LumaPredictiveBackMapping]), or under reduced motion a fade only. Returns the alpha multiplier
+ * so callers can combine it with their own enter/exit alpha.
  */
 internal fun GraphicsLayerScope.applyPredictiveBack(
     progress: Float,
     motion: LumaMotion,
-    scaleAtFull: Float,
-    origin: TransformOrigin,
-): Float {
-    if (progress <= 0f) return 1f
-    if (motion.reduced) return 1f - progress * (1f - motion.predictiveBack.reducedAlpha)
-    val s = 1f - progress * (1f - scaleAtFull)
-    scaleX = s
-    scaleY = s
-    transformOrigin = origin
-    return 1f
-}
+    surface: LumaBackSurface,
+): Float = with(LumaPredictiveBackMapping) { applyBack(surface, progress, motion) }

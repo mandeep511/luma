@@ -178,6 +178,25 @@ class LumaTypography(
      */
     val dateBubble: TextStyle =
         caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+
+    /** [headline] with tabular figures: large values that step in place (the money sheet). */
+    val headlineNumeric: TextStyle = headline.copy(fontFeatureSettings = "tnum")
+
+    /** Diagnostics hero and stat values: [title] semibold, tabular (diagnostics.md 3). */
+    val statNumeric: TextStyle =
+        title.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+
+    /** Chart axis text: 11sp regular, tabular (diagnostics.md 3). */
+    val chartAxis: TextStyle =
+        badge.copy(fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
+
+    /** Knob and in-control values: 10sp semibold, tabular (battery threshold knob). */
+    val knobValue: TextStyle =
+        badge.copy(
+            fontSize = badge.fontSize * (10f / 11f),
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum",
+        )
 }
 
 private val Balanced =

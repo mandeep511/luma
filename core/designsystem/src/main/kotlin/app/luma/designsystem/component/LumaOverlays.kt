@@ -37,7 +37,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -54,12 +53,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.luma.designsystem.foundation.LumaBackSurface
 import app.luma.designsystem.foundation.LumaIcon
+import app.luma.designsystem.foundation.LumaPredictiveBackMapping
+import app.luma.designsystem.foundation.LumaSheetPhysics
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaElevationLevel
+import app.luma.designsystem.theme.LumaLens
 import app.luma.designsystem.theme.LumaTheme
 import kotlin.coroutines.resume
 import kotlin.math.max
@@ -73,9 +76,12 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Bottom sheet (boards 04/07, mocks 03/08), drawn in the host layout: no extra window, no blur.
- * Enters and exits in 240ms (spec); the drag follows the finger, settles critically damped, and
- * dismisses on a 30% pull or a downward fling. Interruptible: reversing mid-animation retargets
- * from the current position. Reduced motion: fade only.
+ * Enters and exits on [app.luma.designsystem.theme.LumaSprings.carry] (motion.md 8d), the same
+ * physics as a drag release. The drag follows the finger 1:1 (past fully open it meets the viscous
+ * edge), and a release dismisses when the projected visible height (`h + 0.18v`) falls under half
+ * the sheet, or on a downward fling; otherwise it settles back carrying the finger velocity.
+ * Interruptible: reversing mid-animation retargets from the current position. Reduced motion: fade
+ * only.
  *
  * Back: the sheet owns it while visible. On Android 14+ it follows the predictive back gesture (it
  * shrinks slightly toward the bottom edge and the scrim lifts; reduced motion fades instead),
@@ -102,7 +108,9 @@ fun LumaBottomSheet(
     val scope = rememberCoroutineScope()
     val back = rememberLumaPredictiveBack(enabled = visible && mounted, onBack = onDismissRequest)
     // Downward fling that dismisses: 530dp/s (about 1400px/s at 2.625x), density independent.
-    val dismissVelocity = with(LocalDensity.current) { 530.dp.toPx() }
+    val density = LocalDensity.current
+    val dismissVelocity = with(density) { 530.dp.toPx() }
+    val viscousLimit = with(density) { LumaLens.VISCOUS_SHEET_DP.dp.toPx() }
     val backTokens = motion.predictiveBack
 
     LaunchedEffect(visible) {
@@ -123,7 +131,8 @@ fun LumaBottomSheet(
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    alpha = progress.value * (1f - back.value * (1f - backTokens.scrimAlpha))
+                    alpha =
+                        progress.value * LumaPredictiveBackMapping.scrim(back.value, backTokens)
                 }
                 .background(colors.scrim)
                 .clickable(
@@ -150,23 +159,31 @@ fun LumaBottomSheet(
                     layout(placeable.width, placeable.height) {
                         val travel =
                             if (motion.reduced) 0f else (1f - progress.value) * placeable.height
-                        placeable.placeRelativeWithLayer(0, (travel + drag).roundToInt()) {
+                        // Dragging up past fully open meets the viscous edge (motion.md 8d).
+                        val shown = if (drag < 0f) LumaLens.viscous(drag, viscousLimit) else drag
+                        placeable.placeRelativeWithLayer(0, (travel + shown).roundToInt()) {
                             val backAlpha =
-                                applyPredictiveBack(
-                                    back.value,
-                                    motion,
-                                    backTokens.sheetScale,
-                                    TransformOrigin(0.5f, 1f),
-                                )
+                                applyPredictiveBack(back.value, motion, LumaBackSurface.Sheet)
                             alpha = (if (motion.reduced) progress.value else 1f) * backAlpha
                         }
                     }
                 }
                 .draggable(
                     orientation = Orientation.Vertical,
-                    state = rememberDraggableState { delta -> drag = max(0f, drag + delta) },
+                    state = rememberDraggableState { delta -> drag += delta },
                     onDragStopped = { velocity ->
-                        if (drag > sheetHeight[0] * 0.3f || velocity > dismissVelocity) {
+                        // Decide on the projected position (x + 0.18v), so a gentle long drag
+                        // and a short flick both work. Velocity is positive downward here.
+                        val full = sheetHeight[0]
+                        val shownHeight = full - max(0f, drag)
+                        val target =
+                            LumaSheetPhysics.releaseTarget(
+                                visibleHeight = shownHeight,
+                                velocityPerSecond = -velocity,
+                                halfStop = full,
+                                stops = floatArrayOf(full),
+                            )
+                        if (target == 0f || velocity > dismissVelocity) {
                             onDismissRequest()
                         } else {
                             scope.launch {
@@ -248,13 +265,7 @@ fun LumaDialog(
                 modifier
                     .padding(24.dp)
                     .graphicsLayer {
-                        alpha =
-                            applyPredictiveBack(
-                                back.value,
-                                motion,
-                                motion.predictiveBack.dialogScale,
-                                TransformOrigin.Center,
-                            )
+                        alpha = applyPredictiveBack(back.value, motion, LumaBackSurface.Dialog)
                     }
                     .widthIn(max = 420.dp)
                     .semantics { paneTitle = title },

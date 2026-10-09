@@ -140,6 +140,19 @@ object LumaPalette {
     /** DARK on-destructive. */
     val Linen50 = Color(0xFFFFF6F0)
 
+    // Diagnostics class ramp (docs/design/diagnostics.md 4.4): one bronze hue stepping in
+    // lightness, validated as an ordinal palette for each surface.
+    val ClassLight0 = Color(0xFF3F2410)
+    val ClassLight1 = Color(0xFF66411F)
+    val ClassLight2 = Color(0xFF8A6030)
+    val ClassLight3 = Color(0xFFAD7F45)
+    val ClassLight4 = Color(0xFFC59B63)
+    val ClassDark0 = Color(0xFFF3D7AE)
+    val ClassDark1 = Color(0xFFD9AD78)
+    val ClassDark2 = Color(0xFFB48752)
+    val ClassDark3 = Color(0xFF8C6A41)
+    val ClassDark4 = Color(0xFF65503A)
+
     // Neutral media colors (shared by both themes)
     val White = Color(0xFFFFFFFF)
     val Black = Color(0xFF000000)

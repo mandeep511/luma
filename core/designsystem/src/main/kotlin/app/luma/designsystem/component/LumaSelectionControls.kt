@@ -54,7 +54,7 @@ fun LumaSwitch(
     val view = LocalView.current
     val haptics = LumaTheme.haptics
     val progress =
-        animateFloatAsState(if (checked) 1f else 0f, LumaTheme.motion.tab, label = "switch")
+        animateFloatAsState(if (checked) 1f else 0f, LumaTheme.motion.toggle, label = "switch")
     val toggle =
         if (onCheckedChange != null) {
             Modifier.toggleable(

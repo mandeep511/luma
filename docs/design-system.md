@@ -22,10 +22,12 @@ Only content colour and text style are dynamic locals, because they change per s
 
 ```
 theme/       palette, roles, component tokens, type, shapes, spacing/layout, elevation, motion, haptics, contrast, LumaTheme
-foundation/  LumaIndication (Modifier.Node), LumaText/LumaIcon/LumaSurface, lumaClickable, shimmer clock, shared-element helpers
+foundation/  LumaIndication (Modifier.Node), LumaText/LumaIcon/LumaSurface, lumaClickable, shimmer clock, shared-element helpers,
+             lens motion helpers (LumaLensMotion, LumaSharedBounds), window size classes (LumaWindow)
 icons/       LumaIcons: ~45 glyphs on a 24dp grid with 1.6 strokes (no material-icons dependency)
 component/   dock, app bars, buttons, chips, segmented, selection controls, sliders/ruler, fields, rows, cards,
-             media tile, date header/scrubber, sheet/dialog/snackbar, progress, states, AI
+             media tile, date header/scrubber, sheet/dialog/snackbar, progress, states, AI (+ AI motion),
+             settings (LumaSettings, LumaSettingsControls, LumaReorder), diagnostics charts (LumaCharts)
 catalog/     DesignSystemCatalog + @LumaPreviews (light/dark × font scale 1.0/1.3)
 ```
 
@@ -163,22 +165,84 @@ Spacing: 4, 8, 12, 16, 24, 32 (plus a 2dp hairline). Radii: image 8, grid tile 4
 
 ## 5. Motion and haptics
 
-- **Durations:** press 90 (release 150), local tab 180, dock 180, sheet 240 in and out, crossfade 180, reduced fade 120, date pill 120 in / 220 out, rail hides after 1500 idle, snackbar 200 / 160, undo window 6s (scaled by the accessibility timeout), shimmer 1400.
-- **Easings:** Standard (0.2,0,0,1), Decelerate (0.05,0.7,0.1,1), Accelerate (0.3,0,0.8,0.15), PressIn (0,0,0.2,1).
-- **Springs:** shared bounds (damping 1, stiffness 380, about 300ms), sheet settle (damping 1, medium-low), selection pop (damping 0.75), ratio change (damping 1, stiffness 500).
-- **Reduced motion** (system "Remove animations" or the app override) gives fades only: no travel, no scale, no settle, shared elements off, shimmer static. Direct input is never slowed.
-- **Scrub attraction:** capture 8dp (allowed 6–10), settle 120ms (allowed 90–150, critically damped via `criticallyDampedStiffness`), assist only below 120dp/s, 12dp hysteresis, max pull 35% of the gap, haptic ticks at least 80ms apart, bubble 56dp from the finger. `LumaDateAttraction` implements it as pure, unit-tested logic.
+The motion language is the lens (`docs/design/motion.md`): weighted, critically damped, velocity carried, things arrive by coming into focus.
+
+- **Spring roles** (`LumaSprings`, all damping 1): `detent` 2360 (120ms), `lock` 1400 (155ms), `focus` 900 (195ms), `carry` 600 (240ms), `glide` 380 (300ms), `drift` 160 (460ms). Bigger and further travel uses a softer role; nothing a user waits on is softer than `drift`.
+- **Component roles** (`LumaMotion`): segmented thumb and dock reveal `focus` (`tab`, `dockSwitch`); the dock pill's leading edge `lock` (`dockLead`); switch `lock` (`toggle`); selection ring, inset, check and favourite `lock` (`selection`); sheet enter, exit and settle `carry`; predictive-back cancel `carry`; snackbar in `focus`, out `carry`; date pill in `focus`, out `glide`; arrivals `arrive` (`focus`), losing focus `loseFocus` (`lock`), ambient AI `ambient` (`drift`); shared bounds `glide`. Tweens remain only for opacity-only moves: press (90 in, 150 out), develop 120, viewer develop 160, quick exit 90, crossfade 180, reduced fade 120, shimmer 1400.
+- **Wrappers:** `motion.spatial(spec)` (snaps under reduced motion) and `motion.opacity(spec)` (a 120ms fade under reduced motion). `LumaMotionScales`: arrival 1.015, depart 0.99, recede 0.985, exit 0.92, press 0.975, ring from 1.18, result 0.985; all 1 when reduced.
+- **Physics** (`LumaLens`, pure): `project` (x + 0.18v), `commits`, `nearestStop`, `viscous`, `progressVelocity` (finger velocity projected onto shared-element travel, clamped −4..10), `criticalRemaining` (closed-form spring for one-clock staggers), `rippleDelayMillis` (0.08ms/dp, cap 160), `flipStaggerMillis` (10ms, cap 120), `smoothSpeed` (60ms low-pass), `shouldCut` (> 2 viewports).
+- **Feature helpers** (`foundation/LumaLensMotion.kt`):
+
+  | Helper | Use |
+  |---|---|
+  | `Animatable.lensAnimateTo(target, spec, motion, initialVelocity = velocity)`, `carryTo(target, v, motion)` | Velocity-carrying retargets; snap when reduced. Call `stop()` on pointer down to catch. |
+  | `Modifier.lumaArrival(visible, arrival, delayMillis, quickExit)` | Focus arrival (opacity + 1.015/0.985/0.92 → 1) on attach; losing focus (→ 0.92, fade) when `visible` turns false. One node, placement layer only; snaps on lazy reuse. |
+  | `Modifier.lumaDevelop(developed)` | Sharp layer fades in over the micro preview (120ms); attaches developed = instant. |
+  | `Modifier.lumaFocus(progress, fromScale)` | Externally driven focus (rack-focus tabs, viewer chrome). |
+  | `LumaFlipState` + `Modifier.lumaFlip(state, slot)` | FLIP reflow for delete, undo and rerank on one frame clock, staggered, no per-item coroutine. Lazy lists use `animateItem(placementSpec = LumaLensDefaults.itemPlacement(motion))`. |
+  | `LumaSheetPhysics` | Release target from the projected visible height, scrim = visible / half stop, viscous overdrag. |
+  | `LumaPredictiveBackMapping`, `Modifier.lumaPredictiveBack(progress, surface, motion)` | Sheet 1 → 0.95 + 16dp down, scrim × (1 − 0.4p); dialog × (1 − 0.06p), opacity × (1 − 0.2p); viewer 1 → 0.9 toward the far edge, 8dp shift, canvas 65%. Reduced: opacity 1 → 0.8 only. |
+  | `LumaGlintState` / `LumaGlintPolicy` | The glint: once per landed AI result, never looping, at most one per 6s app-wide, never when reduced. |
+  | `LumaSharedMedia`, `LumaMediaSnapshot` | Grid ↔ viewer snapshot math (tile crop, fit, lerp, release progress velocity, dismiss scale and canvas alpha), mutable and allocation-free. |
+
+- **Press:** `LumaIndication(shape, pressScale = true)` (or `LumaIndication.pressScaling(shape)`) scales the pressed content to 0.975 inside its own draw. `LumaMediaTile` uses it.
+- **Reduced motion** (system "Remove animations" or the app override) gives fades only: no travel, no scale, no settle, shared elements off, shimmer static, petals static, no glint. Direct input is never slowed.
+- **Scrub detents:** the de-clicked warp `LumaDetentWarp` (pure); the older capture-window `LumaDateAttraction` stays for the date rail until it moves over. Haptic ticks at least 80ms apart, bubble 56dp from the finger.
 - **Haptics:** `LumaHaptics` maps events to `HapticFeedbackConstants`:
   - ScrubEnter → GESTURE_THRESHOLD_ACTIVATE (API 34) / GESTURE_START (30) / CLOCK_TICK
   - MonthCross → SEGMENT_FREQUENT_TICK (34) / CLOCK_TICK
-  - YearCross and the 0° Detent → SEGMENT_TICK (34) / CLOCK_TICK
+  - YearCross and the Detent → SEGMENT_TICK (34) / CLOCK_TICK
   - SelectionStart → LONG_PRESS
   - selection and toggles → TOGGLE_ON / TOGGLE_OFF (34) / CLOCK_TICK
   - Confirm / Reject → CONFIRM / REJECT (30)
 
   There's a global switch, and the system setting is always honoured.
-- **Predictive back (Android 14+):** `LumaBottomSheet` and `LumaDialog` follow the system back gesture through `PredictiveBackHandler`. Tokens are `LumaMotion.predictiveBack`: the sheet scales to 0.94 about its bottom centre and the scrim drops to 60% of its alpha at full progress; the dialog scales to 0.92 about its centre. Releasing past the system threshold commits (`onDismissRequest`, then the normal 240ms exit runs from the shrunken pose); a cancel springs back (`predictiveBackCancel`, critically damped, medium stiffness). Reduced motion: no scale, the surface fades to 50% instead and cancel is a 120ms fade. Progress lives in one float state read only inside graphics-layer blocks, so a gesture never recomposes or relayouts. `:app` already sets `android:enableOnBackInvokedCallback="true"`, which the animated preview needs; without it back still dismisses.
-- **Shared elements:** wrap navigation in `LumaSharedTransitionLayout` and destinations in `ProvideLumaAnimatedVisibilityScope`. Then use `Modifier.lumaSharedMedia(LumaSharedKey.Media(id))` on both the tile and the viewer image.
+- **Predictive back (Android 14+):** `LumaBottomSheet` and `LumaDialog` follow the system back gesture through `PredictiveBackHandler` and `LumaPredictiveBackMapping`. Releasing past the threshold commits (`onDismissRequest`, then the `carry` exit runs from the previewed pose); a cancel returns on `carry`. Progress is one float state read only in graphics layers. `:app` sets `android:enableOnBackInvokedCallback="true"`.
+- **Bottom sheet release:** dismisses when the projected visible height (`h + 0.18v`) falls under half the sheet or on a 530dp/s downward fling; otherwise settles carrying the finger velocity. Dragging past fully open meets the 32dp viscous edge.
+- **Shared elements:** wrap navigation in `LumaSharedTransitionLayout` and destinations in `ProvideLumaAnimatedVisibilityScope`, then `Modifier.lumaSharedMedia(LumaSharedKey.Media(id))` on the tile and the viewer image (`LumaBoundsTransform`, `glide`). Containers use `lumaSharedContainer` (`LumaContainerBoundsTransform`, fade in `focus`, out `lock`). While the overlay owns the photo, pass `hidden = { flyingId == id }` to the tile: it draws nothing but keeps layout, semantics and click.
+- **AI motion:** `LumaAiThinkingSparkle(thinking, glint)` dims the four petals in sequence (1200ms, 150ms per petal, 1 → 0.35 → 1) only while user-awaited work runs; `LumaAiHairline(progress, complete)` is the determinate 2dp bronze line, eased on `drift`, `scaleX` only.
+
+## 5a. Adaptive layout and the rail
+
+`foundation/LumaWindow.kt` implements `docs/design/adaptive-layouts.md` without `androidx.window` (the app passes posture and hinge in).
+
+- `LumaWindowInfo` (`@Immutable`, discrete only): `widthClass` (Compact < 600, Medium < 840, Expanded < 1200, Large < 1600, ExtraLarge), `heightClass` (Compact < 480, Medium < 900, Expanded), `posture` (Flat, Tabletop, Book), hinge bounds in whole dp, `hasPointer`. Derived: `navigation` (BottomDock, Rail, RailLowerHalf; compact height overrides width, Medium keeps the dock), `dockOrientation`, `listDetail`, `listPaneWidth` (320 / 400), `photoGrid`.
+- `rememberLumaWindowInfo(posture, hasPointer, hinge…)` returns the same instance until a class, posture, hinge or pointer changes; provide it with `ProvideLumaWindowInfo` and read `LumaWindow.info`.
+- `LumaAdaptiveColumns.columns(pane, grid, density)` applies §4.1 (`clamp(floor((avail + gutter) / (target × density + gutter)), min, 12)`); `LumaPhotoGridCells` runs it in measure, so a resize re-measures without recomposing. `LumaGridDensity`: Comfortable 1.33, Default 1, Compact 0.75, Dense 0.5.
+- `LumaRootDock(orientation = LumaDockOrientation.Vertical)` is the rail: 64dp wide, 6dp padding, 52 × 52 items (20dp icon + 11/14 label, every destination shows its icon, `LumaDockItem.icon` when inactive), AI Search 12dp below. Labels hide at font scale 2.0 (content descriptions stay). Root content starts at `LumaDockSpec.railContentStart` (88dp). Both orientations share the two-edge pill springs.
+
+## 5b. Settings components
+
+Generic, token-based pieces for `docs/design/settings.md` §4; the settings feature owns copy, values and storage. Values are lambdas read in leaves or draw.
+
+| Component | Notes |
+|---|---|
+| `LumaSettingRow`, `LumaSettingSwitchRow`, `LumaSettingLinkRow` | 56/72dp rows: change dot (draw only, start margin), `liveSubtitle` leaf, long-press reset, disabled at 72% secondary; switch row is one Switch node; link row has a chevron or an external label "↗". `below` stacks a control. |
+| `LumaSettingsSection`, `LumaSettingsFootnote` | Section label (heading) and caption footnote. |
+| `LumaSettingsSearch`, `LumaSettingsSearchResult`, `LumaSettingsSearchEmpty`, `lumaMatchHighlight` | Root search field, result row with path, highlighted label (accent, medium, underlined) and inline switch, empty state with chips. Build highlights in the model. |
+| `LumaThemePicker` | Three 3:4 previews drawn from the real schemes; 2dp ring + check badge; 2 + 1 above font scale 1.6. |
+| `LumaGridDensityPicker` | 132dp live grid preview (columns read in draw) over a segmented control. |
+| `LumaBatteryThreshold` (+ `LumaBatteryThresholdMath`) | 20–90% in 10% detents; hatch vs fill, charge marker, 28dp knob (1.12 while dragging, 1.2 pulse per detent), slider semantics and keys; `onValueChange` per detent, `onValueChangeFinished` on release. |
+| `LumaReadinessHeader` | 56dp ring + serif title + count and state leaves. |
+| `LumaMoreSection` | Collapsed section header with turning chevron and change dot. |
+| `LumaRouteSummary`, `LumaPromiseHeader` | Informational rows. |
+| `LumaReorderRow`, `LumaReorderState`, `Modifier.lumaReorderItem`, `LumaReorderList` | Numbered order circle, status dot shape, 48dp handle, Move up/down actions and keys; dragged row lifts in its layer. |
+| `LumaSentenceValue`, `LumaSpendSentence`, `LumaMoneySheet` | Inline dotted bronze values (48dp targets), the 6dp `scaleX` meter, the stepper + presets sheet. |
+| `LumaCheckSequence` (+ `LumaCheckSequenceState`, `LumaCheckStep`) | Steps update in place; the running arc turns in its graphics layer. |
+| `LumaReferenceSlot(s)` | 3:4 slots, badge, Replace / Remove, dashed empty slot. |
+| `LumaRemovableRow` | Row with a 48dp remove button. |
+| `LumaReturnPill` | "‹ Back to {caller}", 44dp in a 48dp target, arrives in focus. |
+| `Modifier.lumaDeepLinkHighlight(key)` | Sand wash 0.9 holding 55% of 2600ms + 2dp bronze ring (0.98 → 1); reduced: static 0.7 wash + ring for 3.2s. Draw node only. |
+| `LumaSegmentedNote` | API-format tabs with the sand schema note and link. |
+| `LumaAsyncValue`, `LumaAsyncAction`, `LumaProgressCancel`, `LumaStatusDotMark` | Skeleton → value cross-fade in a fixed slot, "Clearing…" actions, a progress ring that is Cancel, shape-coded status dots. |
+
+## 5c. Diagnostics charts
+
+`component/LumaCharts.kt`, colours from `LumaTheme.components.chart` (`LumaChartColors`: the validated C0–C4 class ramp and letter inks per theme, accent, alert, grid, label, surface, 10% area).
+
+- Data: `LumaRingSeries(capacity)` (push, then one `commit()` per tick), `LumaBarSeries(count)` (bins plus `deadline`, `p50`, `p95`, `p99` positions), `LumaLaneSeries` (parallel primitive rings of lane, class, start, duration, plus preemption markers; `commit(nowMillis)`). Writes are unobserved; `commit` invalidates draw only.
+- `LumaSparkline` (2dp line, 10% area, end dot with surface ring, target hairline), `LumaHistogram` (2dp gaps, 2.5dp data ends, log y, hatched over-deadline bars, deadline 1.5dp alert, p95 accent dot), `LumaLaneTimeline` (22dp lanes, class fill, hatched C2, letters ≥ 12dp, preemption line + 9dp triangle; `nowMillis` slides the recorded drawing in the graphics layer between 4 Hz commits).
+- Paths and hatches are built in `drawWithCache` once per size; a commit rewinds the cached path. `Modifier.lumaChartHold(onHoldChange)` reports a finger hold (release 1.5s after lift) so the owner pauses commits.
 
 ## 6. Conflict resolutions (design-tokens.md §6.2)
 
@@ -223,8 +287,10 @@ All of it is read in draw, so pressing never recomposes. Loading (buttons keep t
 - **Phase discipline:** animated values are read in layout/draw only. That covers the segmented thumb, dock pill and icon reveal (layout modifier), the switch, checkbox and radio (`drawWithCache`), the date scrubber (lambdas for thumb, visibility and active), slider values (`() -> Float`), sheet offset (layout), and snackbar (graphicsLayer).
 - **Streaming inputs are lambdas** (CLAUDE.md performance rules). `LumaDateScrubber(bubbleText = { … }, monthLabel = { … })`, `LumaProgressRing(progress = { … })`, `LumaIndexingStatus(state, fraction = { … }, label = { … })`, `LumaIndexingCard(countLabel = { … })` and `LumaPartialNotice(progress = { … })` read the value in draw or in a leaf text, so a tick recomposes at most that leaf. The `String`/`Float` overloads remain for static values only. Editor readouts use `derivedStateOf` on the shown step (whole units, 0.1° for straighten). Live numbers use the tabular tokens (`titleNumeric`, `bodyNumeric`, `selectionTitle`, `dateBubble`); derived styles are built once in `LumaTypography`, never `copy()`'d in composition. `RecompositionTest` drives each streaming value 120 times and asserts the component body composed once (internal `lumaProbe` hook, a no-op without a test listener).
 - **`Modifier.Node` over `composed {}`:** indication, skeleton and media tile all use nodes; there's no `composed` in the module.
-- **Media tile:** one layout node with a click node and a draw node. The image layer is re-recorded only when what it shows changes (size, inset, painter, badges, colours), not on press/hover/focus frames; selection values are float states driven by cancellable `animate()` jobs and snapped on lazy reuse. The image sits in a node-owned GraphicsLayer with an AA rounded-rect outline (no `clipPath`). The check, outline, duration, favourite and burst are drawn directly. Glyph paths are shared static objects, strokes are cached per density, duration text is measured once per value via the theme's shared `TextMeasurer`, and the node snaps (doesn't animate) on lazy-item reuse. Contract for the grid team is in the `LumaMediaTile` KDoc.
+- **Media tile:** one layout node with a click node and a draw node. `alpha` and `hidden` are lambdas read in draw (shared-element hole, onboarding ghost tiles); the press scale lives in the indication's draw; the ring scale, check pop, heart lock and the empty-ring reveal delay (`selectionRevealDelayMillis`) are draw-phase floats. The image layer is re-recorded only when what it shows changes (size, inset, painter, badges, colours), not on press/hover/focus frames; selection values are float states driven by cancellable `animate()` jobs and snapped on lazy reuse. The image sits in a node-owned GraphicsLayer with an AA rounded-rect outline (no `clipPath`). The check, outline, duration, favourite and burst are drawn directly. Glyph paths are shared static objects, strokes are cached per density, duration text is measured once per value via the theme's shared `TextMeasurer`, and the node snaps (doesn't animate) on lazy-item reuse. Contract for the grid team is in the `LumaMediaTile` KDoc.
 - **Shimmer:** a single `LumaShimmerClock` per theme. It runs one frame loop only while at least one skeleton is attached and stops under reduced motion. The sweep is aligned to window position so a grid reads as one light pass.
+- **Lens helpers:** `lumaArrival`/`lumaDevelop` animate one node's placement layer; `LumaFlipState` drives many items from one frame clock with `criticalRemaining`; `LumaMediaSnapshot` is rewritten in place per frame.
+- **Settings and charts:** live subtitles, readiness lines and async values are leaves; change dots, highlight, battery fill, meters and charts read in draw; `RecompositionTest`-style guards live in `NewComponentsTest`.
 - **No real-time blur** anywhere. Shadows are RenderNode shadows (light theme only).
 - **Baseline-profile targets** (for `:baselineprofile`):
   1. cold start to All with the dock

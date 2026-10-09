@@ -41,7 +41,21 @@ class LumaDockSpec(
     val innerPadding: Dp = 6.dp,
     /** Every dock target is at least this big even when the visual is smaller. */
     val minTarget: Dp = 48.dp,
+    /** Navigation rail (adaptive-layouts.md 3): the same pill turned vertical. */
+    val railWidth: Dp = 64.dp,
+    /** Rail item: icon 20 plus label 11/14, 52 x 52. */
+    val railItem: Dp = 52.dp,
+    /** Rail distance from the start edge, after the display cutout inset. */
+    val railStartOffset: Dp = 12.dp,
+    /** Gap between the rail pill and the AI Search circle below it. */
+    val railSearchGap: Dp = 12.dp,
+    /** Tabletop posture: the rail starts this far below the hinge. */
+    val railBelowHinge: Dp = 16.dp,
 ) {
+    /** Start padding for root content beside the rail: 12 + 64 + 12 = 88dp. */
+    val railContentStart: Dp
+        get() = railStartOffset + railWidth + railStartOffset
+
     /** Bottom content padding on root screens, plus the system navigation inset. */
     val contentClearance: Dp
         get() = height + bottomOffset + 8.dp
