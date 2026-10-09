@@ -1,0 +1,54 @@
+# CLAUDE.md
+
+## Project
+
+Luma (working name) is an open-source native Android gallery app, primarily for personal use initially. Goals: the smoothest, best-crafted gallery UX; aggressive speed and memory optimization; and useful on-device AI (EmbeddingGemma 2 embeddings, YOLO detection, a segmentation model) placed carefully across All, Folders, Explore/Search, People, Viewer/Editor and Wardrobe.
+
+Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded image pipeline, MediaStore/SAF adapters, LiteRT for models. The grid renderer is behind an interface so a RecyclerView/custom-View grid can replace it if benchmarks require. iOS via Kotlin Multiplatform shared logic is a possible future direction only.
+
+Status: build phase. Gradle multi-module scaffold and design system exist; features are placeholders.
+
+## Source of truth (highest first)
+
+1. `docs/spec.md`: product, design and engineering spec. It wins every conflict.
+2. `design/mocks/` (current screens), then `design/system/` (component boards; raster references, so values are proposals). Per-screen contracts: `docs/screen-specs/`.
+3. Rationale and evidence: `docs/decisions.md`, `docs/research/*.md`.
+
+Read `docs/brief.md`, the user's original brief kept verbatim, before any product or UX decision. Never edit it.
+
+## Layout
+
+```
+docs/      brief.md, spec.md, decisions.md, design-tokens.md, research/, screen-specs/
+design/    mocks/ (21 PNG screens), system/ (7 boards), prototype/ (interactive HTML mock)
+docs/architecture/ml-runtime.md   on-device AI scheduler/runtime design
+app/       application (Metro graph, Navigation 3 back stack, MainActivity)
+core/      common, model (pure JVM) · database (Room 3) · media · imageloading · data · designsystem · ml
+feature/   all, folders, viewer, editor, search, people, wardrobe
+build-logic/  convention plugins (all build config lives here)
+baselineprofile/, benchmark/   profile generation and macrobenchmarks
+ml/        Python experiments, scripts, model registry (models/ and .venv/ are git-ignored)
+```
+
+The HTML prototype is very large and has its images embedded. Do not read or edit it wholesale; use grep with output limits.
+
+## Key product invariants (from the spec)
+
+- Root navigation is All / Folders / Explore plus a separate AI Search circle. Child tasks replace the root chrome.
+- Visual direction is the light pearl theme (ivory, dark taupe, restrained bronze, editorial serif titles) plus a dark theme; the app ships both.
+- Continuity: date, photo, selection and scroll position survive round trips.
+- Gestures never wait for inference. Operations are reversible. AI results show source evidence and conservative review.
+- Performance numbers in the docs are targets. Validate them on physical devices.
+
+## Conventions
+
+- **Build:** `./gradlew assembleDebug testDebugUnitTest :app:lintDebug`. Run `./gradlew spotlessApply` before committing (ktfmt, all `**/*.kt`). Judge performance only on the `benchmark` build type on a physical device, never debug.
+- **Versions:** only in `gradle/libs.versions.toml`, stable releases only. Kotlin, KSP and Metro move together.
+- **Build config:** in `build-logic` convention plugins, not module build files. Namespaces derive from the module path (`app.luma.core.media`); exceptions: `app.luma.app`, `app.luma.designsystem`.
+- **Modules:** one job each. Features depend only on core modules, never on each other; each exposes a `@Serializable …Route : NavKey` and a `…Screen` composable, wired in `app/navigation/LumaNavDisplay.kt`.
+- **DI:** Metro, `AppScope`. Contribute bindings beside the implementation (`@ContributesBinding`). ViewModels: `@Inject @ViewModelKey @ContributesIntoMap(AppScope::class)` + `metroViewModel()`. A module that contributes bindings must be a direct dependency of `:app`.
+- **Database:** Room 3 schemas are committed in `core/database/schemas`; every schema change bumps the version and ships a migration.
+- **Compose stability:** `app.luma.core.model` types stay deeply immutable (`compose-stability.conf` relies on it). Design-system components consume semantic tokens only.
+- **Models:** weights (`*.tflite`, `*.litertlm`, `*.onnx`, `*.pt`, `*.bin`) never go in normal git. Every model sits behind a swappable slot (see `ml-runtime.md`).
+- **License:** code is AGPL-3.0-only (Ultralytics YOLO). Weights keep their own terms, some non-commercial.
+- Do not delete design or research content without need; when moving or renaming, fix links.
