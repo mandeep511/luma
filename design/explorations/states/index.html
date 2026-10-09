@@ -574,7 +574,7 @@ add({ id: 'search_no_results', group: 'Search', name: 'Search: no results', kind
       </div>${home()}</div>`;
     el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const a = JSON.parse(b.dataset.r); // a new query result: only the query text, the scope chip and the results region change
       setText(el.querySelector('.query .q'), a.q); if (a.drop) el.querySelector('.chip.scope').classList.add('hidden');
-      el.querySelector('.scroll').innerHTML = `<div class="sect">${a.n} photos</div><div class="grid">${Array.from({ length: Math.min(12, a.n) }, (_, k) => tile(k * 3 + 1, 'arrive')).join('')}</div>`; });
+      /* perf-lint: ok a new query result replaces only the results region */ el.querySelector('.scroll').innerHTML = `<div class="sect">${a.n} photos</div><div class="grid">${Array.from({ length: Math.min(12, a.n) }, (_, k) => tile(k * 3 + 1, 'arrive')).join('')}</div>`; });
   }, sim: [['Reset', 'reset']], on: { reset: (st, rr) => { st.applied = null; rr(); } } });
 
 add({ id: 'search_not_ready', group: 'Search', name: 'Search: not ready (indexing %)', kind: 'Partial',
@@ -590,11 +590,11 @@ add({ id: 'search_not_ready', group: 'Search', name: 'Search: not ready (indexin
       <div class="chips"><span class="chip scope">Asha ${ic('close','s16')}</span><span class="chip scope">Aug 2026 ${ic('close','s16')}</span><span class="chip">Filter</span></div>
       <div id="nl"></div><div class="scroll"><div class="grid" id="nr"></div></div>${home()}</div>`;
     const nl = el.querySelector('#nl'), nr = el.querySelector('#nr');
-    nl.innerHTML = line(ring(c / T), `<span data-t>Visual search covers <b class="num" data-c></b> of ${fmt(T)} photos (<span class="num" data-p></span>%)</span>`, '<button class="link" data-sp>Speed up</button>'); // built once
+    nl.innerHTML = line(ring(c / T), `<span data-t>Visual search covers <b class="num" data-c></b> of ${fmt(T)} photos (<span class="num" data-p></span>%)</span><span data-done class="hidden">Visual search covers all <b>${fmt(T)}</b> photos</span>`, '<button class="link" data-sp>Speed up</button>'); // built once, including the done text
     const rg = nl.querySelector('.ring'), cn = nl.querySelector('[data-c]'), pc = nl.querySelector('[data-p]');
     const draw = () => { const p = c / T; setRing(rg, p); setText(cn, fmt(c)); setText(pc, String(Math.round(p * 100)));
-      if (c >= T) { nl.querySelector('[data-t]').innerHTML = `Visual search covers all <b>${fmt(T)}</b> photos`; nl.querySelector('[data-sp]').classList.add('hidden'); }
-      const want = Math.min(15, Math.floor(p * 15)); while (nr.children.length < want) { nr.insertAdjacentHTML('beforeend', tile(nr.children.length * 2 + 4, 'arrive')); } };
+      if (c >= T) { nl.querySelector('[data-t]').classList.add('hidden'); nl.querySelector('[data-done]').classList.remove('hidden'); nl.querySelector('[data-sp]').classList.add('hidden'); }
+      const want = Math.min(15, Math.floor(p * 15)); while (nr.children.length < want) { nr.insertAdjacentHTML('beforeend', tile(nr.children.length * 2 + 4, 'arrive')); /* perf-lint: ok capped at 15, appends one leaf */ } };
     draw(); st.timer = setInterval(() => { c = Math.min(T, c + 290); draw(); if (c >= T) clearInterval(st.timer); }, 420);
   } });
 
@@ -630,11 +630,11 @@ add({ id: 'people_clustering', group: 'People', name: 'Still clustering', kind: 
     el.innerHTML = `<div class="screen">${statusBar()}${appbar('People')}<div id="pl"></div><div class="scroll"><div class="grid" id="pg" style="grid-template-columns:1fr 1fr; gap:12px; padding:8px 16px">${frames(6)}</div></div>${home()}</div>`;
     const pl = el.querySelector('#pl'), cells = [...el.querySelectorAll('#pg .tile')];
     const names = ['Asha', 'Meera', 'Kabir', 'Dev', 'Nani', 'Rohan'];
-    pl.innerHTML = line(ring(c / T), `<span data-t>Grouping faces · <b class="num" data-c></b> of ${fmt(T)} photos</span>`); // built once
+    pl.innerHTML = line(ring(c / T), `<span data-t>Grouping faces · <b class="num" data-c></b> of ${fmt(T)} photos</span><span data-done class="hidden"><b>6 people</b> · grouping finished</span>`); // built once, including the done text
     const rg = pl.querySelector('.ring'), cn = pl.querySelector('[data-c]'); let filled = 0;
     const draw = () => { const p = c / T; setRing(rg, p); setText(cn, fmt(c));
-      if (c >= T) pl.querySelector('[data-t]').innerHTML = '<b>6 people</b> · grouping finished';
-      const k = Math.min(6, Math.floor(p * 7)); for (; filled < k; filled++) { const t = cells[filled]; t.className = 'tile ph arrive'; t.style.setProperty('--g', photo(filled * 4 + 2)); t.innerHTML = `<span style="position:absolute;left:10px;bottom:8px;z-index:1;color:#fffcf6;font:500 14px/20px var(--font-sans);text-shadow:0 1px 6px rgba(0,0,0,.35)">${names[filled]}</span>`; } };
+      if (c >= T) { pl.querySelector('[data-t]').classList.add('hidden'); pl.querySelector('[data-done]').classList.remove('hidden'); }
+      const k = Math.min(6, Math.floor(p * 7)); for (; filled < k; filled++) { const t = cells[filled]; t.className = 'tile ph arrive'; t.style.setProperty('--g', photo(filled * 4 + 2)); /* perf-lint: ok one label per revealed cell */ t.innerHTML = `<span style="position:absolute;left:10px;bottom:8px;z-index:1;color:#fffcf6;font:500 14px/20px var(--font-sans);text-shadow:0 1px 6px rgba(0,0,0,.35)">${names[filled]}</span>`; } };
     draw(); st.timer = setInterval(() => { c = Math.min(T, c + 520); draw(); if (c >= T) clearInterval(st.timer); }, 500);
   } });
 
@@ -687,12 +687,13 @@ add({ id: 'provider_failing', group: 'AI and network', name: 'Provider endpoint 
       <div style="margin: 8px 16px; height: 420px; border-radius: var(--r-card); position: relative; overflow:hidden; background: var(--surface)">
         <div style="position:absolute; inset:24px; display:grid; grid-template-columns:1fr 1fr; gap:12px; opacity:.38; transition: opacity 300ms" data-col>${[30, 31, 32, 33].map(k => `<div class="tile ph" style="--g:${photo(k)}"></div>`).join('')}</div>
       </div>
-      ${plate('OpenRouter isn’t responding', 'It timed out twice in 60 seconds. Your collage is saved and nothing else was sent.', btn('Try again', 'primary', 'data-act="retry"') + btn('Use another model', 'quiet'), 'notdock')}</div>${home()}</div>`;
+      ${plate('OpenRouter isn’t responding', 'It timed out twice in 60 seconds. Your collage is saved and nothing else was sent.', `<span data-a="idle" style="display:contents">${btn('Try again', 'primary', 'data-act="retry"') + btn('Use another model', 'quiet')}</span><span data-a="busy" class="hidden" style="display:contents">${btn(ring(.3, 'bronze') + 'Trying again', 'primary loading', 'disabled')}</span><span data-a="ok" class="hidden" style="display:contents">${btn('View preview')}</span>`, 'notdock')}</div>${home()}</div>`;
   },
   on: { retry: (st, rr, el) => { if (st.busy) return; st.busy = true; // in place: the plate's text and its action row only
     const pl = el.querySelector('.plate'); setText(pl.querySelector('h4'), 'Trying OpenRouter again'); setText(pl.querySelector('p'), 'Waiting for a reply.');
-    pl.querySelector('.acts').innerHTML = btn(ring(.3, 'bronze') + 'Trying again', 'primary loading', 'disabled');
-    st.timer = setTimeout(() => { setText(pl.querySelector('h4'), 'Preview ready'); pl.querySelector('p').classList.add('hidden'); pl.querySelector('.acts').innerHTML = btn('View preview'); el.querySelector('[data-col]').style.opacity = 1; }, 1600); } } });
+    const showActs = k => pl.querySelectorAll('[data-a]').forEach(x => x.classList.toggle('hidden', x.dataset.a !== k));
+    showActs('busy');
+    st.timer = setTimeout(() => { setText(pl.querySelector('h4'), 'Preview ready'); pl.querySelector('p').classList.add('hidden'); showActs('ok'); el.querySelector('[data-col]').style.opacity = 1; }, 1600); } } });
 
 add({ id: 'model_missing', group: 'AI and network', name: 'Model pack missing', kind: 'Unavailable',
   trigger: 'Visual search pack not installed (first AI Search use, or evicted for space).',
@@ -771,9 +772,10 @@ add({ id: 'export_failed', group: 'Storage and export', name: 'Export failed, wi
       ${snack('Exported 12 of 14', '2 couldn’t be exported', 'Retry 2', true, thumbs)}${home()}</div>`;
     st.thumbs = thumbs; el.querySelector('.snack .link').onclick = () => st.api.run('retry');
   },
-  on: { retry: (st, rr, el) => { if (st.busy) return; st.busy = true; const swap = h => { el.querySelector('.snack').outerHTML = h; }; // replaces the snackbar element only
-    swap(snack('Exporting 2 photos', null, null, false, ring(.4, 'bronze')));
-    st.timer = setTimeout(() => swap(snack('Exported 14 of 14', 'Saved to Pictures/Gallery', 'Show', false, st.thumbs)), 1300); } } });
+  on: { retry: (st, rr, el) => { if (st.busy) return; st.busy = true; // in place: label text, tone class and the action's visibility
+    const sn = el.querySelector('.snack'), txt = sn.querySelector('.txt'), sub = txt.querySelector('small'), link = sn.querySelector('.link'), lead = sn.firstElementChild;
+    sn.classList.remove('err'); txt.firstChild.nodeValue = 'Exporting 2 photos'; sub.classList.add('hidden'); link.classList.add('hidden'); sn.querySelector('.div').classList.add('hidden'); lead.style.opacity = .5;
+    st.timer = setTimeout(() => { txt.firstChild.nodeValue = 'Exported 14 of 14'; setText(sub, 'Saved to Pictures/Gallery'); sub.classList.remove('hidden'); setText(link, 'Show'); link.onclick = null; link.classList.remove('hidden'); sn.querySelector('.div').classList.remove('hidden'); lead.style.opacity = 1; }, 1300); } } });
 
 add({ id: 'selection_inert', group: 'Storage and export', name: 'Selection with nothing actionable', kind: 'Unavailable',
   trigger: 'Every selected item lacks the capability (e.g. all on a removed SD card, or read-only provider).',
@@ -843,10 +845,10 @@ const DIR = {
   },
 };
 function renderDirections(s) {
-  document.getElementById('dirA').innerHTML = DIR.A[s]();
+  document.getElementById('dirA').innerHTML = DIR.A[s](); /* perf-lint: ok click switches the whole direction */
   const c = DIR.B.copy[s];
   const hasQuery = s === 'search_no_results';
-  document.getElementById('dirB').innerHTML = `<div class="screen">${statusBar()}${hasQuery ? `<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div><div class="query">${ic('aisearch','s20')}<div class="q">red umbrella</div></div>` : s === 'export_failed' ? appbar('Export', '', '') : rootHeader('All', s === 'library_empty' ? 'No photos yet' : '12,584 photos')}
+  /* perf-lint: ok click switches the whole direction */ document.getElementById('dirB').innerHTML = `<div class="screen">${statusBar()}${hasQuery ? `<div class="appbar" style="height:56px"><button class="iconbtn">${ic('back')}</button></div><div class="query">${ic('aisearch','s20')}<div class="q">red umbrella</div></div>` : s === 'export_failed' ? appbar('Export', '', '') : rootHeader('All', s === 'library_empty' ? 'No photos yet' : '12,584 photos')}
     <div class="lineart"><svg class="art" viewBox="0 0 132 132">${DIR.B.art[s]}</svg><h4>${c[0]}</h4><p>${c[1]}</p>${c[2]}</div>${hasQuery || s === 'export_failed' ? '' : dock()}${home()}</div>`;
   const st = { api: { rerender() { renderDirections(s); }, run() {} } };
   const def = S.find(x => x.id === s); def.render(document.getElementById('dirC'), st);
@@ -863,7 +865,7 @@ function show(id) {
   document.querySelectorAll('#statelist button').forEach(b => b.setAttribute('aria-current', b.dataset.id === id));
   rr();
   const spec = document.getElementById('spec');
-  spec.innerHTML = `<h2>${cur.name}</h2><span class="kindtag">LumaStateKind.${cur.kind}</span>
+  /* perf-lint: ok click switches the whole state */ spec.innerHTML = `<h2>${cur.name}</h2><span class="kindtag">LumaStateKind.${cur.kind}</span>
     <dl><dt>Trigger</dt><dd>${cur.trigger}</dd><dt>Surface</dt><dd>${cur.surface}</dd><dt>Copy</dt><dd>${cur.copy}</dd>
     <dt>Primary</dt><dd>${cur.primary}</dd><dt>Secondary</dt><dd>${cur.secondary}</dd><dt>Material</dt><dd>${cur.material}</dd>
     <dt>Telemetry</dt><dd><code>ui.state_shown[${cur.tel.split(';')[0].trim()}]</code>${cur.tel.includes(';') ? ' plus <code>' + cur.tel.split(';').slice(1).join(';').trim() + '</code>' : ''}</dd></dl>
