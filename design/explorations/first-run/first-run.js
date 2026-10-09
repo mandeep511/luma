@@ -261,7 +261,7 @@
   }
   $$('#needs [data-act]').forEach(b => b.addEventListener('click', () => {
     const a = b.dataset.act; tel('onboarding.action', 'needs', a);
-    if (a === 'settings') openSettings(); else if (a === 'folder') toast('Opens Android’s folder picker for a folder Gallery can’t see yet.');
+    if (a === 'settings') openSettings(); else if (a === 'camera') toast('Opens the camera. New photos appear here by themselves.'); else if (a === 'folder') toast('Opens Android’s folder picker for a folder Gallery can’t see yet.');
     else openSys(a === 'more' ? 'more' : 'first');
   }));
   $('#morePhotos').addEventListener('click', () => openSys('more'));

@@ -370,3 +370,8 @@ html.dark .spot::before { background: radial-gradient(46% 50% at 34% 44%, rgba(2
 html.rm .intro.hung .frame, html.rm .intro.lightson .bigmark, html.rm .intro.lightson .spot .mark-slot { animation: none !important; opacity: 1 !important; transform: none !important; }
 html.rm .intro.lightson .light { animation: none !important; opacity: .5 !important; }
 html.rm *, html.rm *::before, html.rm *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 120ms !important; }
+
+/* Fixed-width digit slots: live numbers never move the words around them, even when the digit count grows */
+[data-n="indexed"], #nN, #stN, #resN { display: inline-block; min-width: 5ch; text-align: end; }
+[data-n="mb"] { display: inline-block; min-width: 3ch; text-align: end; }
+.chip em { display: inline-block; min-width: 4ch; text-align: end; }
