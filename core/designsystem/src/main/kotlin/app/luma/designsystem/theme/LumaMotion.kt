@@ -106,6 +106,23 @@ class LumaDetentTokens(
 )
 
 /**
+ * Predictive back (Android 14+) for sheets and dialogs, after Material's predictive-back motion but
+ * quieter. Values are at full gesture progress (1.0); the surface interpolates linearly with the
+ * system-eased progress. Scale pivots at the bottom centre for sheets and the centre for dialogs.
+ */
+@Immutable
+class LumaPredictiveBackTokens(
+    /** Sheet scale at full progress (412dp phone: about 25dp narrower). */
+    val sheetScale: Float = 0.94f,
+    /** Dialog scale at full progress. */
+    val dialogScale: Float = 0.92f,
+    /** Scrim alpha multiplier at full progress, so the screen behind starts to come back. */
+    val scrimAlpha: Float = 0.6f,
+    /** Reduced motion: no scale; the surface fades to this alpha instead. */
+    val reducedAlpha: Float = 0.5f,
+)
+
+/**
  * Motion tokens. Every animation is interruptible: components drive
  * [androidx.compose.animation.core.Animatable] or `animate*AsState`, which retarget from the
  * current value and velocity.
@@ -118,6 +135,7 @@ class LumaMotion(
     val reduced: Boolean = false,
     val scrub: LumaScrubTokens = LumaScrubTokens(),
     val detents: LumaDetentTokens = LumaDetentTokens(),
+    val predictiveBack: LumaPredictiveBackTokens = LumaPredictiveBackTokens(),
 ) {
     val pressIn: FiniteAnimationSpec<Float> =
         tween(LumaDurations.PRESS, easing = LumaEasing.PressIn)
@@ -142,6 +160,11 @@ class LumaMotion(
     /** Sheet settle after a drag release: critically damped, keeps finger velocity. */
     val sheetSettle: FiniteAnimationSpec<Float> =
         if (reduced) snap() else spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
+
+    /** Predictive back cancelled: spring back to rest, critically damped. Reduced: a short fade. */
+    val predictiveBackCancel: FiniteAnimationSpec<Float> =
+        if (reduced) tween(LumaDurations.FADE_REDUCED)
+        else spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium)
 
     val fade: FiniteAnimationSpec<Float> =
         tween(

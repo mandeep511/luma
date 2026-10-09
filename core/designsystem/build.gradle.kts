@@ -22,6 +22,8 @@ dependencies {
     api(libs.androidx.compose.runtime)
     api(libs.androidx.compose.ui)
     api(libs.androidx.compose.ui.util)
+    // PredictiveBackHandler for LumaBottomSheet / LumaDialog.
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
 
     // ui-tooling-preview / debug ui-tooling come from luma.android.compose.

@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -75,8 +76,12 @@ import kotlinx.coroutines.sync.withLock
  * dismisses on a 30% pull or a downward fling. Interruptible: reversing mid-animation retargets
  * from the current position. Reduced motion: fade only.
  *
- * Place it last inside a full-screen Box. The host owns back handling (call [onDismissRequest] from
- * a BackHandler / PredictiveBackHandler).
+ * Back: the sheet owns it while visible. On Android 14+ it follows the predictive back gesture (it
+ * shrinks slightly toward the bottom edge and the scrim lifts; reduced motion fades instead),
+ * dismisses when the release passes the system threshold and springs back on cancel. Older versions
+ * get a plain back = [onDismissRequest].
+ *
+ * Place it last inside a full-screen Box.
  */
 @Composable
 fun LumaBottomSheet(
@@ -93,11 +98,14 @@ fun LumaBottomSheet(
     var sheetHeight by remember { mutableFloatStateOf(0f) }
     var mounted by remember { mutableStateOf(visible) }
     val scope = rememberCoroutineScope()
+    val back = rememberLumaPredictiveBack(enabled = visible && mounted, onBack = onDismissRequest)
+    val backTokens = motion.predictiveBack
 
     LaunchedEffect(visible) {
         if (visible) {
             mounted = true
             drag = 0f
+            back.reset()
             progress.animateTo(1f, motion.sheetEnter)
         } else {
             progress.animateTo(0f, motion.sheetExit)
@@ -110,7 +118,9 @@ fun LumaBottomSheet(
         // Scrim
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { alpha = progress.value }
+                .graphicsLayer {
+                    alpha = progress.value * (1f - back.value * (1f - backTokens.scrimAlpha))
+                }
                 .background(colors.scrim)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -137,7 +147,14 @@ fun LumaBottomSheet(
                         val travel =
                             if (motion.reduced) 0f else (1f - progress.value) * placeable.height
                         placeable.placeRelativeWithLayer(0, (travel + drag).roundToInt()) {
-                            if (motion.reduced) alpha = progress.value
+                            val backAlpha =
+                                applyPredictiveBack(
+                                    back.value,
+                                    motion,
+                                    backTokens.sheetScale,
+                                    TransformOrigin(0.5f, 1f),
+                                )
+                            alpha = (if (motion.reduced) progress.value else 1f) * backAlpha
                         }
                     }
                 }
@@ -196,6 +213,9 @@ fun LumaBottomSheet(
  * Confirmation dialog (board 07 B). Destructive confirms are explicit and separate (spec):
  * error-tinted icon well, serif headline, plain explanation, an optional detail slot (the
  * Keep/Trash source rows), then Cancel (outline) and the confirm action.
+ *
+ * Predictive back on Android 14+: the card shrinks a little toward its centre (reduced motion:
+ * fades) and a committed gesture calls [onDismissRequest].
  */
 @Composable
 fun LumaDialog(
@@ -212,13 +232,28 @@ fun LumaDialog(
     details: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = LumaTheme.colors
+    val motion = LumaTheme.motion
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        // Inside the dialog window, so it registers on the dialog's own back dispatcher.
+        val back = rememberLumaPredictiveBack(enabled = true, onBack = onDismissRequest)
         LumaSurface(
             modifier =
-                modifier.padding(24.dp).widthIn(max = 420.dp).semantics { paneTitle = title },
+                modifier
+                    .padding(24.dp)
+                    .graphicsLayer {
+                        alpha =
+                            applyPredictiveBack(
+                                back.value,
+                                motion,
+                                motion.predictiveBack.dialogScale,
+                                TransformOrigin.Center,
+                            )
+                    }
+                    .widthIn(max = 420.dp)
+                    .semantics { paneTitle = title },
             shape = LumaTheme.shapes.dialog,
             color = colors.surfaceOverlay,
             elevation = LumaElevationLevel.Modal,

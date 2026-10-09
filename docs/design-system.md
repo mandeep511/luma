@@ -175,6 +175,7 @@ Spacing: 4, 8, 12, 16, 24, 32 (plus a 2dp hairline). Radii: image 8, grid tile 8
   - Confirm / Reject → CONFIRM / REJECT (30)
 
   There's a global switch, and the system setting is always honoured.
+- **Predictive back (Android 14+):** `LumaBottomSheet` and `LumaDialog` follow the system back gesture through `PredictiveBackHandler`. Tokens are `LumaMotion.predictiveBack`: the sheet scales to 0.94 about its bottom centre and the scrim drops to 60% of its alpha at full progress; the dialog scales to 0.92 about its centre. Releasing past the system threshold commits (`onDismissRequest`, then the normal 240ms exit runs from the shrunken pose); a cancel springs back (`predictiveBackCancel`, critically damped, medium stiffness). Reduced motion: no scale, the surface fades to 50% instead and cancel is a 120ms fade. Progress lives in one float state read only inside graphics-layer blocks, so a gesture never recomposes or relayouts. `:app` already sets `android:enableOnBackInvokedCallback="true"`, which the animated preview needs; without it back still dismisses.
 - **Shared elements:** wrap navigation in `LumaSharedTransitionLayout` and destinations in `ProvideLumaAnimatedVisibilityScope`. Then use `Modifier.lumaSharedMedia(LumaSharedKey.Media(id))` on both the tile and the viewer image.
 
 ## 6. Conflict resolutions (design-tokens.md §6.2)
@@ -236,5 +237,5 @@ All of it is read in draw, so pressing never recomposes. Loading (buttons keep t
 1. **Fonts:** decided and bundled (Newsreader + Figtree variable TTFs, OFL texts shipped). Closed.
 2. **Switch styling:** I followed mock 11 (sand track). Board 07's bronze track is the alternative if you want more ON-state punch.
 3. **Grid tile radius:** the spec says 8dp; mock 01 tiles look about 4dp. Changing it is one token: `gridTileRadius`.
-4. **Back handling:** `LumaBottomSheet` leaves back to the host. Adding `androidx.activity:activity-compose` would let the sheet own predictive back.
+4. **Back handling:** closed. `LumaBottomSheet` and `LumaDialog` own back via `PredictiveBackHandler` (activity-compose); see section 5.
 5. **Numeric stepper targets:** chevrons in the 56dp field are 28dp tall; keyboard entry is the primary path. Confirm that's acceptable, or switch to side-by-side 48dp steppers.
