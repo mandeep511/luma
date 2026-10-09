@@ -58,6 +58,7 @@ class AllGridBenchmarks {
             startupMode = StartupMode.WARM,
             iterations = 10,
             setupBlock = {
+                seedFixtureOnce()
                 pressHome()
                 startActivityAndWait()
             },
@@ -67,6 +68,31 @@ class AllGridBenchmarks {
 }
 
 private const val TARGET_PACKAGE = "app.luma.gallery"
+
+/** Keep in sync with `MainActivity.EXTRA_SEED`; honoured in debug and benchmark builds only. */
+internal const val EXTRA_SEED = "luma.seedSynthetic"
+internal const val FIXTURE_SIZE = 30_000
+
+/** Seeding replaces the previous synthetic source, so do it once per process, not per iteration. */
+private var fixtureSeeded = false
+
+/**
+ * Launches with the seed extra once, then waits until the grid shows cells, so the scroll is measured
+ * over a known 30k library instead of whatever the device happens to hold.
+ */
+internal fun MacrobenchmarkScope.seedFixtureOnce() {
+    if (fixtureSeeded) return
+    pressHome()
+    startActivityAndWait { it.putExtra(EXTRA_SEED, FIXTURE_SIZE) }
+    val grid =
+        checkNotNull(device.wait(Until.findObject(By.res("all_grid")), 10_000)) {
+            "All grid (resource id all_grid) not found after seeding"
+        }
+    val deadline = System.currentTimeMillis() + 120_000
+    while (grid.childCount < 12 && System.currentTimeMillis() < deadline) device.waitForIdle(500)
+    check(grid.childCount >= 12) { "Seeded grid did not fill within 120 s" }
+    fixtureSeeded = true
+}
 
 /** Keep in sync with `ALL_GRID_TEST_TAG` in :feature:all and the copy in :baselineprofile. */
 private fun MacrobenchmarkScope.scrollAllGrid() {

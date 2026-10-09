@@ -23,7 +23,8 @@ class BaselineProfileGenerator {
     fun generate() =
         rule.collect(packageName = TARGET_PACKAGE, includeInStartupProfile = true) {
             pressHome()
-            startActivityAndWait()
+            // A seeded library, so the profile covers the timeline, Room and thumbnail paths.
+            startActivityAndWait { it.putExtra("luma.seedSynthetic", 3_000) }
             scrollAllGrid()
         }
 }
