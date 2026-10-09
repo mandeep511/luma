@@ -59,13 +59,23 @@ class Snapshotter(private val rule: ComposeContentTestRule) {
     }
 
     /** Full phone screen (fills the window). */
-    fun screen(name: String, dark: Boolean, settleMillis: Long = 2_000, content: @Composable () -> Unit) {
+    fun screen(
+        name: String,
+        dark: Boolean,
+        settleMillis: Long = 2_000,
+        content: @Composable () -> Unit,
+    ) {
         show(dark, true, settleMillis, content)
         captureScreenRoboImage("$SNAPSHOT_DIR/$name.png", options)
     }
 
     /** Just the content node (height wraps). */
-    fun shot(name: String, dark: Boolean, settleMillis: Long = 2_000, content: @Composable () -> Unit) {
+    fun shot(
+        name: String,
+        dark: Boolean,
+        settleMillis: Long = 2_000,
+        content: @Composable () -> Unit,
+    ) {
         show(dark, false, settleMillis, content)
         rule.onNodeWithTag(ROOT).captureRoboImage("$SNAPSHOT_DIR/$name.png", options)
     }
@@ -73,7 +83,12 @@ class Snapshotter(private val rule: ComposeContentTestRule) {
     /** Advances the paused clock (for mid-animation poses). */
     fun advance(millis: Long) = rule.mainClock.advanceTimeBy(millis)
 
-    private fun show(dark: Boolean, fill: Boolean, settleMillis: Long, content: @Composable () -> Unit) {
+    private fun show(
+        dark: Boolean,
+        fill: Boolean,
+        settleMillis: Long,
+        content: @Composable () -> Unit,
+    ) {
         ensureStarted()
         rule.runOnUiThread {
             current.value = Shot(counter++, dark, fill, content)

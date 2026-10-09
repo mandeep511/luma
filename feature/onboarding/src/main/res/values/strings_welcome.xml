@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Welcome, access explainer and access panels: docs/design/first-run.md §4.3, §5.1, §5.4, §12. -->
+<resources>
+    <!-- Welcome -->
+    <string name="onb_welcome_wordmark">Gallery</string>
+    <string name="onb_welcome_line">Describe any photo to find it, on this phone.</string>
+    <string name="onb_welcome_show_my_photos">Show my photos</string>
+
+    <!-- Reinstall, settings restored (§12) -->
+    <string name="onb_welcome_back_headline">Welcome back</string>
+    <string name="onb_welcome_back_body" formatted="false">Your settings came back with this phone\'s backup: face groups on, new photos added above 50% battery. Gallery will learn your photos again, on this phone.</string>
+    <string name="onb_welcome_start_fresh">Start fresh</string>
+
+    <!-- Access explainer (§5.1) -->
+    <string name="onb_access_headline">Bring your photos in</string>
+    <string name="onb_access_body">Gallery shows the photos and videos already on your phone and SD card. Nothing is copied or uploaded.</string>
+    <string name="onb_access_choice_allow_all">Allow all</string>
+    <string name="onb_access_choice_allow">Allow</string>
+    <string name="onb_access_choice_allow_desc">Everything appears, and new photos join as you take them.</string>
+    <string name="onb_access_choice_select">Select photos</string>
+    <string name="onb_access_choice_select_desc">Only the ones you pick. Add more anytime.</string>
+    <string name="onb_access_choice_deny">Don\'t allow</string>
+    <string name="onb_access_choice_deny_desc">Look around first and decide later.</string>
+    <string name="onb_access_not_now">Not now</string>
+    <string name="onb_access_choose">Choose access</string>
+    <string name="onb_access_caption">Android asks next. You can change this anytime.</string>
+    <string name="onb_access_privacy_link">What Gallery can see</string>
+
+    <!-- Access panels on All (§5.4) -->
+    <string name="onb_access_none_headline">Your photos will appear here</string>
+    <string name="onb_access_none_body">Gallery needs your OK to see the photos on this phone. Nothing is copied or uploaded.</string>
+    <string name="onb_access_denied_headline">Gallery can\'t see your photos yet</string>
+    <string name="onb_access_denied_body">They\'re safe on your phone. Allow access and they\'ll appear here straight away.</string>
+    <string name="onb_access_blocked_headline">Gallery can\'t see your photos yet</string>
+    <string name="onb_access_blocked_body">Android won\'t ask again, so this takes a moment in Settings:</string>
+    <string name="onb_access_blocked_step_1">1. Open Settings</string>
+    <string name="onb_access_blocked_step_2">2. Permissions › Photos and videos</string>
+    <string name="onb_access_blocked_step_3">3. Choose Allow all</string>
+    <string name="onb_access_revoked_headline">Gallery can\'t see your photos right now</string>
+    <string name="onb_access_revoked_body">Photo access was turned off in Android settings. Nothing was deleted. Your collections, edits and people come back with access.</string>
+    <string name="onb_access_partial_none_headline">No photos shared with Gallery yet</string>
+    <string name="onb_access_partial_none_body">Gallery sees only the photos you pick. Pick some now, or allow access to all photos.</string>
+    <string name="onb_access_open_settings">Open Settings</string>
+    <string name="onb_access_turn_on">Turn on photo access</string>
+    <string name="onb_access_pick_photos">Pick photos</string>
+    <string name="onb_access_allow_all_photos">Allow all photos</string>
+</resources>

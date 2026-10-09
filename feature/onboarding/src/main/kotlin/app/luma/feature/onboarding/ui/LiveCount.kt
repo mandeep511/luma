@@ -18,8 +18,8 @@ import java.util.Locale
 
 /**
  * A live number as a leaf (first-run.md §16.1). [value] is read inside this composable only,
- * through `derivedStateOf` with [step] quantization, so only this Text recomposes, and only when the
- * shown value changes. Tabular figures in a slot measured once for [maxValue], so a digit-count
+ * through `derivedStateOf` with [step] quantization, so only this Text recomposes, and only when
+ * the shown value changes. Tabular figures in a slot measured once for [maxValue], so a digit-count
  * change never shifts the sentence around it.
  */
 @Composable
@@ -31,7 +31,8 @@ fun LiveCount(
     style: TextStyle = LumaTheme.typography.bodyNumeric,
     color: Color = LumaTheme.colors.content,
 ) {
-    val tnum = remember(style) { style.copy(fontFeatureSettings = "tnum", textAlign = TextAlign.End) }
+    val tnum =
+        remember(style) { style.copy(fontFeatureSettings = "tnum", textAlign = TextAlign.End) }
     val format = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
     val measurer = rememberTextMeasurer(cacheSize = 1)
     val density = LocalDensity.current

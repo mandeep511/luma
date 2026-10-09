@@ -9,7 +9,8 @@ android {
 }
 
 // JVM screen renders (Robolectric native graphics):
-//   ./gradlew :feature:onboarding:recordRoborazziDebug   /   :feature:onboarding:verifyRoborazziDebug
+//   ./gradlew :feature:onboarding:recordRoborazziDebug   /
+// :feature:onboarding:verifyRoborazziDebug
 roborazzi { outputDir.set(layout.projectDirectory.dir("src/test/snapshots")) }
 
 tasks.withType<Test>().configureEach {

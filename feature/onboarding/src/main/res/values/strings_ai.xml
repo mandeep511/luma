@@ -39,6 +39,8 @@
     <string name="onb_ai_fact_privacy_title">Your photos stay on this phone</string>
     <string name="onb_ai_fact_privacy_link">What leaves this phone</string>
     <string name="onb_ai_how_it_works">How it works</string>
+    <string name="onb_ai_disclosure_expanded">Expanded</string>
+    <string name="onb_ai_disclosure_collapsed">Collapsed</string>
     <string name="onb_ai_how_newest">Newest photos first, so recent ones are searchable soonest. Dates, places and file names work straight away.</string>
     <string name="onb_ai_how_background">When you leave Gallery it keeps going quietly while charging. Nothing pops up; to watch progress from the notification shade, use Finish now.</string>
     <string name="onb_ai_how_threshold">After the first pass, keep going on battery above %1$d%%</string>
