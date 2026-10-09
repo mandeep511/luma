@@ -239,8 +239,6 @@ html.dark .z-work { background: var(--sand-pressed); }
 .batt-h b { position: absolute; left: -14px; top: 50%; margin-top: -14px; width: 28px; height: 28px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 2px var(--accent), 0 2px 6px rgba(28, 22, 16, .18); display: grid; place-items: center; font: 600 10px/1 var(--font-sans); color: var(--accent); transition: transform 120ms var(--ease-standard); }
 .batt.drag .batt-h b, .batt:focus-visible .batt-h b { transform: scale(1.12); }
 html.reduce .batt-h, html.reduce .z-work { transition: none; }
-.batt.tick .batt-h b { animation: tick 140ms var(--ease-standard); }
-@keyframes tick { 50% { transform: scale(1.2); } }
 .batt-ticks { position: relative; height: 18px; margin: 6px 10px 0 0; font: var(--type-caption); color: var(--secondary); }
 .batt-ticks span { position: absolute; transform: translateX(-50%); }
 .batt-legend { display: flex; justify-content: space-between; font: var(--type-caption); color: var(--secondary); margin-top: 4px; margin-right: 10px; }

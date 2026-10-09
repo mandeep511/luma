@@ -322,7 +322,7 @@
       requestAnimationFrame(() => {
         const t = scr.querySelector(`[data-key="${e.params.hl}"]`);
         if (!t || !content) return;
-        const top = t.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop - content.clientHeight / 2 + t.offsetHeight / 2;
+        const top = t.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop - content.clientHeight / 2 + t.offsetHeight / 2; // perf-lint: ok reads before writes, once per deep-link highlight
         content.scrollTo({ top: Math.max(0, top), behavior: UI.reduce ? "auto" : "smooth" });
         setTimeout(() => { t.classList.add("hl"); if (t.tabIndex >= 0) t.focus({ preventScroll: true }); }, UI.reduce ? 0 : 260);
         setTimeout(() => t.classList.remove("hl"), 3200);
@@ -454,14 +454,16 @@
     setAttr(el, "aria-disabled", String(off)); if (el.tabIndex !== (off ? -1 : 0)) el.tabIndex = off ? -1 : 0;
     const w = el.closest(".batt-wrap"); if (w.classList.contains("off") !== off) w.classList.toggle("off", off);
   }
+  const TICK = [{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }];
   function mountBattery(scr) {
     const el = scr.querySelector("[data-batt]"); if (!el) return;
+    const knob = el.querySelector(".batt-h b");
     const set = (pct) => {
       if (val("ai.charging_only")) return;
       const v = Math.max(20, Math.min(90, Math.round(pct / 10) * 10));
       if (v === val("ai.battery_floor")) return;
       St.values["ai.battery_floor"] = v;
-      el.classList.remove("tick"); void el.offsetWidth; el.classList.add("tick");
+      if (!document.documentElement.classList.contains("reduce")) knob.animate(TICK, { duration: 140, easing: "cubic-bezier(0.2, 0, 0, 1)" }); // Web Animations: no reflow, no class toggle
       if (navigator.vibrate && val("appearance.haptics")) try { navigator.vibrate(4); } catch (_) { /* no-op */ }
       requestRefresh();
     };
@@ -575,9 +577,9 @@
         setText(row.querySelector(".ck-l"), r.text);
         const sm = row.querySelector(".ck-s"); sm.hidden = !r.small; if (r.small) setText(sm, r.small);
         const x = row.querySelector(".ck-x");
-        if (r.extra) { if (x.dataset.built !== r.extra) { x.innerHTML = r.extra; x.dataset.built = r.extra; } x.hidden = false; } // one small leaf, built only when first revealed
+        if (r.extra) { if (x.dataset.built !== r.extra) { x.innerHTML = r.extra; /* perf-lint: ok built once */ x.dataset.built = r.extra; } x.hidden = false; } // one small leaf, built only when first revealed
         const bd = row.querySelector(".badges");
-        if (r.badges) { if (!bd.childElementCount) bd.innerHTML = r.badges.map((b) => `<span class="badge">${esc(b)}</span>`).join(""); bd.hidden = false; }
+        if (r.badges) { if (!bd.childElementCount) /* perf-lint: ok built once */ bd.innerHTML = r.badges.map((b) => `<span class="badge">${esc(b)}</span>`).join(""); bd.hidden = false; }
         if (r.kind === "fail") { for (let j = i + 1; j < rows.length; j++) rows[j].hidden = true; done && done(false, r); return; }
         i++; next();
       }, UI.reduce ? 250 : 650);
@@ -966,7 +968,7 @@
         const p = { id: "p" + Date.now(), name, kind: A.fmt, base: url, key: A.key ? A.key.slice(0, 6) + "••••••••" + A.key.slice(-4) : "", model: A.fmt === "gemini" ? "gemini-3.1-flash-image" : A.fmt === "openrouter" ? "google/gemini-3.1-flash-image" : custom ? "default" : "gpt-image-2", status: "ready", network: nc.cls, enabled: true, checked: "Just now", balance: A.fmt === "openrouter" ? "$2.31 left" : "" };
         St.providers.splice(St.providers.findIndex((x) => x.kind === "local"), 0, p);
         const list = $("#vp [data-providers]");
-        if (list) { list.insertAdjacentHTML("beforeend", provRowHTML(p)); const h = list.querySelector(`.hdl[data-id="${p.id}"]`); if (h) bindHandle(h); } // one new node; nothing rebuilt
+        if (list) { list.insertAdjacentHTML("beforeend", provRowHTML(p)); const h = list.querySelector(`.hdl[data-id="${p.id}"]`); if (h) bindHandle(h); } // one new node; nothing rebuilt // perf-lint: ok adds the one new provider row
         UI.add = null; closeSheet(); requestRefresh(); snack(`Added ${p.name}. It's tried after your other providers.`);
       }
     });
@@ -1059,7 +1061,7 @@
     const row = ev.target.closest(".row[data-key]");
     if (!row || ev.target.closest(".seg, .batt, .switch[data-act], button, .themes")) return;
     const s = longPressable(row); if (!s) return;
-    pressT = setTimeout(() => { suppress = true; rowMenu(s); }, 520);
+    pressT = setTimeout(() => { suppress = true; rowMenu(s); }, 520); // perf-lint: ok one long-press opens one sheet; openSheet() removes any previous sheet
   });
   ["pointerup", "pointercancel", "pointerleave"].forEach((t) => phone.addEventListener(t, () => clearTimeout(pressT)));
   phone.addEventListener("pointermove", () => clearTimeout(pressT), { passive: true });
@@ -1138,7 +1140,7 @@
       "collector.test": () => {
         if (!St.collector.endpoint) { snack("Add an address first"); return; }
         if (el.dataset.busy) return; el.dataset.busy = "1";
-        if (!el.nextElementSibling || !el.nextElementSibling.matches("[data-checks]")) el.insertAdjacentHTML("afterend", checksHTML(3, "coll")); // built once, then reused
+        if (!el.nextElementSibling || !el.nextElementSibling.matches("[data-checks]")) el.insertAdjacentHTML("afterend", checksHTML(3, "coll")); // built once, then reused // perf-lint: ok built once, then reused
         runChecks(el.nextElementSibling, [{ run: `Reaching ${St.collector.host}…`, result: () => (UI.outcome === "reach" ? { kind: "fail", text: `Can't reach ${St.collector.host}`, small: "Check the address and port." } : { kind: "ok", text: `Reached ${St.collector.host}` }) }, { run: "Sending an empty batch…", result: () => (UI.outcome === "key" ? { kind: "fail", text: "The collector refused it", small: "Check the headers, for example the token." } : { kind: "ok", text: "Accepted" }) }, { run: "Scheduling…", result: () => ({ kind: "ok", text: "Ready", small: "The first batch sends on Wi-Fi within 6 hours." }) }], (ok) => { delete el.dataset.busy; St.collector.ok = ok; requestRefresh(); });
       },
       "collector.reset_id": async () => { const r = await confirmDlg({ title: "Reset install ID?", body: "Your collector will see this phone as a new device. Nothing else changes.", confirm: "Reset ID", destructive: false }); if (r) snack("Install ID reset"); },
