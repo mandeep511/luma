@@ -9,6 +9,8 @@ public enum class SourceKind {
     SafTree,
     /** Items granted one by one through the photo picker or partial access. */
     Picked,
+    /** Generated fixture library (debug/benchmark builds and tests only). Never user media. */
+    Synthetic,
 }
 
 /** Scope is separate from existence: a revoked or detached source is unavailable, not deleted. */
@@ -18,6 +20,17 @@ public enum class SourceAccess {
     Partial,
     Revoked,
     Disconnected,
+}
+
+/**
+ * Device-level media permission, independent of what the catalog already holds. [Partial] is the
+ * Android 14+ "selected photos" grant: the library is incomplete by the user's choice, which the UI
+ * must say instead of implying photos are missing.
+ */
+public enum class MediaAccessLevel {
+    None,
+    Partial,
+    Full,
 }
 
 public data class Source(
