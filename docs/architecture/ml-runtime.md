@@ -692,3 +692,29 @@ The headline comparison for the "more efficient than the kernel" ambition is **B
 | 256-D 1-bit (prefilter, chosen) | 32 | 1.6 MB | 8 MB |
 
 Google reports 256-D keeps ~95% of multimodal retrieval quality and 128-D ~75%; int8 scalar quantization typically costs < 1% recall. Face-identity vectors (512-D ArcFace) are stored int8 per face: 512 B/face.
+
+### Measured results (embedding-storage eval, 9 Oct 2026)
+
+Script: `ml/scripts/eval_embedding_storage.py` (raw output in `ml/out/embedding-storage-2026-10-09.json`, git-ignored). Dataset: COCO val2017 captions, first 1,000 images and all 5,000 captions (`lmms-lab-encoder/COCO-Caption2017`, split `val`, revision `3bdd5827`; annotations CC BY 4.0, images under the per-image Flickr licences). Text to image: each caption is a query and its source image is the single relevant item. EmbeddingGemma 2 HF reference model, float32, CPU, 70 image tokens, `SearchQuery` prefix for queries and no prefix for images; vectors are truncated then re-normalised. Queries stay fp32 against stored docs unless noted; per-dim scale is the corpus max |x| / 127.
+
+| Representation | B/item | R@1 | R@5 | R@10 | R@20 | MRR | R@20 vs fp32 |
+|---|---|---|---|---|---|---|---|
+| 768-D fp32 (baseline) | 3,072 | 0.646 | 0.863 | 0.921 | 0.961 | 0.743 | 100% |
+| 512-D int8 per-dim | 512 | 0.638 | 0.861 | 0.918 | 0.960 | 0.738 | 99.9% |
+| 512-D int8 per-vector | 516 | 0.637 | 0.861 | 0.916 | 0.960 | 0.737 | 100% |
+| 256-D fp16 | 512 | 0.618 | 0.850 | 0.911 | 0.955 | 0.721 | 99.4% |
+| **256-D int8 per-dim** | 256 | 0.616 | 0.850 | 0.913 | 0.954 | 0.721 | **99.3%** |
+| 256-D int8 per-vector | 260 | 0.616 | 0.850 | 0.911 | 0.955 | 0.720 | 99.4% |
+| 256-D int8 per-dim, int8 query | 256 | 0.617 | 0.850 | 0.912 | 0.954 | 0.721 | 99.3% |
+| 128-D int8 per-dim | 128 | 0.534 | 0.777 | 0.852 | 0.918 | 0.645 | 95.6% (below target) |
+| 256-D 1-bit only (Hamming) | 32 | 0.443 | 0.711 | 0.807 | 0.884 | 0.566 | 92.0% (below target) |
+| 1-bit prefilter K=200 + 256-D int8 rerank | 288 | 0.616 | 0.850 | 0.912 | 0.952 | 0.720 | 99.1% (candidate recall 0.994) |
+| 1-bit prefilter K=500 + 256-D int8 rerank | 288 | 0.616 | 0.850 | 0.913 | 0.954 | 0.721 | 99.3% (candidate recall 0.999) |
+| 1-bit prefilter K=1000 + 256-D int8 rerank | 288 | 0.616 | 0.850 | 0.913 | 0.954 | 0.721 | 99.3% (candidate recall 1.000) |
+
+- int8 adds no measurable loss at any dimension (each int8 row is within 0.2 pt of its fp32 row); per-dim and per-vector scaling are equivalent, so per-dim (no per-item scale byte) stays. The loss comes from Matryoshka truncation: 256-D loses 4.6 pt R@1 and 0.7% of R@20 against 768-D.
+- Image to image near-duplicates (60 source images, resized/JPEG q40, 90% crop, brightness/contrast variants, searched among all 1,000 originals): recall@1 0.983 (768-D fp32), 0.983 (256-D int8), 0.989 (512-D int8), 0.983 (128-D int8); recall@5 is 1.000 for all. Top-10 neighbour overlap with 768-D fp32 is 0.87 (256-D int8), 0.93 (512-D int8), 0.67 (128-D int8).
+- CPU encode latency on the shared 4-core desktop VM (noisy, not phone numbers): text p50 230 ms, image p50 4.1 s at 70 tokens (bf16 was 5-8x slower, 280 tokens roughly 4x slower). Phone latency comes from the LiteRT-LM benchmarks (§14).
+- Caveat: the corpus is 1,000 images, about 50x smaller than a 50k library, so absolute recall is optimistic and the K=200/500/1000 prefilter is a larger share of the corpus than on a real library. Larger-corpus recall is expected to fall for every representation; the ratio to fp32 is the quantity this test validates. Re-run with a larger `--limit` before changing D4's thresholds.
+
+**Verdict:** keep D4 (256-D int8 + 256-D sign bits, 288 B/item). 256-D int8 holds 99.3% of 768-D fp32 recall@20 (target 97%), 128-D (95.6%) and 1-bit alone (92.0%) do not meet the target, and the 1-bit prefilter with K >= 200 loses at most 0.2 pt of recall@20 (K=500 matches the full scan). The "Search precision" setting (512-D int8) remains available as a fallback; it adds 0.6 pt R@20 and 2 pt R@1 for 2x storage.
