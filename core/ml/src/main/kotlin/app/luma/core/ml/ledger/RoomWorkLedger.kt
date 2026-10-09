@@ -1,0 +1,193 @@
+package app.luma.core.ml.ledger
+
+import androidx.room3.withWriteTransaction
+import app.luma.core.ml.api.AssetId
+import app.luma.core.ml.api.AssetRef
+import app.luma.core.ml.api.BulkItem
+import app.luma.core.ml.scheduler.ClaimedItem
+import app.luma.core.ml.scheduler.Completion
+import app.luma.core.ml.scheduler.ContentFp
+import app.luma.core.ml.scheduler.CoverageCounts
+import app.luma.core.ml.scheduler.LedgerPolicy
+import app.luma.core.ml.scheduler.Seed
+import app.luma.core.ml.scheduler.WallClock
+import app.luma.core.ml.scheduler.WorkItem
+import app.luma.core.ml.scheduler.WorkLedger
+import app.luma.core.ml.scheduler.WorkState
+
+/**
+ * Room-backed [WorkLedger] with the exact semantics of `InMemoryLedger` (the scheduler's
+ * simulation tests are the specification). Every multi-row change is one write transaction, so
+ * a crash leaves either the old or the new state, never half of it.
+ */
+class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = WallClock.System) : WorkLedger {
+    private val dao = db.ledgerDao()
+
+    override suspend fun upsertAssets(items: List<BulkItem>) {
+        if (items.isEmpty()) return
+        db.withWriteTransaction {
+            val existing = dao.assets(items.map { it.asset.id.value }).associateBy { it.assetId }
+            dao.upsertAssets(
+                items.map { b ->
+                    val old = existing[b.asset.id.value]
+                    val changed = old == null || old.revision != b.asset.revision || old.sizeBytes != b.asset.sizeBytes
+                    b.asset.toEntity(
+                        rank = if (old == null) b.rank else minOf(old.rank, b.rank),
+                        fp = if (changed) null else old?.fp,
+                        fpLease = if (changed) 0L else old?.fpLeaseUntil ?: 0L,
+                    )
+                }
+            )
+        }
+    }
+
+    override suspend fun claimUnfingerprinted(limit: Int, leaseUntilMillis: Long, nowMillis: Long): List<BulkItem> =
+        db.withWriteTransaction {
+            val rows = dao.unfingerprinted(nowMillis, limit)
+            if (rows.isNotEmpty()) dao.leaseFingerprints(rows.map { it.assetId }, leaseUntilMillis)
+            rows.map { BulkItem(it.toRef(), it.rank) }
+        }
+
+    override suspend fun setFingerprint(asset: AssetId, revision: Long, fp: ContentFp) {
+        dao.setFingerprint(asset.value, revision, fp.hex)
+    }
+
+    override suspend fun seed(seeds: List<Seed>) {
+        if (seeds.isEmpty()) return
+        val now = wall.millis()
+        db.withWriteTransaction {
+            val rows = ArrayList<WorkItemEntity>(seeds.size)
+            for (s in seeds) {
+                val cur = dao.item(s.fp.hex, s.node)
+                if (cur != null && cur.nodeKey == s.nodeKey) {
+                    if (s.rank < cur.rank) rows += cur.copy(rank = s.rank)
+                    continue
+                }
+                rows += WorkItemEntity(s.fp.hex, s.node, s.nodeKey, WorkState.Queued.code, null, 0, 0, 0, null, null, s.rank, now)
+            }
+            if (rows.isNotEmpty()) dao.upsertItems(rows)
+        }
+    }
+
+    override suspend fun claim(node: String, limit: Int, leaseUntilMillis: Long, nowMillis: Long): List<ClaimedItem> =
+        db.withWriteTransaction {
+            val ready = dao.ready(node, nowMillis, limit)
+            if (ready.isEmpty()) return@withWriteTransaction emptyList()
+            dao.markRunning(node, ready.map { it.assetFp }, leaseUntilMillis, nowMillis)
+            ready.mapNotNull { w ->
+                val first = dao.firstAssetFor(w.assetFp) ?: return@mapNotNull null
+                ClaimedItem(ContentFp(w.assetFp), node, w.nodeKey, first.toRef(), dao.assetsFor(w.assetFp), w.rank)
+            }
+        }
+
+    override suspend fun complete(completions: List<Completion>) {
+        if (completions.isEmpty()) return
+        val now = wall.millis()
+        db.withWriteTransaction {
+            for (c in completions) dao.complete(c.fp.hex, c.node, c.nodeKey, c.payloadRef, c.outDigest, now)
+        }
+    }
+
+    override suspend fun skip(fp: ContentFp, node: String, nodeKey: String, reason: String) {
+        val now = wall.millis()
+        db.withWriteTransaction {
+            val cur = dao.item(fp.hex, node)
+            val row =
+                (cur ?: WorkItemEntity(fp.hex, node, nodeKey, WorkState.Skipped.code, reason, 0, 0, 0, null, null, Int.MAX_VALUE, now))
+                    .copy(nodeKey = nodeKey, state = WorkState.Skipped.code, skipReason = reason, leaseUntil = 0, updatedAt = now)
+            dao.upsertItems(listOf(row))
+        }
+    }
+
+    override suspend fun fail(fp: ContentFp, node: String, crashAttributed: Boolean): WorkState =
+        db.withWriteTransaction {
+            val cur = dao.item(fp.hex, node) ?: return@withWriteTransaction WorkState.Failed
+            val attempts = cur.attempts + 1
+            val crashes = cur.crashes + if (crashAttributed) 1 else 0
+            val next =
+                when {
+                    crashes >= LedgerPolicy.CRASHES_TO_QUARANTINE -> WorkState.Quarantined
+                    attempts >= LedgerPolicy.MAX_ATTEMPTS -> WorkState.Failed
+                    else -> WorkState.Queued
+                }
+            dao.upsertItems(listOf(cur.copy(state = next.code, attempts = attempts, crashes = crashes, leaseUntil = 0, updatedAt = wall.millis())))
+            next
+        }
+
+    override suspend fun release(fp: ContentFp, node: String) {
+        dao.release(fp.hex, node)
+    }
+
+    override suspend fun get(fp: ContentFp, node: String): WorkItem? = dao.item(fp.hex, node)?.toItem()
+
+    override suspend fun fingerprintOf(asset: AssetId): ContentFp? = dao.fingerprintOf(asset.value)?.let { ContentFp(it) }
+
+    override suspend fun assetsFor(fp: ContentFp): List<Long> = dao.assetsFor(fp.hex)
+
+    override suspend fun pendingCount(node: String): Int = dao.pending(node)
+
+    override suspend fun unfingerprintedCount(): Int = dao.unfingerprintedCount()
+
+    override suspend fun coverage(node: String): CoverageCounts =
+        CoverageCounts(
+            done = dao.countAssetsIn(node, DONE_STATES),
+            failed = dao.countAssetsIn(node, FAILED_STATES),
+            total = dao.assetCount(),
+        )
+
+    override suspend fun maxPayloadRef(node: String): Long = dao.maxPayloadRef(node) ?: -1L
+
+    override suspend fun forget(assets: List<AssetId>) {
+        db.withWriteTransaction {
+            for (a in assets) {
+                val fp = dao.fingerprintOf(a.value)
+                dao.deleteAsset(a.value)
+                if (fp != null && dao.assetsFor(fp).isEmpty()) dao.deleteItemsFor(fp)
+            }
+        }
+    }
+
+    /** Fallback ref lookup for the `:ml` process (requests normally carry refs). */
+    suspend fun ref(asset: AssetId): AssetRef? = dao.asset(asset.value)?.toRef()
+
+    private companion object {
+        val DONE_STATES = listOf(WorkState.Done.code, WorkState.Skipped.code)
+        val FAILED_STATES = listOf(WorkState.Failed.code, WorkState.Quarantined.code)
+    }
+}
+
+private fun AssetRef.toEntity(rank: Int, fp: String?, fpLease: Long) =
+    MlAssetEntity(
+        assetId = id.value,
+        uri = uri,
+        revision = revision,
+        sizeBytes = sizeBytes,
+        modifiedMillis = modifiedMillis,
+        orientation = orientationDegrees,
+        mime = mimeType,
+        thumb = thumbnailPath,
+        screenshot = isScreenshot,
+        width = width,
+        height = height,
+        rank = rank,
+        fp = fp,
+        fpLeaseUntil = fpLease,
+    )
+
+private fun MlAssetEntity.toRef() =
+    AssetRef(AssetId(assetId), uri, revision, sizeBytes, modifiedMillis, orientation, mime, thumb, screenshot, width, height)
+
+private fun WorkItemEntity.toItem() =
+    WorkItem(
+        fp = ContentFp(assetFp),
+        node = node,
+        nodeKey = nodeKey,
+        state = WorkState.of(state),
+        attempts = attempts,
+        crashes = crashes,
+        leaseUntilMillis = leaseUntil,
+        payloadRef = payloadRef,
+        outDigest = outDigest,
+        skipReason = skipReason,
+        rank = rank,
+    )

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photo understanding notification copy: docs/design/notifications.md section 5.1. -->
+<resources>
+    <string name="ml_channel_understanding">Photo understanding</string>
+    <string name="ml_channel_understanding_description">Shown only while you asked Gallery to finish understanding your photos now.</string>
+    <string name="ml_understanding_title">Understanding your photos</string>
+    <string name="ml_understanding_text_charging">%1$s of %2$s. Runs only while charging.</string>
+    <string name="ml_understanding_text_battery">%1$s of %2$s. Pauses below %3$d%% battery.</string>
+    <string name="ml_understanding_public_text">In progress</string>
+    <string name="ml_action_pause">Pause</string>
+    <string name="ml_waiting_charger_title">Continues when charging</string>
+    <string name="ml_waiting_text">%1$s of %2$s done. Search already works for these.</string>
+    <string name="ml_thermal_title">Paused to keep your phone cool</string>
+    <string name="ml_thermal_text">%1$s of %2$s done. Continues on its own when it cools down.</string>
+    <string name="ml_paused_title">Photo understanding paused</string>
+    <string name="ml_paused_text">%1$s of %2$s done. Resume here or from Explore.</string>
+    <string name="ml_finished_title">Your photos are ready to search</string>
+    <string name="ml_finished_text">%1$s photos understood, including people and text.</string>
+    <string name="ml_public_name">Photo understanding</string>
+    <string name="ml_public_waiting">Waiting</string>
+    <string name="ml_public_paused">Paused</string>
+    <string name="ml_public_finished">Finished</string>
+</resources>

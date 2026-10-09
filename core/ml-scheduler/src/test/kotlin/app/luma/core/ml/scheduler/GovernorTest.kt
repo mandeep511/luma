@@ -1,0 +1,134 @@
+package app.luma.core.ml.scheduler
+
+import app.luma.core.ml.api.BulkContext
+import app.luma.core.ml.api.GovernorMode
+import app.luma.core.ml.api.IndexPolicy
+import app.luma.core.ml.api.UiSignal
+import app.luma.core.model.WaitReason
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GovernorTest {
+    private var now = 10 * SEC
+    private val g = Governor(MonoClock { now })
+
+    private fun charging() = g.onSystem(SystemSignal.Power(true, 80, powerSave = false, deviceIdle = false))
+
+    @Test
+    fun touchIsFeedForwardAndStillNeedsHysteresis() {
+        assertEquals(GovernorMode.Still, g.mode(now))
+        g.onUi(UiSignal.TouchDown(now))
+        assertEquals(GovernorMode.Gesture, g.mode(now))
+        g.onUi(UiSignal.TouchUp(now))
+        now += 100 * MS
+        assertEquals(GovernorMode.Animating, g.mode(now))
+        now += 60 * MS
+        assertEquals(GovernorMode.Still, g.mode(now))
+        g.onUi(UiSignal.FrameActivity(now))
+        now += 200 * MS
+        assertEquals(GovernorMode.Animating, g.mode(now))
+        now += 60 * MS
+        assertEquals(GovernorMode.Still, g.mode(now))
+    }
+
+    @Test
+    fun quantumCapsByMode() {
+        charging()
+        g.onSystem(SystemSignal.FirstIndexDone(true))
+        assertTrue(g.admits(JobClass.C3, Lane.CpuLittle, 25 * MS, 0, now))
+        assertFalse("over the 30 ms Still cap", g.admits(JobClass.C3, Lane.CpuLittle, 31 * MS, 0, now))
+        assertFalse("bulk never on GPU while visible", g.admits(JobClass.C3, Lane.Gpu, 1 * MS, 0, now))
+        g.onUi(UiSignal.TouchDown(now))
+        assertFalse(g.admits(JobClass.C1, Lane.CpuLittle, 1 * MS, 0, now))
+        assertTrue("C0 always on CPU", g.admits(JobClass.C0, Lane.CpuBig, 500 * MS, 0, now))
+    }
+
+    @Test
+    fun backgroundBulkNeedsAnExecutionWindow() {
+        charging()
+        g.onUi(UiSignal.AppVisible(false))
+        assertFalse(g.admits(JobClass.C3, Lane.Gpu, 100 * MS, 0, now))
+        g.openWindow(BulkContext.Worker)
+        assertTrue(g.admits(JobClass.C3, Lane.Gpu, 200 * MS, 0, now))
+        assertFalse("over the 250 ms Background cap", g.admits(JobClass.C3, Lane.Gpu, 300 * MS, 0, now))
+        g.closeWindow(BulkContext.Worker)
+        assertFalse(g.admits(JobClass.C3, Lane.Gpu, 100 * MS, 0, now))
+    }
+
+    @Test
+    fun dutyCycleFormula() {
+        g.onSystem(SystemSignal.Thermal(0.4f, severe = false))
+        g.onSystem(SystemSignal.Power(false, 80, powerSave = false, deviceIdle = false))
+        assertEquals(0.5f, g.dutyCycle(), 1e-4f)
+        charging()
+        g.onSystem(SystemSignal.Thermal(0.675f, severe = false))
+        assertEquals(0.5f, g.dutyCycle(), 1e-3f)
+        g.onSystem(SystemSignal.Power(true, 80, powerSave = true, deviceIdle = false))
+        assertEquals(0f, g.dutyCycle(), 0f)
+    }
+
+    @Test
+    fun hotPhoneRunsOnlyInteractive() {
+        charging()
+        g.onSystem(SystemSignal.Thermal(0.9f, severe = false))
+        assertFalse(g.admits(JobClass.C1, Lane.CpuLittle, 1 * MS, 0, now))
+        assertFalse(g.admits(JobClass.C3, Lane.CpuLittle, 1 * MS, 0, now))
+        assertTrue(g.admits(JobClass.C0, Lane.CpuLittle, 1 * MS, 0, now))
+    }
+
+    @Test
+    fun overrunHalvesTheBatchAndThreeSuspectsBanTheLane() {
+        val s = StreamId("embed.image")
+        assertEquals(16, g.batchLimit(s))
+        g.onQuantumStart(Lane.CpuLittle, JobClass.C3, s, now)
+        g.onQuantumEnd(Lane.CpuLittle, JobClass.C3, s, now, now + 20 * MS)
+        g.onUi(UiSignal.FrameOverrun(now + 5 * MS, now + 21 * MS))
+        assertEquals(8, g.batchLimit(s))
+        assertTrue("cap shrinks 25%", g.laneCapNanos(Lane.CpuLittle, GovernorMode.Still, now) < 30 * MS)
+        repeat(2) { i ->
+            val t = now + (i + 1) * SEC
+            g.onQuantumStart(Lane.CpuLittle, JobClass.C3, s, t)
+            g.onQuantumEnd(Lane.CpuLittle, JobClass.C3, s, t, t + 20 * MS)
+            now = t + 25 * MS
+            g.onUi(UiSignal.FrameOverrun(t + 5 * MS, t + 21 * MS))
+        }
+        assertTrue(g.isLaneBanned(Lane.CpuLittle))
+        // Released after a Still -> Gesture -> Still cycle.
+        g.onUi(UiSignal.TouchDown(now))
+        g.mode(now)
+        g.onUi(UiSignal.TouchUp(now))
+        now += SEC
+        g.mode(now)
+        assertFalse(g.isLaneBanned(Lane.CpuLittle))
+    }
+
+    @Test
+    fun additiveIncreaseAfterCleanQuanta() {
+        val s = StreamId("detect.obj")
+        g.onQuantumStart(Lane.CpuLittle, JobClass.C3, s, now)
+        g.onUi(UiSignal.FrameOverrun(now, now + MS))
+        g.onQuantumEnd(Lane.CpuLittle, JobClass.C3, s, now, now + 2 * MS)
+        val after = g.batchLimit(s)
+        g.onQuantumStart(Lane.CpuLittle, JobClass.C3, s, now + SEC)
+        g.onQuantumEnd(Lane.CpuLittle, JobClass.C3, s, now + SEC, now + SEC + MS)
+        assertEquals(after + 1, g.batchLimit(s))
+    }
+
+    @Test
+    fun bulkPowerPolicy() {
+        val p = IndexPolicy(batteryThresholdPercent = 50)
+        assertEquals(WaitReason.Charger, BulkPowerPolicy.waitReason(false, 90, false, false, firstIndexDone = false, policy = p))
+        assertNull(BulkPowerPolicy.waitReason(true, 10, false, false, firstIndexDone = false, policy = p))
+        assertNull(BulkPowerPolicy.waitReason(false, 60, false, false, firstIndexDone = true, policy = p))
+        assertEquals(WaitReason.BatteryLow, BulkPowerPolicy.waitReason(false, 40, false, false, true, p))
+        assertEquals(WaitReason.PowerSaver, BulkPowerPolicy.waitReason(true, 90, true, false, true, p))
+        assertEquals(WaitReason.Thermal, BulkPowerPolicy.waitReason(true, 90, false, true, true, p))
+        assertEquals(
+            WaitReason.Charger,
+            BulkPowerPolicy.waitReason(false, 90, false, false, true, p.copy(onlyWhileCharging = true)),
+        )
+    }
+}

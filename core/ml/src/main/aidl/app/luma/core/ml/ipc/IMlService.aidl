@@ -1,0 +1,40 @@
+package app.luma.core.ml.ipc;
+
+import app.luma.core.ml.ipc.IMlCallback;
+import app.luma.core.ml.ipc.IMlStatusListener;
+
+/**
+ * The `:ml` control channel (ml-runtime.md section 12). Binder carries control messages only:
+ * ids, regions, task kinds, priorities, supersession keys. Pixels and tensors never cross it; the
+ * `:ml` process reads media itself, and large payloads move through SharedMemory.
+ *
+ * Versioned: clients check protocolVersion() == Wire.VERSION after binding.
+ * Synchronous methods are called from background threads only, never the main thread.
+ */
+interface IMlService {
+    int protocolVersion();
+
+    oneway void submit(long requestId, in Bundle request, IMlCallback callback);
+    oneway void cancel(long requestId);
+
+    oneway void hint(long leaseId, in byte[] hint, long ttlMillis);
+    oneway void renewHint(long leaseId, long ttlMillis);
+    oneway void closeHint(long leaseId);
+
+    oneway void signal(in byte[] signal);
+
+    /** Returns after the plan is durable in the ledger. */
+    void enqueueBulk(in Bundle plan);
+    void forget(in long[] assets);
+    void setHidden(in long[] assets, boolean hidden);
+    void setBulkPaused(boolean paused);
+    void setIndexPolicy(in byte[] policy);
+    long openBulkWindow(int context);
+    void closeBulkWindow(long token);
+
+    /** A model pack was downloaded, verified or deleted: refresh residency disk levels. */
+    void refreshModels();
+
+    void registerStatus(IMlStatusListener listener);
+    void unregisterStatus(IMlStatusListener listener);
+}

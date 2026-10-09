@@ -1,0 +1,168 @@
+package app.luma.core.ml.pipeline
+
+import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.net.Uri
+import app.luma.core.ml.api.AssetRef
+import app.luma.core.ml.models.Geometry
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Decode and preprocessing for the `:ml` process (section 3.1-3.2). Runs only inside Decode-lane
+ * quanta. The cheapest decode is the one the grid already did: the disk thumbnail is used
+ * whenever it is at least the needed size; otherwise ImageDecoder decodes straight to the target
+ * size (DCT downscale), software allocator, EXIF orientation applied.
+ */
+class ImageSource(private val resolver: ContentResolver) {
+    /** Bitmap whose longer side is about [maxSide] (never upscaled). Caller recycles it. */
+    fun decode(ref: AssetRef, maxSide: Int): Bitmap {
+        ref.thumbnailPath?.let { path ->
+            val f = File(path)
+            if (f.isFile) {
+                val thumb = decodeSource(ImageDecoder.createSource(f), maxSide)
+                if (max(thumb.width, thumb.height) >= minOf(maxSide, max(ref.width, ref.height))) return thumb
+                thumb.recycle()
+            }
+        }
+        return decodeSource(ImageDecoder.createSource(resolver, Uri.parse(ref.uri)), maxSide)
+    }
+
+    private fun decodeSource(src: ImageDecoder.Source, maxSide: Int): Bitmap =
+        ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            val longer = max(w, h)
+            if (longer > maxSide) {
+                val s = maxSide.toFloat() / longer
+                decoder.setTargetSize((w * s).roundToInt().coerceAtLeast(1), (h * s).roundToInt().coerceAtLeast(1))
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+        }
+
+    /**
+     * Encoded bytes for the LiteRT-LM image input (it scales/patchifies internally): the grid
+     * thumbnail file as-is when present, else a [maxSide] JPEG re-encode.
+     */
+    fun encodedForEmbedding(ref: AssetRef, maxSide: Int = 512): ByteArray {
+        ref.thumbnailPath?.let { path ->
+            val f = File(path)
+            if (f.isFile && f.length() < 2L * 1024 * 1024) return f.readBytes()
+        }
+        val bmp = decode(ref, maxSide)
+        try {
+            val out = ByteArrayOutputStream(64 * 1024)
+            bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            return out.toByteArray()
+        } finally {
+            bmp.recycle()
+        }
+    }
+}
+
+/** Fixed-size float buffers reused across quanta (no per-asset churn in the `:ml` heap). */
+object FloatPool {
+    private val free = HashMap<Int, ArrayDeque<FloatArray>>()
+
+    @Synchronized
+    fun take(size: Int): FloatArray = free[size]?.removeFirstOrNull() ?: FloatArray(size)
+
+    @Synchronized
+    fun give(a: FloatArray) {
+        val q = free.getOrPut(a.size) { ArrayDeque() }
+        if (q.size < 4) q.addLast(a)
+    }
+
+    @Synchronized
+    fun clear() = free.clear()
+}
+
+/** Letterbox mapping from model input pixels back to normalized image coordinates. */
+class Letterbox(val scale: Float, val padX: Float, val padY: Float, val srcW: Int, val srcH: Int) {
+    fun normX(x: Float): Float = ((x - padX) / scale / srcW).coerceIn(0f, 1f)
+
+    fun normY(y: Float): Float = ((y - padY) / scale / srcH).coerceIn(0f, 1f)
+}
+
+object Tensors {
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /** Aspect-preserving letterbox into a [size]^2 canvas (grey pad), RGB 0..1 NHWC. */
+    fun letterboxRgb01(src: Bitmap, size: Int, out: FloatArray): Letterbox {
+        val s = size.toFloat() / max(src.width, src.height)
+        val w = (src.width * s).roundToInt()
+        val h = (src.height * s).roundToInt()
+        val px = (size - w) / 2f
+        val py = (size - h) / 2f
+        val canvasBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(canvasBmp)
+        canvas.drawColor(0xFF727272.toInt())
+        canvas.drawBitmap(src, Matrix().apply { setScale(s, s); postTranslate(px, py) }, paint)
+        val pixels = IntArray(size * size)
+        canvasBmp.getPixels(pixels, 0, size, 0, 0, size, size)
+        canvasBmp.recycle()
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            out[i * 3] = ((p shr 16) and 0xff) / 255f
+            out[i * 3 + 1] = ((p shr 8) and 0xff) / 255f
+            out[i * 3 + 2] = (p and 0xff) / 255f
+        }
+        return Letterbox(s, px, py, src.width, src.height)
+    }
+
+    /**
+     * Stretched resize to [size]^2, NCHW, `(v/255 - mean) / std` per channel ([bgr] swaps order,
+     * [raw255] skips normalization: YuNet wants BGR 0..255).
+     */
+    fun nchw(src: Bitmap, size: Int, out: FloatArray, mean: FloatArray, std: FloatArray, bgr: Boolean = false, raw255: Boolean = false) {
+        val scaled = if (src.width == size && src.height == size) src else Bitmap.createScaledBitmap(src, size, size, true)
+        val pixels = IntArray(size * size)
+        scaled.getPixels(pixels, 0, size, 0, 0, size, size)
+        if (scaled !== src) scaled.recycle()
+        fillNchw(pixels, size * size, out, mean, std, bgr, raw255)
+    }
+
+    internal fun fillNchw(pixels: IntArray, plane: Int, out: FloatArray, mean: FloatArray, std: FloatArray, bgr: Boolean, raw255: Boolean) {
+        for (i in 0 until plane) {
+            val p = pixels[i]
+            val r = ((p shr 16) and 0xff).toFloat()
+            val g = ((p shr 8) and 0xff).toFloat()
+            val b = (p and 0xff).toFloat()
+            val c0 = if (bgr) b else r
+            val c2 = if (bgr) r else b
+            if (raw255) {
+                out[i] = c0
+                out[plane + i] = g
+                out[2 * plane + i] = c2
+            } else {
+                out[i] = (c0 / 255f - mean[0]) / std[0]
+                out[plane + i] = (g / 255f - mean[1]) / std[1]
+                out[2 * plane + i] = (c2 / 255f - mean[2]) / std[2]
+            }
+        }
+    }
+
+    /** ArcFace alignment: similarity warp of 5 landmarks (source pixels) onto the 112 template. */
+    fun alignedFace(src: Bitmap, landmarks: FloatArray, out: FloatArray) {
+        val t = Geometry.similarity(landmarks, Geometry.ARCFACE_TEMPLATE)
+        val m = Matrix()
+        m.setValues(floatArrayOf(t[0], -t[1], t[2], t[1], t[0], t[3], 0f, 0f, 1f))
+        val crop = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
+        Canvas(crop).drawBitmap(src, m, paint)
+        nchw(crop, 112, out, HALF, HALF)
+        crop.recycle()
+    }
+
+    val IMAGENET_MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
+    val IMAGENET_STD = floatArrayOf(0.229f, 0.224f, 0.225f)
+    val HALF = floatArrayOf(0.5f, 0.5f, 0.5f)
+    val ZERO = floatArrayOf(0f, 0f, 0f)
+    val ONE = floatArrayOf(1f, 1f, 1f)
+}

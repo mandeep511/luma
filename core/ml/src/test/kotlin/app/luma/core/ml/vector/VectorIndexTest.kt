@@ -1,0 +1,113 @@
+package app.luma.core.ml.vector
+
+import app.luma.core.ml.api.AssetSet
+import app.luma.core.ml.api.Scope
+import java.io.File
+import java.nio.file.Files
+import kotlin.math.sqrt
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VectorIndexTest {
+    private val dims = 256
+
+    private fun dir(): File = Files.createTempDirectory("vec").toFile()
+
+    private fun randomUnit(r: Random): FloatArray {
+        val v = FloatArray(dims) { (r.nextFloat() - 0.5f) }
+        val n = sqrt(v.sumOf { (it * it).toDouble() }).toFloat()
+        for (i in v.indices) v[i] /= n
+        return v
+    }
+
+    private fun fill(index: VectorIndex, n: Int, seed: Int = 1): List<FloatArray> {
+        val r = Random(seed)
+        return List(n) { i -> randomUnit(r).also { index.append(listOf(i.toLong() + 1), it) } }
+    }
+
+    @Test
+    fun exactQueryRanksItselfFirstThroughAllThreeStages() {
+        val index = VectorIndex(dir(), dims, segmentRows = 1_024, stageA = 300, stageB = 50)
+        index.recover(0)
+        val vs = fill(index, 3_000) // > stageA, so stage A runs; spans 3 segments
+        var coarse = 0
+        val hits = index.search(vs[1234], Scope.All, 10, onCoarse = { coarse = it.size })
+        assertEquals(1235L, hits.idAt(0))
+        assertEquals(10, coarse)
+        assertTrue(hits.scoreAt(0) > 0.9f)
+    }
+
+    @Test
+    fun hiddenAndForgottenAreNeverScored() {
+        val index = VectorIndex(dir(), dims)
+        index.recover(0)
+        val vs = fill(index, 100)
+        index.setHidden(listOf(5L), hide = true)
+        assertTrue((0 until index.search(vs[4], Scope.All, 100).size).none { index.search(vs[4], Scope.All, 100).idAt(it) == 5L })
+        index.setHidden(listOf(5L), hide = false)
+        assertEquals(5L, index.search(vs[4], Scope.All, 1).idAt(0))
+        index.forget(listOf(5L))
+        assertNull(index.vectorOf(5L))
+        assertFalse(index.search(vs[4], Scope.All, 100).idsCopy().contains(5L))
+    }
+
+    @Test
+    fun scopeFiltersExactly() {
+        val index = VectorIndex(dir(), dims)
+        index.recover(0)
+        val vs = fill(index, 200)
+        val allow = AssetSet.of(longArrayOf(10, 20, 30))
+        val hits = index.search(vs[9], Scope(allow = allow), 10)
+        assertEquals(setOf(10L, 20L, 30L), hits.idsCopy().toSet())
+        assertEquals(10L, hits.idAt(0))
+        val denied = index.search(vs[9], Scope(deny = AssetSet.of(longArrayOf(10))), 1)
+        assertTrue(denied.idAt(0) != 10L)
+    }
+
+    @Test
+    fun recoveryTruncatesTheUncommittedTailAndKeepsMasks() {
+        val d = dir()
+        val index = VectorIndex(d, dims, segmentRows = 64)
+        index.recover(0)
+        val vs = fill(index, 150)
+        index.setHidden(listOf(3L), hide = true)
+        index.flush()
+        // The ledger committed only the first 100 rows; 50 are an orphan WAL tail.
+        val reopened = VectorIndex(d, dims, segmentRows = 64)
+        reopened.recover(100)
+        assertEquals(100, reopened.size)
+        assertNull(reopened.vectorOf(120L))
+        assertTrue(reopened.vectorOf(50L) != null)
+        assertNull("hidden survives restart", reopened.vectorOf(3L))
+        assertEquals(50L, reopened.search(vs[49], Scope.All, 1).idAt(0))
+    }
+
+    @Test
+    fun reembeddingTombstonesTheOldRow() {
+        val index = VectorIndex(dir(), dims)
+        index.recover(0)
+        val r = Random(3)
+        val a = randomUnit(r)
+        val b = randomUnit(r)
+        index.append(listOf(7L), a)
+        index.append(listOf(7L), b)
+        val hits = index.search(a, Scope.All, 10)
+        assertEquals(1, hits.idsCopy().count { it == 7L })
+    }
+
+    @Test
+    fun int8RoundTripStaysCloseToFp32() {
+        val index = VectorIndex(dir(), dims)
+        index.recover(0)
+        val v = fill(index, 1)[0]
+        val back = index.vectorOf(1L)!!
+        var dot = 0f
+        for (i in 0 until dims) dot += v[i] * back[i]
+        val n = sqrt(back.sumOf { (it * it).toDouble() }).toFloat()
+        assertTrue("cosine ${dot / n}", dot / n > 0.99f)
+    }
+}

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  :core:ml contributes the `:ml` process (ml-runtime.md section 12, decision D1) and the explicit
+  "Finish now" foreground service (D2). Background indexing uses WorkManager and posts no
+  notification. INTERNET (model pack downloads) is deliberately NOT declared here: the app
+  manifest adds it together with the model-download feature (see core/ml/WIRING.md).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- API 35+: Finish now runs as mediaProcessing (6 h per 24 h). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <!-- API 34 only (mediaProcessing does not exist there): dataSync fallback type. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- The Finish-now progress notification (notifications.md section 5.1). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- Bound control channel. Not exported: same-app callers only. -->
+        <service
+            android:name="app.luma.core.ml.service.MlService"
+            android:exported="false"
+            android:process=":ml" />
+
+        <!-- Explicit, user-started long run. Shares the `:ml` process with the runtime. -->
+        <service
+            android:name="app.luma.core.ml.service.FinishNowService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync"
+            android:process=":ml" />
+    </application>
+</manifest>

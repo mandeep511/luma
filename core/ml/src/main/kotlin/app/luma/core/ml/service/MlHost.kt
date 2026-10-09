@@ -1,0 +1,184 @@
+package app.luma.core.ml.service
+
+import android.app.ActivityManager
+import android.content.Context
+import app.luma.core.ml.ledger.MlDatabase
+import app.luma.core.ml.ledger.RoomWorkLedger
+import app.luma.core.ml.models.ArcFaceEmbedder
+import app.luma.core.ml.models.BiRefNetMatte
+import app.luma.core.ml.models.EdgeTamSegmenter
+import app.luma.core.ml.models.EmbeddingGemmaSlot
+import app.luma.core.ml.models.MagicTouchSegmenter
+import app.luma.core.ml.models.ModelPackManager
+import app.luma.core.ml.models.ModelSlot
+import app.luma.core.ml.models.SlotHost
+import app.luma.core.ml.models.YuNetFaceDetector
+import app.luma.core.ml.models.Yolo26Detector
+import app.luma.core.ml.pipeline.AndroidTaskExecutor
+import app.luma.core.ml.pipeline.BlobStore
+import app.luma.core.ml.pipeline.DetectFacesExecutor
+import app.luma.core.ml.pipeline.DetectObjectsExecutor
+import app.luma.core.ml.pipeline.EmbedFacesExecutor
+import app.luma.core.ml.pipeline.EmbedImageExecutor
+import app.luma.core.ml.pipeline.ImageSource
+import app.luma.core.ml.pipeline.RefCache
+import app.luma.core.ml.pipeline.SampledFingerprinter
+import app.luma.core.ml.scheduler.AnalysisDag
+import app.luma.core.ml.scheduler.ContentFp
+import app.luma.core.ml.scheduler.CostModel
+import app.luma.core.ml.scheduler.Lane
+import app.luma.core.ml.scheduler.MemoryBudget
+import app.luma.core.ml.scheduler.MemoryReading
+import app.luma.core.ml.scheduler.MlRuntime
+import app.luma.core.ml.scheduler.MonoClock
+import app.luma.core.ml.scheduler.ResidencyManager
+import app.luma.core.ml.scheduler.RuntimePrefs
+import app.luma.core.ml.scheduler.UsePredictor
+import app.luma.core.ml.scheduler.WallClock
+import app.luma.core.ml.vector.VectorIndex
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * The object graph of the process that hosts the runtime: the `:ml` process normally, or the UI
+ * process in single-process fallback mode (section 12). Built by hand (no Metro in `:ml`, which
+ * never builds the app graph). Construction is cheap; [start] does recovery off the main thread.
+ */
+class MlHost private constructor(private val context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val ready = CompletableDeferred<Unit>()
+
+    private val lanes = LaneThreads()
+    private val db = MlDatabase.open(context)
+    val ledger = RoomWorkLedger(db)
+    val packs = ModelPackManager(File(context.filesDir, "models"))
+    private val dataDir = context.noBackupFilesDir
+    private val flight = FlightRecorder(File(dataDir, "ml-flight.bin"))
+    private val exits = ExitHistory(context).read(context.packageName + ":ml")
+    val semanticIndex = VectorIndex(File(dataDir, "vec/semantic-256"), dims = 256)
+    val faceIndex = VectorIndex(File(dataDir, "vec/face-512"), dims = 512)
+    private val blobs = BlobStore(File(dataDir, "ml-blobs"))
+    val refs = RefCache { ledger.ref(it) }
+    private val costs = CostModel()
+
+    // Pixel 9 first: LiteRT-LM GPU backend for EmbeddingGemma (427 MB vs 694 MB on CPU).
+    private val embedding = EmbeddingGemmaSlot(packs, gpu = true)
+    private val slots: List<ModelSlot> =
+        listOf(
+            embedding,
+            Yolo26Detector(packs),
+            YuNetFaceDetector(packs),
+            ArcFaceEmbedder(packs),
+            EdgeTamSegmenter(packs),
+            BiRefNetMatte(packs),
+            MagicTouchSegmenter(context, packs),
+        )
+    private val slotMap = slots.associateBy { it.id }
+
+    private val clock = MonoClock.System
+    private val predictor = UsePredictor(clock)
+    private val memory = initialMemory()
+    val residency =
+        ResidencyManager(
+            SlotHost(slotMap),
+            predictor,
+            MemoryBudget.compute(memory),
+            // 4 GB devices, or repeated `:ml` deaths this week: single-heavy-model mode (section 9).
+            singleHeavy = MemoryBudget.singleHeavy(memory.totalMem) || exits.deathsThisWeek >= 2,
+        ).also { r -> slots.forEach { r.register(it.descriptor) } }
+
+    private val executor =
+        AndroidTaskExecutor(ImageSource(context.contentResolver), refs, semanticIndex, faceIndex, slotMap)
+
+    val runtime: MlRuntime =
+        MlRuntime(
+            scope = scope,
+            control = Dispatchers.Default,
+            conductorDispatcher = lanes.conductor,
+            lanes = lanes,
+            // No NPU path is wired yet (Tensor NPU builds need calibration first).
+            enabledLanes = setOf(Lane.Gpu, Lane.CpuBig, Lane.CpuLittle, Lane.Decode, Lane.Net),
+            clock = clock,
+            wall = WallClock.System,
+            executor = executor,
+            bulkExecutors =
+                listOf(
+                    EmbedImageExecutor(ImageSource(context.contentResolver), embedding, semanticIndex, costs, flight, gpu = true),
+                    DetectObjectsExecutor(ImageSource(context.contentResolver), slotMap.getValue(app.luma.core.ml.models.SlotIds.Objects) as Yolo26Detector, blobs, costs),
+                    DetectFacesExecutor(executor, blobs),
+                    EmbedFacesExecutor(ImageSource(context.contentResolver), slotMap.getValue(app.luma.core.ml.models.SlotIds.FaceEmbed) as ArcFaceEmbedder, blobs, faceIndex),
+                ),
+            fingerprinter = SampledFingerprinter(context.contentResolver),
+            ledger = ledger,
+            residency = residency,
+            predictor = predictor,
+            costs = costs,
+            prefs = SharedPrefsRuntimePrefs(context),
+            tracer = AndroidMlTracer,
+        )
+
+    private val monitor =
+        SystemMonitor(context, onSignal = runtime::onSystem, onMemory = runtime::updateMemory).also {
+            it.lmkPenalty = if (exits.lmkRecently) 0.7f else 1f
+        }
+
+    private fun initialMemory(): MemoryReading {
+        val am = context.getSystemService(ActivityManager::class.java)
+        val info = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(info)
+        return MemoryReading(info.totalMem, info.availMem, info.threshold, if (exits.lmkRecently) 0.7f else 1f)
+    }
+
+    private fun start() {
+        scope.launch(Dispatchers.IO) {
+            // WAL recovery: truncate vectors past the last committed seq (section 1.6).
+            semanticIndex.recover((ledger.maxPayloadRef(AnalysisDag.EMBED_IMAGE) + 1).toInt())
+            faceIndex.recover((ledger.maxPayloadRef(AnalysisDag.EMBED_FACES) + 1).toInt())
+            // Crash attribution: what was in flight when a native crash killed us.
+            flight.previous?.let { (fp, node) ->
+                if (exits.nativeCrashLast) ledger.fail(ContentFp(fp), node, crashAttributed = true)
+            }
+            flight.clear()
+            runtime.start()
+            monitor.start(scope) { true }
+            ready.complete(Unit)
+        }
+    }
+
+    /** A model pack changed on disk (downloaded, verified, deleted). */
+    fun refreshModels() {
+        for (s in slots) residency.refreshDisk(s.id)
+    }
+
+    companion object {
+        @Volatile private var instance: MlHost? = null
+
+        fun get(context: Context): MlHost =
+            instance
+                ?: synchronized(this) {
+                    instance ?: MlHost(context.applicationContext).also {
+                        instance = it
+                        it.start()
+                    }
+                }
+    }
+}
+
+/** `firstIndexDone` persisted in the hosting process's own prefs file. */
+internal class SharedPrefsRuntimePrefs(context: Context) : RuntimePrefs {
+    private val prefs = context.getSharedPreferences("luma_ml_runtime", Context.MODE_PRIVATE)
+
+    override var firstIndexDone: Boolean
+        get() = prefs.getBoolean(KEY_FIRST, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_FIRST, value).apply()
+        }
+
+    private companion object {
+        const val KEY_FIRST = "first_index_done"
+    }
+}

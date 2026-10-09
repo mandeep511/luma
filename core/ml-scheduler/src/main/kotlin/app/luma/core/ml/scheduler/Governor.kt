@@ -1,0 +1,498 @@
+package app.luma.core.ml.scheduler
+
+import app.luma.core.ml.api.BulkContext
+import app.luma.core.ml.api.GovernorMode
+import app.luma.core.ml.api.IndexPolicy
+import app.luma.core.ml.api.UiSignal
+import app.luma.core.model.WaitReason
+
+/** Signals the `:ml` process reads itself (section 4.1): thermal, power, memory. */
+public sealed interface SystemSignal {
+    /** `PowerManager.getThermalHeadroom(10)` (<= 1 Hz) and status >= SEVERE. */
+    public data class Thermal(val headroom: Float, val severe: Boolean) : SystemSignal
+
+    public data class Power(
+        val charging: Boolean,
+        val batteryPercent: Int,
+        val powerSave: Boolean,
+        val deviceIdle: Boolean,
+    ) : SystemSignal
+
+    /** `onTrimMemory(UI_HIDDEN)` / `BACKGROUND` from the `:ml` process. */
+    public data class Trim(val level: TrimLevel) : SystemSignal
+
+    public data class FirstIndexDone(val done: Boolean) : SystemSignal
+}
+
+public enum class TrimLevel {
+    UiHidden,
+    Background,
+}
+
+/**
+ * Battery/charger rule for C3 bulk in every context (D2): the first full index runs only while
+ * charging; afterwards also on battery at or above the user's threshold, with battery saver off
+ * and thermal status at most moderate.
+ */
+public object BulkPowerPolicy {
+    public fun allows(
+        charging: Boolean,
+        batteryPercent: Int,
+        powerSave: Boolean,
+        thermalSevere: Boolean,
+        firstIndexDone: Boolean,
+        policy: IndexPolicy,
+    ): Boolean = waitReason(charging, batteryPercent, powerSave, thermalSevere, firstIndexDone, policy) == null
+
+    public fun waitReason(
+        charging: Boolean,
+        batteryPercent: Int,
+        powerSave: Boolean,
+        thermalSevere: Boolean,
+        firstIndexDone: Boolean,
+        policy: IndexPolicy,
+    ): WaitReason? =
+        when {
+            thermalSevere -> WaitReason.Thermal
+            powerSave -> WaitReason.PowerSaver
+            charging -> null
+            !firstIndexDone || policy.onlyWhileCharging -> WaitReason.Charger
+            batteryPercent < policy.batteryThresholdPercent -> WaitReason.BatteryLow
+            else -> null
+        }
+}
+
+public class GovernorConfig(
+    public val stillAfterFrameNanos: Long = 250 * MS,
+    public val stillAfterTouchUpNanos: Long = 150 * MS,
+    public val dutyWindowNanos: Long = SEC,
+    public val laneShrinkFactor: Float = 0.75f,
+    public val laneShrinkNanos: Long = 30 * SEC,
+    public val suspectWindowNanos: Long = 10 * SEC,
+    public val suspectsToBan: Int = 3,
+    public val compiledBatches: IntArray = intArrayOf(1, 4, 8, 16),
+    public val speculationShare: Float = 0.15f,
+    /** Floor so the very first dwell can speculate before any interactive time accrued. */
+    public val speculationFloorNanos: Long = 300 * MS,
+    public val speculationWindowNanos: Long = 600 * SEC,
+)
+
+/**
+ * Frame-, thermal- and battery-aware governor (section 4). Not thread-safe: only the Conductor's
+ * thread calls it. All decisions are O(1) and allocation-free except the overrun ring.
+ */
+public class Governor(
+    private val clock: MonoClock,
+    public val config: GovernorConfig = GovernorConfig(),
+) {
+    // Interaction inputs.
+    private var touching = false
+    private var scrolling = false
+    private var lastTouchUpAt = Long.MIN_VALUE / 2
+    private var lastFrameAt = Long.MIN_VALUE / 2
+    private var appVisible = true
+    private var screenOn = true
+    private var vsyncNanos = 16_666_667L
+    private var lastGpuNanos = 0L
+
+    // System inputs.
+    public var thermalHeadroom: Float = 0f
+        private set
+
+    public var thermalSevere: Boolean = false
+        private set
+
+    public var charging: Boolean = false
+        private set
+
+    public var batteryPercent: Int = 100
+        private set
+
+    public var powerSave: Boolean = false
+        private set
+
+    public var firstIndexDone: Boolean = false
+        private set
+
+    public var policy: IndexPolicy = IndexPolicy()
+        private set
+
+    public var bulkPaused: Boolean = false
+
+    private val windows = IntArray(BulkContext.entries.size)
+
+    public val finishingNow: Boolean
+        get() = windows[BulkContext.FinishNow.ordinal] > 0
+
+    private val bulkWindowOpen: Boolean
+        get() = windows.any { it > 0 }
+
+    // Duty cycle per lane.
+    private val dutyWindowStart = LongArray(Lane.entries.size)
+    private val dutyUsed = LongArray(Lane.entries.size)
+
+    // Feedback (section 4.3).
+    private val laneShrinkUntil = LongArray(Lane.entries.size)
+    private val laneBanned = BooleanArray(Lane.entries.size)
+    private var banCyclePhase = 0
+    private val suspectTimes = Array(Lane.entries.size) { LongArray(config.suspectsToBan) }
+    private val suspectCursor = IntArray(Lane.entries.size)
+    private val runningStart = LongArray(Lane.entries.size) { -1 }
+    private val runningClass = arrayOfNulls<JobClass>(Lane.entries.size)
+    private val runningStream = arrayOfNulls<StreamId>(Lane.entries.size)
+    private val runningBlamed = BooleanArray(Lane.entries.size)
+    private val recent = RecentQuanta(64)
+    private val batchLimit = HashMap<StreamId, Int>()
+
+    // Speculation waste budget (section 10.9): 10 s buckets over 10 min.
+    private val specBuckets = 60
+    private val interactiveNanos = LongArray(specBuckets)
+    private val speculativeNanos = LongArray(specBuckets)
+    private var specBucketIndex = 0L
+
+    private var lastMode = GovernorMode.Still
+
+    public fun onUi(signal: UiSignal) {
+        when (signal) {
+            is UiSignal.TouchDown -> touching = true
+            is UiSignal.TouchUp -> {
+                touching = false
+                lastTouchUpAt = signal.atNanos
+            }
+            is UiSignal.ScrollStarted -> scrolling = true
+            is UiSignal.ScrollSettled -> {
+                scrolling = false
+                lastTouchUpAt = maxOf(lastTouchUpAt, signal.atNanos)
+            }
+            is UiSignal.FrameActivity -> lastFrameAt = maxOf(lastFrameAt, signal.lastFrameNanos)
+            is UiSignal.FrameOverrun -> onFrameOverrun(signal.startNanos, signal.endNanos)
+            is UiSignal.FrameGpu -> {
+                vsyncNanos = signal.vsyncPeriodNanos
+                lastGpuNanos = signal.lastGpuNanos
+            }
+            is UiSignal.AppVisible -> {
+                appVisible = signal.visible
+                if (!signal.visible) {
+                    touching = false
+                    scrolling = false
+                }
+            }
+            is UiSignal.ScreenOn -> screenOn = signal.on
+            is UiSignal.ScreenEntered -> Unit
+        }
+    }
+
+    public fun onSystem(signal: SystemSignal) {
+        when (signal) {
+            is SystemSignal.Thermal -> {
+                if (!signal.headroom.isNaN()) thermalHeadroom = signal.headroom
+                thermalSevere = signal.severe
+            }
+            is SystemSignal.Power -> {
+                charging = signal.charging
+                batteryPercent = signal.batteryPercent
+                powerSave = signal.powerSave
+            }
+            is SystemSignal.Trim -> Unit
+            is SystemSignal.FirstIndexDone -> firstIndexDone = signal.done
+        }
+    }
+
+    public fun setPolicy(policy: IndexPolicy) {
+        this.policy = policy
+    }
+
+    public fun openWindow(context: BulkContext) {
+        windows[context.ordinal]++
+    }
+
+    public fun closeWindow(context: BulkContext) {
+        if (windows[context.ordinal] > 0) windows[context.ordinal]--
+    }
+
+    public fun mode(now: Long = clock.nanos()): GovernorMode {
+        val m =
+            when {
+                !screenOn -> GovernorMode.ScreenOff
+                !appVisible -> GovernorMode.Background
+                touching || scrolling -> GovernorMode.Gesture
+                now - lastFrameAt < config.stillAfterFrameNanos ||
+                    now - lastTouchUpAt < config.stillAfterTouchUpNanos -> GovernorMode.Animating
+                else -> GovernorMode.Still
+            }
+        observe(m)
+        return m
+    }
+
+    /** Ban release: a Still -> Gesture -> Still cycle after the ban (section 4.3). */
+    private fun observe(m: GovernorMode) {
+        if (m == lastMode) return
+        lastMode = m
+        if (laneBanned.none { it }) return
+        if (banCyclePhase == 0 && m == GovernorMode.Gesture) banCyclePhase = 1
+        else if (banCyclePhase == 1 && m == GovernorMode.Still) {
+            laneBanned.fill(false)
+            banCyclePhase = 0
+        }
+    }
+
+    public fun quantumCapNanos(mode: GovernorMode): Long =
+        when (mode) {
+            GovernorMode.Gesture -> 0L
+            GovernorMode.Animating -> 8 * MS
+            GovernorMode.Still -> 30 * MS
+            GovernorMode.Background -> 250 * MS
+            GovernorMode.ScreenOff -> 1000 * MS
+        }
+
+    public fun laneCapNanos(lane: Lane, mode: GovernorMode, now: Long): Long {
+        val cap = quantumCapNanos(mode)
+        return if (now < laneShrinkUntil[lane.ordinal]) (cap * config.laneShrinkFactor).toLong()
+        else cap
+    }
+
+    /** Foreground bulk duty cycle d (section 4.2). */
+    public fun dutyCycle(): Float {
+        if (powerSave) return 0f
+        val thermal = (1f - (thermalHeadroom - 0.5f) / 0.35f).coerceIn(0f, 1f)
+        return thermal * if (charging) 1f else 0.5f
+    }
+
+    private val lowBattery: Boolean
+        get() = batteryPercent < 20 && !charging
+
+    private val visible: Boolean
+        get() = appVisible && screenOn
+
+    /** Why bulk is not running right now, or null if it may run. */
+    public fun bulkWaitReason(now: Long = clock.nanos()): WaitReason? {
+        BulkPowerPolicy.waitReason(
+                charging,
+                batteryPercent,
+                powerSave,
+                thermalSevere || thermalHeadroom > 0.85f,
+                firstIndexDone,
+                policy,
+            )
+            ?.let {
+                return it
+            }
+        val m = mode(now)
+        if (m == GovernorMode.Gesture || m == GovernorMode.Animating) return WaitReason.DeviceInUse
+        return null
+    }
+
+    /**
+     * The admission predicate (sections 1.4, 2.4, 4.2, 4.5). C0 is always admissible on CPU/NPU;
+     * everything else must fit the lane's quantum cap in the current mode.
+     */
+    public fun admits(
+        cls: JobClass,
+        lane: Lane,
+        predictedNanos: Long,
+        gpuNanos: Long,
+        now: Long,
+    ): Boolean {
+        val m = mode(now)
+        val hot = thermalSevere || thermalHeadroom > 0.85f
+        if (cls == JobClass.C0) {
+            if (lane == Lane.Gpu && visible && (m == GovernorMode.Gesture || m == GovernorMode.Animating)) {
+                // Frame-gap slotting: only if the GPU work fits the gap this frame leaves.
+                return gpuNanos <= vsyncNanos - lastGpuNanos - 2 * MS
+            }
+            return true
+        }
+        if (lane != Lane.Net && lane != Lane.Decode && laneBanned[lane.ordinal]) return false
+        // Thermal emergency or headroom > 0.85: only C0 runs (sections 4.2, 9).
+        if (hot) return false
+        if (predictedNanos > laneCapNanos(lane, m, now) && lane != Lane.Net) return false
+        return when (cls) {
+            JobClass.C0 -> true
+            JobClass.C1 ->
+                when (m) {
+                    GovernorMode.Gesture -> false
+                    GovernorMode.Animating -> lane == Lane.Npu || lane == Lane.CpuLittle || lane == Lane.Decode
+                    else -> true
+                }
+            JobClass.C2 -> {
+                if (!policy.speculationEnabled || powerSave || lowBattery) return false
+                if (m != GovernorMode.Still) return false
+                if (lane == Lane.Gpu || lane == Lane.CpuBig) return false
+                speculationAllowed(now, predictedNanos)
+            }
+            JobClass.C3 -> {
+                if (bulkPaused || powerSave || lowBattery) return false
+                if (!BulkPowerPolicy.allows(charging, batteryPercent, powerSave, hot, firstIndexDone, policy))
+                    return false
+                when (m) {
+                    GovernorMode.Gesture,
+                    GovernorMode.Animating -> false
+                    GovernorMode.Still ->
+                        (lane == Lane.CpuLittle || lane == Lane.Npu || lane == Lane.Decode) &&
+                            dutyFits(lane, predictedNanos, now)
+                    GovernorMode.Background,
+                    GovernorMode.ScreenOff -> bulkWindowOpen
+                }
+            }
+            JobClass.C4 ->
+                !bulkPaused &&
+                    charging &&
+                    (!visible) &&
+                    thermalHeadroom < 0.5f &&
+                    !thermalSevere &&
+                    bulkWindowOpen
+        }
+    }
+
+    private fun dutyFits(lane: Lane, predicted: Long, now: Long): Boolean {
+        val i = lane.ordinal
+        if (now - dutyWindowStart[i] >= config.dutyWindowNanos) {
+            dutyWindowStart[i] = now
+            dutyUsed[i] = 0
+        }
+        val budget = (dutyCycle() * config.dutyWindowNanos).toLong()
+        return dutyUsed[i] + predicted <= budget
+    }
+
+    /** Earliest time an admission decision can change without a new event (timer wake-up). */
+    public fun nextWakeAt(now: Long): Long {
+        var t = Long.MAX_VALUE
+        val stillAt = maxOf(lastFrameAt + config.stillAfterFrameNanos, lastTouchUpAt + config.stillAfterTouchUpNanos)
+        if (stillAt > now) t = minOf(t, stillAt)
+        for (i in dutyWindowStart.indices) {
+            val end = dutyWindowStart[i] + config.dutyWindowNanos
+            if (end > now) t = minOf(t, end)
+            val shrink = laneShrinkUntil[i]
+            if (shrink > now) t = minOf(t, shrink)
+        }
+        return t
+    }
+
+    public fun onQuantumStart(lane: Lane, cls: JobClass, stream: StreamId?, now: Long) {
+        runningStart[lane.ordinal] = now
+        runningClass[lane.ordinal] = cls
+        runningStream[lane.ordinal] = stream
+        runningBlamed[lane.ordinal] = false
+    }
+
+    /** Accounting after each quantum: duty cycle, waste budget, AIMD additive increase. */
+    public fun onQuantumEnd(lane: Lane, cls: JobClass, stream: StreamId?, start: Long, end: Long) {
+        val i = lane.ordinal
+        runningStart[i] = -1
+        runningClass[i] = null
+        runningStream[i] = null
+        val dur = end - start
+        if (cls == JobClass.C3 || cls == JobClass.C4) dutyUsed[i] += dur
+        rollSpec(end)
+        val b = (specBucketIndex % specBuckets).toInt()
+        when (cls) {
+            JobClass.C0,
+            JobClass.C1 -> interactiveNanos[b] += dur
+            JobClass.C2 -> speculativeNanos[b] += dur
+            else -> Unit
+        }
+        if (cls != JobClass.C0) recent.add(lane, cls, stream, start, end)
+        val blamed = runningBlamed[i]
+        runningBlamed[i] = false
+        if (stream != null && cls >= JobClass.C3 && !blamed) {
+            val limit = batchLimit[stream] ?: config.compiledBatches.last()
+            if (limit < config.compiledBatches.last()) batchLimit[stream] = limit + 1
+        }
+    }
+
+    private fun rollSpec(now: Long) {
+        val idx = now / (config.speculationWindowNanos / specBuckets)
+        while (specBucketIndex < idx) {
+            specBucketIndex++
+            val b = (specBucketIndex % specBuckets).toInt()
+            interactiveNanos[b] = 0
+            speculativeNanos[b] = 0
+            if (idx - specBucketIndex > specBuckets) specBucketIndex = idx - specBuckets
+        }
+    }
+
+    private fun speculationAllowed(now: Long, predicted: Long): Boolean {
+        rollSpec(now)
+        val inter = interactiveNanos.sum()
+        val spec = speculativeNanos.sum()
+        val allowance = maxOf((inter * config.speculationShare).toLong(), config.speculationFloorNanos)
+        return spec + predicted <= allowance
+    }
+
+    /** Feedback (section 4.3): blame the overlapping non-C0 quanta. */
+    private fun onFrameOverrun(start: Long, end: Long) {
+        val now = clock.nanos()
+        // Currently running quanta overlap if they started before the frame ended.
+        for (i in runningStart.indices) {
+            val s = runningStart[i]
+            val c = runningClass[i] ?: continue
+            if (s in 0..end && c != JobClass.C0 && !runningBlamed[i]) {
+                runningBlamed[i] = true
+                blame(Lane.entries[i], runningStream[i], now)
+            }
+        }
+        recent.forEachOverlapping(start, end) { lane, stream -> blame(lane, stream, now) }
+    }
+
+    private fun blame(lane: Lane, stream: StreamId?, now: Long) {
+        if (stream != null) {
+            val limit = batchLimit[stream] ?: config.compiledBatches.last()
+            batchLimit[stream] = maxOf(1, limit / 2)
+        }
+        val i = lane.ordinal
+        laneShrinkUntil[i] = now + config.laneShrinkNanos
+        val ring = suspectTimes[i]
+        ring[suspectCursor[i]] = now
+        suspectCursor[i] = (suspectCursor[i] + 1) % ring.size
+        if (ring.all { it != 0L && now - it <= config.suspectWindowNanos }) {
+            laneBanned[i] = true
+            banCyclePhase = 0
+            ring.fill(0L)
+        }
+    }
+
+    /**
+     * Batch for the next bulk quantum (section 5): the largest compiled shape <= the AIMD limit
+     * whose predicted p95 fits the cap.
+     */
+    public fun bulkBatch(stream: StreamId, cap: Long, predictedForBatch: (Int) -> Long): Int {
+        val limit = batchLimit[stream] ?: config.compiledBatches.last()
+        var best = 1
+        for (b in config.compiledBatches) {
+            if (b > limit) break
+            if (predictedForBatch(b) <= cap) best = b
+        }
+        return best
+    }
+
+    public fun batchLimit(stream: StreamId): Int = batchLimit[stream] ?: config.compiledBatches.last()
+
+    public fun isLaneBanned(lane: Lane): Boolean = laneBanned[lane.ordinal]
+
+    /** Ring of recently finished non-C0 quanta for overrun attribution. */
+    private class RecentQuanta(size: Int) {
+        private val lanes = arrayOfNulls<Lane>(size)
+        private val streams = arrayOfNulls<StreamId>(size)
+        private val starts = LongArray(size)
+        private val ends = LongArray(size)
+        private var cursor = 0
+
+        fun add(lane: Lane, cls: JobClass, stream: StreamId?, start: Long, end: Long) {
+            lanes[cursor] = lane
+            streams[cursor] = stream
+            starts[cursor] = start
+            ends[cursor] = end
+            cursor = (cursor + 1) % lanes.size
+        }
+
+        inline fun forEachOverlapping(start: Long, end: Long, block: (Lane, StreamId?) -> Unit) {
+            for (i in lanes.indices) {
+                val lane = lanes[i] ?: continue
+                if (starts[i] < end && ends[i] > start) {
+                    block(lane, streams[i])
+                    lanes[i] = null // blame once
+                }
+            }
+        }
+    }
+}

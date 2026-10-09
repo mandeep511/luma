@@ -1,0 +1,172 @@
+package app.luma.core.ml.models
+
+import app.luma.core.ml.api.ResidencyLevel
+import app.luma.core.ml.scheduler.Lane
+import app.luma.core.ml.scheduler.ModelDescriptor
+import app.luma.core.ml.scheduler.ModelHost
+import app.luma.core.ml.scheduler.ModelId
+import java.io.File
+
+/**
+ * A model slot (ml-runtime.md preamble): stable id, declared costs and a residency lifecycle.
+ * The scheduler only ever sees slots; candidates (YOLO26 vs RF-DETR, ArcFace vs SFace, EdgeTAM vs
+ * MobileSAM) plug in by implementing the typed sub-interface for their role.
+ *
+ * Lifecycle contract: [stepUp]/[stepDown] move exactly one [ResidencyLevel], are idempotent, and
+ * are called on the slot's lane thread (instances created there inherit its nice value). Typed
+ * inference methods are blocking and are only ever called inside a quantum on a lane thread.
+ */
+interface ModelSlot {
+    val id: ModelId
+    val version: String
+    val files: List<PackFile>
+    val descriptor: ModelDescriptor
+
+    fun stepUp(from: ResidencyLevel)
+
+    fun stepDown(from: ResidencyLevel)
+}
+
+/** embedder.semantic: EmbeddingGemma 2 text + vision, one shared 768-D space (Matryoshka). */
+interface EmbeddingModel : ModelSlot {
+    /** Unnormalized full-width embedding of [text] (prefix already applied by the caller). */
+    fun embedText(text: String): FloatArray
+
+    /** Embedding of an encoded image (JPEG/PNG/HEIF bytes; the runtime scales internally). */
+    fun embedImage(encoded: ByteArray): FloatArray
+}
+
+/** detector.object: letterboxed RGB float input, NMS-free output. */
+interface ObjectDetector : ModelSlot {
+    val inputSize: Int
+
+    /** [rgb] is `inputSize^2 * 3` floats in 0..1, NHWC. Boxes in input pixel space. */
+    fun detect(rgb: FloatArray): List<RawBox>
+}
+
+/** detector.face: boxes + 5 landmarks. */
+interface FaceDetector : ModelSlot {
+    val inputSize: Int
+
+    /** [bgr] is `3 * inputSize^2` floats 0..255, NCHW (YuNet convention). */
+    fun detect(bgr: FloatArray): List<RawFace>
+}
+
+/** embedder.face: aligned 112x112 crops -> identity vector. */
+interface FaceEmbedder : ModelSlot {
+    val dims: Int
+
+    /** [rgb] is `3 * 112 * 112` floats normalized to -1..1, NCHW. */
+    fun embed(rgb: FloatArray): FloatArray
+}
+
+/** segmenter.encoder/decoder: SAM-2 contract (encoder once per image, decoder per prompt). */
+interface Segmenter : ModelSlot {
+    val inputSize: Int
+
+    /** [rgb] is `3 * inputSize^2` normalized floats, NCHW. Returns an opaque embedding. */
+    fun encode(rgb: FloatArray): SegEmbedding
+
+    /**
+     * Points in input pixel space with labels (1 positive, 0 negative; a box is points with labels
+     * 2 and 3). Returns the best mask logits (low-res, [SegOutput.size]^2) and its IoU score.
+     */
+    fun decode(embedding: SegEmbedding, points: FloatArray, labels: IntArray): SegOutput
+}
+
+/** subject.matte: one-tap subject lift with soft alpha. */
+interface SubjectMatte : ModelSlot {
+    val inputSize: Int
+
+    /** Returns alpha 0..1 at `inputSize^2`. */
+    fun matte(rgb: FloatArray): FloatArray
+}
+
+class RawBox(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val classId: Int)
+
+class RawFace(val x: Float, val y: Float, val w: Float, val h: Float, val score: Float, val landmarks: FloatArray)
+
+/** Encoder output held in RAM for the current image only (never persisted, ~8-12 MB). */
+class SegEmbedding(val tensors: Map<String, FloatArray>, val shapes: Map<String, LongArray>) {
+    val bytes: Long
+        get() = tensors.values.sumOf { it.size * 4L }
+}
+
+class SegOutput(val logits: FloatArray, val size: Int, val score: Float)
+
+/**
+ * Base for file-backed slots: OnDisk -> Mapped checks the files, Mapped -> Prepared opens the
+ * session, Prepared -> AccelResident compiles for the accelerator (no-op on CPU), AccelResident ->
+ * Hot runs a warm-up. Downward steps release in reverse.
+ */
+abstract class FileSlot(
+    final override val id: ModelId,
+    final override val version: String,
+    final override val files: List<PackFile>,
+    private val packs: ModelPackManager,
+    lane: Lane,
+    hotBytes: Long,
+    loadNanos: Long,
+) : ModelSlot {
+    final override val descriptor: ModelDescriptor =
+        ModelDescriptor(
+            id = id,
+            version = version,
+            bytesAt = longArrayOf(0, 0, hotBytes / 8, hotBytes * 3 / 4, hotBytes * 7 / 8, hotBytes),
+            climbNanos = longArrayOf(0, 1_000_000, loadNanos, loadNanos / 4, loadNanos / 4),
+            lane = lane,
+            small = hotBytes < 30L * 1024 * 1024,
+        )
+
+    protected fun file(i: Int = 0): File = packs.fileFor(files[i])
+
+    protected abstract fun open()
+
+    protected abstract fun release()
+
+    protected open fun compile() = Unit
+
+    protected open fun warmUp() = Unit
+
+    @Synchronized
+    final override fun stepUp(from: ResidencyLevel) {
+        when (from) {
+            ResidencyLevel.Absent -> error("weights absent: ${id.value}")
+            ResidencyLevel.OnDisk -> check(files.all { packs.isVerified(it) }) { "pack not verified: ${id.value}" }
+            ResidencyLevel.Mapped -> if (!opened) {
+                open()
+                opened = true
+            }
+            ResidencyLevel.Prepared -> compile()
+            ResidencyLevel.AccelResident -> warmUp()
+            ResidencyLevel.Hot -> Unit
+        }
+    }
+
+    @Synchronized
+    final override fun stepDown(from: ResidencyLevel) {
+        if (from == ResidencyLevel.Prepared && opened) {
+            release()
+            opened = false
+        }
+    }
+
+    private var opened = false
+
+    fun diskLevel(): ResidencyLevel =
+        if (files.all { packs.isVerified(it) }) ResidencyLevel.OnDisk else ResidencyLevel.Absent
+}
+
+/** [ModelHost] over the registered slots. */
+class SlotHost(private val slots: Map<ModelId, ModelSlot>) : ModelHost {
+    override suspend fun stepUp(model: ModelId, from: ResidencyLevel) {
+        slots.getValue(model).stepUp(from)
+    }
+
+    override fun stepDown(model: ModelId, from: ResidencyLevel) {
+        slots[model]?.stepDown(from)
+    }
+
+    override fun diskLevel(model: ModelId): ResidencyLevel =
+        (slots[model] as? FileSlot)?.diskLevel() ?: ResidencyLevel.Absent
+}

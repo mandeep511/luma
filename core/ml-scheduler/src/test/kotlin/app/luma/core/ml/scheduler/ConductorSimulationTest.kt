@@ -1,0 +1,195 @@
+package app.luma.core.ml.scheduler
+
+import app.luma.core.ml.api.AssetId
+import app.luma.core.ml.api.BulkContext
+import app.luma.core.ml.api.DetectKind
+import app.luma.core.ml.api.Hint
+import app.luma.core.ml.api.MlResult
+import app.luma.core.ml.api.MlTask
+import app.luma.core.ml.api.Priority
+import app.luma.core.ml.api.ResidencyLevel
+import app.luma.core.ml.api.SupersessionKey
+import app.luma.core.ml.api.UiSignal
+import app.luma.core.ml.api.UnavailableReason
+import app.luma.core.ml.scheduler.fake.FakeModels
+import app.luma.core.model.IndexSpace
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Simulation tests on virtual time with the fake-model harness: the invariants of
+ * ml-runtime.md (I1 admission, I2 bounded preemption, I3 no lost/duplicated work).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConductorSimulationTest {
+
+    @Test
+    fun interactiveStartsWithinOneBulkQuantum() = runTest {
+        val h = Harness(this)
+        h.power(charging = true)
+        assertTrue(h.runtime.run(MlTask.EmbedText("warm")) is MlResult.Ok)
+        h.runtime.enqueueBulk(Harness.plan(500))
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue("bulk should be running", h.processed() > 0)
+
+        val t0 = currentTime
+        val r = h.runtime.run(MlTask.EmbedText("red shoes"))
+        val latency = currentTime - t0
+        assertTrue(r is MlResult.Ok)
+        // I2: at most one Still quantum (<= 30 ms) of bulk ahead of us, then the 15 ms embed.
+        assertTrue("latency $latency ms", latency <= 30 + 15 + 2)
+    }
+
+    @Test
+    fun gestureStopsBulkAtTheNextBoundaryAndSettleResumesIt() = runTest {
+        val h = Harness(this)
+        h.power(charging = true)
+        h.runtime.enqueueBulk(Harness.plan(1000))
+        advanceTimeBy(2_000)
+        runCurrent()
+
+        h.runtime.signal(UiSignal.TouchDown(h.clock.nanos()))
+        advanceTimeBy(40) // the in-flight quantum (<= 30 ms) finishes
+        runCurrent()
+        val atTouch = h.processed()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals("no bulk while the finger is down", atTouch, h.processed())
+
+        h.runtime.signal(UiSignal.TouchUp(h.clock.nanos()))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue("bulk resumes once Still", h.processed() > atTouch)
+    }
+
+    @Test
+    fun newerJobWithSameKeySupersedesOlder() = runTest {
+        val h = Harness(this)
+        val a = async { h.runtime.run(MlTask.EmbedText("a"), supersede = SupersessionKey.SearchQuery) }
+        runCurrent()
+        val b = async { h.runtime.run(MlTask.EmbedText("ab"), supersede = SupersessionKey.SearchQuery) }
+        assertEquals(MlResult.Unavailable(UnavailableReason.Superseded), a.await())
+        assertTrue(b.await() is MlResult.Ok)
+    }
+
+    @Test
+    fun identicalTasksCoalesceAndInheritTheUrgentClass() = runTest {
+        val h = Harness(this, bulkNodes = emptyList())
+        h.power(charging = true)
+        // Gesture: only C0 is admitted anywhere.
+        h.runtime.signal(UiSignal.TouchDown(h.clock.nanos()))
+        val task = MlTask.Detect(AssetId(7), DetectKind.Objects)
+        val bulkRequest = async { h.runtime.run(task, Priority.Bulk) }
+        advanceTimeBy(500)
+        runCurrent()
+        assertFalse("bulk-class request must wait during a gesture", bulkRequest.isCompleted)
+
+        val interactive = async { h.runtime.run(task, Priority.Interactive) }
+        assertTrue(interactive.await() is MlResult.Ok)
+        assertTrue(bulkRequest.await() is MlResult.Ok)
+        assertEquals("one execution for both waiters", 1, h.executor.executions.get())
+    }
+
+    @Test
+    fun bulkStreamsShareLanesByWeight() = runTest {
+        val h =
+            Harness(
+                this,
+                bulkNodes = listOf(AnalysisDag.EMBED_IMAGE to Lane.CpuLittle, AnalysisDag.DETECT_OBJECTS to Lane.CpuLittle),
+            )
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(5_000, setOf(IndexSpace.Visual, IndexSpace.Objects)))
+        advanceTimeBy(6_000)
+        runCurrent()
+        val e0 = h.bulk[0].processed.size
+        val d0 = h.bulk[1].processed.size
+        advanceTimeBy(10_000)
+        runCurrent()
+        val e = h.bulk[0].processed.size - e0
+        val d = h.bulk[1].processed.size - d0
+        assertTrue("both streams progress ($e, $d)", e > 0 && d > 0)
+        val ratio = e.toDouble() / d
+        // embed.image weight 2, detect.obj weight 1.
+        assertTrue("ratio $ratio", ratio in 1.5..2.7)
+    }
+
+    @Test
+    fun foregroundBulkOnBatteryHonoursTheDutyCycle() = runTest {
+        val h = Harness(this, prefs = RuntimePrefs.InMemory(firstIndexDone = true))
+        h.power(charging = false, battery = 100)
+        h.runtime.enqueueBulk(Harness.plan(5_000))
+        advanceTimeBy(3_000)
+        runCurrent()
+        val start = h.processed()
+        advanceTimeBy(10_000)
+        runCurrent()
+        val items = h.processed() - start
+        // d = 0.5 on battery: <= 500 ms of lane time per second at 5 ms/item -> <= ~1000 items.
+        assertTrue("items $items", items in 700..1_100)
+    }
+
+    @Test
+    fun firstFullIndexWaitsForTheCharger() = runTest {
+        val h = Harness(this)
+        h.power(charging = false, battery = 100)
+        h.runtime.enqueueBulk(Harness.plan(200))
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals(0, h.processed())
+        h.power(charging = true)
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertTrue(h.processed() > 0)
+    }
+
+    @Test
+    fun searchLikelyHintWarmsTheTextEncoder() = runTest {
+        val h = Harness(this)
+        assertEquals(ResidencyLevel.OnDisk, h.residency.levelOf(FakeModels.Text))
+        val lease = h.runtime.hint(Hint.SearchLikely)
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(ResidencyLevel.Hot, h.residency.levelOf(FakeModels.Text))
+        lease.close()
+    }
+
+    @Test
+    fun killMidBulkLosesNothingAndRedoesNothingCommitted() = runTest {
+        val ledger = InMemoryLedger()
+        val n = 300
+        val first = CoroutineScope(coroutineContext + Job())
+        val h1 = Harness(this, ledger = ledger, scope = first)
+        h1.power(charging = true)
+        h1.runtime.enqueueBulk(Harness.plan(n))
+        advanceTimeBy(1_500)
+        runCurrent()
+        val committedBeforeKill = ledger.coverage(AnalysisDag.EMBED_IMAGE).done
+        assertTrue(committedBeforeKill in 1 until n)
+        first.cancel() // process death: in-flight work is released or its lease expires
+        runCurrent()
+
+        val second = CoroutineScope(coroutineContext + Job())
+        val h2 = Harness(this, ledger = ledger, scope = second)
+        h2.power(charging = true)
+        advanceTimeBy(120_000) // past any lease
+        runCurrent()
+        assertEquals(n, ledger.coverage(AnalysisDag.EMBED_IMAGE).done)
+        val redone = h1.bulk[0].processed.toSet().intersect(h2.bulk[0].processed.toSet())
+        // Only the batch that was in flight at the kill may run twice (it was never committed).
+        assertTrue("redone ${redone.size}", redone.size <= 16)
+        second.cancel()
+    }
+}
