@@ -20,7 +20,11 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     // BackHandler for Cancel-with-changes.
     implementation(libs.androidx.activity.compose)
+    // Export copy: orientation of the source and the metadata policy of the copy.
+    implementation(libs.androidx.exifinterface)
 
+    testImplementation(libs.junit4)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)

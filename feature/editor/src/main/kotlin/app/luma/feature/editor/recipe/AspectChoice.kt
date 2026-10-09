@@ -16,8 +16,9 @@ enum class RatioPreset(val label: String, val longSide: Float, val shortSide: Fl
 
 /**
  * The selected ratio lock. [portrait] is the explicit orientation swap; [customW]/[customH] hold
- * the custom ratio. Lives in the editor session (and its draft), not in the recipe: the recipe only
- * stores the resulting crop.
+ * the custom ratio. [wallpaper] marks a custom lock taken from the display (More > Wallpaper): the
+ * canvas can then preview the clock and icon safe regions. Lives in the editor session (and its
+ * draft), not in the recipe: the recipe only stores the resulting crop.
  */
 @Immutable
 @Serializable
@@ -26,6 +27,7 @@ data class AspectChoice(
     val portrait: Boolean = false,
     val customW: Int = 5,
     val customH: Int = 4,
+    val wallpaper: Boolean = false,
 ) {
     val locked: Boolean
         get() = preset != RatioPreset.Free
@@ -65,6 +67,25 @@ data class AspectChoice(
     fun swapped(): AspectChoice = copy(portrait = !portrait)
 
     companion object {
+        /**
+         * The display's shape as a portrait custom lock (phones set wallpapers in portrait; the swap
+         * still turns it for a landscape home screen).
+         */
+        fun wallpaper(displayW: Int, displayH: Int): AspectChoice {
+            val long = maxOf(displayW, displayH).coerceAtLeast(1)
+            val short = minOf(displayW, displayH).coerceAtLeast(1)
+            val g = gcd(long, short)
+            return AspectChoice(
+                preset = RatioPreset.Custom,
+                portrait = true,
+                customW = long / g,
+                customH = short / g,
+                wallpaper = true,
+            )
+        }
+
+        private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+
         /** A preset picked fresh follows the photo's orientation. */
         fun fresh(preset: RatioPreset, baseW: Float, baseH: Float): AspectChoice =
             AspectChoice(preset = preset, portrait = baseH > baseW)

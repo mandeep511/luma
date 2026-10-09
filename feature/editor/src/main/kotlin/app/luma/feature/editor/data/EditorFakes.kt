@@ -9,42 +9,52 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
+import app.luma.core.common.LumaError
+import app.luma.core.common.Outcome
+import app.luma.core.data.api.EditRepository
+import app.luma.core.model.EditRecipe as CoreRecipe
 import app.luma.core.model.MediaId
-import app.luma.feature.editor.recipe.IntSize2
+import app.luma.core.model.RecipeState
+import app.luma.core.model.RecipeStatus
+import app.luma.core.model.RecipeVersion
+import app.luma.core.model.RecipeVersionId
+import app.luma.core.model.UndoToken
+import app.luma.feature.editor.recipe.MarkupNode
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
- * Stand-in source until the editor is wired to the catalog: a 4032 × 3024 "photo" (beach sunset,
- * horizon tilted by 2.5° so straightening has something to fix), drawn procedurally at the
- * requested preview size.
+ * Stand-in source for previews and tests (not bound in the graph): a 4032 × 3024 "photo" (beach
+ * sunset, horizon tilted by 2.5° so straightening has something to fix, a figure on the left
+ * third), drawn procedurally at the requested preview size.
  */
-@Inject
-@ContributesBinding(AppScope::class)
-class SyntheticEditorSource(
-    @Dispatcher(LumaDispatcher.Default) private val cpu: CoroutineDispatcher
-) : EditorSource {
+class SyntheticEditorSource(private val cpu: CoroutineDispatcher = Dispatchers.Default) :
+    EditorSource {
     override suspend fun info(id: MediaId): EditorSourceInfo =
         EditorSourceInfo(
             id = id,
+            uri = "content://synthetic/${id.value}",
             displayName = "PXL_20260814_183012.jpg",
             width = WIDTH,
             height = HEIGHT,
             mimeType = "image/jpeg",
             fingerprint = "synthetic:1",
             relativePath = "DCIM/Camera/",
+            dateTakenMillis = 1_786_000_000_000L,
         )
 
-    override suspend fun preview(id: MediaId, maxEdge: Int): Bitmap =
-        withContext(cpu) { renderSynthetic(maxEdge) }
+    override suspend fun preview(id: MediaId, maxEdge: Int): EditorPreview =
+        withContext(cpu) { EditorPreview(renderSynthetic(maxEdge), hasHdr = false) }
 
     companion object {
         const val WIDTH = 4032
@@ -162,94 +172,137 @@ class SyntheticEditorSource(
     }
 }
 
+
 /**
- * File-backed recipe and draft store in app-private storage (`files/editor/`). Writes are atomic
- * (temp file + rename) so a crash mid-write never leaves a torn draft. Swap for core/data's
- * repository when it exists.
+ * File-backed draft and markup sidecar store in app-private storage (`files/editor/`). Writes are
+ * atomic (temp file + rename) so a crash mid-write never leaves a torn draft. Encoding and decoding
+ * run on the IO dispatcher together with the file access.
  */
 @Inject
 @ContributesBinding(AppScope::class)
-class FileEditRecipeStore(
+class FileEditorDraftStore(
     private val context: Context,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
-) : EditRecipeStore {
+) : EditorDraftStore {
     private val root: File
         get() = File(context.filesDir, "editor")
 
-    private fun recipeFile(id: MediaId) = File(root, "recipes/${id.value}.json")
-
     private fun draftFile(id: MediaId) = File(root, "drafts/${id.value}.json")
 
-    override suspend fun loadRecipe(id: MediaId): String? = read(recipeFile(id))
+    private fun markupFile(id: MediaId) = File(root, "markup/${id.value}.json")
 
-    override suspend fun saveRecipe(id: MediaId, json: String) = write(recipeFile(id), json)
+    override suspend fun loadDraft(id: MediaId): EditorDraft? =
+        withContext(io) { read(draftFile(id))?.let(DraftCodec::decode) }
 
-    override suspend fun deleteRecipe(id: MediaId) {
-        withContext(io) { recipeFile(id).delete() }
+    override suspend fun saveDraft(id: MediaId, draft: EditorDraft) {
+        withContext(io) { write(draftFile(id), DraftCodec.encode(draft)) }
     }
-
-    override suspend fun loadDraft(id: MediaId): String? = read(draftFile(id))
-
-    override suspend fun saveDraft(id: MediaId, json: String) = write(draftFile(id), json)
 
     override suspend fun clearDraft(id: MediaId) {
         withContext(io) { draftFile(id).delete() }
     }
 
-    private suspend fun read(f: File): String? =
-        withContext(io) { if (f.exists()) runCatching { f.readText() }.getOrNull() else null }
-
-    private suspend fun write(f: File, text: String) =
+    override suspend fun loadMarkup(id: MediaId, signature: String): List<MarkupNode>? =
         withContext(io) {
-            f.parentFile?.mkdirs()
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                tmp.renameTo(f)
-            }
-            Unit
+            val decoded = read(markupFile(id))?.let(DraftCodec::decodeSidecar)
+            if (decoded != null && decoded.first == signature) decoded.second else null
         }
+
+    override suspend fun saveMarkup(id: MediaId, signature: String, markup: List<MarkupNode>) {
+        withContext(io) {
+            val f = markupFile(id)
+            if (markup.isEmpty()) f.delete() else write(f, DraftCodec.encodeSidecar(signature, markup))
+        }
+    }
+
+    private fun read(f: File): String? =
+        if (f.exists()) runCatching { f.readText() }.getOrNull() else null
+
+    private fun write(f: File, text: String) {
+        f.parentFile?.mkdirs()
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) {
+            f.delete()
+            tmp.renameTo(f)
+        }
+    }
+}
+
+/** In-memory [EditorDraftStore] for previews and tests. */
+class InMemoryEditorDraftStore : EditorDraftStore {
+    val drafts = HashMap<Long, EditorDraft>()
+    val markup = HashMap<Long, Pair<String, List<MarkupNode>>>()
+
+    override suspend fun loadDraft(id: MediaId): EditorDraft? = drafts[id.value]
+
+    override suspend fun saveDraft(id: MediaId, draft: EditorDraft) {
+        drafts[id.value] = draft
+    }
+
+    override suspend fun clearDraft(id: MediaId) {
+        drafts.remove(id.value)
+    }
+
+    override suspend fun loadMarkup(id: MediaId, signature: String): List<MarkupNode>? =
+        markup[id.value]?.takeIf { it.first == signature }?.second
+
+    override suspend fun saveMarkup(id: MediaId, signature: String, markup: List<MarkupNode>) {
+        if (markup.isEmpty()) this.markup.remove(id.value)
+        else this.markup[id.value] = signature to markup
+    }
 }
 
 /**
- * Stub export: walks the real stages with plausible timing and reports success without writing
- * pixels. The size cap is real arithmetic: 4 bytes per output pixel plus the decoded source region
- * must stay within a quarter of the heap.
+ * In-memory [EditRepository] for previews and tests: one active recipe per item, versions newest
+ * first. [fingerprint] is what [sourceFingerprint] reports.
  */
-@Inject
-@ContributesBinding(AppScope::class)
-class StubExportEngine : ExportEngine {
-    override fun maxOutput(requested: IntSize2): IntSize2 {
-        val budget = Runtime.getRuntime().maxMemory() / 4
-        val needed = requested.pixels * 8 // output + source region, ARGB_8888
-        if (needed <= budget) return requested
-        val s = sqrt(budget.toDouble() / needed)
-        return IntSize2(
-            (requested.width * s).toInt().coerceAtLeast(1),
-            (requested.height * s).toInt().coerceAtLeast(1),
-        )
+class InMemoryEditRepository(private val fingerprint: String = "synthetic:1") : EditRepository {
+    private val active = MutableStateFlow<Map<Long, CoreRecipe>>(emptyMap())
+    private val versions = MutableStateFlow<Map<Long, List<RecipeVersion>>>(emptyMap())
+    private var nextId = 1L
+
+    override fun observeActiveRecipe(id: MediaId): Flow<CoreRecipe?> = active.map { it[id.value] }
+
+    override fun observeState(id: MediaId): Flow<RecipeState> =
+        active.map { m ->
+            val r = m[id.value]
+            if (r == null) RecipeState.None else RecipeState(RecipeStatus.Active, r.nodes.size, 0L)
+        }
+
+    override fun observeHistory(id: MediaId): Flow<List<RecipeVersion>> =
+        versions.map { it[id.value].orEmpty() }
+
+    override suspend fun save(id: MediaId, recipe: CoreRecipe): Outcome<RecipeVersionId> {
+        if (recipe.isIdentity) {
+            active.value = active.value - id.value
+            return Outcome.Success(RecipeVersionId(0))
+        }
+        val vid = RecipeVersionId(nextId++)
+        active.value = active.value + (id.value to recipe)
+        val old = versions.value[id.value].orEmpty().map { it.copy(active = false) }
+        versions.value =
+            versions.value + (id.value to (listOf(RecipeVersion(vid, id, recipe, 0L, true)) + old))
+        return Outcome.Success(vid)
     }
 
-    override suspend fun export(
-        request: ExportRequest,
-        onProgress: (ExportProgress.Running) -> Unit,
-    ): ExportProgress {
-        val stages = listOf("Reading original", "Rendering", "Saving copy", "Checking copy")
-        for ((i, stage) in stages.withIndex()) {
-            onProgress(ExportProgress.Running(stage, i / stages.size.toFloat()))
-            delay(350)
-        }
-        val base = request.source.displayName.substringBeforeLast('.')
-        val ext =
-            when (request.format) {
-                ExportFormat.Jpeg -> "jpg"
-                ExportFormat.Png -> "png"
-                ExportFormat.Webp -> "webp"
-            }
-        return ExportProgress.Done(
-            uri = "content://stub/${request.source.id.value}",
-            displayName = "$base-edit.$ext",
-        )
+    override suspend fun revert(id: MediaId): Outcome<UndoToken> {
+        active.value = active.value - id.value
+        return Outcome.Success(UndoToken(0))
     }
+
+    override suspend fun reapply(id: MediaId, version: RecipeVersionId?): Outcome<Unit> {
+        val list = versions.value[id.value].orEmpty()
+        val v =
+            (if (version == null) list.firstOrNull() else list.firstOrNull { it.id == version })
+                ?: return Outcome.Failure(LumaError.NotFound)
+        active.value = active.value + (id.value to v.recipe)
+        return Outcome.Success(Unit)
+    }
+
+    override suspend fun sourceFingerprint(id: MediaId): Outcome<String> =
+        Outcome.Success(fingerprint)
+
+    override suspend fun undo(token: UndoToken): Outcome<Unit> =
+        Outcome.Failure(LumaError.NotFound)
 }

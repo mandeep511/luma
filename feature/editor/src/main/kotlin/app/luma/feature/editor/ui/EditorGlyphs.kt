@@ -10,11 +10,10 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Editor glyphs the design system doesn't have yet (requested from the design-system owner; swap to
- * LumaIcons when they land). Same grid as LumaIcons: 24dp, 1.6 stroke, round caps.
+ * LumaIcons when they land). Same grid as LumaIcons: 24dp, 1.6 stroke, round caps. Built lazily,
+ * once per process.
  */
 internal object EditorGlyphs {
-    val Ratio169 by lazy { glyph("Ratio169") { roundRect(3f, 7.5f, 18f, 9f, 1.5f) } }
-    val Ratio32 by lazy { glyph("Ratio32") { roundRect(4f, 7f, 16f, 10.6f, 1.5f) } }
     val Custom by lazy {
         glyph("RatioCustom") {
             roundRect(4f, 6f, 16f, 12f, 1.5f)
@@ -22,61 +21,6 @@ internal object EditorGlyphs {
             horizontalLineTo(16f)
             moveTo(8f, 14f)
             horizontalLineTo(12.5f)
-        }
-    }
-    val RotateLeft by lazy {
-        glyph("RotateLeft") {
-            roundRect(8.5f, 9.5f, 11f, 10.5f, 1.5f)
-            moveTo(4.5f, 12.5f)
-            verticalLineTo(9f)
-            arcTo(4.5f, 4.5f, 0f, false, true, 9f, 4.5f)
-            horizontalLineTo(12.5f)
-            moveTo(10.5f, 2.5f)
-            lineTo(12.5f, 4.5f)
-            lineTo(10.5f, 6.5f)
-        }
-    }
-    val FlipHorizontal by lazy {
-        glyph("FlipHorizontal") {
-            moveTo(12f, 3.5f)
-            verticalLineTo(20.5f)
-            moveTo(9f, 6.5f)
-            lineTo(3.5f, 17.5f)
-            horizontalLineTo(9f)
-            close()
-            moveTo(15f, 6.5f)
-            lineTo(20.5f, 17.5f)
-            horizontalLineTo(15f)
-            close()
-        }
-    }
-    val Undo by lazy {
-        glyph("Undo") {
-            moveTo(8.5f, 5.5f)
-            lineTo(4.5f, 9.5f)
-            lineTo(8.5f, 13.5f)
-            moveTo(4.5f, 9.5f)
-            horizontalLineTo(14.5f)
-            arcTo(5f, 5f, 0f, false, true, 14.5f, 19.5f)
-            horizontalLineTo(10f)
-        }
-    }
-    val Redo by lazy {
-        glyph("Redo") {
-            moveTo(15.5f, 5.5f)
-            lineTo(19.5f, 9.5f)
-            lineTo(15.5f, 13.5f)
-            moveTo(19.5f, 9.5f)
-            horizontalLineTo(9.5f)
-            arcTo(5f, 5f, 0f, false, true, 9.5f, 19.5f)
-            horizontalLineTo(14f)
-        }
-    }
-    val Compare by lazy {
-        glyph("Compare") {
-            roundRect(4f, 5f, 16f, 14f, 2f)
-            moveTo(12f, 3f)
-            verticalLineTo(21f)
         }
     }
     val Export by lazy {
@@ -92,6 +36,71 @@ internal object EditorGlyphs {
             horizontalLineTo(17f)
             arcTo(2f, 2f, 0f, false, false, 19f, 18.5f)
             verticalLineTo(12.5f)
+        }
+    }
+    val Highlighter by lazy {
+        glyph("Highlighter") {
+            moveTo(14.5f, 4f)
+            lineTo(20f, 9.5f)
+            lineTo(11f, 18.5f)
+            lineTo(5.5f, 13f)
+            close()
+            moveTo(5.5f, 13f)
+            lineTo(3.5f, 19f)
+            lineTo(8f, 18.5f)
+            moveTo(3.5f, 21f)
+            horizontalLineTo(20.5f)
+        }
+    }
+    val Arrow by lazy {
+        glyph("Arrow") {
+            moveTo(5f, 19f)
+            lineTo(19f, 5f)
+            moveTo(11f, 5f)
+            horizontalLineTo(19f)
+            verticalLineTo(13f)
+        }
+    }
+    val Text by lazy {
+        glyph("Text") {
+            moveTo(5f, 6.5f)
+            verticalLineTo(4.5f)
+            horizontalLineTo(19f)
+            verticalLineTo(6.5f)
+            moveTo(12f, 4.5f)
+            verticalLineTo(19.5f)
+            moveTo(9f, 19.5f)
+            horizontalLineTo(15f)
+        }
+    }
+    val Redact by lazy {
+        glyph("Redact") {
+            roundRect(3.5f, 7f, 17f, 10f, 1.5f)
+            moveTo(7f, 10.5f)
+            horizontalLineTo(17f)
+            moveTo(7f, 13.5f)
+            horizontalLineTo(17f)
+        }
+    }
+    val Pixelate by lazy {
+        glyph("Pixelate") {
+            roundRect(4f, 4f, 16f, 16f, 1.5f)
+            moveTo(9.33f, 4f)
+            verticalLineTo(20f)
+            moveTo(14.67f, 4f)
+            verticalLineTo(20f)
+            moveTo(4f, 9.33f)
+            horizontalLineTo(20f)
+            moveTo(4f, 14.67f)
+            horizontalLineTo(20f)
+        }
+    }
+    val Blur by lazy {
+        glyph("Blur") {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, true, true, 11.99f, 3.5f)
+            moveTo(12f, 7.5f)
+            arcTo(4.5f, 4.5f, 0f, true, true, 11.99f, 7.5f)
         }
     }
 }

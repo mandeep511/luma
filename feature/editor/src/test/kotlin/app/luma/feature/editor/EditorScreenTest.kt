@@ -8,15 +8,21 @@ import app.luma.core.model.MediaId
 import app.luma.designsystem.theme.LumaColorSchemes
 import app.luma.designsystem.theme.LumaFonts
 import app.luma.designsystem.theme.LumaTheme
-import app.luma.feature.editor.data.EditRecipeStore
-import app.luma.feature.editor.data.StubExportEngine
+import app.luma.feature.editor.data.FakeFrameSubjectSource
+import app.luma.feature.editor.data.FrameSuggester
+import app.luma.feature.editor.data.InMemoryEditRepository
+import app.luma.feature.editor.data.InMemoryEditorDraftStore
 import app.luma.feature.editor.data.SyntheticEditorSource
-import app.luma.feature.editor.data.SyntheticFrameSuggester
+import app.luma.feature.editor.export.FakeEditorExport
 import app.luma.feature.editor.recipe.AdjustParam
+import app.luma.feature.editor.recipe.MarkupNode
 import app.luma.feature.editor.recipe.RatioPreset
+import app.luma.feature.editor.recipe.RedactStyle
+import app.luma.feature.editor.recipe.StrokeTool
 import app.luma.feature.editor.ui.EditorRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,49 +31,30 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Light and dark renders of Frame (mock 10 state: 4:3 active) and Adjust, over the synthetic photo. */
+/**
+ * Light and dark renders of Frame (mock 10 state: 4:3 active), Adjust and Markup over the
+ * synthetic photo, a landscape render (tools at the end), and the Done round trip.
+ */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-port-420dpi")
 class EditorScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private class MemoryStore : EditRecipeStore {
-        val map = HashMap<String, String>()
-
-        override suspend fun loadRecipe(id: MediaId) = map["r${id.value}"]
-
-        override suspend fun saveRecipe(id: MediaId, json: String) {
-            map["r${id.value}"] = json
-        }
-
-        override suspend fun deleteRecipe(id: MediaId) {
-            map.remove("r${id.value}")
-        }
-
-        override suspend fun loadDraft(id: MediaId) = map["d${id.value}"]
-
-        override suspend fun saveDraft(id: MediaId, json: String) {
-            map["d${id.value}"] = json
-        }
-
-        override suspend fun clearDraft(id: MediaId) {
-            map.remove("d${id.value}")
-        }
-    }
+    private val edits = InMemoryEditRepository()
+    private val drafts = InMemoryEditorDraftStore()
 
     private fun viewModel() =
         EditorViewModel(
             source = SyntheticEditorSource(Dispatchers.Unconfined),
-            store = MemoryStore(),
-            exporter = StubExportEngine(),
-            suggester = SyntheticFrameSuggester(),
+            edits = edits,
+            drafts = drafts,
+            exporter = FakeEditorExport(),
+            suggester = FrameSuggester(FakeFrameSubjectSource(), Dispatchers.Unconfined),
         )
 
     private fun render(dark: Boolean, vm: EditorViewModel, setup: (EditorSession) -> Unit) {
-        rule.setContent {
-            Themed(dark) { EditorRoot(MediaId(1), vm, onExit = {}) }
-        }
+        rule.setContent { Themed(dark) { EditorRoot(MediaId(1), vm, onExit = {}) } }
         rule.waitUntil(5_000) { vm.ui is EditorUi.Ready }
         val session = (vm.ui as EditorUi.Ready).session
         rule.runOnIdle { setup(session) }
@@ -84,13 +71,15 @@ class EditorScreenTest {
         )
     }
 
+    private fun suffix(dark: Boolean) = if (dark) "dark" else "light"
+
     private fun frame(dark: Boolean) {
         val vm = viewModel()
         render(dark, vm) { s ->
             s.selectRatio(RatioPreset.FourThree)
             s.straightenTo(2.5f)
         }
-        rule.onRoot().captureRoboImage("src/test/snapshots/editor_frame_${if (dark) "dark" else "light"}.png")
+        rule.onRoot().captureRoboImage("src/test/snapshots/editor_frame_${suffix(dark)}.png")
     }
 
     private fun adjust(dark: Boolean) {
@@ -101,7 +90,27 @@ class EditorScreenTest {
             s.setAdjust(AdjustParam.Warmth, 0.35f)
             s.setAdjust(AdjustParam.Vignette, 0.4f)
         }
-        rule.onRoot().captureRoboImage("src/test/snapshots/editor_adjust_${if (dark) "dark" else "light"}.png")
+        rule.onRoot().captureRoboImage("src/test/snapshots/editor_adjust_${suffix(dark)}.png")
+    }
+
+    private fun markup(dark: Boolean) {
+        val vm = viewModel()
+        render(dark, vm) { s ->
+            vm.selectMode(EditorMode.Markup)
+            s.addMarkup(
+                MarkupNode.Stroke(
+                    StrokeTool.Pen,
+                    0xFFE5483B.toInt(),
+                    0.006f,
+                    floatArrayOf(0.55f, 0.3f, 0.6f, 0.34f, 0.66f, 0.33f, 0.7f, 0.28f),
+                )
+            )
+            s.addMarkup(MarkupNode.Arrow(0xFFFFFFFF.toInt(), 0.006f, 0.75f, 0.2f, 0.62f, 0.4f))
+            s.addMarkup(MarkupNode.Text("Sunset", 0xFFFFFFFF.toInt(), 0.05f, 0.62f, 0.15f))
+            s.addMarkup(MarkupNode.Redact(RedactStyle.Solid, 0.33f, 0.5f, 0.07f, 0.05f))
+            s.addMarkup(MarkupNode.Redact(RedactStyle.Pixelate, 0.86f, 0.4f, 0.1f, 0.12f))
+        }
+        rule.onRoot().captureRoboImage("src/test/snapshots/editor_markup_${suffix(dark)}.png")
     }
 
     @Test fun frameLight() = frame(dark = false)
@@ -112,8 +121,20 @@ class EditorScreenTest {
 
     @Test fun adjustDark() = adjust(dark = true)
 
+    @Test fun markupLight() = markup(dark = false)
+
+    @Test fun markupDark() = markup(dark = true)
+
     @Test
-    fun doneSavesRecipeAndKeepsUndo() {
+    @Config(qualifiers = "w915dp-h412dp-land-420dpi")
+    fun frameLandscape() {
+        val vm = viewModel()
+        render(false, vm) { s -> s.selectRatio(RatioPreset.Square) }
+        rule.onRoot().captureRoboImage("src/test/snapshots/editor_frame_landscape.png")
+    }
+
+    @Test
+    fun undoRestoresRatioAndKeepsRedo() {
         val vm = viewModel()
         render(false, vm) { s ->
             s.selectRatio(RatioPreset.Square)
@@ -122,6 +143,20 @@ class EditorScreenTest {
         }
         val s = (vm.ui as EditorUi.Ready).session
         assertTrue(s.history.canRedo)
-        assertTrue(s.aspect.preset == RatioPreset.Square)
+        assertEquals(RatioPreset.Square, s.aspect.preset)
+    }
+
+    @Test
+    fun doneSavesSharedRecipeAndMarkupSidecar() {
+        val vm = viewModel()
+        render(false, vm) { s ->
+            s.selectRatio(RatioPreset.Square)
+            s.addMarkup(MarkupNode.Redact(RedactStyle.Solid, 0.5f, 0.5f, 0.1f, 0.1f))
+        }
+        var exited = false
+        rule.runOnIdle { vm.done { exited = true } }
+        rule.waitUntil(5_000) { exited }
+        assertTrue(drafts.drafts.isEmpty())
+        assertEquals(1, drafts.markup.size)
     }
 }

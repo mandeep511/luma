@@ -17,14 +17,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.semantics.Role
@@ -43,27 +41,20 @@ import app.luma.feature.editor.EditorSession
 import app.luma.feature.editor.recipe.AdjustGroup
 import app.luma.feature.editor.recipe.AdjustParam
 import kotlin.math.abs
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private val Groups = AdjustGroup.entries
 private val GroupLabels = Groups.map { it.label }
 private val ParamsByGroup: Map<AdjustGroup, List<AdjustParam>> =
     AdjustParam.entries.groupBy { it.group }
 
-/** Accessibility (setProgress) edits arrive without a gesture; commit them after this pause. */
-private const val A11Y_COMMIT_DELAY_MS = 600L
-
 /**
  * Adjust mode controls under the canvas: group switch, a chip per parameter of the group (a dot
  * marks edited ones), one neutral-point slider, Reset current / Reset all and Compare.
  *
  * Dragging writes [EditorSession.setAdjust] only; the slider reads its value in draw, so nothing
- * here recomposes per frame. Each drag is one undo step: an Initial-pass observer begins the
- * manipulation on down and ends it (Final pass, after the slider handled the up and any double-tap
- * reset) when every pointer is up or cancelled.
+ * here recomposes per frame. Each edit is one undo step: the slider brackets every drag, double-tap
+ * reset and accessibility `setProgress` with its started/finished callbacks, which open and close a
+ * session manipulation.
  */
 @Composable
 fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
@@ -73,9 +64,16 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
     val group = Groups[groupIndex]
     val params = ParamsByGroup.getValue(group)
     val param = AdjustParam.entries[paramOrdinal].takeIf { it.group == group } ?: params.first()
-    val scope = rememberCoroutineScope()
-    val commit = remember(session, scope) { GestureCommit(session, scope) }
-    DisposableEffect(commit) { onDispose { commit.flush() } }
+    val open = remember(session) { BooleanArray(1) }
+    // Leaving composition mid-drag (mode switch) still commits the edit.
+    DisposableEffect(session) {
+        onDispose {
+            if (open[0]) {
+                open[0] = false
+                session.endManipulation()
+            }
+        }
+    }
 
     Column(
         modifier.fillMaxWidth().padding(horizontal = spacing.l, vertical = spacing.m),
@@ -107,7 +105,7 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
                 }
             }
         }
-        key(param) { ParamSlider(session, param, commit) }
+        key(param) { ParamSlider(session, param, open) }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -154,82 +152,25 @@ private fun ParamChip(
 }
 
 @Composable
-private fun ParamSlider(session: EditorSession, param: AdjustParam, commit: GestureCommit) {
+private fun ParamSlider(session: EditorSession, param: AdjustParam, open: BooleanArray) {
     LumaAdjustmentSlider(
         value = { session.adjust(param) * 100f },
-        onValueChange = { v ->
-            commit.ensureOpen()
-            session.setAdjust(param, v / 100f)
-        },
+        onValueChange = { v -> session.setAdjust(param, v / 100f) },
         label = param.label,
-        modifier = Modifier.observeManipulation(commit),
+        onValueChangeStarted = {
+            if (!open[0]) {
+                open[0] = true
+                session.beginManipulation()
+            }
+        },
+        onValueChangeFinished = {
+            if (open[0]) {
+                open[0] = false
+                session.endManipulation()
+            }
+        },
     )
 }
-
-/**
- * Brackets slider edits with [EditorSession.beginManipulation]/[EditorSession.endManipulation]. A
- * pointer gesture opens and closes it; an edit outside a gesture (accessibility setProgress,
- * keyboard) opens one that closes after [A11Y_COMMIT_DELAY_MS] without further edits.
- */
-private class GestureCommit(val session: EditorSession, val scope: CoroutineScope) {
-    var inGesture = false
-    private var pendingA11y: Job? = null
-
-    fun gestureDown() {
-        closeA11y()
-        inGesture = true
-        session.beginManipulation()
-    }
-
-    fun gestureUp() {
-        if (!inGesture) return
-        inGesture = false
-        session.endManipulation()
-    }
-
-    fun ensureOpen() {
-        if (inGesture) return
-        if (pendingA11y == null) session.beginManipulation() else pendingA11y?.cancel()
-        pendingA11y = scope.launch {
-            delay(A11Y_COMMIT_DELAY_MS)
-            pendingA11y = null
-            session.endManipulation()
-        }
-    }
-
-    /** Commits anything still open (panel leaving composition). */
-    fun flush() {
-        closeA11y()
-        gestureUp()
-    }
-
-    private fun closeA11y() {
-        val job = pendingA11y ?: return
-        job.cancel()
-        pendingA11y = null
-        session.endManipulation()
-    }
-}
-
-/** Observes without consuming: down on the Initial pass, release on the Final pass. */
-private fun Modifier.observeManipulation(commit: GestureCommit): Modifier =
-    pointerInput(commit) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            commit.gestureDown()
-            try {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    var anyPressed = false
-                    val changes = event.changes
-                    for (i in changes.indices) if (changes[i].pressed) anyPressed = true
-                    if (!anyPressed) break
-                }
-            } finally {
-                commit.gestureUp()
-            }
-        }
-    }
 
 @Composable
 private fun ResetButtons(session: EditorSession, param: AdjustParam) {

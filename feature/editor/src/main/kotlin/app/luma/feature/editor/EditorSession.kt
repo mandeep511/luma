@@ -19,6 +19,7 @@ import app.luma.feature.editor.recipe.EditRecipe
 import app.luma.feature.editor.recipe.EditStep
 import app.luma.feature.editor.recipe.Geometry
 import app.luma.feature.editor.recipe.IntSize2
+import app.luma.feature.editor.recipe.MarkupNode
 import app.luma.feature.editor.recipe.RatioPreset
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +36,9 @@ internal val CarrySpring =
  *   write them every frame; only draw lambdas read them, so a drag invalidates draw and nothing
  *   recomposes.
  * - **History** ([EditHistory] of immutable steps) changes only on commit: gesture end, a tap on a
- *   ratio, rotate, flip, reset. That is what the chrome (undo/redo, ratio tiles) observes.
+ *   ratio, rotate, flip, reset, a finished markup shape. That is what the chrome (undo/redo, ratio
+ *   tiles) observes. Markup is commit-level only: a shape in progress lives in the markup layer's
+ *   own live state until it is finished.
  *
  * [srcW]/[srcH] are oriented source pixels. Every commit is reported to [onCommitted] so the owner
  * can persist the draft (process death) off the main thread.
@@ -74,6 +77,20 @@ class EditorSession(
 
     /** Press-and-hold or the Compare toggle: draw the original adjustments. Read in draw. */
     private val comparingState = mutableStateOf(false)
+
+    /** Committed markup, in drawing order. Changes only on commit and undo/redo. */
+    var markup: List<MarkupNode> by mutableStateOf(initial.present.recipe.markup)
+        private set
+
+    /** Rule-of-thirds grid pinned on (spec: "appear during manipulation or when pinned"). */
+    var gridPinned: Boolean by mutableStateOf(false)
+
+    /** With a wallpaper lock: preview the clock and icon safe regions. */
+    var showSafeRegions: Boolean by mutableStateOf(true)
+
+    /** The display in pixels (portrait or landscape as held), for the wallpaper lock. */
+    var displayW: Int = 1080
+    var displayH: Int = 2400
 
     /**
      * Visual-only quarter-turn animation, degrees still to turn (90 -> 0). Read in draw by the
@@ -200,6 +217,12 @@ class EditorSession(
         applyAspect(next)
     }
 
+    /** More > Wallpaper: a lock with the display's shape (portrait), safe regions shown. */
+    fun selectWallpaper() {
+        showSafeRegions = true
+        applyAspect(AspectChoice.wallpaper(displayW, displayH))
+    }
+
     fun swapOrientation() {
         if (!aspect.canSwap) return
         applyAspect(aspect.swapped())
@@ -269,6 +292,36 @@ class EditorSession(
         onCommitted(history)
     }
 
+    // ---- markup (commit-level) ----
+
+    /** Adds a finished shape: one undo step. */
+    fun addMarkup(node: MarkupNode) {
+        markup = markup + node
+        commit()
+    }
+
+    /** Replaces [old] (e.g. edited text) in place: one undo step. */
+    fun replaceMarkup(old: MarkupNode, new: MarkupNode) {
+        val i = markup.indexOfFirst { it === old }
+        if (i < 0) return
+        markup = markup.toMutableList().also { it[i] = new }.toList()
+        commit()
+    }
+
+    fun removeMarkup(node: MarkupNode) {
+        val next = markup.filterNot { it === node }
+        if (next.size == markup.size) return
+        markup = next
+        commit()
+    }
+
+    /** Markup's Clear all: one undo step. */
+    fun clearMarkup() {
+        if (markup.isEmpty()) return
+        markup = emptyList()
+        commit()
+    }
+
     /** Applies a suggested or restored recipe as one undo step. */
     fun applyRecipe(recipe: EditRecipe, lock: AspectChoice = AspectChoice()) {
         applyStep(EditStep(recipe, lock))
@@ -319,6 +372,7 @@ class EditorSession(
                             crop = CropMath.toNorm(box, baseW, baseH),
                         ),
                     adjustments = Adjustments.of(values),
+                    markup = markup,
                 ),
             aspect = aspect,
         )
@@ -344,5 +398,6 @@ class EditorSession(
         writeBox(CropMath.fromNorm(g.crop, baseW, baseH))
         for (p in AdjustParam.entries) adjustStates[p.ordinal].floatValue =
             step.recipe.adjustments[p]
+        markup = step.recipe.markup
     }
 }

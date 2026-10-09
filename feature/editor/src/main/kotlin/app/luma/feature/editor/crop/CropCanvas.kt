@@ -64,6 +64,61 @@ fun interface PhotoPainter {
     )
 }
 
+/**
+ * Drawn right after the photo, under the dimmed surround, in oriented source pixels: the canvas
+ * concatenates [orientedToScreen] before calling. Called in the draw phase: must not allocate.
+ */
+fun interface CanvasOverlay {
+    fun draw(canvas: android.graphics.Canvas, orientedToScreen: Matrix)
+}
+
+/**
+ * The canvas's latest oriented-source -> screen mapping, written in every draw pass (plain fields,
+ * not snapshot state). Pointer handlers on top of the canvas (Markup) read it to map touches into
+ * the photo. [valid] is false until the first draw.
+ */
+class CanvasTransform {
+    val orientedToScreen = Matrix()
+    val screenToOriented = Matrix()
+
+    /** Screen pixels per oriented source pixel. */
+    var scale = 1f
+        internal set
+
+    var valid = false
+        internal set
+
+    /** The crop frame on screen, l, t, r, b. */
+    val frame = FloatArray(4)
+
+    private val pt = FloatArray(2)
+    private val values = FloatArray(9)
+
+    /** Maps a screen point into oriented pixels, into [out] (x, y). */
+    fun toOriented(x: Float, y: Float, out: FloatArray) {
+        out[0] = x
+        out[1] = y
+        screenToOriented.mapPoints(out)
+    }
+
+    /** The oriented-space angle (degrees, clockwise) of the screen's x axis. */
+    fun screenXAxisAngle(): Float {
+        pt[0] = 1f
+        pt[1] = 0f
+        screenToOriented.mapVectors(pt)
+        return Math.toDegrees(kotlin.math.atan2(pt[1], pt[0]).toDouble()).toFloat()
+    }
+
+    /** True when the mapping mirrors (an odd number of flips). */
+    fun mirrored(): Boolean {
+        orientedToScreen.getValues(values)
+        val det =
+            values[Matrix.MSCALE_X] * values[Matrix.MSCALE_Y] -
+                values[Matrix.MSKEW_X] * values[Matrix.MSKEW_Y]
+        return det < 0f
+    }
+}
+
 /** Plain bitmap painter (no adjustments). */
 class PlainPhotoPainter(private val bitmap: Bitmap) : PhotoPainter {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -93,8 +148,11 @@ private class CanvasScratch {
     val viewport = FloatArray(4)
     val affine = Affine()
     val toBase = Affine()
+    val baseToScreen = Affine()
+    val orientedToScreen = Affine()
     val values = FloatArray(9)
     val matrix = Matrix()
+    val orientedMatrix = Matrix()
     var dragging = false
     val drag = HandleDrag()
 }
@@ -109,7 +167,10 @@ private class CanvasScratch {
  *   and the view settles afterwards with the carry spring.
  * - Anywhere else, one finger pans and two fingers pinch the photo under the frame, keeping the
  *   point under the fingers in place.
- * - [interactive] false (Adjust mode) shows just the cropped photo, fitted, without chrome.
+ * - [interactive] false (Adjust, Markup) shows just the cropped photo, fitted, without chrome.
+ * - The rule-of-thirds grid shows while manipulating, or always when pinned
+ *   ([EditorSession.gridPinned]). A wallpaper lock can preview the clock and icon safe regions.
+ * - [overlay] (markup) is drawn over the photo; [transform] receives the mapping for input layers.
  */
 @Composable
 fun CropCanvas(
@@ -119,6 +180,8 @@ fun CropCanvas(
     interactive: Boolean,
     modifier: Modifier = Modifier,
     padding: Dp = 24.dp,
+    overlay: CanvasOverlay? = null,
+    transform: CanvasTransform? = null,
 ) {
     val colors = LumaTheme.colors
     val density = LocalDensity.current
@@ -133,7 +196,7 @@ fun CropCanvas(
     val reducedMotion = LumaTheme.motion.reduced
 
     LaunchedEffect(session) {
-        snapshotFlow { session.isManipulating }
+        snapshotFlow { session.isManipulating || session.gridPinned }
             .collect { on ->
                 if (on) gridAlpha.animateTo(1f, tween(120))
                 else gridAlpha.animateTo(0f, tween(220, delayMillis = 200))
@@ -258,7 +321,12 @@ fun CropCanvas(
             .fillMaxSize()
             .semantics {
                 contentDescription =
-                    "Photo crop. Drag corners or edges to resize; drag the photo to move it; pinch to zoom."
+                    if (interactive) {
+                        "Photo crop. Drag corners or edges to resize; drag the photo to move it; " +
+                            "pinch to zoom."
+                    } else {
+                        "Photo preview"
+                    }
                 if (interactive) {
                     customActions =
                         listOf(
@@ -279,9 +347,13 @@ fun CropCanvas(
                 val handleRing = Stroke(1.dp.toPx())
                 val edgeLen = 18.dp.toPx()
                 val edgeThick = 4.dp.toPx()
-                val scrim =
-                    if (colors.isDark) Color.Black.copy(alpha = 0.62f)
-                    else Color(0xFF1A140E).copy(alpha = 0.46f)
+                val scrim = colors.cropScrim
+                val dash =
+                    androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                        floatArrayOf(6.dp.toPx(), 5.dp.toPx())
+                    )
+                val safeStroke = Stroke(1.dp.toPx(), pathEffect = dash)
+                val safeCorner = CornerRadius(12.dp.toPx())
                 val frameColor = Color(0xFFFFFCF6)
                 val handleShadow = Color.Black.copy(alpha = 0.22f)
                 onDrawBehind {
@@ -292,7 +364,6 @@ fun CropCanvas(
                     val turn = session.turnAnimation.value
                     // bitmap px -> oriented px -> base px -> screen px
                     val geomScale = session.srcW.toFloat() / bitmap.width
-                    s.affine.reset().postScale(geomScale)
                     CropMath.orientedToBase(
                         session.quarterTurns,
                         session.flipH,
@@ -300,12 +371,21 @@ fun CropCanvas(
                         session.srcH,
                         s.toBase,
                     )
-                    s.affine.postConcat(s.toBase)
-                    s.view.baseToScreen(deg, s.toBase)
-                    s.affine.postConcat(s.toBase)
+                    s.view.baseToScreen(deg, s.baseToScreen)
+                    s.orientedToScreen.set(s.toBase).postConcat(s.baseToScreen)
+                    s.affine.reset().postScale(geomScale).postConcat(s.orientedToScreen)
                     s.affine.toValues(s.values)
                     s.matrix.setValues(s.values)
+                    s.orientedToScreen.toValues(s.values)
+                    s.orientedMatrix.setValues(s.values)
                     val f = s.frame
+                    if (transform != null) {
+                        transform.orientedToScreen.set(s.orientedMatrix)
+                        transform.valid =
+                            transform.orientedToScreen.invert(transform.screenToOriented)
+                        transform.scale = s.view.k
+                        f.copyInto(transform.frame)
+                    }
                     // Quarter-turn animation: rotate the whole picture about the centre, scaled so
                     // it starts where the old orientation was.
                     val turnScale =
@@ -318,7 +398,14 @@ fun CropCanvas(
                         }
                     }) {
                         drawIntoCanvas { c ->
-                            painter.draw(c.nativeCanvas, s.matrix, f[0], f[1], f[2], f[3])
+                            val nc = c.nativeCanvas
+                            painter.draw(nc, s.matrix, f[0], f[1], f[2], f[3])
+                            if (overlay != null) {
+                                val save = nc.save()
+                                nc.concat(s.orientedMatrix)
+                                overlay.draw(nc, s.orientedMatrix)
+                                nc.restoreToCount(save)
+                            }
                         }
                         val chrome = chromeAlpha.value
                         // Outside the frame: dimmed photo in Frame, plain canvas elsewhere.
@@ -348,6 +435,30 @@ fun CropCanvas(
                                         Offset(f[2], y),
                                         gridStroke,
                                         alpha = 0.7f * g,
+                                    )
+                                }
+                            }
+                            if (session.aspect.wallpaper && session.showSafeRegions) {
+                                // Home-screen clock (upper band) and icon rows with the dock (lower).
+                                for (band in 0..1) {
+                                    val top = if (band == 0) f[1] + fh * 0.07f else f[3] - fh * 0.2f
+                                    val bandH = if (band == 0) fh * 0.13f else fh * 0.15f
+                                    val left = if (band == 0) f[0] + fw * 0.2f else f[0] + fw * 0.08f
+                                    val bandW = if (band == 0) fw * 0.6f else fw * 0.84f
+                                    drawRoundRect(
+                                        frameColor,
+                                        Offset(left, top),
+                                        Size(bandW, bandH),
+                                        safeCorner,
+                                        alpha = 0.14f * chrome,
+                                    )
+                                    drawRoundRect(
+                                        frameColor,
+                                        Offset(left, top),
+                                        Size(bandW, bandH),
+                                        safeCorner,
+                                        alpha = 0.8f * chrome,
+                                        style = safeStroke,
                                     )
                                 }
                             }

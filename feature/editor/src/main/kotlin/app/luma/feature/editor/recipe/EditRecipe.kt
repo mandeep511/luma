@@ -109,15 +109,20 @@ class Adjustments private constructor(private val values: FloatArray) {
     }
 }
 
-/** A complete original-preserving edit. Never holds pixels. */
+/**
+ * A complete original-preserving edit. Never holds pixels. [markup] is drawn in list order (see
+ * [MarkupNode] for its coordinate space and where it sits in the pipeline). The list is never
+ * mutated after construction.
+ */
 @Immutable
 @Serializable
 data class EditRecipe(
     val geometry: Geometry = Geometry.Identity,
     val adjustments: Adjustments = Adjustments.Neutral,
+    val markup: List<MarkupNode> = emptyList(),
 ) {
     val isIdentity: Boolean
-        get() = geometry.isIdentity && adjustments.isNeutral
+        get() = geometry.isIdentity && adjustments.isNeutral && markup.isEmpty()
 
     companion object {
         val Identity = EditRecipe()
@@ -126,8 +131,10 @@ data class EditRecipe(
 
 /**
  * The persisted form: an ordered node graph (the shape docs/research/android-performance.md
- * describes). Neutral nodes are omitted. Unknown future node types fail closed (the decoder ignores
- * them) so an older build never applies half of a newer recipe silently: see [decode].
+ * describes). Neutral nodes are omitted. Unknown future node types fail closed (the decoder rejects
+ * the whole document) so an older build never applies half of a newer recipe silently: see
+ * [RecipeCodec.decode]. Markup nodes ([MarkupNode]) are part of this hierarchy and follow the
+ * adjust nodes.
  */
 @Serializable
 sealed interface EditNode {
@@ -166,11 +173,13 @@ fun EditRecipe.toNodes(): List<EditNode> = buildList {
         val v = adjustments[p]
         if (v != 0f) add(EditNode.Adjust(p, v))
     }
+    addAll(markup)
 }
 
 fun recipeOf(nodes: List<EditNode>): EditRecipe {
     var g = Geometry.Identity
     var a = Adjustments.Neutral
+    val markup = ArrayList<MarkupNode>()
     for (n in nodes) {
         when (n) {
             is EditNode.Rotate -> g = g.copy(quarterTurns = Math.floorMod(n.quarterTurns, 4))
@@ -183,9 +192,10 @@ fun recipeOf(nodes: List<EditNode>): EditRecipe {
                     )
             is EditNode.Crop -> g = g.copy(crop = n.rect)
             is EditNode.Adjust -> a = a.with(n.param, n.value)
+            is MarkupNode -> MarkupLimits.sanitize(n)?.let(markup::add)
         }
     }
-    return EditRecipe(g, a)
+    return EditRecipe(g, a, if (markup.isEmpty()) emptyList() else markup.toList())
 }
 
 object RecipeCodec {

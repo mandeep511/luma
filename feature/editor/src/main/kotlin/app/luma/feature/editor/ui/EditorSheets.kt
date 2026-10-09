@@ -5,6 +5,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,8 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,9 +32,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.luma.core.model.ExportFormat
+import app.luma.core.model.ExportOptions
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDialog
+import app.luma.designsystem.component.LumaLinearProgress
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSegmentedControl
 import app.luma.designsystem.component.LumaSwitchRow
@@ -44,8 +49,8 @@ import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.editor.ExportUi
-import app.luma.feature.editor.data.ExportFormat
 import app.luma.feature.editor.data.FrameSuggestion
+import app.luma.feature.editor.export.ExportMath
 import app.luma.feature.editor.recipe.Affine
 import app.luma.feature.editor.recipe.AspectChoice
 import app.luma.feature.editor.recipe.CropMath
@@ -60,6 +65,7 @@ internal fun MoreRatiosSheet(
     aspect: AspectChoice,
     onSelect: (RatioPreset) -> Unit,
     onCustom: () -> Unit,
+    onWallpaper: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "More ratios") {
@@ -67,24 +73,31 @@ internal fun MoreRatiosSheet(
         LumaListRow(
             title = "3:2",
             supporting = "Classic 35mm and most cameras",
-            leading = { LumaIcon(EditorGlyphs.Ratio32, null) },
+            leading = { LumaIcon(LumaIcons.Ratio32, null) },
             trailing = if (aspect.preset == RatioPreset.ThreeTwo) check else null,
             onClick = { onSelect(RatioPreset.ThreeTwo) },
         )
         LumaListRow(
             title = "16:9",
             supporting = "Widescreen, TV and video",
-            leading = { LumaIcon(EditorGlyphs.Ratio169, null) },
+            leading = { LumaIcon(LumaIcons.Ratio169, null) },
             trailing = if (aspect.preset == RatioPreset.SixteenNine) check else null,
             onClick = { onSelect(RatioPreset.SixteenNine) },
         )
         LumaListRow(
+            title = "Wallpaper",
+            supporting = "This screen's shape, with the clock and icon areas shown",
+            leading = { LumaIcon(LumaIcons.Phone, null) },
+            trailing = if (aspect.wallpaper) check else null,
+            onClick = onWallpaper,
+        )
+        LumaListRow(
             title = "Custom…",
             supporting =
-                if (aspect.preset == RatioPreset.Custom) "Now ${aspectLabel(aspect)}"
+                if (aspect.preset == RatioPreset.Custom && !aspect.wallpaper) "Now ${aspectLabel(aspect)}"
                 else "Any ratio, such as 5:4 for prints",
             leading = { LumaIcon(EditorGlyphs.Custom, null) },
-            trailing = if (aspect.preset == RatioPreset.Custom) check else null,
+            trailing = if (aspect.preset == RatioPreset.Custom && !aspect.wallpaper) check else null,
             onClick = onCustom,
         )
         Spacer(Modifier.height(8.dp))
@@ -94,8 +107,8 @@ internal fun MoreRatiosSheet(
 /** Two whole-number fields; Apply is enabled only for a sensible ratio (1..100 each, ≤ 10:1). */
 @Composable
 internal fun CustomRatioDialog(initial: AspectChoice, onApply: (Int, Int) -> Unit, onDismiss: () -> Unit) {
-    var w by rememberSaveable { mutableStateOf(maxOf(initial.customW, initial.customH).toString()) }
-    var h by rememberSaveable { mutableStateOf(minOf(initial.customW, initial.customH).toString()) }
+    var w by rememberSaveable { mutableStateOf(maxOf(initial.customW, initial.customH).coerceAtMost(100).toString()) }
+    var h by rememberSaveable { mutableStateOf(minOf(initial.customW, initial.customH).coerceAtMost(100).toString()) }
     val wi = w.toIntOrNull()
     val hi = h.toIntOrNull()
     val valid =
@@ -103,7 +116,7 @@ internal fun CustomRatioDialog(initial: AspectChoice, onApply: (Int, Int) -> Uni
     LumaDialog(
         title = "Custom ratio",
         confirmLabel = "Apply",
-        onConfirm = { if (valid) onApply(wi, hi) },
+        onConfirm = { if (valid) onApply(wi!!, hi!!) },
         onDismissRequest = onDismiss,
         body = "Width to height. The swap button turns it to portrait.",
         details = {
@@ -138,7 +151,7 @@ internal fun StraightenDialog(current: Float, onApply: (Float) -> Unit, onDismis
     LumaDialog(
         title = "Straighten",
         confirmLabel = "Apply",
-        onConfirm = { if (valid) onApply(value) },
+        onConfirm = { if (valid) onApply(value!!) },
         onDismissRequest = onDismiss,
         details = {
             LumaTextField(
@@ -173,7 +186,7 @@ internal fun SuggestFrameSheet(
                 )
             suggestions.isEmpty() ->
                 LumaText(
-                    "No confident suggestion for this photo. Your frame stays as it is.",
+                    "No suggestion would improve this frame. It stays as it is.",
                     color = LumaTheme.colors.contentSecondary,
                     modifier = Modifier.padding(vertical = 24.dp),
                 )
@@ -210,14 +223,14 @@ internal fun SuggestFrameSheet(
     }
 }
 
-/** The candidate rendered through the same transform the export uses. */
+/** The candidate rendered through the same transform the export uses (built once per size). */
 @Composable
 private fun SuggestionThumb(preview: Bitmap, srcW: Int, srcH: Int, g: Geometry) {
     val out = CropMath.outputSize(g, srcW, srcH)
     val shape = LumaTheme.shapes.image
-    androidx.compose.foundation.layout.Box(
+    Box(
         Modifier.fillMaxWidth()
-            .aspectRatio(out.width.toFloat() / out.height, matchHeightConstraintsFirst = false)
+            .aspectRatio(out.width.toFloat() / out.height)
             .clip(shape)
             .border(1.dp, LumaTheme.colors.divider, shape)
             .drawWithCache {
@@ -231,53 +244,107 @@ private fun SuggestionThumb(preview: Bitmap, srcW: Int, srcH: Int, g: Geometry) 
     )
 }
 
+private val FormatChoices = listOf(ExportFormat.Original, ExportFormat.Jpeg, ExportFormat.Png)
+private val FormatLabels = listOf("Original", "JPEG", "PNG")
+private val SizeChoices = listOf<Int?>(null, 4096, 2048)
+private val SizeLabels = listOf("Full", "4096", "2048")
+private val QualityChoices = listOf(95, 85, 75)
+private val QualityLabels = listOf("High", "Standard", "Smaller")
+
+/**
+ * Export copy (spec: "Export copy creates interoperable pixels"): real output size, format, size,
+ * quality, metadata policy and HDR keep-or-flatten, then progress with Cancel. Option state is local
+ * to the sheet (saveable); [cap] is the view model's sizing so the readout is what export writes.
+ */
 @Composable
 internal fun ExportSheet(
     visible: Boolean,
     requested: IntSize2,
-    capped: IntSize2,
+    sourceMime: String,
+    hasHdr: Boolean,
+    cap: (IntSize2, Int?, Boolean) -> IntSize2,
     destination: String,
     state: ExportUi,
-    onExport: (ExportFormat, Boolean) -> Unit,
+    onExport: (ExportOptions) -> Unit,
     onCancelExport: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var formatIndex by rememberSaveable { mutableStateOf(0) }
-    var keepLocation by rememberSaveable { mutableStateOf(true) }
-    val formats = remember { ExportFormat.entries.toList() }
+    var formatIndex by rememberSaveable { mutableIntStateOf(0) }
+    var sizeIndex by rememberSaveable { mutableIntStateOf(0) }
+    var qualityIndex by rememberSaveable { mutableIntStateOf(0) }
+    var keepExif by rememberSaveable { mutableStateOf(true) }
+    var removeLocation by rememberSaveable { mutableStateOf(false) }
+    var keepHdr by rememberSaveable { mutableStateOf(true) }
+    val resolved = ExportMath.resolveFormat(FormatChoices[formatIndex], sourceMime)
+    val hdrKept = hasHdr && keepHdr && resolved.carriesHdr
+    val capped = cap(requested, SizeChoices[sizeIndex], hdrKept)
+    val options =
+        ExportOptions(
+            format = FormatChoices[formatIndex],
+            quality = QualityChoices[qualityIndex],
+            maxLongEdgePx = SizeChoices[sizeIndex],
+            keepExif = keepExif,
+            removeLocation = removeLocation,
+            keepHdr = hasHdr && keepHdr,
+        )
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Export copy") {
         LumaText(
             "Makes a new image other apps can open. The original and your edit stay as they are.",
             color = LumaTheme.colors.contentSecondary,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+        val memoryCut = capped != ExportMath.capLongEdge(requested, SizeChoices[sizeIndex])
         LumaListRow(
-            title = "${formatPx(capped.width)} × ${formatPx(capped.height)} px",
+            title = "${formatPx(capped.width)} × ${formatPx(capped.height)} px · ${resolved.name.uppercase()}",
             supporting =
                 when {
-                    capped != requested -> "Reduced from ${formatPx(requested.width)} × ${formatPx(requested.height)} to fit this device's memory"
-                    else -> "${megapixels(capped)} · full resolution of your crop"
+                    memoryCut -> "Reduced to fit this device's memory"
+                    capped == requested -> "${megapixels(capped)} · full resolution of your crop"
+                    else -> megapixels(capped)
                 },
             leading = { LumaIcon(LumaIcons.Crop, null) },
         )
         LumaListRow(
             title = "Saved to $destination",
-            supporting = "Next to the original",
+            supporting = "Next to the original when that folder allows it",
             leading = { LumaIcon(LumaIcons.Folder, null) },
         )
         Spacer(Modifier.height(8.dp))
-        LumaSegmentedControl(
-            labels = formats.map { it.label },
-            selectedIndex = formatIndex,
-            onSelect = { formatIndex = it },
-        )
+        LumaSegmentedControl(FormatLabels, formatIndex, { formatIndex = it }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        LumaSegmentedControl(SizeLabels, sizeIndex, { sizeIndex = it }, Modifier.fillMaxWidth())
+        if (resolved.lossy) {
+            Spacer(Modifier.height(8.dp))
+            LumaSegmentedControl(QualityLabels, qualityIndex, { qualityIndex = it }, Modifier.fillMaxWidth())
+        }
         Spacer(Modifier.height(8.dp))
         LumaSwitchRow(
-            title = "Keep location",
-            supporting = if (keepLocation) "The copy keeps where the photo was taken" else "Location is removed from the copy only",
-            checked = keepLocation,
-            onCheckedChange = { keepLocation = it },
+            title = "Keep photo details",
+            supporting = if (keepExif) "Date, camera and settings are copied" else "The copy has no metadata",
+            checked = keepExif,
+            onCheckedChange = { keepExif = it },
         )
+        LumaSwitchRow(
+            title = "Remove location",
+            supporting = if (removeLocation || !keepExif) "The copy has no location" else "The copy keeps where it was taken",
+            checked = removeLocation || !keepExif,
+            enabled = keepExif,
+            onCheckedChange = { removeLocation = it },
+        )
+        if (hasHdr) {
+            LumaSwitchRow(
+                title = "Keep HDR",
+                supporting =
+                    when {
+                        !resolved.carriesHdr -> "${resolved.name.uppercase()} can't hold HDR; the copy is flattened"
+                        keepHdr -> "Bright highlights stay bright on HDR screens"
+                        else -> "Flattened to a standard image"
+                    },
+                checked = keepHdr && resolved.carriesHdr,
+                enabled = resolved.carriesHdr,
+                onCheckedChange = { keepHdr = it },
+            )
+        }
         Spacer(Modifier.height(16.dp))
         when (state) {
             is ExportUi.Running -> {
@@ -287,20 +354,25 @@ internal fun ExportSheet(
                     color = LumaTheme.colors.contentSecondary,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
+                LumaLinearProgress(
+                    progress = { state.fraction },
+                    contentDescription = "Exporting, ${(state.fraction * 100).roundToInt()} percent",
+                )
+                Spacer(Modifier.height(12.dp))
                 Row {
-                    LumaButton("Cancel", onClick = onCancelExport, style = app.luma.designsystem.component.LumaButtonStyle.Secondary)
+                    LumaButton("Cancel", onClick = onCancelExport, style = LumaButtonStyle.Secondary)
                     Spacer(Modifier.width(12.dp))
                     LumaButton("Exporting", onClick = {}, loading = true, modifier = Modifier.weight(1f))
                 }
             }
             is ExportUi.Failed -> {
                 LumaText(state.reason, color = LumaTheme.colors.error, modifier = Modifier.padding(bottom = 8.dp))
-                LumaButton("Try again", onClick = { onExport(formats[formatIndex], keepLocation) }, modifier = Modifier.fillMaxWidth())
+                LumaButton("Try again", onClick = { onExport(options) }, modifier = Modifier.fillMaxWidth())
             }
             else ->
                 LumaButton(
                     "Export copy",
-                    onClick = { onExport(formats[formatIndex], keepLocation) },
+                    onClick = { onExport(options) },
                     leadingIcon = EditorGlyphs.Export,
                     modifier = Modifier.fillMaxWidth(),
                 )
