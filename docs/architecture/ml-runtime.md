@@ -1,4 +1,4 @@
-# Luma ML runtime: architecture
+# Gallery ML runtime: architecture
 
 Status: proposed design, 9 October 2026. Nothing here has been built or benchmarked. Latency, size and bandwidth numbers are either publisher figures quoted in `../research/model-research.md` or arithmetic estimates, and each one says which. Android API levels marked *(verify)* must be checked against current reference docs before code depends on them.
 
@@ -473,7 +473,7 @@ Why not the alternatives:
 ## 8. Kotlin API
 
 ```kotlin
-/** The one entry point features use. Process-scoped singleton (Metro, `@SingleIn(AppScope::class)`). */
+/** The one entry point features use. UI-process singleton (Metro, `@SingleIn(AppScope::class)`); a client of the Conductor in the `:ml` process (§12). */
 interface Ml {
     /** One result. Cancelling the caller's coroutine cancels/abandons the job (structured concurrency). */
     suspend fun <R> run(
@@ -574,7 +574,7 @@ Contract for feature authors:
 | Permission revoked / SD removed | Source catalog events | Tombstone the affected rows in the visibility bitmap *immediately* (privacy). Keep the vectors for reconnect per spec policy. Cancel queued jobs for those assets |
 | Storage full | Write failure / `StorageManager` free-space checks | Stop C3/C4 writes, keep results already committed, show the index-status state. Shrink stage C first |
 | Superseded work storm (fast typing) | Wasted-ms metric | Supersession already bounds it. Additionally, IME composing text never triggers embeds, and a C0 queue depth of at most 1 per key is enforced |
-| Cloud generation failure / offline | Net errors | Exact collage and cutouts remain (spec). Retry on user action only. Uploads only after explicit consent preview |
+| Cloud generation failure / offline | Net errors | Exact collage and cutouts remain (spec). The module self-heals where it can (retry, queued resume) and otherwise asks before switching provider (`generation-providers.md` §4.2). Uploads only after the one-time disclosure |
 
 ---
 
@@ -601,11 +601,12 @@ Contract for feature authors:
 - **Decoder.** C0, batch 1, one call per tap, box or stroke. Prompt coordinates are mapped back through the editor's non-destructive transform stack. Its lane is chosen by calibration: the research notes that MobileSAM's decoder cross-attention fails on the GPU delegate, so a CPU decoder is a normal outcome. Once the encoder output exists, a tap should show a mask in about one frame.
 - **Background masks.** These follow §3.1: detector box → decoder prompt. Masks are persisted as RLE/alpha with the item, never as embeddings.
 - **Calibration caveats from the research.** NPU failures in LiteRT can silently fall back to CPU, so calibration asserts on *measured* latency and the reported accelerator, not on the requested one. Timings must include output readback, because async `run()` timing understates latency. Per-op numeric issues (NaN in large reductions, rank-3 attention on GPU) are exactly what the §4.6 parity check catches.
+- **Reference device.** The primary test phone is a Google Pixel 9 (Tensor G4, 12 GB RAM), so Qualcomm NPU figures above do not apply to it. Validate the LiteRT GPU delegate and Google's Tensor NPU path first; keep the Qualcomm numbers as a second-vendor comparison only.
 - **4 GB devices.** If the main encoder can't run within an exclusive lease at acceptable latency, use the low-end slot.
 
 **Local image generation** (experimental, device-gated). This uses the chunked-graph approach from the Z-Image LiteRT conversion: sequential residency of DiT chunks from mmap, one chunk equals one quantum, and an exclusive lease. Between chunks the job checks the governor. If the user scrolls the grid, it parks. Latents are checkpointed to disk per step, so process death costs one step. It never runs concurrently with face or bulk indexing on <12 GB devices. It is only offered where calibration predicts a finish time the user accepts (shown before starting).
 
-**Cloud generation.** This runs on the Net lane: no compute contention, but the same supersession, cancel, consent-preview and provenance rules apply. The job record stores the uploaded crop hashes and settings for reproducibility (from `wardrobe-research.md`).
+**Cloud generation.** This runs on the Net lane: no compute contention, but the same supersession, cancel, consent-preview and provenance rules apply. Providers, fallback and offline behaviour are in `generation-providers.md`. The job record stores the uploaded crop hashes and settings for reproducibility (from `wardrobe-research.md`).
 
 **Opaque backends** (ML Kit OCR, Tesseract). We route their executors through our lanes where the API allows it (ML Kit recognizer options accept an `Executor`). We treat each call as one coarse quantum with a measured duration, and admit these backends only in modes whose `Q_mode` covers their p95. OCR tiles bound the duration.
 
@@ -613,8 +614,20 @@ Contract for feature authors:
 
 ## 12. Process topology
 
-- **MVP:** a single process with a strict boundary. `Ml` is the only interface, payloads are IDs/regions, and results are small value types or file/shared-memory handles.
-- **Candidate:** a separate **`:ml` process**. It would be bound with a lower-importance binding so that, under pressure, the LMK kills the ML process **before** the UI process. ML GC and native heap fragmentation would never touch the UI process, and a native crash in a delegate wouldn't take down the gallery. The costs are Binder IPC (sub-ms for small payloads), `SharedMemory`/`HardwareBuffer` for tensors, a second runtime (~tens of MB baseline) and more complex lifecycle. The boundary above makes it a flag flip later. This is **user decision D1**; the recommendation is to evaluate in M3 with the benchmark in §14.
+ML and AI work runs in a separate OS process, `:ml`, from the start (decision D1). In plain terms: it is still the same app. Android can run part of one app in a second OS process with its own memory, invisible to the user, so a model crash or out-of-memory kill cannot take down the UI.
+
+| Aspect | Design |
+|---|---|
+| Split | The **UI process** hosts features, the grid, the viewer and the `Ml` client facade. The **`:ml` process** hosts the Conductor, lanes, backends (LiteRT, ML Kit, Tesseract), the residency manager, calibration and the flight recorder. Governor inputs that only the UI process can see (interaction mode, frame health, screen, thermal and battery readings) are sent to `:ml` as small events. |
+| Boundary | `Ml` is the only interface. Requests are small serializable value types (asset ids, regions, task kind, priority, supersession key). Results are small value types or handles. |
+| Transport | A bound service in `:ml` using AIDL (typed, versioned) for requests, cancellation and result callbacks; `Messenger` is not used because ordering and cancel need a typed contract. Binder carries only control messages (sub-ms for small payloads). |
+| Image handoff | Pixels and tensors never cross Binder. `:ml` reads the file or the disk thumbnail cache itself, or receives a `SharedMemory` region / `HardwareBuffer` for decoded variants the UI already holds. Masks and vectors return as shared-memory or file handles. |
+| Priority | The service is bound with a lower-importance binding than the UI, so under pressure the LMK kills `:ml` **before** the UI process. ML GC and native heap fragmentation never touch the UI process, and a native crash in a delegate cannot take down the gallery. |
+| Restart and resume | The UI process observes the binder death. It rebinds with backoff and the Conductor starts clean. Durable jobs resume from the Room ledger and WAL (§1.6: leases expire, the WAL tail is truncated, nothing committed is redone). In-memory C0–C2 requests that were in flight fail with `Unavailable(restarting)` and the feature re-issues them if the user is still on that screen. The flight recorder (§1.6) attributes the exit to the asset in flight and feeds quarantine. Repeated `:ml` deaths trigger *single-heavy-model mode* (§9). |
+| Cost | A second runtime (~tens of MB baseline), Binder IPC and a more complex lifecycle. B11 (§14) measures this cost against the benefit. |
+| Single-process fallback | The same `Ml` interface can run in-process. It is a debug and fallback switch (for benchmarks, tests and any device where the second process misbehaves), not the shipped default. |
+
+Because the boundary was designed for it, the in-process implementation is the same code behind a different binder.
 
 ---
 
@@ -622,10 +635,10 @@ Contract for feature authors:
 
 | Milestone | Ships with (spec phase) | Scope | Exit gate |
 |---|---|---|---|
-| **M0: Measurement harness** | Phase 0 | Perfetto track conventions; Macrobenchmark journeys (fling, scrub, viewer); a fake "ML load" module that burns configurable CPU/GPU/NPU time in quanta, so the governor can be built and proven *before* real models | Baseline frame metrics on 3 device tiers with the fake load on and off |
+| **M0: Measurement harness** | Phase 0 | `:ml` service skeleton with the AIDL boundary and the single-process switch; Perfetto track conventions; Macrobenchmark journeys (fling, scrub, viewer); a fake "ML load" module that burns configurable CPU/GPU/NPU time in quanta, so the governor can be built and proven *before* real models | Baseline frame metrics on 3 device tiers with the fake load on and off |
 | **M1: MVP scheduler** | Phase 2 start | Conductor actor; classes C0/C1/C3 only; quanta + supersession + coalescing; lanes CPU-big, CPU-little, GPU (C0 only); governor modes Gesture/Still from Compose signals; Room ledger + vector WAL; EmbeddingGemma text+vision; **flat int8 index** (stage B only) with bitmap filters; `IndexWorker`; static per-tier budget; Perfetto sections | Fling with bulk running: frame-overrun p99 delta ≤ 0.5 ms vs no-AI; preemption p99 ≤ 30 ms; kill -9 test shows zero duplicate or lost items |
 | **M2: Residency + DAG** | Phase 2 | Residency state machine, dynamic budget, cost-aware eviction; calibration + parity; shared-decode DAG with gates, thumbnail reuse, model-major passes; object detector + face detect + face embed slots; OCR as a coarse backend; thermal/battery governor + duty cycle; flight recorder + quarantine; coverage flows | Scripted journey (search → viewer → editor → people) ≤ 1 cold load per model; 4 GB device survives a 20-min loop with zero LMK; delegate fallback verified on a device without GPU support |
-| **M3: Intelligence layer** | Phase 2–3 | C2 speculative + hints + Markov predictor + waste budget; AIMD batching + multi-signature shapes + piggyback; stage A binary + stage C rerank; progressive `Partial`s; query-vector cache + materialized chips; shadow-index migration with RRF; dev overlay; `:ml` process A/B | Keystroke → first semantic results p95 ≤ 120 ms warm on midrange *(target to ratify)*; speculative hit rate ≥ 40%; ablation shows each mechanism's gain (§14) |
+| **M3: Intelligence layer** | Phase 2–3 | C2 speculative + hints + Markov predictor + waste budget; AIMD batching + multi-signature shapes + piggyback; stage A binary + stage C rerank; progressive `Partial`s; query-vector cache + materialized chips; shadow-index migration with RRF; dev overlay; `:ml` process tuning against B11 | Keystroke → first semantic results p95 ≤ 120 ms warm on midrange *(target to ratify)*; speculative hit rate ≥ 40%; ablation shows each mechanism's gain (§14) |
 | **M4: Heavy models** | Phase 3 / experimental | EdgeTAM encoder/decoder (segmented on GPU-only devices) + MediaPipe low-end slot; box-prompted garment/subject mask pipeline; C4 maintenance windows; `mediaProcessing` FGS option (if D2 = yes); cloud generation lane; local generation with exclusive lease + latent checkpoints; NPU AOT paths | Tap-to-segment ≤ 1 frame after encoder ready; generation pausable within one chunk; no frame overrun regression |
 
 **Deferred deliberately:** HNSW/IVF (only if region vectors exceed ~2M); PSI-based sensing; core affinity via JNI; Android 16 CPU/GPU headroom API (refinement only); community device-profile sharing (D3); audio and video embedding streams (they plug into the DAG as new nodes); local LLM anything.
@@ -634,11 +647,11 @@ Contract for feature authors:
 
 ## 14. Benchmark plan
 
-All runs use release/R8 builds with Baseline Profiles on physical devices: a 4 GB entry phone, a 6–8 GB midrange, and a 12 GB+ flagship, covering at least two SoC vendors. Refresh rate is fixed at 60/120 Hz, brightness is fixed, and thermal state is controlled (start each run below a set battery temperature). Libraries are 10k, 50k and 250k synthetic-plus-real fixtures. Report p50/p95/p99.
+All runs use release/R8 builds with Baseline Profiles on physical devices: a 4 GB entry phone, a 6–8 GB midrange, and a 12 GB+ flagship, covering at least two SoC vendors. The primary device is a Google Pixel 9 (Tensor G4, 12 GB): calibration and delegate validation start with the LiteRT GPU delegate and the Tensor NPU path, and Qualcomm NPU results need a separate Snapdragon device. Refresh rate is fixed at 60/120 Hz, brightness is fixed, and thermal state is controlled (start each run below a set battery temperature). Libraries are 10k, 50k and 250k synthetic-plus-real fixtures. Report p50/p95/p99.
 
 | # | Claim | Method | Pass criterion (initial, ratify after first data) |
 |---|---|---|---|
-| B1 | I1: inference never steals frames | Macrobenchmark `FrameTimingMetric` fling + rail scrub, in 3 arms: no AI / naive bulk (WorkManager worker running inference continuously at default priority) / Luma runtime with bulk active | Luma vs no-AI: `frameOverrunMs` p95 Δ ≤ 0.2 ms, p99 Δ ≤ 0.5 ms, missed-frame Δ ≤ 0.2 pp. Naive arm reported to show the gap |
+| B1 | I1: inference never steals frames | Macrobenchmark `FrameTimingMetric` fling + rail scrub, in 3 arms: no AI / naive bulk (WorkManager worker running inference continuously at default priority) / Gallery runtime with bulk active | Gallery vs no-AI: `frameOverrunMs` p95 Δ ≤ 0.2 ms, p99 Δ ≤ 0.5 ms, missed-frame Δ ≤ 0.2 pp. Naive arm reported to show the gap |
 | B2 | I2: bounded preemption | Inject touch-down via UiAutomator during bulk; measure touch → last non-C0 quantum end from trace | p99 ≤ `Q_mode` + 2 ms in every mode |
 | B3 | Interactive latency under load | Keystroke → first semantic `Partial` / final, idle vs bulk-active; "Find similar" tap → results; tap → mask | Bulk-active p95 ≤ idle p95 + `Q_Still` |
 | B4 | Residency policy | Scripted 10-min multi-feature journey × 20; count loads per transition; compare LRU-only vs cost-aware+predictive | ≥ 50% fewer cold loads than LRU; zero LMK on 4 GB |
@@ -648,7 +661,7 @@ All runs use release/R8 builds with Baseline Profiles on physical devices: a 4 G
 | B8 | Index quality and speed | Recall@10/@100 of A→B→C vs exact fp32 over authorized eval queries; latency at 50k/250k/1M; filter selectivity 0.1%–100% | Recall@10 ≥ 0.97 of fp32 *(threshold to set from data)*; p95 search ≤ 15 ms at 250k |
 | B9 | Speculation | Hit rate per hint type, wasted ms, energy delta, from field-like scripted sessions | Hit ≥ 40% or auto-disabled; waste ≤ 15% budget honoured |
 | B10 | Migration | Swap the embedding model version with 50k indexed; measure search availability and quality during the shadow build | Search never unavailable; RRF quality ≥ old-only quality throughout |
-| B11 | `:ml` process (D1) | B1/B3/B5/B7 single- vs dual-process | Adopt only if UI-process survival under pressure improves without a B3 regression > 5 ms |
+| B11 | `:ml` process (D1) | B1/B3/B5/B7 single- vs dual-process; kill `:ml` during a fling and a search | Dual-process must not regress B3 by more than 5 ms and must keep the UI alive and responsive when `:ml` dies; otherwise the cost is tuned (payload sizes, binding) before release |
 
 The headline comparison for the "more efficient than the kernel" ambition is **B1 + B3 + B6 against the naive arm**: the same models and phone, with only the scheduling changed. That isolates exactly the claim being made.
 
@@ -658,7 +671,7 @@ The headline comparison for the "more efficient than the kernel" ambition is **B
 
 | ID | Decision |
 |---|---|
-| D1 | Separate `:ml` OS process: keep the boundary clean (serializable requests, shared-memory image handoff) but ship single-process; revisit with B11 data in M3. |
+| D1 | ML/AI runs in a separate OS process (`:ml`) from the start (AIDL control channel, shared-memory/file image handoff, restart and job resume per §12). A single-process mode stays as a debug/fallback switch. |
 | D2 | Background indexing continues after the user leaves the app: always while charging, and on battery when level ≥ a user-set threshold (default 50%), battery saver is off and thermal status is ≤ moderate. Runs as a `mediaProcessing`/`dataSync` foreground service with a quiet, informative notification (progress, pause, "only while charging" toggle). |
 | D3 | Telemetry is on everywhere, local-first, compact and cheap; design in `docs/architecture/telemetry.md`. Calibration results feed it. |
 | D4 | Vector storage is minimal (see table): **256-D int8 (256 B) + 256-D sign bits (32 B) = 288 B per embedded item**. No fp16 rerank tier; stage C reranks the int8 vectors. 50k photos ≈ 14 MB, 250k ≈ 72 MB. Recall vs 768-D fp32 must stay ≥ 97% @ top-20 on the desktop eval; if it doesn't, raise to 512-D int8 (544 B/item) behind a "Search precision" setting. |

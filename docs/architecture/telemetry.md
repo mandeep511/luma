@@ -1,4 +1,4 @@
-# Luma telemetry: architecture
+# Gallery telemetry: architecture
 
 Status: proposed design, 9 October 2026. Nothing here has been built or benchmarked. Every nanosecond, byte and percentage below is either a target or arithmetic from stated assumptions, and says which. Android APIs marked *(verify)* must be checked against current reference docs before code depends on them.
 
@@ -357,18 +357,22 @@ The `jobId` is the only correlation key. It ties together the Perfetto async tra
 - **ML lane timeline:** the last 2,048 quanta as `(lane, class, slot, startMs16, durUs)`, 24 B each. Written by the Conductor (affine) and read by Diagnostics and the overlay.
 - **Frame strip:** the last 600 frames as `(overrunUs, UiContext)`, 8 B each, for a live frame-time chart.
 
+
+### 8.2 Two processes (UI and `:ml`)
+
+The ML runtime runs in its own OS process (`ml-runtime.md` §12), so telemetry exists in both. Each process owns its in-process stripes and flusher, and the `ml.*` series, lane-timeline ring and flight recorder are recorded in `:ml` (the Conductor is still the single writer for affine metrics). `:ml` writes its own segment files under `telemetry/ml/` with the same codec and the same dictionary version, and applies the same level and quota rules (its share counts toward the 8 MiB cap). The UI process owns `frame.*`, `startup.*`, the Diagnostics screen and the exporter. The Diagnostics reader merges both sets of segments by time and series name; a series is never written by both processes, so merging is a union, not a sum. The live lane timeline is pulled from `:ml` over the existing binder on demand. Exit reasons for either process come from the single exit-reason reader in the UI process; an `:ml` death is counted as `exit.reason[process=ml]` and does not end the UI session.
 ---
 
 ## 9. Optional exporter (`:core:telemetry-otlp`, off unless configured)
 
 | Aspect | Design |
 |---|---|
-| Permission | Requires `android.permission.INTERNET`. The manifest currently declares none ("Add only with an explicit feature"). Model downloads (`ml-runtime.md` Net lane) and remote generation will need it as well. *Decision U2:* ship INTERNET once for those features and gate the exporter at runtime, or build the exporter only into a `withExport` flavor whose manifest adds the permission |
-| Protocol | OTLP/HTTP protobuf (`POST /v1/metrics`, `/v1/logs`), gzip, to a user-entered HTTPS endpoint with optional headers (for example a bearer token for a self-hosted Collector). A hand-written encoder for the ~12 OTLP messages used avoids a protobuf dependency |
+| Permission | Requires `android.permission.INTERNET`, the single permission shared with the one network module (`generation-providers.md`) that serves model downloads (`ml-runtime.md` Net lane) and remote generation. There is no export flavour: the exporter is gated at runtime and stays off unless configured. *Decision U2.* |
+| Protocol | OTLP/HTTP protobuf (`POST /v1/metrics`, `/v1/logs`), gzip, to a user-entered endpoint with optional headers (for example a bearer token for a self-hosted Collector). A hand-written encoder for the ~12 OTLP messages used avoids a protobuf dependency |
 | Mapping | Counter → Sum (delta, monotonic). Histogram → Histogram with **explicit bounds** (our fixed log-linear boundaries, lossless). Gauge → Gauge (last, plus a max data point). Events → Logs (enum attributes only). Resource: `service.name=luma`, version, API level, RAM tier, refresh rate, random install id (user-resettable). SoC/model are opt-in |
 | What is sent | Hour-tier blocks and error/exit events only, never the minute tier or debug rings. Payloads are the same privacy-scrubbed data that is already on disk; nothing new is collected for export |
 | Schedule | WorkManager periodic job (6 h; constraints: unmetered + battery-not-low by default). A persisted cursor of the last exported block; exponential backoff; a batch is ≤ 256 KB. The first export only happens after a "Test connection" succeeds in Diagnostics |
-| Transport security | HTTPS only. For LAN collectors with self-signed certificates, a network-security-config entry trusting user-installed CAs would be needed. *Decision U8* |
+| Transport security | HTTPS for public hosts. Plain HTTP is allowed for localhost and LAN collectors after a one-time confirmation per endpoint, the same rule as generation providers (`generation-providers.md` §3.2). *Decision U8* |
 | Off state | Not configured = no worker scheduled, no sockets, no code path reachable |
 
 **Local export (no network):** Diagnostics → Storage → "Export bundle" writes a `.lumatel` zip (segments, dict, events, a JSON summary) through `ACTION_CREATE_DOCUMENT` or the share sheet. The codec is in the pure-JVM module, so the same code decodes bundles in a desktop CLI (`java -jar`) or a test.
@@ -464,7 +468,7 @@ Rules: all reads run on `Dispatchers.IO` and produce immutable snapshots (Compos
 |---|---|---|---|
 | `:core:telemetry` | pure JVM (`luma.jvm.library`), **no dependencies** (not even coroutines) | API, `MetricGroup`, instruments, stripes, event ring, bucket math, codec, reader/query, rollup, quota logic, `Tracer`/`TelemetryControl` interfaces | every `:core:*` except `:core:model`; every `:feature:*` (added by the `luma.android.feature` convention plugin); `:app` |
 | `:core:telemetry-android` (namespace `app.luma.core.telemetry_android`) | Android library + Metro | `TelemetryThreadFactory`, `luma-signals` / `luma-telemetry` threads, file store, FrameMetrics, startup, exits, crash handler, memory sampler, ProfilingManager, `AndroidTracer`, `FlightRecorder` mmap primitive | `:app`; `:core:ml` (frame signals, exit reasons, flight recorder) |
-| `:core:telemetry-otlp` | Android library, optional | OTLP encoder, export worker | `:app` only (or only the `withExport` flavor, U2) |
+| `:core:telemetry-otlp` | Android library, optional | OTLP encoder, export worker | `:app` only |
 | `:core:telemetry-benchmark` | Microbenchmark | §11.2 | — |
 | `:feature:diagnostics` | feature | §12 | `:app` |
 
@@ -479,19 +483,21 @@ Rules: all reads run on `Dispatchers.IO` and produce immutable snapshots (Compos
 | **T0: MVP** | spec Phase 0 / ML M0 | `:core:telemetry` (counters, histograms, pull gauges, stripes, registry freeze, minute-tier codec and store, flusher); `:core:telemetry-android` (FrameMetrics by screen × mode, startup TTID/TTFD, `ApplicationExitInfo`, crash handler); instrument the thumb pipeline, the DB driver wrapper and the grid/scrub; unit tests; microbenchmarks; Diagnostics Overview, Frames and Storage tabs; level switch | Microbenchmark gates met; Macrobenchmark Full vs Off Δ p99 ≤ 0.1 ms; telemetry vs Macrobenchmark agreement within one bucket |
 | **T1: Complete local** | spec Phase 1 | Hour/day rollups, retention, quota manager; event ring, errors/recoveries, funnels; sync, viewer, editor/export, search instrumentation; R8 level rules; Media and Errors tabs; `.lumatel` export bundle plus desktop decoder | 7-day soak on a midrange device: ≤ 3 MB, no flush > 5 ms; synthetic 400-day test ≤ 8 MiB |
 | **T2: ML** | ML M1–M2 | `MlTelemetry` in the Conductor (affine), spans keyed by jobId with Perfetto async tracks, lane-timeline ring, residency/thermal/battery gauges, calibration events, a shared flight recorder; ML tab; dev overlay; Debug ring; ProfilingManager captures | B1 run (`ml-runtime.md` §14) shows identical frame numbers with telemetry Full vs Off; preemption p99 visible in Diagnostics matches the trace |
-| **T3: Export** | after first INTERNET feature or `withExport` | `:core:telemetry-otlp`, Test connection, export cursor | Round trip into a local OpenTelemetry Collector → Prometheus; payload audit shows only enum attributes |
+| **T3: Export** | after the network module exists | `:core:telemetry-otlp`, Test connection, export cursor | Round trip into a local OpenTelemetry Collector → Prometheus; payload audit shows only enum attributes |
 
 ---
 
-## 15. Decisions for the user
+## 15. Decisions
 
-| ID | Question | Recommendation |
+All decided on 9 October 2026 (rationale in `../decisions.md` D14).
+
+| ID | Topic | Decision |
 |---|---|---|
-| U1 | Default level in release builds | **Full** (local-only, ≤ 0.5 MB RAM, ~2–5 MB disk). Basic if you want an even smaller footprint |
-| U2 | INTERNET permission for the exporter | Share the permission that model downloads will add anyway, and keep the exporter runtime-gated and off by default. Alternative: a `withExport` flavor |
-| U3 | Storage engine | Custom append-only segment files (§5.1). Fallback: a separate `telemetry.db` with one BLOB per window |
+| U1 | Default level in release builds | **Full** (local-only, ≤ 0.5 MB RAM, ~2–5 MB disk) |
+| U2 | INTERNET permission for the exporter | The single permission shared with the network module (model downloads and generation). The exporter is runtime-gated and off unless configured; no flavour |
+| U3 | Storage engine | Custom append-only compact segment files (§5.1) |
 | U4 | Cap and retention | 8 MiB hard cap; minute 7 d / hour 90 d / day 400 d / events 30 d |
 | U5 | ProfilingManager captures | Debug or explicit button only, in a separate 32 MB / 3-day `captures/` area outside the 8 MiB cap |
-| U6 | JankStats in release | No: use the FrameMetrics listener directly and keep JankStats for debug logcat |
+| U6 | JankStats in release | No: FrameMetrics listener directly in release; JankStats is debug only |
 | U7 | StrictMode listener in release at Full | Yes (counts only) |
-| U8 | Exporter transport | HTTPS only; optionally trust user-installed CAs for a LAN collector |
+| U8 | Exporter transport | HTTPS; plain HTTP allowed for localhost/LAN collectors after a one-time confirmation |
