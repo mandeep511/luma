@@ -132,7 +132,7 @@ import app.luma.designsystem.theme.LumaTheme
 @Composable
 fun DesignSystemCatalog(
     modifier: Modifier = Modifier,
-    fonts: LumaFontFamilies = LumaFonts.Downloadable,
+    fonts: LumaFontFamilies = LumaFonts.Bundled,
 ) {
     var mode by remember { mutableIntStateOf(0) } // 0 light, 1 dark
     var largeText by remember { mutableStateOf(false) }

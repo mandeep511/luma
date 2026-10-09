@@ -4,13 +4,11 @@ import androidx.annotation.FontRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.googlefonts.Font as GoogleFontFace
-import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -35,50 +33,24 @@ class LumaFontFamilies(
 /**
  * Luma's pairing is **Newsreader** (Production Type, OFL) for editorial serif and **Figtree** (Erik
  * Kennedy, OFL) for UI sans. Reasoning is in docs/design-system.md, section "Type".
+ *
+ * Both ship inside the APK as variable fonts (`res/font`, from github.com/google/fonts), so there
+ * is no Play Services font provider, no download and no fallback swap: the first frame uses the
+ * final faces on every build, including de-Googled ones. Their OFL texts ship as Java resources
+ * under `licenses/`.
  */
 object LumaFonts {
 
-    private val provider =
-        GoogleFont.Provider(
-            providerAuthority = "com.google.android.gms.fonts",
-            providerPackage = "com.google.android.gms",
-            certificates = R.array.luma_gms_fonts_certs,
-        )
+    /** Newsreader `opsz` for display and headline roles (26 to 32sp). Axis range 6 to 72. */
+    const val SERIF_DISPLAY_OPSZ = 32f
 
-    private val newsreader = GoogleFont("Newsreader")
-    private val figtree = GoogleFont("Figtree")
+    /** Newsreader `opsz` for section titles and dates (18 to 21sp); the font's own default. */
+    const val SERIF_TEXT_OPSZ = 18f
 
-    /**
-     * Default: Google Play Services downloadable fonts, with platform fonts as synchronous
-     * fallbacks. Text renders in the fallback until the download lands, then swaps without a blank
-     * frame. Call [preload] at app start so the swap happens before first draw.
-     */
-    val Downloadable: LumaFontFamilies by lazy {
-        val serif =
-            FontFamily(
-                GoogleFontFace(newsreader, provider, FontWeight.Normal),
-                GoogleFontFace(newsreader, provider, FontWeight.Medium),
-                Font(DeviceFontFamilyName("serif"), FontWeight.Normal),
-                Font(DeviceFontFamilyName("serif"), FontWeight.Medium),
-            )
-        LumaFontFamilies(
-            serifDisplay = serif,
-            serifText = serif,
-            sans =
-                FontFamily(
-                    GoogleFontFace(figtree, provider, FontWeight.Normal),
-                    GoogleFontFace(figtree, provider, FontWeight.Medium),
-                    GoogleFontFace(figtree, provider, FontWeight.SemiBold),
-                    Font(DeviceFontFamilyName("sans-serif"), FontWeight.Normal),
-                    Font(DeviceFontFamilyName("sans-serif-medium"), FontWeight.Medium),
-                    Font(DeviceFontFamilyName("sans-serif-medium"), FontWeight.SemiBold),
-                ),
-        )
-    }
+    /** Default: the bundled variable fonts. */
+    val Bundled: LumaFontFamilies by lazy { bundledVariable() }
 
-    /**
-     * Platform fonts only. Use for de-Googled builds until bundled fonts are added, and for tests.
-     */
+    /** Platform fonts only. For tests that must not depend on font files. */
     val System =
         LumaFontFamilies(
             serifDisplay = FontFamily.Serif,
@@ -87,51 +59,59 @@ object LumaFonts {
         )
 
     /**
-     * Bundled OFL variable fonts (F-Droid and other non-GMS builds). Pass resource ids from the
-     * flavor that ships `newsreader_variable.ttf` (`Newsreader[opsz,wght].ttf`) and
-     * `figtree_variable.ttf` (`Figtree[wght].ttf`). Uses real optical sizes: 36 for display and 16
-     * for text. Variable-font axes need API 26.
+     * Bundled OFL variable fonts: `Newsreader[opsz,wght].ttf` (wght 200 to 800, opsz 6 to 72) and
+     * `Figtree[wght].ttf` (wght 300 to 900), plus their italics. Every face sets `wght` explicitly
+     * (Figtree's default instance is Light 300) and every serif face sets `opsz`, so display sizes
+     * get Newsreader's finer display cut and dates keep the sturdier text cut. Variation axes need
+     * API 26; minSdk is 29.
+     *
+     * The parameters exist so a flavor can swap in other files with the same axes.
      */
     @OptIn(ExperimentalTextApi::class)
     fun bundledVariable(
-        @FontRes newsreaderVariable: Int,
-        @FontRes figtreeVariable: Int,
+        @FontRes newsreader: Int = R.font.newsreader_variable,
+        @FontRes newsreaderItalic: Int = R.font.newsreader_variable_italic,
+        @FontRes figtree: Int = R.font.figtree_variable,
+        @FontRes figtreeItalic: Int = R.font.figtree_variable_italic,
     ): LumaFontFamilies {
-        fun serif(opsz: Float, weight: FontWeight) =
+        fun serif(opsz: Float, weight: FontWeight, style: FontStyle) =
             Font(
-                resId = newsreaderVariable,
+                resId = if (style == FontStyle.Italic) newsreaderItalic else newsreader,
                 weight = weight,
+                style = style,
                 variationSettings =
                     FontVariation.Settings(
                         FontVariation.weight(weight.weight),
                         FontVariation.Setting("opsz", opsz),
                     ),
             )
-        fun sans(weight: FontWeight) =
+        fun serifFamily(opsz: Float) =
+            FontFamily(
+                serif(opsz, FontWeight.Normal, FontStyle.Normal),
+                serif(opsz, FontWeight.Medium, FontStyle.Normal),
+                serif(opsz, FontWeight.SemiBold, FontStyle.Normal),
+                serif(opsz, FontWeight.Normal, FontStyle.Italic),
+                serif(opsz, FontWeight.Medium, FontStyle.Italic),
+            )
+        fun sans(weight: FontWeight, style: FontStyle) =
             Font(
-                resId = figtreeVariable,
+                resId = if (style == FontStyle.Italic) figtreeItalic else figtree,
                 weight = weight,
+                style = style,
                 variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
             )
         return LumaFontFamilies(
-            serifDisplay = FontFamily(serif(36f, FontWeight.Normal), serif(36f, FontWeight.Medium)),
-            serifText = FontFamily(serif(16f, FontWeight.Normal), serif(16f, FontWeight.Medium)),
+            serifDisplay = serifFamily(SERIF_DISPLAY_OPSZ),
+            serifText = serifFamily(SERIF_TEXT_OPSZ),
             sans =
                 FontFamily(
-                    sans(FontWeight.Normal),
-                    sans(FontWeight.Medium),
-                    sans(FontWeight.SemiBold),
+                    sans(FontWeight.Normal, FontStyle.Normal),
+                    sans(FontWeight.Medium, FontStyle.Normal),
+                    sans(FontWeight.SemiBold, FontStyle.Normal),
+                    sans(FontWeight.Normal, FontStyle.Italic),
+                    sans(FontWeight.Medium, FontStyle.Italic),
                 ),
         )
-    }
-
-    /**
-     * Warms the font cache (e.g. from Application.onCreate scope) so first frames use final faces.
-     */
-    suspend fun preload(families: LumaFontFamilies, resolver: FontFamily.Resolver) {
-        resolver.preload(families.serifDisplay)
-        resolver.preload(families.serifText)
-        resolver.preload(families.sans)
     }
 }
 

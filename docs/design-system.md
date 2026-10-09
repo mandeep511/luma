@@ -34,7 +34,7 @@ catalog/     DesignSystemCatalog + @LumaPreviews (light/dark × font scale 1.0/1
 ```kotlin
 LumaTheme { /* app */ }                                   // follows system dark mode, reduced motion
 LumaTheme(colors = LumaColorSchemes.PearlLight.withAccent(seed)) { … }   // dynamic accent, contrast-guarded
-LumaTheme(fonts = LumaFonts.bundledVariable(R.font.newsreader_variable, R.font.figtree_variable)) { … } // F-Droid
+LumaTheme(fonts = LumaFonts.System) { … }                // platform fonts (tests only); default is LumaFonts.Bundled
 LumaTheme(hapticsEnabled = settings.haptics, reducedMotion = settings.reduceMotion) { … }
 ```
 
@@ -130,7 +130,7 @@ Not asserted (exempt or decorative): disabled content (2.57 light, 3.26 dark), d
 Typefaces are swapped in one place: `LumaFontFamilies` (`serifDisplay`, `serifText`, `sans`).
 
 **Decision (final, made against design/mocks): Newsreader for editorial serif plus Figtree for UI sans.**
-This is the default in `LumaFonts.Downloadable`, which `LumaTheme` uses.
+Both are bundled in the APK; `LumaFonts.Bundled` is the default `LumaTheme` uses.
 - The mocks pair a high-contrast transitional serif with calm proportions ("All", "Review copies") with a round, open humanist sans for every control. Newsreader and Figtree are the closest open-licence match to both.
 - Each covers its sizes properly: Newsreader has real display and text optical sizes; Figtree stays crisp at 12–16sp.
 - Inter and system Roboto read colder than the mocks, which on the Pixel 9 test phone is exactly the "default Android" look the brief wants to beat.
@@ -140,15 +140,18 @@ This is the default in `LumaFonts.Downloadable`, which `LumaTheme` uses.
   - Instrument Serif: rejected. It's too condensed, ships a single weight, and wouldn't hold 18sp dates.
 - **Sans: Figtree** (OFL). The mock UI text has a round, friendly humanist-geometric build (double-storey a, open counters), close to Google Sans. Figtree sits closest among open fonts and stays crisp at 12–16sp. Inter was rejected: it's ubiquitous, colder and more grotesque than the mocks.
 - **Roles:** display 32/36, headline 26/32 and section 21/28 (both new; they fill the gap the mocks use), date 18/24 (serif, lining figures), title 18/24, control 16/20 Medium, controlSmall 14/20 Medium, body 14/20, caption 12/16, badge 11/14 Medium with tabular figures. All roles use `sp`, so they scale with system font size.
-- **Default source:** downloadable Google Fonts (`ui-text-google-fonts`), with platform `serif` / `sans-serif(-medium)` as synchronous fallbacks. Call `LumaFonts.preload(...)` at startup. **Action:** fill `res/values/font_certs.xml` (array `luma_gms_fonts_certs`) with the Play Services cert strings. They were left empty on purpose; until they're filled, text uses the fallbacks.
-- **F-Droid / bundled build (OFL):**
-  - `Newsreader[opsz,wght].ttf` → `res/font/newsreader_variable.ttf`
-  - optional: `Newsreader-Italic[opsz,wght].ttf`
-  - `Figtree[wght].ttf` → `res/font/figtree_variable.ttf`
-  - optional: `Figtree-Italic[wght].ttf`
-  - both `OFL.txt` licence files
+- **Source: bundled variable fonts, no Play Services.** Files come from the official Google Fonts repo (github.com/google/fonts, `ofl/newsreader`, `ofl/figtree`), checked with `file` as TrueType:
 
-  Then use `LumaFonts.bundledVariable(...)`, which also applies real optical sizes (36 for display, 16 for text).
+  | Upstream file | Resource | Size | Axes |
+  |---|---|---|---|
+  | `Newsreader[opsz,wght].ttf` | `res/font/newsreader_variable.ttf` | 451,664 B | wght 200–800, opsz 6–72 |
+  | `Newsreader-Italic[opsz,wght].ttf` | `res/font/newsreader_variable_italic.ttf` | 495,684 B | wght 200–800, opsz 6–72 |
+  | `Figtree[wght].ttf` | `res/font/figtree_variable.ttf` | 62,712 B | wght 300–900 (default instance is 300) |
+  | `Figtree-Italic[wght].ttf` | `res/font/figtree_variable_italic.ttf` | 62,632 B | wght 300–900 |
+
+  The OFL texts ship with the app as Java resources: `src/main/resources/licenses/Newsreader-OFL.txt` and `Figtree-OFL.txt` (they land at the APK root under `licenses/`, where an About/licences screen can read them with `ClassLoader.getResource`). OFL allows bundling and redistribution; the fonts may not be sold on their own and the reserved names stay with the upstream files.
+- `LumaFonts.bundledVariable()` sets `wght` on every face explicitly (Figtree would otherwise render Light) and fixes Newsreader's `opsz` per family: **32 for display/headline** (`SERIF_DISPLAY_OPSZ`), **18 for section/date** (`SERIF_TEXT_OPSZ`, the font's default). Faces: serif Regular/Medium/SemiBold + Regular/Medium italic, sans Regular/Medium/SemiBold + Regular/Medium italic.
+- The downloadable-fonts path (`ui-text-google-fonts`, `font_certs.xml`, `LumaFonts.preload`) is gone, so text never renders in a fallback face first and nothing depends on GMS. `LumaFonts.System` remains for tests.
 
 **Generated content:** there is no visible "Generated" mark on images or exports anywhere. The generated-image indicator is the in-app `LumaGeneratedLabel` chip (UI chrome over the preview) plus the Details sheet.
 
@@ -230,7 +233,7 @@ All of it is read in draw, so pressing never recomposes. Loading (buttons keep t
 
 ## 9. Open decisions
 
-1. **Fonts:** Newsreader + Figtree is decided. Still open: supply the GMS font certificates, and add the bundled OFL files for F-Droid when that flavor exists.
+1. **Fonts:** decided and bundled (Newsreader + Figtree variable TTFs, OFL texts shipped). Closed.
 2. **Switch styling:** I followed mock 11 (sand track). Board 07's bronze track is the alternative if you want more ON-state punch.
 3. **Grid tile radius:** the spec says 8dp; mock 01 tiles look about 4dp. Changing it is one token: `gridTileRadius`.
 4. **Back handling:** `LumaBottomSheet` leaves back to the host. Adding `androidx.activity:activity-compose` would let the sheet own predictive back.

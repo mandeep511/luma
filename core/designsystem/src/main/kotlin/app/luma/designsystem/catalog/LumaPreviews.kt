@@ -43,7 +43,7 @@ annotation class LumaPreviews
 
 @Composable
 internal fun PreviewFrame(content: @Composable ColumnScope.() -> Unit) {
-    LumaTheme(fonts = LumaFonts.System) {
+    LumaTheme(fonts = LumaFonts.Bundled) {
         Column(
             Modifier.background(LumaTheme.colors.canvas).padding(vertical = 12.dp),
             content = content,
@@ -89,4 +89,4 @@ private fun SelectionControlsPreview() = PreviewFrame { SelectionControlSamples(
 
 @Preview(name = "Catalog", widthDp = 360, heightDp = 2400)
 @Composable
-private fun CatalogPreview() = DesignSystemCatalog(fonts = LumaFonts.System)
+private fun CatalogPreview() = DesignSystemCatalog(fonts = LumaFonts.Bundled)

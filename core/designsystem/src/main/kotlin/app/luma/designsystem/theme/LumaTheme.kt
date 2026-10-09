@@ -55,8 +55,8 @@ val LocalLumaTextStyle = compositionLocalOf { TextStyle.Default }
  * [components]); nothing else changes. Example: `colors =
  * LumaColorSchemes.PearlLight.withAccent(seed)`.
  *
- * @param fonts the single typeface swap point. Default is downloadable Google Fonts with platform
- *   fallbacks. Use [LumaFonts.bundledVariable] for F-Droid builds.
+ * @param fonts the single typeface swap point. Default is the bundled Newsreader + Figtree variable
+ *   fonts ([LumaFonts.Bundled]).
  * @param reducedMotion defaults to the system "Remove animations" setting. Pass an app setting to
  *   override.
  * @param hapticsEnabled Luma's global haptics switch (the system setting is always honoured too).
@@ -65,7 +65,7 @@ val LocalLumaTextStyle = compositionLocalOf { TextStyle.Default }
 fun LumaTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     colors: LumaColors = if (darkTheme) LumaColorSchemes.PearlDark else LumaColorSchemes.PearlLight,
-    fonts: LumaFontFamilies = LumaFonts.Downloadable,
+    fonts: LumaFontFamilies = LumaFonts.Bundled,
     reducedMotion: Boolean = rememberSystemReducedMotion(),
     hapticsEnabled: Boolean = true,
     components: LumaComponentTokens = remember(colors) { LumaComponentTokens.from(colors) },

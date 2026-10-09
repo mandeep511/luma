@@ -7,7 +7,7 @@ plugins {
 android {
     // Overrides the path-derived default (app.luma.core.designsystem) to match the source packages.
     namespace = "app.luma.designsystem"
-    // Resources (app.luma.designsystem.R) are needed for res/values/font_certs.xml.
+    // Resources (app.luma.designsystem.R) are needed for the bundled variable fonts in res/font.
     buildFeatures { androidResources = true }
 }
 
@@ -22,7 +22,6 @@ dependencies {
     api(libs.androidx.compose.runtime)
     api(libs.androidx.compose.ui)
     api(libs.androidx.compose.ui.util)
-    implementation(libs.androidx.compose.ui.text.google.fonts)
     implementation(libs.androidx.core.ktx)
 
     // ui-tooling-preview / debug ui-tooling come from luma.android.compose.
