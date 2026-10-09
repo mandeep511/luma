@@ -66,10 +66,7 @@ fun LumaScopeChip(
         }
         LumaText(
             label,
-            style =
-                LumaTheme.typography.control.copy(
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
-                ),
+            style = LumaTheme.typography.controlRegular,
             color = t.content,
             maxLines = 1,
         )
@@ -132,10 +129,7 @@ fun LumaFilterChip(
         }
         LumaText(
             label,
-            style =
-                LumaTheme.typography.control.copy(
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
-                ),
+            style = LumaTheme.typography.controlRegular,
             color = content,
             maxLines = 1,
         )

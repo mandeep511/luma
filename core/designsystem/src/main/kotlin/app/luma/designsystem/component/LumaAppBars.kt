@@ -16,11 +16,16 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -34,29 +39,63 @@ import app.luma.designsystem.theme.LumaTheme
  * soft diagonal bands drawn once per size from cached brushes. No animation, no blur, never behind
  * media. Nearly invisible in dark mode by design.
  */
-fun Modifier.lumaHeaderLight(color: Color, strength: Float = 1f): Modifier = drawWithCache {
-    val band = size.width * 0.18f
-    val bands =
-        listOf(0.52f to 0.55f, 0.70f to 0.35f, 0.86f to 0.45f).map { (pos, a) ->
-            val x = size.width * pos
-            Brush.linearGradient(
-                0f to Color.Transparent,
-                0.5f to color.copy(alpha = color.alpha * a * strength),
-                1f to Color.Transparent,
-                start = Offset(x - band / 2f, 0f),
-                end = Offset(x + band / 2f, 0f),
-            )
-        }
-    onDrawBehind {
-        rotate(degrees = -28f, pivot = Offset(size.width, 0f)) {
-            bands.forEach {
-                drawRect(
-                    it,
-                    topLeft = Offset(0f, -size.height),
-                    size = androidx.compose.ui.geometry.Size(size.width * 1.6f, size.height * 3f),
+fun Modifier.lumaHeaderLight(color: Color, strength: Float = 1f): Modifier =
+    this then HeaderLightElement(color, strength)
+
+/** Equal by value, so recomposing a caller reuses the node and its cached brushes. */
+private data class HeaderLightElement(val color: Color, val strength: Float) :
+    ModifierNodeElement<HeaderLightNode>() {
+    override fun create() = HeaderLightNode(color, strength)
+
+    override fun update(node: HeaderLightNode) {
+        node.update(color, strength)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "lumaHeaderLight"
+    }
+}
+
+private class HeaderLightNode(private var color: Color, private var strength: Float) :
+    Modifier.Node(), DrawModifierNode {
+    private var cachedFor = Size.Unspecified
+    private var bands: Array<Brush>? = null
+
+    fun update(color: Color, strength: Float) {
+        if (color == this.color && strength == this.strength) return
+        this.color = color
+        this.strength = strength
+        bands = null
+        invalidateDraw()
+    }
+
+    private fun bandsFor(size: Size): Array<Brush> {
+        val cached = bands
+        if (cached != null && cachedFor == size) return cached
+        cachedFor = size
+        val band = size.width * 0.18f
+        val spec = floatArrayOf(0.52f, 0.55f, 0.70f, 0.35f, 0.86f, 0.45f)
+        return Array(3) { i ->
+                val x = size.width * spec[i * 2]
+                Brush.linearGradient(
+                    0f to Color.Transparent,
+                    0.5f to color.copy(alpha = color.alpha * spec[i * 2 + 1] * strength),
+                    1f to Color.Transparent,
+                    start = Offset(x - band / 2f, 0f),
+                    end = Offset(x + band / 2f, 0f),
                 )
             }
+            .also { bands = it }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val brushes = bandsFor(size)
+        rotate(degrees = -28f, pivot = Offset(size.width, 0f)) {
+            val topLeft = Offset(0f, -size.height)
+            val area = Size(size.width * 1.6f, size.height * 3f)
+            for (b in brushes) drawRect(b, topLeft = topLeft, size = area)
         }
+        drawContent()
     }
 }
 
@@ -106,7 +145,7 @@ fun LumaRootHeader(
                 Spacer(Modifier.padding(top = 2.dp))
                 LumaText(
                     subtitle,
-                    style = type.body,
+                    style = type.bodyNumeric,
                     color = LumaTheme.colors.contentSecondary,
                     maxLines = 1,
                 )
@@ -247,10 +286,7 @@ fun LumaSelectionTopBar(
         Spacer(Modifier.width(16.dp))
         LumaText(
             title,
-            style =
-                LumaTheme.typography.title.copy(
-                    fontSize = LumaTheme.typography.headline.fontSize * 0.85f
-                ),
+            style = LumaTheme.typography.selectionTitle,
             modifier = Modifier.weight(1f),
             maxLines = 1,
         )

@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -95,10 +96,13 @@ fun LumaBottomSheet(
     val colors = LumaTheme.colors
     val progress = remember { Animatable(0f) }
     var drag by remember { mutableFloatStateOf(0f) }
-    var sheetHeight by remember { mutableFloatStateOf(0f) }
+    // Written in measure, read only in the drag callback: a plain holder, not snapshot state.
+    val sheetHeight = remember { FloatArray(1) }
     var mounted by remember { mutableStateOf(visible) }
     val scope = rememberCoroutineScope()
     val back = rememberLumaPredictiveBack(enabled = visible && mounted, onBack = onDismissRequest)
+    // Downward fling that dismisses: 530dp/s (about 1400px/s at 2.625x), density independent.
+    val dismissVelocity = with(LocalDensity.current) { 530.dp.toPx() }
     val backTokens = motion.predictiveBack
 
     LaunchedEffect(visible) {
@@ -142,7 +146,7 @@ fun LumaBottomSheet(
                 .widthIn(max = 640.dp)
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
-                    sheetHeight = placeable.height.toFloat()
+                    sheetHeight[0] = placeable.height.toFloat()
                     layout(placeable.width, placeable.height) {
                         val travel =
                             if (motion.reduced) 0f else (1f - progress.value) * placeable.height
@@ -162,7 +166,7 @@ fun LumaBottomSheet(
                     orientation = Orientation.Vertical,
                     state = rememberDraggableState { delta -> drag = max(0f, drag + delta) },
                     onDragStopped = { velocity ->
-                        if (drag > sheetHeight * 0.3f || velocity > 1400f) {
+                        if (drag > sheetHeight[0] * 0.3f || velocity > dismissVelocity) {
                             onDismissRequest()
                         } else {
                             scope.launch {
@@ -465,12 +469,10 @@ fun LumaSnackbar(
             } else {
                 Spacer(Modifier.width(4.dp))
             }
+            // Mock 18: the message is body size (14sp) so the bronze action leads.
             LumaText(
                 message,
-                style =
-                    LumaTheme.typography.body.copy(
-                        fontSize = LumaTheme.typography.control.fontSize
-                    ),
+                style = LumaTheme.typography.body,
                 modifier = Modifier.weight(1f),
                 maxLines = 2,
             )

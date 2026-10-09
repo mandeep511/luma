@@ -68,12 +68,15 @@ fun LumaSearchField(
     val colors = LumaTheme.colors
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val baseline by
+    // Kept as State and read in drawBehind: the focus animation redraws the line only.
+    val baseline =
         animateColorAsState(
             if (focused) colors.focusRing else colors.outline,
             LumaTheme.motion.standard(),
             label = "baseline",
         )
+    val title = LumaTheme.typography.title
+    val searchStyle = remember(title, colors.content) { title.copy(color = colors.content) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) LumaIconButton(LumaIcons.ArrowBack, "Back", onClick = onBack)
         BasicTextField(
@@ -89,13 +92,13 @@ fun LumaSearchField(
                     .drawBehind {
                         val y = size.height - 1.dp.toPx()
                         drawLine(
-                            baseline,
+                            baseline.value,
                             Offset(0f, y),
                             Offset(size.width, y),
                             strokeWidth = (if (focused) 1.5.dp else 1.dp).toPx(),
                         )
                     },
-            textStyle = LumaTheme.typography.title.copy(color = colors.content),
+            textStyle = searchStyle,
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch(value) }),
@@ -196,6 +199,8 @@ private fun LumaTextFieldImpl(
     val borderWidth = if (focused || error != null) 2.dp else 1.dp
     val container = if (enabled) t.container else t.disabledContainer
     val content = if (enabled) t.content else t.disabledContent
+    val title = LumaTheme.typography.title
+    val fieldStyle = remember(title, content) { title.copy(color = content) }
     Column(modifier) {
         Box {
             BasicTextField(
@@ -203,7 +208,7 @@ private fun LumaTextFieldImpl(
                 onValueChange = onValueChange,
                 enabled = enabled,
                 singleLine = singleLine,
-                textStyle = LumaTheme.typography.title.copy(color = content),
+                textStyle = fieldStyle,
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
                 interactionSource = source,

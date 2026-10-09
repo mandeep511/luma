@@ -141,7 +141,35 @@ class LumaTypography(
     val caption: TextStyle,
     /** 11/14 sans medium, tabular figures: on-media duration and count badges. */
     val badge: TextStyle,
-)
+) {
+    // Derived variants, built once per typography so components never call TextStyle.copy() in
+    // composition (list items, readouts and live counts recompose often).
+
+    /** [control] at regular weight: chip labels. */
+    val controlRegular: TextStyle = control.copy(fontWeight = FontWeight.Normal)
+
+    /** [controlSmall] at regular weight: unselected tool labels, context pills. */
+    val controlSmallRegular: TextStyle = controlSmall.copy(fontWeight = FontWeight.Normal)
+
+    /** [title] at control size: names under covers and item cards. */
+    val itemName: TextStyle = title.copy(fontSize = control.fontSize)
+
+    /** Selection app bar title ("3 selected"), tabular so the count never shifts the bar. */
+    val selectionTitle: TextStyle =
+        title.copy(fontSize = headline.fontSize * 0.85f, fontFeatureSettings = "tnum")
+
+    /** [title] with tabular figures: live numeric readouts (slider values, straighten angle). */
+    val titleNumeric: TextStyle = title.copy(fontFeatureSettings = "tnum")
+
+    /** [body] with tabular figures: counts that change in place ("4,200 of 8,240"). */
+    val bodyNumeric: TextStyle = body.copy(fontFeatureSettings = "tnum")
+
+    /**
+     * Date bubble: caption size, medium, tabular figures so a right-anchored pill doesn't jitter.
+     */
+    val dateBubble: TextStyle =
+        caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+}
 
 private val Balanced =
     LineHeightStyle(

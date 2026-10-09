@@ -54,7 +54,7 @@ class LumaLayout(
      */
     val photoGrid: LumaGridSpec = LumaGridSpec(columns = 3, gutter = 4.dp, outerInset = 8.dp),
     /** Pinch densities. 3 is the default; the gutter and inset stay stable across densities. */
-    val photoGridDensities: List<Int> = listOf(2, 3, 4, 6),
+    val photoGridDensities: List<Int> = listOf(3, 4, 5, 7),
     /** SPEC: 2 equal square columns, 12dp gutters, 16dp outer inset. */
     val wardrobeGrid: LumaGridSpec = LumaGridSpec(columns = 2, gutter = 12.dp, outerInset = 16.dp),
     /** Folders and People: same rhythm as wardrobe (no spec value; matches mocks 04/07). */

@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -75,7 +78,8 @@ private class Detent(private val neutral: Float) {
  * [app.luma.designsystem.theme.LumaDetentTokens.neutralWindowFraction] with one soft tick.
  *
  * [value] is a lambda read only in draw, so dragging recomposes nothing here; hoist the state and
- * read it where it's needed (the preview shader).
+ * read it where it's needed (the preview shader). The value readout updates in whole units:
+ * [valueText] receives the value rounded to an integer.
  */
 @Composable
 fun LumaAdjustmentSlider(
@@ -97,10 +101,12 @@ fun LumaAdjustmentSlider(
     val widthPx = remember { floatArrayOf(1f) }
     val raw = remember { floatArrayOf(Float.NaN) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Gesture blocks outlive recompositions; always call the latest callback.
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
     fun emit(v: Float) {
         val clamped = v.coerceIn(valueRange.start, valueRange.endInclusive)
         raw[0] = clamped
-        onValueChange(
+        currentOnValueChange(
             detent.apply(clamped, span * detents.neutralWindowFraction, detents.enabled) {
                 haptics.perform(view, LumaHapticEvent.Detent)
             }
@@ -126,7 +132,7 @@ fun LumaAdjustmentSlider(
                         true
                     }
                 }
-                .pointerInput(enabled, valueRange) {
+                .pointerInput(enabled, valueRange, neutral) {
                     if (!enabled) return@pointerInput
                     detectTapGestures(
                         onDoubleTap = {
@@ -218,10 +224,11 @@ fun LumaStraightenRuler(
     val raw = remember { floatArrayOf(Float.NaN) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val pxPerDegree = with(density) { 9.dp.toPx() }
+    val currentOnDegreesChange by rememberUpdatedState(onDegreesChange)
     fun emit(v: Float) {
         val clamped = v.coerceIn(range.start, range.endInclusive)
         raw[0] = clamped
-        onDegreesChange(
+        currentOnDegreesChange(
             detent.apply(clamped, detents.straightenWindowDegrees, detents.enabled) {
                 haptics.perform(view, LumaHapticEvent.Detent)
             }
@@ -234,12 +241,7 @@ fun LumaStraightenRuler(
         ) {
             LumaText(label, style = LumaTheme.typography.title, modifier = Modifier.weight(1f))
             LumaButton(onClick = onRequestNumericEntry, style = LumaButtonStyle.Text) {
-                val d = degrees()
-                LumaText(
-                    "${if (abs(d) < 0.05f) 0 else (d * 10).roundToInt() / 10f}°",
-                    color = colors.content,
-                    style = LumaTheme.typography.title.copy(fontFeatureSettings = "tnum"),
-                )
+                StraightenReadout(degrees)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -386,11 +388,8 @@ fun LumaToolbarAction(
         LumaText(
             label,
             style =
-                LumaTheme.typography.controlSmall.copy(
-                    fontWeight =
-                        if (selected) androidx.compose.ui.text.font.FontWeight.Medium
-                        else androidx.compose.ui.text.font.FontWeight.Normal
-                ),
+                if (selected) LumaTheme.typography.controlSmall
+                else LumaTheme.typography.controlSmallRegular,
             color =
                 when {
                     !enabled -> colors.contentDisabled
@@ -475,10 +474,7 @@ fun LumaContextAction(
         Spacer(Modifier.width(10.dp))
         LumaText(
             label,
-            style =
-                LumaTheme.typography.controlSmall.copy(
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
-                ),
+            style = LumaTheme.typography.controlSmallRegular,
             maxLines = 1,
         )
     }
@@ -490,12 +486,34 @@ fun LumaContextDivider() {
     Spacer(Modifier.width(1.dp).height(24.dp).background(LumaTheme.colors.divider))
 }
 
-/** Own recompose scope: reading [value] here invalidates only this text while dragging. */
+/**
+ * Own recompose scope, and a derived whole-number step: dragging recomposes this text only when the
+ * shown integer changes, never per frame.
+ */
 @Composable
 private fun ValueReadout(value: () -> Float, valueText: (Float) -> String) {
+    val currentValue by rememberUpdatedState(value)
+    val rounded by remember { derivedStateOf { currentValue().roundToInt() } }
     LumaText(
-        valueText(value()),
-        style = LumaTheme.typography.title.copy(fontFeatureSettings = "tnum"),
+        valueText(rounded.toFloat()),
+        style = LumaTheme.typography.titleNumeric,
         color = LumaTheme.colors.contentSecondary,
+    )
+}
+
+/** Straighten angle in 0.1 degree steps; recomposes only when the shown tenth changes. */
+@Composable
+private fun StraightenReadout(degrees: () -> Float) {
+    val currentDegrees by rememberUpdatedState(degrees)
+    val tenths by remember {
+        derivedStateOf {
+            val d = currentDegrees()
+            if (abs(d) < 0.05f) 0 else (d * 10).roundToInt()
+        }
+    }
+    LumaText(
+        "${if (tenths == 0) 0 else tenths / 10f}°",
+        color = LumaTheme.colors.content,
+        style = LumaTheme.typography.titleNumeric,
     )
 }

@@ -19,7 +19,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import app.luma.designsystem.foundation.LocalLumaTextMeasurer
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
+import app.luma.designsystem.foundation.lumaProbe
 import app.luma.designsystem.theme.LumaScrubTokens
 import app.luma.designsystem.theme.LumaTheme
 import kotlin.math.abs
@@ -102,11 +105,13 @@ fun LumaDateBubble(
                     onClickLabel = "Choose a date",
                     onClick = onClick,
                 )
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
+            // Mock 02: a compact pill (about 24dp tall) with caption-size medium text. The pill's
+            // pointer input still gets Compose's 48dp minimum touch-target expansion.
             LumaText(
                 text,
-                style = LumaTheme.typography.controlSmall,
+                style = LumaTheme.typography.dateBubble,
                 color = colors.onAccentContainer,
                 maxLines = 1,
             )
@@ -130,51 +135,60 @@ fun LumaDateBubble(
  * The transient date rail plus finger-clear bubble (spec, mock 02). Visual only: the grid owns
  * gestures and maps the rail with [LumaDateAttraction].
  *
- * All moving inputs are lambdas read in layout/draw: [thumbFraction] (0..1), [visibility] (0..1
- * fade), [active] (finger on rail). Scrubbing at 120Hz therefore never recomposes this. The rail
- * never takes a grid column: lay it over the grid's end edge. Hit width comes from
- * [LumaScrubTokens.railHitWidth].
+ * Every moving input is a lambda: [thumbFraction] (0..1), [visibility] (0..1 fade) and [active]
+ * (finger on rail) are read in layout/draw; [monthLabel] is read in draw; [bubbleText] is read only
+ * by the bubble's own leaf composable and by lazy semantics. Scrubbing at 120Hz therefore never
+ * recomposes the rail, and a date change recomposes just the bubble text. The static rail and month
+ * ticks are recorded once per size into a graphics layer; each frame draws that layer, the thumb
+ * and the label. The rail never takes a grid column: lay it over the grid's end edge. Hit width
+ * comes from [LumaScrubTokens.railHitWidth].
  */
 @Composable
 fun LumaDateScrubber(
     thumbFraction: () -> Float,
     visibility: () -> Float,
     active: () -> Boolean,
-    bubbleText: String,
+    bubbleText: () -> String,
     onBubbleClick: () -> Unit,
     modifier: Modifier = Modifier,
-    monthLabel: String? = null,
+    monthLabel: () -> String? = { null },
     ticks: LumaRailTicks? = null,
 ) {
+    lumaProbe("LumaDateScrubber")
     val scrub = LumaTheme.motion.scrub
     val colors = LumaTheme.colors
     val measurer = LocalLumaTextMeasurer.current
-    val labelStyle = LumaTheme.typography.caption.copy(color = colors.contentSecondary)
+    val caption = LumaTheme.typography.caption
+    val labelStyle =
+        remember(caption, colors.contentSecondary) {
+            caption.copy(color = colors.contentSecondary, fontFeatureSettings = "tnum")
+        }
     Layout(
         modifier =
             modifier
                 .fillMaxHeight()
                 .graphicsLayer { alpha = visibility() }
-                .semantics { contentDescription = bubbleText },
+                .semantics { contentDescription = bubbleText() },
         content = {
             // 0: rail
             Spacer(
                 Modifier.width(scrub.railHitWidth).fillMaxHeight().drawWithCache {
-                    val label: TextLayoutResult? =
-                        if (monthLabel != null && measurer != null)
-                            measurer.measure(monthLabel, labelStyle)
-                        else null
                     val railW = scrub.railVisualWidth.toPx()
                     val thumbW = scrub.thumbWidth.toPx()
                     val thumbWActive = scrub.thumbActiveWidth.toPx()
                     val thumbH = scrub.thumbHeight.toPx()
                     val tick = 4.dp.toPx()
                     val majorTick = 7.dp.toPx()
+                    val tickW = 1.dp.toPx()
                     val edge = 4.dp.toPx()
-                    onDrawBehind {
-                        val cx = size.width - edge - thumbWActive / 2f
-                        val top = thumbH / 2f
-                        val bottom = size.height - thumbH / 2f
+                    val labelGap = 2.dp.toPx()
+                    val thumbStroke = Stroke(1.dp.toPx())
+                    val cx = size.width - edge - thumbWActive / 2f
+                    val top = thumbH / 2f
+                    val bottom = size.height - thumbH / 2f
+                    // Static rail and ticks: recorded once per size, replayed every frame.
+                    val railLayer = obtainGraphicsLayer()
+                    railLayer.record {
                         drawLine(
                             colors.divider,
                             Offset(cx, top),
@@ -188,40 +202,58 @@ fun LumaDateScrubber(
                                 colors.outline,
                                 Offset(cx - len / 2f, y),
                                 Offset(cx + len / 2f, y),
-                                strokeWidth = 1.dp.toPx(),
+                                strokeWidth = tickW,
                             )
                         }
+                    }
+                    // The month label is re-measured only when its text changes.
+                    var measuredLabel: String? = null
+                    var label: TextLayoutResult? = null
+                    onDrawBehind {
+                        drawLayer(railLayer)
                         val f = thumbFraction().coerceIn(0f, 1f)
                         val y = top + (bottom - top) * f
                         val w = if (active()) thumbWActive else thumbW
+                        val thumbTopLeft = Offset(cx - w / 2f, y - thumbH / 2f)
+                        val thumbSize = Size(w, thumbH)
+                        val corner = CornerRadius(w / 2f)
                         drawRoundRect(
                             colors.accentContainer,
-                            topLeft = Offset(cx - w / 2f, y - thumbH / 2f),
-                            size = Size(w, thumbH),
-                            cornerRadius = CornerRadius(w / 2f),
+                            topLeft = thumbTopLeft,
+                            size = thumbSize,
+                            cornerRadius = corner,
                         )
                         drawRoundRect(
                             colors.selectionFillStroke,
-                            topLeft = Offset(cx - w / 2f, y - thumbH / 2f),
-                            size = Size(w, thumbH),
-                            cornerRadius = CornerRadius(w / 2f),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+                            topLeft = thumbTopLeft,
+                            size = thumbSize,
+                            cornerRadius = corner,
+                            style = thumbStroke,
                         )
-                        if (label != null) {
+                        val month = monthLabel()
+                        if (month != measuredLabel) {
+                            measuredLabel = month
+                            label =
+                                if (month != null && measurer != null)
+                                    measurer.measure(month, labelStyle)
+                                else null
+                        }
+                        val l = label
+                        if (l != null) {
                             drawText(
-                                label,
+                                l,
                                 topLeft =
                                     Offset(
-                                        size.width - edge - label.size.width,
-                                        y - thumbH / 2f - label.size.height - 2.dp.toPx(),
+                                        size.width - edge - l.size.width,
+                                        y - thumbH / 2f - l.size.height - labelGap,
                                     ),
                             )
                         }
                     }
                 }
             )
-            // 1: bubble
-            LumaDateBubble(bubbleText, onBubbleClick)
+            // 1: bubble (its own scope: a new date recomposes only this text)
+            ScrubberBubble(bubbleText, onBubbleClick)
         },
     ) { measurables, constraints ->
         val rail = measurables[0].measure(constraints.copy(minWidth = 0))
@@ -246,6 +278,38 @@ fun LumaDateScrubber(
             }
         }
     }
+}
+
+/**
+ * Convenience form for static values (previews, tests). A live timeline should pass lambdas to the
+ * primary overload so date changes don't recompose the rail.
+ */
+@Composable
+fun LumaDateScrubber(
+    thumbFraction: () -> Float,
+    visibility: () -> Float,
+    active: () -> Boolean,
+    bubbleText: String,
+    onBubbleClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    monthLabel: String? = null,
+    ticks: LumaRailTicks? = null,
+) =
+    LumaDateScrubber(
+        thumbFraction = thumbFraction,
+        visibility = visibility,
+        active = active,
+        bubbleText = { bubbleText },
+        onBubbleClick = onBubbleClick,
+        modifier = modifier,
+        monthLabel = { monthLabel },
+        ticks = ticks,
+    )
+
+@Composable
+private fun ScrubberBubble(text: () -> String, onClick: () -> Unit) {
+    lumaProbe("ScrubberBubble")
+    LumaDateBubble(text(), onClick)
 }
 
 /**

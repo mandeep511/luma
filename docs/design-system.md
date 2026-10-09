@@ -159,7 +159,7 @@ Both are bundled in the APK; `LumaFonts.Bundled` is the default `LumaTheme` uses
 
 ## 4. Spatial tokens
 
-Spacing: 4, 8, 12, 16, 24, 32 (plus a 2dp hairline). Radii: image 8, grid tile 8 (separate token), card 16, control 12, sheet 24, pill, check 4. Photo grid: 3 × 4dp × 8dp, with densities 2/3/4/6. Wardrobe and cover grids: 2 × 12 × 16. Dock: 52 high, ≥204 wide, gap 8, search circle 52, 12 above the safe area, 40dp active pill, 48dp targets. Root content clearance is 72dp plus the navigation inset.
+Spacing: 4, 8, 12, 16, 24, 32 (plus a 2dp hairline). Radii: image 8, grid tile 4 (separate token, conflict #8), card 16, control 12, sheet 24, pill, check 4. Photo grid: 3 × 4dp × 8dp, with pinch densities 3/4/5/7 (matching the All grid and docs/design/motion.md). Wardrobe and cover grids: 2 × 12 × 16. Dock: 52 high, ≥204 wide, gap 8, search circle 52, 12 above the safe area, 40dp active pill, 48dp targets. Root content clearance is 72dp plus the navigation inset.
 
 ## 5. Motion and haptics
 
@@ -187,11 +187,11 @@ Spacing: 4, 8, 12, 16, 24, 32 (plus a 2dp hairline). Radii: image 8, grid tile 8
 | 1 | Serif usage | Spec: serif only for editorial titles and dates. Buttons, toggles, counts and the "Generated preview" chip are sans. |
 | 2 | Switch ON | **Board 07 style (revised 2026-10-09):** ON is a bronze-filled track (`accent` `#7A542E` in light; in dark the lifted accent at 70% over surface, about `#9A7A58`) with an ivory thumb (`surface` `#FFFCF6` in light, parchment `content` in dark), 24dp. OFF is an ivory track with the 3:1 `outline` and a 16dp taupe thumb. Mock 11's sand ON track was too close to OFF (sand vs ivory is about 1.2:1), so state leaned on knob position alone; now ON vs OFF track differ by 6.5:1 light / 4.4:1 dark (WCAG 1.4.11 wants 3:1), on top of thumb size and position. Side by side: `docs/assets/switch-comparison.png`. |
 | 3 | Selected-tile check | Mock 03: ivory badge with ink check, sand-gold 2dp outline, 4dp photo inset. The empty ring in selection mode has a dark halo for bright skies. |
-| 4 | Snackbar | Mock 18: light raised card, thumbnail-stack slot, hairline divider, bronze Undo. An error tone was added. |
+| 4 | Snackbar | Mock 18: light raised card, thumbnail-stack slot, hairline divider, bronze Undo; the message is body size (14sp) so the action leads. An error tone was added. |
 | 5 | Status colours | Mock 18: neutral icon wells. Status colour tints only the glyph, and only for a real error or success. "SD card unavailable" is neutral. |
-| 6 | Date bubble | Mock 02: sand pill, sans text, no shadow, hairline connector to the rail. |
+| 6 | Date bubble | Mock 02: sand pill, sans text, no shadow, hairline connector to the rail. Compact like the mock: about 24dp tall, 12sp medium with tabular figures (`dateBubble`); the 48dp target comes from Compose's touch-target expansion. |
 | 7 | Grid squareness | Spec: square cells (photo, wardrobe, folder and person covers). `square = false` exists only for the fit/full-aspect view option. |
-| 8 | Image radius | Spec 8dp, kept as a separate `gridTileRadius` token so density tuning can't drift covers. |
+| 8 | Image radius | `imageRadius` stays at the spec's 8dp (covers, row thumbnails, snackbar stack, viewer). **`gridTileRadius` is 4dp** (decided 2026-10-09 against renders): measured on `design/mocks/01-all.png`, tile corners are 6–7px where the 4dp gutter is about 7px (the 412dp screen spans about 650px, so 1.58px/dp), i.e. about 4dp. In `docs/assets/tile-radius-comparison.png` the 8dp grid reads as a set of separate cards with bright diamonds at every gutter crossing, while 4dp reads as one continuous photo surface like the mock. This deviates from the spec's single "Image 8dp" value for the timeline grid only, at the user's request to follow the mock; flip it back with one token if the spec owner disagrees. |
 | 9 | Dock width | Fixed minimum of 204dp, identical across screens. It grows only for font scale or labels. |
 | 10 | Dock offset | 12dp above the safe area (board), via `LumaDockSpec.bottomOffset`. |
 | 11 | Local switch styles | One style: filled track with a sand thumb (mocks 14/15/17/20, board 04). Folders/Collections (mock 04 underline) and Exact copies/Similar shots (mock 21 pills) use it too. |
@@ -221,8 +221,9 @@ All of it is read in draw, so pressing never recomposes. Loading (buttons keep t
 
 - **Stability:** token and data classes are `@Immutable` / `@Stable`; badges are an inline `Long` value class; `compose-stability.conf` marks List/Map/Set and a few platform types as stable.
 - **Phase discipline:** animated values are read in layout/draw only. That covers the segmented thumb, dock pill and icon reveal (layout modifier), the switch, checkbox and radio (`drawWithCache`), the date scrubber (lambdas for thumb, visibility and active), slider values (`() -> Float`), sheet offset (layout), and snackbar (graphicsLayer).
+- **Streaming inputs are lambdas** (CLAUDE.md performance rules). `LumaDateScrubber(bubbleText = { … }, monthLabel = { … })`, `LumaProgressRing(progress = { … })`, `LumaIndexingStatus(state, fraction = { … }, label = { … })`, `LumaIndexingCard(countLabel = { … })` and `LumaPartialNotice(progress = { … })` read the value in draw or in a leaf text, so a tick recomposes at most that leaf. The `String`/`Float` overloads remain for static values only. Editor readouts use `derivedStateOf` on the shown step (whole units, 0.1° for straighten). Live numbers use the tabular tokens (`titleNumeric`, `bodyNumeric`, `selectionTitle`, `dateBubble`); derived styles are built once in `LumaTypography`, never `copy()`'d in composition. `RecompositionTest` drives each streaming value 120 times and asserts the component body composed once (internal `lumaProbe` hook, a no-op without a test listener).
 - **`Modifier.Node` over `composed {}`:** indication, skeleton and media tile all use nodes; there's no `composed` in the module.
-- **Media tile:** one layout node with a click node and a draw node. The image sits in a node-owned GraphicsLayer with an AA rounded-rect outline (no `clipPath`). The check, outline, duration, favourite and burst are drawn directly. Glyph paths are shared static objects, strokes are cached per density, duration text is measured once per value via the theme's shared `TextMeasurer`, and the node snaps (doesn't animate) on lazy-item reuse. Contract for the grid team is in the `LumaMediaTile` KDoc.
+- **Media tile:** one layout node with a click node and a draw node. The image layer is re-recorded only when what it shows changes (size, inset, painter, badges, colours), not on press/hover/focus frames; selection values are float states driven by cancellable `animate()` jobs and snapped on lazy reuse. The image sits in a node-owned GraphicsLayer with an AA rounded-rect outline (no `clipPath`). The check, outline, duration, favourite and burst are drawn directly. Glyph paths are shared static objects, strokes are cached per density, duration text is measured once per value via the theme's shared `TextMeasurer`, and the node snaps (doesn't animate) on lazy-item reuse. Contract for the grid team is in the `LumaMediaTile` KDoc.
 - **Shimmer:** a single `LumaShimmerClock` per theme. It runs one frame loop only while at least one skeleton is attached and stops under reduced motion. The sweep is aligned to window position so a grid reads as one light pass.
 - **No real-time blur** anywhere. Shadows are RenderNode shadows (light theme only).
 - **Baseline-profile targets** (for `:baselineprofile`):
@@ -238,6 +239,6 @@ All of it is read in draw, so pressing never recomposes. Loading (buttons keep t
 
 1. **Fonts:** decided and bundled (Newsreader + Figtree variable TTFs, OFL texts shipped). Closed.
 2. **Switch styling:** closed. Bronze-filled ON track with an ivory thumb (board 07), see conflict #2.
-3. **Grid tile radius:** the spec says 8dp; mock 01 tiles look about 4dp. Changing it is one token: `gridTileRadius`.
+3. **Grid tile radius:** decided, 4dp to match mock 01 (conflict #8). Spec text still says "Image 8dp"; update the spec or revert the token.
 4. **Back handling:** closed. `LumaBottomSheet` and `LumaDialog` own back via `PredictiveBackHandler` (activity-compose); see section 5.
 5. **Numeric stepper targets:** closed. The chevrons stay 28dp visual halves of the 56dp field, but each is a 48 x 48dp target (up overhangs 20dp above the field, down 20dp below; no overlap, no layout change). The field also carries Increase/Decrease custom accessibility actions.

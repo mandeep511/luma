@@ -29,19 +29,23 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.foundation.lumaProbe
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 
 /**
- * Circular progress. [progress] null = indeterminate (rotating 3/4 arc; static under reduced
- * motion). Animated values are read in draw only.
+ * Circular progress. [progress] null = indeterminate (a static 3/4 arc rotated in the graphics
+ * layer, so nothing is re-recorded per frame; static under reduced motion). For a value that
+ * streams (indexing), use the `() -> Float` overload: it reads the value in draw only.
  */
 @Composable
 fun LumaProgressRing(
@@ -52,9 +56,59 @@ fun LumaProgressRing(
     color: Color = LumaTheme.colors.accent,
     trackColor: Color = LumaTheme.colors.divider,
 ) {
-    val reduced = LumaTheme.motion.reduced
+    if (progress == null) {
+        IndeterminateRing(modifier, size, strokeWidth, color, trackColor)
+    } else {
+        LumaProgressRing({ progress }, modifier, size, strokeWidth, color, trackColor)
+    }
+}
+
+/**
+ * Determinate ring whose [progress] is read only in draw and semantics: a ticking value invalidates
+ * draw, never composition, and the cached stroke survives.
+ */
+@Composable
+fun LumaProgressRing(
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
+    strokeWidth: Dp = 2.dp,
+    color: Color = LumaTheme.colors.accent,
+    trackColor: Color = LumaTheme.colors.divider,
+) {
+    lumaProbe("LumaProgressRing")
+    Spacer(
+        modifier
+            .size(size)
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(progress().coerceIn(0f, 1f), 0f..1f)
+            }
+            .drawWithCache {
+                val w = strokeWidth.toPx()
+                val inset = Offset(w / 2f, w / 2f)
+                val arcSize = Size(this.size.width - w, this.size.height - w)
+                val stroke = Stroke(width = w, cap = StrokeCap.Round)
+                onDrawBehind {
+                    drawArc(trackColor, 0f, 360f, false, inset, arcSize, style = stroke)
+                    val sweep = 360f * progress().coerceIn(0f, 1f)
+                    if (sweep > 0f) {
+                        drawArc(color, -90f, sweep, false, inset, arcSize, style = stroke)
+                    }
+                }
+            }
+    )
+}
+
+@Composable
+private fun IndeterminateRing(
+    modifier: Modifier,
+    size: Dp,
+    strokeWidth: Dp,
+    color: Color,
+    trackColor: Color,
+) {
     val rotation: State<Float>? =
-        if (progress == null && !reduced) {
+        if (!LumaTheme.motion.reduced) {
             rememberInfiniteTransition(label = "ring")
                 .animateFloat(
                     initialValue = 0f,
@@ -67,10 +121,8 @@ fun LumaProgressRing(
     Spacer(
         modifier
             .size(size)
-            .semantics {
-                if (progress != null) progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
-                else stateDescription = "In progress"
-            }
+            .semantics { stateDescription = "In progress" }
+            .graphicsLayer { if (rotation != null) rotationZ = rotation.value }
             .drawWithCache {
                 val w = strokeWidth.toPx()
                 val inset = Offset(w / 2f, w / 2f)
@@ -78,23 +130,22 @@ fun LumaProgressRing(
                 val stroke = Stroke(width = w, cap = StrokeCap.Round)
                 onDrawBehind {
                     drawArc(trackColor, 0f, 360f, false, inset, arcSize, style = stroke)
-                    if (progress != null) {
-                        drawArc(
-                            color,
-                            -90f,
-                            360f * progress.coerceIn(0f, 1f),
-                            false,
-                            inset,
-                            arcSize,
-                            style = stroke,
-                        )
-                    } else {
-                        val start = (rotation?.value ?: 0f) - 90f
-                        drawArc(color, start, 270f, false, inset, arcSize, style = stroke)
-                    }
+                    drawArc(color, -90f, 270f, false, inset, arcSize, style = stroke)
                 }
             }
     )
+}
+
+/** Text whose value is read in its own recompose scope, so only this leaf updates. */
+@Composable
+internal fun LumaLiveText(
+    text: () -> String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    LumaText(text(), style = style, color = color, modifier = modifier, maxLines = maxLines)
 }
 
 /**
@@ -159,7 +210,31 @@ fun LumaIndexingStatus(
     onCoverage: () -> Unit,
     modifier: Modifier = Modifier,
     coverageLabel: String = "Coverage",
+) =
+    LumaIndexingStatus(
+        state = progress.state,
+        fraction = { progress.fraction },
+        label = { label },
+        onCoverage = onCoverage,
+        modifier = modifier,
+        coverageLabel = coverageLabel,
+    )
+
+/**
+ * Streaming form of [LumaIndexingStatus]: [state] changes rarely and is a plain value; [fraction]
+ * is read in the ring's draw and [label] in a leaf text, so an indexing tick recomposes at most the
+ * label (throttle it to about 4 Hz upstream) and never the row.
+ */
+@Composable
+fun LumaIndexingStatus(
+    state: LumaIndexingState,
+    fraction: () -> Float,
+    label: () -> String,
+    onCoverage: () -> Unit,
+    modifier: Modifier = Modifier,
+    coverageLabel: String = "Coverage",
 ) {
+    lumaProbe("LumaIndexingStatus")
     val colors = LumaTheme.colors
     Row(
         modifier
@@ -168,7 +243,7 @@ fun LumaIndexingStatus(
             .padding(start = LumaTheme.spacing.screenMargin, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when (progress.state) {
+        when (state) {
             LumaIndexingState.Complete ->
                 app.luma.designsystem.foundation.LumaIcon(
                     LumaIcons.Check,
@@ -192,16 +267,16 @@ fun LumaIndexingStatus(
                 )
             LumaIndexingState.Running ->
                 LumaProgressRing(
-                    progress = progress.fraction,
+                    progress = fraction,
                     size = 18.dp,
                     color = colors.success,
                     trackColor = colors.divider,
                 )
         }
         Spacer(Modifier.width(10.dp))
-        LumaText(
+        LumaLiveText(
             label,
-            style = LumaTheme.typography.body,
+            style = LumaTheme.typography.bodyNumeric,
             color = colors.contentSecondary,
             modifier = Modifier.weight(1f),
             maxLines = 1,
@@ -223,7 +298,23 @@ fun LumaIndexingCard(
     modifier: Modifier = Modifier,
     paused: Boolean = false,
     action: (@Composable () -> Unit)? = null,
+) = LumaIndexingCard(title, status, { countLabel }, progress, modifier, paused, action)
+
+/**
+ * Streaming form: [countLabel] is read in a leaf text and [progress] in draw, so a count tick never
+ * recomposes the card. Throttle [countLabel] changes to about 4 Hz upstream.
+ */
+@Composable
+fun LumaIndexingCard(
+    title: String,
+    status: String,
+    countLabel: () -> String,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    paused: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
 ) {
+    lumaProbe("LumaIndexingCard")
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LumaListRow(
             title = title,
@@ -231,11 +322,12 @@ fun LumaIndexingCard(
             leading = { LumaIconWell(if (paused) LumaIcons.Pause else LumaIcons.Sparkle) },
         )
         Column(Modifier.padding(horizontal = LumaTheme.spacing.screenMargin)) {
-            LumaLinearProgress(progress = progress, contentDescription = countLabel)
+            // The count line below carries the spoken count; the bar carries the range info.
+            LumaLinearProgress(progress = progress)
             Spacer(Modifier.height(10.dp))
-            LumaText(
+            LumaLiveText(
                 countLabel,
-                style = LumaTheme.typography.body,
+                style = LumaTheme.typography.bodyNumeric,
                 color = LumaTheme.colors.contentSecondary,
             )
         }

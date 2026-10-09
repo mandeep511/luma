@@ -145,7 +145,7 @@ fun DesignSystemCatalog(
         ) {
             Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    item {
+                    item(key = "header", contentType = "header") {
                         Column(Modifier.lumaHeaderLight()) {
                             LumaRootHeader(
                                 title = "Luma system",
@@ -173,24 +173,58 @@ fun DesignSystemCatalog(
                             }
                         }
                     }
-                    item { CatalogSection("Colour roles and contrast") { ColorRoles() } }
-                    item { CatalogSection("Type") { TypeScale() } }
-                    item { CatalogSection("Root navigation") { DockSamples() } }
-                    item { CatalogSection("App bars") { AppBarSamples() } }
-                    item { CatalogSection("Buttons and states") { ButtonSamples() } }
-                    item { CatalogSection("Chips and local switches") { ChipSamples() } }
-                    item { CatalogSection("Selection controls") { SelectionControlSamples() } }
-                    item { CatalogSection("Sliders") { SliderSamples() } }
-                    item { CatalogSection("Fields") { FieldSamples() } }
-                    item { CatalogSection("Rows and status") { RowSamples() } }
-                    item { CatalogSection("Cards") { CardSamples() } }
-                    item { CatalogSection("Media tiles") { MediaTileSamples() } }
-                    item { CatalogSection("Dates and scrubber") { DateSamples() } }
-                    item { CatalogSection("Progress") { ProgressSamples() } }
-                    item { CatalogSection("AI") { AiSamples() } }
-                    item { CatalogSection("Empty, partial, error, loading") { StateSamples() } }
-                    item { CatalogSection("Overlays and feedback") { OverlaySamples() } }
-                    item { Spacer(Modifier.height(96.dp)) }
+                    item(key = "Colour roles and contrast", contentType = "section") {
+                        CatalogSection("Colour roles and contrast") { ColorRoles() }
+                    }
+                    item(key = "Type", contentType = "section") {
+                        CatalogSection("Type") { TypeScale() }
+                    }
+                    item(key = "Root navigation", contentType = "section") {
+                        CatalogSection("Root navigation") { DockSamples() }
+                    }
+                    item(key = "App bars", contentType = "section") {
+                        CatalogSection("App bars") { AppBarSamples() }
+                    }
+                    item(key = "Buttons and states", contentType = "section") {
+                        CatalogSection("Buttons and states") { ButtonSamples() }
+                    }
+                    item(key = "Chips and local switches", contentType = "section") {
+                        CatalogSection("Chips and local switches") { ChipSamples() }
+                    }
+                    item(key = "Selection controls", contentType = "section") {
+                        CatalogSection("Selection controls") { SelectionControlSamples() }
+                    }
+                    item(key = "Sliders", contentType = "section") {
+                        CatalogSection("Sliders") { SliderSamples() }
+                    }
+                    item(key = "Fields", contentType = "section") {
+                        CatalogSection("Fields") { FieldSamples() }
+                    }
+                    item(key = "Rows and status", contentType = "section") {
+                        CatalogSection("Rows and status") { RowSamples() }
+                    }
+                    item(key = "Cards", contentType = "section") {
+                        CatalogSection("Cards") { CardSamples() }
+                    }
+                    item(key = "Media tiles", contentType = "section") {
+                        CatalogSection("Media tiles") { MediaTileSamples() }
+                    }
+                    item(key = "Dates and scrubber", contentType = "section") {
+                        CatalogSection("Dates and scrubber") { DateSamples() }
+                    }
+                    item(key = "Progress", contentType = "section") {
+                        CatalogSection("Progress") { ProgressSamples() }
+                    }
+                    item(key = "AI", contentType = "section") {
+                        CatalogSection("AI") { AiSamples() }
+                    }
+                    item(key = "Empty, partial, error, loading", contentType = "section") {
+                        CatalogSection("Empty, partial, error, loading") { StateSamples() }
+                    }
+                    item(key = "Overlays and feedback", contentType = "section") {
+                        CatalogSection("Overlays and feedback") { OverlaySamples() }
+                    }
+                    item(key = "end", contentType = "spacer") { Spacer(Modifier.height(96.dp)) }
                 }
             }
         }
@@ -262,8 +296,9 @@ internal fun ColorRoles() {
     val c = LumaTheme.colors
     val pairs = remember(c) { contrastPairs(c) }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        pairs.forEach { (name, fg, bg, min) ->
-            val ratio = LumaContrast.ratio(fg, bg)
+        pairs.forEach { pair ->
+            val (name, fg, bg, min) = pair
+            val ratio = pair.ratio
             Row(
                 Modifier.fillMaxWidth()
                     .background(bg, LumaTheme.shapes.control)
@@ -287,7 +322,10 @@ internal fun ColorRoles() {
     }
 }
 
-internal data class ContrastPair(val name: String, val fg: Color, val bg: Color, val min: Float)
+internal data class ContrastPair(val name: String, val fg: Color, val bg: Color, val min: Float) {
+    /** Computed once with the remembered pair list, not per composition. */
+    val ratio: Float = LumaContrast.ratio(fg, bg)
+}
 
 internal fun contrastPairs(c: LumaColors): List<ContrastPair> =
     listOf(

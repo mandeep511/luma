@@ -32,8 +32,10 @@ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.LayoutDirection
@@ -115,7 +117,8 @@ private class SkeletonNode(var shape: Shape) :
     Modifier.Node(),
     DrawModifierNode,
     LayoutAwareModifierNode,
-    CompositionLocalConsumerModifierNode {
+    CompositionLocalConsumerModifierNode,
+    ObserverModifierNode {
 
     private var clock: LumaShimmerClock? = null
     private var xInRoot = 0f
@@ -127,6 +130,28 @@ private class SkeletonNode(var shape: Shape) :
     private var brush: Brush? = null
     private var bandWidth = 0f
     private var cachedHighlight = Color.Unspecified
+
+    // Subscribe outside draw (a state write in draw re-triggers observers). observeReads re-runs
+    // this when the theme swaps the clock.
+    override fun onAttach() {
+        subscribe()
+    }
+
+    override fun onObservedReadsChanged() {
+        subscribe()
+    }
+
+    private fun subscribe() {
+        observeReads {
+            val current = currentValueOf(LocalLumaShimmer)
+            if (current !== clock) {
+                clock?.let { if (it.enabled) it.subscribers-- }
+                if (current.enabled) current.subscribers++
+                clock = current
+                invalidateDraw()
+            }
+        }
+    }
 
     override fun onDetach() {
         clock?.let { if (it.enabled) it.subscribers-- }
@@ -145,13 +170,6 @@ private class SkeletonNode(var shape: Shape) :
 
     override fun ContentDrawScope.draw() {
         val colors = currentValueOf(LocalLumaColors)
-        // Read the clock in draw (observed), and re-subscribe if the theme swapped clocks.
-        val current = currentValueOf(LocalLumaShimmer)
-        if (current !== clock) {
-            clock?.let { if (it.enabled) it.subscribers-- }
-            if (current.enabled) current.subscribers++
-            clock = current
-        }
         if (
             size != cachedSize ||
                 layoutDirection != cachedDirection ||

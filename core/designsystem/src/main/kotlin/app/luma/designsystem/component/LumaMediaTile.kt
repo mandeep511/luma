@@ -1,6 +1,6 @@
 package app.luma.designsystem.component
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Spacer
@@ -8,8 +8,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -26,6 +30,9 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.BrushPainter
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
@@ -54,6 +61,7 @@ import app.luma.designsystem.theme.LocalLumaTypography
 import app.luma.designsystem.theme.LumaMediaTileColors
 import app.luma.designsystem.theme.LumaTheme
 import kotlin.math.max
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Selection state of a tile. [None] = not in selection mode (no badge drawn). */
@@ -147,6 +155,7 @@ fun LumaMediaTile(
     square: Boolean = true,
 ) {
     val shape = LumaTheme.shapes.gridTile
+    val indication = remember(shape) { LumaIndication(shape) }
     Spacer(
         modifier
             .then(if (square) Modifier.aspectRatio(1f) else Modifier)
@@ -158,7 +167,7 @@ fun LumaMediaTile(
             }
             .combinedClickable(
                 interactionSource = null,
-                indication = LumaIndication(shape),
+                indication = indication,
                 onLongClick = onLongClick,
                 onClick = onClick,
             )
@@ -182,6 +191,17 @@ private data class MediaTileElement(
     }
 }
 
+private fun selectedTarget(s: LumaTileSelection) = if (s == LumaTileSelection.Selected) 1f else 0f
+
+private fun badgeTarget(s: LumaTileSelection) = if (s == LumaTileSelection.None) 0f else 1f
+
+/**
+ * Painters whose pixels can't change without a new instance, so a recorded image layer stays valid.
+ * Anything else (an async loader's painter) is re-recorded every draw, as before.
+ */
+private fun Painter?.isStatic(): Boolean =
+    this == null || this is BitmapPainter || this is BrushPainter || this is ColorPainter
+
 private class MediaTileNode(
     private var painter: Painter?,
     private var selection: LumaTileSelection,
@@ -192,10 +212,23 @@ private class MediaTileNode(
         get() = false
 
     /** 0 = not selected, 1 = selected (inset + outline + filled check). */
-    private var selected = Animatable(if (selection == LumaTileSelection.Selected) 1f else 0f)
+    // Plain float states (read in draw, so changes invalidate draw only) driven by cancellable
+    // jobs: lazy-item reuse snaps them in place without allocating new Animatables.
+    private var selected by mutableFloatStateOf(selectedTarget(selection))
     /** 0 = no badge, 1 = selection mode badge visible. */
-    private var modeBadge = Animatable(if (selection == LumaTileSelection.None) 0f else 1f)
+    private var modeBadge by mutableFloatStateOf(badgeTarget(selection))
+    private var selectedVelocity = 0f
+    private var selectedJob: Job? = null
+    private var badgeJob: Job? = null
     private var justReset = false
+    // Image layer record key: re-record only when what the layer shows changes, not on every
+    // press, hover or focus frame (those invalidate the whole node's draw).
+    private var recordedW = -1f
+    private var recordedH = -1f
+    private var recordedRadius = -1f
+    private var recordedPainter: Painter? = null
+    private var recordedBadges = -1L
+    private var recordedColors: LumaMediaTileColors? = null
     private var strokeDensity = 0f
     private var outlineStroke = Stroke(1f)
     private var ringHalo = Stroke(1f)
@@ -205,6 +238,7 @@ private class MediaTileNode(
     private var durationFor = -1
     private var scrimBrush: Brush? = null
     private var scrimSize = Size.Unspecified
+    private var scrimColor = Color.Unspecified
 
     override fun onAttach() {
         imageLayer = requireGraphicsContext().createGraphicsLayer()
@@ -218,6 +252,16 @@ private class MediaTileNode(
     /** Lazy-item reuse: drop transient state so the next item never animates from ours. */
     override fun onReset() {
         justReset = true
+        snapToTargets()
+    }
+
+    private fun snapToTargets() {
+        selectedJob?.cancel()
+        badgeJob?.cancel()
+        selected = selectedTarget(selection)
+        modeBadge = badgeTarget(selection)
+        selectedVelocity = 0f
+        recordedPainter = null // force a fresh image record for the new item
     }
 
     fun update(painter: Painter?, selection: LumaTileSelection, badges: LumaMediaBadges) {
@@ -229,18 +273,27 @@ private class MediaTileNode(
             // A different media item now owns this node: jump straight to its state.
             justReset = false
             this.selection = selection
-            selected = Animatable(if (selection == LumaTileSelection.Selected) 1f else 0f)
-            modeBadge = Animatable(if (selection == LumaTileSelection.None) 0f else 1f)
+            snapToTargets()
             invalidateDraw()
             return
         }
         if (selectionChanged) {
             this.selection = selection
             val motion = currentValueOf(LocalLumaMotion)
-            val targetSelected = if (selection == LumaTileSelection.Selected) 1f else 0f
-            val targetBadge = if (selection == LumaTileSelection.None) 0f else 1f
-            coroutineScope.launch { selected.animateTo(targetSelected, motion.selection) }
-            coroutineScope.launch { modeBadge.animateTo(targetBadge, motion.fade) }
+            val targetSelected = selectedTarget(selection)
+            val targetBadge = badgeTarget(selection)
+            selectedJob?.cancel()
+            selectedJob = coroutineScope.launch {
+                animate(selected, targetSelected, selectedVelocity, motion.selection) { v, vel ->
+                    selected = v
+                    selectedVelocity = vel
+                }
+                selectedVelocity = 0f
+            }
+            badgeJob?.cancel()
+            badgeJob = coroutineScope.launch {
+                animate(modeBadge, targetBadge, 0f, motion.fade) { v, _ -> modeBadge = v }
+            }
         }
         if (needsRedraw || selectionChanged) invalidateDraw()
     }
@@ -248,8 +301,10 @@ private class MediaTileNode(
     override fun ContentDrawScope.draw() {
         val colors = currentValueOf(LocalLumaComponents).mediaTile
         val radius = currentValueOf(LocalLumaShapes).gridTileRadius.toPx()
-        val sel = selected.value
-        val mode = modeBadge.value
+        // Reuse is complete once a frame draws; a later selection change animates normally.
+        justReset = false
+        val sel = selected
+        val mode = modeBadge
         val insetMax = 4.dp.toPx()
         val inset = insetMax * sel.coerceIn(0f, 1.15f)
         if (density != strokeDensity) {
@@ -265,16 +320,41 @@ private class MediaTileNode(
         val h = size.height - inset * 2f
         val layer = imageLayer
         if (layer != null && w > 0f && h > 0f) {
-            layer.clip = true
-            layer.setRoundRectOutline(Offset.Zero, Size(w, h), max(0f, radius - inset * 0.5f))
-            layer.record(
-                this,
-                layoutDirection,
-                IntSize(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1)),
-            ) {
-                drawRect(colors.placeholder)
-                painter?.let { drawCrop(it) }
-                if (badges.isUnavailable) drawRect(colors.unavailableVeil)
+            // Badge scrim is sized to the whole tile (cached, so the selection inset animation
+            // doesn't rebuild it) and drawn inside the clipped image layer so it follows the
+            // rounded corner. Drawn over the tile it showed a square top-end corner.
+            val scrim = if (badges.isVideo || badges.isBurst) scrimBrush(colors) else null
+            val tileSize = size
+            val layerRadius = max(0f, radius - inset * 0.5f)
+            val stale =
+                w != recordedW ||
+                    h != recordedH ||
+                    layerRadius != recordedRadius ||
+                    painter !== recordedPainter ||
+                    badges.bits != recordedBadges ||
+                    colors !== recordedColors ||
+                    !painter.isStatic()
+            if (stale) {
+                recordedW = w
+                recordedH = h
+                recordedRadius = layerRadius
+                recordedPainter = painter
+                recordedBadges = badges.bits
+                recordedColors = colors
+                layer.clip = true
+                layer.setRoundRectOutline(Offset.Zero, Size(w, h), layerRadius)
+                layer.record(
+                    this,
+                    layoutDirection,
+                    IntSize(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1)),
+                ) {
+                    drawRect(colors.placeholder)
+                    painter?.let { drawCrop(it) }
+                    if (badges.isUnavailable) drawRect(colors.unavailableVeil)
+                    if (scrim != null) {
+                        translate(-inset, -inset) { drawRect(scrim, size = tileSize) }
+                    }
+                }
             }
             translate(inset, inset) { drawLayer(layer) }
         }
@@ -345,21 +425,25 @@ private class MediaTileNode(
         }
     }
 
+    /** Top-end radial scrim over the whole tile; rebuilt only when size or scrim colour change. */
+    private fun DrawScope.scrimBrush(colors: LumaMediaTileColors): Brush {
+        val cached = scrimBrush
+        if (cached != null && scrimSize == size && scrimColor == colors.badgeScrim) return cached
+        scrimSize = size
+        scrimColor = colors.badgeScrim
+        return Brush.radialGradient(
+                0f to colors.badgeScrim,
+                1f to Color.Transparent,
+                center = Offset(size.width, 0f),
+                radius = size.minDimension * 0.55f,
+            )
+            .also { scrimBrush = it }
+    }
+
     private fun DrawScope.drawMediaBadges(colors: LumaMediaTileColors) {
-        if (scrimSize != size) {
-            scrimSize = size
-            scrimBrush =
-                Brush.radialGradient(
-                    0f to colors.badgeScrim,
-                    1f to Color.Transparent,
-                    center = Offset(size.width, 0f),
-                    radius = size.minDimension * 0.55f,
-                )
-        }
         val m = 6.dp.toPx()
         val glyph = 16.dp.toPx()
         if (badges.isVideo || badges.isBurst) {
-            drawRect(scrimBrush!!)
             if (badges.isVideo) {
                 val layout = durationText()
                 var x = size.width - m
@@ -456,17 +540,23 @@ fun LumaSelectionCheck(
 ) {
     val colors = LumaTheme.components.mediaTile
     Spacer(
-        modifier.size(size).drawBehind {
+        modifier.size(size).drawWithCache {
             val r = this.size.minDimension / 2f
-            if (selected) {
-                drawCircle(colors.badgeFill, r)
-                drawCircle(colors.selectionStroke, r - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
-                scale(this.size.width / 24f, pivot = Offset.Zero) {
-                    drawPath(Glyphs.check, colors.badgeCheck, style = Glyphs.checkStroke)
+            val outline = Stroke(1.dp.toPx())
+            val halo = Stroke(3.dp.toPx())
+            val ring = Stroke(1.5.dp.toPx())
+            val inset = 0.5.dp.toPx()
+            onDrawBehind {
+                if (selected) {
+                    drawCircle(colors.badgeFill, r)
+                    drawCircle(colors.selectionStroke, r - inset, style = outline)
+                    scale(this.size.width / 24f, pivot = Offset.Zero) {
+                        drawPath(Glyphs.check, colors.badgeCheck, style = Glyphs.checkStroke)
+                    }
+                } else {
+                    drawCircle(colors.badgeScrim, r, alpha = 0.6f, style = halo)
+                    drawCircle(colors.badgeRingUnselected, r - 0.5f, style = ring)
                 }
-            } else {
-                drawCircle(colors.badgeScrim, r, alpha = 0.6f, style = Stroke(3.dp.toPx()))
-                drawCircle(colors.badgeRingUnselected, r - 0.5f, style = Stroke(1.5.dp.toPx()))
             }
         }
     )

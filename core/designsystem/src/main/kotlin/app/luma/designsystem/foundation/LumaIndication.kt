@@ -65,7 +65,8 @@ class LumaIndication(
     companion object {
         val Default = LumaIndication()
         val Pill = LumaIndication(RoundedCornerShape(percent = 50))
-        val Circle = LumaIndication(RoundedCornerShape(percent = 50))
+        /** Same fully rounded shape as [Pill]; one instance, two names for readability. */
+        val Circle = Pill
     }
 }
 

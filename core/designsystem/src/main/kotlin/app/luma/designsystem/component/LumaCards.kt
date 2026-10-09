@@ -326,10 +326,7 @@ fun LumaWardrobeItemCard(
             Spacer(Modifier.height(8.dp))
             LumaText(
                 name,
-                style =
-                    LumaTheme.typography.title.copy(
-                        fontSize = LumaTheme.typography.control.fontSize
-                    ),
+                style = LumaTheme.typography.itemName,
                 maxLines = 1,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )

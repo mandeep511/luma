@@ -104,6 +104,15 @@ fun LumaPartialNotice(
     progress: Float,
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
+) = LumaPartialNotice(text, { progress }, modifier, action)
+
+/** Streaming form: [progress] is read in the ring's draw only, so ticks never recompose the row. */
+@Composable
+fun LumaPartialNotice(
+    text: String,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier
