@@ -14,6 +14,7 @@ output-metadata.json
 
 # Local config / secrets
 local.properties
+.runtime/
 *.keystore
 *.jks
 google-services.json
