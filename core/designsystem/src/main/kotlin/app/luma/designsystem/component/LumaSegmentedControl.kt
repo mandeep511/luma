@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -50,10 +49,10 @@ data class LumaSegment(
  * and Exact copies/Similar shots.
  *
  * The thumb slides on [app.luma.designsystem.theme.LumaSprings.focus] (lens role for the spec's
- * 180ms "local tab") and is drawn in the draw phase from an [Animatable],
- * so switching recomposes only the two labels that change weight. Selection is also carried by
- * weight (medium vs regular) and by Tab semantics, not just by the sand fill. Reduced motion: the
- * thumb jumps; labels still change.
+ * 180ms "local tab") and is drawn in the draw phase from an [Animatable], so switching recomposes
+ * only the two labels that change weight. Selection is also carried by weight (medium vs regular)
+ * and by Tab semantics, not just by the sand fill. Reduced motion: the thumb jumps; labels still
+ * change.
  */
 @Composable
 fun LumaSegmentedControl(
@@ -105,7 +104,6 @@ fun LumaSegmentedControl(
                 }
             Box(
                 Modifier.weight(1f)
-                    .fillMaxHeight()
                     .heightIn(min = 40.dp)
                     .selectable(
                         selected = selected,

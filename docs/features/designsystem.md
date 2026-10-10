@@ -95,3 +95,7 @@ Wrap with `motion.spatial(spec)` (snap when reduced) or `motion.opacity(spec)` (
 - `ContrastTest`, `InteractionTest`, `StatesTest`, `ReferenceComponentsTest`.
 - `screenshot/*`: catalog, component states, overlays, settings/charts/rail goldens.
 - Run: `./gradlew :core:designsystem:testDebugUnitTest`; goldens: `verifyRoborazziDebug` / `recordRoborazziDebug`.
+
+## Segmented-control layout correction (11 October 2026)
+
+Segments retain a 40dp minimum and wrap their content instead of filling their parent height. This prevents a switch from consuming the Folders viewport. Build 23 passed all 69 Folders tests; build 21 on API 36 displays the GalleryTest card and opens its seven-photo detail grid.
