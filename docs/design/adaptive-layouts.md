@@ -43,7 +43,7 @@ columns     = clamp(floor((available + gutter) / (target × density + gutter)), 
 
 | Class | inset | gutter | target tile | min columns |
 |---|---|---|---|---|
-| Compact width (portrait phone) | 8 | 4 | — (user density 2 / 3 / 4 / 6, default 3) | 2 |
+| Compact width (portrait phone) | 8 | 4 | — (user density 3 / 4 / 5 / 7, default 3; 2 only in the View sheet) | 2 |
 | Compact height (phone landscape) | 8 | 4 | 128 | 3 |
 | Medium | 16 | 4 | 140 | 3 |
 | Expanded and wider | 24 | 6 | 152 | 3 |
