@@ -22,6 +22,8 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -53,8 +55,8 @@ internal sealed interface HttpOutcome {
 /**
  * Shared OkHttp setup (section 2.4): connect 10 s, write 60 s, read per provider (120 s default,
  * 300 s max), call timeout 300 s, no silent connection retries (a re-sent upload could bill twice),
- * no automatic redirects. One connection pool for every provider; per-endpoint clients only add
- * the cleartext policy and DNS guard. No logging interceptor at all: keys and images never reach
+ * no automatic redirects. One connection pool for every provider; per-endpoint clients only add the
+ * cleartext policy and DNS guard. No logging interceptor at all: keys and images never reach
  * logcat, in any build.
  */
 @SingleIn(AppScope::class)
@@ -74,13 +76,17 @@ class RemoteHttp(@Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatc
 
     private val clients = ConcurrentHashMap<String, OkHttpClient>()
 
-    internal fun clientFor(endpoint: RemoteEndpoint, readSeconds: Long = DEFAULT_READ_SECONDS): OkHttpClient {
+    internal fun clientFor(
+        endpoint: RemoteEndpoint,
+        readSeconds: Long = DEFAULT_READ_SECONDS,
+    ): OkHttpClient {
         val cleartext = endpoint.baseUrl.startsWith("http://", ignoreCase = true)
         val confirmed = endpoint.cleartextConfirmed || endpoint.network == NetworkClass.Localhost
         val cacheKey = "${endpoint.providerId.value}|$cleartext|$confirmed|$readSeconds"
         return clients.getOrPut(cacheKey) {
             val dns = PolicyDns(cleartextEndpoint = cleartext)
-            base.newBuilder()
+            base
+                .newBuilder()
                 .readTimeout(readSeconds.coerceIn(10, MAX_READ_SECONDS), TimeUnit.SECONDS)
                 .dns(dns)
                 .addInterceptor(CleartextPolicyInterceptor(lanConfirmed = confirmed, dns = dns))
@@ -112,8 +118,13 @@ class RemoteHttp(@Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatc
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                if (call.isCanceled()) throw CancellationException("HTTP call cancelled")
-                HttpOutcome.Failure(classify(e, upload?.completed ?: false), upload?.completed ?: false)
+                // The blocking helper cancels its watcher (and the finished call) on every
+                // exit. That cleanup flag cannot distinguish a policy failure from cancellation.
+                currentCoroutineContext().ensureActive()
+                HttpOutcome.Failure(
+                    classify(e, upload?.completed ?: false),
+                    upload?.completed ?: false,
+                )
             }
         }
 
@@ -126,9 +137,20 @@ class RemoteHttp(@Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatc
         val target = url.toHttpUrlOrNull()
         val baseUrl = endpoint.baseUrl.toHttpUrlOrNull()
         if (target == null || baseUrl == null || !sameOrigin(target, baseUrl)) {
-            return HttpOutcome.Failure(GenError.BadResponse("Result link points to another address"), true)
+            return HttpOutcome.Failure(
+                GenError.BadResponse("Result link points to another address"),
+                true,
+            )
         }
-        return when (val out = execute(client, Request.Builder().url(target).get().build(), null, MAX_DOWNLOAD_BYTES)) {
+        return when (
+            val out =
+                execute(
+                    client,
+                    Request.Builder().url(target).get().build(),
+                    null,
+                    MAX_DOWNLOAD_BYTES,
+                )
+        ) {
             is HttpOutcome.Failure -> HttpOutcome.Failure(out.error, true)
             is HttpOutcome.Reply -> HttpOutcome.Reply(out.reply, true)
         }
@@ -147,8 +169,11 @@ class RemoteHttp(@Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatc
         internal fun classify(e: IOException, uploadCompleted: Boolean): GenError =
             when (e) {
                 is CleartextBlockedException ->
-                    GenError.Unsupported("Unencrypted connections are allowed only to your own network")
-                is RedirectBlockedException -> GenError.BadResponse("The server redirected to another address")
+                    GenError.Unsupported(
+                        "Unencrypted connections are allowed only to your own network"
+                    )
+                is RedirectBlockedException ->
+                    GenError.BadResponse("The server redirected to another address")
                 is ResponseTooLargeException -> GenError.BadResponse("The response was too large")
                 is SocketTimeoutException -> GenError.Timeout(afterUpload = uploadCompleted)
                 is UnknownHostException,
@@ -180,21 +205,28 @@ class RemoteHttp(@Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatc
          * Maps an error status to the closed [GenError] set (section 2.2). Refusals are never
          * retried or routed to another provider.
          */
-        internal fun mapHttpError(format: ApiFormat, providerLabel: String, reply: HttpReply): GenError {
+        internal fun mapHttpError(
+            format: ApiFormat,
+            providerLabel: String,
+            reply: HttpReply,
+        ): GenError {
             val code = reply.code
             val text = reply.body.decodeToString().take(8_000).lowercase()
-            val refusal =
-                REFUSAL_MARKERS.any { it in text }
+            val refusal = REFUSAL_MARKERS.any { it in text }
             return when {
                 code == 401 -> GenError.AuthFailed
-                code == 403 && ("verif" in text) -> GenError.NeedsVerification("Verify your organization in the provider's dashboard")
+                code == 403 && ("verif" in text) ->
+                    GenError.NeedsVerification(
+                        "Verify your organization in the provider's dashboard"
+                    )
                 code == 403 && refusal -> GenError.ContentRefused(providerLabel)
                 code == 403 -> GenError.AuthFailed
                 code == 402 -> GenError.NoCredit(topUpUrl(format))
                 code == 429 && ("insufficient_quota" in text || "billing" in text) ->
                     GenError.NoCredit(topUpUrl(format))
                 code == 429 -> GenError.RateLimited(retryAfterMillis(reply.headers))
-                format == ApiFormat.Gemini && ("api key not valid" in text || "api_key_invalid" in text) ->
+                format == ApiFormat.Gemini &&
+                    ("api key not valid" in text || "api_key_invalid" in text) ->
                     GenError.AuthFailed
                 code in 400..499 && refusal -> GenError.ContentRefused(providerLabel)
                 code == 404 -> GenError.Unsupported("This address doesn't offer this feature")
@@ -244,11 +276,22 @@ class RemoteHttp(@Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatc
 
         /** Provider-embedded C2PA (JUMBF `c2pa` label) is detected and left as returned (DG7). */
         internal fun containsC2pa(bytes: ByteArray): Boolean {
-            val needle = byteArrayOf('c'.code.toByte(), '2'.code.toByte(), 'p'.code.toByte(), 'a'.code.toByte())
+            val needle =
+                byteArrayOf(
+                    'c'.code.toByte(),
+                    '2'.code.toByte(),
+                    'p'.code.toByte(),
+                    'a'.code.toByte(),
+                )
             val limit = minOf(bytes.size - needle.size, 512 * 1024)
             var i = 0
             while (i <= limit) {
-                if (bytes[i] == needle[0] && bytes[i + 1] == needle[1] && bytes[i + 2] == needle[2] && bytes[i + 3] == needle[3]) {
+                if (
+                    bytes[i] == needle[0] &&
+                        bytes[i + 1] == needle[1] &&
+                        bytes[i + 2] == needle[2] &&
+                        bytes[i + 3] == needle[3]
+                ) {
                     return true
                 }
                 i++
@@ -261,14 +304,15 @@ class RemoteHttp(@Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatc
 internal class ResponseTooLargeException : IOException("Response too large")
 
 /**
- * Wraps a request body to report upload progress, throttled to at most ~4 Hz plus a final call,
- * and to record whether the body was fully written (a failure after that may have been billed).
+ * Wraps a request body to report upload progress, throttled to at most ~4 Hz plus a final call, and
+ * to record whether the body was fully written (a failure after that may have been billed).
  */
 internal class CountingRequestBody(
     private val delegate: RequestBody,
     private val onProgress: (Progress) -> Unit,
 ) : RequestBody() {
-    @Volatile var completed: Boolean = false
+    @Volatile
+    var completed: Boolean = false
         private set
 
     override fun contentType(): MediaType? = delegate.contentType()

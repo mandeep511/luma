@@ -105,3 +105,12 @@ offline ─► GenerationQueue.enqueue ─► WorkManager(UNMETERED) ─► Proc
 | `core/data/src/test/.../generation/GenerationPolicyRulesTest.kt` | Retry matrix and backoff, spend rules, host classes and URL parsing, cache key changes, composition ladder, supersession key, queue codec round trip |
 
 Run: `./gradlew :core:generation-remote:testDebugUnitTest :core:data:testDebugUnitTest`.
+
+## Integration update (9 October 2026)
+
+App includes generation-remote, references its network security config, disables the default WorkManager initializer and supplies GenerationWorkerFactory. The factory falls through for standard-constructor ML workers. Application Configuration getter handles the graph-free :ml process. Existing blanket backup exclusions cover keys, generation state and references; onboarding restore is therefore still disabled. Notification intent routing remains unfinished.
+Validation: build 21 assembled the debug APK on 11 October; full generation device flows remain unverified. No performance targets are claimed as measured.
+
+Remote HTTP classifies policy/transport IOExceptions after checking caller coroutine cancellation. The blocking helper cancels finished calls during cleanup, so OkHttp's canceled flag alone cannot identify user cancellation. Security regressions keep public cleartext and cross-host redirects refused; an in-flight cancellation test checks that the blocking request finishes promptly when its caller cancels.
+
+Validation on 11 October: build 23 passed all 24 remote-generation tests, including policy refusal and real in-flight HTTP cancellation. Whole-project validation remains incomplete.
