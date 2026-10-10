@@ -81,3 +81,7 @@ See [feature/search/WIRING.md](../../feature/search/WIRING.md): routes, the `onO
 | `explore/ExploreControllerTest` | row pairing, preview resolution, add, move and remove |
 | `ui/SearchRecompositionTest` | a coverage tick and a keystroke recompose no screen, grid or cell |
 | `ui/SearchScreenshotTest` | idle, scoped results, not ready, no results, model missing, evidence, filters, similar, Explore (plus edit), light and dark |
+
+## Blank reformulation correction (11 October 2026)
+
+Reformulation candidates with no text and the default scope are discarded. A person-only scope remains a valid query; dropping its only person cannot become an unfiltered library search. Build 23 passed all 35 Search tests, including the direct regression.

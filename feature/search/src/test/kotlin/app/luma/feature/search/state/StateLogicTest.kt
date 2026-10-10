@@ -78,6 +78,12 @@ class ReformulatorTest {
     }
 
     @Test
+    fun onlyPersonScope_doesNotBecomeABlankQuery() {
+        val q = SearchQuery(scope = SearchScope(people = setOf(PersonId(1))))
+        assertTrue(r.candidates(q).isEmpty())
+    }
+
+    @Test
     fun stopwordsNeverDropped_singleTermKeepsText() {
         val c = r.candidates(SearchQuery(text = "the beach"))
         assertTrue(c.none { it.kind == ReformulationKind.DropTerm })
@@ -98,7 +104,10 @@ class CoverageLineTest {
             CoverageLine.Learning(2140, 8240),
             CoverageLine.of(SearchCoverage(8240, 2140, 8240, 0), null),
         )
-        assertEquals(CoverageLine.Done(8240), CoverageLine.of(SearchCoverage(8240, 8240, 8240, 0), null))
+        assertEquals(
+            CoverageLine.Done(8240),
+            CoverageLine.of(SearchCoverage(8240, 8240, 8240, 0), null),
+        )
         assertEquals(
             CoverageLine.DescribeUnavailable(SearchUnavailable.ModelMissing),
             CoverageLine.of(SearchCoverage(8240, 0, 8240, 0), SearchUnavailable.ModelMissing),

@@ -3,6 +3,7 @@ package app.luma.feature.search.state
 import app.luma.core.model.PersonId
 import app.luma.core.model.SearchHit
 import app.luma.core.model.SearchQuery
+import app.luma.core.model.SearchScope
 import app.luma.core.model.TimeRange
 
 /** Telemetry names follow `search.reformulate[kind]` (empty-edge-states.md §5). */
@@ -94,7 +95,10 @@ internal class Reformulator(
                 break
             }
         }
-        return out.distinctBy { it.query }.take(MAX)
+        // Removing the only scope chip must not turn Search into an unfiltered library query.
+        return out.filterNot { it.query.isEmpty && it.query.scope == SearchScope() }
+            .distinctBy { it.query }
+            .take(MAX)
     }
 
     companion object {
@@ -103,14 +107,31 @@ internal class Reformulator(
         private val WHITESPACE = Regex("\\s+")
         private val STOPWORDS =
             setOf(
-                "a", "an", "the", "in", "at", "on", "of", "with", "and", "or", "for", "to", "from",
-                "my", "our", "is", "by", "near",
+                "a",
+                "an",
+                "the",
+                "in",
+                "at",
+                "on",
+                "of",
+                "with",
+                "and",
+                "or",
+                "for",
+                "to",
+                "from",
+                "my",
+                "our",
+                "is",
+                "by",
+                "near",
             )
     }
 }
 
 /**
  * Starter on-device lexicon until the caption-vocabulary lexicon ships with the model pack.
+ *
  * TODO(ml): replace with the pack's synonym/hypernym table.
  */
 internal object DefaultLexicon {
