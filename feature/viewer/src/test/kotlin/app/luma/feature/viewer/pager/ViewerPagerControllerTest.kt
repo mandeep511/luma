@@ -7,7 +7,11 @@ import app.luma.feature.viewer.ViewerPagerController
 import app.luma.feature.viewer.fake.FakeFavoritesRepository
 import app.luma.feature.viewer.fake.FakeViewerMediaSource
 import app.luma.feature.viewer.fake.SampleMedia
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -28,8 +32,15 @@ class ViewerPagerControllerTest {
         media: FakeViewerMediaSource = FakeViewerMediaSource(library),
         favorites: FakeFavoritesRepository = FakeFavoritesRepository(),
         notices: MutableList<ViewerNotice> = ArrayList(),
-    ): ViewerPagerController =
-        ViewerPagerController(media, favorites, backgroundScope) { notices += it }
+    ): ViewerPagerController {
+        // Drain finite queued work; backgroundScope's marker stops advanceUntilIdle too early.
+        val scope =
+            CoroutineScope(
+                StandardTestDispatcher(testScheduler) +
+                    SupervisorJob(backgroundScope.coroutineContext[Job])
+            )
+        return ViewerPagerController(media, favorites, scope) { notices += it }
+    }
 
     @Test
     fun startLoadsNeighboursOnBothSides() = runTest {

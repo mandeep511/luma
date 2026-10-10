@@ -109,3 +109,7 @@ All tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with golde
 | `image/ViewerPhotoScreenshotTest`, `video/ViewerVideoScreenshotTest` | Progressive photo and video controls |
 
 Run them with `./gradlew :feature:viewer:testDebugUnitTest`, and record goldens with `:feature:viewer:recordRoborazziDebug`.
+
+## Viewer copy and test scheduling corrections (11 October 2026)
+
+Shutter reciprocal denominators retain locale digits without grouping (1/1250 s). Pager tests use a drainable StandardTestDispatcher scope parented to backgroundScope so finite collector work completes before assertions. Existing behavior assertions are unchanged. Build 23 passed all 119 Viewer tests.

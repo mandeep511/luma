@@ -62,6 +62,8 @@ data class BannerCopy(val title: String, val body: String, val actions: Immutabl
  */
 class DetailsCopy(private val locale: Locale = Locale.UK) {
     private val integer: NumberFormat = NumberFormat.getIntegerInstance(locale)
+    private val shutterDenominator: NumberFormat =
+        NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false }
 
     // ---------- §5.1 headline ----------
 
@@ -299,7 +301,7 @@ class DetailsCopy(private val locale: Locale = Locale.UK) {
     }
 
     fun shutter(seconds: Double): String =
-        if (seconds < 1.0) "1/${integer.format((1.0 / seconds).roundToLong())} s"
+        if (seconds < 1.0) "1/${shutterDenominator.format((1.0 / seconds).roundToLong())} s"
         else "${plain(seconds, 1)} s"
 
     fun megapixels(w: Int, h: Int): String = "${decimal(w.toLong() * h / 1_000_000.0, 1)} MP"
@@ -597,16 +599,17 @@ class DetailsCopy(private val locale: Locale = Locale.UK) {
     /** Badge shown in the collapsed AI row: the strongest evidence tier. */
     fun aiRowBadge(a: AiInfo): EvidenceTier? =
         if (!a.checked) null
-        else when (a.state) {
-            AiState.AI_VERIFIED,
-            AiState.AI_EDITED,
-            AiState.CAMERA_CREDENTIALED -> EvidenceTier.Verified
-            AiState.AI_LUMA -> EvidenceTier.Recorded
-            AiState.AI_WATERMARK_USER -> EvidenceTier.YouChecked
-            AiState.AI_TAGGED -> EvidenceTier.Tagged
-            AiState.SIGNED_UNTRUSTED -> EvidenceTier.Unverified
-            AiState.NO_SIGNALS -> EvidenceTier.Checked
-        }
+        else
+            when (a.state) {
+                AiState.AI_VERIFIED,
+                AiState.AI_EDITED,
+                AiState.CAMERA_CREDENTIALED -> EvidenceTier.Verified
+                AiState.AI_LUMA -> EvidenceTier.Recorded
+                AiState.AI_WATERMARK_USER -> EvidenceTier.YouChecked
+                AiState.AI_TAGGED -> EvidenceTier.Tagged
+                AiState.SIGNED_UNTRUSTED -> EvidenceTier.Unverified
+                AiState.NO_SIGNALS -> EvidenceTier.Checked
+            }
 
     fun tierLabel(t: EvidenceTier): String =
         when (t) {
