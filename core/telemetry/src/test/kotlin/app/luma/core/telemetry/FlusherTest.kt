@@ -41,6 +41,21 @@ class FlusherTest {
     private fun minute() = clock.advance(60_000)
 
     @Test
+    fun repeatedIdleTicksDoNotWriteSelfInstrumentationBlocks() {
+        val dir = tempDir()
+        val f = open(dir)
+        FlushProbe.hits.inc()
+        minute()
+        f.tick()
+        repeat(10) {
+            minute()
+            assertTrue(f.tick() == null, "idle tick $it writes no block")
+        }
+        f.persist(true)
+        assertEquals(1, TelemetryReader(listOf(DirSource(dir))).blockCount(Tier.Minute))
+    }
+
+    @Test
     fun recordedValuesSurviveSnapshotDeltaPersistAndDecode() {
         val dir = tempDir()
         val f = open(dir)

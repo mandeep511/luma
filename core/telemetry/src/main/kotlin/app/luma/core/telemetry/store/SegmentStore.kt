@@ -4,8 +4,6 @@ import app.luma.core.telemetry.codec.Block
 import app.luma.core.telemetry.codec.ByteSink
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.time.ZoneId
 
 /**
@@ -61,13 +59,11 @@ class SegmentStore(
         dir.mkdirs()
         val seg = File(dir, key + Layout.OPEN_EXT)
         val segz = File(dir, key + Layout.CLOSED_EXT)
-        if (!seg.exists() && segz.exists()) {
-            // A closed period receives a late block (catch-up rollup): rewrite it atomically.
-            val old = Layout.inflate(segz.readBytes())
-            val merged = ByteSink(old.size + sink.size)
-            merged.bytes(old)
-            merged.bytes(sink.buf, 0, sink.size)
-            writeAtomic(segz, Layout.deflate(merged.buf, 0, merged.size))
+        if (segz.exists()) {
+            // Published compressed data is authoritative, including after a crash before raw
+            // cleanup.
+            SegmentCompression.append(segz, sink.buf, sink.size)
+            seg.delete()
             return
         }
         FileOutputStream(seg, true).use { out ->
@@ -86,12 +82,7 @@ class SegmentStore(
             if (!f.name.endsWith(Layout.OPEN_EXT)) continue
             val key = f.name.removeSuffix(Layout.OPEN_EXT)
             if (key >= newest) continue
-            val z = File(dir, key + Layout.CLOSED_EXT)
-            if (!z.exists()) {
-                val bytes = f.readBytes()
-                writeAtomic(z, Layout.deflate(bytes))
-            }
-            f.delete() // also cleans up after a crash between the rename and the delete
+            SegmentCompression.compress(f)
         }
     }
 
@@ -101,25 +92,6 @@ class SegmentStore(
             f.name.endsWith(Layout.OPEN_EXT) -> f.name.removeSuffix(Layout.OPEN_EXT)
             else -> null
         }
-
-    private fun writeAtomic(target: File, bytes: ByteArray) {
-        val tmp = File(target.parentFile, target.name + ".tmp")
-        FileOutputStream(tmp).use {
-            it.write(bytes)
-            it.flush()
-            it.fd.sync()
-        }
-        try {
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
 
     /** All blocks of [tier] in time order; hour and day duplicates (restarts) are merged. */
     fun readBlocks(tier: Tier): List<Block> = SegmentReader.readBlocks(DirSource(root), tier)

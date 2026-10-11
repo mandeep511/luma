@@ -2,6 +2,7 @@ package app.luma.core.telemetry.store
 
 import app.luma.core.telemetry.StoreTier
 import java.io.File
+import java.time.Instant
 import java.time.ZoneId
 
 /** Retention and quota numbers from section 5 / decision U4. */
@@ -88,7 +89,10 @@ class Maintenance(
 
     fun totalBytes(): Long = usage().values.sum()
 
-    /** Evicts until under [Policy.targetBytes] if over [Policy.capBytes]. Returns files deleted. */
+    /**
+     * Evicts until under [Policy.targetBytes] if over [Policy.capBytes]. Returns eviction
+     * operations.
+     */
     fun enforceQuota(): Int {
         if (totalBytes() <= policy.capBytes) return 0
         var deleted = 0
@@ -100,12 +104,51 @@ class Maintenance(
         deleted +=
             evictWhile(StoreTier.Events, { !under() }) { nextEventVictim(includeProtected = false) }
         deleted += evictWhile(StoreTier.Minute, { !under() }) { oldestExceptNewest(Tier.Minute) }
+        if (!under()) compressCurrent(Tier.Minute)
+        if (!under()) deleted += trimCurrent(Tier.Minute, StoreTier.Minute)
         deleted += evictWhile(StoreTier.Hour, { !under() }) { oldestExceptNewest(Tier.Hour) }
+        if (!under()) compressCurrent(Tier.Hour)
+        if (!under()) deleted += trimCurrent(Tier.Hour, StoreTier.Hour)
         deleted += evictWhile(StoreTier.Day, { !under() }) { oldestExceptNewest(Tier.Day) }
+        if (!under()) compressCurrent(Tier.Day)
+        if (!under()) deleted += trimCurrent(Tier.Day, StoreTier.Day)
         // Last resort: the shielded protected set.
         deleted +=
             evictWhile(StoreTier.Events, { !under() }) { nextEventVictim(includeProtected = true) }
         return deleted
+    }
+
+    /** Keep the newest period, but remove its raw encoding overhead under pressure. */
+    private fun compressCurrent(tier: Tier) {
+        File(root, tier.dir)
+            .listFiles()
+            ?.filter { it.name.endsWith(Layout.OPEN_EXT) }
+            ?.maxByOrNull { it.name }
+            ?.let(SegmentCompression::compress)
+    }
+
+    /** Keep source frames for the current hour/day until its higher-tier rollup is durable. */
+    private fun trimCurrent(tier: Tier, storeTier: StoreTier): Int {
+        val current =
+            File(root, tier.dir)
+                .listFiles()
+                ?.filter { it.name.endsWith(Layout.CLOSED_EXT) }
+                ?.maxByOrNull { it.name } ?: return 0
+        val otherBytes = totalBytes() - current.length()
+        val budget = maxOf(0L, policy.targetBytes - otherBytes - 1L)
+        if (
+            !SegmentCompression.trimOldest(current, budget) { minute ->
+                when (tier) {
+                    Tier.Minute -> Math.floorDiv(minute, 60L)
+                    Tier.Hour ->
+                        Instant.ofEpochSecond(minute * 60L).atZone(zone).toLocalDate().toEpochDay()
+                    Tier.Day -> minute
+                }
+            }
+        )
+            return 0
+        onEvict(storeTier)
+        return 1
     }
 
     private fun evictWhile(tier: StoreTier, cond: () -> Boolean, next: () -> File?): Int {

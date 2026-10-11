@@ -35,6 +35,52 @@ class StorageTest {
 
     private fun exists(root: File, path: String) = File(root, path).exists()
 
+    @Test
+    fun quotaCompressesOversizedCurrentMinutePeriodWithoutLosingItsBytes() {
+        val root = tempDir()
+        val store =
+            app.luma.core.telemetry.store.SegmentStore(root, utc, freeSpace = { Long.MAX_VALUE })
+        val start = LocalDate.of(2026, 10, 11).atStartOfDay(utc).toEpochSecond() / 60
+        fun block(value: Long) =
+            app.luma.core.telemetry.codec.Block(
+                start,
+                60,
+                Level.BASIC,
+                intArrayOf(1),
+                longArrayOf(value),
+                intArrayOf(),
+                longArrayOf(),
+                longArrayOf(),
+                intArrayOf(),
+                emptyArray(),
+                emptyArray(),
+                longArrayOf(),
+            )
+        repeat(3_000) { store.append(Tier.Minute, block(1)) }
+        store.persist(true)
+        val maintenance = Maintenance(root, utc, Policy(capBytes = 16 * KB, targetBytes = 12 * KB))
+        maintenance.enforceQuota()
+        assertTrue(maintenance.totalBytes() < 12 * KB, "current period must respect quota")
+        val compressed = File(root, "m/2026-10-11.segz")
+        assertTrue(compressed.exists(), "newest period remains readable")
+        assertEquals(3_000, store.readBlocks(Tier.Minute).size)
+        // Simulate a crash after publishing the compressed replacement but before deleting raw.
+        File(root, "m/2026-10-11.seg")
+            .writeBytes(app.luma.core.telemetry.store.Layout.inflate(compressed.readBytes()))
+        store.append(Tier.Minute, block(7))
+        store.persist(true)
+        maintenance.enforceQuota()
+        val blocks = store.readBlocks(Tier.Minute)
+        assertEquals(3_001, blocks.size)
+        assertEquals(3_007L, blocks.sumOf { it.counterValues.single() })
+        assertEquals(7L, blocks.last().counterValues.single())
+        assertTrue(maintenance.totalBytes() < 16 * KB, "append remains under quota")
+        assertTrue(
+            root.walkTopDown().none { it.name.endsWith(".tmp") },
+            "atomic rewrite leaves no temporary file",
+        )
+    }
+
     private fun layout(root: File) {
         file(root, "dict.bin", 20 * KB)
         file(root, "dbg/ring.bin", 2 * MB)
@@ -46,6 +92,64 @@ class StorageTest {
         file(root, "h/2026-08.segz", 500 * KB)
         file(root, "h/2026-09.segz", 500 * KB)
         file(root, "d/2026.segz", 300 * KB)
+    }
+
+    @Test
+    fun quotaTrimsOldFramesInsideCurrentHourAndKeepsDayTotalsAndSubsequentAppends() {
+        val root = tempDir()
+        val store =
+            app.luma.core.telemetry.store.SegmentStore(root, utc, freeSpace = { Long.MAX_VALUE })
+        val start = LocalDate.of(2026, 10, 11).atStartOfDay(utc).toEpochSecond() / 60
+        val random = java.util.Random(19)
+        fun block(minute: Long) =
+            app.luma.core.telemetry.codec.Block(
+                minute,
+                3600,
+                Level.BASIC,
+                IntArray(256) { it + 1 },
+                LongArray(256) { random.nextLong().ushr(1) },
+                intArrayOf(),
+                longArrayOf(),
+                longArrayOf(),
+                intArrayOf(),
+                emptyArray(),
+                emptyArray(),
+                longArrayOf(),
+            )
+        val day = block(start)
+        store.append(Tier.Day, day)
+        // Prior-day hours already have a durable day rollup; the latest day is still in progress.
+        val hours = (0 until 12).map { block(start + if (it == 11) 1440 else it * 60L) }
+        hours.forEach { store.append(Tier.Hour, it) }
+        store.persist(true)
+        val evictions = ArrayList<StoreTier>()
+        val maintenance =
+            Maintenance(root, utc, Policy(capBytes = 9 * KB, targetBytes = 8 * KB), evictions::add)
+        maintenance.enforceQuota()
+        assertTrue(maintenance.totalBytes() <= 9 * KB, "current hour must respect quota")
+        val retained = store.readBlocks(Tier.Hour)
+        assertTrue(
+            retained.isNotEmpty() && retained.size < hours.size,
+            "drop oldest complete frames",
+        )
+        assertTrue(retained.last().contentEquals(hours.last()), "newest complete hour survives")
+        retained.forEach { actual ->
+            assertTrue(hours.any { it.contentEquals(actual) }, "retained frame is unchanged")
+        }
+        assertTrue(
+            store.readBlocks(Tier.Day).single().contentEquals(day),
+            "higher tier totals survive",
+        )
+        assertTrue(StoreTier.Hour in evictions, "frame eviction is counted")
+        val next = block(start + 1440 + 60)
+        store.append(Tier.Hour, next)
+        store.persist(true)
+        maintenance.enforceQuota()
+        val afterAppend = store.readBlocks(Tier.Hour)
+        assertTrue(afterAppend.last().contentEquals(next), "append remains valid after rewrite")
+        assertEquals(afterAppend.size, afterAppend.map { it.windowStartMin }.distinct().size)
+        assertTrue(maintenance.totalBytes() <= 9 * KB, "append remains under quota")
+        assertTrue(store.readBlocks(Tier.Day).single().contentEquals(day), "day total is unchanged")
     }
 
     @Test
@@ -343,6 +447,64 @@ class StorageTest {
         assertTrue(
             r.blockCount(Tier.Day) >= 28,
             "day tier survives pressure: ${r.blockCount(Tier.Day)}",
+        )
+    }
+
+    @Test
+    fun quotaRecoveryPreservesCurrentHourAndDayTotalsAfterRestart() {
+        val root = tempDir()
+        val start = LocalDate.of(2026, 10, 11).atStartOfDay(utc).toInstant().toEpochMilli()
+        val clock = FakeClock(wall = start + 8 * 3_600_000L)
+        val groups = allCatalogGroups + FlushProbe
+        val policy = Policy(capBytes = 64 * KB, targetBytes = 48 * KB)
+        val first =
+            Flusher.open(
+                Telemetry.start(groups),
+                root,
+                clock,
+                utc,
+                policy,
+                freeSpace = { Long.MAX_VALUE },
+            )
+        first.recover()
+        val sim = Sim(29)
+        repeat(150) { minute ->
+            sim.window(130, 40, 30, samplesPerHist = 12)
+            FlushProbe.hits.inc()
+            clock.advance(60_000)
+            first.tick()
+            if (minute % 5 == 4) first.persist(true)
+        }
+        first.persist(true)
+        val before = TelemetryReader(listOf(DirSource(root)))
+        assertTrue(
+            before.counterTotal("fp.hits", Tier.Minute) < 150,
+            "quota discarded lower-resolution history",
+        )
+        Telemetry.stop()
+        val resumed =
+            Flusher.open(
+                Telemetry.start(groups),
+                root,
+                clock,
+                utc,
+                policy,
+                freeSpace = { Long.MAX_VALUE },
+            )
+        resumed.recover()
+        clock.advance(start + DAY_MS - clock.wall)
+        resumed.tick()
+        resumed.persist(true)
+        val reader = TelemetryReader(listOf(DirSource(root)))
+        assertEquals(
+            150L,
+            reader.counterTotal("fp.hits", Tier.Day),
+            "day totals survive quota and process restart",
+        )
+        assertEquals(
+            150L,
+            reader.counterTotal("fp.hits", Tier.Hour),
+            "current-hour totals survive restart",
         )
     }
 }

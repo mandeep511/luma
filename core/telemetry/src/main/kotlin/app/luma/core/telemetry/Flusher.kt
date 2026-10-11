@@ -128,8 +128,11 @@ class Flusher(
         }
         curDay = today
         dayAcc.clear()
-        minutes
+        hours
             .filter { Layout.key(Tier.Minute, it.windowStartMin, zone) == today }
+            .forEach { dayAcc.add(it) }
+        minutes
+            .filter { Math.floorDiv(it.windowStartMin, 60L) == nowHour }
             .forEach { dayAcc.add(it) }
         store.persist(false)
     }
@@ -137,8 +140,8 @@ class Flusher(
     /**
      * "Delete telemetry" (diagnostics.md section 4.6): flushes, then removes every segment, event
      * and artifact under [root] (the crash mmap and the `ml/` subtree belong to other writers and
-     * stay), and re-seeds the dictionary. Cumulative cells are untouched, so later deltas are
-     * still correct.
+     * stay), and re-seeds the dictionary. Cumulative cells are untouched, so later deltas are still
+     * correct.
      */
     fun deleteAllData(root: File) {
         persist(false)
@@ -146,7 +149,9 @@ class Flusher(
         dayAcc.clear()
         root
             .walkBottomUp()
-            .filter { it != root && it.name != "crash.mmap" && !it.relativeTo(root).path.startsWith("ml") }
+            .filter {
+                it != root && it.name != "crash.mmap" && !it.relativeTo(root).path.startsWith("ml")
+            }
             .forEach { it.delete() }
         dictionary.rewriteAll(false)
         lastUsage = HashMap(maintenance.usage())
@@ -177,6 +182,7 @@ class Flusher(
         var nC = 0
         var nG = 0
         var nH = 0
+        var nonFlushHistograms = 0
         for (i in series.indices) {
             val s = series[i]
             val m = s.metric
@@ -200,6 +206,7 @@ class Flusher(
                     var nz = 0
                     for (b in 0 until h.buckets) if (cur[slot + b] - prev[slot + b] > 0L) nz++
                     if (nz > 0) {
+                        if (m !== TelemetryStats.flushUs) nonFlushHistograms++
                         val idx = IntArray(nz)
                         val cnt = LongArray(nz)
                         var k = 0
@@ -261,7 +268,8 @@ class Flusher(
         first = false
 
         var block: Block? = null
-        if (nC + nG + nH > 0) {
+        // The previous tick's duration alone must not create another block forever.
+        if (nC + nG + nonFlushHistograms > 0) {
             java.util.Arrays.sort(keysC, 0, nC)
             java.util.Arrays.sort(keysG, 0, nG)
             java.util.Arrays.sort(keysH, 0, nH)

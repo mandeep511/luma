@@ -72,3 +72,16 @@ Counter on main/owned stripe <= 5 ns, shared <= 25 ns; histogram record <= 15 ns
 
 ## 9. Tests
 `core/telemetry/src/test`: buckets, codec and corruption, concurrency, flusher/rollup/recovery, quota and 400-day soak, instruments, privacy, `DiagnosticsSupportTest` (rings, live stats, scrubber, delete, debug revert). Run `./gradlew :core:telemetry:test`; bench `:core:telemetry:runBench`; decode `:core:telemetry:decode --args="<dir|bundle>"`.
+
+## Integration update (9 October 2026)
+
+App directly depends on telemetry-android, exposes the MetricGroup multibinding set, installs AndroidTelemetry after graph construction, forwards memory trim and process ON_STOP. All background flushes remain on the telemetry handler. First-viewport fullyDrawn and ML-process lane/metric integration remain unhooked.
+Validation: source wiring applied; awaiting first full assembleDebug and device checks. No performance targets are claimed as measured.
+
+The app metric-group set permits an empty set until feature instrumentation is contributed. Registry.freeze still adds TelemetryStats automatically; Metro must not reject this legitimate empty feature catalog.
+
+Startup regression (10 October 2026): ErrorTelemetry's protected event is named error.raised_event; the error.raised counter remains unchanged. They previously collided in strict registry initialization and crashed debug startup. StandardCatalogTest reproduces the full Android standard-catalog freeze in strict mode.
+
+Idle flush and compression (11 October 2026): a previous tick's `tel.flush_us` alone no longer creates an endless chain of idle minute blocks. Under quota pressure the newest raw period can be compressed losslessly before advancing to the next eviction tier. Compression and appends to the same active compressed period stream through fixed 8 KB buffers and replace fsynced temporary files atomically. The regression checks exact decoded block counts and values after a subsequent append. See the quota follow-up and build-resume checkpoint for the final frame-eviction behavior and fresh evidence; the full 400-day soak and device targets remain unverified.
+
+Quota follow-up (11 October 2026): after whole-period eviction/compression, the manager can remove oldest complete frames inside the current period, copying retained encoded bodies/CRCs unchanged. It preserves the unfinished hour's minute sources and the unfinished day's hour sources so restart recovery remains exact. Day recovery combines today's completed hours with the current hour's minutes, avoiding loss and duplicate accumulation. A compressed file is authoritative after publication even if a crash left the raw file behind. Build 34 passes 80 telemetry tests, including the original tight-quota scenario, intact retained frames, append/crash recovery and exact 150-event hour/day totals after restart; only the separate 400-day soak was excluded and remains required. A policy smaller than its dictionary and protected incomplete-rollup sources cannot guarantee its cap; this protected minimum is explicit.
