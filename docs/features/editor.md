@@ -29,6 +29,7 @@ Export: EditorExporter ─TileSource tiles─> ExportRenderer (same math) ─> M
 - `recipe/`: internal `EditRecipe` (geometry, adjustments, markup), `EditNode`/`MarkupNode`, `CropMath`, `Affine`, `EditHistory`, `AspectChoice`, `CoreRecipeMapping`.
 - Coordinates: crop is normalized **base** space (after quarter turns + flip); markup is normalized **oriented source** space (`recipe/Markup.kt` KDoc). Preview and export both use `CropMath.orientedToOutput`.
 - Pipeline order: orient → pixel redactions (pixelate/blur patches) → rotate/flip/straighten/crop → adjust → markup + solid redaction.
+- Export fails if a pixel redaction intersects the source but its source region cannot be decoded; it never silently omits the requested edit. Redactions wholly outside the source are no-ops. Each built patch is owned immediately and recycled on later failure or cancellation.
 - Undo: every commit pushes an immutable `EditStep` (recipe + ratio lock). Gestures commit once at the end.
 
 ## Decisions & why
@@ -72,6 +73,7 @@ See [`feature/editor/WIRING.md`](../../feature/editor/WIRING.md). Needs `EditRep
 ## Tests
 `feature/editor/src/test` (JVM; Robolectric + Roborazzi for screens).
 - Math: `CropMathTest`, `HandleDragTest`, `AffineTest`, `AspectChoiceTest`, `AdjustMathTest`, `RedactionMathTest`, `ExportMathTest` (incl. all 8 EXIF orientations), `FrameSuggestionMathTest`.
+- Export pixels: `ExportRedactionTest` (pixelate/blur missing-region failure, off-source edges/rotated corners, quarter-turn pixel/solid-mask output and source preservation, bitmap cleanup after later failure/cancellation; Robolectric native graphics).
 - Persistence: `RecipeCodecTest`, `EditHistoryTest`, `DraftCodecTest`, `CoreRecipeMappingTest`.
 - Screens: `EditorScreenTest` (Frame/Adjust/Markup light+dark, landscape, undo, Done → repository + sidecar).
 - Run: `./gradlew :feature:editor:testDebugUnitTest`; snapshots `:feature:editor:recordRoborazziDebug` / `verifyRoborazziDebug`.

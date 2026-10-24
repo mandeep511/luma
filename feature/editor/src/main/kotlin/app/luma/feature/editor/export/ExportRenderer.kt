@@ -9,6 +9,7 @@ import android.os.Build
 import app.luma.feature.editor.adjust.AdjustFrameMapping
 import app.luma.feature.editor.adjust.AdjustMath
 import app.luma.feature.editor.markup.MarkupRenderer
+import app.luma.feature.editor.markup.RedactionMath
 import app.luma.feature.editor.markup.RedactionPatch
 import app.luma.feature.editor.markup.RedactionPatches
 import app.luma.feature.editor.recipe.Adjustments
@@ -16,7 +17,9 @@ import app.luma.feature.editor.recipe.Affine
 import app.luma.feature.editor.recipe.CropMath
 import app.luma.feature.editor.recipe.EditRecipe
 import app.luma.feature.editor.recipe.IntSize2
+import app.luma.feature.editor.recipe.MarkupNode
 import app.luma.feature.editor.recipe.pixelRedactions
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -62,7 +65,7 @@ internal object ExportRenderer {
         check(o2out.invertInto(out2o)) { "Singular export transform" }
         val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         var strip: Bitmap? = null
-        var patches: List<RedactionPatch> = emptyList()
+        val patches = ArrayList<RedactionPatch>()
         try {
             val tile = ExportMath.TILE
             val stripRows = min(tile, outH) + 2
@@ -78,11 +81,30 @@ internal object ExportRenderer {
             val regionMatrix = Matrix()
             // Decode at least as many source pixels per oriented pixel as the output needs.
             val density = min(1f, s)
-            patches =
-                recipe.markup.pixelRedactions().mapNotNull {
-                    RedactionPatches.build(it, srcW, srcH, source.regions())
-                }
-            val hdrPossible = keepHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            val regions = source.regions()
+            val redactionBounds = FloatArray(4)
+            for (node in recipe.markup.pixelRedactions()) {
+                ensureActive()
+                RedactionMath.bounds(node, srcW, srcH, redactionBounds)
+                // Nodes can lie outside the photo after framing. Those have no source pixels to
+                // replace; a missing sampler for an intersecting node is an export failure.
+                if (
+                    redactionBounds[2] <= 0f ||
+                        redactionBounds[3] <= 0f ||
+                        redactionBounds[0] >= srcW ||
+                        redactionBounds[1] >= srcH
+                )
+                    continue
+                if (!overlapsOnRedactionAxes(node, srcW, srcH)) continue
+                val patch =
+                    RedactionPatches.build(node, srcW, srcH, regions)
+                        ?: throw IOException("Couldn't apply the requested redaction")
+                // Keep ownership immediately so finally releases earlier patches if a later
+                // source decode fails or this export is cancelled.
+                patches.add(patch)
+            }
+            val hdrPossible =
+                keepHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
             var gain: GainmapBuilder? = null
             var gainChecked = !hdrPossible
             val params = FloatArray(Adjustments.Count).also { recipe.adjustments.copyInto(it) }
@@ -103,7 +125,14 @@ internal object ExportRenderer {
                 while (x0 < outW) {
                     ensureActive()
                     val x1 = min(outW, x0 + tile)
-                    val bx = bounds(out2o, (x0 - 1).toFloat(), ty0.toFloat(), (x1 + 1).toFloat(), ty1.toFloat())
+                    val bx =
+                        bounds(
+                            out2o,
+                            (x0 - 1).toFloat(),
+                            ty0.toFloat(),
+                            (x1 + 1).toFloat(),
+                            ty1.toFloat(),
+                        )
                     val region = source.region(bx[0], bx[1], bx[2], bx[3], density)
                     if (region != null) {
                         try {
@@ -119,13 +148,28 @@ internal object ExportRenderer {
                             if (!gainChecked) {
                                 gainChecked = true
                                 gain =
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                        GainmapBuilder.forOutput(region.bitmap, outW, outH, linearScale(region.toOriented) * s)
+                                    if (
+                                        Build.VERSION.SDK_INT >=
+                                            Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                                    ) {
+                                        GainmapBuilder.forOutput(
+                                            region.bitmap,
+                                            outW,
+                                            outH,
+                                            linearScale(region.toOriented) * s,
+                                        )
                                     } else {
                                         null
                                     }
                             }
-                            gain?.drawRegion(region.bitmap, regionMatrix, x0.toFloat(), y0.toFloat(), x1.toFloat(), y1.toFloat())
+                            gain?.drawRegion(
+                                region.bitmap,
+                                regionMatrix,
+                                x0.toFloat(),
+                                y0.toFloat(),
+                                x1.toFloat(),
+                                y1.toFloat(),
+                            )
                         } finally {
                             if (region.owned) region.bitmap.recycle()
                         }
@@ -135,7 +179,15 @@ internal object ExportRenderer {
                 // Pixel redactions replace source pixels before the adjustments.
                 if (patches.isNotEmpty()) {
                     m.set(o2out).postTranslate(0f, -ty0.toFloat())
-                    for (p in patches) RedactionPatches.draw(stripCanvas, p, m, scratch, values, matrix, patchPaint)
+                    for (p in patches) RedactionPatches.draw(
+                        stripCanvas,
+                        p,
+                        m,
+                        scratch,
+                        values,
+                        matrix,
+                        patchPaint,
+                    )
                 }
                 val rows = y1 - y0
                 if (neutral) {
@@ -200,6 +252,17 @@ internal object ExportRenderer {
             strip?.recycle()
             for (p in patches) p.bitmap.recycle()
         }
+    }
+
+    /** Complete the rectangle intersection check on the rotated node's two axes. */
+    private fun overlapsOnRedactionAxes(node: MarkupNode.Redact, srcW: Int, srcH: Int): Boolean {
+        val axes = Affine().postRotate(node.rotation)
+        val (w, h) = RedactionMath.sidesPx(node, srcW, srcH)
+        val dx = srcW * (0.5f - node.cx)
+        val dy = srcH * (0.5f - node.cy)
+        return abs(dx * axes.a + dy * axes.b) <
+            w / 2f + (srcW * abs(axes.a) + srcH * abs(axes.b)) / 2f &&
+            abs(dx * axes.c + dy * axes.d) < h / 2f + (srcW * abs(axes.c) + srcH * abs(axes.d)) / 2f
     }
 
     /** Oriented bounding box of the output rectangle, as l, t, r, b. */
