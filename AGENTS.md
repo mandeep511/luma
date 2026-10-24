@@ -4,6 +4,10 @@
 
 Every builder, reviewer and verification agent must read [docs/quality-standard.md](docs/quality-standard.md) before work. It preserves the user's original-machine craftsmanship instructions and the current quality/verification loop. Apply it alongside the canonical spec; `docs/spec.md` remains the highest source of truth. Share this document with each newly assigned builder.
 
+## Current execution mode
+
+The user's 25 October 2026 direction is **one bounded feature at a time**: builder, independent verification/review, fixes and focused retest, then a scoped commit before another feature starts. Do not restart the historical parallel-feature swarm. Usage monitoring remains a separate usage-only role. The [sequential resume plan](docs/development/sequential-resume-2026-10-25.md) reconciles the original brief, quality requirements, saved work, evidence and queued features; read it before choosing the next slice. Preserve all unrelated uncommitted work.
+
 ## Project
 
 Gallery is an open-source native Android gallery app, primarily for personal use initially. Goals: the smoothest, best-crafted gallery UX; aggressive speed and memory optimization; and useful on-device AI (EmbeddingGemma 2 embeddings, YOLO detection, a segmentation model) placed carefully across All, Folders, Explore/Search, People, Viewer/Editor and Wardrobe.
