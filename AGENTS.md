@@ -6,7 +6,7 @@ Every builder, reviewer and verification agent must read [docs/quality-standard.
 
 ## Current execution mode
 
-The user's 25 October 2026 direction is **one bounded feature at a time**: builder, independent verification/review, fixes and focused retest, then a scoped commit before another feature starts. Do not restart the historical parallel-feature swarm. Usage monitoring remains a separate usage-only role. The [sequential resume plan](docs/development/sequential-resume-2026-10-25.md) reconciles the original brief, quality requirements, saved work, evidence and queued features; read it before choosing the next slice. Preserve all unrelated uncommitted work.
+The user requires **one bounded feature at a time**. Their latest 25 October instruction is to keep progressing through features sequentially and test after multiple features are done: freeze a completed implementation before starting the next, then run a small batched build/test/lint and independent review. Use focused regressions when needed; commit only verified logical groups. This supersedes the earlier requirement to finish the entire verification/commit cycle before another implementation starts. Do not restart parallel feature builders. Usage monitoring remains usage-only. The [sequential resume plan](docs/development/sequential-resume-2026-10-25.md) preserves the original brief, quality requirements, saved evidence and feature queue. Preserve all unrelated uncommitted work.
 
 ## Project
 
