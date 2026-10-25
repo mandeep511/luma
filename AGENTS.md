@@ -6,7 +6,7 @@ Every builder, reviewer and verification agent must read [docs/quality-standard.
 
 ## Current execution mode
 
-The user requires **one bounded feature at a time**. Their latest 25 October instruction is to keep progressing through features sequentially and test after multiple features are done: freeze a completed implementation before starting the next, then run a small batched build/test/lint and independent review. Use focused regressions when needed; commit only verified logical groups. This supersedes the earlier requirement to finish the entire verification/commit cycle before another implementation starts. Do not restart parallel feature builders. Usage monitoring remains usage-only. The [sequential resume plan](docs/development/sequential-resume-2026-10-25.md) preserves the original brief, quality requirements, saved evidence and feature queue. Preserve all unrelated uncommitted work.
+Keep **one bounded feature builder active at a time**. The latest user instruction permits that builder to start the next feature while an independent agent tests/reviews the previous frozen batch. Complete features sequentially; batch broader build/test/lint after multiple implementations, and commit only verified logical groups. Keep source ownership separate and coordinate a coherent freeze before compiling shared dependencies. Only one Gradle invocation may run at a time. Usage monitoring remains usage-only. Read the [sequential resume plan](docs/development/sequential-resume-2026-10-25.md), [batch 2 handoff](docs/development/sequential-batch-2-2026-10-25.md) and [latest overlap workflow](docs/development/overlap-resume-2026-10-25.md); newer user instructions supersede historical queue/pause rules. Preserve all unrelated uncommitted work.
 
 ## Project
 
