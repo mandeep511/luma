@@ -110,3 +110,9 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 - light and dark screenshots.
 
 Record with `-Proborazzi.test.record=true`; goldens are in `src/test/snapshots/`. Data-layer coverage is in `core/data` tests (keyset, seeks, anchors, plans).
+
+## Catalog selection validation (25 October 2026)
+
+Confirmation suspends while `CatalogPhotoSelectionValidator` rechecks only the distinct selected IDs against current visible photo rows, in queries of at most 900 IDs. Validation runs outside the broker lock; after it returns, the original task identity/token must still match. Any revoked, hidden, deleted, inaccessible or non-photo selection cancels the whole result; catalog failure or malformed validator output also returns null. Valid results keep explicit selection order. Cancelling validation propagates cancellation and releases its pending caller.
+
+Broker and catalog-validator tests cover single/multiple selection, explicit order, deduplication, revoked and inaccessible photos, stale tokens without lookup, concurrent callers, suspended-validation races, malformed validator output and cancellation. Host navigation and picker UI integration remain a separate change.
