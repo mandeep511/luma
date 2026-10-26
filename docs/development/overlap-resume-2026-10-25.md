@@ -1,5 +1,7 @@
 # Resumption ledger — 26 October 2026
 
+Fresh APK delivered26October2026: `Gallery-universal.apk` in the visualization output root, SHA-256 `54F38C131BC85F7F012EF4445B4E8906EB8AF0772FF2F45636BB9A4DFD156517`,349003387bytes. Verified package `app.luma.gallery.debug`,version0.1.0,minimum Android10/API29,target37; four packaged ABIs, APK Signature Scheme v2 and16KB ZIP/native ELF alignment checks passed. Fresh assemble/forced packaging and26 focused tests passed with0failures/errors/skips. This debug-signed APK excludes the pending model-recovery feature; no new runtime install or general device/performance qualification was performed. Metadata/raw proof: `.runtime/apk-oct26/` and the APK delivery sidecar.
+
 This block supersedes the historical active-owner/state descriptions below. The user requested a fresh APK for multiple devices and continued one-feature-at-a-time development. APK packaging completed its source-build freeze; artifact compatibility, signing and delivery details are reported separately by `universal_apk_oct26`. No new physical-device or performance claim.
 
 Verified source commits, after fresh comparison to the saved proof:
