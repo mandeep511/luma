@@ -59,6 +59,6 @@ The default is `PlaceholderWardrobeImages`, which draws only placeholder fills. 
 - No manifest entries. The camera uses `ActivityResultContracts.TakePicture` with a FileProvider URI. Declare the provider in `:app` (authority `${applicationId}.reference`, path `cache/reference-capture/`).
 
 ## 5. Contract additions needed (owners: `:core:model`, `:core:data`, `:core:preferences`)
-1. `InternalKeys.ReferenceSetupSkipped` (Boolean, false). Until it exists, "Skip" is remembered for the process only.
+1. `InternalKeys.ReferenceSetupSkipped` (Boolean, false) is implemented in the typed settings store. `SettingsWardrobePrefs` observes and writes it so optional reference setup Skip and clearing survive preferences recreation.
 2. `GenerationService.observeRender(key)` (render lookup for labels, details and "made with an earlier reference").
 3. Optional: item studio previews on `WardrobeItem` (today a studio result lasts for the session only); a persisted trip-capsule collection.

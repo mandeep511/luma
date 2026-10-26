@@ -5,6 +5,10 @@ object InternalKeys {
     /** Labs unlocked by tapping Version 7 times (About). */
     val LabsEnabled: SettingKey<Boolean> = SettingKey.boolean("internal.labs_enabled", false)
 
+    /** The optional Wardrobe reference-photo prompt was skipped during setup. */
+    val ReferenceSetupSkipped: SettingKey<Boolean> =
+        SettingKey.boolean("internal.reference_setup_skipped", false)
+
     /** The monthly-limit offer was shown once (generation-providers section 4.4, D23). */
     val SpendOfferShown: SettingKey<Boolean> =
         SettingKey.boolean("internal.spend_offer_shown", false)

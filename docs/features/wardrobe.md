@@ -69,7 +69,7 @@ See [feature/wardrobe/WIRING.md](../../feature/wardrobe/WIRING.md): routes, navi
 
 ## 8. Gotchas & TODOs
 - The app runs on the in-memory sample wardrobe until WIRING §2 lands. `PlaceholderWardrobeImages` draws only fills.
-- TODO: `InternalKeys.ReferenceSetupSkipped`. "Skip" in setup lasts for the process only.
+- The optional reference-photo setup Skip is stored under `InternalKeys.ReferenceSetupSkipped` in the existing typed settings store. The choice survives recreated preferences and app restarts; clearing it persists too. It remains separate from People/face-recognition and photo-understanding consent. `ReferenceSetupPersistenceTest` checks the default, Skip after store recreation, and clearing after another recreation; its store-recreation regression and 37 Wardrobe integration cases passed on 25 October 2026 (see [independent verification](../development/overlap-resume-2026-10-25.md)). The dedicated regression uses an in-memory SettingsSource; it does not establish disk or process-death behavior.
 - TODO: `observeRender` contract. `RenderLookup` is a seam.
 - TODO: item studio previews last for the session only (no model field). Capsule "packed" ticks last for the screen only.
 - TODO: "Crop to you" re-imports a centre band. Replace it with a crop editor when screen 22 gets a mock.
