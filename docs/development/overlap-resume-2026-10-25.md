@@ -1,3 +1,22 @@
+# Resumption ledger — 26 October 2026
+
+This block supersedes the historical active-owner/state descriptions below. The user requested a fresh APK for multiple devices and continued one-feature-at-a-time development. APK packaging completed its source-build freeze; artifact compatibility, signing and delivery details are reported separately by `universal_apk_oct26`. No new physical-device or performance claim.
+
+Verified source commits, after fresh comparison to the saved proof:
+
+- `8add2779dd49184e97ac78d5eb00f17dab830f6b`: data owns its normal network-state permission; raw library lint0issues, merged app15-permission set unchanged, network permission once.
+- `1c2df023568f6b729e5915a7522b0c2767d67c44`: picker revalidates selected visible photos; shared navigation/picker host integration remains parked.
+- `6ea2c112f173a09253f6588dace0e8e4b17d5779`: optional Wardrobe reference Skip persists through recreated preferences; the dedicated fixture is in-memory, with separate real DataStore adapter tests.
+- `b17d10295743fc4ed75d3eb4b54bbd3f399b6ce5`: understanding status observes its setting independently of People consent;10 regression cases.
+
+Latest archived successful suites aggregate78tests,0failures/errors/skips; the intentional earlier status RED is preserved separately. Curation rechecked all15 source/candidate entries and committed exact scoped patches without changing live bytes. One candidate-only Wardrobe doc encoding defect was repaired from UTF-8 HEAD before staging; unrelated Unicode changes were excluded. Index was empty after the four commits. No push and no generic clean-tree claim; hundreds of saved unrelated changes remain.
+
+Current sole feature builder: `model_download_recovery_oct26`, recovering complete partial model downloads without endless HTTP416. Sole Gradle ownership transferred from APK builder to it after freeze release. Candidate staging was previously unexecuted; controlled RED/GREEN, affected ML compilation/tests/lint and independent review by `review_curate_verified_oct26` remain required. No real model download or inference qualification is implied. The reviewer owns the Git index and these handoff docs; builder owns only ModelPacks.kt, its dedicated new test and narrow model-packs feature doc. Continue logical commits only after scoped evidence.
+
+Historical runtime limits: the25October emulator installed/started the previous APK and showed settled Welcome. Search picker/Skip restart/model surfaces were not exercised; emulator was shut down for memory. Physical device work remains deferred. Original spec, quality standard, research and unfinished source remain preserved.
+
+--- Historical25October handoff follows ---
+
 # Overlapped build/review resumption — 25 October 2026
 
 The user resumed after capacity reset and explicitly allows one next-feature builder while an independent agent tests and reviews the previous frozen batch. This supersedes batch2's old instruction to launch no builder before verification. Still only one feature implementation owner at a time; do not restart the earlier swarm. Serialize Gradle, preserve all unrelated saved work, and commit only verified scoped groups.

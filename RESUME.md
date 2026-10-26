@@ -1,3 +1,15 @@
+# Current resumption — 26 October 2026
+
+The user requested a fresh APK for multiple devices and continued sequential feature development. APK packaging is separate from the one active feature builder; only one Gradle invocation may run. Read AGENTS.md, docs/quality-standard.md and docs/development/overlap-resume-2026-10-25.md. Historical pause blocks below preserve evidence and do not prohibit this resumption.
+
+Four previously verified logical groups are now committed: `8add2779dd49184e97ac78d5eb00f17dab830f6b` data library network permission; `1c2df023568f6b729e5915a7522b0c2767d67c44` picker catalog revalidation; `6ea2c112f173a09253f6588dace0e8e4b17d5779` Wardrobe reference setup Skip persistence; `b17d10295743fc4ed75d3eb4b54bbd3f399b6ce5` independent understanding/People indexing status. Curation rechecked all15 saved source/candidate paths, archived latest test XML78/0failures/0errors/0skips, raw data lint0issues and unchanged15 merged permissions. Curation changed the index only, preserved every live file byte, and left no staged files. The unrelated shared navigation/integration/formatting work remains uncommitted; no push occurred.
+
+A fresh APK build has released the source freeze; packaging metadata/signature/ABI verification and delivery report remain the APK agent's authority. Do not reuse the25October APK hash as the new artifact identity. The delivered APK represents the saved working-tree integration snapshot, not a clean checkout of these four commits. Earlier emulator evidence establishes install/start/settled Welcome only; no new physical-device, full feature-flow, inference or performance qualification.
+
+Next bounded feature IN PROGRESS: complete-partial model-download recovery. Its staged candidate and synthetic regression fixtures are under `.runtime/sequential-oct25/model-partial-recovery/`; independent review, controlled RED/GREEN, focused/full affected ML tests and lint are required before commit. A declaration or staged patch does not establish real model inference. Keep one feature builder and one independent review/test lane; serialize Gradle and preserve all other work. Usage monitoring is usage-only and current quota values supersede historical snapshots.
+
+--- Historical checkpoints follow ---
+
 # Resume notes
 
 Read this first on a new machine. It covers the current state and what to do next, in order.
