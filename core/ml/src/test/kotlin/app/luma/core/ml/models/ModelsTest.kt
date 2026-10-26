@@ -59,6 +59,77 @@ class GeometryTest {
 
 class ModelPackManagerTest {
     @Test
+    fun searchDownloadSizeExcludesUnavailableOptionalDetector() {
+        assertEquals(ModelCatalog.Semantic.bytes, ModelCatalog.SearchPack.totalBytes)
+    }
+
+    @Test
+    fun searchReadinessDoesNotRequireUnpublishedOptionalDetector() {
+        val manager = ModelPackManager(Files.createTempDirectory("models").toFile())
+        val artifact = ModelCatalog.Semantic
+        val file = manager.fileFor(artifact)
+        file.parentFile!!.mkdirs()
+        java.io.RandomAccessFile(file, "rw").use { it.setLength(artifact.bytes) }
+        File(file.parentFile, artifact.name + ".ok").writeText(artifact.sha256)
+        assertTrue(manager.isVerified(ModelCatalog.SearchPack))
+        assertFalse(manager.isVerified(ModelCatalog.ObjectDetector))
+        val snapshot = manager.snapshot(ModelCatalog.SearchPack)
+        assertTrue(snapshot.ready)
+        assertEquals(artifact.bytes, snapshot.downloadedBytes)
+        assertEquals(artifact.bytes, snapshot.totalBytes)
+        assertEquals(listOf(ModelCatalog.ObjectDetector.name), snapshot.unavailableFiles)
+    }
+
+    @Test
+    fun completePartialDownloadDoesNotPretendToBeVerified() {
+        val manager = ModelPackManager(Files.createTempDirectory("models").toFile())
+        val artifact = ModelCatalog.Semantic
+        val file = manager.fileFor(artifact)
+        file.parentFile!!.mkdirs()
+        java.io.RandomAccessFile(File(file.parentFile, artifact.name + ".part"), "rw").use {
+            it.setLength(artifact.bytes + 100)
+        }
+        val snapshot = manager.snapshot(ModelCatalog.SearchPack)
+        assertFalse(snapshot.ready)
+        assertEquals(artifact.bytes, snapshot.downloadedBytes)
+        assertEquals(artifact.bytes, snapshot.totalBytes)
+    }
+
+    @Test
+    fun unpinnedOnlyPackIsUnavailableRatherThanReady() {
+        val manager = ModelPackManager(Files.createTempDirectory("models").toFile())
+        val snapshot =
+            manager.snapshot(
+                ModelCatalog.SearchPack.copy(files = listOf(ModelCatalog.ObjectDetector))
+            )
+        assertFalse(snapshot.ready)
+        assertEquals(0L, snapshot.downloadedBytes)
+        assertEquals(0L, snapshot.totalBytes)
+    }
+
+    @Test
+    fun failedReverificationInvalidatesMarkerSoTheFileCanBeRepaired() {
+        val root = Files.createTempDirectory("models").toFile()
+        val manager = ModelPackManager(root)
+        val artifact = ModelCatalog.FaceDetector
+        val file = manager.fileFor(artifact)
+        file.parentFile!!.mkdirs()
+        file.writeBytes(ByteArray(artifact.bytes.toInt()))
+        val marker = File(file.parentFile, artifact.name + ".ok")
+        marker.writeText(artifact.sha256)
+        assertTrue(manager.isVerified(artifact))
+
+        assertFalse(manager.rehash(artifact))
+
+        assertFalse("corrupt bytes must not remain trusted", manager.isVerified(artifact))
+        assertFalse("repair must not reuse the marker", marker.exists())
+        assertEquals(
+            artifact.bytes,
+            manager.remainingBytes(ModelCatalog.PeoplePack) - ModelCatalog.FaceEmbedder.bytes,
+        )
+    }
+
+    @Test
     fun verificationNeedsFileSizeAndPinnedMarker() {
         val root = Files.createTempDirectory("models").toFile()
         val m = ModelPackManager(root)
@@ -82,6 +153,7 @@ class ModelPackManagerTest {
 
     @Test
     fun everyPinnedFileHasAFullSha256() {
-        for (p in ModelCatalog.packs) for (f in p.files) if (f.pinned) assertEquals(f.name, 64, f.sha256.length)
+        for (p in ModelCatalog.packs) for (f in p.files) if (f.pinned)
+            assertEquals(f.name, 64, f.sha256.length)
     }
 }

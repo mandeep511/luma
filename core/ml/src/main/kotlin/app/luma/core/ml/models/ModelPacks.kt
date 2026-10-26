@@ -12,9 +12,9 @@ import kotlinx.coroutines.ensureActive
 
 /**
  * One file of a pack, pinned by content: [sha256] is the LFS object id from the publisher repo at
- * [revision] (checked 2026-10-09 via the Hugging Face API). Weights are never in git.
- * [sha256] == [UNPINNED] means the artifact is not hosted yet; such a file never verifies, so the
- * slot stays Absent (I5: the gallery works with zero models).
+ * [revision] (checked 2026-10-09 via the Hugging Face API). Weights are never in git. [sha256] ==
+ * [UNPINNED] means the artifact is not hosted yet; such a file never verifies, so the slot stays
+ * Absent (I5: the gallery works with zero models).
  */
 data class PackFile(val name: String, val url: String?, val sha256: String, val bytes: Long) {
     val pinned: Boolean
@@ -23,8 +23,19 @@ data class PackFile(val name: String, val url: String?, val sha256: String, val 
     companion object {
         const val UNPINNED = "unpinned"
 
-        fun hf(repo: String, revision: String, path: String, sha256: String, bytes: Long): PackFile =
-            PackFile(path.substringAfterLast('/'), "https://huggingface.co/$repo/resolve/$revision/$path", sha256, bytes)
+        fun hf(
+            repo: String,
+            revision: String,
+            path: String,
+            sha256: String,
+            bytes: Long,
+        ): PackFile =
+            PackFile(
+                path.substringAfterLast('/'),
+                "https://huggingface.co/$repo/resolve/$revision/$path",
+                sha256,
+                bytes,
+            )
     }
 }
 
@@ -36,13 +47,22 @@ data class ModelPack(
     val files: List<PackFile>,
     val license: String,
 ) {
+    /** Bytes that can actually be downloaded; unpublished optional slots are excluded. */
     val totalBytes: Long
-        get() = files.sumOf { it.bytes }
+        get() = files.filter { it.pinned }.sumOf { it.bytes }
 }
 
+/** Disk evidence only: verification does not promise a model has loaded or run successfully. */
+data class ModelPackSnapshot(
+    val ready: Boolean,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val unavailableFiles: List<String>,
+)
+
 /**
- * The shipped catalog (reference: ml/models/manifest.json and docs/research/*). Slots name the
- * files they need; packs group them for download. Swapping a model = editing this table.
+ * The shipped catalog (reference: ml/models/manifest.json and the docs/research directory). Slots
+ * name the files they need; packs group them for download. Swapping a model = editing this table.
  */
 object ModelCatalog {
     val Semantic =
@@ -55,7 +75,13 @@ object ModelCatalog {
         )
 
     /** YOLO26n exported to LiteRT (ml/scripts/export_litert.py); self-hosted, not pinned yet. */
-    val ObjectDetector = PackFile("yolo26n_float16.tflite", url = null, sha256 = PackFile.UNPINNED, bytes = 5_500_000)
+    val ObjectDetector =
+        PackFile(
+            "yolo26n_float16.tflite",
+            url = null,
+            sha256 = PackFile.UNPINNED,
+            bytes = 5_500_000,
+        )
 
     val FaceDetector =
         PackFile.hf(
@@ -70,7 +96,8 @@ object ModelCatalog {
     val FaceEmbedder =
         PackFile(
             name = "arcface_buffalo_s.onnx",
-            url = "https://huggingface.co/immich-app/buffalo_s/resolve/0ff1751885575e62e084dff70549ce24a11fa5dc/recognition/model.onnx",
+            url =
+                "https://huggingface.co/immich-app/buffalo_s/resolve/0ff1751885575e62e084dff70549ce24a11fa5dc/recognition/model.onnx",
             sha256 = "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
             bytes = 13_616_099,
         )
@@ -81,11 +108,29 @@ object ModelCatalog {
     // fp32 graphs: CPU ONNX Runtime runs fp32 fastest; the external-data files keep their
     // upstream names because the graphs reference them by relative path.
     val EdgeTamEncoder =
-        PackFile.hf(EDGETAM_REPO, EDGETAM_REV, "onnx/vision_encoder.onnx", "ed068218eba96760fe02d04ce899c449660ac813a088d80ed7f42c8bb01e7cec", 192_225)
+        PackFile.hf(
+            EDGETAM_REPO,
+            EDGETAM_REV,
+            "onnx/vision_encoder.onnx",
+            "ed068218eba96760fe02d04ce899c449660ac813a088d80ed7f42c8bb01e7cec",
+            192_225,
+        )
     val EdgeTamEncoderData =
-        PackFile.hf(EDGETAM_REPO, EDGETAM_REV, "onnx/vision_encoder.onnx_data", "21e75dba7077dfcb53e8c9a6e99977156f2240ff3f1f9cddc43d66aa1ecb528e", 19_532_576)
+        PackFile.hf(
+            EDGETAM_REPO,
+            EDGETAM_REV,
+            "onnx/vision_encoder.onnx_data",
+            "21e75dba7077dfcb53e8c9a6e99977156f2240ff3f1f9cddc43d66aa1ecb528e",
+            19_532_576,
+        )
     val EdgeTamDecoder =
-        PackFile.hf(EDGETAM_REPO, EDGETAM_REV, "onnx/prompt_encoder_mask_decoder.onnx", "d3668299ec3edf70fbb139ec642b54bf3d4be453fd1b688a6b5938e0856fe546", 213_114)
+        PackFile.hf(
+            EDGETAM_REPO,
+            EDGETAM_REV,
+            "onnx/prompt_encoder_mask_decoder.onnx",
+            "d3668299ec3edf70fbb139ec642b54bf3d4be453fd1b688a6b5938e0856fe546",
+            213_114,
+        )
     val EdgeTamDecoderData =
         PackFile.hf(
             EDGETAM_REPO,
@@ -108,18 +153,38 @@ object ModelCatalog {
     val MagicTouch =
         PackFile(
             name = "interactive_segmentation.task",
-            url = "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/latest/interactive_segmentation.task",
+            url =
+                "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/latest/interactive_segmentation.task",
             sha256 = PackFile.UNPINNED,
             bytes = 30_500_000,
         )
 
-    val SearchPack = ModelPack("search", "search pack", listOf(Semantic, ObjectDetector), "Apache-2.0 (Gemma 2 embedding); AGPL-3.0 (YOLO26)")
-    val PeoplePack = ModelPack("people", "people pack", listOf(FaceDetector, FaceEmbedder), "MIT (YuNet); InsightFace non-commercial")
+    val SearchPack =
+        ModelPack(
+            "search",
+            "search pack",
+            listOf(Semantic, ObjectDetector),
+            "Apache-2.0 (Gemma 2 embedding); AGPL-3.0 (YOLO26)",
+        )
+    val PeoplePack =
+        ModelPack(
+            "people",
+            "people pack",
+            listOf(FaceDetector, FaceEmbedder),
+            "MIT (YuNet); InsightFace non-commercial",
+        )
     val EditingPack =
         ModelPack(
             "editing",
             "editing pack",
-            listOf(EdgeTamEncoder, EdgeTamEncoderData, EdgeTamDecoder, EdgeTamDecoderData, BiRefNetLite, MagicTouch),
+            listOf(
+                EdgeTamEncoder,
+                EdgeTamEncoderData,
+                EdgeTamDecoder,
+                EdgeTamDecoderData,
+                BiRefNetLite,
+                MagicTouch,
+            ),
             "Apache-2.0 (EdgeTAM); MIT (BiRefNet); MediaPipe model card terms",
         )
 
@@ -142,12 +207,21 @@ sealed interface DownloadResult {
 }
 
 /**
- * On-demand model pack download and verification (ml-runtime.md section 9): HTTP range resume
- * into `*.part`, streaming SHA-256, atomic rename, then a `.ok` marker holding the hash so a
- * restart never re-hashes hundreds of MB. Runs on the Net lane / a download worker, never main.
+ * On-demand model pack download and verification (ml-runtime.md section 9): HTTP range resume into
+ * `*.part`, streaming SHA-256, atomic rename, then a `.ok` marker holding the hash so a restart
+ * never re-hashes hundreds of MB. Runs on the Net lane / a download worker, never main.
  */
-class ModelPackManager(private val root: File) {
-    fun fileFor(f: PackFile): File = File(File(root, ModelCatalog.packOf(f).id), f.name)
+class ModelPackManager
+internal constructor(
+    private val root: File,
+    private val catalog: List<ModelPack>,
+    private val openConnection: (URL) -> HttpURLConnection,
+) {
+    constructor(
+        root: File
+    ) : this(root, ModelCatalog.packs, { it.openConnection() as HttpURLConnection })
+
+    fun fileFor(f: PackFile): File = File(File(root, catalog.first { f in it.files }.id), f.name)
 
     private fun marker(f: PackFile): File = File(fileFor(f).parentFile, f.name + ".ok")
 
@@ -156,13 +230,39 @@ class ModelPackManager(private val root: File) {
         if (!f.pinned) return false
         val file = fileFor(f)
         val m = marker(f)
-        return file.isFile && m.isFile && file.length() == f.bytes && runCatching { m.readText().trim() }.getOrNull() == f.sha256
+        return file.isFile &&
+            m.isFile &&
+            file.length() == f.bytes &&
+            runCatching { m.readText().trim() }.getOrNull() == f.sha256
     }
 
-    fun isVerified(p: ModelPack): Boolean = p.files.all { !it.pinned || isVerified(it) } && p.files.any { it.pinned }
+    fun isVerified(p: ModelPack): Boolean =
+        p.files.all { !it.pinned || isVerified(it) } && p.files.any { it.pinned }
+
+    /** Coarse UI snapshot. Call on an I/O dispatcher; never hashes or loads a model. */
+    fun snapshot(pack: ModelPack): ModelPackSnapshot {
+        val available = pack.files.filter { it.pinned }
+        var downloaded = 0L
+        var ready = available.isNotEmpty()
+        for (artifact in available) {
+            val verified = isVerified(artifact)
+            if (!verified) ready = false
+            downloaded +=
+                if (verified) artifact.bytes
+                else partFile(artifact).length().coerceIn(0L, artifact.bytes)
+        }
+        return ModelPackSnapshot(
+            ready = ready,
+            downloadedBytes = downloaded,
+            totalBytes = pack.totalBytes,
+            unavailableFiles = pack.files.filter { !it.pinned }.map { it.name },
+        )
+    }
 
     fun remainingBytes(p: ModelPack): Long =
-        p.files.filter { it.pinned && !isVerified(it) }.sumOf { it.bytes - partFile(it).length().coerceAtMost(it.bytes) }
+        p.files
+            .filter { it.pinned && !isVerified(it) }
+            .sumOf { it.bytes - partFile(it).length().coerceAtMost(it.bytes) }
 
     private fun partFile(f: PackFile) = File(fileFor(f).parentFile, f.name + ".part")
 
@@ -170,9 +270,14 @@ class ModelPackManager(private val root: File) {
      * Downloads every pinned, unverified file of [pack]. [onProgress] gets (downloaded, total)
      * bytes at most every 1% of the pack.
      */
-    suspend fun download(pack: ModelPack, onProgress: (Long, Long) -> Unit = { _, _ -> }): DownloadResult {
+    suspend fun download(
+        pack: ModelPack,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): DownloadResult {
         val todo = pack.files.filter { it.pinned && !isVerified(it) }
-        if (todo.isEmpty()) return if (pack.files.any { it.pinned }) DownloadResult.Done else DownloadResult.Unpinned
+        if (todo.isEmpty())
+            return if (pack.files.any { it.pinned }) DownloadResult.Done
+            else DownloadResult.Unpinned
         File(root, pack.id).mkdirs()
         val needed = remainingBytes(pack)
         val free = root.usableSpace
@@ -199,23 +304,37 @@ class ModelPackManager(private val root: File) {
     private suspend fun downloadOne(f: PackFile, onBytes: (Long) -> Unit): DownloadResult {
         val part = partFile(f)
         val md = MessageDigest.getInstance("SHA-256")
-        var have = if (part.isFile) part.length().coerceAtMost(f.bytes) else 0L
-        // Re-hash an existing partial so the digest covers the whole file.
-        if (have > 0) part.inputStream().use { inp -> hashInto(md, inp, have) }
+        var have = if (part.isFile) part.length() else 0L
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(f.url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-                if (have > 0) setRequestProperty("Range", "bytes=$have-")
+            val context = currentCoroutineContext()
+            context.ensureActive()
+            // A process can stop after the last write but before publication. Never send a
+            // range beyond EOF: verify complete bytes locally, or discard invalid bytes.
+            if (have > f.bytes) return discardPartial(f, part, have)
+            if (have > 0) {
+                part.inputStream().use { inp -> hashInto(md, inp, have) { context.ensureActive() } }
             }
+            if (have == f.bytes) return verifyAndPublish(f, part, md, have)
+            conn =
+                openConnection(URL(f.url)).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    instanceFollowRedirects = true
+                    if (have > 0) setRequestProperty("Range", "bytes=$have-")
+                }
             val code = conn.responseCode
+            if (code == 416 && have > 0) {
+                // A rejected shorter range must not keep the same offset across retries.
+                return discardPartial(f, part, have)
+            }
             if (code == HttpURLConnection.HTTP_OK && have > 0) {
                 // Server ignored the range: start over.
                 have = 0
                 md.reset()
-            } else if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+            } else if (
+                code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL
+            ) {
                 return DownloadResult.Network(have, "HTTP $code")
             }
             RandomAccessFile(part, "rw").use { raf ->
@@ -224,7 +343,7 @@ class ModelPackManager(private val root: File) {
                 conn.inputStream.use { inp ->
                     val buf = ByteArray(BUFFER)
                     while (true) {
-                        currentCoroutineContext().ensureActive()
+                        context.ensureActive()
                         val n = inp.read(buf)
                         if (n < 0) break
                         raf.write(buf, 0, n)
@@ -233,8 +352,8 @@ class ModelPackManager(private val root: File) {
                         onBytes(have)
                     }
                 }
-                raf.fd.sync()
             }
+            return verifyAndPublish(f, part, md, have)
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -242,11 +361,27 @@ class ModelPackManager(private val root: File) {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun discardPartial(f: PackFile, part: File, have: Long): DownloadResult =
+        if (part.delete()) DownloadResult.Corrupt(f.name)
+        else DownloadResult.Network(have, "partial cleanup failed")
+
+    private suspend fun verifyAndPublish(
+        f: PackFile,
+        part: File,
+        md: MessageDigest,
+        have: Long,
+    ): DownloadResult {
         val hex = md.digest().joinToString("") { "%02x".format(it) }
-        if (hex != f.sha256 || have != f.bytes) {
-            part.delete()
-            return DownloadResult.Corrupt(f.name)
+        if (hex != f.sha256 || have != f.bytes || part.length() != f.bytes) {
+            return discardPartial(f, part, have)
         }
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        // Recovery and fresh downloads share the same durable-before-rename boundary.
+        RandomAccessFile(part, "rw").use { it.fd.sync() }
+        context.ensureActive()
         val target = fileFor(f)
         if (!part.renameTo(target)) return DownloadResult.Network(have, "rename failed")
         marker(f).writeText(f.sha256)
@@ -257,10 +392,16 @@ class ModelPackManager(private val root: File) {
         File(root, pack.id).deleteRecursively()
     }
 
-    private fun hashInto(md: MessageDigest, inp: java.io.InputStream, limit: Long) {
+    private fun hashInto(
+        md: MessageDigest,
+        inp: java.io.InputStream,
+        limit: Long,
+        checkActive: () -> Unit = {},
+    ) {
         val buf = ByteArray(BUFFER)
         var left = limit
         while (left > 0) {
+            checkActive()
             val n = inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
             if (n < 0) break
             md.update(buf, 0, n)
@@ -271,10 +412,15 @@ class ModelPackManager(private val root: File) {
     /** Full re-verification (diagnostics / after an OS update), on a background lane. */
     fun rehash(f: PackFile): Boolean {
         val file = fileFor(f)
-        if (!file.isFile) return false
+        if (!f.pinned || !file.isFile || file.length() != f.bytes) {
+            marker(f).delete()
+            return false
+        }
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { hashInto(md, it, Long.MAX_VALUE) }
-        return md.digest().joinToString("") { "%02x".format(it) } == f.sha256
+        val valid = md.digest().joinToString("") { "%02x".format(it) } == f.sha256
+        if (!valid) marker(f).delete()
+        return valid
     }
 
     companion object {
