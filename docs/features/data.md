@@ -85,6 +85,9 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
 - Deps: `:core:database`, `:core:media`, `:core:ml`, `:core:preferences`, Room 3,
   `kotlinx-serialization-json`, `tink-android`.
 - `LibrarySync.start()` (from `:app`) also starts `MlResultsBridge` and move recovery.
+- `src/main/AndroidManifest.xml` declares normal `ACCESS_NETWORK_STATE` permission for
+  `AndroidNetworkStatus` validated-network and unmetered checks. The library owns this contract for
+  standalone lint and manifest merging; it requires no runtime permission request.
 
 ## 8. Gotchas & TODOs
 - The open contract gaps are in `core/data/IMPLEMENTATION_NOTES.md`: consent for trash undo and
