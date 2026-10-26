@@ -1,3 +1,13 @@
+# Latest verified closure — 26 October 2026
+
+Model downloader/readiness work is DONE for the bounded contract in commit `cc49ec5d8c3231601ea3af088abb578d7da89cce` (exactly ModelPacks.kt, ModelsTest.kt, new ModelPackDownloadRecoveryTest.kt and model-packs.md). Complete valid partial downloads now publish locally; corrupt/oversized and HTTP416 partials recover through clean retry. Existing readiness totals/snapshot and invalid-marker repair are included with their regression cases. Pinned catalog identities and public manager entry point are preserved.
+
+Fresh full ML module suite:27tests,0failures/errors/skips; Kotlin compilation passed, lint0errors/10warnings. Controlled old-downloader RED had10cases/6expectedfailures and finally restored original bytes. Independent static/evidence review PASS; exact four hashes matched before and after commit. The final existing manager-test formatter delta was wrapping and one optional trailing comma only. Proof: `.runtime/sequential-oct25/model-partial-recovery/verification-oct26/` including report.md, independent-review.md, final-frozen-hashes.json and raw XML/logs. No actual model/provider download, inference, whole-app, physical-device or performance qualification.
+
+The source is newer than the delivered `Gallery-universal.apk` (SHA-256 `54F38C131BC85F7F012EF4445B4E8906EB8AF0772FF2F45636BB9A4DFD156517`), which remains unchanged and excludes this downloader recovery. That Android10+ four-ABI debug APK has its own26 focused test/assembly/signature/alignment evidence below. No new feature builder starts in this session. Index was empty after source curation; unrelated saved integration/formatting remains uncommitted and no push occurred. On next resumption choose the next bounded unclosed item from the sequential plan rather than redoing the five source groups closed here; this block supersedes the earlier in-progress descriptions below.
+
+--- Earlier resumption ledger follows ---
+
 # Resumption ledger — 26 October 2026
 
 Fresh APK delivered26October2026: `Gallery-universal.apk` in the visualization output root, SHA-256 `54F38C131BC85F7F012EF4445B4E8906EB8AF0772FF2F45636BB9A4DFD156517`,349003387bytes. Verified package `app.luma.gallery.debug`,version0.1.0,minimum Android10/API29,target37; four packaged ABIs, APK Signature Scheme v2 and16KB ZIP/native ELF alignment checks passed. Fresh assemble/forced packaging and26 focused tests passed with0failures/errors/skips. This debug-signed APK excludes the pending model-recovery feature; no new runtime install or general device/performance qualification was performed. Metadata/raw proof: `.runtime/apk-oct26/` and the APK delivery sidecar.
