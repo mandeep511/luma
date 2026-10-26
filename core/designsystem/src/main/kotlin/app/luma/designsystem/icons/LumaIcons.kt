@@ -76,6 +76,47 @@ object LumaIcons {
             }
         }
     }
+    /** Utility settings cog, cached like the rest of the 24dp set. */
+    val Settings by lazy {
+        icon("Settings") {
+            stroke {
+                moveTo(9.015f, 4.794f)
+                lineTo(9.666f, 2.276f)
+                lineTo(14.334f, 2.276f)
+                lineTo(14.985f, 4.794f)
+                lineTo(14.985f, 4.794f)
+                lineTo(17.225f, 3.474f)
+                lineTo(20.526f, 6.775f)
+                lineTo(19.206f, 9.015f)
+                lineTo(19.206f, 9.015f)
+                lineTo(21.724f, 9.666f)
+                lineTo(21.724f, 14.334f)
+                lineTo(19.206f, 14.985f)
+                lineTo(19.206f, 14.985f)
+                lineTo(20.526f, 17.225f)
+                lineTo(17.225f, 20.526f)
+                lineTo(14.985f, 19.206f)
+                lineTo(14.985f, 19.206f)
+                lineTo(14.334f, 21.724f)
+                lineTo(9.666f, 21.724f)
+                lineTo(9.015f, 19.206f)
+                lineTo(9.015f, 19.206f)
+                lineTo(6.775f, 20.526f)
+                lineTo(3.474f, 17.225f)
+                lineTo(4.794f, 14.985f)
+                lineTo(4.794f, 14.985f)
+                lineTo(2.276f, 14.334f)
+                lineTo(2.276f, 9.666f)
+                lineTo(4.794f, 9.015f)
+                lineTo(4.794f, 9.015f)
+                lineTo(3.474f, 6.775f)
+                lineTo(6.775f, 3.474f)
+                lineTo(9.015f, 4.794f)
+                close()
+                circle(12f, 12f, 3.2f)
+            }
+        }
+    }
     val Search by lazy {
         icon("Search") {
             stroke {
