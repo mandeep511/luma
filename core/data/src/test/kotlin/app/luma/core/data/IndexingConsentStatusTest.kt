@@ -1,0 +1,221 @@
+package app.luma.core.data
+
+import app.luma.core.data.indexing.MlIndexingStatusSource
+import app.luma.core.data.ml.MlGateway
+import app.luma.core.data.ml.RuntimeSnapshot
+import app.luma.core.data.ml.SpaceProgress
+import app.luma.core.data.ml.UnavailableMlGateway
+import app.luma.core.data.people.PeopleConsent
+import app.luma.core.database.model.KvEntity
+import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.IndexSpace
+import app.luma.core.model.IndexingPhase
+import app.luma.core.model.IndexingStatus
+import app.luma.core.model.WaitReason
+import app.luma.core.preferences.InMemorySettingsSource
+import app.luma.core.preferences.SettingKeys
+import app.luma.core.preferences.SourceSettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class IndexingConsentStatusTest {
+    @Test
+    fun declinedFacesDoesNotTurnConsentedVisualUnderstandingOff() = runBlocking {
+        withStatus(understanding = true, faces = FaceGroupingConsent.Declined) { source, _, _ ->
+            val status = source.awaitStatus()
+            assertEquals(WaitReason.Charger, status.waitingFor)
+            assertEquals(understandingSpaces, status.spaces.map { it.space })
+            assertEquals(0, status.understood)
+            assertEquals(0, status.percent)
+        }
+    }
+
+    @Test
+    fun unansweredFacesDoesNotTurnConsentedVisualUnderstandingOff() = runBlocking {
+        withStatus(understanding = true, faces = null) { source, _, _ ->
+            val status = source.awaitStatus()
+            assertEquals(WaitReason.Charger, status.waitingFor)
+            assertEquals(understandingSpaces, status.spaces.map { it.space })
+        }
+    }
+
+    @Test
+    fun grantedFacesAreIncludedSeparatelyFromUnderstanding() = runBlocking {
+        withStatus(understanding = true, faces = FaceGroupingConsent.Granted) { source, _, _ ->
+            val status = source.awaitStatus()
+            assertEquals(WaitReason.Charger, status.waitingFor)
+            assertEquals(
+                listOf(IndexSpace.Visual, IndexSpace.Text, IndexSpace.Faces, IndexSpace.Provenance),
+                status.spaces.map { it.space },
+            )
+        }
+    }
+
+    @Test
+    fun disabledUnderstandingWithoutFacesWaitsForConsent() = runBlocking {
+        for (faces in listOf(null, FaceGroupingConsent.Declined)) {
+            withStatus(understanding = false, faces = faces) { source, _, _ ->
+                val status = source.awaitStatus()
+                assertEquals(WaitReason.Consent, status.waitingFor)
+                assertTrue(status.spaces.isEmpty())
+                assertEquals(0, status.understood)
+                assertEquals(0, status.percent)
+            }
+        }
+    }
+
+    @Test
+    fun disabledUnderstandingKeepsGrantedFacesActive() = runBlocking {
+        withStatus(understanding = false, faces = FaceGroupingConsent.Granted) { source, _, _ ->
+            val status = source.awaitStatus()
+            assertEquals(WaitReason.Charger, status.waitingFor)
+            assertEquals(listOf(IndexSpace.Faces), status.spaces.map { it.space })
+        }
+    }
+
+    @Test
+    fun declinedFacesDoNotBlockCompletedUnderstandingCounts() = runBlocking {
+        val ml =
+            object : MlGateway by UnavailableMlGateway() {
+                override fun coverage(space: IndexSpace) =
+                    flowOf(SpaceProgress(if (space == IndexSpace.Faces) 0 else 1, 1))
+            }
+        withStatus(true, FaceGroupingConsent.Declined, ml) { source, _, _ ->
+            val status = source.awaitStatus {
+                it.spaces.size == 3 && it.spaces.all { row -> row.done == 1 }
+            }
+            assertEquals(IndexingPhase.Complete, status.phase)
+            assertEquals(null, status.waitingFor)
+            assertEquals(1, status.understood)
+            assertEquals(100, status.percent)
+        }
+    }
+
+    @Test
+    fun facesOnlyCompletionRetainsFacesCountsWithoutDisabledVisualCoverage() = runBlocking {
+        val ml =
+            object : MlGateway by UnavailableMlGateway() {
+                override fun coverage(space: IndexSpace) =
+                    flowOf(SpaceProgress(if (space == IndexSpace.Faces) 1 else 0, 1))
+            }
+        withStatus(false, FaceGroupingConsent.Granted, ml) { source, _, _ ->
+            val status = source.awaitStatus { it.spaces.singleOrNull()?.done == 1 }
+            assertEquals(listOf(IndexSpace.Faces), status.spaces.map { it.space })
+            assertEquals(IndexingPhase.Complete, status.phase)
+            assertEquals(null, status.waitingFor)
+            assertEquals(1, status.understood)
+            assertEquals(100, status.percent)
+        }
+    }
+
+    @Test
+    fun explicitRuntimeWaitReasonsRemainAuthoritative() = runBlocking {
+        val snapshots =
+            MutableStateFlow(RuntimeSnapshot(IndexingPhase.Waiting, WaitReason.Model, 7))
+        val ml =
+            object : MlGateway by UnavailableMlGateway() {
+                override val runtime = snapshots
+            }
+        withStatus(false, FaceGroupingConsent.Declined, ml) { source, _, _ ->
+            for (reason in WaitReason.entries) {
+                snapshots.value = RuntimeSnapshot(IndexingPhase.Waiting, reason, 7)
+                val status = source.awaitStatus { it.waitingFor == reason }
+                assertEquals(IndexingPhase.Waiting, status.phase)
+                assertEquals(7, status.etaMinutes)
+            }
+        }
+    }
+
+    @Test
+    fun userPauseIsNotReplacedWithConsentOrCharger() = runBlocking {
+        val ml =
+            object : MlGateway by UnavailableMlGateway() {
+                override val runtime = flowOf(RuntimeSnapshot(IndexingPhase.Paused, null, null))
+            }
+        withStatus(false, FaceGroupingConsent.Declined, ml) { source, _, _ ->
+            val status = source.awaitStatus { it.phase == IndexingPhase.Paused }
+            assertEquals(IndexingPhase.Paused, status.phase)
+            assertEquals(null, status.waitingFor)
+        }
+    }
+
+    @Test
+    fun settingsAndFacesChangesUpdateTheSameStatusSource() = runBlocking {
+        withStatus(false, FaceGroupingConsent.Declined) { source, settings, catalog ->
+            assertEquals(WaitReason.Consent, source.awaitStatus().waitingFor)
+            settings.set(SettingKeys.AiUnderstandEnabled, true)
+            val enabled = source.awaitStatus {
+                it.spaces.map { row -> row.space } == understandingSpaces
+            }
+            assertEquals(WaitReason.Charger, enabled.waitingFor)
+            catalog.db
+                .searchDao()
+                .putKv(KvEntity(PeopleConsent.KEY, FaceGroupingConsent.Granted.name))
+            source.awaitStatus { it.spaces.size == 4 }
+            settings.set(SettingKeys.AiUnderstandEnabled, false)
+            val facesOnly = source.awaitStatus {
+                it.spaces.map { row -> row.space } == listOf(IndexSpace.Faces)
+            }
+            assertEquals(WaitReason.Charger, facesOnly.waitingFor)
+            catalog.db
+                .searchDao()
+                .putKv(KvEntity(PeopleConsent.KEY, FaceGroupingConsent.Declined.name))
+            val disabled = source.awaitStatus { it.spaces.isEmpty() }
+            assertEquals(WaitReason.Consent, disabled.waitingFor)
+        }
+    }
+
+    private suspend fun withStatus(
+        understanding: Boolean,
+        faces: FaceGroupingConsent?,
+        ml: MlGateway = UnavailableMlGateway(),
+        block: suspend (MlIndexingStatusSource, SourceSettingsStore, TestCatalog) -> Unit,
+    ) {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.Default)
+        TestCatalog().use { catalog ->
+            try {
+                catalog.seed(1)
+                val settings = SourceSettingsStore(InMemorySettingsSource(), scope)
+                settings.awaitLoaded()
+                settings.set(SettingKeys.AiUnderstandEnabled, understanding)
+                withTimeout(10_000) {
+                    settings.observe(SettingKeys.AiUnderstandEnabled).first { it == understanding }
+                }
+                if (faces != null) {
+                    catalog.db.searchDao().putKv(KvEntity(PeopleConsent.KEY, faces.name))
+                }
+                val source = MlIndexingStatusSource(catalog.db, ml, settings, scope, Dispatchers.IO)
+                block(source, settings, catalog)
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
+    }
+
+    private suspend fun MlIndexingStatusSource.awaitStatus(
+        predicate: (IndexingStatus) -> Boolean = { true }
+    ): IndexingStatus =
+        withTimeout(10_000) {
+            status.first { it.total == 1 && it.phase != IndexingPhase.Idle && predicate(it) }
+        }
+
+    private companion object {
+        val understandingSpaces = listOf(IndexSpace.Visual, IndexSpace.Text, IndexSpace.Provenance)
+    }
+}

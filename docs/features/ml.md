@@ -41,6 +41,8 @@ IndexWorker / FinishNowService ─── |  bulk streams (one per DAG node) ─�
 - **IPC (§12):** AIDL carries control messages only. Payloads use the `Wire` binary codec. Anything over 64 KB, such as masks or large scopes, moves through read-only `SharedMemory`. If `:ml` dies, in-flight requests fail with `Unavailable(Restarting)`, the client rebinds with backoff up to 8 s, and replays visibility, policy, pause, windows and hints.
 
 ## 4. Decisions & why
+
+- **Indexing consent status:** `MlIndexingStatusSource` observes `SettingKeys.AiUnderstandEnabled` through `SettingsStore` independently of People consent. Visual/Text/Provenance coverage requires understanding; Faces coverage requires granted People consent. Status aggregates only enabled spaces: Faces-only indexing remains active when understanding is off, and declined/unanswered Faces cannot turn understanding off. With no enabled spaces the idle fallback waits for consent; otherwise it keeps the charger fallback. Explicit runtime phase/wait reasons win; enabled-space counts and the distinct, 250 ms throttle stay unchanged. This adapter never clears stored analysis or changes scheduler policy.
 | Decision | Why | Rejected |
 |---|---|---|
 | Separate `:ml` process (D1), in-process switch `MlProcessMode` | A model crash or LMK kill never takes down the UI | Single process by default |
@@ -84,6 +86,7 @@ See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
 ## 9. Tests
 | Where | Covers |
 |---|---|
+| `core/data/src/test/.../IndexingConsentStatusTest.kt` | Real catalog/status flow: independent understanding and Faces consent, live changes, enabled-space counts, runtime wait reasons and user pause |
 | `core/ml-scheduler/src/test/.../ConductorSimulationTest.kt` | I2 preemption bound, Gesture stops bulk, supersession, coalescing and inheritance, EEVDF weights, duty cycle, charger rule, hint warm-up, kill -9 resume (zero lost, only the in-flight batch redone) |
 | `.../GovernorTest.kt`, `ResidencyLedgerDagTest.kt`, `wire/WireTest.kt` | Hysteresis, caps, AIMD and bans, D2 policy; eviction value, pins and revokes, single-heavy; ledger leases and quarantine; DAG gates and early cutoff; codec round-trips |
 | `core/ml/src/test/.../VectorIndexTest.kt`, `models/ModelsTest.kt` | Three-stage recall, exact filters, WAL truncation, masks across restarts; YuNet decode and NMS, Umeyama, pack verification |

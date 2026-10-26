@@ -20,6 +20,8 @@ import app.luma.core.model.IndexingPhase
 import app.luma.core.model.IndexingStatus
 import app.luma.core.model.SpaceCoverage
 import app.luma.core.model.WaitReason
+import app.luma.core.preferences.SettingKeys
+import app.luma.core.preferences.SettingsStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.stateIn
 class MlIndexingStatusSource(
     db: LumaDatabase,
     ml: MlGateway,
+    settings: SettingsStore,
     @ApplicationScope scope: CoroutineScope,
     @Dispatcher(LumaDispatcher.IO) io: CoroutineDispatcher,
 ) : IndexingStatusSource {
@@ -58,14 +61,22 @@ class MlIndexingStatusSource(
                 db.mediaDao().observeVisibleCount(),
                 ml.runtime.onStart { emit(RuntimeSnapshot.Idle) },
                 db.searchDao().observeKv(PeopleConsent.KEY).map(PeopleConsent::parse),
+                settings.observe(SettingKeys.AiUnderstandEnabled),
                 combine(
                     progress(ml, IndexSpace.Visual),
                     progress(ml, IndexSpace.Text),
                     progress(ml, IndexSpace.Faces),
                     progress(ml, IndexSpace.Provenance),
-                ) { v, t, f, p -> listOf(IndexSpace.Visual to v, IndexSpace.Text to t, IndexSpace.Faces to f, IndexSpace.Provenance to p) },
-            ) { total, runtime, consent, spaces ->
-                build(total, runtime, consent, spaces)
+                ) { v, t, f, p ->
+                    listOf(
+                        IndexSpace.Visual to v,
+                        IndexSpace.Text to t,
+                        IndexSpace.Faces to f,
+                        IndexSpace.Provenance to p,
+                    )
+                },
+            ) { total, runtime, consent, understandingEnabled, spaces ->
+                build(total, runtime, consent, understandingEnabled, spaces)
             }
             .distinctUntilChanged()
             .throttleLatest(250)
@@ -76,15 +87,23 @@ class MlIndexingStatusSource(
         total: Int,
         runtime: RuntimeSnapshot,
         consent: FaceGroupingConsent,
+        understandingEnabled: Boolean,
         spaces: List<Pair<IndexSpace, SpaceProgress?>>,
     ): IndexingStatus {
-        val enabled =
-            spaces.filter { (space, _) -> space != IndexSpace.Faces || consent == FaceGroupingConsent.Granted }
-        val coverage = enabled.map { (space, p) -> SpaceCoverage(space, (p?.done ?: 0).coerceAtMost(total), p?.total ?: total) }
+        val enabled = spaces.filter { (space, _) ->
+            if (space == IndexSpace.Faces) consent == FaceGroupingConsent.Granted
+            else understandingEnabled
+        }
+        val coverage = enabled.map { (space, p) ->
+            SpaceCoverage(space, (p?.done ?: 0).coerceAtMost(total), p?.total ?: total)
+        }
         val understood = if (coverage.isEmpty()) 0 else coverage.minOf { it.done }
         val percent =
             if (total == 0 || coverage.isEmpty()) 0
-            else (coverage.sumOf { it.done.toLong() * 100 / maxOf(1, it.total) } / coverage.size).toInt().coerceIn(0, 100)
+            else
+                (coverage.sumOf { it.done.toLong() * 100 / maxOf(1, it.total) } / coverage.size)
+                    .toInt()
+                    .coerceIn(0, 100)
         val complete = total > 0 && coverage.isNotEmpty() && coverage.all { it.complete }
         val phase =
             when {
@@ -96,7 +115,7 @@ class MlIndexingStatusSource(
         val waiting =
             when {
                 runtime.waitingFor != null -> runtime.waitingFor
-                phase == IndexingPhase.Waiting && consent != FaceGroupingConsent.Granted && understood == 0 -> WaitReason.Consent
+                phase == IndexingPhase.Waiting && enabled.isEmpty() -> WaitReason.Consent
                 phase == IndexingPhase.Waiting -> WaitReason.Charger
                 else -> null
             }
