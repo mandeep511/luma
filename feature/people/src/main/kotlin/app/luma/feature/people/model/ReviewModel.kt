@@ -155,11 +155,16 @@ class ReviewModel(
             s.pinned?.let { p -> open.firstOrNull { it.face.id.value == p } }
                 ?: waiting.firstOrNull()
         val next = waiting.firstOrNull { it !== current }
+        // Undo brings a decided item back into the queue one emission before the collector clears
+        // it from [Session.committed]. Subtract those here so the counter never shows an item that
+        // is already on screen as the next position for a frame.
+        val cameBack = s.committed.count { id -> q.any { it.face.id.value == id } }
+        val reviewed = (s.reviewed - cameBack).coerceAtLeast(0)
         return ReviewState(
             loaded = true,
             current = current?.toItem(byId),
-            position = s.reviewed + 1,
-            total = s.reviewed + open.size,
+            position = reviewed + 1,
+            total = reviewed + open.size,
             skipped = s.skipped.count { id -> open.any { it.face.id.value == id } },
             next = next?.toItem(byId),
         )
