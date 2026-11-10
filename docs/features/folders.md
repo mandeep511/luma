@@ -47,6 +47,7 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 - `CoverRefs`: lazy cover id -> uri cache; cards resolve their own cover.
 - `SelectionState` + `SelectionSnapshot`: by id, "select all" stored as exclusions so unloaded items count.
 - `FolderMessage` + `CollectMessages`: every outcome is a snackbar; Undo routes to `undo(message)`.
+- Chrome/insets: `FoldersScreen` composes `LumaRootScaffold`, which owns the dock (hidden at Expanded/rail), the dock clearance, the snackbar position and the safe horizontal/navigation insets. The header is a Column sibling above the grid; the grid pads with `LumaRootInsets.contentPadding` plus its own `coverGrid.outerInset`. List-detail consumes only the navigation inset plus 24dp. No screen code reads `WindowInsets.navigationBars` or `dock.contentClearance`.
 
 ## Decisions and why
 

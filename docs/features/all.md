@@ -63,6 +63,7 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
   - The hit area exists only while the rail is visible.
 - **Selection.** Long press (Initial pass, consumed only once recognized) starts it. Dragging applies a range relative to the press, and leaving the range restores each cell's prior state. The view auto-scrolls within 72dp of the top and bottom edges.
 - **Restore.** `ScreenMemory`'s saver computes the anchor at save time. `onScreenStart` lands on it after the first layout. In-process returns use the saveable `LazyGridState`.
+- **Chrome and insets.** `AllScreen` composes `LumaRootScaffold`, which owns the root dock, its clearance and the window insets. The grid pads with `LumaRootInsets.contentPadding(OUTER_INSET)`; the date rail and Return pill use `LumaRootInsets.contentBottom`. The root header is the grid's title item (it scrolls); while selecting or picking, the selection bar is a Column sibling above the grid and `dockVisible = false`, so no row hides under the bar or the dock. All never reads `dock.contentClearance` or applies status-bar padding itself.
 
 ## 4. Decisions and why
 

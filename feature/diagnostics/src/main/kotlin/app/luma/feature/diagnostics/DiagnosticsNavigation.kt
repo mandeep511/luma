@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -127,7 +128,10 @@ fun DiagnosticsContent(controller: DiagnosticsController, onBack: () -> Unit) {
             DiagnosticsTabs(tab, controller::selectTab)
             if (tab != DiagTab.Storage)
                 RangeChips(state.range, controller::selectRange, Modifier.padding(bottom = 4.dp))
-            LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).navigationBarsPadding(),
+            ) {
                 when (tab) {
                     DiagTab.Overview -> overviewTab(state, onChangeLevel)
                     DiagTab.Frames -> framesTab(state, controller, onChangeLevel)

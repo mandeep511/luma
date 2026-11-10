@@ -146,3 +146,11 @@ Shutter reciprocal denominators retain locale digits without grouping (1/1250 s)
 `CatalogViewerNeighborsRepository` uses an indexed anchor read in the same origin, a strict directional keyset LIMIT (capped at 48), and one bounded batch of full media records inside a read transaction. Before queries read nearest-first ascending and reverse the bounded result into display order; equal timestamps use ID ties. All includes day in its ordering; folders intentionally permit excluded-but-accessible photos, matching their grid; manual collections follow mirrored membership keys. There is no full-library materialization, offset walk or fallback to All.
 
 Person and task results without a durable ordered context show the selected photo only. Live collections likewise have no manual membership traversal. Search/Find Similar need a durable frozen result order; person bidirectional paging and returning the newly settled photo as a grid scroll anchor remain unfinished. Existing originating grid composition/scroll remains retained by the overlay. See the [current roadmap](../roadmap.md) for remaining origin continuity work and the [verification ledger](../development/verification-ledger.md) for recorded evidence.
+
+## 11 November 2026 — whole-image action
+
+"Understand this photo now" now queues one Visual viewport item through `MlGateway.understandImage`
+and observes the catalog's committed identity for the current revision; consent/model gaps open
+Settings AI over the Viewer entry so Back returns to the same photo. Compile + full `feature:viewer`
+and `core:data` suites passed. Not yet exercised end-to-end on device against a real inference
+result.

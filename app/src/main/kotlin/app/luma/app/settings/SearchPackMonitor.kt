@@ -48,9 +48,12 @@ class SearchPackMonitor(
     context: Context,
     private val ml: Ml,
     private val scope: CoroutineScope,
-    workManager: WorkManager = WorkManager.getInstance(context),
 ) {
-    private val packs = ModelPackManager(File(context.applicationContext.filesDir, "models"))
+    private val appContext = context.applicationContext
+
+    // Created on the IO lane: `filesDir` and WorkManager's first getInstance both touch disk, and
+    // this monitor is constructed while the Settings screen is opening on the main thread.
+    private val packs by lazy { ModelPackManager(File(appContext.filesDir, "models")) }
 
     private val disk = MutableStateFlow(SearchModelDisk())
     private val work = MutableStateFlow(SearchWorkState())
@@ -77,6 +80,8 @@ class SearchPackMonitor(
     init {
         scope.launch { refresh() }
         scope.launch {
+            // WorkManager's first getInstance reads its DB; never do that while Settings opens.
+            val workManager = withContext(Dispatchers.IO) { WorkManager.getInstance(appContext) }
             workFlow(workManager)
                 .catch { emit(emptyList<WorkInfo>()) }
                 .collect { infos ->

@@ -12,8 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -31,8 +36,13 @@ import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.search.R
+import app.luma.feature.search.state.CoverageCopy
+import app.luma.feature.search.state.CoverageRow
+import app.luma.feature.search.state.CoverageSpace
 import app.luma.feature.search.state.DatePreset
 import app.luma.feature.search.state.SearchController
+import app.luma.feature.search.state.coverageCopy
+import app.luma.feature.search.state.coverageRows
 import app.luma.feature.search.state.range
 import java.text.NumberFormat
 import java.time.ZoneId
@@ -207,47 +217,41 @@ private fun SheetSection(title: String) {
 }
 
 /**
- * Coverage (spec screen 06): separate readiness for visual search, text and people. Counts are read
- * in each card's leaf text and the bars in draw, so a coverage tick (at most ~1 Hz) recomposes
- * three text nodes and nothing else.
+ * Coverage (spec screen 06): separate readiness for visual search, text and people. Each card reads
+ * its own space ([app.luma.core.model.SearchSpaceCoverage]) rather than repeating one aggregate:
+ * model presence, consent, committed results, durable queue depth and failures are all real. Counts
+ * are read in each card's leaf text and the bars in draw, so a coverage tick recomposes the cards
+ * and nothing else.
  */
 @Composable
 internal fun CoverageSheet(controller: SearchController) {
+    // A sheet is a reading surface: never let the search field's keyboard cover its rows.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    LaunchedEffect(controller.coverageOpen) {
+        if (controller.coverageOpen) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
     LumaBottomSheet(
         visible = controller.coverageOpen,
         onDismissRequest = { controller.coverageOpen = false },
         title = stringResource(R.string.search_coverage_title),
     ) {
         val formatter = rememberCountFormat()
-        val count = stringResource(R.string.search_coverage_count)
+        val countFormat = stringResource(R.string.search_coverage_count)
+        val rows by
+            remember(controller) {
+                derivedStateOf { coverageRows(controller.coverage) }
+            }
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CoverageCard(
-                title = stringResource(R.string.search_coverage_visual),
-                status = stringResource(R.string.search_coverage_visual_status),
-                done = { controller.coverage.visualIndexed },
-                total = { controller.coverage.total },
-                countFormat = count,
-                formatter = formatter,
-            )
-            CoverageCard(
-                title = stringResource(R.string.search_coverage_text),
-                status = stringResource(R.string.search_coverage_text_status),
-                done = { controller.coverage.textIndexed },
-                total = { controller.coverage.total },
-                countFormat = count,
-                formatter = formatter,
-            )
-            CoverageCard(
-                title = stringResource(R.string.search_coverage_people),
-                status = stringResource(R.string.search_coverage_people_status),
-                done = { controller.coverage.facesIndexed },
-                total = { controller.coverage.total },
-                countFormat = count,
-                formatter = formatter,
-            )
+            for (row in rows) {
+                CoverageCard(row = row, countFormat = countFormat, formatter = formatter)
+            }
             LumaText(
                 stringResource(R.string.search_coverage_note),
                 style = LumaTheme.typography.body,
@@ -258,21 +262,61 @@ internal fun CoverageSheet(controller: SearchController) {
 }
 
 @Composable
-private fun CoverageCard(
-    title: String,
-    status: String,
-    done: () -> Int,
-    total: () -> Int,
-    countFormat: String,
-    formatter: NumberFormat,
-) {
+private fun CoverageCard(row: CoverageRow, countFormat: String, formatter: NumberFormat) {
     LumaIndexingCard(
-        title = title,
-        status = status,
-        countLabel = { countFormat.format(formatter.format(done()), formatter.format(total())) },
+        title = stringResource(row.space.titleRes()),
+        status = coverageStatus(row),
+        countLabel = {
+            countFormat.format(formatter.format(row.indexed), formatter.format(row.total))
+        },
         progress = {
-            val t = total()
-            if (t <= 0) 0f else (done().toFloat() / t).coerceIn(0f, 1f)
+            if (row.total <= 0) 0f else (row.indexed.toFloat() / row.total).coerceIn(0f, 1f)
         },
     )
 }
+
+private fun CoverageSpace.titleRes(): Int =
+    when (this) {
+        CoverageSpace.Visual -> R.string.search_coverage_visual
+        CoverageSpace.Text -> R.string.search_coverage_text
+        CoverageSpace.People -> R.string.search_coverage_people
+    }
+
+@Composable
+private fun coverageStatus(row: CoverageRow): String =
+    when (coverageCopy(row)) {
+        CoverageCopy.Waiting -> stringResource(R.string.search_coverage_status_waiting)
+        CoverageCopy.NotSupported -> stringResource(R.string.search_coverage_status_unsupported)
+        CoverageCopy.ConsentOff -> stringResource(R.string.search_coverage_status_consent_off)
+        CoverageCopy.PeopleConsentOff -> stringResource(R.string.search_coverage_people_off)
+        CoverageCopy.ModelMissing -> stringResource(R.string.search_coverage_status_model_missing)
+        CoverageCopy.Queued ->
+            stringResource(
+                R.string.search_coverage_status_queued,
+                formatCount(row.queued),
+            )
+        CoverageCopy.Resuming ->
+            stringResource(R.string.search_coverage_status_resuming)
+        CoverageCopy.Indexing ->
+            stringResource(
+                R.string.search_coverage_status_indexing,
+                formatCount(row.queued),
+            )
+        CoverageCopy.Partial -> stringResource(R.string.search_coverage_status_partial)
+        CoverageCopy.Complete -> stringResource(R.string.search_coverage_status_complete)
+        CoverageCopy.Failed ->
+            stringResource(R.string.search_coverage_status_failed, formatCount(row.failed))
+        CoverageCopy.Resolved ->
+            stringResource(
+                when (row.space) {
+                    CoverageSpace.Visual -> R.string.search_coverage_resolved_visual
+                    CoverageSpace.Text -> R.string.search_coverage_resolved_text
+                    CoverageSpace.People -> R.string.search_coverage_resolved_people
+                }
+            )
+    }
+
+/** Small live counts in status copy use a grouped integer; a plain number for the test-size case. */
+private fun formatCount(n: Int): String =
+    if (n < 1_000) n.toString() else String.format(java.util.Locale.getDefault(), "%,d", n)
+

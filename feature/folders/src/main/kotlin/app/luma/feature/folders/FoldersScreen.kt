@@ -4,17 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.text.format.DateUtils
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -32,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -63,10 +56,11 @@ import app.luma.designsystem.component.LumaFolderCard
 import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaRootHeader
+import app.luma.designsystem.component.LumaRootInsets
+import app.luma.designsystem.component.LumaRootScaffold
 import app.luma.designsystem.component.LumaSegmentedControl
 import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSkeletonGrid
-import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStateMaterial
@@ -177,11 +171,23 @@ public fun FoldersScreen(
             }
         }
 
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val clearance = if (expanded) 24.dp else LumaTheme.layout.dock.contentClearance
-    val bottomInset = navBottom + clearance
-
-    Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+    // One central scaffold owns the dock, its content clearance and every window inset. The header
+    // is a Column sibling above the grid, so it can never sit over the first row.
+    LumaRootScaffold(
+        modifier = modifier,
+        dock = dock,
+        dockVisible = !expanded,
+        snackbar = snackbar,
+        overlays = {
+            FoldersOverlays(
+                state = state,
+                overlays = overlays,
+                vm = vm,
+                onOpenSources = onOpenSources,
+            )
+        },
+    ) { insets ->
+        val bottomInset = if (expanded) insets.navigationBar + 24.dp else insets.contentBottom
         if (expanded) {
             FoldersListDetail(
                 state = state,
@@ -212,32 +218,14 @@ public fun FoldersScreen(
                 onTab = onTab,
                 actions = actions,
                 overlays = overlays,
+                insets = insets,
                 bottomInset = bottomInset,
                 onOpenRecentlyDeleted = onOpenRecentlyDeleted,
                 onOpenSettings = openSettings,
                 onOpenAppSettings = onOpenAppSettings,
                 modifier = Modifier.fillMaxSize(),
             )
-            Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = LumaTheme.layout.dock.bottomOffset)
-            ) {
-                dock()
-            }
         }
-        LumaSnackbarHost(
-            snackbar,
-            Modifier.align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (expanded) 16.dp else clearance),
-        )
-        FoldersOverlays(
-            state = state,
-            overlays = overlays,
-            vm = vm,
-            onOpenSources = onOpenSources,
-        )
     }
 }
 
@@ -304,6 +292,7 @@ private fun FoldersGrid(
     onTab: (Int) -> Unit,
     actions: FolderGridActions,
     overlays: FolderOverlays,
+    insets: LumaRootInsets,
     bottomInset: Dp,
     onOpenRecentlyDeleted: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -324,8 +313,12 @@ private fun FoldersGrid(
         }
     val grid = ctxOf(covers, pipeline, coverPx, actions)
     val padding =
-        remember(spec, bottomInset) {
-            PaddingValues(start = spec.outerInset, end = spec.outerInset, bottom = bottomInset)
+        remember(spec, insets, bottomInset) {
+            PaddingValues(
+                start = spec.outerInset + insets.start,
+                end = spec.outerInset + insets.end,
+                bottom = bottomInset,
+            )
         }
     val lazy = rememberLazyGridState()
     Column(modifier) {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only automation/qualification hooks. Never part of a release build. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".DebugIndexReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.luma.debug.FINISH_NOW" />
+                <action android:name="app.luma.debug.INDEX_STATE" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

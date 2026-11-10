@@ -117,7 +117,8 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
                     is CoverageLine.Done -> LumaIndexingState.Complete
                     is CoverageLine.DescribeUnavailable -> LumaIndexingState.Unavailable
                     CoverageLine.Unknown,
-                    is CoverageLine.Learning -> LumaIndexingState.Running
+                    is CoverageLine.Learning,
+                    is CoverageLine.Queued -> LumaIndexingState.Running
                 }
             }
         }
@@ -125,17 +126,25 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
     if (!known) return
     val learning = stringResource(R.string.search_coverage_learning)
     val done = stringResource(R.string.search_coverage_done)
+    val queued = stringResource(R.string.search_coverage_queued)
     val off = stringResource(R.string.search_coverage_off)
     val missing = stringResource(R.string.search_coverage_model_missing)
     val unsupported = stringResource(R.string.search_coverage_unsupported)
     LumaIndexingStatus(
         state = state,
-        fraction = { (line as? CoverageLine.Learning)?.fraction ?: 1f },
+        fraction = {
+            when (val l = line) {
+                is CoverageLine.Learning -> l.fraction
+                is CoverageLine.Done -> 1f
+                else -> 0f
+            }
+        },
         label = {
             when (val l = line) {
                 is CoverageLine.Learning ->
                     learning.format(formatter.format(l.searchable), formatter.format(l.total))
                 is CoverageLine.Done -> done.format(formatter.format(l.total))
+                is CoverageLine.Queued -> queued.format(formatter.format(l.queued))
                 is CoverageLine.DescribeUnavailable ->
                     when (l.reason) {
                         SearchUnavailable.ModelMissing -> missing

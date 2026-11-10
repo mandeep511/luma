@@ -42,6 +42,7 @@ import app.luma.core.preferences.SettingsPage
 import app.luma.core.preferences.SettingsRegistry
 import app.luma.core.preferences.SettingsSection
 import app.luma.designsystem.component.LumaIconButton
+import app.luma.designsystem.component.LumaScaffold
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
@@ -124,11 +125,13 @@ fun SettingsChildPage(c: SettingsController, dest: SettingsDestination, onLeave:
 
     val title =
         remember(dest) { CustomRows.pageTitle(page, dest.arg, c) }.collectAsState(page.title)
-    Box(Modifier.fillMaxSize()) {
+    LumaScaffold(
+        topBar = { SettingsAppBar(title = { title.value }, listState = listState, onBack = onLeave) },
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 56.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(bottom = 96.dp),
         ) {
             items(items.size, key = { items[it].key }, contentType = { items[it].contentType }) { i
                 ->
@@ -154,7 +157,6 @@ fun SettingsChildPage(c: SettingsController, dest: SettingsDestination, onLeave:
                 }
             }
         }
-        SettingsAppBar(title = { title.value }, listState = listState, onBack = onLeave)
         if (c.deepLinked && c.fromLabel != null && c.stack.size == 1) {
             ReturnPill(c.fromLabel, onLeave, Modifier.align(Alignment.BottomCenter))
         }

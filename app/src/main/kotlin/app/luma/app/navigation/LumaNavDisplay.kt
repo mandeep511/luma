@@ -2,6 +2,17 @@ package app.luma.app.navigation
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,15 +36,23 @@ import app.luma.feature.onboarding.flow.OnboardingStep
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.OverlayScene
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.defaultPopTransitionSpec
+import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
+import androidx.navigation3.ui.defaultTransitionSpec
 import app.luma.app.LumaApplication
 import app.luma.core.data.LibrarySync
 import app.luma.core.model.CollectionId
@@ -47,6 +66,9 @@ import app.luma.designsystem.component.LumaDockOrientation
 import app.luma.designsystem.component.LumaRootDock
 import app.luma.designsystem.foundation.LocalLumaWindowInfo
 import app.luma.designsystem.foundation.rememberLumaWindowInfo
+import app.luma.designsystem.theme.LumaDurations
+import app.luma.designsystem.theme.LumaEasing
+import app.luma.designsystem.theme.LumaSprings
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.all.AllPhotoPicker
 import app.luma.feature.all.AllRoute
@@ -185,6 +207,16 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
     val photoPicker = (context.applicationContext as LumaApplication).graph.photoPicker
     val pickRequest by photoPicker.request.collectAsStateWithLifecycle()
     val windowInfo = rememberLumaWindowInfo()
+    val layoutDirection = LocalLayoutDirection.current
+    val motion = LumaTheme.motion
+    // Stable across recompositions so AnimatedContent never restarts a running transition.
+    val navTransitions =
+        remember(layoutDirection, motion) {
+            LumaNavTransitions(
+                rtl = layoutDirection == LayoutDirection.Rtl,
+                reduced = motion.reduced,
+            )
+        }
     val back: () -> Unit =
         remember(backStack, photoPicker) {
             {
@@ -298,6 +330,12 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
                 modifier = Modifier.semantics { testTagsAsResourceId = true },
                 onBack = back,
                 sceneStrategies = listOf(remember { ViewerSceneStrategy() }),
+                // Never animate the AnimatedContent container size: a size tween scales the whole
+                // screen toward its middle and is what made Back feel like the view shrank.
+                sizeTransform = null,
+                transitionSpec = navTransitions.forward,
+                popTransitionSpec = navTransitions.back,
+                predictivePopTransitionSpec = navTransitions.predictive,
                 entryDecorators =
                     listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
@@ -522,4 +560,123 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
             if (root == AllRoute) FirstRunOverlay(firstGrid, hang, openSearch, receiveRing) { backStack.add(PrivacyRoute) }
         }
     }
+}
+
+/**
+ * Signed share of the scene width the receding page moves toward the start: a parallax, never a
+ * second full-width slide.
+ */
+private const val NAV_PARALLAX = 0.25f
+
+/** How one navigation step moves its two scenes, as signed shares of the scene width. */
+internal data class NavPageMotion(
+    /** Signed offset the entering scene starts at, as a share of its width. */
+    val enterFraction: Float,
+    /** Signed offset the leaving scene ends at, as a share of its width. */
+    val exitFraction: Float,
+    val enterFades: Boolean,
+    val exitFades: Boolean,
+) {
+    val travels: Boolean
+        get() = enterFraction != 0f || exitFraction != 0f
+}
+
+/**
+ * The forward/back contract as pure data, shared by the Compose specs and the navigation tests.
+ *
+ * A push sends the new destination in from the logical end (right in LTR, left in RTL) at a full
+ * width, while the old one recedes a quarter width toward the start and fades. Back is the exact
+ * reverse: the popped destination leaves toward the end and the previous one returns from the
+ * start. [rtl] only mirrors the axis, never the semantics. [reduced] removes all travel and leaves
+ * a short cross-fade (motion.md section 6).
+ */
+internal fun navPageMotion(back: Boolean, rtl: Boolean, reduced: Boolean): NavPageMotion {
+    if (reduced) return NavPageMotion(0f, 0f, enterFades = true, exitFades = true)
+    val end = if (rtl) -1f else 1f
+    return if (back) {
+        NavPageMotion(
+            enterFraction = -end * NAV_PARALLAX,
+            exitFraction = end,
+            enterFades = false,
+            exitFades = false,
+        )
+    } else {
+        NavPageMotion(
+            enterFraction = end,
+            exitFraction = -end * NAV_PARALLAX,
+            enterFades = false,
+            exitFades = true,
+        )
+    }
+}
+
+/**
+ * The specs handed to [NavDisplay]. Built once per layout direction / reduced-motion change and
+ * kept stable, so AnimatedContent never restarts a running transition when `:app` recomposes.
+ *
+ * Travel uses [LumaSprings.glide] (critically damped, about 300ms): a full-screen page is the
+ * heaviest thing the app moves, so it gets the softest spring. AnimatedContent retargets these
+ * animations from their current value and velocity, which is what makes a Back during a forward
+ * push continue instead of snapping.
+ *
+ * Overlay scenes (the Viewer) delegate to Navigation 3's own specs: the viewer already owns its
+ * shared-bounds open/close and predictive back, so a page slide there would fight it.
+ * `sizeTransform` stays null everywhere: animating the container size is a scale-to-centre.
+ */
+private class LumaNavTransitions(rtl: Boolean, reduced: Boolean) {
+    private val travel: FiniteAnimationSpec<IntOffset> =
+        if (reduced) snap() else LumaSprings.glide()
+    // The receding page fades over the same spring as its travel, so it is out of focus exactly
+    // when the incoming page has covered it (a shorter tween would expose bare canvas).
+    private val fade: FiniteAnimationSpec<Float> =
+        if (reduced) tween(LumaDurations.FADE_REDUCED, easing = LumaEasing.Standard)
+        else LumaSprings.glide()
+
+    private val forwardMotion = navPageMotion(back = false, rtl = rtl, reduced = reduced)
+    private val backMotion = navPageMotion(back = true, rtl = rtl, reduced = reduced)
+
+    private val overlayForward = defaultTransitionSpec<NavKey>()
+    private val overlayBack = defaultPopTransitionSpec<NavKey>()
+    private val overlayPredictive = defaultPredictivePopTransitionSpec<NavKey>()
+
+    val forward: AnimatedContentTransitionScope<Scene<NavKey>>.() -> ContentTransform = {
+        if (crossesOverlay()) overlayForward.invoke(this)
+        else forwardMotion.toContentTransform(travel, fade)
+    }
+
+    val back: AnimatedContentTransitionScope<Scene<NavKey>>.() -> ContentTransform = {
+        if (crossesOverlay()) overlayBack.invoke(this)
+        else backMotion.toContentTransform(travel, fade)
+    }
+
+    /**
+     * Previewing a back gesture uses the committed back transform, so cancel and commit are
+     * continuous. The swipe edge is ignored on purpose: the preview must move the same way the
+     * commit does. (The default spec scales the scene to 0.7, the centre shrink being removed.)
+     */
+    val predictive: AnimatedContentTransitionScope<Scene<NavKey>>.(Int) -> ContentTransform =
+        { edge ->
+            if (crossesOverlay()) overlayPredictive.invoke(this, edge)
+            else backMotion.toContentTransform(travel, fade)
+        }
+}
+
+private fun AnimatedContentTransitionScope<*>.crossesOverlay(): Boolean =
+    initialState is OverlayScene<*> || targetState is OverlayScene<*>
+
+private fun NavPageMotion.toContentTransform(
+    travel: FiniteAnimationSpec<IntOffset>,
+    fade: FiniteAnimationSpec<Float>,
+): ContentTransform {
+    val enterSlide =
+        if (travels) slideInHorizontally(animationSpec = travel) { (it * enterFraction).toInt() }
+        else EnterTransition.None
+    val exitSlide =
+        if (travels) slideOutHorizontally(animationSpec = travel) { (it * exitFraction).toInt() }
+        else ExitTransition.None
+    return ContentTransform(
+        targetContentEnter = if (enterFades) enterSlide + fadeIn(fade) else enterSlide,
+        initialContentExit = if (exitFades) exitSlide + fadeOut(fade) else exitSlide,
+        sizeTransform = null,
+    )
 }

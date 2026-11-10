@@ -164,4 +164,18 @@ class SearchControllerTest {
         assertEquals("Asha", c.personNames[asha.query.scope.people.single()])
         assertTrue(c.scope.people.isNotEmpty())
     }
+
+    @Test
+    fun coverageUpdatesLiveFromTheRepository() = runTest {
+        val repo = ScriptedRepository(emptyMap(), SearchCoverage(100, 40, 100, 0))
+        val c = controller(repo)
+        c.start()
+        advanceUntilIdle()
+        assertEquals(40, c.coverage.visualIndexed)
+
+        val next = SearchCoverage(100, 75, 100, 0)
+        repo.coverageFlow.value = next
+        advanceUntilIdle()
+        assertEquals(next, c.coverage)
+    }
 }

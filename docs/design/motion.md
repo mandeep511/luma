@@ -261,6 +261,7 @@ Trigger: system "Remove animations" (`Settings.Global.ANIMATOR_DURATION_SCALE ==
 | Predictive back | scale and translate preview | Opacity preview only (1 → 0.8) |
 | Dock pill | two-edge springs | Jumps; the label colour crossfades in 120ms |
 | Tab switch | rack focus | 120ms crossfade |
+| Screen push / back | page push: one full screen from the logical end, the other page parallaxes a quarter width | 120ms cross-fade, no travel |
 | AI Search circle | container transform | Search fades in 120ms; the circle stays put |
 | Selection | lock ring, inset, ripple-out of empty rings | Ring, inset and check appear at once; empty rings appear together |
 | Delete / undo | focus-out, FLIP glide | Items disappear, neighbours jump; the snackbar fades |
@@ -443,6 +444,18 @@ The library comes into focus. Nothing celebrates.
 | Scrolling during indexing | Arriving tiles off-screen never animate. Indexing yields to scroll (spec). The ring keeps updating. |
 | Index ready | The ring completes, then fades on `drift`. The sparkle glints once. No haptic, no toast unless the first-run agent's copy calls for one. |
 | Reduced motion | Tiles appear, the ring steps, no glint. |
+
+### i. Screens: push and back (`NavDisplay`, Navigation 3)
+
+Applies to every non-overlay destination: root tabs, child screens, pickers, settings. A dock tap is a back-stack push, so it uses this page push too; the dock pill itself keeps the springs in 8e. The Viewer is the exception (below).
+
+- **Axis.** The logical end is the right in LTR and the left in RTL (`LocalLayoutDirection` only flips the sign; it never flips the semantics). No transition scales a scene, and `sizeTransform` is always `null`. Both are deliberate: animating the AnimatedContent container size, or using the platform default predictive scale-out, shrinks the whole view toward its middle on Back.
+- **Push.** The new destination enters from the logical end at one full width on `glide` (critically damped, about 300ms). The outgoing destination recedes a quarter width toward the start on the same spring and loses focus with an opacity fade over the same spring, so it is invisible exactly when the incoming page has covered it (a shorter fade would expose bare canvas). The arriving page is opaque: this is a page push, not a crossfade.
+- **Back.** The exact reverse. The popped destination leaves toward the logical end at a full width, fully opaque, and the previous destination returns from a quarter width past the start. The previous page is underneath (Navigation 3 lowers the target z-index on pop), which gives the reveal without a hole.
+- **Predictive back.** The gesture previews the committed Back transform. The swipe edge is ignored on purpose so cancelling and committing move in the same direction, with no snap. There is no scale and no dimming.
+- **Interruption.** Every entering/leaving value is a Compose animation inside `AnimatedContent`, which retargets from its current value and velocity. Back during a push continues from where the screen is; it never restarts or snaps. Only transforms and opacity are animated; no layout property changes.
+- **Overlay scenes.** The Viewer scene delegates to Navigation 3's default specs. The viewer already owns its shared-bounds open/close and predictive back, so a page slide would double-animate.
+- **Reduced motion.** No travel: a 120ms cross-fade (`FADE_REDUCED`) in both directions. Nothing else changes.
 
 ---
 

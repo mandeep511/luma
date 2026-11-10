@@ -13,6 +13,8 @@ Package `app.luma.designsystem` in `core/designsystem/src/main/kotlin/app/luma/d
 | `LumaButton`, `LumaIconButton`, `LumaLinkButton` | `component/LumaButtons.kt` | Sand primary, outline secondary, text, destructive. |
 | `LumaMediaTile` | `component/LumaMediaTile.kt` | One-node grid cell: selection, badges, states, `alpha`/`hidden` hooks. |
 | `LumaRootDock(orientation)` | `component/LumaDock.kt` | Bottom dock or start-edge rail + AI Search circle. |
+| `LumaScaffold`, `LumaChildScaffold` | `component/LumaScaffold.kt` | Child-task chrome: a `topBar` laid out above content, bottom bar above the navigation inset, snackbar and overlays last. |
+| `LumaRootScaffold`, `LumaRootInsets`, `rememberLumaRootInsets` | `component/LumaRootScaffold.kt` | Root chrome with the floating dock: the only place that measures the dock clearance and safe horizontal/navigation insets. |
 | `LumaSegmentedControl`, `LumaSwitch`, `LumaCheckbox`, `LumaRadioCard` | `LumaSegmentedControl.kt`, `LumaSelectionControls.kt` | Local switches and toggles. |
 | `LumaListRow`, `LumaStatusRow` | `component/LumaRows.kt` | 56/72dp rows. |
 | `LumaBottomSheet`, `LumaDialog`, `LumaSnackbarHost` | `component/LumaOverlays.kt` | Predictive back, carry springs, 6s Undo. |
@@ -44,6 +46,17 @@ Other tokens (`LumaTypography`, `LumaShapes`, `LumaSpacing`/`LumaLayout`, `LumaM
 Wrap with `motion.spatial(spec)` (snap when reduced) or `motion.opacity(spec)` (120ms fade). Helpers: `lensAnimateTo`/`carryTo` (velocity carried), `lumaArrival`/`lumaDevelop`/`lumaFocus`, `LumaFlipState`+`lumaFlip`, `LumaSheetPhysics`, `LumaPredictiveBackMapping`+`lumaPredictiveBack`, `LumaSharedMedia`/`LumaMediaSnapshot`, `LumaGlintState`, `LumaLens` (projection, viscous edge, staggers, closed-form spring). Press 0.975: `LumaIndication(shape, pressScale = true)`.
 
 **Adaptive:** `rememberLumaWindowInfo(posture, hinge…)` → `ProvideLumaWindowInfo` → `LumaWindow.info.navigation` / `.dockOrientation` / `.listDetail`; `LumaPhotoGridCells` computes columns in measure.
+
+**Chrome and window insets (the rule):** a screen never pads around the status bar, navigation bar or dock by hand.
+
+| Screen kind | Uses | Notes |
+|---|---|---|
+| Child task with an app bar | `LumaScaffold` / `LumaChildScaffold` | The bar is a Column sibling above content; it is inset-aware once (`LumaTopAppBar` uses `WindowInsets.statusBars`). |
+| Root screen with the floating dock | `LumaRootScaffold` | Owns the dock, its content clearance (`dock.contentClearance`), the navigation-bar inset and the safe horizontal insets. Content pads with `LumaRootInsets.contentPadding(ownInset)`; a floating control uses `LumaRootInsets.contentBottom`. The dock is skipped automatically in rail mode and when `dockVisible = false` (selection, picker). |
+| Edge-to-edge (viewer, editor) | nothing | Deliberate full-bleed; its own chrome. |
+
+No `statusBarsPadding()` plus a second status-bar inset, no `padding(top = 56.dp)` standing in for a bar, no per-screen `dock.contentClearance`. If a list needs to start below a fixed bar, make the bar a Column sibling (or consume its measured height); do not guess.
+
 
 ## 4. Decisions & why
 | Decision | Why | Rejected |
@@ -106,3 +119,12 @@ Segmented controls wrap their segment content with a 40dp minimum rather than fi
 ## Segmented-control layout correction (11 October 2026)
 
 Segments retain a 40dp minimum and wrap their content instead of filling their parent height. This prevents a switch from consuming the Folders viewport. Build 23 passed all 69 Folders tests; build 21 on API 36 displays the GalleryTest card and opens its seven-photo detail grid.
+
+## Central chrome and insets (11 November 2026)
+
+`LumaScaffold` / `LumaChildScaffold` lay the top bar and content out as Column siblings (a bar can
+never cover the first row), own bottom-bar/snackbar/overlay placement, and remove magic screen
+padding. `LumaRootScaffold` does the same for root docks, safe horizontal insets and content
+clearance. Settings child pages, Wardrobe, All and Folders are migrated; Viewer/Editor stay
+edge-to-edge by design. Remaining screens should use these helpers rather than adding status/nav
+padding individually.

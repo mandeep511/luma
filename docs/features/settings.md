@@ -99,3 +99,13 @@ Settings AI/readiness is production-wired: `AppSettingsEnvironmentFactory` suppl
 ## Integration update (10 October 2026)
 
 Choice, person and reset sheets observe their selected values while open. Setting keys and change markers collect with lifecycle awareness in the row/sheet that uses them. Provider and storage projections use structurally equal derived state so unrelated entries do not recompose the current row. Indexing facts retain sampled 4 Hz/1 Hz updates and immediate initial values through subscriber-controlled StateFlows; the root sentence remains its own leaf subscription. These changes address the StateFlow-value composition lint findings; validation is pending the next compile, settings tests and lint pass.
+
+## 11 November 2026 — device truth
+
+Settings opens with real Visual coverage, verified disk evidence and honest absent packs. The AI
+readiness copy moved from a fake "3,533 understood" to "Not indexed yet" before the index ran, then
+to real progress; Finish now starts the foreground service (after fixing the API-37 FGS type and
+starting the window before the library scan) and the first real embeddings were produced. The
+"Changed settings" page no longer clips under the bar (central measured scaffold). Remaining:
+background progress notification, in-app progress bar, model management actions, and the other
+Settings domains (library/wardrobe/privacy/about) still use fakes.

@@ -32,6 +32,8 @@ The phone layout is the reference. Larger windows give the **photos** more room;
 
 The rail is the same component as the dock: one active destination, a sand pill and the 180ms switch. It is **not** a Material navigation rail with a FAB. It floats with the same shadow, or with `edgeHighlight` in dark. There is no navigation drawer at any size. Medium keeps the bottom dock because a 600–839 window is usually a portrait tablet held by its lower half, and the photos benefit from the full width.
 
+**Insets are centralized, never per screen.** Root screens with the bottom dock compose `LumaRootScaffold`; it measures the safe horizontal (cutout/side navigation) and bottom navigation insets plus the dock clearance (`LumaTheme.layout.dock.contentClearance`) and hands them to content as `LumaRootInsets`. Scrolling content pads with `LumaRootInsets.contentPadding(ownGridInset)`; floating controls use `LumaRootInsets.contentBottom`. In rail mode the scaffold draws no bottom dock and adds no clearance (the rail is app-owned and already pads content by `railContentStart`). Child tasks use `LumaScaffold`/`LumaChildScaffold`, where `topBar` is a Column sibling above content. Only viewer and editor stay edge-to-edge. A screen must not call `statusBarsPadding()` to stand in for a bar, nor hardcode a dock clearance.
+
 ## 4. Grid columns, insets and maximum widths
 
 ### 4.1 Photo grid (All, folder detail, person detail, search results)

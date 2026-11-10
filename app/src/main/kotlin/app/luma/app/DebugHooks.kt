@@ -20,7 +20,6 @@ internal object DebugHooks {
             StrictMode.ThreadPolicy.Builder()
                 .detectAll() // disk/network/slow calls on the main thread
                 .penaltyLog()
-                .penaltyFlashScreen()
                 .build()
         )
         val vmPolicy =

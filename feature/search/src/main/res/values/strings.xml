@@ -46,6 +46,7 @@
     <string name="search_coverage">Coverage</string>
     <string name="search_coverage_learning">%1$s of %2$s photos searchable</string>
     <string name="search_coverage_done">All %1$s photos searchable</string>
+    <string name="search_coverage_queued">Model on this phone · %1$s queued</string>
     <string name="search_coverage_off">Dates, places and file names work now</string>
     <string name="search_coverage_model_missing">Visual search needs a download. Dates, places and text work now</string>
     <string name="search_coverage_unsupported">Describe-to-find isn\'t available on this phone. Dates, places and text work</string>
@@ -60,6 +61,20 @@
     <string name="search_coverage_people">People</string>
     <string name="search_coverage_people_status">Faces found and grouped on this phone</string>
     <string name="search_coverage_count">%1$s of %2$s</string>
+    <string name="search_coverage_status_waiting">Waiting to start</string>
+    <string name="search_coverage_status_unsupported">Not available on this build</string>
+    <string name="search_coverage_status_consent_off">Photo understanding is off</string>
+    <string name="search_coverage_people_off">Face grouping is off. Gallery never groups faces unless you allow it.</string>
+    <string name="search_coverage_status_model_missing">Needs a one-time model download</string>
+    <string name="search_coverage_status_queued">Model on this phone · %1$s queued</string>
+    <string name="search_coverage_status_resuming">Model on this phone · resuming</string>
+    <string name="search_coverage_status_indexing">Indexing · %1$s queued</string>
+    <string name="search_coverage_status_partial">Indexed so far</string>
+    <string name="search_coverage_status_complete">Every photo has a result</string>
+    <string name="search_coverage_status_failed">%1$s couldn\'t be read</string>
+    <string name="search_coverage_resolved_visual">The rest couldn\'t be read</string>
+    <string name="search_coverage_resolved_text">The rest have no text</string>
+    <string name="search_coverage_resolved_people">The rest have no faces</string>
     <string name="search_coverage_note">Newest photos are learned first. Dates, places and file names always search everything.</string>
 
     <!-- Not ready / no results (empty-edge-states.md §5) -->

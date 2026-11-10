@@ -61,15 +61,16 @@ class AppAiEnvironment(
             )
 
     override suspend fun finishNow(): FinishNowResult {
-        if (!settings.read(SettingKeys.AiUnderstandEnabled)) return FinishNowResult.ConsentOff
+        val consent = settings.read(SettingKeys.AiUnderstandEnabled)
         val runtime = ml.state.value
+        monitor.refresh()
+        if (!consent) return FinishNowResult.ConsentOff
         if (!runtime.connected) {
             return FinishNowResult.Failed(
                 "Gallery's AI runtime isn't connected yet. Try again in a moment."
             )
         }
         if (!runtime.charging) return FinishNowResult.NeedsCharger
-        monitor.refresh()
         if (!monitor.verified.value) {
             return FinishNowResult.Failed("The search model isn't on this phone yet.")
         }

@@ -1,9 +1,12 @@
 package app.luma.feature.search.state
 
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.PersonId
 import app.luma.core.model.SearchCoverage
+import app.luma.core.model.SearchModelState
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchScope
+import app.luma.core.model.SearchSpaceCoverage
 import app.luma.core.model.SearchUnavailable
 import app.luma.core.model.TimeRange
 import app.luma.feature.search.hit
@@ -112,6 +115,244 @@ class CoverageLineTest {
             CoverageLine.DescribeUnavailable(SearchUnavailable.ModelMissing),
             CoverageLine.of(SearchCoverage(8240, 0, 8240, 0), SearchUnavailable.ModelMissing),
         )
+    }
+
+    @Test
+    fun downloadedModelWithQueuedWorkDoesNotReadAsLearning() {
+        val coverage =
+            SearchCoverage(
+                8240,
+                0,
+                8240,
+                0,
+                spaces =
+                    listOf(
+                        SearchSpaceCoverage(
+                            space = IndexSpace.Visual,
+                            total = 8240,
+                            indexed = 0,
+                            queued = 10_225,
+                            model = SearchModelState.OnDisk,
+                        )
+                    ),
+            )
+        assertEquals(CoverageLine.Queued(10_225, 8240), CoverageLine.of(coverage, null))
+    }
+
+    @Test
+    fun missingModelReadsAsUnavailableWithoutAResult() {
+        val coverage =
+            SearchCoverage(
+                8240,
+                0,
+                8240,
+                0,
+                spaces =
+                    listOf(
+                        SearchSpaceCoverage(
+                            space = IndexSpace.Visual,
+                            total = 8240,
+                            indexed = 0,
+                            model = SearchModelState.Missing,
+                        )
+                    ),
+            )
+        assertEquals(
+            CoverageLine.DescribeUnavailable(SearchUnavailable.ModelMissing),
+            CoverageLine.of(coverage, null),
+        )
+    }
+
+    @Test
+    fun consentOffWinsOverAMissingModel() {
+        val coverage =
+            SearchCoverage(
+                8240,
+                0,
+                8240,
+                0,
+                spaces =
+                    listOf(
+                        SearchSpaceCoverage(
+                            space = IndexSpace.Visual,
+                            total = 8240,
+                            indexed = 0,
+                            model = SearchModelState.Missing,
+                            consented = false,
+                        )
+                    ),
+            )
+        assertEquals(
+            CoverageLine.DescribeUnavailable(SearchUnavailable.IndexNotStarted),
+            CoverageLine.of(coverage, null),
+        )
+    }
+}
+
+class CoverageRowTest {
+    private fun coverage(
+        visual: SearchSpaceCoverage,
+        text: SearchSpaceCoverage,
+        people: SearchSpaceCoverage,
+    ) = SearchCoverage(100, visual.indexed, text.indexed, people.indexed, listOf(visual, text, people))
+
+    @Test
+    fun aggregateFallbackMapsEachSpace() {
+        val legacy = SearchCoverage(100, 40, 90, 5)
+        assertEquals(40, legacy.space(IndexSpace.Visual).indexed)
+        assertEquals(90, legacy.space(IndexSpace.Text).indexed)
+        assertEquals(5, legacy.space(IndexSpace.Faces).indexed)
+        assertEquals(100, legacy.space(IndexSpace.Visual).total)
+    }
+
+    @Test
+    fun eachSpaceReadsItsOwnTruth() {
+        val rows =
+            coverageRows(
+                coverage(
+                    visual =
+                        SearchSpaceCoverage(
+                            IndexSpace.Visual,
+                            total = 100,
+                            indexed = 40,
+                            queued = 10,
+                            model = SearchModelState.OnDisk,
+                        ),
+                    text =
+                        SearchSpaceCoverage(
+                            IndexSpace.Text,
+                            total = 100,
+                            indexed = 0,
+                            skipped = 100,
+                            supported = true,
+                        ),
+                    people =
+                        SearchSpaceCoverage(
+                            IndexSpace.Faces,
+                            total = 100,
+                            indexed = 0,
+                            model = SearchModelState.Missing,
+                            consented = false,
+                        ),
+                )
+            )
+        assertEquals(CoverageSpace.Visual, rows[0].space)
+        assertEquals(CoverageRowState.Indexing(40, 10), rows[0].state)
+        assertEquals(CoverageRowState.Resolved(0), rows[1].state)
+        // Consent is honest before any model claim.
+        assertEquals(CoverageRowState.ConsentOff, rows[2].state)
+        assertEquals(CoverageCopy.PeopleConsentOff, coverageCopy(rows[2]))
+    }
+
+    @Test
+    fun modelOnPhoneWithNothingCommittedReadsQueued() {
+        val rows =
+            coverageRows(
+                coverage(
+                    visual =
+                        SearchSpaceCoverage(
+                            IndexSpace.Visual,
+                            total = 13_779,
+                            indexed = 0,
+                            queued = 10_225,
+                            model = SearchModelState.OnDisk,
+                        ),
+                    text = SearchSpaceCoverage(IndexSpace.Text, 13_779, 0, supported = false),
+                    people =
+                        SearchSpaceCoverage(
+                            IndexSpace.Faces,
+                            13_779,
+                            0,
+                            model = SearchModelState.Missing,
+                            consented = true,
+                        ),
+                )
+            )
+        assertEquals(CoverageRowState.Queued(10_225), rows[0].state)
+        assertEquals(CoverageCopy.Queued, coverageCopy(rows[0]))
+        assertEquals(CoverageRowState.NotSupported, rows[1].state)
+        assertEquals(CoverageCopy.NotSupported, coverageCopy(rows[1]))
+        assertEquals(CoverageRowState.ModelMissing, rows[2].state)
+        assertEquals(CoverageCopy.ModelMissing, coverageCopy(rows[2]))
+    }
+
+    @Test
+    fun skipsFromAMissingModelReadResumingNotResolved() {
+        val rows =
+            coverageRows(
+                coverage(
+                    visual =
+                        SearchSpaceCoverage(
+                            IndexSpace.Visual,
+                            total = 100,
+                            indexed = 0,
+                            skipped = 100,
+                            skippedForMissingModel = 100,
+                            model = SearchModelState.OnDisk,
+                        ),
+                    text = SearchSpaceCoverage(IndexSpace.Text, 100, 0, supported = true),
+                    people =
+                        SearchSpaceCoverage(
+                            IndexSpace.Faces,
+                            100,
+                            0,
+                            model = SearchModelState.OnDisk,
+                        ),
+                )
+            )
+        assertEquals(CoverageRowState.Resuming, rows[0].state)
+        assertEquals(CoverageCopy.Resuming, coverageCopy(rows[0]))
+    }
+
+    @Test
+    fun completeRequiresCommittedResults() {
+        val complete =
+            coverageRows(
+                coverage(
+                    visual =
+                        SearchSpaceCoverage(
+                            IndexSpace.Visual,
+                            total = 100,
+                            indexed = 100,
+                            model = SearchModelState.OnDisk,
+                        ),
+                    text = SearchSpaceCoverage(IndexSpace.Text, 100, 100),
+                    people =
+                        SearchSpaceCoverage(
+                            IndexSpace.Faces,
+                            total = 100,
+                            indexed = 100,
+                            model = SearchModelState.OnDisk,
+                        ),
+                )
+            )
+        assertTrue(complete.all { it.state is CoverageRowState.Complete })
+    }
+
+    @Test
+    fun failuresAreVisibleAndNeverComplete() {
+        val rows =
+            coverageRows(
+                coverage(
+                    visual =
+                        SearchSpaceCoverage(
+                            IndexSpace.Visual,
+                            total = 100,
+                            indexed = 0,
+                            failed = 7,
+                            model = SearchModelState.OnDisk,
+                        ),
+                    text = SearchSpaceCoverage(IndexSpace.Text, 100, 0, supported = true),
+                    people =
+                        SearchSpaceCoverage(
+                            IndexSpace.Faces,
+                            100,
+                            0,
+                            model = SearchModelState.OnDisk,
+                        ),
+                )
+            )
+        assertEquals(CoverageRowState.Failed(7), rows[0].state)
     }
 }
 

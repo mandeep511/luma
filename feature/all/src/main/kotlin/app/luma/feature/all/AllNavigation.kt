@@ -9,15 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.collection.MutableLongSet
 import androidx.compose.animation.core.animate
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -68,9 +64,9 @@ import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaRootScaffold
 import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaToolbarAction
-import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
@@ -236,13 +232,6 @@ fun AllScreen(
                         .roundToInt()
             }
         }
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val clearance = LumaTheme.layout.dock.contentClearance
-    val contentPadding =
-        remember(navBottom, clearance) {
-            PaddingValues(start = OUTER_INSET, end = OUTER_INSET, bottom = navBottom + clearance)
-        }
-
     val pinch = remember { PinchState() }
     val gestures =
         remember(grid, window, selection, pinch, view, haptics, scope) {
@@ -286,7 +275,54 @@ fun AllScreen(
             }
         }
 
-    Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+    // Root chrome: the dock, its clearance and every window inset come from LumaRootScaffold. A
+    // selection or the photo picker replaces the dock with its action bar; the top bar is a Column
+    // sibling above the grid, so the first row can never slide under it.
+    LumaRootScaffold(
+        modifier = modifier,
+        dock = dock,
+        dockVisible = picker == null && !selection.active,
+        overlays = {
+            ViewOptionsSheet(
+                visible = showViewOptions,
+                columns = columns,
+                sort = vm.sort,
+                onColumns = { next ->
+                    val anchorIndex = grid.firstVisibleItemIndex
+                    columns = next
+                    grid.requestScrollToItem(anchorIndex)
+                },
+                onSort = vm::selectSort,
+                onDismiss = { showViewOptions = false },
+                debugTools = debugTools,
+                onMoreSettings =
+                    onMoreSettings?.let { navigate ->
+                        {
+                            showViewOptions = false
+                            navigate()
+                        }
+                    },
+            )
+            DatePickerSheet(
+                visible = showDatePicker,
+                layout = layout,
+                labels = labels,
+                onPick = { dayIndex ->
+                    showDatePicker = false
+                    returnTarget = grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+                    grid.requestScrollToItem(
+                        AllViewModel.FIRST_TIMELINE_INDEX + layout.headerIndex(dayIndex)
+                    )
+                },
+                onDismiss = { showDatePicker = false },
+            )
+            BackHandler(enabled = showViewOptions || showDatePicker) {
+                showViewOptions = false
+                showDatePicker = false
+            }
+        },
+    ) { rootInsets ->
+        val contentPadding = remember(rootInsets) { rootInsets.contentPadding(OUTER_INSET) }
         when (mode) {
             ContentMode.Loading,
             ContentMode.Permission ->
@@ -309,81 +345,113 @@ fun AllScreen(
                         }
                 }
             else -> {
-                TimelineGrid(
-                    layout = layout,
-                    state = grid,
-                    columns = columns,
-                    cellPx = cellPx,
-                    actions = actions,
-                    labels = labels,
-                    contentPadding = contentPadding,
-                    modifier =
-                        gridModifier
-                            .then(
-                                Modifier.onGloballyPositioned {
-                                    firstGrid.rootOffset = it.positionInRoot()
-                                    firstGrid.cellPx = cellPx
-                                }
-                            )
-                            .pointerInput(firstGrid) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        awaitPointerEvent(
-                                            androidx.compose.ui.input.pointer.PointerEventPass
-                                                .Initial
-                                        )
-                                        firstGrid.touchTime = android.os.SystemClock.uptimeMillis()
-                                    }
+                androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                    // Child chrome laid out above content, never over it.
+                    if (picker != null) {
+                        LumaSelectionTopBar(
+                            title =
+                                if (picker.multiple) selectionTitle(selection)
+                                else stringResource(R.string.all_pick_photo),
+                            onClose = picker.onCancel,
+                            closeContentDescription =
+                                stringResource(R.string.all_cancel_selection),
+                        )
+                    } else if (selection.active) {
+                        LumaSelectionTopBar(
+                            title = selectionTitle(selection),
+                            onClose = selection::clear,
+                            closeContentDescription =
+                                stringResource(R.string.all_cancel_selection),
+                            actions = {
+                                Box(Modifier.padding(end = 8.dp)) {
+                                    app.luma.designsystem.component.LumaLinkButton(
+                                        stringResource(R.string.all_select_all),
+                                        onClick = selection::selectAll,
+                                    )
                                 }
                             },
-                    ghost = firstGridGhost,
-                    title = {
-                        if (picker != null) {
-                            // Keep the title item and timeline indices stable without root chrome.
-                            Box(
-                                Modifier.statusBarsPadding()
-                                    .height(LumaTheme.layout.childAppBarHeight)
-                            )
-                        } else {
-                            TitleBlock(
-                                vm = vm,
+                        )
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        TimelineGrid(
+                            layout = layout,
+                            state = grid,
+                            columns = columns,
+                            cellPx = cellPx,
+                            actions = actions,
+                            labels = labels,
+                            contentPadding = contentPadding,
+                            modifier =
+                                gridModifier
+                                    .then(
+                                        Modifier.onGloballyPositioned {
+                                            firstGrid.rootOffset = it.positionInRoot()
+                                            firstGrid.cellPx = cellPx
+                                        }
+                                    )
+                                    .pointerInput(firstGrid) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                awaitPointerEvent(
+                                                    androidx.compose.ui.input.pointer
+                                                        .PointerEventPass
+                                                        .Initial
+                                                )
+                                                firstGrid.touchTime =
+                                                    android.os.SystemClock.uptimeMillis()
+                                            }
+                                        }
+                                    },
+                            ghost = firstGridGhost,
+                            // The title item stays at index 0 so timeline indices never shift; the
+                            // chrome above already consumes the bar's space.
+                            title = {
+                                if (picker == null && !selection.active) {
+                                    TitleBlock(
+                                        vm = vm,
+                                        layout = layout,
+                                        onViewOptions = { showViewOptions = true },
+                                        onChooseMore = requestAccess,
+                                        onOpenSettings =
+                                            onOpenSettings.takeUnless { selection.active },
+                                        columns = columns,
+                                        showDiscovery = mode,
+                                    )
+                                }
+                            },
+                        )
+                        if (mode == ContentMode.Grid && picker == null && !selection.active) {
+                            PrefetchEffect(grid, window, pipeline, columns, cellPx)
+                            DateRail(
                                 layout = layout,
-                                onViewOptions = { showViewOptions = true },
-                                onChooseMore = requestAccess,
-                                onOpenSettings = onOpenSettings.takeUnless { selection.active },
-                                columns = columns,
-                                showDiscovery = mode,
+                                grid = grid,
+                                labels = labels,
+                                pipeline = pipeline,
+                                onDeepJump = { index, offset -> returnTarget = index to offset },
+                                onOpenDatePicker = { showDatePicker = true },
+                                modifier =
+                                    Modifier.statusBarsPadding()
+                                        .padding(
+                                            top = 96.dp,
+                                            bottom = rootInsets.contentBottom,
+                                        ),
+                            )
+                            FloatingMonth(
+                                grid = grid,
+                                layout = layout,
+                                labels = labels,
+                                modifier =
+                                    Modifier.align(Alignment.TopStart)
+                                        .statusBarsPadding()
+                                        .padding(start = 16.dp, top = 8.dp),
                             )
                         }
-                    },
-                )
-                if (mode == ContentMode.Grid) {
-                    PrefetchEffect(grid, window, pipeline, columns, cellPx)
-                    DateRail(
-                        layout = layout,
-                        grid = grid,
-                        labels = labels,
-                        pipeline = pipeline,
-                        onDeepJump = { index, offset -> returnTarget = index to offset },
-                        onOpenDatePicker = { showDatePicker = true },
-                        modifier =
-                            Modifier.statusBarsPadding()
-                                .padding(top = 96.dp, bottom = navBottom + clearance),
-                    )
-                    FloatingMonth(
-                        grid = grid,
-                        layout = layout,
-                        labels = labels,
-                        modifier =
-                            Modifier.align(Alignment.TopStart)
-                                .statusBarsPadding()
-                                .padding(start = 16.dp, top = 8.dp),
-                    )
+                    }
                 }
             }
         }
 
-        if (vm.newItemsPending && !selection.active) {
+        if (vm.newItemsPending && !selection.active && picker == null) {
             FloatingAction(
                 text = stringResource(R.string.all_new_items),
                 onClick = vm::showNewItems,
@@ -400,8 +468,7 @@ fun AllScreen(
             onExpire = { returnTarget = null },
             modifier =
                 Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = clearance + 8.dp),
+                    .padding(bottom = rootInsets.contentBottom + 8.dp),
         )
 
         if (picker != null) {
@@ -416,84 +483,28 @@ fun AllScreen(
                     }
                 },
             )
-        } else {
-            Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = LumaTheme.layout.dock.bottomOffset)
-            ) {
-                dock()
-            }
-        }
-
-        ViewOptionsSheet(
-            visible = showViewOptions,
-            columns = columns,
-            sort = vm.sort,
-            onColumns = { next ->
-                val anchorIndex = grid.firstVisibleItemIndex
-                columns = next
-                grid.requestScrollToItem(anchorIndex)
-            },
-            onSort = vm::selectSort,
-            onDismiss = { showViewOptions = false },
-            debugTools = debugTools,
-            onMoreSettings =
-                onMoreSettings?.let { navigate ->
-                    {
-                        showViewOptions = false
-                        navigate()
-                    }
-                },
-        )
-        DatePickerSheet(
-            visible = showDatePicker,
-            layout = layout,
-            labels = labels,
-            onPick = { dayIndex ->
-                showDatePicker = false
-                returnTarget = grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
-                grid.requestScrollToItem(
-                    AllViewModel.FIRST_TIMELINE_INDEX + layout.headerIndex(dayIndex)
-                )
-            },
-            onDismiss = { showDatePicker = false },
-        )
-        BackHandler(enabled = showViewOptions || showDatePicker) {
-            showViewOptions = false
-            showDatePicker = false
         }
     }
 }
 
 /**
  * Picker actions read only explicit IDs; the root selection and batch actions are never exposed.
+ * The cancel bar is laid out above the grid by [LumaRootScaffold]; only the confirm action floats.
  */
 @Composable
-private fun PickerChrome(picker: AllPhotoPicker, selection: SelectionState) {
-    Box(Modifier.fillMaxSize()) {
-        LumaSurface(Modifier.align(Alignment.TopCenter), color = LumaTheme.colors.canvas) {
-            LumaSelectionTopBar(
-                title =
-                    if (picker.multiple) selectionTitle(selection)
-                    else stringResource(R.string.all_pick_photo),
-                onClose = picker.onCancel,
-                closeContentDescription = stringResource(R.string.all_cancel_selection),
+private fun BoxScope.PickerChrome(picker: AllPhotoPicker, selection: SelectionState) {
+    if (picker.multiple) {
+        LumaActionBar(
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp)
+        ) {
+            LumaButton(
+                text = stringResource(R.string.all_use_photos),
+                onClick = { picker.onSelected(selection.explicitIds().map(::MediaId)) },
+                enabled = selection.count > 0,
             )
-        }
-        if (picker.multiple) {
-            LumaActionBar(
-                modifier =
-                    Modifier.align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 12.dp)
-            ) {
-                LumaButton(
-                    text = stringResource(R.string.all_use_photos),
-                    onClick = { picker.onSelected(selection.explicitIds().map(::MediaId)) },
-                    enabled = selection.count > 0,
-                )
-            }
         }
     }
 }
@@ -536,39 +547,19 @@ private fun TitleBlock(
 
 /** Selection count (its own leaf: the count changes, nothing else recomposes) and actions. */
 @Composable
-private fun SelectionChrome(selection: SelectionState, onShare: () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
-        LumaSurface(
-            modifier = Modifier.align(Alignment.TopCenter),
-            color = LumaTheme.colors.canvas,
-        ) {
-            LumaSelectionTopBar(
-                title = selectionTitle(selection),
-                onClose = selection::clear,
-                closeContentDescription = stringResource(R.string.all_cancel_selection),
-                actions = {
-                    androidx.compose.foundation.layout.Box(Modifier.padding(end = 8.dp)) {
-                        app.luma.designsystem.component.LumaLinkButton(
-                            stringResource(R.string.all_select_all),
-                            onClick = selection::selectAll,
-                        )
-                    }
-                },
-            )
-        }
-        LumaActionBar(
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp)
-        ) {
-            LumaToolbarAction(
-                icon = LumaIcons.Share,
-                label = stringResource(R.string.all_share),
-                onClick = onShare,
-                enabled = !selection.allSelected,
-            )
-        }
+private fun BoxScope.SelectionChrome(selection: SelectionState, onShare: () -> Unit) {
+    LumaActionBar(
+        modifier =
+            Modifier.align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
+    ) {
+        LumaToolbarAction(
+            icon = LumaIcons.Share,
+            label = stringResource(R.string.all_share),
+            onClick = onShare,
+            enabled = !selection.allSelected,
+        )
     }
 }
 

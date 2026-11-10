@@ -24,6 +24,7 @@ host (DiagnosticsHost) -> MetricSource (Live | History) -> Builder -> immutable 
 - **Sources:** `LiveSource` = delta of two `LiveSnapshot`s (baseline 30-60 s old); `HistorySource` = `TelemetryReader` over a decode cached up to 15 s (tier by range). Metrics are addressed by name and label lists, never enum types.
 - **Slot data** is pre-formatted strings plus `Series` (content equality). Equal data is a no-op state write, so only a changed slot recomposes.
 - **Live charts** (ribbon, strip, timeline) read a `version` in the draw lambda only, so 4 Hz updates never recompose. `LaneAccumulator` pulls deltas from `host.lanes` and keeps 2,048 quanta.
+- **Chrome/insets:** the child-task `LumaTopAppBar` sits in a Column above the tab content; the scrolling `LazyColumn` owns `navigationBarsPadding()` so its last row clears gesture/three-button navigation. No screen-level status-bar padding.
 
 ## 4. Decisions & why
 | Decision | Why (rejected) |
