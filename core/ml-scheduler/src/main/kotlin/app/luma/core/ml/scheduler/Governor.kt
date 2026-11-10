@@ -83,7 +83,7 @@ public class GovernorConfig(
  * Frame-, thermal- and battery-aware governor (section 4). Not thread-safe: only the Conductor's
  * thread calls it. All decisions are O(1) and allocation-free except the overrun ring.
  */
-private const val FINISH_NOW_QUANTUM_CAP_NANOS = 15_000L * 1_000_000
+private const val BULK_QUANTUM_CAP_NANOS = 15_000L * 1_000_000
 
 public class Governor(
     private val clock: MonoClock,
@@ -333,9 +333,16 @@ public class Governor(
             return false
         // Thermal emergency or headroom > 0.85: only C0 runs (sections 4.2, 9).
         if (hot) return false
+        // Background/ScreenOff bulk has no frame to protect: a cold first invoke can legitimately
+        // exceed the 250 ms/1 s interactive cap. Use the same generous bulk cap as Finish now so a
+        // single slow sample cannot veto all later work.
+        val bulkBackground =
+            cls.ordinal >= JobClass.C3.ordinal &&
+                (m == GovernorMode.Background || m == GovernorMode.ScreenOff) &&
+                bulkWindowOpen
         val cap =
-            if (finishingNow)
-                maxOf(laneCapNanos(lane, m, now), FINISH_NOW_QUANTUM_CAP_NANOS)
+            if (finishingNow || bulkBackground)
+                maxOf(laneCapNanos(lane, m, now), BULK_QUANTUM_CAP_NANOS)
             else laneCapNanos(lane, m, now)
         if (predictedNanos > cap && lane != Lane.Net) return false
         return when (cls) {

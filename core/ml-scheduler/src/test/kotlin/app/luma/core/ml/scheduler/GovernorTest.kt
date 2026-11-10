@@ -69,10 +69,14 @@ class GovernorTest {
         g.onUi(UiSignal.AppVisible(false))
         assertFalse(g.admits(JobClass.C3, Lane.Gpu, 100 * MS, 0, now))
         g.openWindow(BulkContext.Worker)
-        assertTrue(g.admits(JobClass.C3, Lane.Gpu, 200 * MS, 0, now))
-        assertFalse(
-            "over the 250 ms Background cap",
+        assertTrue("background bulk may exceed the interactive cap", g.admits(JobClass.C3, Lane.Gpu, 200 * MS, 0, now))
+        assertTrue(
+            "background bulk has its own generous cap",
             g.admits(JobClass.C3, Lane.Gpu, 300 * MS, 0, now),
+        )
+        assertFalse(
+            "still bounded by the bulk cap",
+            g.admits(JobClass.C3, Lane.Gpu, 20_000 * MS, 0, now),
         )
         g.closeWindow(BulkContext.Worker)
         assertFalse(g.admits(JobClass.C3, Lane.Gpu, 100 * MS, 0, now))

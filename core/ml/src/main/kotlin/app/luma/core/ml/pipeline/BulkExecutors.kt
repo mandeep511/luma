@@ -1,10 +1,12 @@
 package app.luma.core.ml.pipeline
 
 import android.graphics.Bitmap
+import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.EmbeddingModel
 import app.luma.core.ml.models.FaceEmbedder
 import app.luma.core.ml.models.ObjectDetector
+import app.luma.core.ml.models.ResolvedBackend
 import app.luma.core.ml.models.SlotIds
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.BulkNodeExecutor
@@ -52,22 +54,62 @@ private inline fun outcome(item: ClaimedItem, block: () -> BulkOutcome): BulkOut
  *
  * The ~100-175 ms vision invoke cannot fit the 30 ms Still cap, so in the foreground this node only
  * runs where calibration measured it under the cap (NPU builds); otherwise it waits for a
- * WorkManager / Finish-now window, exactly as section 1.4 prescribes.
+ * WorkManager / Finish-now window, exactly as section 1.4 prescribes. The invoke lists the
+ * accelerator lane first and the small-core lane as an admitted fallback; the engine's backend is
+ * fixed by the resolver, while the lane only decides scheduling.
  */
-class EmbedImageExecutor(
+class EmbedImageExecutor
+internal constructor(
     private val images: ImageSource,
     private val model: EmbeddingModel,
     private val index: VectorIndex,
     private val costs: CostModel,
     private val flight: app.luma.core.ml.service.FlightRecorder?,
-    private val gpu: Boolean,
+    private val backends: EmbeddingBackendResolver,
 ) : BulkNodeExecutor {
     override val node: String = AnalysisDag.EMBED_IMAGE
 
     @Volatile private var textProbe: FloatArray? = null
 
     private fun itemNanos(): Long =
-        costs.p95("embed.image.bulk", if (gpu) Priors.IMAGE_GPU else Priors.IMAGE_CPU)
+        costs.p95(
+            "embed.image.bulk",
+            when (backends.plan.vision) {
+                ResolvedBackend.Npu -> Priors.IMAGE_NPU
+                ResolvedBackend.Gpu -> Priors.IMAGE_GPU
+                ResolvedBackend.Cpu -> Priors.IMAGE_CPU
+            },
+        )
+
+    private fun visionLanes(): List<LaneCost> =
+        when (backends.plan.vision) {
+            ResolvedBackend.Npu ->
+                listOf(
+                    LaneCost(Lane.Npu, itemNanos()),
+                    LaneCost(Lane.CpuLittle, Priors.IMAGE_CPU * 2),
+                )
+            ResolvedBackend.Gpu ->
+                listOf(
+                    LaneCost(Lane.Gpu, itemNanos()),
+                    LaneCost(Lane.CpuLittle, Priors.IMAGE_CPU * 2),
+                )
+            ResolvedBackend.Cpu -> listOf(LaneCost(Lane.CpuLittle, itemNanos()))
+        }
+
+    private fun textLanes(): List<LaneCost> =
+        when (backends.plan.text) {
+            ResolvedBackend.Npu ->
+                listOf(
+                    LaneCost(Lane.Npu, Priors.TEXT_NPU),
+                    LaneCost(Lane.CpuLittle, Priors.TEXT_CPU),
+                )
+            ResolvedBackend.Gpu ->
+                listOf(
+                    LaneCost(Lane.Gpu, Priors.TEXT_GPU),
+                    LaneCost(Lane.CpuLittle, Priors.TEXT_CPU),
+                )
+            ResolvedBackend.Cpu -> listOf(LaneCost(Lane.CpuLittle, Priors.TEXT_CPU))
+        }
 
     override fun predictedNanos(batch: Int): Long = itemNanos() * batch
 
@@ -97,13 +139,7 @@ class EmbedImageExecutor(
                             ) {
                                 images.encodedForEmbedding(item.asset)
                             }
-                        val lanes =
-                            if (gpu)
-                                listOf(
-                                    LaneCost(Lane.Gpu, itemNanos()),
-                                    LaneCost(Lane.CpuLittle, Priors.IMAGE_CPU * 2),
-                                )
-                            else listOf(LaneCost(Lane.CpuLittle, itemNanos()))
+                        val lanes = visionLanes()
                         val raw =
                             scope.quantum(
                                 QuantumSpec(
@@ -156,11 +192,11 @@ class EmbedImageExecutor(
     private suspend fun computeProbe(scope: QuantumScope): FloatArray {
         val raw =
             scope.quantum(
-                QuantumSpec.single(
+                QuantumSpec(
                     QuantumKind.Invoke,
-                    Lane.CpuLittle,
-                    Priors.TEXT_CPU,
+                    textLanes(),
                     "embed.text",
+                    costKey = "embed.text",
                 )
             ) {
                 synchronized(model) {

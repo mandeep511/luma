@@ -1,0 +1,597 @@
+package app.luma.core.ml.models
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+import com.google.ai.edge.litertlm.Backend as LmBackend
+import com.google.ai.edge.litertlm.BackendType
+import com.google.ai.edge.litertlm.ModelInfo
+import com.google.ai.edge.litertlm.Modality
+import com.google.ai.edge.litertlm.NpuBrand
+import java.io.File
+import java.io.RandomAccessFile
+
+private const val LUMA_BACKEND_TAG = "LumaBackend"
+
+/**
+ * Explicit accelerator request. [Auto] resolves NPU -> GPU -> CPU on every fresh probe. The
+ * persisted `embedding_backend` preference defaults to [Cpu] because the pinned model's declared
+ * GPU text path made no progress on the Pixel 11 Pro; [Auto]/[Gpu]/[Npu] remain explicit
+ * experiments until a bounded validation exists.
+ * Persisted as `embedding_backend` in the `luma_ml_runtime` prefs (case-insensitive enum name).
+ */
+enum class EmbeddingBackend {
+    Auto,
+    Npu,
+    Gpu,
+    Cpu,
+}
+
+/** Backend actually handed to LiteRT-LM for one modality. */
+enum class ResolvedBackend {
+    Npu,
+    Gpu,
+    Cpu,
+}
+
+/**
+ * Backends a `.litertlm` file declares per modality. Produced from the container header (the same
+ * `backend_constraint` metadata LiteRT-LM's `ModelInfo` reads) without loading a model section.
+ */
+internal data class ModelBackends(
+    val text: Set<BackendType>,
+    val vision: Set<BackendType>,
+    val npuBrand: NpuBrand? = null,
+    val socName: String? = null,
+) {
+    fun textSupports(backend: BackendType): Boolean = backend in text
+
+    fun visionSupports(backend: BackendType): Boolean = backend in vision
+}
+
+/**
+ * The resolved plan for the embedding engine. Text and vision are separate because LiteRT-LM takes
+ * separate `backend` / `visionBackend` values, and the pinned EmbeddingGemma file declares a
+ * CPU-only vision adapter while its text encoder supports GPU.
+ */
+internal data class BackendPlan(
+    val requested: EmbeddingBackend,
+    val text: ResolvedBackend,
+    val vision: ResolvedBackend,
+    val reason: String,
+    val declared: ModelBackends? = null,
+    /** Directory containing a packaged LiteRT NPU dispatch library, when one was found. */
+    val npuLibraryDir: String? = null,
+) {
+    val isCpuOnly: Boolean
+        get() = text == ResolvedBackend.Cpu && vision == ResolvedBackend.Cpu
+}
+
+/** Device facts that gate accelerator use. Captured once; the model probe is separate. */
+internal data class DeviceProfile(
+    val abi: String,
+    val sdkInt: Int,
+    val socManufacturer: String,
+    val socModel: String,
+    val nativeLibraryDir: String?,
+    val glEsVersion: Int,
+) {
+    val isArm64: Boolean
+        get() = abi.startsWith("arm64")
+
+    val isTensor: Boolean
+        get() = socManufacturer.contains("google", ignoreCase = true) &&
+            socModel.contains("tensor", ignoreCase = true)
+
+    val gpuCapable: Boolean
+        get() =
+            sdkInt >= 29 &&
+                glEsVersion >= GLES_3_0 &&
+                (isArm64 || abi == "x86_64" || abi == "x86")
+
+    companion object {
+        private const val GLES_3_0 = 0x0003_0000
+
+        fun current(context: Context): DeviceProfile =
+            runCatching {
+                    val am = context.getSystemService(ActivityManager::class.java)
+                    val socManufacturer =
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER
+                        else ""
+                    val socModel =
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else ""
+                    DeviceProfile(
+                        abi = Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI,
+                        sdkInt = Build.VERSION.SDK_INT,
+                        socManufacturer = socManufacturer,
+                        socModel = socModel,
+                        nativeLibraryDir = context.applicationInfo?.nativeLibraryDir,
+                        glEsVersion = am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0,
+                    )
+                }
+                .getOrElse {
+                    // A device-info failure must not keep the ML host from starting.
+                    DeviceProfile(
+                        abi = Build.SUPPORTED_ABIS.firstOrNull() ?: Build.CPU_ABI,
+                        sdkInt = Build.VERSION.SDK_INT,
+                        socManufacturer = "",
+                        socModel = "",
+                        nativeLibraryDir = null,
+                        glEsVersion = 0,
+                    )
+                }
+    }
+}
+
+/** Reads the declared backends from a model file. Kept injectable so selection is unit-testable. */
+internal fun interface LmModelProbe {
+    fun read(model: File): ModelBackends?
+}
+
+/** The runtime's authoritative NPU brand/capability check; only used for NPU candidates. */
+private fun runtimeNpuBackends(model: File): ModelBackends? =
+    runCatching {
+            val info = ModelInfo.from(model.absolutePath)
+            try {
+                ModelBackends(
+                    text = info.supportedBackends(Modality.TEXT).toSet(),
+                    vision = info.supportedBackends(Modality.VISION).toSet(),
+                    npuBrand = info.npuBrand(Modality.TEXT),
+                    socName = info.socName(Modality.TEXT),
+                )
+            } finally {
+                info.close()
+            }
+        }
+        .getOrNull()
+
+/**
+ * Resolves the embedding backend from (1) the model's declared `backend_constraint` metadata,
+ * (2) device/OS/ABI, and (3) packaged NPU dispatch libraries. Results are cached per model path;
+ * [resolve] must never be called on the main thread (it may read the model header and, only for an
+ * NPU candidate, ask the runtime's `ModelInfo` for the authoritative brand).
+ *
+ * Selection is NPU -> GPU -> CPU for [EmbeddingBackend.Auto] and [EmbeddingBackend.Npu]; an
+ * unavailable accelerator degrades instead of failing. The chosen plan and reason are logged with
+ * tag [LUMA_BACKEND_TAG].
+ */
+internal class EmbeddingBackendResolver(
+    private val requested: () -> EmbeddingBackend,
+    private val device: DeviceProfile,
+    private val probe: LmModelProbe = LiteRtLmHeader,
+    /** Expensive runtime check used only when the header declares NPU but no brand. */
+    private val runtimeNpuProbe: ((File) -> ModelBackends?)? = ::runtimeNpuBackends,
+    private val log: (String) -> Unit = { android.util.Log.i(LUMA_BACKEND_TAG, it) },
+) {
+    /** Last resolved plan. Safe to read from any lane thread. */
+    @Volatile
+    var plan: BackendPlan =
+        BackendPlan(
+            requested = EmbeddingBackend.Auto,
+            text = ResolvedBackend.Cpu,
+            vision = ResolvedBackend.Cpu,
+            reason = "not probed",
+        )
+        private set
+
+    /** Fired after a fresh probe or a fallback, so the residence descriptor can be refreshed. */
+    @Volatile var onResolved: ((BackendPlan) -> Unit)? = null
+
+    private val lock = Any()
+    private var cachedPath: String? = null
+    private var cachedPlan: BackendPlan? = null
+
+    /** Probe once, off the main thread, before the runtime starts consuming bulk work. */
+    fun prefetch(model: File?) {
+        resolve(model)
+    }
+
+    fun resolve(model: File?): BackendPlan =
+        synchronized(lock) {
+            val path = model?.absolutePath
+            val hit = cachedPlan
+            if (hit != null && cachedPath == path) return hit
+            val req = requested()
+            val declared = model?.let { runCatching { probe.read(it) }.getOrNull() }
+            val npuDir = findNpuLibraryDir(device.nativeLibraryDir)
+            val resolved = choose(req, model, declared, npuDir)
+            cachedPath = path
+            cachedPlan = resolved
+            publish(resolved)
+            resolved
+        }
+
+    /** The engine could not use an accelerator: degrade to CPU and keep indexing. */
+    fun noteFallback(cause: Throwable) {
+        synchronized(lock) {
+            if (plan.isCpuOnly) return
+            val fallback =
+                plan.copy(
+                    text = ResolvedBackend.Cpu,
+                    vision = ResolvedBackend.Cpu,
+                    reason =
+                        "CPU fallback after ${cause.javaClass.simpleName}" +
+                            (cause.message?.let { ": $it" } ?: ""),
+                )
+            plan = fallback
+            cachedPlan = fallback
+            log("fallback text=cpu vision=cpu after ${cause.javaClass.simpleName}: ${cause.message}")
+            onResolved?.invoke(fallback)
+        }
+    }
+
+    /** A pack changed on disk: the next resolve re-reads its header. Never probes by itself. */
+    fun invalidate() {
+        synchronized(lock) {
+            cachedPath = null
+            cachedPlan = null
+        }
+    }
+
+    fun lmBackend(backend: ResolvedBackend): LmBackend =
+        when (backend) {
+            ResolvedBackend.Npu -> LmBackend.NPU(device.nativeLibraryDir.orEmpty())
+            ResolvedBackend.Gpu -> LmBackend.GPU()
+            ResolvedBackend.Cpu -> LmBackend.CPU()
+        }
+
+    private fun choose(
+        req: EmbeddingBackend,
+        model: File?,
+        declared: ModelBackends?,
+        npuDir: String?,
+    ): BackendPlan {
+        if (declared == null) {
+            val why =
+                if (model == null) "model not downloaded or not verified"
+                else "model header unreadable"
+            return plan(
+                req,
+                ResolvedBackend.Cpu,
+                ResolvedBackend.Cpu,
+                "$why; CPU is the safe default",
+                declared,
+                npuDir,
+            )
+        }
+
+        val npuOk = npuReady(model, declared, npuDir)
+        val textGpu = declared.textSupports(BackendType.GPU)
+        val visionGpu = declared.visionSupports(BackendType.GPU)
+        val textNpu = declared.textSupports(BackendType.NPU) && npuOk
+        val visionNpu = declared.visionSupports(BackendType.NPU) && npuOk
+
+        val text = pick(req, textNpu, textGpu)
+        val vision = pairVision(req, declared, visionNpu, visionGpu)
+
+        val why =
+            buildString {
+                append("requested=")
+                append(req.name.lowercase())
+                append("; text=")
+                append(text.name.lowercase())
+                append('(')
+                append(declared.text.map { it.name.lowercase() }.sorted().joinToString("/"))
+                append(')')
+                append("; vision=")
+                append(vision.name.lowercase())
+                if (declared.vision.isEmpty()) append("(not declared)")
+                else append('(').append(declared.vision.map { it.name.lowercase() }.sorted().joinToString("/")).append(')')
+                if (!npuOk && (declared.textSupports(BackendType.NPU) || declared.visionSupports(BackendType.NPU))) {
+                    append("; NPU rejected: ")
+                    append(npuRejectReason(declared, npuDir))
+                }
+                if (!device.gpuCapable && (textGpu || visionGpu)) {
+                    append("; GPU rejected: ABI=")
+                    append(device.abi)
+                    append(" API=")
+                    append(device.sdkInt)
+                    append(" GLES=0x")
+                    append(Integer.toHexString(device.glEsVersion))
+                }
+            }
+        return plan(req, text, vision, why, declared, npuDir)
+    }
+
+    private fun pairVision(
+        req: EmbeddingBackend,
+        declared: ModelBackends,
+        npu: Boolean,
+        gpu: Boolean,
+    ): ResolvedBackend {
+        if (declared.vision.isEmpty()) return ResolvedBackend.Cpu
+        return pick(req, npu, gpu)
+    }
+
+    private fun pick(
+        req: EmbeddingBackend,
+        npu: Boolean,
+        gpu: Boolean,
+    ): ResolvedBackend =
+        when (req) {
+            EmbeddingBackend.Cpu -> ResolvedBackend.Cpu
+            EmbeddingBackend.Gpu ->
+                if (gpu && device.gpuCapable) ResolvedBackend.Gpu else ResolvedBackend.Cpu
+            EmbeddingBackend.Npu,
+            EmbeddingBackend.Auto ->
+                when {
+                    npu -> ResolvedBackend.Npu
+                    gpu && device.gpuCapable -> ResolvedBackend.Gpu
+                    else -> ResolvedBackend.Cpu
+                }
+        }
+
+    private fun npuReady(model: File?, declared: ModelBackends, npuDir: String?): Boolean {
+        if (npuDir == null || !device.isArm64 || device.sdkInt < Build.VERSION_CODES.S) return false
+        if (!declared.textSupports(BackendType.NPU) || !declared.visionSupports(BackendType.NPU)) {
+            return false
+        }
+        // A Google Tensor device can only use the Tensor dispatch path. The header usually names
+        // the brand via `google_tensor_artisan`; if it does not, ask the runtime (only on an NPU
+        // candidate, so the expensive ModelInfo section reads are not on the common path).
+        if (declared.npuBrand != null) {
+            return !device.isTensor || declared.npuBrand == NpuBrand.GOOGLE_TENSOR
+        }
+        if (!device.isTensor) return true
+        val official = model?.let { runCatching { runtimeNpuProbe?.invoke(it) }.getOrNull() }
+        if (official == null) return false
+        return official.npuBrand == NpuBrand.GOOGLE_TENSOR &&
+            official.textSupports(BackendType.NPU) &&
+            official.visionSupports(BackendType.NPU)
+    }
+
+    private fun npuRejectReason(declared: ModelBackends, npuDir: String?): String =
+        when {
+            npuDir == null -> "no libLiteRtDispatch*.so packaged"
+            !device.isArm64 -> "ABI=${device.abi}"
+            device.sdkInt < Build.VERSION_CODES.S -> "API=${device.sdkInt}"
+            !declared.textSupports(BackendType.NPU) || !declared.visionSupports(BackendType.NPU) ->
+                "model does not declare NPU for text+vision"
+            declared.npuBrand != null && declared.npuBrand != NpuBrand.GOOGLE_TENSOR ->
+                "model targets ${declared.npuBrand}"
+            else -> "runtime did not confirm the Tensor NPU"
+        }
+
+    private fun plan(
+        req: EmbeddingBackend,
+        text: ResolvedBackend,
+        vision: ResolvedBackend,
+        reason: String,
+        declared: ModelBackends?,
+        npuDir: String?,
+    ): BackendPlan {
+        val result = BackendPlan(req, text, vision, reason, declared, npuDir)
+        log("embedding backend text=${text.name.lowercase()} vision=${vision.name.lowercase()} $reason")
+        return result
+    }
+
+    private fun publish(p: BackendPlan) {
+        plan = p
+        onResolved?.invoke(p)
+    }
+
+    private fun findNpuLibraryDir(nativeLibraryDir: String?): String? {
+        if (nativeLibraryDir.isNullOrBlank()) return null
+        val dir = File(nativeLibraryDir)
+        val files = dir.listFiles() ?: return null
+        val dispatch =
+            files.firstOrNull {
+                it.isFile &&
+                    it.name.startsWith("libLiteRtDispatch", ignoreCase = true) &&
+                    it.name.endsWith(".so", ignoreCase = true)
+            } ?: return null
+        log("found NPU dispatch library ${dispatch.name} in $nativeLibraryDir")
+        return dir.absolutePath
+    }
+}
+
+/**
+ * Minimal reader for the LiteRT-LM container header (magic, version, header length, then the
+ * `LiteRTLMMetaData` flatbuffer). It extracts only section `model_type` / `backend_constraint` /
+ * `soc_name`, mirroring `schema/model_info/model_info.cc` in LiteRT-LM v0.18, without reading any
+ * TFLite section payload. Unknown layouts return null so the caller degrades to CPU.
+ */
+internal object LiteRtLmHeader : LmModelProbe {
+    private const val MAGIC = "LITERTLM"
+    private const val HEADER_START = 32L
+    private const val MAX_HEADER_BYTES = 1 shl 20
+    private const val DATA_TFLITE_MODEL = 3
+    private const val UNION_STRING = 9
+
+    override fun read(model: File): ModelBackends? =
+        runCatching {
+                RandomAccessFile(model, "r").use { raf ->
+                    if (raf.length() < HEADER_START) return@use null
+                    val prefix = ByteArray(HEADER_START.toInt())
+                    raf.readFully(prefix)
+                    if (String(prefix, 0, 8, Charsets.US_ASCII) != MAGIC) return@use null
+                    // Major version must be 1 (schema.core.LITERTLM_MAJOR_VERSION).
+                    if (readU32(prefix, 8) != 1) return@use null
+                    val headerEnd = readU64(prefix, 24)
+                    if (headerEnd < HEADER_START || headerEnd - HEADER_START > MAX_HEADER_BYTES.toLong()) {
+                        return@use null
+                    }
+                    val body = ByteArray((headerEnd - HEADER_START).toInt())
+                    raf.seek(HEADER_START)
+                    raf.readFully(body)
+                    parse(body)
+                }
+            }
+            .getOrNull()
+
+    private fun parse(buf: ByteArray): ModelBackends? {
+        val root = Table(buf, readU32(buf, 0))
+        val sectionMeta = root.table(1) ?: return null
+        val objects = sectionMeta.vector(0) ?: return null
+        if (objects.count == 0) return null
+
+        val text = ModalityAccumulator(present = true)
+        val vision = ModalityAccumulator(present = false)
+        var npuAux = false
+        var artisanTensor = false
+        var socName: String? = null
+
+        for (i in 0 until objects.count) {
+            val section = objects.table(i) ?: continue
+            if (section.u8(3) != DATA_TFLITE_MODEL) continue
+            val items = section.vector(0)?.let { readItems(it) } ?: emptyMap()
+            val modelType = items["model_type"]?.lowercase() ?: ""
+            val constraint = items["backend_constraint"].orEmpty()
+            val sectionSoc =
+                items["soc_name"] ?: items["soc_model"] ?: items["target_soc"] ?: items["soc"]
+            if (socName == null && !sectionSoc.isNullOrBlank()) socName = sectionSoc
+
+            when (modelType) {
+                "tf_lite_text_encoder",
+                "tf_lite_embedder" -> {
+                    text.present = true
+                    text.constraint = constraint
+                }
+                "tf_lite_vision_encoder",
+                "tf_lite_vision_adapter" -> {
+                    vision.present = true
+                    // Last section wins, matching LiteRT-LM's DiscoverSections (the adapter is
+                    // usually last and carries the CPU constraint).
+                    vision.constraint = constraint
+                }
+                "tf_lite_aux" -> npuAux = true
+            }
+        }
+
+        val textConstraint = parseConstraint(text.constraint)
+        val visionConstraint =
+            if (vision.present) parseConstraint(vision.constraint)
+            else ParsedConstraint(emptySet(), false)
+        if (textConstraint.artisanTensor || visionConstraint.artisanTensor) artisanTensor = true
+
+        val textBackends =
+            if (npuAux) textConstraint.backends + BackendType.NPU else textConstraint.backends
+        val brand =
+            when {
+                artisanTensor -> NpuBrand.GOOGLE_TENSOR
+                BackendType.NPU in textBackends && socName?.contains("tensor", true) == true ->
+                    NpuBrand.GOOGLE_TENSOR
+                else -> null
+            }
+        return ModelBackends(textBackends, visionConstraint.backends, brand, socName)
+    }
+
+    private fun readItems(v: Vector): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (i in 0 until v.count) {
+            val kv = v.table(i) ?: continue
+            val key = kv.string(0) ?: continue
+            if (kv.u8(1) != UNION_STRING) continue
+            val value = kv.table(2)?.string(0) ?: continue
+            out[key] = value
+        }
+        return out
+    }
+
+    private data class ParsedConstraint(
+        val backends: Set<BackendType>,
+        val artisanTensor: Boolean,
+    )
+
+    private fun parseConstraint(raw: String): ParsedConstraint {
+        if (raw.isBlank()) {
+            // LiteRT-LM: an omitted constraint means CPU + GPU, CPU default.
+            return ParsedConstraint(setOf(BackendType.CPU, BackendType.GPU), false)
+        }
+        val out = LinkedHashSet<BackendType>()
+        var artisan = false
+        for (token in raw.split(',')) {
+            when (token.trim().lowercase()) {
+                "cpu",
+                "cpu_artisan" -> out += BackendType.CPU
+                "gpu",
+                "gpu_artisan" -> out += BackendType.GPU
+                "npu" -> out += BackendType.NPU
+                "google_tensor_artisan" -> {
+                    out += BackendType.NPU
+                    artisan = true
+                }
+            }
+        }
+        // An unparseable constraint is not evidence of acceleration.
+        return ParsedConstraint(if (out.isEmpty()) setOf(BackendType.CPU) else out, artisan)
+    }
+
+    private class ModalityAccumulator(var present: Boolean, var constraint: String = "")
+
+    /** Bounds-checked flatbuffer table accessor. Throws on malformed data; [read] catches it. */
+    private class Table(private val b: ByteArray, val pos: Int) {
+        private val vt: Int
+
+        init {
+            require(pos >= 0 && pos + 4 <= b.size) { "table out of bounds" }
+            vt = pos - readI32(b, pos)
+            require(vt >= 0 && vt + 4 <= b.size) { "vtable out of bounds" }
+        }
+
+        private fun field(index: Int): Int? {
+            val vtSize = readU16(b, vt)
+            val entry = vt + 4 + index * 2
+            if (entry + 2 > vt + vtSize || entry + 2 > b.size) return null
+            val off = readU16(b, entry)
+            return if (off == 0) null else pos + off
+        }
+
+        fun u8(index: Int): Int? {
+            val f = field(index) ?: return null
+            return if (f < b.size) b[f].toInt() and 0xff else null
+        }
+
+        fun table(index: Int): Table? {
+            val f = field(index) ?: return null
+            if (f + 4 > b.size) return null
+            val target = f + readU32(b, f)
+            return if (target in 0 until b.size) Table(b, target) else null
+        }
+
+        fun string(index: Int): String? {
+            val f = field(index) ?: return null
+            if (f + 4 > b.size) return null
+            val target = f + readU32(b, f)
+            if (target + 4 > b.size) return null
+            val len = readU32(b, target)
+            if (len < 0 || len > 4096 || target + 4 + len > b.size) return null
+            return String(b, target + 4, len, Charsets.UTF_8)
+        }
+
+        fun vector(index: Int): Vector? {
+            val f = field(index) ?: return null
+            if (f + 4 > b.size) return null
+            val target = f + readU32(b, f)
+            if (target + 4 > b.size) return null
+            val count = readU32(b, target)
+            if (count < 0 || count > 4096 || target + 4 + count * 4L > b.size) return null
+            return Vector(b, target + 4, count)
+        }
+    }
+
+    private class Vector(private val b: ByteArray, private val start: Int, val count: Int) {
+        fun table(index: Int): Table? {
+            if (index < 0 || index >= count) return null
+            val p = start + index * 4
+            if (p + 4 > b.size) return null
+            val target = p + readU32(b, p)
+            return if (target in 0 until b.size) Table(b, target) else null
+        }
+    }
+}
+
+private fun readU16(b: ByteArray, p: Int): Int =
+    (b[p].toInt() and 0xff) or ((b[p + 1].toInt() and 0xff) shl 8)
+
+private fun readI32(b: ByteArray, p: Int): Int =
+    (b[p].toInt() and 0xff) or
+        ((b[p + 1].toInt() and 0xff) shl 8) or
+        ((b[p + 2].toInt() and 0xff) shl 16) or
+        ((b[p + 3].toInt() and 0xff) shl 24)
+
+private fun readU32(b: ByteArray, p: Int): Int = readI32(b, p)
+
+private fun readU64(b: ByteArray, p: Int): Long =
+    (readU32(b, p).toLong() and 0xffff_ffffL) or
+        ((readU32(b, p + 4).toLong() and 0xffff_ffffL) shl 32)

@@ -25,6 +25,7 @@ interface AppGraph : ViewModelGraph {
     val indexingStatus: app.luma.core.data.api.IndexingStatusSource
     val peopleRepository: app.luma.core.data.api.PeopleRepository
     val photoPicker: CatalogPhotoPickerBroker
+    val mlGateway: app.luma.core.data.ml.MlGateway
 
     val wardrobeImages: RepositoryWardrobeImages
 

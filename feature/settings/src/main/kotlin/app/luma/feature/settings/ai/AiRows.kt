@@ -14,6 +14,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -203,23 +204,38 @@ private fun FinishNowRow(
     c: SettingsController,
     arg: String?,
 ) {
+    val context = LocalContext.current
+    val askNotifications = rememberNotificationPermission()
     CommandRow(
         d,
         c,
         arg,
         onClick = {
-            c.scope.launch {
-                when (val r = c.env.ai.finishNow()) {
-                    FinishNowResult.Started ->
-                        c.message("Finishing now. Keep the phone plugged in.")
-                    FinishNowResult.NeedsCharger ->
-                        c.message("Finish now needs the charger. Plug in, then try again.")
-                    FinishNowResult.ConsentOff ->
-                        c.message("Turn on Understand my photos first.")
-                    is FinishNowResult.Failed ->
-                        c.message(
-                            "Couldn't start finishing now." + (r.reason?.let { " $it" } ?: "")
-                        )
+            // Asked in context, exactly when the user starts long-running work. Declining still
+            // starts Finish now; only the away-from-app progress indicator is unavailable.
+            askNotifications { allowed ->
+                c.scope.launch {
+                    when (val r = c.env.ai.finishNow()) {
+                        FinishNowResult.Started ->
+                            if (allowed)
+                                c.message("Finishing now. Keep the phone plugged in.")
+                            else
+                                c.message(
+                                    "Finishing now. Notifications are off, so progress shows only " +
+                                        "while Gallery is open.",
+                                    actionLabel = "Settings",
+                                    onAction = { openAppNotificationSettings(context) },
+                                )
+                        FinishNowResult.NeedsCharger ->
+                            c.message("Finish now needs the charger. Plug in, then try again.")
+                        FinishNowResult.ConsentOff ->
+                            c.message("Turn on Understand my photos first.")
+                        is FinishNowResult.Failed ->
+                            c.message(
+                                "Couldn't start finishing now." +
+                                    (r.reason?.let { " $it" } ?: "")
+                            )
+                    }
                 }
             }
         },

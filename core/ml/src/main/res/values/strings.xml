@@ -2,10 +2,12 @@
 <!-- Photo understanding notification copy: docs/design/notifications.md section 5.1. -->
 <resources>
     <string name="ml_channel_understanding">Photo understanding</string>
-    <string name="ml_channel_understanding_description">Shown only while you asked Gallery to finish understanding your photos now.</string>
+    <string name="ml_channel_understanding_description">Quiet progress while Gallery understands your photos, including when you leave the app.</string>
     <string name="ml_understanding_title">Understanding your photos</string>
     <string name="ml_understanding_text_charging">%1$s of %2$s. Runs only while charging.</string>
     <string name="ml_understanding_text_battery">%1$s of %2$s. Pauses below %3$d%% battery.</string>
+    <string name="ml_understanding_text_background">%1$s of %2$s · Continues while you\'re away.</string>
+    <string name="ml_understanding_preparing">Getting your photos ready.</string>
     <string name="ml_understanding_public_text">In progress</string>
     <string name="ml_action_pause">Pause</string>
     <string name="ml_waiting_charger_title">Continues when charging</string>

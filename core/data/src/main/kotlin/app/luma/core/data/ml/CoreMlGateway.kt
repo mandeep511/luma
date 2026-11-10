@@ -207,6 +207,14 @@ open class CoreMlGateway(
             ModelPackManager(File(context.filesDir, "models")).isVerified(ModelCatalog.SearchPack)
         }
 
+    override fun setAppVisible(visible: Boolean) {
+        control.signal(app.luma.core.ml.api.UiSignal.AppVisible(visible))
+    }
+
+    override fun setScreenOn(on: Boolean) {
+        control.signal(app.luma.core.ml.api.UiSignal.ScreenOn(on))
+    }
+
     override suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>? =
         if (!settings.observe(app.luma.core.preferences.SettingKeys.AiFaces).value) null
         else

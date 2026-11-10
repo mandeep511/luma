@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +47,8 @@ import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.settings.SettingsController
 import app.luma.feature.settings.SettingsCopy
+import app.luma.feature.settings.ai.openAppNotificationSettings
+import app.luma.feature.settings.ai.rememberNotificationPermission
 import app.luma.feature.settings.search.SearchResult
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.FlowPreview
@@ -252,10 +255,46 @@ private fun SearchResultRow(r: SearchResult, c: SettingsController) {
             if (key != null) {
                 val checked = c.state(key)
                 Spacer(Modifier.width(16.dp))
-                LumaSwitch(checked.value, { c.set(key, it) })
+                if (key.id == SettingKeys.AiUnderstandEnabled.id)
+                    UnderstandSwitch(key, checked.value, c)
+                else LumaSwitch(checked.value, { c.set(key, it) })
             }
         }
     }
+}
+
+/**
+ * "Understand my photos" is the moment the app may outlive the screen, so it is the right place to
+ * ask for notification permission once (design/notifications.md §2). Declining still enables
+ * understanding; only away-from-app progress is unavailable, and the snackbar links to Android.
+ */
+@Composable
+private fun UnderstandSwitch(
+    key: app.luma.core.preferences.SettingKey<Boolean>,
+    checked: Boolean,
+    c: SettingsController,
+) {
+    val context = LocalContext.current
+    val askNotifications = rememberNotificationPermission()
+    LumaSwitch(
+        checked,
+        onCheckedChange = { next ->
+            if (!next) {
+                c.set(key, false)
+            } else {
+                askNotifications { allowed ->
+                    c.set(key, true)
+                    if (!allowed)
+                        c.message(
+                            "Photo understanding is on. Notifications are off, so background " +
+                                "progress stays in the app.",
+                            actionLabel = "Settings",
+                            onAction = { openAppNotificationSettings(context) },
+                        )
+                }
+            }
+        },
+    )
 }
 
 @Composable

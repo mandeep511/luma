@@ -1,8 +1,6 @@
 package app.luma.core.ml.service
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -11,7 +9,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.luma.core.ml.R
@@ -68,7 +65,7 @@ class FinishNowService : Service() {
     }
 
     private fun start() {
-        ensureChannel(this)
+        MlNotifications.ensureChannel(this)
         // Let the platform use the service's manifest-declared types
         // (`mediaProcessing|dataSync`). Passing an explicit bit here was rejected on API 37 as
         // "type none" even though the manifest declared it, which crashed "Finish now".
@@ -170,15 +167,7 @@ class FinishNowService : Service() {
     }
 
     private fun notify(id: Int, n: Notification) {
-        if (
-            Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(
-                    this,
-                    android.Manifest.permission.POST_NOTIFICATIONS,
-                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        )
-            return
-        NotificationManagerCompat.from(this).notify(id, n)
+        MlNotifications.post(this, id, n)
     }
 
     private fun progress(s: RuntimeState): Notification {
@@ -254,9 +243,9 @@ class FinishNowService : Service() {
     companion object {
         const val ACTION_START = "app.luma.core.ml.FINISH_NOW"
         const val ACTION_PAUSE = "app.luma.core.ml.FINISH_NOW_PAUSE"
-        private const val CHANNEL = "understanding"
-        private const val NOTIFICATION_ID = 0x4c55_0001
-        private const val STATUS_ID = 0x4c55_0002
+        private const val CHANNEL = MlNotifications.CHANNEL
+        private const val NOTIFICATION_ID = MlNotifications.FINISH_NOW_ID
+        private const val STATUS_ID = MlNotifications.STATUS_ID
         // TODO(wiring): read the user's threshold (Settings > Photo understanding).
         private const val BATTERY_THRESHOLD = 50
         private val STOPPING =
@@ -275,21 +264,6 @@ class FinishNowService : Service() {
             )
         }
 
-        fun ensureChannel(context: Context) {
-            val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            if (nm.getNotificationChannel(CHANNEL) != null) return
-            nm.createNotificationChannel(
-                NotificationChannel(
-                        CHANNEL,
-                        context.getString(R.string.ml_channel_understanding),
-                        NotificationManager.IMPORTANCE_LOW,
-                    )
-                    .apply {
-                        description =
-                            context.getString(R.string.ml_channel_understanding_description)
-                        setShowBadge(false)
-                    }
-            )
-        }
+        fun ensureChannel(context: Context) = MlNotifications.ensureChannel(context)
     }
 }

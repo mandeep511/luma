@@ -6,9 +6,13 @@ import app.luma.core.ml.ledger.MlDatabase
 import app.luma.core.ml.ledger.RoomWorkLedger
 import app.luma.core.ml.models.ArcFaceEmbedder
 import app.luma.core.ml.models.BiRefNetMatte
+import app.luma.core.ml.models.DeviceProfile
 import app.luma.core.ml.models.EdgeTamSegmenter
+import app.luma.core.ml.models.EmbeddingBackend
+import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.MagicTouchSegmenter
+import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.models.ModelSlot
 import app.luma.core.ml.models.SlotHost
@@ -66,9 +70,14 @@ class MlHost private constructor(private val context: Context) {
     private val costs = CostModel()
     private val runtimePrefs = SharedPrefsRuntimePrefs(context)
 
-    // CPU is the reliable path on unqualified accelerators. The GPU backend needs per-device
-    // calibration; until that exists, a GPU load can stall admission and starve indexing.
-    private val embedding = EmbeddingGemmaSlot(packs, gpu = false)
+    // CPU is the safe default until the model header is probed on an IO thread in start(). The
+    // resolver never probes on the main thread and degrades to CPU on any failure.
+    private val embeddingBackends =
+        EmbeddingBackendResolver(
+            requested = { readEmbeddingBackendPreference(context) },
+            device = DeviceProfile.current(context),
+        )
+    private val embedding = EmbeddingGemmaSlot(packs, embeddingBackends)
     private val slots: List<ModelSlot> =
         listOf(
             embedding,
@@ -103,6 +112,7 @@ class MlHost private constructor(private val context: Context) {
             semanticIndex,
             faceIndex,
             slotMap,
+            backends = embeddingBackends,
         )
 
     val runtime: MlRuntime =
@@ -111,8 +121,11 @@ class MlHost private constructor(private val context: Context) {
             control = Dispatchers.Default,
             conductorDispatcher = lanes.conductor,
             lanes = lanes,
-            // No NPU path is wired yet (Tensor NPU builds need calibration first).
-            enabledLanes = setOf(Lane.Gpu, Lane.CpuBig, Lane.CpuLittle, Lane.Decode, Lane.Net),
+            // Lanes are enabled for every backend; the resolver decides which one a quantum lists.
+            // GPU and NPU work still falls back to a CPU lane when the accelerator lane is not
+            // admitted (for example a foreground C3 Still window).
+            enabledLanes =
+                setOf(Lane.Npu, Lane.Gpu, Lane.CpuBig, Lane.CpuLittle, Lane.Decode, Lane.Net),
             clock = clock,
             wall = WallClock.System,
             executor = executor,
@@ -124,7 +137,7 @@ class MlHost private constructor(private val context: Context) {
                         semanticIndex,
                         costs,
                         flight,
-                        gpu = false,
+                        backends = embeddingBackends,
                     ),
                     DetectObjectsExecutor(
                         ImageSource(context.contentResolver),
@@ -170,6 +183,13 @@ class MlHost private constructor(private val context: Context) {
 
     private fun start() {
         scope.launch(Dispatchers.IO) {
+            // Resolve the embedding backend before the runtime consumes bulk work. The model
+            // header probe reads ~2 KB; the expensive ModelInfo cross-check runs only when the
+            // file declares NPU but not a brand. Never on the main thread.
+            val semantic = ModelCatalog.Semantic
+            embeddingBackends.prefetch(
+                if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
+            )
             // WAL recovery: truncate vectors past the last committed seq (section 1.6).
             semanticIndex.recover((ledger.maxPayloadRef(AnalysisDag.EMBED_IMAGE) + 1).toInt())
             faceIndex.recover((ledger.maxPayloadRef(AnalysisDag.EMBED_FACES) + 1).toInt())
@@ -203,6 +223,8 @@ class MlHost private constructor(private val context: Context) {
     /** A model pack changed on disk (downloaded, verified, deleted). */
     fun refreshModels() {
         for (s in slots) residency.refreshDisk(s.id)
+        // A newly verified file may declare different backends; re-probe on the next open().
+        embeddingBackends.invalidate()
         // Verified weights must re-arm work that was skipped while the slot was absent.
         scope.launch(Dispatchers.IO) { runtime.rearmSkippedWork() }
     }
@@ -260,4 +282,20 @@ internal class SharedPrefsRuntimePrefs(context: Context) : RuntimePrefs {
     private companion object {
         const val KEY_FIRST = "first_index_done"
     }
+}
+
+/**
+ * Backend preference lives beside the runtime consent flags. Read lazily from [EmbeddingBackendResolver]
+ * on an IO/lane thread, never during construction. Default is CPU: on this Pixel 11 Pro the pinned
+ * model declares GPU text support, but a real image batch made no progress on GPU. Auto stays
+ * opt-in for a bounded experiment until that path is validated.
+ */
+private fun readEmbeddingBackendPreference(context: Context): EmbeddingBackend {
+    val raw =
+        context
+            .getSharedPreferences("luma_ml_runtime", Context.MODE_PRIVATE)
+            .getString("embedding_backend", null)
+            ?: return EmbeddingBackend.Cpu
+    return EmbeddingBackend.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        ?: EmbeddingBackend.Cpu
 }

@@ -64,6 +64,16 @@ interface MlGateway {
     /** Coarse runtime state for indexing status. */
     val runtime: Flow<RuntimeSnapshot>
 
+    /**
+     * UI presence for the scheduler. The runtime's power/lane policy distinguishes Still from
+     * Background/ScreenOff; without these signals every 45 ms C3 quantum is vetoed by the 30 ms
+     * Still cap. Safe to call from the main thread; implementers forward to `MlControl.signal`.
+     */
+    fun setAppVisible(visible: Boolean) {}
+
+    /** Screen interactive state; Background and ScreenOff have different bulk caps. */
+    fun setScreenOn(on: Boolean) {}
+
     /** Durable library indexing for every enabled space. Idempotent. */
     suspend fun enqueueLibraryIndex()
 

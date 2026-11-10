@@ -17,10 +17,12 @@ import app.luma.core.ml.api.Scope
 import app.luma.core.ml.api.SegSession
 import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.api.Vector
+import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.EmbeddingModel
 import app.luma.core.ml.models.FaceDetector
 import app.luma.core.ml.models.ObjectDetector
+import app.luma.core.ml.models.ResolvedBackend
 import app.luma.core.ml.models.Segmenter
 import app.luma.core.ml.models.SlotIds
 import app.luma.core.ml.models.SubjectMatte
@@ -48,7 +50,13 @@ internal object Priors {
     const val DECODE = 25 * MS
     const val TEXT_GPU = 20 * MS
     const val TEXT_CPU = 45 * MS
+    /**
+     * NPU placeholders until a calibrated NPU profile exists. The cost model learns the real p95
+     * after the first quanta; these only size the first admissions and must not be read as a claim.
+     */
+    const val TEXT_NPU = 18 * MS
     const val IMAGE_GPU = 120 * MS
+    const val IMAGE_NPU = 90 * MS
     const val IMAGE_CPU = 175 * MS
     const val SCAN = 8 * MS
     const val DETECT = 18 * MS
@@ -64,15 +72,16 @@ internal object Priors {
  * lane. Pixels never leave this process; masks return as buffers the transport moves through
  * SharedMemory.
  */
-class AndroidTaskExecutor(
+class AndroidTaskExecutor
+internal constructor(
     private val images: ImageSource,
     private val refs: RefCache,
     private val semanticIndex: VectorIndex,
     private val faceIndex: VectorIndex?,
     private val slots: Map<ModelId, Any>,
     private val sessions: SegSessions = SegSessions(),
-    /** Use the GPU lane for C0 text embedding (calibrated per device; Pixel 9 first). */
-    private val gpuText: Boolean = true,
+    /** Resolved text/vision backends; drives the accelerator lane preference. */
+    private val backends: EmbeddingBackendResolver,
 ) : TaskExecutor {
     private val queryCache =
         object : LinkedHashMap<String, Vector>(64, 0.75f, true) {
@@ -156,9 +165,34 @@ class AndroidTaskExecutor(
     // ------------------------------------------------------------------ embeddings / search
 
     private fun textLanes(): List<LaneCost> =
-        if (gpuText)
-            listOf(LaneCost(Lane.Gpu, Priors.TEXT_GPU), LaneCost(Lane.CpuBig, Priors.TEXT_CPU))
-        else listOf(LaneCost(Lane.CpuBig, Priors.TEXT_CPU))
+        when (backends.plan.text) {
+            ResolvedBackend.Npu ->
+                listOf(
+                    LaneCost(Lane.Npu, Priors.TEXT_NPU),
+                    LaneCost(Lane.CpuBig, Priors.TEXT_CPU),
+                )
+            ResolvedBackend.Gpu ->
+                listOf(
+                    LaneCost(Lane.Gpu, Priors.TEXT_GPU),
+                    LaneCost(Lane.CpuBig, Priors.TEXT_CPU),
+                )
+            ResolvedBackend.Cpu -> listOf(LaneCost(Lane.CpuBig, Priors.TEXT_CPU))
+        }
+
+    private fun imageLanes(): List<LaneCost> =
+        when (backends.plan.vision) {
+            ResolvedBackend.Npu ->
+                listOf(
+                    LaneCost(Lane.Npu, Priors.IMAGE_NPU),
+                    LaneCost(Lane.CpuBig, Priors.IMAGE_CPU),
+                )
+            ResolvedBackend.Gpu ->
+                listOf(
+                    LaneCost(Lane.Gpu, Priors.IMAGE_GPU),
+                    LaneCost(Lane.CpuBig, Priors.IMAGE_CPU),
+                )
+            ResolvedBackend.Cpu -> listOf(LaneCost(Lane.CpuBig, Priors.IMAGE_CPU))
+        }
 
     private suspend fun embedText(scope: QuantumScope, text: String, dims: Int): MlResult<Vector> {
         val key = "$dims:${text.trim()}"
@@ -208,10 +242,7 @@ class AndroidTaskExecutor(
                 scope.quantum(
                     QuantumSpec(
                         QuantumKind.Invoke,
-                        listOf(
-                            LaneCost(Lane.Gpu, Priors.IMAGE_GPU),
-                            LaneCost(Lane.CpuBig, Priors.IMAGE_CPU),
-                        ),
+                        imageLanes(),
                         "embed.image",
                         costKey = "embed.image.c0",
                     )

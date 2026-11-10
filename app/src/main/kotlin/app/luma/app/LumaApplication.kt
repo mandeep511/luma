@@ -1,8 +1,14 @@
 package app.luma.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -74,6 +80,23 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
         DebugHooks.onApplicationCreate(this)
         graph =
             traceSection("Luma.createGraph") { createGraphFactory<AppGraph.Factory>().create(this) }
+        // The scheduler distinguishes Still from Background/ScreenOff; without these signals C3
+        // bulk is capped at 30 ms and never starts. Wire both, including the initial state.
+        val power = getSystemService(PowerManager::class.java)
+        graph.mlGateway.setScreenOn(power?.isInteractive == true)
+        ContextCompat.registerReceiver(
+            this,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    graph.mlGateway.setScreenOn(intent?.action == Intent.ACTION_SCREEN_ON)
+                }
+            },
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         searchSetup.start()
         AndroidTelemetry.install(
             this,
@@ -84,8 +107,14 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             .lifecycle
             .addObserver(
                 object : DefaultLifecycleObserver {
-                    override fun onStop(owner: LifecycleOwner) =
+                    override fun onStart(owner: LifecycleOwner) {
+                        graph.mlGateway.setAppVisible(true)
+                    }
+
+                    override fun onStop(owner: LifecycleOwner) {
+                        graph.mlGateway.setAppVisible(false)
                         AndroidTelemetry.onBackground(sync = true)
+                    }
                 }
             )
         registerComponentCallbacks(

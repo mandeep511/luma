@@ -8,6 +8,8 @@
             <intent-filter>
                 <action android:name="app.luma.debug.FINISH_NOW" />
                 <action android:name="app.luma.debug.INDEX_STATE" />
+                <action android:name="app.luma.debug.INDEX_WORKER" />
+                <action android:name="app.luma.debug.INDEX_BACKGROUND" />
             </intent-filter>
         </receiver>
     </application>

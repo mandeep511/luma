@@ -6,8 +6,6 @@ import app.luma.core.ml.models.backend.OnnxRunner
 import app.luma.core.ml.models.backend.Tensor
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.ModelId
-import com.google.ai.edge.litertlm.Backend as LmBackend
-import com.google.ai.edge.litertlm.EmbeddingEngine
 import com.google.ai.edge.litertlm.EmbeddingEngineConfig
 import com.google.ai.edge.litertlm.InputData
 import com.google.mediapipe.framework.image.BitmapImageBuilder
@@ -37,67 +35,121 @@ object SlotIds {
  * EmbeddingGemma 2 text+vision 440M via LiteRT-LM (388 MB; publisher memory 427 MB GPU backend, 694
  * MB CPU backend). Engine init can take seconds: it is a Load quantum, admitted only where the
  * mode's cap allows it (C0 always; bulk in background windows).
+ *
+ * LiteRT-LM takes separate text and vision backends. The pinned file declares a CPU-only vision
+ * adapter, so [EmbeddingBackendResolver] may run text on the GPU while image embedding stays on
+ * CPU. Accelerator initialization and the first invoke are guarded: a failure closes the engine and
+ * retries once on CPU, and a later invoke failure degrades the same way rather than stalling the
+ * indexer.
  */
-class EmbeddingGemmaSlot(packs: ModelPackManager, private val gpu: Boolean) :
+class EmbeddingGemmaSlot
+internal constructor(
+    packs: ModelPackManager,
+    private val backends: EmbeddingBackendResolver,
+    private val engines: EmbeddingEngineFactory = RealEmbeddingEngines,
+) :
     FileSlot(
         SlotIds.Semantic,
         "embeddinggemma-2-tv-440m@e301f74d",
         listOf(ModelCatalog.Semantic),
         packs,
-        if (gpu) Lane.Gpu else Lane.CpuBig,
-        hotBytes = if (gpu) 430 * MB else 700 * MB,
+        // Load quanta stay on the big-core lane: the mixed CPU/GPU engine can still spend most of
+        // its time in CPU vision, and GPU-lane admission would delay background loading.
+        Lane.CpuBig,
+        // Conservative: text acceleration saves memory, but a mixed or CPU engine can hold the
+        // full 694 MB class. Budgeting the worst case keeps residency admission safe.
+        hotBytes = 700 * MB,
         loadNanos = 4_000 * MS,
     ),
     EmbeddingModel {
-    @Volatile private var engine: EmbeddingEngine? = null
+    private val lock = Any()
+    @Volatile private var engine: EmbeddingEngineHandle? = null
+
+    /** The plan the live engine was opened with (for diagnostics/tests). */
+    internal val activePlan: BackendPlan
+        get() = backends.plan
 
     override fun open() {
-        val backend = if (gpu) LmBackend.GPU() else LmBackend.CPU()
-        android.util.Log.i("LumaIndex", "EmbeddingGemma.open begin gpu=$gpu")
-        val e =
-            EmbeddingEngine(
-                EmbeddingEngineConfig(
-                    modelPath = file().absolutePath,
-                    backend = backend,
-                    visionBackend = backend,
-                )
+        synchronized(lock) {
+            val plan = backends.resolve(file())
+            android.util.Log.i(
+                "LumaIndex",
+                "EmbeddingGemma.open text=${plan.text} vision=${plan.vision} (${plan.reason})",
             )
+            engine =
+                runCatching { openEngine(plan) }
+                    .getOrElse { error ->
+                        if (error is OutOfMemoryError) throw error
+                        if (plan.isCpuOnly) throw error
+                        android.util.Log.w(
+                            "LumaBackend",
+                            "embedding init failed on ${plan.text}/${plan.vision}; retrying CPU once",
+                            error,
+                        )
+                        backends.noteFallback(error)
+                        openEngine(backends.plan)
+                    }
+        }
+    }
+
+    private fun openEngine(plan: BackendPlan): EmbeddingEngineHandle {
+        val config =
+            EmbeddingEngineConfig(
+                modelPath = file().absolutePath,
+                backend = backends.lmBackend(plan.text),
+                visionBackend = backends.lmBackend(plan.vision),
+            )
+        val e = engines.create(config)
         try {
             e.initialize()
-            android.util.Log.i("LumaIndex", "EmbeddingGemma.open done")
         } catch (t: Throwable) {
-            android.util.Log.e("LumaIndex", "EmbeddingGemma.open failed", t)
+            runCatching { e.close() }
             throw t
         }
-        engine = e
+        return e
     }
 
     override fun release() {
-        engine?.close()
-        engine = null
+        synchronized(lock) {
+            runCatching { engine?.close() }
+            engine = null
+        }
     }
 
     override fun warmUp() {
         android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp begin")
+        // warmUp() -> embedText() carries the same CPU fallback as inference; a CPU failure is a
+        // genuine model failure and propagates to the runtime's per-batch failure handling.
         embedText(QUERY_PREFIX + "warm up")
         android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp done")
     }
 
-    override fun embedText(text: String): FloatArray {
-        val raw =
-            checkNotNull(engine) { "not prepared" }
-                .computeEmbedding(listOf(InputData.Text(text)))
-                .embedding
-        return FloatArray(raw.size) { raw[it] }
-    }
+    override fun embedText(text: String): FloatArray = compute(InputData.Text(text), vision = false)
 
-    override fun embedImage(encoded: ByteArray): FloatArray {
-        val raw =
-            checkNotNull(engine) { "not prepared" }
-                .computeEmbedding(listOf(InputData.Image(encoded)))
-                .embedding
-        return FloatArray(raw.size) { raw[it] }
-    }
+    override fun embedImage(encoded: ByteArray): FloatArray =
+        compute(InputData.Image(encoded), vision = true)
+
+    private fun compute(input: InputData, vision: Boolean): FloatArray =
+        synchronized(lock) {
+            val backend = if (vision) backends.plan.vision else backends.plan.text
+            val current = checkNotNull(engine) { "not prepared" }
+            try {
+                current.computeEmbedding(listOf(input))
+            } catch (t: Throwable) {
+                if (t is OutOfMemoryError) throw t
+                if (backend == ResolvedBackend.Cpu) throw t
+                val what = if (vision) "vision" else "text"
+                android.util.Log.w(
+                    "LumaBackend",
+                    "embedding $what invoke failed on $backend; restarting on CPU",
+                    t,
+                )
+                release()
+                backends.noteFallback(t)
+                engine = openEngine(backends.plan)
+                checkNotNull(engine) { "not prepared" }.computeEmbedding(listOf(input))
+            }
+        }
 
     companion object {
         /** Task prefixes from the LiteRT-LM embedding guide; trim input before prefixing. */

@@ -18,6 +18,7 @@ dependencies {
     implementation(projects.core.common)
 
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.tracing)
     implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.coroutines.android)
