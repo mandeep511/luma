@@ -26,6 +26,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Coarse indexing status from the runtime's durable progress plus the catalog totals. Emits only
@@ -134,13 +136,28 @@ class MlIndexingStatusSource(
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class MlIndexingControl(private val ml: MlGateway, private val bridge: MlResultsBridge) :
-    IndexingControl {
+class MlIndexingControl(
+    private val ml: MlGateway,
+    private val bridge: MlResultsBridge,
+    @ApplicationScope private val appScope: CoroutineScope,
+) : IndexingControl {
     override suspend fun finishNow(): Outcome<Unit> {
         bridge.start()
-        ml.enqueueLibraryIndex()
-        return if (ml.finishNow()) Outcome.Success(Unit)
-        else Outcome.Failure(LumaError.Io("indexing runtime unavailable"))
+        // Open the foreground window first: it is what makes the conductor admit the expensive
+        // vision work while the app is in use. Scanning the whole library can take a while, so it
+        // must never delay the user-visible "working now" state.
+        val started = ml.finishNow()
+        if (!started) return Outcome.Failure(LumaError.Io("indexing runtime unavailable"))
+        appScope.launch {
+            try {
+                ml.enqueueLibraryIndex()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Existing durable work still runs; a later resume retries the scan.
+            }
+        }
+        return Outcome.Success(Unit)
     }
 
     override suspend fun pause(): Outcome<Unit> =

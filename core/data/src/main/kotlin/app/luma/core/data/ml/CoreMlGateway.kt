@@ -360,8 +360,10 @@ open class CoreMlGateway(
         }
 
     override suspend fun finishNow(): Boolean {
-        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
-            return false
+        // Authoritative read: the cached observe value can still be the pre-load default while the
+        // Settings screen is opening, which would silently refuse a user-requested finish-now.
+        val enabled = settings.read(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled)
+        if (!enabled) return false
         app.luma.core.ml.service.FinishNowService.start(context)
         return true
     }

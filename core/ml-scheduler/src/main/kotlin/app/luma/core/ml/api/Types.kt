@@ -332,9 +332,48 @@ public data class BulkPlan(
     val origin: BulkOrigin,
 )
 
-public data class Coverage(val space: IndexSpace, val done: Int, val total: Int, val failed: Int) {
+/** Verified on-disk presence of the model a space needs. Only [OnDisk] may start work. */
+public enum class ModelPresence {
+    /** No runtime status yet (disconnected): neither present nor missing is proven. */
+    Unknown,
+    /** Weights are not downloaded/verified, so this space cannot run. */
+    Missing,
+    /** Every pinned artifact is present and its `.ok` marker matches. */
+    OnDisk,
+}
+
+/**
+ * Durable readiness of one analysis space. Counts distinguish outcomes that must never be
+ * conflated: [done] is real inference output, [failed] is a real failure, and [skipped] is work a
+ * gate resolved without a result (no text, no faces, unreadable, or a model that was absent).
+ *
+ * Scheduling uses [complete] (done + failed + skipped); user-facing "understood/indexed" uses
+ * [understood] ([done] only). A skip is never evidence that a photo was understood.
+ */
+public data class Coverage(
+    val space: IndexSpace,
+    val done: Int,
+    val total: Int,
+    val failed: Int,
+    val skipped: Int = 0,
+    val pending: Int = 0,
+    /** Skipped rows whose reason is `model_absent`: the model has since arrived (or never did). */
+    val skippedForMissingModel: Int = 0,
+    val model: ModelPresence = ModelPresence.Unknown,
+    /** False when no executor for this space exists on this build (e.g. OCR not shipped). */
+    val supported: Boolean = true,
+) {
+    /** Work that needs no further scheduling: real results, failures and intentional skips. */
+    public val resolved: Int
+        get() = done + failed + skipped
+
+    /** Scheduling completeness; intentionally includes resolved skips. */
     public val complete: Boolean
-        get() = total > 0 && done + failed >= total
+        get() = total > 0 && resolved >= total
+
+    /** Real inference results only. Never counts skips or failures. */
+    public val understood: Int
+        get() = done
 
     public companion object {
         public fun empty(space: IndexSpace): Coverage = Coverage(space, 0, 0, 0)

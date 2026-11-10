@@ -199,7 +199,8 @@ internal class Conductor(
     }
 
     private fun admissible(r: AdmitRequest, cls: JobClass, lane: Lane, now: Long): Boolean =
-        governor.admits(cls, lane, r.spec.predictedOn(lane), r.spec.gpuNanos, now)
+        if (r.spec.kind == QuantumKind.Load) governor.admitsLoad(lane)
+        else governor.admits(cls, lane, r.spec.predictedOn(lane), r.spec.gpuNanos, now)
 
     /** A request listing a more-preferred lane that is idle and admits it waits for that lane. */
     private fun prefersAnotherIdleLane(

@@ -91,15 +91,75 @@ public enum class SearchPhase {
     Final,
 }
 
+/**
+ * Verified on-disk presence of a search space's model. [Unknown] means the runtime has not
+ * reported yet (disconnected); it must never be presented as "missing".
+ */
+public enum class SearchModelState {
+    Unknown,
+    Missing,
+    OnDisk,
+}
+
+/**
+ * One search space's real readiness. [indexed] counts committed results only; [skipped] is work a
+ * gate resolved without a result and is never "understand" evidence. [queued] is durable work
+ * waiting right now, which is how a downloaded model that has not produced vectors yet stays honest.
+ */
+public data class SearchSpaceCoverage(
+    val space: IndexSpace,
+    val total: Int,
+    val indexed: Int,
+    val failed: Int = 0,
+    val skipped: Int = 0,
+    val queued: Int = 0,
+    /** Skips whose reason was a missing model; they are re-armed, not understood. */
+    val skippedForMissingModel: Int = 0,
+    val model: SearchModelState = SearchModelState.Unknown,
+    val consented: Boolean = true,
+    /** False when no executor for the space exists on this build (e.g. OCR not shipped). */
+    val supported: Boolean = true,
+) {
+    /** Work that needs no further scheduling (results, failures, intentional skips). */
+    public val resolved: Int
+        get() = indexed + failed + skipped
+
+    /** No unscheduled work remains. Never means every photo is searchable. */
+    public val scheduled: Boolean
+        get() = total > 0 && resolved >= total
+}
+
 /** Index readiness per space, shown as Coverage ("Search ready for 8,240 of 12,300"). */
 public data class SearchCoverage(
     val total: Int,
     val visualIndexed: Int,
     val textIndexed: Int,
     val facesIndexed: Int,
+    /** Per-space truth for the Coverage sheet. Empty only for legacy/simple callers. */
+    val spaces: List<SearchSpaceCoverage> = emptyList(),
 ) {
     public val complete: Boolean
         get() = visualIndexed >= total && textIndexed >= total
+
+    /** The space's real readiness; falls back to the aggregate counts when none was supplied. */
+    public fun space(space: IndexSpace): SearchSpaceCoverage {
+        spaces.firstOrNull { it.space == space }?.let {
+            return it
+        }
+        val indexed =
+            when (space) {
+                IndexSpace.Visual -> visualIndexed
+                IndexSpace.Text -> textIndexed
+                IndexSpace.Faces -> facesIndexed
+                else -> 0
+            }
+        return SearchSpaceCoverage(
+            space = space,
+            total = total,
+            indexed = indexed,
+            supported = space == IndexSpace.Visual || space == IndexSpace.Text,
+        )
+    }
 
     public companion object {
         public val Empty: SearchCoverage = SearchCoverage(0, 0, 0, 0)

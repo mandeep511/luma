@@ -15,6 +15,7 @@ import app.luma.core.ml.api.MlControl
 import app.luma.core.ml.api.MlError
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
+import app.luma.core.ml.api.ModelPresence
 import app.luma.core.ml.api.Partial
 import app.luma.core.ml.api.Priority
 import app.luma.core.ml.api.ResidencyLevel
@@ -90,8 +91,23 @@ public class MlRuntime(
     private val governor = Governor(clock, governorConfig)
     internal val conductor =
         Conductor(scope, conductorDispatcher, clock, governor, costs, tracer, enabledLanes)
-    public val dag: AnalysisDag =
+    /**
+     * Only nodes whose model is actually on disk. A registered executor is not evidence that its
+     * weights exist: scheduling an absent model just spins through skipped rows and starves the
+     * spaces that can run (observed on device: detector.face absent, embed.image starved).
+     */
+    private val declaredNodes: AnalysisDag =
         AnalysisDag.standard(bulkExecutors.map { it.node }.toSet(), versionOf)
+
+    private val availableNodeIds: Set<String> =
+        declaredNodes.nodes.values
+            .filter { node ->
+                node.model == null || residency.levelOf(node.model) != ResidencyLevel.Absent
+            }
+            .map { it.id }
+            .toSet()
+
+    public val dag: AnalysisDag = AnalysisDag.standard(availableNodeIds, versionOf)
     private val bulk = bulkExecutors.filter { it.node in dag.nodes }.associateBy { it.node }
 
     private val jobSeq = AtomicLong()
@@ -141,6 +157,8 @@ public class MlRuntime(
         for (node in bulk.keys) scope.launch(control) { bulkLoop(node) }
         if (fingerprinter != null) scope.launch(control) { fingerprintLoop() }
         scope.launch(control) { publishLoop() }
+        // A pack verified before this process started never got a download callback: re-arm now.
+        scope.launch(control) { rearmSkippedWork() }
     }
 
     public fun close() {
@@ -324,6 +342,8 @@ public class MlRuntime(
         withContext(control) { prefs.indexPolicy = policy }
         onConductor { governor.setPolicy(policy) }
         for ((node, job) in bulkJobs) if (!consentAllows(node)) job.cancel()
+        // A consent/policy change can unblock rows skipped while the slot was unavailable.
+        rearmSkippedWork()
         wake.value++
         dirty.value++
     }
@@ -355,6 +375,34 @@ public class MlRuntime(
             n += ledger.pendingCount(node)
         }
         return n
+    }
+
+    /**
+     * Re-arms work that was skipped because a slot's weights were absent. Runs when the runtime
+     * starts, when a model pack is verified (download worker) and when policy changes. Each node's
+     * disk level is re-read first, so a `.part` or a missing marker still reads
+     * [ResidencyLevel.Absent] and nothing is re-armed.
+     *
+     * Only [SkipReasons.MODEL_ABSENT] rows are touched. Intentional gates (`not_texty`,
+     * `no_faces`) and unreadable assets keep their reason forever.
+     *
+     * @return how many rows returned to Queued.
+     */
+    public suspend fun rearmSkippedWork(): Int = withContext(control) {
+        var requeued = 0
+        val reasons = setOf(SkipReasons.MODEL_ABSENT)
+        for (node in bulk.keys) {
+            val model = dag.node(node).model
+            if (model != null) {
+                residency.refreshDisk(model)
+                if (residency.levelOf(model).ordinal < ResidencyLevel.OnDisk.ordinal) continue
+            }
+            requeued += ledger.requeueSkipped(node, reasons)
+        }
+        // Also republish: the model's presence changed even when no row needed re-arming.
+        dirty.value++
+        if (requeued > 0) wake.value++
+        requeued
     }
 
     // ---------------------------------------------------------------- jobs
@@ -727,7 +775,7 @@ public class MlRuntime(
                         bad,
                         s.node,
                         s.nodeKey,
-                        "unreadable",
+                        SkipReasons.UNREADABLE,
                     )
                     continue
                 }
@@ -777,10 +825,35 @@ public class MlRuntime(
     /** Builds one snapshot. Public for tests and for the service's on-demand refresh. */
     public suspend fun publishOnce() {
         for (space in IndexSpace.entries) {
-            val node = dag.nodeFor(space).firstOrNull() ?: continue
-            val c = ledger.coverage(node.id)
-            val next = Coverage(space, c.done, c.total, c.failed)
             val flow = coverageFlows.getValue(space)
+            val node = dag.nodeFor(space).firstOrNull()
+            val next =
+                if (node == null) {
+                    // No executor on this build (e.g. OCR): honest "not supported", never 100%.
+                    Coverage(space, 0, 0, 0, supported = false)
+                } else {
+                    val c = ledger.coverage(node.id)
+                    val model =
+                        node.model?.let { id ->
+                            if (
+                                residency.levelOf(id).ordinal >= ResidencyLevel.OnDisk.ordinal
+                            )
+                                ModelPresence.OnDisk
+                            else ModelPresence.Missing
+                        } ?: ModelPresence.Unknown
+                    Coverage(
+                        space = space,
+                        done = c.done,
+                        total = c.total,
+                        failed = c.failed,
+                        skipped = c.skipped,
+                        pending = c.pending,
+                        skippedForMissingModel =
+                            c.skippedByReason[SkipReasons.MODEL_ABSENT] ?: 0,
+                        model = model,
+                        supported = true,
+                    )
+                }
             if (flow.value != next) flow.value = next
         }
         val remaining = bulkRemaining()

@@ -83,6 +83,8 @@ public class GovernorConfig(
  * Frame-, thermal- and battery-aware governor (section 4). Not thread-safe: only the Conductor's
  * thread calls it. All decisions are O(1) and allocation-free except the overrun ring.
  */
+private const val FINISH_NOW_QUANTUM_CAP_NANOS = 15_000L * 1_000_000
+
 public class Governor(
     private val clock: MonoClock,
     public val config: GovernorConfig = GovernorConfig(),
@@ -281,7 +283,10 @@ public class Governor(
                 return it
             }
         val m = mode(now)
-        if (m == GovernorMode.Gesture || m == GovernorMode.Animating) return WaitReason.DeviceInUse
+        // An explicit Finish-now / foreground-index window is allowed to work while the UI is
+        // being used; only real power/thermal limits above may stop it.
+        if (!finishingNow && (m == GovernorMode.Gesture || m == GovernorMode.Animating))
+            return WaitReason.DeviceInUse
         return null
     }
 
@@ -289,6 +294,20 @@ public class Governor(
      * The admission predicate (sections 1.4, 2.4, 4.2, 4.5). C0 is always admissible on CPU/NPU;
      * everything else must fit the lane's quantum cap in the current mode.
      */
+    public fun bulkWindowOpenNow(): Boolean = windows.any { it > 0 }
+
+    /**
+     * Model loading is infrastructure, not a user-visible quantum: admit it whenever a bulk window
+     * is open (or the app is hidden), independent of the 30 ms interactive cap. Otherwise a load
+     * request submitted just before a window opens can sit forever and starve the queue.
+     */
+    public fun admitsLoad(lane: Lane): Boolean {
+        if (lane != Lane.Net && lane != Lane.Decode && !finishingNow && laneBanned[lane.ordinal])
+            return false
+        if (thermalSevere) return false
+        return bulkWindowOpenNow() || !visible
+    }
+
     public fun admits(
         cls: JobClass,
         lane: Lane,
@@ -310,10 +329,15 @@ public class Governor(
             }
             return true
         }
-        if (lane != Lane.Net && lane != Lane.Decode && laneBanned[lane.ordinal]) return false
+        if (lane != Lane.Net && lane != Lane.Decode && !finishingNow && laneBanned[lane.ordinal])
+            return false
         // Thermal emergency or headroom > 0.85: only C0 runs (sections 4.2, 9).
         if (hot) return false
-        if (predictedNanos > laneCapNanos(lane, m, now) && lane != Lane.Net) return false
+        val cap =
+            if (finishingNow)
+                maxOf(laneCapNanos(lane, m, now), FINISH_NOW_QUANTUM_CAP_NANOS)
+            else laneCapNanos(lane, m, now)
+        if (predictedNanos > cap && lane != Lane.Net) return false
         return when (cls) {
             JobClass.C0 -> true
             JobClass.C1 ->
@@ -346,8 +370,10 @@ public class Governor(
                     GovernorMode.Gesture,
                     GovernorMode.Animating -> false
                     GovernorMode.Still ->
-                        (lane == Lane.CpuLittle || lane == Lane.Npu || lane == Lane.Decode) &&
-                            dutyFits(lane, predictedNanos, now)
+                        if (finishingNow) true
+                        else
+                            (lane == Lane.CpuLittle || lane == Lane.Npu || lane == Lane.Decode) &&
+                                dutyFits(lane, predictedNanos, now)
                     GovernorMode.Background,
                     GovernorMode.ScreenOff -> bulkWindowOpen
                 }

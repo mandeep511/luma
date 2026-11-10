@@ -41,11 +41,13 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 | Thumbnail key uses rotation 0 | Shares the All grid's cache entries, so a result is often a memory hit | `orientationDegrees`, which caches a second copy |
 | Thinking lives in the coverage slot | Fixed 48dp slot, so the grid never shifts | A separate row or spinner |
 | Ports for People and previews | The module builds and runs before `PeopleRepository` is bound | Depending on an unbound interface |
+| Per-space coverage from one repository stream | Visual/Text/People each read their own `SearchSpaceCoverage` (counts, queue depth, model presence, consent) instead of one aggregate repeated three times | Three ad-hoc counts in the sheet |
+| A skip is never a result | `indexed`/`understood` counts committed results only; scheduling completeness may include intentional skips | Counting `Skipped` as done (the 10 November bug) |
 | Explore lives here | contracts.md: "until it gets its own module" | A new module now |
 
 ## 5. Performance contracts
 - **Keystroke:** recomposes `QueryField` and, when suggestions change, `ScopeRow`. Never the screen, the grid or cells. Test: `SearchRecompositionTest`.
-- **Coverage tick:** recomposes one leaf text, and the ring's fraction is read in draw. The screen, grid and cells must not recompose. Test: same file.
+- **Coverage tick:** recomposes the two coverage leaves (line and open sheet) and the ring's fraction is read in draw. The screen, grid and cells must not recompose. Test: same file.
 - **Refined snapshot:** only cells whose id, uri or revision changed recompose. Placement animates through `animateItem` (draw and placement, no relayout of other items).
 - **Petals, hairline, glint and morph:** state is read only in draw or `graphicsLayer`. Paths and brushes are cached per size, and the frame loops allocate nothing.
 - **Threading:** controller writes run on the main scope. Repositories are main-safe, and the touched merge runs on `cpu` (Default). There is no I/O or decoding in composition.
@@ -67,17 +69,49 @@ See [feature/search/WIRING.md](../../feature/search/WIRING.md): routes, the `onO
 - `SearchQuery.isEmpty` ignores the scope. The repository must treat scope-only queries as metadata searches (TODO contract).
 - TODO contract: OCR-only reformulation ("Text in photos: …") needs a modality on `SearchQuery`. "Closest" uses the first reformulation's top hits, because the result has no below-floor hits field.
 - TODO: the IME composing span is not stripped (`LumaSearchField` takes a `String`). Supersession bounds the cost.
-- TODO: Paused, Waiting and Downloading coverage copy needs `IndexingStatusSource`. Today the slot shows Learning, Done or Unavailable.
+- TODO: Paused, Waiting and Downloading coverage copy needs `IndexingStatusSource`. Today the slot shows Learning, Queued, Done or Unavailable; the sheet distinguishes model missing, waiting, queued, indexing, complete, failed and intentionally resolved.
 - TODO: editing sources and folders in Filters needs a sources list. A find-similar source that is inaccessible isn't detected yet. Telemetry `search.reformulate[kind]` is not yet recorded.
 - TODO: Explore People previews need `PeopleRepository`, and Documents shows a 2×2 grid rather than the mock's fanned cards.
 - Results aren't passed to the viewer as a collection: the viewer pages the whole library.
 
-## 9. Tests
+## 9. Coverage truth (11 November 2026)
+
+`SearchRepository.observeCoverage()` is the single readiness stream for the line under the field,
+the Coverage sheet and Settings (through the shared `IndexingStatus`). It combines catalog facts
+(visible photos, committed image vectors, text rows) with the runtime's durable `Coverage` per
+space and the consent settings the indexer actually obeys. It emits at most once per second.
+
+One vocabulary, never mixed:
+
+| Fact | Source | May be shown as |
+|---|---|---|
+| **Declared** | model catalog / pin | "needs a download" |
+| **Downloaded** | verified `.ok` marker on disk (`ModelPresence.OnDisk`) | "Model on this phone" |
+| **Loaded** | residency level above `OnDisk` | internal only; never "indexed" |
+| **Indexed** | committed vector/text/face rows (`SearchSpaceCoverage.indexed`) | "N of M searchable" |
+| **Useful** | an indexed result the query actually returns | result grid only |
+
+`Skipped` work (a gate resolved it without a result, or the model was absent) is never `indexed`.
+`SearchCoverage` still carries the aggregate `total/visualIndexed/textIndexed/facesIndexed` for
+compatibility, but the sheet reads `SearchCoverage.space(IndexSpace.Visual/Text/Faces)`:
+
+- **Visual** — committed image vectors; queue depth from the ledger; verified search pack.
+- **Text** — committed OCR rows; `supported = false` when no OCR executor exists on this build.
+- **People** — committed face results; `consented = false` reads "Face grouping is off", not a
+  broken count. The model missing is a separate, later state.
+
+When the pack is verified but no vectors are committed while work is queued, both the line and the
+sheet say "Model on this phone · N queued" rather than "0 of N" looking stalled or complete. If the
+only remaining rows are skips from when the model was absent, the sheet says "resuming". A previous
+pass that skipped work because the model was absent is re-armed by the runtime
+(`rearmSkippedWork`), so those photos become searchable without re-enumerating the library.
+
+## 10. Tests
 `feature/search/src/test/` (JVM, Robolectric for UI). Run `./gradlew :feature:search:testDebugUnitTest`. Record or verify goldens with `:feature:search:recordRoborazziDebug` and `verifyRoborazziDebug` (written to `src/test/snapshots/search/`).
 | Test | Covers |
 |---|---|
-| `state/StateLogicTest` | `ResultMerge`, `Reformulator`, `CoverageLine`, date presets and labels, petal timing |
-| `state/SearchControllerTest` | supersession (≤1 active search), touched freeze, reformulations and Back, NotReady vs NoResults, scope-only, find similar, suggestions |
+| `state/StateLogicTest` | `ResultMerge`, `Reformulator`, `CoverageLine` (learning/queued/done/unavailable), per-space `coverageRows`, date presets and labels, petal timing |
+| `state/SearchControllerTest` | supersession (≤1 active search), touched freeze, reformulations and Back, NotReady vs NoResults, scope-only, find similar, suggestions, live coverage |
 | `explore/ExploreControllerTest` | row pairing, preview resolution, add, move and remove |
 | `ui/SearchRecompositionTest` | a coverage tick and a keystroke recompose no screen, grid or cell |
 | `ui/SearchScreenshotTest` | idle, scoped results, not ready, no results, model missing, evidence, filters, similar, Explore (plus edit), light and dark |
@@ -104,4 +138,12 @@ Both `onOpenSpace` and `onSetupSpace` for `ExploreSpaceKind.Collections` now pus
 `FoldersRoute(FoldersScope.Collections)` in `:app` (a separate entry above Explore), so the user
 lands on the Folders root's Collections tab rather than tab 0. Back returns to Explore, the physical
 Folders entry underneath keeps its own tab/scroll, and no fourth dock tab was added. Regression
-tests: `RootNavigationTest` in `:app`. Validation: awaiting the orchestrator's compile/test run.
+tests: `RootNavigationTest` in `:app`.
+
+## 11 November 2026 — device truth
+
+On a Pixel 11 Pro with 13,779 photos the Coverage sheet shows differentiated states (Visual "Model
+on this phone · N queued", Text "Not available on this build", People consent/pack state) and
+collapses the keyboard when it opens. The first real index run produced 42+ committed vectors, so
+the numbers move from 0. Remaining: full index and a real text-query result; live collection
+neighbors; per-space ETA.

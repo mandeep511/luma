@@ -18,6 +18,7 @@ import app.luma.core.ml.scheduler.NodeOutput
 import app.luma.core.ml.scheduler.QuantumKind
 import app.luma.core.ml.scheduler.QuantumScope
 import app.luma.core.ml.scheduler.QuantumSpec
+import app.luma.core.ml.scheduler.SkipReasons
 import app.luma.core.ml.vector.VectorIndex
 import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
@@ -71,9 +72,14 @@ class EmbedImageExecutor(
     override fun predictedNanos(batch: Int): Long = itemNanos() * batch
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
+        android.util.Log.i("LumaIndex", "EmbedImage.run items=${items.size}")
         val lease =
             scope.acquire(SlotIds.Semantic)
-                ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
+                ?: return items.map {
+                    android.util.Log.w("LumaIndex", "EmbedImage no lease -> skip ${it.fp.hex}")
+                    BulkOutcome.Skip(it.fp, SkipReasons.MODEL_ABSENT)
+                }
+        android.util.Log.i("LumaIndex", "EmbedImage lease acquired")
         try {
             val probe = textProbe ?: computeProbe(scope).also { textProbe = it }
             val out = ArrayList<BulkOutcome>(items.size)
@@ -108,8 +114,12 @@ class EmbedImageExecutor(
                                 )
                             ) {
                                 flight?.mark(item.fp.hex, "embed.image")
+                                android.util.Log.i("LumaIndex", "EmbedImage invoke ${item.asset.id.value}")
                                 synchronized(model) { model.embedImage(bytes) }
-                                    .also { flight?.clear() }
+                                    .also {
+                                        android.util.Log.i("LumaIndex", "EmbedImage done ${item.asset.id.value} dims=${it.size}")
+                                        flight?.clear()
+                                    }
                             }
                         val v =
                             app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims)
@@ -182,7 +192,7 @@ class DetectObjectsExecutor(
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
         val lease =
             scope.acquire(SlotIds.Objects)
-                ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
+                ?: return items.map { BulkOutcome.Skip(it.fp, SkipReasons.MODEL_ABSENT) }
         val size = model.inputSize
         val input = FloatPool.take(size * size * 3)
         try {
@@ -267,7 +277,7 @@ class DetectFacesExecutor(
             outcome(item) {
                 val faces =
                     tasks.detectFaces(scope, item.asset)
-                        ?: return@outcome BulkOutcome.Skip(item.fp, "model_absent")
+                        ?: return@outcome BulkOutcome.Skip(item.fp, SkipReasons.MODEL_ABSENT)
                 val minSide = MIN_FACE_PX / maxOf(item.asset.width, item.asset.height, 1).toFloat()
                 val good =
                     faces
@@ -305,7 +315,7 @@ class EmbedFacesExecutor(
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
         val lease =
             scope.acquire(SlotIds.FaceEmbed)
-                ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
+                ?: return items.map { BulkOutcome.Skip(it.fp, SkipReasons.MODEL_ABSENT) }
         try {
             val out = items.map { item ->
                 outcome(item) {

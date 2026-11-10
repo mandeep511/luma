@@ -91,6 +91,9 @@ data class CommittedImageRow(
     @ColumnInfo(name = "payload_ref") val sequence: Long,
 )
 
+/** One skip reason and how many assets still carry it for a node. */
+data class SkipReasonRow(val reason: String, val n: Int)
+
 @Dao
 interface LedgerDao {
     @Query("""
@@ -183,6 +186,24 @@ interface LedgerDao {
 
     @Query("SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state IN (0, 1)")
     suspend fun pending(node: String): Int
+
+    @Query(
+        """
+        UPDATE ml_work_item SET state = 0, skip_reason = NULL, lease_until = 0, updated_at = :now
+        WHERE node = :node AND state = 5 AND skip_reason IN (:reasons)
+        """
+    )
+    suspend fun requeueSkipped(node: String, reasons: List<String>, now: Long): Int
+
+    @Query(
+        """
+        SELECT w.skip_reason AS reason, COUNT(*) AS n
+        FROM ml_asset a JOIN ml_work_item w ON w.asset_fp = a.fp AND w.node = :node
+        WHERE w.state = 5 AND w.skip_reason IS NOT NULL
+        GROUP BY w.skip_reason
+        """
+    )
+    suspend fun skipReasons(node: String): List<SkipReasonRow>
 
     @Query(
         """

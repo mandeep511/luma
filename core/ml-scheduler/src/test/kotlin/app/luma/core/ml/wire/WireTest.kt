@@ -161,4 +161,21 @@ class WireTest {
         val st = RuntimeState.Disconnected.copy(connected = true, bulkRemaining = 12)
         assertEquals(st, Wire.decodeState(bb(Wire.encodeState(st))))
     }
+
+    @Test
+    fun coverageRoundTripKeepsSkippedPendingAndModelTruth() {
+        val c =
+            app.luma.core.ml.api.Coverage(
+                space = IndexSpace.Visual,
+                done = 3,
+                total = 10,
+                failed = 1,
+                skipped = 2,
+                pending = 4,
+                skippedForMissingModel = 2,
+                model = app.luma.core.ml.api.ModelPresence.OnDisk,
+                supported = true,
+            )
+        assertEquals(c, Wire.decodeCoverage(bb(Wire.encodeCoverage(c))))
+    }
 }

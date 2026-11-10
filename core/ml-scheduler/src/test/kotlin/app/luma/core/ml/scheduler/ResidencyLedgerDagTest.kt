@@ -195,6 +195,40 @@ class LedgerTest {
         ledger.complete(listOf(Completion(fp, "n", "k", 1, "d")))
         assertEquals(2, ledger.coverage("n").done)
     }
+
+    @Test
+    fun skippedWorkIsResolvedButNeverDone() = runTest {
+        val a = fingerprinted(1, "aa")
+        val b = fingerprinted(2, "bb")
+        ledger.seed(listOf(Seed(a, "n", "k", 1), Seed(b, "n", "k", 2)))
+        ledger.complete(listOf(Completion(a, "n", "k", 5, "d")))
+        ledger.skip(b, "n", "k", SkipReasons.MODEL_ABSENT)
+
+        val cov = ledger.coverage("n")
+        assertEquals(1, cov.done) // only real inference output
+        assertEquals(1, cov.skipped) // never counted as done
+        assertEquals(0, cov.failed)
+        assertEquals(2, cov.total)
+        assertEquals(2, cov.resolved)
+        assertEquals(1, cov.skippedByReason[SkipReasons.MODEL_ABSENT])
+        assertEquals(0, cov.pending)
+    }
+
+    @Test
+    fun requeueReArmsOnlyModelAbsentSkips() = runTest {
+        val a = fingerprinted(1, "aa")
+        val b = fingerprinted(2, "bb")
+        ledger.seed(listOf(Seed(a, "n", "k", 1), Seed(b, "n", "k", 2)))
+        ledger.skip(a, "n", "k", SkipReasons.MODEL_ABSENT)
+        ledger.skip(b, "n", "k", SkipReasons.NOT_TEXTY)
+
+        assertEquals(1, ledger.requeueSkipped("n", setOf(SkipReasons.MODEL_ABSENT)))
+        assertEquals(WorkState.Queued, ledger.get(a, "n")!!.state)
+        assertNull(ledger.get(a, "n")!!.skipReason)
+        // An intentional gate skip keeps its reason forever.
+        assertEquals(WorkState.Skipped, ledger.get(b, "n")!!.state)
+        assertEquals(SkipReasons.NOT_TEXTY, ledger.get(b, "n")!!.skipReason)
+    }
 }
 
 class DagTest {

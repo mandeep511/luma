@@ -59,7 +59,35 @@ public data class Completion(
     val outDigest: String?,
 )
 
-public data class CoverageCounts(val done: Int, val failed: Int, val total: Int)
+/**
+ * Outcome counts for one node. [done] is real inference output; [skipped] is work a gate resolved
+ * without a result (never "understood"); [pending] is queued or running work. [skippedByReason]
+ * keeps the gate reason so policy can tell a model-absence skip from an intentional one.
+ */
+public data class CoverageCounts(
+    val done: Int,
+    val failed: Int,
+    val total: Int,
+    val skipped: Int = 0,
+    val pending: Int = 0,
+    val skippedByReason: Map<String, Int> = emptyMap(),
+) {
+    /** No further scheduling needed (done, failed or an intentional skip). */
+    public val resolved: Int
+        get() = done + failed + skipped
+}
+
+/** Stable skip-reason vocabulary shared by the DAG gates, executors, ledger and requeue policy. */
+public object SkipReasons {
+    /** The slot's weights were absent when the item was claimed. Re-armed when they arrive. */
+    public const val MODEL_ABSENT: String = "model_absent"
+    /** Gate: EmbeddingGemma's text probe says the photo has no meaningful text. */
+    public const val NOT_TEXTY: String = "not_texty"
+    /** Gate: the face detector found no useful face. */
+    public const val NO_FACES: String = "no_faces"
+    /** The asset could not be read (revoked, moved, corrupt). Intentional, never re-armed. */
+    public const val UNREADABLE: String = "unreadable"
+}
 
 /**
  * Durable progress (section 1.6). Idempotent by `node_key`; leases expire after a crashed runner;
@@ -96,6 +124,15 @@ public interface WorkLedger {
 
     public suspend fun skip(fp: ContentFp, node: String, nodeKey: String, reason: String)
 
+    /**
+     * Returns skipped rows whose reason is one of [reasons] to Queued, clearing the reason.
+     * Used when the slot a skip was waiting on is now verified on disk. Intentional gate skips
+     * (`not_texty`, `no_faces`, `unreadable`) are never in that set and stay skipped.
+     *
+     * @return how many rows were re-armed.
+     */
+    public suspend fun requeueSkipped(node: String, reasons: Set<String>): Int
+
     /** Returns the resulting state (Queued for retry, Failed, or Quarantined). */
     public suspend fun fail(fp: ContentFp, node: String, crashAttributed: Boolean): WorkState
 
@@ -112,7 +149,7 @@ public interface WorkLedger {
 
     public suspend fun unfingerprintedCount(): Int
 
-    /** Distinct assets whose [node] row is done or skipped / failed or quarantined. */
+    /** Distinct assets by outcome for [node]; skips and failures are never reported as done. */
     public suspend fun coverage(node: String): CoverageCounts
 
     /** Highest committed payload ref for [node] (vector WAL recovery truncates past it). */
@@ -275,6 +312,23 @@ public class InMemoryLedger : WorkLedger {
                     )
         }
 
+    override suspend fun requeueSkipped(node: String, reasons: Set<String>): Int = mutex.withLock {
+        if (reasons.isEmpty()) return@withLock 0
+        var n = 0
+        for ((k, w) in items) {
+            if (w.node != node || w.state != WorkState.Skipped) continue
+            if (w.skipReason !in reasons) continue
+            items[k] =
+                w.copy(
+                    state = WorkState.Queued,
+                    skipReason = null,
+                    leaseUntilMillis = 0,
+                )
+            n++
+        }
+        n
+    }
+
     override suspend fun fail(fp: ContentFp, node: String, crashAttributed: Boolean): WorkState =
         mutex.withLock {
             val k = fp.hex to node
@@ -324,17 +378,27 @@ public class InMemoryLedger : WorkLedger {
     override suspend fun coverage(node: String): CoverageCounts = mutex.withLock {
         var done = 0
         var failed = 0
+        var skipped = 0
+        var pending = 0
+        val reasons = HashMap<String, Int>()
         for (a in assets.values) {
             val fp = a.fp ?: continue
-            when (items[fp.hex to node]?.state) {
-                WorkState.Done,
-                WorkState.Skipped -> done++
+            val item = items[fp.hex to node]
+            when (item?.state) {
+                WorkState.Done -> done++
                 WorkState.Failed,
                 WorkState.Quarantined -> failed++
-                else -> Unit
+                WorkState.Skipped -> {
+                    skipped++
+                    val reason = item?.skipReason
+                    if (reason != null) reasons[reason] = (reasons[reason] ?: 0) + 1
+                }
+                WorkState.Queued,
+                WorkState.Running -> pending++
+                null -> Unit
             }
         }
-        CoverageCounts(done, failed, assets.size)
+        CoverageCounts(done, failed, assets.size, skipped, pending, reasons)
     }
 
     override suspend fun maxPayloadRef(node: String): Long = mutex.withLock {

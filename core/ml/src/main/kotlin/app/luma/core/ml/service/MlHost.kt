@@ -66,8 +66,9 @@ class MlHost private constructor(private val context: Context) {
     private val costs = CostModel()
     private val runtimePrefs = SharedPrefsRuntimePrefs(context)
 
-    // Pixel 9 first: LiteRT-LM GPU backend for EmbeddingGemma (427 MB vs 694 MB on CPU).
-    private val embedding = EmbeddingGemmaSlot(packs, gpu = true)
+    // CPU is the reliable path on unqualified accelerators. The GPU backend needs per-device
+    // calibration; until that exists, a GPU load can stall admission and starve indexing.
+    private val embedding = EmbeddingGemmaSlot(packs, gpu = false)
     private val slots: List<ModelSlot> =
         listOf(
             embedding,
@@ -123,7 +124,7 @@ class MlHost private constructor(private val context: Context) {
                         semanticIndex,
                         costs,
                         flight,
-                        gpu = true,
+                        gpu = false,
                     ),
                     DetectObjectsExecutor(
                         ImageSource(context.contentResolver),
@@ -202,6 +203,8 @@ class MlHost private constructor(private val context: Context) {
     /** A model pack changed on disk (downloaded, verified, deleted). */
     fun refreshModels() {
         for (s in slots) residency.refreshDisk(s.id)
+        // Verified weights must re-arm work that was skipped while the slot was absent.
+        scope.launch(Dispatchers.IO) { runtime.rearmSkippedWork() }
     }
 
     companion object {

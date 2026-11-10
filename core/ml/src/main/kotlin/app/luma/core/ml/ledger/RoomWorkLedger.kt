@@ -158,6 +158,11 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         }
     }
 
+    override suspend fun requeueSkipped(node: String, reasons: Set<String>): Int {
+        if (reasons.isEmpty()) return 0
+        return dao.requeueSkipped(node, reasons.toList(), wall.millis())
+    }
+
     override suspend fun fail(fp: ContentFp, node: String, crashAttributed: Boolean): WorkState =
         db.withWriteTransaction {
             val cur = dao.item(fp.hex, node) ?: return@withWriteTransaction WorkState.Failed
@@ -199,12 +204,19 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
 
     override suspend fun unfingerprintedCount(): Int = dao.unfingerprintedCount()
 
-    override suspend fun coverage(node: String): CoverageCounts =
-        CoverageCounts(
+    override suspend fun coverage(node: String): CoverageCounts {
+        val skipped = dao.countAssetsIn(node, SKIPPED_STATES)
+        return CoverageCounts(
             done = dao.countAssetsIn(node, DONE_STATES),
             failed = dao.countAssetsIn(node, FAILED_STATES),
             total = dao.assetCount(),
+            skipped = skipped,
+            pending = dao.countAssetsIn(node, PENDING_STATES),
+            skippedByReason =
+                if (skipped > 0) dao.skipReasons(node).associate { it.reason to it.n }
+                else emptyMap(),
         )
+    }
 
     override suspend fun maxPayloadRef(node: String): Long = dao.maxPayloadRef(node) ?: -1L
 
@@ -222,8 +234,10 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
     suspend fun ref(asset: AssetId): AssetRef? = dao.asset(asset.value)?.toRef()
 
     private companion object {
-        val DONE_STATES = listOf(WorkState.Done.code, WorkState.Skipped.code)
+        val DONE_STATES = listOf(WorkState.Done.code)
         val FAILED_STATES = listOf(WorkState.Failed.code, WorkState.Quarantined.code)
+        val SKIPPED_STATES = listOf(WorkState.Skipped.code)
+        val PENDING_STATES = listOf(WorkState.Queued.code, WorkState.Running.code)
     }
 }
 

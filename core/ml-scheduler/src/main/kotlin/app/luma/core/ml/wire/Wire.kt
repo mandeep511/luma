@@ -22,6 +22,7 @@ import app.luma.core.ml.api.Mask
 import app.luma.core.ml.api.MlError
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
+import app.luma.core.ml.api.ModelPresence
 import app.luma.core.ml.api.ModelResidency
 import app.luma.core.ml.api.Partial
 import app.luma.core.ml.api.Priority
@@ -56,7 +57,7 @@ import java.nio.ByteOrder
  * stale `:ml` process surviving an update).
  */
 public object Wire {
-    public const val VERSION: Int = 3
+    public const val VERSION: Int = 4
 
     public fun encodeImageVectorPage(page: app.luma.core.ml.api.ImageVectorPage): ByteArray =
         WireWriter().apply {
@@ -372,18 +373,33 @@ public object Wire {
     }
 
     public fun encodeCoverage(c: Coverage): ByteArray =
-        WireWriter(16)
+        WireWriter(32)
             .apply {
                 byte(c.space.ordinal)
                 int(c.done)
                 int(c.total)
                 int(c.failed)
+                int(c.skipped)
+                int(c.pending)
+                int(c.skippedForMissingModel)
+                byte(c.model.ordinal)
+                bool(c.supported)
             }
             .toByteArray()
 
     public fun decodeCoverage(buf: ByteBuffer): Coverage {
         val rd = WireReader(buf)
-        return Coverage(IndexSpace.entries[rd.byte()], rd.int(), rd.int(), rd.int())
+        return Coverage(
+            IndexSpace.entries[rd.byte()],
+            rd.int(),
+            rd.int(),
+            rd.int(),
+            skipped = rd.int(),
+            pending = rd.int(),
+            skippedForMissingModel = rd.int(),
+            model = ModelPresence.entries[rd.byte()],
+            supported = rd.bool(),
+        )
     }
 
     /** Every AssetId a task references (the client resolves refs for these). */

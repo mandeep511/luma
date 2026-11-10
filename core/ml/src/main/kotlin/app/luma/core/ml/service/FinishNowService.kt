@@ -69,12 +69,11 @@ class FinishNowService : Service() {
 
     private fun start() {
         ensureChannel(this)
+        // Let the platform use the service's manifest-declared types
+        // (`mediaProcessing|dataSync`). Passing an explicit bit here was rejected on API 37 as
+        // "type none" even though the manifest declared it, which crashed "Finish now".
         val type =
-            when {
-                Build.VERSION.SDK_INT >= 35 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-                Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                else -> 0
-            }
+            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST else 0
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
@@ -95,8 +94,8 @@ class FinishNowService : Service() {
                         when {
                             s.bulkPhase == BulkPhase.Complete -> finish(Ending.Finished)
                             s.bulkPhase == BulkPhase.Paused -> finish(Ending.Paused)
-                            s.bulkPhase == BulkPhase.Waiting && s.waitingFor in STOPPING ->
-                                finish(Ending.Waiting(s.waitingFor))
+                            // A transient power/thermal wait must not cancel an in-flight model
+                            // load or a quantum. Keep the window and say why it is waiting.
                             else -> {
                                 val now = System.currentTimeMillis()
                                 if (now - lastPost >= 1_000) {

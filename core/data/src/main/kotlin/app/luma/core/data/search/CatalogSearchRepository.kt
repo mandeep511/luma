@@ -12,16 +12,22 @@ import app.luma.core.data.util.guarded
 import app.luma.core.data.util.throttleLatest
 import app.luma.core.database.LumaDatabase
 import app.luma.core.database.model.SearchRecentEntity
+import app.luma.core.ml.api.Coverage
+import app.luma.core.ml.api.ModelPresence
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.PersonId
 import app.luma.core.model.SearchCoverage
 import app.luma.core.model.SearchHit
+import app.luma.core.model.SearchModelState
 import app.luma.core.model.SearchPhase
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchResult
 import app.luma.core.model.SearchScope
+import app.luma.core.model.SearchSpaceCoverage
 import app.luma.core.model.SearchSuggestion
 import app.luma.core.model.SuggestionKind
+import app.luma.core.preferences.SettingKeys
+import app.luma.core.preferences.SettingsStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -37,7 +43,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,6 +62,8 @@ class CatalogSearchRepository(
     private val engine: SearchEngine,
     private val index: FlatVectorIndex,
     private val ml: MlGateway,
+    private val runtime: app.luma.core.ml.api.Ml,
+    private val settings: SettingsStore,
     private val clock: Clock,
     @ApplicationScope private val scope: CoroutineScope,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
@@ -135,11 +142,15 @@ class CatalogSearchRepository(
 
     private suspend fun coverageNow(): SearchCoverage =
         withContext(io) {
-            SearchCoverage(
+            buildCoverage(
                 total = mediaDao.visibleCount(),
-                visualIndexed = dao.observeVectorCount().first(),
-                textIndexed = dao.observeTextCount().first(),
-                facesIndexed = 0,
+                vectorRows = dao.observeVectorCount().first(),
+                textRows = dao.observeTextCount().first(),
+                visual = runtime.coverage(IndexSpace.Visual).value,
+                text = runtime.coverage(IndexSpace.Text).value,
+                faces = runtime.coverage(IndexSpace.Faces).value,
+                understanding = settings.observe(SettingKeys.AiUnderstandEnabled).value,
+                facesConsent = settings.observe(SettingKeys.AiFaces).value,
             )
         }
 
@@ -190,18 +201,117 @@ class CatalogSearchRepository(
     }
         .flowOn(io)
 
-    override fun observeCoverage(): Flow<SearchCoverage> =
-        combine(
+    /**
+     * One authoritative readiness stream for the Coverage sheet and the line under the field.
+     * Catalog counts say what is actually searchable; runtime [Coverage] says what is queued,
+     * failed or intentionally skipped and whether the slot's weights are verified. Consent is read
+     * from the same settings the indexer obeys, so People can say "off" honestly.
+     */
+    override fun observeCoverage(): Flow<SearchCoverage> {
+        val catalog =
+            combine(
                 mediaDao.observeVisibleCount(),
                 dao.observeVectorCount(),
                 dao.observeTextCount(),
-                ml.coverage(IndexSpace.Faces).map { it.done }.onStart { emit(0) },
-            ) { total, visual, text, faces ->
-                SearchCoverage(total, minOf(visual, total), minOf(text, total), minOf(faces, total))
+            ) { total, vectors, text -> Triple(total, vectors, text) }
+        val spaces =
+            combine(
+                runtime.coverage(IndexSpace.Visual),
+                runtime.coverage(IndexSpace.Text),
+                runtime.coverage(IndexSpace.Faces),
+            ) { visual, text, faces -> Triple(visual, text, faces) }
+        val consent =
+            combine(
+                settings.observe(SettingKeys.AiUnderstandEnabled),
+                settings.observe(SettingKeys.AiFaces),
+            ) { understanding, faces ->
+                understanding to faces
+            }
+        return combine(catalog, spaces, consent) { c, s, consentState ->
+                buildCoverage(
+                    total = c.first,
+                    vectorRows = c.second,
+                    textRows = c.third,
+                    visual = s.first,
+                    text = s.second,
+                    faces = s.third,
+                    understanding = consentState.first,
+                    facesConsent = consentState.second,
+                )
             }
             .distinctUntilChanged()
             .throttleLatest(COVERAGE_PERIOD_MS)
             .flowOn(io)
+    }
+
+    private fun buildCoverage(
+        total: Int,
+        vectorRows: Int,
+        textRows: Int,
+        visual: Coverage,
+        text: Coverage,
+        faces: Coverage,
+        understanding: Boolean,
+        facesConsent: Boolean,
+    ): SearchCoverage {
+        val visualIndexed = minOf(vectorRows, total).coerceAtLeast(0)
+        val textIndexed = minOf(textRows, total).coerceAtLeast(0)
+        val facesIndexed = minOf(faces.done, total).coerceAtLeast(0)
+        val spaces =
+            listOf(
+                SearchSpaceCoverage(
+                    space = IndexSpace.Visual,
+                    total = total,
+                    indexed = visualIndexed,
+                    failed = visual.failed,
+                    skipped = visual.skipped,
+                    queued = visual.pending,
+                    skippedForMissingModel = visual.skippedForMissingModel,
+                    model = modelOf(visual),
+                    consented = understanding,
+                    supported = visual.supported,
+                ),
+                SearchSpaceCoverage(
+                    space = IndexSpace.Text,
+                    total = total,
+                    indexed = textIndexed,
+                    failed = text.failed,
+                    skipped = text.skipped,
+                    queued = text.pending,
+                    skippedForMissingModel = text.skippedForMissingModel,
+                    model = modelOf(text),
+                    consented = understanding,
+                    // OCR has no executor on this build, but earlier text rows still count.
+                    supported = text.supported || textIndexed > 0,
+                ),
+                SearchSpaceCoverage(
+                    space = IndexSpace.Faces,
+                    total = total,
+                    indexed = facesIndexed,
+                    failed = faces.failed,
+                    skipped = faces.skipped,
+                    queued = faces.pending,
+                    skippedForMissingModel = faces.skippedForMissingModel,
+                    model = modelOf(faces),
+                    consented = facesConsent,
+                    supported = faces.supported,
+                ),
+            )
+        return SearchCoverage(
+            total = total,
+            visualIndexed = visualIndexed,
+            textIndexed = textIndexed,
+            facesIndexed = facesIndexed,
+            spaces = spaces,
+        )
+    }
+
+    private fun modelOf(c: Coverage): SearchModelState =
+        when (c.model) {
+            ModelPresence.OnDisk -> SearchModelState.OnDisk
+            ModelPresence.Missing -> SearchModelState.Missing
+            ModelPresence.Unknown -> SearchModelState.Unknown
+        }
 
     override fun observeRecent(): Flow<List<SearchQuery>> =
         dao.observeRecent(RECENT_KEEP)

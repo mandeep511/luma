@@ -186,7 +186,8 @@ public class AnalysisDag(
                         inputs = listOf(DETECT_FACES),
                         space = IndexSpace.Faces,
                         gate = { f ->
-                            if ((f[DETECT_FACES]?.get(FACT_FACES) ?: 0) > 0) null else "no_faces"
+                            if ((f[DETECT_FACES]?.get(FACT_FACES) ?: 0) > 0) null
+                            else SkipReasons.NO_FACES
                         },
                     ),
                     NodeDef(
@@ -196,7 +197,8 @@ public class AnalysisDag(
                         inputs = listOf(EMBED_IMAGE),
                         space = IndexSpace.Text,
                         gate = { f ->
-                            if ((f[EMBED_IMAGE]?.get(FACT_TEXTY) ?: 0) > 0) null else "not_texty"
+                            if ((f[EMBED_IMAGE]?.get(FACT_TEXTY) ?: 0) > 0) null
+                            else SkipReasons.NOT_TEXTY
                         },
                     ),
                 )

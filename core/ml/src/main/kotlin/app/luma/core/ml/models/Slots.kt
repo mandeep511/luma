@@ -53,6 +53,7 @@ class EmbeddingGemmaSlot(packs: ModelPackManager, private val gpu: Boolean) :
 
     override fun open() {
         val backend = if (gpu) LmBackend.GPU() else LmBackend.CPU()
+        android.util.Log.i("LumaIndex", "EmbeddingGemma.open begin gpu=$gpu")
         val e =
             EmbeddingEngine(
                 EmbeddingEngineConfig(
@@ -61,7 +62,13 @@ class EmbeddingGemmaSlot(packs: ModelPackManager, private val gpu: Boolean) :
                     visionBackend = backend,
                 )
             )
-        e.initialize()
+        try {
+            e.initialize()
+            android.util.Log.i("LumaIndex", "EmbeddingGemma.open done")
+        } catch (t: Throwable) {
+            android.util.Log.e("LumaIndex", "EmbeddingGemma.open failed", t)
+            throw t
+        }
         engine = e
     }
 
@@ -71,7 +78,9 @@ class EmbeddingGemmaSlot(packs: ModelPackManager, private val gpu: Boolean) :
     }
 
     override fun warmUp() {
+        android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp begin")
         embedText(QUERY_PREFIX + "warm up")
+        android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp done")
     }
 
     override fun embedText(text: String): FloatArray {

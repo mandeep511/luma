@@ -29,7 +29,12 @@ interface SearchRepository {
     /** Suggestions for the query field as the user types; cheap (catalog/name lookups only). */
     fun suggestions(prefix: String): Flow<List<SearchSuggestion>>
 
-    /** Readiness for the Coverage panel. Coarse updates, at most ~1 Hz. */
+    /**
+     * Readiness for the Coverage panel and the line under the field. Coarse updates, at most
+     * ~1 Hz. Per-space counts are real: `indexed` is committed searchable results, `queued` is
+     * durable work waiting now, and `skipped`/`failed` are never reported as understood. The same
+     * stream drives Settings through the shared indexing status.
+     */
     fun observeCoverage(): Flow<SearchCoverage>
 
     /** Recent committed queries, newest first (local only). */

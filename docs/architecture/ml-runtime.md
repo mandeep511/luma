@@ -133,7 +133,7 @@ CREATE TABLE ml_work_item (
   node          TEXT    NOT NULL,   -- 'detect.obj', 'embed.image', 'face.embed', 'ocr.latin', ...
   node_key      BLOB    NOT NULL,   -- hash(model_id@ver, preproc_ver, input node_keys) — §3.4
   state         INTEGER NOT NULL,   -- queued/running/done/failed/quarantined/skipped
-  skip_reason   TEXT,               -- 'no_faces', 'excluded_scope', 'too_small', ...
+  skip_reason   TEXT,               -- 'model_absent', 'no_faces', 'not_texty', 'too_small', ...
   attempts      INTEGER NOT NULL DEFAULT 0,
   lease_until   INTEGER,            -- ms; a crashed runner's lease expires
   payload_ref   INTEGER,            -- vector seq#, blob id, or NULL
@@ -146,6 +146,7 @@ CREATE INDEX ml_ready ON ml_work_item(state, node) WHERE state = 0;
 - **Idempotence:** a result is identified by `node_key`. Running the same item again overwrites the same row with an identical payload.
 - **Vectors are a WAL, Room is the commit point.** The vector bytes are appended to the segment file (fsync batched once per quantum, never per item). The Room transaction then sets `payload_ref = seq` and `state = done`. On recovery, any segment tail beyond the highest committed seq is truncated. A crash can therefore never produce a vector that Room doesn't know about, or a row that points at missing bytes.
 - **Leases:** a runner sets `lease_until = now + 60s` when it claims an item. Once a lease expires, the item can be claimed again (after process death, a WorkManager restart, and so on).
+- **Skip semantics (truthful coverage):** `skipped` is not `done`. A gate skip (`not_texty`, `no_faces`) or an unreadable asset is *resolved* for scheduling, but only a `done` row is evidence that a photo was understood. `model_absent` is a deferral, not a resolution: when that slot's pinned files are verified on disk again, `MlRuntime.rearmSkippedWork()` moves exactly those rows back to `queued` and keeps every other reason intact. Re-arming runs at runtime start, after a pack download callback (`refreshModels`) and on policy changes. The ledger exposes the same rule through `requeueSkipped(node, reasons)`.
 - **Crash attribution (poison pills):** before each `Invoke`/`Decode`, the runner writes the asset fp and backend id into a 4 KB mmap'd *flight recorder* file. A dirty mmap page survives a native SIGSEGV that kills the process. At startup, `ApplicationExitInfo` (API 30) separates LMK, crash and ANR exits. An item that was in flight during a native crash gets `attempts++`. After 2 crash-attributed attempts it becomes `quarantined`. If the same *delegate* crashes on 3 different assets, that delegate is disabled for that model and the model falls back to CPU (§9).
 
 ---
@@ -496,7 +497,13 @@ interface Ml {
     fun coverage(space: IndexSpace): StateFlow<Coverage>      // "Search ready for 8,240 of 12,300"
     val state: StateFlow<RuntimeState>                         // for overlay & settings
 }
+```
 
+`Coverage` separates `done` (real inference output), `failed`, `skipped`, `pending`, and the
+verified `model` presence. `understood` is `done` only; `complete` is the scheduling predicate
+(`done + failed + skipped >= total`) and must never be shown as "every photo is understood".
+
+```kotlin
 enum class Priority { Interactive, Visible, Speculative, Bulk, Opportunistic }
 
 sealed interface MlTask<R> {
