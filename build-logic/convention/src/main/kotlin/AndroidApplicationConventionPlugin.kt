@@ -27,12 +27,23 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                     sourceCompatibility = LUMA_JAVA_VERSION
                     targetCompatibility = LUMA_JAVA_VERSION
                 }
+                // Real WorkManager database tests need its merged Android bool resources.
+                testOptions { unitTests.isIncludeAndroidResources = true }
                 lint {
                     configureLumaLint()
                     // The app lints its whole dependency graph, so one baseline covers every
                     // module.
                     checkDependencies = true
                     baseline = file("lint-baseline.xml")
+                }
+                buildTypes.configureEach {
+                    if (name == "release" || name == "benchmark") {
+                        val telemetryRule =
+                            if (providers.gradleProperty("lumaTelemetry").orNull == "off")
+                                "telemetry-off.pro"
+                            else "telemetry-release.pro"
+                        proguardFiles(rootProject.file("core/telemetry/r8/$telemetryRule"))
+                    }
                 }
                 packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
             }

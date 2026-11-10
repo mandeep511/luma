@@ -13,7 +13,7 @@
         android:maxSdkVersion="32" />
     <!-- Unredacted EXIF location for photos the user can see. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
-    <!-- No INTERNET permission: everything is on-device. Add only with an explicit feature. -->
+    <!-- Network and ML foreground permissions merge from their feature modules. -->
 
     <!--
       allowBackup=false: the catalog is re-derivable and derived data (faces, vectors, OCR)
@@ -23,6 +23,7 @@
     <application
         android:name=".LumaApplication"
         android:allowBackup="false"
+        android:networkSecurityConfig="@xml/luma_network_security_config"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:enableOnBackInvokedCallback="true"
@@ -42,5 +43,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.reference"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/reference_paths" />
+        </provider>
+        <provider android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup" tools:node="merge">
+            <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />
+        </provider>
     </application>
 </manifest>

@@ -3,29 +3,98 @@ package app.luma.app
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import app.luma.app.di.AppGraph
 import app.luma.core.common.LumaTrace
 import app.luma.core.common.traceSection
+import app.luma.core.telemetry_android.AndroidTelemetry
+import app.luma.core.telemetry_android.TelemetryOptions
 import dev.zacsweers.metro.createGraphFactory
 
-class LumaApplication : Application() {
+class LumaApplication : Application(), androidx.work.Configuration.Provider {
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() =
+            androidx.work.Configuration.Builder()
+                .apply {
+                    if (::graph.isInitialized) setWorkerFactory(graph.generationWorkerFactory)
+                }
+                .build()
+
     /**
      * Process-wide DI graph. Construction only wires factories; every @SingleIn binding is created
      * on first use, so nothing heavy (database open, model load) happens at startup.
      */
+    val onboardingScope by lazy {
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+        )
+    }
+    val onboardingStore by lazy {
+        app.luma.feature.onboarding.AndroidOnboardingStore(this, onboardingScope)
+    }
+    val onboardingController by lazy {
+        app.luma.feature.onboarding.OnboardingController(
+            onboardingStore,
+            BuildConfig.VERSION_CODE.toLong(),
+        )
+    }
+
+    val searchSetup by lazy {
+        app.luma.app.ai.SearchSetupCoordinator(
+            graph.settingsStore,
+            app.luma.app.ai.WorkManagerSearchDownload(this),
+            { graph.indexingControl.resume() },
+            onboardingScope,
+        )
+    }
+    val aiConsentSink by lazy {
+        val preferences =
+            app.luma.feature.onboarding.ai.PreferencesAiConsentSink(
+                graph.settingsStore,
+                graph.indexingControl,
+                graph.peopleRepository,
+            )
+        object : app.luma.feature.onboarding.ai.AiConsentSink by preferences {
+            override suspend fun setSearchConsent(enabled: Boolean, allowMobileData: Boolean) =
+                searchSetup.setSearchConsent(enabled, allowMobileData)
+
+            override suspend fun resumeSearchConsent() = searchSetup.reconcile()
+        }
+    }
+
     lateinit var graph: AppGraph
         private set
 
     override fun onCreate() {
         super.onCreate()
+        if (Application.getProcessName().endsWith(":ml")) return
         LumaTrace.install(AndroidTracer)
         DebugHooks.onApplicationCreate(this)
         graph =
             traceSection("Luma.createGraph") { createGraphFactory<AppGraph.Factory>().create(this) }
+        searchSetup.start()
+        AndroidTelemetry.install(
+            this,
+            graph.metricGroups,
+            TelemetryOptions(debuggable = BuildConfig.DEBUG),
+        )
+        ProcessLifecycleOwner.get()
+            .lifecycle
+            .addObserver(
+                object : DefaultLifecycleObserver {
+                    override fun onStop(owner: LifecycleOwner) =
+                        AndroidTelemetry.onBackground(sync = true)
+                }
+            )
         registerComponentCallbacks(
             object : ComponentCallbacks2 {
                 // Drop prefetch, then shrink the thumbnail cache (pipeline contract).
-                override fun onTrimMemory(level: Int) = graph.thumbnailPipeline.onTrimMemory(level)
+                override fun onTrimMemory(level: Int) {
+                    graph.thumbnailPipeline.onTrimMemory(level)
+                    AndroidTelemetry.onTrimMemory(level)
+                }
 
                 override fun onConfigurationChanged(newConfig: Configuration) = Unit
 

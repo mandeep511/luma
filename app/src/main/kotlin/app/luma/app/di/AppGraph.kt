@@ -1,10 +1,15 @@
 package app.luma.app.di
 
 import android.content.Context
+import app.luma.app.navigation.CatalogPhotoPickerBroker
 import app.luma.core.data.LibrarySync
+import app.luma.core.data.generation.GenerationWorkerFactory
 import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.telemetry.MetricGroup
+import app.luma.feature.wardrobe.ui.RepositoryWardrobeImages
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
+import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metrox.viewmodel.ViewModelGraph
 
@@ -15,6 +20,18 @@ import dev.zacsweers.metrox.viewmodel.ViewModelGraph
  */
 @DependencyGraph(AppScope::class)
 interface AppGraph : ViewModelGraph {
+    val settingsStore: app.luma.core.preferences.SettingsStore
+    val indexingControl: app.luma.core.data.api.IndexingControl
+    val indexingStatus: app.luma.core.data.api.IndexingStatusSource
+    val peopleRepository: app.luma.core.data.api.PeopleRepository
+    val photoPicker: CatalogPhotoPickerBroker
+
+    val wardrobeImages: RepositoryWardrobeImages
+
+    val generationWorkerFactory: GenerationWorkerFactory
+
+    @Multibinds(allowEmpty = true) val metricGroups: Set<MetricGroup>
+
     val librarySync: LibrarySync
 
     val thumbnailPipeline: ThumbnailPipeline
