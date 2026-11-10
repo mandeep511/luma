@@ -1,9 +1,9 @@
 package app.luma.designsystem.component
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -165,14 +165,13 @@ private fun ThemeTile(
     val tick = colors.onAccent
     val border = colors.divider
     Column(
-        modifier
-            .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                interactionSource = null,
-                indication = LumaIndication(shape),
-                onClick = onClick,
-            ),
+        modifier.selectable(
+            selected = selected,
+            role = Role.RadioButton,
+            interactionSource = null,
+            indication = LumaIndication(shape),
+            onClick = onClick,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(
@@ -190,7 +189,8 @@ private fun ThemeTile(
                 val ringStroke = Stroke(2.dp.toPx())
                 val hair = Stroke(1.dp.toPx())
                 val badgeR = 10.dp.toPx()
-                val badgeC = Offset(size.width - badgeR - 6.dp.toPx(), size.height - badgeR - 6.dp.toPx())
+                val badgeC =
+                    Offset(size.width - badgeR - 6.dp.toPx(), size.height - badgeR - 6.dp.toPx())
                 val check =
                     Path().apply {
                         moveTo(badgeC.x - badgeR * 0.42f, badgeC.y + badgeR * 0.02f)
@@ -229,7 +229,9 @@ private fun ThemeTile(
         Spacer(Modifier.height(8.dp))
         LumaText(
             label,
-            style = if (selected) LumaTheme.typography.controlSmall else LumaTheme.typography.controlSmallRegular,
+            style =
+                if (selected) LumaTheme.typography.controlSmall
+                else LumaTheme.typography.controlSmallRegular,
             color = colors.content,
             maxLines = 2,
         )
@@ -272,9 +274,9 @@ private fun DrawScope.drawThemePreview(scheme: LumaColors) {
 // Grid density picker (settings.md 2.1)
 
 /**
- * Appearance › Photos per row: a live 132dp preview of the real grid shape (gutter and inset of
- * the photo grid, square cells) above a segmented control. The preview reads the column count in
- * draw, so changing it redraws one Spacer; tiles are never recreated.
+ * Appearance › Photos per row: a live 132dp preview of the real grid shape (gutter and inset of the
+ * photo grid, square cells) above a segmented control. The preview reads the column count in draw,
+ * so changing it redraws one Spacer; tiles are never recreated.
  *
  * @param options column counts, e.g. 2, 3, 4, 5.
  * @param labels segment labels, one per option.
@@ -355,8 +357,8 @@ object LumaBatteryThresholdMath {
 
 /**
  * Photo understanding › On battery, keep going above (settings.md 2.3). The control is a battery:
- * the region that may be spent is filled sand (threshold to 100%), the region kept is hatched
- * (20% to threshold, light hatch), the fixed floor (0 to 20%) is a denser hatch, and the current
+ * the region that may be spent is filled sand (threshold to 100%), the region kept is hatched (20%
+ * to threshold, light hatch), the fixed floor (0 to 20%) is a denser hatch, and the current
  * [charge] is a marker on the body. Hatch versus fill, not colour, carries the meaning; the legend
  * says so in words.
  *
@@ -366,8 +368,8 @@ object LumaBatteryThresholdMath {
  * - [onValueChange] runs only when the value crosses a detent (so the sentence and estimate update
  *   then, never per move); [onValueChangeFinished] runs on drag end: persist there.
  * - Disabled (Only while charging is on): 45% opacity, not focusable, no input.
- * - Accessibility: slider semantics (range 20..90, 6 steps, "Keeps going above 50 percent"),
- *   arrow keys step 10, Home and End go to 20 and 90.
+ * - Accessibility: slider semantics (range 20..90, 6 steps, "Keeps going above 50 percent"), arrow
+ *   keys step 10, Home and End go to 20 and 90.
  *
  * Performance: the drag position is a float state local to the control, read in draw (fill and
  * hatch boundary) and in the knob's graphics layer (translation). Bounds are measured in layout,
@@ -465,10 +467,9 @@ fun LumaBatteryThreshold(
     val marker = colors.content
 
     Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+        modifier.fillMaxWidth().padding(horizontal = 16.dp).graphicsLayer {
+            alpha = if (enabled) 1f else 0.45f
+        }
     ) {
         Box(
             Modifier.fillMaxWidth()
@@ -479,7 +480,8 @@ fun LumaBatteryThreshold(
                     progressBarRangeInfo =
                         ProgressBarRangeInfo(
                             value.toFloat(),
-                            LumaBatteryThresholdMath.MIN.toFloat()..LumaBatteryThresholdMath.MAX.toFloat(),
+                            LumaBatteryThresholdMath.MIN.toFloat()..LumaBatteryThresholdMath.MAX
+                                    .toFloat(),
                             steps = LumaBatteryThresholdMath.STEPS,
                         )
                     if (enabled) {
@@ -573,11 +575,18 @@ fun LumaBatteryThreshold(
                         val innerPath =
                             Path().apply {
                                 addRoundRect(
-                                    RoundRect(innerLeft, innerTop, innerLeft + innerW, innerTop + innerH, innerRadius)
+                                    RoundRect(
+                                        innerLeft,
+                                        innerTop,
+                                        innerLeft + innerW,
+                                        innerTop + innerH,
+                                        innerRadius,
+                                    )
                                 )
                             }
                         val lightHatch = hatchPath(innerLeft, innerTop, innerW, innerH, 7.dp.toPx())
-                        val denseHatch = hatchPath(innerLeft, innerTop, innerW, innerH, 3.5.dp.toPx())
+                        val denseHatch =
+                            hatchPath(innerLeft, innerTop, innerW, innerH, 3.5.dp.toPx())
                         val hatchStroke = Stroke(1.dp.toPx())
                         val outlineStroke = Stroke(line)
                         val thresholdW = 2.dp.toPx()
@@ -595,14 +604,25 @@ fun LumaBatteryThreshold(
                                 size = Size(nubW, nubH),
                                 cornerRadius = CornerRadius(2.dp.toPx()),
                             )
-                            val floorX = innerLeft + innerW * (LumaBatteryThresholdMath.FLOOR / 100f)
+                            val floorX =
+                                innerLeft + innerW * (LumaBatteryThresholdMath.FLOOR / 100f)
                             val thresholdX = innerLeft + innerW * fraction
                             clipPath(innerPath) {
                                 clipRect(right = floorX) {
-                                    drawPath(denseHatch, hatchColor, alpha = 0.75f, style = hatchStroke)
+                                    drawPath(
+                                        denseHatch,
+                                        hatchColor,
+                                        alpha = 0.75f,
+                                        style = hatchStroke,
+                                    )
                                 }
                                 clipRect(left = floorX, right = thresholdX) {
-                                    drawPath(lightHatch, hatchColor, alpha = 0.6f, style = hatchStroke)
+                                    drawPath(
+                                        lightHatch,
+                                        hatchColor,
+                                        alpha = 0.6f,
+                                        style = hatchStroke,
+                                    )
                                 }
                                 drawRect(
                                     sand,
@@ -646,11 +666,19 @@ fun LumaBatteryThreshold(
         Row(verticalAlignment = Alignment.CenterVertically) {
             HatchSwatch(hatchColor)
             Spacer(Modifier.width(6.dp))
-            LumaText(waitsLabel, style = LumaTheme.typography.caption, color = colors.contentSecondary)
+            LumaText(
+                waitsLabel,
+                style = LumaTheme.typography.caption,
+                color = colors.contentSecondary,
+            )
             Spacer(Modifier.width(16.dp))
             Spacer(Modifier.size(12.dp).background(sand, LumaTheme.shapes.check))
             Spacer(Modifier.width(6.dp))
-            LumaText(keepsLabel, style = LumaTheme.typography.caption, color = colors.contentSecondary)
+            LumaText(
+                keepsLabel,
+                style = LumaTheme.typography.caption,
+                color = colors.contentSecondary,
+            )
         }
     }
 }
@@ -688,7 +716,11 @@ private fun BatteryKnob(
             }
             .background(colors.surface, LumaTheme.shapes.circle)
             .drawBehind {
-                drawCircle(colors.accent, this.size.minDimension / 2f - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                drawCircle(
+                    colors.accent,
+                    this.size.minDimension / 2f - 0.75.dp.toPx(),
+                    style = Stroke(1.5.dp.toPx()),
+                )
             }
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
@@ -715,7 +747,12 @@ private fun BatteryTicks() {
     val color = LumaTheme.colors.contentSecondary
     Layout(
         content = {
-            for (pct in 0..100 step 20) LumaText("$pct%", style = style, color = color, maxLines = 1)
+            for (pct in 0..100 step 20) LumaText(
+                "$pct%",
+                style = style,
+                color = color,
+                maxLines = 1,
+            )
         },
         modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
     ) { measurables, constraints ->
@@ -851,9 +888,9 @@ fun LumaSentenceValue(
 
 /**
  * The spending block (settings.md 2.4): sentence lines ([LumaSentenceValue]) in [content], then a
- * 6dp meter (`scaleX` = [spent], spent / limit, read in the graphics layer) and the caption
- * ("$0.84 spent this month · resets 1 Nov · counted on this phone"). Pass `spent = null` when
- * there is no limit (no meter).
+ * 6dp meter (`scaleX` = [spent], spent / limit, read in the graphics layer) and the caption ("$0.84
+ * spent this month · resets 1 Nov · counted on this phone"). Pass `spent = null` when there is no
+ * limit (no meter).
  */
 @Composable
 fun LumaSpendSentence(
@@ -869,11 +906,7 @@ fun LumaSpendSentence(
         content()
         if (spent != null) {
             Spacer(Modifier.height(10.dp))
-            Box(
-                Modifier.fillMaxWidth()
-                    .height(6.dp)
-                    .background(track, LumaTheme.shapes.pill)
-            ) {
+            Box(Modifier.fillMaxWidth().height(6.dp).background(track, LumaTheme.shapes.pill)) {
                 Spacer(
                     Modifier.fillMaxSize()
                         .graphicsLayer {
@@ -918,7 +951,12 @@ fun LumaMoneySheet(
     canIncrement: Boolean = true,
     canDecrement: Boolean = true,
 ) {
-    LumaBottomSheet(visible = visible, onDismissRequest = onDismissRequest, modifier = modifier, title = title) {
+    LumaBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        title = title,
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -958,7 +996,11 @@ fun LumaMoneySheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             presets.forEachIndexed { i, label ->
-                LumaFilterChip(label = label, selected = i == selectedPreset, onSelectedChange = { onPreset(i) })
+                LumaFilterChip(
+                    label = label,
+                    selected = i == selectedPreset,
+                    onSelectedChange = { onPreset(i) },
+                )
             }
         }
         Row(
@@ -981,8 +1023,8 @@ fun LumaMoneySheet(
 /**
  * One reference slot (3:4, 12dp radius): the photo with an optional quality [badge] ("Head to
  * toe"), the slot name, a caption (date or "Optional") and Replace / Remove text buttons; an empty
- * slot is a dashed frame with a plus that calls [onAdd]. Lay several out with
- * [LumaReferenceSlots] and `Modifier.weight(1f)`.
+ * slot is a dashed frame with a plus that calls [onAdd]. Lay several out with [LumaReferenceSlots]
+ * and `Modifier.weight(1f)`.
  */
 @Composable
 fun LumaReferenceSlot(
@@ -1015,7 +1057,13 @@ fun LumaReferenceSlot(
                         .drawWithCache {
                             val w = 1.dp.toPx()
                             val stroke =
-                                Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
+                                Stroke(
+                                    w,
+                                    pathEffect =
+                                        PathEffect.dashPathEffect(
+                                            floatArrayOf(6.dp.toPx(), 4.dp.toPx())
+                                        ),
+                                )
                             val r = CornerRadius(radius.toPx())
                             onDrawBehind {
                                 drawRoundRect(
@@ -1029,19 +1077,32 @@ fun LumaReferenceSlot(
                         }
                         .then(
                             if (onAdd != null)
-                                Modifier.lumaClickable(shape = shape, onClickLabel = addContentDescription, onClick = onAdd)
+                                Modifier.lumaClickable(
+                                        shape = shape,
+                                        onClickLabel = addContentDescription,
+                                        onClick = onAdd,
+                                    )
                                     .semantics { contentDescription = addContentDescription }
                             else Modifier
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    LumaIcon(LumaIcons.Plus, contentDescription = null, tint = colors.contentSecondary)
+                    LumaIcon(
+                        LumaIcons.Plus,
+                        contentDescription = null,
+                        tint = colors.contentSecondary,
+                    )
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
         LumaText(label, style = LumaTheme.typography.controlSmall, maxLines = 2)
-        LumaText(caption, style = LumaTheme.typography.caption, color = colors.contentSecondary, maxLines = 1)
+        LumaText(
+            caption,
+            style = LumaTheme.typography.caption,
+            color = colors.contentSecondary,
+            maxLines = 1,
+        )
         if (photo != null && (onReplace != null || onRemove != null)) {
             FlowRow {
                 if (onReplace != null) {
@@ -1138,10 +1199,9 @@ fun rememberLumaCheckSequenceState(labels: List<String>): LumaCheckSequenceState
 @Composable
 fun LumaCheckSequence(state: LumaCheckSequenceState, modifier: Modifier = Modifier) {
     Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+        },
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         state.steps.forEach { CheckStepRow(it) }
@@ -1160,12 +1220,16 @@ private fun CheckStepRow(step: LumaCheckStep) {
             LumaText(
                 step.text,
                 style = LumaTheme.typography.body,
-                color = if (status == LumaCheckStatus.Pending) colors.contentSecondary else colors.content,
+                color =
+                    if (status == LumaCheckStatus.Pending) colors.contentSecondary
+                    else colors.content,
             )
             step.detail?.let {
                 LumaText(it, style = LumaTheme.typography.caption, color = colors.contentSecondary)
             }
-            step.actionLabel?.let { label -> LumaLinkButton(label, onClick = { step.onAction?.invoke() }) }
+            step.actionLabel?.let { label ->
+                LumaLinkButton(label, onClick = { step.onAction?.invoke() })
+            }
         }
     }
 }
@@ -1206,7 +1270,12 @@ private fun CheckGlyph(status: LumaCheckStatus) {
                     when (status) {
                         LumaCheckStatus.Pending -> drawCircle(divider, r - sw / 2f, style = ring)
                         LumaCheckStatus.Running ->
-                            drawCircle(divider, r - sw / 2f, style = ring, alpha = if (reduced) 0.5f else 1f)
+                            drawCircle(
+                                divider,
+                                r - sw / 2f,
+                                style = ring,
+                                alpha = if (reduced) 0.5f else 1f,
+                            )
                         LumaCheckStatus.Pass -> {
                             drawCircle(success, r)
                             drawPath(check, mark, style = markStroke)
@@ -1215,7 +1284,13 @@ private fun CheckGlyph(status: LumaCheckStatus) {
                         LumaCheckStatus.Fail -> {
                             drawCircle(if (status == LumaCheckStatus.Fail) error else accent, r)
                             val x = size.width / 2f
-                            drawLine(mark, Offset(x, size.height * 0.26f), Offset(x, size.height * 0.58f), sw, StrokeCap.Round)
+                            drawLine(
+                                mark,
+                                Offset(x, size.height * 0.26f),
+                                Offset(x, size.height * 0.58f),
+                                sw,
+                                StrokeCap.Round,
+                            )
                             drawCircle(mark, sw * 0.7f, Offset(x, size.height * 0.74f))
                         }
                     }
@@ -1232,7 +1307,15 @@ private fun CheckGlyph(status: LumaCheckStatus) {
                         val stroke = Stroke(sw, cap = StrokeCap.Round)
                         val arcSize = Size(size.width - sw, size.height - sw)
                         onDrawBehind {
-                            drawArc(accent, 0f, 100f, false, Offset(sw / 2f, sw / 2f), arcSize, style = stroke)
+                            drawArc(
+                                accent,
+                                0f,
+                                100f,
+                                false,
+                                Offset(sw / 2f, sw / 2f),
+                                arcSize,
+                                style = stroke,
+                            )
                         }
                     }
             )

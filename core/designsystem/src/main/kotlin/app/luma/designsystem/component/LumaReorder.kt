@@ -55,8 +55,8 @@ import kotlinx.coroutines.launch
  * with stable keys: in a `LazyColumn` give neighbours `Modifier.animateItem(placementSpec =
  * LumaLensDefaults.itemPlacement(motion))`, or use [LumaReorderList] for a plain column.
  *
- * Only [draggingKey] is composition state (it changes at drag start and end); the offset is read
- * in graphics layers only.
+ * Only [draggingKey] is composition state (it changes at drag start and end); the offset is read in
+ * graphics layers only.
  */
 @Stable
 class LumaReorderState internal constructor(private val onMoveState: () -> (Int, Int) -> Unit) {
@@ -111,15 +111,14 @@ class LumaReorderState internal constructor(private val onMoveState: () -> (Int,
     fun end(scope: CoroutineScope, motion: LumaMotion) {
         if (draggingKey == null) return
         settleJob?.cancel()
-        settleJob =
-            scope.launch {
-                try {
-                    animate(offset, 0f, 0f, motion.spatial(LumaSprings.carry)) { v, _ -> offset = v }
-                } finally {
-                    offset = 0f
-                    draggingKey = null
-                }
+        settleJob = scope.launch {
+            try {
+                animate(offset, 0f, 0f, motion.spatial(LumaSprings.carry)) { v, _ -> offset = v }
+            } finally {
+                offset = 0f
+                draggingKey = null
             }
+        }
     }
 
     /** Keyboard and TalkBack: moves [index] by one ([up] or down) within [first]..[last]. */
@@ -151,9 +150,9 @@ fun Modifier.lumaReorderItem(state: LumaReorderState, key: Any): Modifier =
 
 /**
  * A provider-style reorder row (settings.md 2.4): 72dp, a 28dp numbered circle (the order of
- * trying), the name with an optional tag ("not encrypted"), a status line with a shape-coded
- * [dot], and a 48dp drag handle. Pinned rows ([movable] false, "This phone") show no handle.
- * Keyboard: the handle takes Up and Down. TalkBack: custom actions "Move up" and "Move down".
+ * trying), the name with an optional tag ("not encrypted"), a status line with a shape-coded [dot],
+ * and a 48dp drag handle. Pinned rows ([movable] false, "This phone") show no handle. Keyboard: the
+ * handle takes Up and Down. TalkBack: custom actions "Move up" and "Move down".
  *
  * @param index this row's position in the list; [first]..[last] is the movable range.
  */

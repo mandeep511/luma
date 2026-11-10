@@ -73,7 +73,11 @@ suspend fun <T, V : AnimationVector> Animatable<T, V>.lensAnimateTo(
  * goes straight into [LumaSprings.carry]. Use [LumaLens.commits] / [LumaLens.nearestStop] on the
  * projected position to pick [target] first.
  */
-suspend fun Animatable<Float, AnimationVector1D>.carryTo(target: Float, velocityPerSecond: Float, motion: LumaMotion) {
+suspend fun Animatable<Float, AnimationVector1D>.carryTo(
+    target: Float,
+    velocityPerSecond: Float,
+    motion: LumaMotion,
+) {
     if (motion.reduced) {
         snapTo(target)
         return
@@ -117,9 +121,9 @@ enum class LumaArrival {
  * false. Use it for arriving screens and results ([LumaArrival.Breath], [LumaArrival.Result]),
  * items restored by Undo ([LumaArrival.Restore]) and items being trashed (`visible = false`).
  *
- * One modifier node: the progress lives in the node and is read only in its placement layer, so
- * the animation invalidates that layer alone. On lazy-item reuse it snaps (arrivals never replay
- * during scroll). [delayMillis] staggers arrivals (for example [LumaLens.rippleDelayMillis]).
+ * One modifier node: the progress lives in the node and is read only in its placement layer, so the
+ * animation invalidates that layer alone. On lazy-item reuse it snaps (arrivals never replay during
+ * scroll). [delayMillis] staggers arrivals (for example [LumaLens.rippleDelayMillis]).
  *
  * @param quickExit lose focus on [LumaSprings.lock] (a dropped result) instead of
  *   [LumaSprings.focus] (a trashed item).
@@ -129,7 +133,8 @@ fun Modifier.lumaArrival(
     arrival: LumaArrival = LumaArrival.Breath,
     delayMillis: Int = 0,
     quickExit: Boolean = false,
-): Modifier = this then FocusElement(visible, arrival, delayMillis, quickExit, animateOnAttach = true)
+): Modifier =
+    this then FocusElement(visible, arrival, delayMillis, quickExit, animateOnAttach = true)
 
 /**
  * Develop (motion.md 1.3 and 8h): the sharp layer fades in over the soft one when [developed] turns
@@ -142,8 +147,8 @@ fun Modifier.lumaDevelop(developed: Boolean): Modifier =
 
 /**
  * Externally driven focus: alpha = progress, scale = lerp([fromScale], 1, progress), read in the
- * graphics layer only. Use when one progress drives several things (the open transition's chrome,
- * a rack-focus tab switch).
+ * graphics layer only. Use when one progress drives several things (the open transition's chrome, a
+ * rack-focus tab switch).
  */
 fun Modifier.lumaFocus(progress: () -> Float, fromScale: Float = 1.015f): Modifier = graphicsLayer {
     val p = progress()
@@ -239,14 +244,16 @@ private class FocusNode(
             }
         exiting = !toVisible
         val target = if (toVisible) 1f else 0f
-        job =
-            coroutineScope.launch {
-                if (delay > 0) delay(delay.toLong())
-                animate(progress, target, 0f, spec) { v, _ -> progress = v }
-            }
+        job = coroutineScope.launch {
+            if (delay > 0) delay(delay.toLong())
+            animate(progress, target, 0f, spec) { v, _ -> progress = v }
+        }
     }
 
-    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0, layerBlock = layerBlock)
@@ -258,8 +265,8 @@ private class FocusNode(
 
 /**
  * FLIP reflow for a custom grid or a non-lazy layout: one frame clock drives every moved item's
- * translation from its old place to its new one on a critically damped spring, staggered in
- * reading order, with no coroutine or `Animatable` per item.
+ * translation from its old place to its new one on a critically damped spring, staggered in reading
+ * order, with no coroutine or `Animatable` per item.
  *
  * 1. After the layout change (one read, one layout), call [clear], then [set] for each moved item:
  *    its slot (a small int the caller owns, for example the visible index), the delta from the new
@@ -306,9 +313,11 @@ class LumaFlipState(val capacity: Int = 128) {
     }
 
     /** Current translation of [slot] (px). Allocation-free; call from a graphics layer block. */
-    fun translationX(slot: Int): Float = if (slot !in 0 until capacity) 0f else dx[slot] * remaining(slot)
+    fun translationX(slot: Int): Float =
+        if (slot !in 0 until capacity) 0f else dx[slot] * remaining(slot)
 
-    fun translationY(slot: Int): Float = if (slot !in 0 until capacity) 0f else dy[slot] * remaining(slot)
+    fun translationY(slot: Int): Float =
+        if (slot !in 0 until capacity) 0f else dy[slot] * remaining(slot)
 
     private fun remaining(slot: Int): Float {
         val t = elapsed
@@ -332,7 +341,8 @@ class LumaFlipState(val capacity: Int = 128) {
         this.stiffness = stiffness
         try {
             elapsed = 0f
-            val total = startDelayMillis + maxDelay + LumaLens.criticalRestSeconds(stiffness) * 1000f
+            val total =
+                startDelayMillis + maxDelay + LumaLens.criticalRestSeconds(stiffness) * 1000f
             val start = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
@@ -400,7 +410,11 @@ enum class LumaBackSurface {
  * tests plus one graphics-layer applier. Reduced motion: no scale or travel, opacity 1 to 0.8.
  */
 object LumaPredictiveBackMapping {
-    fun surfaceScale(surface: LumaBackSurface, progress: Float, tokens: LumaPredictiveBackTokens): Float {
+    fun surfaceScale(
+        surface: LumaBackSurface,
+        progress: Float,
+        tokens: LumaPredictiveBackTokens,
+    ): Float {
         val p = progress.coerceIn(0f, 1f)
         val atFull =
             when (surface) {

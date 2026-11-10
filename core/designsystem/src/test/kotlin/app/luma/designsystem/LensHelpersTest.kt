@@ -1,5 +1,8 @@
 package app.luma.designsystem
 
+import androidx.compose.animation.core.SnapSpec
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.ui.geometry.Rect
 import app.luma.designsystem.component.LumaBarSeries
 import app.luma.designsystem.component.LumaBatteryThresholdMath
@@ -24,9 +27,6 @@ import app.luma.designsystem.theme.LumaLens
 import app.luma.designsystem.theme.LumaMotion
 import app.luma.designsystem.theme.LumaPredictiveBackTokens
 import app.luma.designsystem.theme.LumaSprings
-import androidx.compose.animation.core.SnapSpec
-import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.TweenSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,7 +68,12 @@ class LensHelpersTest {
         }
         // About 2% left at the table's 300ms settle.
         assertEquals(0.02f, LumaLens.criticalRemaining(0.3f, LumaSprings.GLIDE), 0.01f)
-        assertTrue(LumaLens.criticalRemaining(LumaLens.criticalRestSeconds(LumaSprings.GLIDE), LumaSprings.GLIDE) < 0.001f)
+        assertTrue(
+            LumaLens.criticalRemaining(
+                LumaLens.criticalRestSeconds(LumaSprings.GLIDE),
+                LumaSprings.GLIDE,
+            ) < 0.001f
+        )
     }
 
     @Test
@@ -93,7 +98,19 @@ class LensHelpersTest {
     @Test
     fun lensRolesReplaceTweens() {
         val full = LumaMotion()
-        for (spec in listOf(full.tab, full.dockSwitch, full.sheetEnter, full.sheetExit, full.snackbarEnter, full.snackbarExit, full.datePillIn, full.datePillOut, full.toggle, full.predictiveBackCancel)) {
+        for (spec in
+            listOf(
+                full.tab,
+                full.dockSwitch,
+                full.sheetEnter,
+                full.sheetExit,
+                full.snackbarEnter,
+                full.snackbarExit,
+                full.datePillIn,
+                full.datePillOut,
+                full.toggle,
+                full.predictiveBackCancel,
+            )) {
             assertTrue("$spec is a spring", spec is SpringSpec<Float>)
             assertEquals(1f, (spec as SpringSpec<Float>).dampingRatio, 0f)
         }
@@ -107,7 +124,8 @@ class LensHelpersTest {
 
     @Test
     fun snapshotsCropFitAndLerp() {
-        val tile = LumaSharedMedia.tile(LumaMediaSnapshot(), Rect(0f, 0f, 100f, 100f), 400f, 200f, 8f)
+        val tile =
+            LumaSharedMedia.tile(LumaMediaSnapshot(), Rect(0f, 0f, 100f, 100f), 400f, 200f, 8f)
         // A 2:1 photo covers a square tile: 200 wide, centred.
         assertEquals(-50f, tile.imageLeft, 1e-3f)
         assertEquals(200f, tile.imageWidth, 1e-3f)

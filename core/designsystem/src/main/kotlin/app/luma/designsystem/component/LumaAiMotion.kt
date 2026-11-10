@@ -49,8 +49,8 @@ import kotlinx.coroutines.flow.collectLatest
  * It runs only while work the user is waiting on runs; background work never uses it. Reduced
  * motion: a static sparkle (pair it with the determinate [LumaAiHairline]).
  *
- * [glint] adds the brand's one "magic" moment: when an AI result lands, call
- * [LumaGlintState.play] and one band of light crosses the glyph, masked to its shape, once.
+ * [glint] adds the brand's one "magic" moment: when an AI result lands, call [LumaGlintState.play]
+ * and one band of light crosses the glyph, masked to its shape, once.
  * [app.luma.designsystem.foundation.LumaGlintPolicy] keeps it rare: never looping, never twice
  * within a few seconds anywhere in the app, never under reduced motion.
  *
@@ -211,9 +211,9 @@ private fun sparkleSmallStar(unit: Float): Path {
 
 /**
  * The AI progress hairline (motion.md 8g): a 2dp bronze line under the search field, `scaleX` from
- * its start edge. Each new [progress] value (quantise it upstream to the visible step, at most
- * 4 Hz) is eased toward on [LumaSprings.drift], so it never steps. Read in the graphics layer only:
- * a tick never recomposes. When [complete] turns true it fills, then fades on drift.
+ * its start edge. Each new [progress] value (quantise it upstream to the visible step, at most 4
+ * Hz) is eased toward on [LumaSprings.drift], so it never steps. Read in the graphics layer only: a
+ * tick never recomposes. When [complete] turns true it fills, then fades on drift.
  */
 @Composable
 fun LumaAiHairline(

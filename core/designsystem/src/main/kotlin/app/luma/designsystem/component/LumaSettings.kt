@@ -84,8 +84,8 @@ import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LocalLumaColors
 import app.luma.designsystem.theme.LocalLumaMotion
 import app.luma.designsystem.theme.LumaColors
-import app.luma.designsystem.theme.LumaElevationLevel
 import app.luma.designsystem.theme.LumaEasing
+import app.luma.designsystem.theme.LumaElevationLevel
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
 import kotlinx.coroutines.Job
@@ -491,7 +491,9 @@ object LumaHighlightDefaults {
         return when {
             t < 0f || t >= DURATION_MILLIS -> 0f
             t <= hold -> WASH_ALPHA
-            else -> WASH_ALPHA * (1f - LumaEasing.Standard.transform((t - hold) / (DURATION_MILLIS - hold)))
+            else ->
+                WASH_ALPHA *
+                    (1f - LumaEasing.Standard.transform((t - hold) / (DURATION_MILLIS - hold)))
         }
     }
 
@@ -513,9 +515,9 @@ object LumaHighlightDefaults {
 
 /**
  * Deep-link landing highlight (settings.md 1.5): a sand wash under the row (0.9, holding for the
- * first 55%, fading out by 2600ms) and a 2dp inset bronze ring that fades in (0.98 to 1), holds
- * and fades. Plays once each time [key] changes to a non-null value (the deep link's id); null
- * draws nothing. Reduced motion: a static wash at 0.7 and the ring for 3.2s.
+ * first 55%, fading out by 2600ms) and a 2dp inset bronze ring that fades in (0.98 to 1), holds and
+ * fades. Plays once each time [key] changes to a non-null value (the deep link's id); null draws
+ * nothing. Reduced motion: a static wash at 0.7 and the ring for 3.2s.
  *
  * One draw node: its clock is a float read in draw only, so the highlight never recomposes the row
  * or the page. Put it before the row's clickable so the wash sits under the content.
@@ -573,17 +575,23 @@ private class HighlightNode(private var key: Any?, private var shape: Shape) :
     private fun play() {
         job?.cancel()
         reduced = currentValueOf(LocalLumaMotion).reduced
-        job =
-            coroutineScope.launch {
-                if (reduced) {
-                    t = 0f
-                    delay(LumaHighlightDefaults.REDUCED_MILLIS.toLong())
-                } else {
-                    val total = LumaHighlightDefaults.DURATION_MILLIS.toFloat()
-                    animate(0f, total, 0f, tween(LumaHighlightDefaults.DURATION_MILLIS, easing = LumaEasing.Linear)) { v, _ -> t = v }
+        job = coroutineScope.launch {
+            if (reduced) {
+                t = 0f
+                delay(LumaHighlightDefaults.REDUCED_MILLIS.toLong())
+            } else {
+                val total = LumaHighlightDefaults.DURATION_MILLIS.toFloat()
+                animate(
+                    0f,
+                    total,
+                    0f,
+                    tween(LumaHighlightDefaults.DURATION_MILLIS, easing = LumaEasing.Linear),
+                ) { v, _ ->
+                    t = v
                 }
-                t = -1f
             }
+            t = -1f
+        }
     }
 
     override fun ContentDrawScope.draw() {
@@ -702,15 +710,17 @@ fun LumaPromiseHeader(
 ) {
     val colors = LumaTheme.colors
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        LumaText(title, style = LumaTheme.typography.section, modifier = Modifier.semantics { heading() })
+        LumaText(
+            title,
+            style = LumaTheme.typography.section,
+            modifier = Modifier.semantics { heading() },
+        )
         Spacer(Modifier.height(6.dp))
         LumaText(lead, style = LumaTheme.typography.body, color = colors.contentSecondary)
         Spacer(Modifier.height(8.dp))
         lines.forEach { line ->
             Row(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .semantics(mergeDescendants = true) {},
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics(mergeDescendants = true) {},
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LumaIcon(line.icon, contentDescription = null, tint = colors.accent, size = 20.dp)
@@ -751,7 +761,11 @@ fun LumaReadinessHeader(
     ) {
         LumaProgressRing(progress = progress, size = 56.dp, strokeWidth = 4.dp)
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+        Column(
+            Modifier.weight(1f).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            }
+        ) {
             LumaText(title, style = type.section)
             LumaLiveText(countLine, type.bodyNumeric, colors.content)
             LumaLiveText(stateLine, type.bodyNumeric, colors.contentSecondary)
@@ -808,9 +822,9 @@ fun lumaMatchHighlight(text: String, ranges: IntArray, colors: LumaColors): Anno
 }
 
 /**
- * A settings search result (settings.md 1.4): caption path, the label with matches highlighted,
- * the current value, and for switches an inline switch so "turn X off" finishes in search. Tapping
- * the row deep-links to the setting.
+ * A settings search result (settings.md 1.4): caption path, the label with matches highlighted, the
+ * current value, and for switches an inline switch so "turn X off" finishes in search. Tapping the
+ * row deep-links to the setting.
  */
 @Composable
 fun LumaSettingsSearchResult(
@@ -876,8 +890,8 @@ fun LumaSettingsSearchEmpty(
 
 /**
  * A value slot that may still be measuring: a skeleton line until [value] returns non-null, then
- * the value cross-fades in, in the same fixed-width slot (tabular figures), so nothing shifts.
- * The value is read in its own leaf; the slot recomposes once, on the measured transition.
+ * the value cross-fades in, in the same fixed-width slot (tabular figures), so nothing shifts. The
+ * value is read in its own leaf; the slot recomposes once, on the measured transition.
  */
 @Composable
 fun LumaAsyncValue(
@@ -920,7 +934,12 @@ fun LumaAsyncValue(
 @Composable
 private fun AsyncValueLeaf(value: () -> String?, color: Color) {
     lumaProbe("LumaAsyncValue")
-    LumaText(value().orEmpty(), style = LumaTheme.typography.bodyNumeric, color = color, maxLines = 1)
+    LumaText(
+        value().orEmpty(),
+        style = LumaTheme.typography.bodyNumeric,
+        color = color,
+        maxLines = 1,
+    )
 }
 
 /**

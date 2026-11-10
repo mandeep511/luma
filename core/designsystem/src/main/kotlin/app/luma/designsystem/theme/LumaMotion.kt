@@ -233,8 +233,7 @@ class LumaMotion(
         tween(LumaDurations.DEVELOP, easing = LumaEasing.Decelerate)
     /** Develop in the viewer. Reduced: the preview swaps in without a fade. */
     val developViewer: FiniteAnimationSpec<Float> =
-        if (reduced) snap()
-        else tween(LumaDurations.DEVELOP_VIEWER, easing = LumaEasing.Decelerate)
+        if (reduced) snap() else tween(LumaDurations.DEVELOP_VIEWER, easing = LumaEasing.Decelerate)
     /** Chrome out before a close; opacity only. */
     val exitQuick: FiniteAnimationSpec<Float> =
         tween(LumaDurations.EXIT_QUICK, easing = LumaEasing.Linear)
@@ -253,8 +252,8 @@ class LumaMotion(
         tween(LumaDurations.PRESS_RELEASE, easing = LumaEasing.Standard)
 
     /**
-     * Local segmented control / tab indicator travel: [LumaSprings.focus] (motion.md 4.1).
-     * Reduced: instant (the label weight change remains).
+     * Local segmented control / tab indicator travel: [LumaSprings.focus] (motion.md 4.1). Reduced:
+     * instant (the label weight change remains).
      */
     val tab: FiniteAnimationSpec<Float> = spatial(LumaSprings.focus)
     /**
@@ -318,7 +317,9 @@ class LumaMotion(
         if (reduced) tween(LumaDurations.FADE_REDUCED, easing = LumaEasing.Standard)
         else LumaSprings.carry
 
-    /** Small arrivals (chips, pills, return pill, rings fading in): opacity on [LumaSprings.focus]. */
+    /**
+     * Small arrivals (chips, pills, return pill, rings fading in): opacity on [LumaSprings.focus].
+     */
     val arrive: FiniteAnimationSpec<Float> = opacity(LumaSprings.focus)
     /** Losing focus in place (delete, dropped result, ring release): [LumaSprings.lock]. */
     val loseFocus: FiniteAnimationSpec<Float> = opacity(LumaSprings.lock)

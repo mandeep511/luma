@@ -26,12 +26,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.BrushPainter
 import androidx.compose.ui.graphics.painter.ColorPainter
@@ -239,14 +239,14 @@ private fun defaultStateDescription(state: LumaTileState): String? =
  *   sizes the tile.
  * @param state per-item state; see [LumaTileStateKind].
  * @param fileName drawn (ellipsised) by [LumaTileState.Unreadable]; compared by reference.
- * @param stateDescription appended to [contentDescription] for TalkBack ("On SD card,
- *   unavailable", "Can't be opened"). Null uses an English default; pass a localised string.
+ * @param stateDescription appended to [contentDescription] for TalkBack ("On SD card, unavailable",
+ *   "Can't be opened"). Null uses an English default; pass a localised string.
  * @param alpha whole-tile alpha read in draw only (viewer shared-element hand-off, onboarding ghost
  *   tiles): a changing value invalidates draw, never composition. Pass a remembered lambda; the
  *   default [LumaTileOpaque] is shared.
  * @param hidden the shared-element hole (motion.md 8a): while true the tile draws nothing (no
- *   image, badges or wash) but keeps its layout, semantics and click, so the grid never reflows
- *   and the tile is tappable from the frame the photo lands. Read in draw only, like [alpha]; for
+ *   image, badges or wash) but keeps its layout, semantics and click, so the grid never reflows and
+ *   the tile is tappable from the frame the photo lands. Read in draw only, like [alpha]; for
  *   example `hidden = { viewerState.flyingId == id }` remembered per id. Default [LumaTileShown].
  * @param selectionRevealDelayMillis delay before this tile's empty selection ring fades in when
  *   selection mode starts, so focus spreads outward from the finger
@@ -255,8 +255,8 @@ private fun defaultStateDescription(state: LumaTileState): String? =
  *
  * Lens motion (motion.md 8f): the press scales the tile to 0.975 inside the indication's draw; a
  * selected tile locks focus (the 4dp inset and the outline ring closing from 118% on
- * [app.luma.designsystem.theme.LumaSprings.lock], the check from 0.8 to 1); a favourite heart
- * locks on (0.6 to 1). Under reduced motion they all appear at once.
+ * [app.luma.designsystem.theme.LumaSprings.lock], the check from 0.8 to 1); a favourite heart locks
+ * on (0.6 to 1). Under reduced motion they all appear at once.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -501,7 +501,9 @@ private class MediaTileNode(
             if (veil != target) {
                 val fade = currentValueOf(LocalLumaMotion).fade
                 veilJob?.cancel()
-                veilJob = coroutineScope.launch { animate(veil, target, 0f, fade) { v, _ -> veil = v } }
+                veilJob = coroutineScope.launch {
+                    animate(veil, target, 0f, fade) { v, _ -> veil = v }
+                }
             }
         }
         if (selectionChanged) {
@@ -927,9 +929,7 @@ private object Glyphs {
     val lineStroke = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val haloStroke = Stroke(width = 2.5f, join = StrokeJoin.Round)
     val file: Path =
-        PathParser()
-            .parsePathString("M6.5 3.5H13.5L18.5 8.5V20.5H6.5ZM13.5 3.5V8.5H18.5")
-            .toPath()
+        PathParser().parsePathString("M6.5 3.5H13.5L18.5 8.5V20.5H6.5ZM13.5 3.5V8.5H18.5").toPath()
     val sdCard: Path =
         PathParser()
             .parsePathString(

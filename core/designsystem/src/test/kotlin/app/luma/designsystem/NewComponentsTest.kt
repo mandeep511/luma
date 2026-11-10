@@ -48,8 +48,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Behaviour and recomposition guards for the rail, settings components and charts: streaming
- * values update only their leaf or draw (CLAUDE.md performance rules).
+ * Behaviour and recomposition guards for the rail, settings components and charts: streaming values
+ * update only their leaf or draw (CLAUDE.md performance rules).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w915dp-h412dp-land-420dpi")
@@ -82,7 +82,8 @@ class NewComponentsTest {
                 )
             }
         }
-        rule.onNodeWithText("Folders")
+        rule
+            .onNodeWithText("Folders")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
             .performClick()
         rule.waitForIdle()
@@ -159,7 +160,8 @@ class NewComponentsTest {
 
     @Test
     fun checkSequenceUpdatesOneStepInPlace() {
-        val state = LumaCheckSequenceState(listOf("Reaching host", "Checking the key", "Checking balance"))
+        val state =
+            LumaCheckSequenceState(listOf("Reaching host", "Checking the key", "Checking balance"))
         rule.setContent { LumaTheme { LumaCheckSequence(state) } }
         rule.waitForIdle()
         val before = counts["LumaCheckStep"] ?: 0

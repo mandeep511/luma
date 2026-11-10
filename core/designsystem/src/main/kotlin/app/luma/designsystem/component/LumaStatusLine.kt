@@ -44,9 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Ring colour of a [LumaStatusLead.Progress]. Bronze means "acquiring", green means "learning".
- */
+/** Ring colour of a [LumaStatusLead.Progress]. Bronze means "acquiring", green means "learning". */
 enum class LumaProgressTone {
     /** `success`: indexing, clustering, understanding. */
     Learning,
@@ -67,7 +65,8 @@ sealed interface LumaStatusLead {
     ) : LumaStatusLead
 
     /** 18dp indeterminate ring, for work with no measurable fraction. */
-    data class Indeterminate(val tone: LumaProgressTone = LumaProgressTone.Acquiring) : LumaStatusLead
+    data class Indeterminate(val tone: LumaProgressTone = LumaProgressTone.Acquiring) :
+        LumaStatusLead
 
     /** 16dp glyph in a 28dp sand well ("SD card removed", "Offline"). */
     data class Glyph(val icon: ImageVector) : LumaStatusLead

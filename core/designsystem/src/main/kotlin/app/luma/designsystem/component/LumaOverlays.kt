@@ -131,8 +131,7 @@ fun LumaBottomSheet(
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    alpha =
-                        progress.value * LumaPredictiveBackMapping.scrim(back.value, backTokens)
+                    alpha = progress.value * LumaPredictiveBackMapping.scrim(back.value, backTokens)
                 }
                 .background(colors.scrim)
                 .clickable(

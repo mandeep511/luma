@@ -30,7 +30,9 @@ object LumaSprings {
     const val DETENT = 2360f
     /** 2% settle 155ms. Selection lock (ring and inset), toggles, favourites, quick exits. */
     const val LOCK = 1400f
-    /** 2% settle 195ms. Small arrivals: chips, pills, bubble, dock edge, segment thumb, snackbar. */
+    /**
+     * 2% settle 195ms. Small arrivals: chips, pills, bubble, dock edge, segment thumb, snackbar.
+     */
     const val FOCUS = 900f
     /** 2% settle 240ms. Gesture hand-offs: sheets, cancel-returns, paging, pinch, crop ratio. */
     const val CARRY = 600f
@@ -133,10 +135,10 @@ object LumaLens {
     const val RERANK_DELAY_MILLIS = 160
 
     /**
-     * Converts a finger velocity (px/s) into progress velocity for a shared element travelling
-     * from A to B, by projecting it onto the travel vector `d = centre(B) - centre(A)`:
-     * `vp = (v · d) / |d|²`, clamped to [[MIN_PROGRESS_VELOCITY], [MAX_PROGRESS_VELOCITY]]. Zero
-     * when there is no travel.
+     * Converts a finger velocity (px/s) into progress velocity for a shared element travelling from
+     * A to B, by projecting it onto the travel vector `d = centre(B) - centre(A)`: `vp = (v · d) /
+     * |d|²`, clamped to [[MIN_PROGRESS_VELOCITY], [MAX_PROGRESS_VELOCITY]]. Zero when there is no
+     * travel.
      */
     fun progressVelocity(vx: Float, vy: Float, dx: Float, dy: Float): Float {
         val len2 = dx * dx + dy * dy
@@ -166,9 +168,9 @@ object LumaLens {
     }
 
     /**
-     * Remaining share (1 to 0) of a critically damped unit-mass spring with [stiffness], started
-     * at rest, [elapsedSeconds] after it started: `(1 + ωt)·e^(-ωt)`. Two `exp`/`sqrt` calls and
-     * no allocation, so one frame clock can drive many staggered values (FLIP reflow) without one
+     * Remaining share (1 to 0) of a critically damped unit-mass spring with [stiffness], started at
+     * rest, [elapsedSeconds] after it started: `(1 + ωt)·e^(-ωt)`. Two `exp`/`sqrt` calls and no
+     * allocation, so one frame clock can drive many staggered values (FLIP reflow) without one
      * coroutine per item. 1 before the start.
      */
     fun criticalRemaining(elapsedSeconds: Float, stiffness: Float): Float {

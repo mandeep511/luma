@@ -126,7 +126,9 @@ data class LumaWindowInfo(
             if (navigation == LumaNavPlacement.BottomDock) LumaDockOrientation.Horizontal
             else LumaDockOrientation.Vertical
 
-    /** Folders and People become list-detail at Expanded width and wider (never phone landscape). */
+    /**
+     * Folders and People become list-detail at Expanded width and wider (never phone landscape).
+     */
     val listDetail: Boolean
         get() = widthClass.isExpandedOrWider && !isPhoneLandscape
 
@@ -201,9 +203,8 @@ enum class LumaGridDensity(val factor: Float) {
 /** Pure column math (adaptive-layouts.md 4.1). Computed in measure, never in composition. */
 object LumaAdaptiveColumns {
     /**
-     * `clamp(floor((available + gutter) / (target × density + gutter)), min, 12)` with
-     * `available = paneWidth - 2 × inset`. For [LumaAdaptiveGrid.Phone] (no target) returns
-     * [phoneColumns].
+     * `clamp(floor((available + gutter) / (target × density + gutter)), min, 12)` with `available =
+     * paneWidth - 2 × inset`. For [LumaAdaptiveGrid.Phone] (no target) returns [phoneColumns].
      */
     fun columns(
         paneWidthDp: Float,
@@ -211,7 +212,8 @@ object LumaAdaptiveColumns {
         density: LumaGridDensity = LumaGridDensity.Default,
         phoneColumns: Int = 3,
     ): Int {
-        if (grid.targetTile.value <= 0f) return phoneColumns.coerceIn(1, LumaAdaptiveGrid.MAX_COLUMNS)
+        if (grid.targetTile.value <= 0f)
+            return phoneColumns.coerceIn(1, LumaAdaptiveGrid.MAX_COLUMNS)
         val available = paneWidthDp - 2f * grid.inset.value
         val g = grid.gutter.value
         val n = floor((available + g) / (grid.targetTile.value * density.factor + g)).toInt()
@@ -239,7 +241,8 @@ class LumaPhotoGridCells(
     override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
         // availableSize excludes content padding; add the insets back to get the pane width.
         val paneDp = availableSize.toDp().value + 2f * grid.inset.value
-        val count = LumaAdaptiveColumns.columns(paneDp, grid, density, phoneColumns)
+        val count =
+            LumaAdaptiveColumns.columns(paneDp, grid, this@LumaPhotoGridCells.density, phoneColumns)
         val gridSize = availableSize - spacing * (count - 1)
         val slot = gridSize / count
         val remaining = gridSize % count

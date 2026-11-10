@@ -58,9 +58,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * An editor detent at [boundary]: the de-clicked warp ([LumaDetentWarp], motion.md 5) plus a
- * haptic latch that ticks only on approach ([LumaDetentLatch]). Plain fields, no Compose state and
- * no allocation per event, because it's touched from gesture callbacks. Configured after each
+ * An editor detent at [boundary]: the de-clicked warp ([LumaDetentWarp], motion.md 5) plus a haptic
+ * latch that ticks only on approach ([LumaDetentLatch]). Plain fields, no Compose state and no
+ * allocation per event, because it's touched from gesture callbacks. Configured after each
  * composition via [configure].
  */
 private class EditorDetent(private val boundary: Float) {
@@ -88,7 +88,9 @@ private class EditorDetent(private val boundary: Float) {
 
     /** Starts an edit from the shown [current] value (which may itself be warped). */
     fun begin(current: Float) {
-        raw = if (active) LumaDetentWarp.unwarp(current, boundary, halfWidth, depth, strength) else current
+        raw =
+            if (active) LumaDetentWarp.unwarp(current, boundary, halfWidth, depth, strength)
+            else current
         latch.reset(current, boundary)
     }
 
@@ -108,8 +110,8 @@ private class EditorDetent(private val boundary: Float) {
 
 /**
  * Adjustment slider with a neutral point (spec: "one selected parameter at a time with a
- * neutral-point slider"). Fill grows from the neutral point. Around neutral the drag passes
- * through the de-clicked warp ([LumaDetentWarp], half-width
+ * neutral-point slider"). Fill grows from the neutral point. Around neutral the drag passes through
+ * the de-clicked warp ([LumaDetentWarp], half-width
  * [app.luma.designsystem.theme.LumaDetentTokens.neutralWindowFraction] of the range): the value
  * lingers at neutral, then catches up, and one soft tick fires on approach. The tick re-arms once
  * the value has left by [app.luma.designsystem.theme.LumaDetentTokens.neutralRearmFraction] of the
@@ -262,12 +264,12 @@ fun LumaAdjustmentSlider(
 
 /**
  * Straighten ruler dial (board 05, mock 10): ticks every degree, majors every 5, a fixed accent
- * centre indicator, reset on the left and a tappable degree readout (numeric entry, spec).
- * The 0 degree detent is the de-clicked warp (motion.md 5): the angle is the coordinate, the
- * half-width is [app.luma.designsystem.theme.LumaDetentTokens.straightenWindowDegrees] (0.6) and the
- * depth 0.8, so the dial lingers at zero instead of trapping. One tick fires on approach and re-arms
- * once the angle is 1.2 degrees away. Reduced motion keeps the tick and drops the warp.
- * [detentEnabled] turns the detent off for this instance; the theme tokens turn it off everywhere.
+ * centre indicator, reset on the left and a tappable degree readout (numeric entry, spec). The 0
+ * degree detent is the de-clicked warp (motion.md 5): the angle is the coordinate, the half-width
+ * is [app.luma.designsystem.theme.LumaDetentTokens.straightenWindowDegrees] (0.6) and the depth
+ * 0.8, so the dial lingers at zero instead of trapping. One tick fires on approach and re-arms once
+ * the angle is 1.2 degrees away. Reduced motion keeps the tick and drops the warp. [detentEnabled]
+ * turns the detent off for this instance; the theme tokens turn it off everywhere.
  * [onValueChangeStarted] and [onValueChangeFinished] bracket each drag and accessibility edit.
  */
 @Composable

@@ -111,7 +111,13 @@ class LumaChartColors(
             return if (c.isDark) {
                 LumaChartColors(
                     classes =
-                        listOf(p.ClassDark0, p.ClassDark1, p.ClassDark2, p.ClassDark3, p.ClassDark4),
+                        listOf(
+                            p.ClassDark0,
+                            p.ClassDark1,
+                            p.ClassDark2,
+                            p.ClassDark3,
+                            p.ClassDark4,
+                        ),
                     classInk =
                         listOf(p.Taupe900, p.Taupe900, p.Night900, p.Parchment100, p.Parchment100),
                     accent = c.accent,

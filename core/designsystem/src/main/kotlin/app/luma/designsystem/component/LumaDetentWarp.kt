@@ -112,9 +112,9 @@ object LumaDetentWarp {
 
 /**
  * Haptic latch for a detent: fires once when the value approaches the boundary (enters within
- * [fireDistance] while getting closer, or crosses it), then stays quiet until the value has left
- * by at least [rearmDistance]. Moving away from a detent never ticks, and tremor at the detent
- * can't ping-pong. Plain fields, no Compose state: it is touched from gesture callbacks.
+ * [fireDistance] while getting closer, or crosses it), then stays quiet until the value has left by
+ * at least [rearmDistance]. Moving away from a detent never ticks, and tremor at the detent can't
+ * ping-pong. Plain fields, no Compose state: it is touched from gesture callbacks.
  */
 class LumaDetentLatch(var fireDistance: Float, var rearmDistance: Float) {
     var armed: Boolean = true

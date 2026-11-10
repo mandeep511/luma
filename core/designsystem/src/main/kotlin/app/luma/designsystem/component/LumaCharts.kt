@@ -58,8 +58,8 @@ import kotlinx.coroutines.launch
 
 /**
  * A fixed-capacity ring of samples (oldest first), written off the composition and published by
- * [commit]. Writes are not observed; one [commit] per tick invalidates the charts that read it,
- * in draw only. Main thread (or the frame clock) only.
+ * [commit]. Writes are not observed; one [commit] per tick invalidates the charts that read it, in
+ * draw only. Main thread (or the frame clock) only.
  */
 @Stable
 class LumaRingSeries(val capacity: Int) {
@@ -196,10 +196,10 @@ class LumaLaneSeries(val capacity: Int = 2048, val markerCapacity: Int = 64) {
 // Sparkline
 
 /**
- * Sparkline (diagnostics.md 4.1, 150 x 36dp): a 2dp round line over a 10% area wash, an 8dp end
- * dot with a 2dp surface ring, and an optional [target] hairline. Newest sample at the end edge;
- * the x step comes from the series capacity, so a filling series grows from the end. [min] and
- * [max] null scale to the data.
+ * Sparkline (diagnostics.md 4.1, 150 x 36dp): a 2dp round line over a 10% area wash, an 8dp end dot
+ * with a 2dp surface ring, and an optional [target] hairline. Newest sample at the end edge; the x
+ * step comes from the series capacity, so a filling series grows from the end. [min] and [max] null
+ * scale to the data.
  */
 @Composable
 fun LumaSparkline(
@@ -279,10 +279,10 @@ fun LumaSparkline(
 
 /**
  * Frame-time histogram (diagnostics.md 4.2): bars with 2dp gaps and 2.5dp rounded data ends on a
- * square baseline; log y by default ([logY]). Bars past [LumaBarSeries.deadline] use the hatch
- * fill (alert tint plus 45 degree lines), the deadline is a 1.5dp alert line, p50 and p99 are
- * label-colour markers and p95 an accent 2dp marker with an 8dp dot and a 2dp surface ring.
- * Pair it with a table view for a non-visual path.
+ * square baseline; log y by default ([logY]). Bars past [LumaBarSeries.deadline] use the hatch fill
+ * (alert tint plus 45 degree lines), the deadline is a 1.5dp alert line, p50 and p99 are
+ * label-colour markers and p95 an accent 2dp marker with an 8dp dot and a 2dp surface ring. Pair it
+ * with a table view for a non-visual path.
  */
 @Composable
 fun LumaHistogram(
@@ -321,7 +321,12 @@ fun LumaHistogram(
                     val chartH = size.height - top
                     val denom = if (logY) ln(1f + peak) else peak
                     val deadline = series.deadline
-                    drawLine(chart.grid, Offset(0f, size.height), Offset(size.width, size.height), markerW)
+                    drawLine(
+                        chart.grid,
+                        Offset(0f, size.height),
+                        Offset(size.width, size.height),
+                        markerW,
+                    )
                     for (i in 0 until n) {
                         val v = series[i]
                         if (v <= 0f || denom <= 0f) continue
@@ -330,7 +335,15 @@ fun LumaHistogram(
                         val x = i * (barW + gap)
                         val y = size.height - h
                         val over = deadline >= 0f && i + 0.5f > deadline
-                        drawBar(x, y, barW, h, capR, if (over) chart.alert else chart.label, if (over) 0.35f else 0.55f)
+                        drawBar(
+                            x,
+                            y,
+                            barW,
+                            h,
+                            capR,
+                            if (over) chart.alert else chart.label,
+                            if (over) 0.35f else 0.55f,
+                        )
                         if (over) {
                             clipRect(x, y, x + barW, size.height) {
                                 drawPath(hatch, chart.alert, alpha = 0.8f, style = hatchStroke)
@@ -469,7 +482,10 @@ fun LumaLaneTimeline(
                         val letterMin = LumaLaneTimelineDefaults.LetterMinWidth.toPx()
                         val letters =
                             Array(LumaLaneTimelineDefaults.ClassLetters.size) {
-                                measurer.measure(LumaLaneTimelineDefaults.ClassLetters[it], letterStyle)
+                                measurer.measure(
+                                    LumaLaneTimelineDefaults.ClassLetters[it],
+                                    letterStyle,
+                                )
                             }
                         val markerW = 1.5.dp.toPx()
                         val tri = LumaLaneTimelineDefaults.MarkerTriangle.toPx()
@@ -500,7 +516,8 @@ fun LumaLaneTimeline(
                                 val end = s + d
                                 if (end < left || s > right) continue
                                 val x0 = ((s - left) / window * size.width).coerceAtLeast(0f)
-                                val x1 = ((end - left) / window * size.width).coerceAtMost(size.width)
+                                val x1 =
+                                    ((end - left) / window * size.width).coerceAtMost(size.width)
                                 val w = max(1f, x1 - x0)
                                 val y = lane * rowH + inset
                                 val h = rowH - inset * 2f
@@ -508,7 +525,12 @@ fun LumaLaneTimeline(
                                 drawRoundRect(chart.classColor(c), Offset(x0, y), Size(w, h), r)
                                 if (c == LumaLaneTimelineDefaults.HATCHED_CLASS) {
                                     clipRect(x0, y, x0 + w, y + h) {
-                                        drawPath(hatch, chart.classInkColor(c), alpha = 0.35f, style = hatchStroke)
+                                        drawPath(
+                                            hatch,
+                                            chart.classInkColor(c),
+                                            alpha = 0.35f,
+                                            style = hatchStroke,
+                                        )
                                     }
                                 }
                                 if (w >= letterMin && c in letters.indices) {
@@ -516,7 +538,10 @@ fun LumaLaneTimeline(
                                     drawText(
                                         t,
                                         chart.classInkColor(c),
-                                        Offset(x0 + (w - t.size.width) / 2f, y + (h - t.size.height) / 2f),
+                                        Offset(
+                                            x0 + (w - t.size.width) / 2f,
+                                            y + (h - t.size.height) / 2f,
+                                        ),
                                     )
                                 }
                             }

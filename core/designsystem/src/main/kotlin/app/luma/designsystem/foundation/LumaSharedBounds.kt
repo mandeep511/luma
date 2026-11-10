@@ -135,8 +135,8 @@ object LumaSharedMedia {
     }
 
     /**
-     * Progress velocity for a release that flies from [from] to [to] with finger velocity
-     * ([vx], [vy]) px/s: the velocity projected onto the clip-centre travel (motion.md 3.2).
+     * Progress velocity for a release that flies from [from] to [to] with finger velocity ([vx],
+     * [vy]) px/s: the velocity projected onto the clip-centre travel (motion.md 3.2).
      */
     fun progressVelocity(
         from: LumaMediaSnapshot,

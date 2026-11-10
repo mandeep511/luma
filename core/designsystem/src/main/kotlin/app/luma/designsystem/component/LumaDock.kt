@@ -40,8 +40,8 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.foundation.LumaIcon
@@ -79,9 +79,9 @@ object LumaDockDefaults {
 }
 
 /**
- * Where the dock sits (adaptive-layouts.md 3). The rail is the same component as the dock, stood
- * up at the start edge: one active destination, a sand pill and the same switch physics. Pick it
- * with [app.luma.designsystem.foundation.LumaWindowInfo.dockOrientation].
+ * Where the dock sits (adaptive-layouts.md 3). The rail is the same component as the dock, stood up
+ * at the start edge: one active destination, a sand pill and the same switch physics. Pick it with
+ * [app.luma.designsystem.foundation.LumaWindowInfo.dockOrientation].
  */
 enum class LumaDockOrientation {
     /** Bottom dock: 52 high, at least 204 wide, AI Search circle 8dp to its end. */

@@ -74,7 +74,15 @@ class LensMotionTest {
         assertTrue(reduced.sheetSettle is SnapSpec)
         assertTrue(reduced.hang is SnapSpec)
         val s = reduced.scales
-        for (v in floatArrayOf(s.arrivalFrom, s.departTo, s.recedeTo, s.exitTo, s.press, s.lockRingFrom)) {
+        for (v in
+            floatArrayOf(
+                s.arrivalFrom,
+                s.departTo,
+                s.recedeTo,
+                s.exitTo,
+                s.press,
+                s.lockRingFrom,
+            )) {
             assertEquals(1f, v, 0f)
         }
         // Develop is opacity only, so it stays.

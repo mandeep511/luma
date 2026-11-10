@@ -98,9 +98,9 @@ enum class LumaStatePlacement {
     /** Centered column (today): cards, side panes at Medium width and wider, list panes. */
     Centered,
     /**
-     * Full-screen states: the panel fills its bounds, the material takes the top, and the copy block
-     * sits start-aligned at the bottom with 24dp margins and a 40dp bottom gap. When the dock is
-     * present, add the dock's height and offset as bottom padding on the modifier.
+     * Full-screen states: the panel fills its bounds, the material takes the top, and the copy
+     * block sits start-aligned at the bottom with 24dp margins and a 40dp bottom gap. When the dock
+     * is present, add the dock's height and offset as bottom padding on the modifier.
      */
     LowerStart,
 }
@@ -320,9 +320,9 @@ private val FrameMask =
     )
 
 /**
- * Decorative frames for [LumaStateMaterial.Frames] and [LumaStateMaterial.SingleFrame]: one
- * Spacer, stroke geometry and mask brush cached per size, masked by one `DstIn` gradient on a
- * single offscreen layer. Hidden from accessibility.
+ * Decorative frames for [LumaStateMaterial.Frames] and [LumaStateMaterial.SingleFrame]: one Spacer,
+ * stroke geometry and mask brush cached per size, masked by one `DstIn` gradient on a single
+ * offscreen layer. Hidden from accessibility.
  */
 @Composable
 private fun StateFrames(material: LumaStateMaterial, modifier: Modifier) {
@@ -391,8 +391,8 @@ private fun defaultIcon(kind: LumaStateKind): ImageVector =
 
 /**
  * Inline notice for partial results (search during indexing). A [LumaStatusLine] preset: `success`
- * ring with real progress, a plain explanation, optional action. Shown above results that are
- * still useful.
+ * ring with real progress, a plain explanation, optional action. Shown above results that are still
+ * useful.
  */
 @Composable
 fun LumaPartialNotice(
