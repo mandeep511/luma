@@ -125,3 +125,15 @@ of absent models, model-load admission, lane bans and the 1-second duty budget i
 window, and a CPU fallback (the GPU load stalled on this device). Not yet qualified: full 13,779
 index, GPU/AI Core acceleration, result relevance, memory/time, and the background notification.
 See the [session record](../development/session-2026-11-11.md).
+
+### Background execution truth (late 11 November 2026)
+
+The runtime was not receiving `AppVisible`/`ScreenOn`, so `Governor` stayed in `Still`; its 30 ms cap
+rejected the 45 ms C3 text probe and background workers did nothing. The app host now forwards both
+signals and `IndexWorker` re-sends the real state when it changes. Background/ScreenOff C3 bulk uses
+the same 15 s quantum cap as Finish now; interactive C1/C2 keep the 250 ms cap, so a cold first
+sample cannot veto the rest of the index. `IndexWorker` posts a low-importance, determinate
+`understanding` notification only while the app is not visible; it is a normal notification, not an
+FGS, and is removed on return/pause/end. Device evidence: `EmbedImage done 819..837` while hidden,
+notification `829 of 13,779 · Continues while you're away.` The accelerator resolver is present but
+the persisted default is CPU because GPU text declared support without real progress.

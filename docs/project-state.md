@@ -25,6 +25,18 @@ proof, not a full-index or search-quality claim; GPU/AI Core acceleration, the f
 result relevance, background notification/in-app progress, model management, full tests/lint and
 benchmarks remain open.
 
+**Background understanding and progress (late 11 November):** the runtime was never told when the
+app became invisible, so `Governor` stayed in `Still` and its 30 ms cap vetoed all 45 ms C3 work;
+WorkManager windows opened but did nothing. `LumaApplication` now forwards `AppVisible`/`ScreenOn`,
+`IndexWorker` re-sends the real state when it changes, and background C3 windows get the 15 s bulk
+cap (interactive C1/C2 stay at 250 ms). The worker posts a low-importance, determinate
+`understanding` notification only while the app is not visible, removes it on return/pause/end, and
+never promotes itself to an FGS. Device-verified: background `EmbedImage done 819..837`, notification
+`829 of 13,779 · Continues while you're away.` with `android.progress=829/13779`. The accelerator
+probe defaults to CPU because GPU text declared support but made no real progress; Auto/GPU/NPU are
+opt-in. A model decision (RF-DETR Nano for objects, PP-OCRv6 Small for text, keep YuNet/ArcFace) and
+the [AI build-out contract](development/ai-buildout-2026-11-11.md) are recorded for the next slices.
+
 **Known truth gaps at the end of the pass:** Objects is correctly "Unavailable" because
 `yolo26n_float16.tflite` is unpinned/unhosted; People needs its pack; background indexing has no
 visible notification yet; model management is read-only; the full suite/lint was not rerun after

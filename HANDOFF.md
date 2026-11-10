@@ -26,18 +26,23 @@ Walk the person's actual task before coding: what are they trying to do, where w
 
 - Checkout: `C:/Projects/android-stuff/gallery-app/app`. Device: **Pixel 11 Pro, Android API 37,
   arm64-v8a**, 13,779-photo library, package `app.luma.gallery.debug`.
-- Source: `HEAD 9c92389` plus a large **uncommitted** session change set (layout scaffold, coverage
-  truth, navigation transitions, indexing fixes, debug-only trigger). Freeze/compile/review/commit
-  before new work. The saved integration baseline is committed through `1a1d500`; feature groups
-  `48349ce`, `7817241`, `beab4ed`, `9c92389`.
+- Source: `HEAD d8c3b28` plus the late-11-November working set (background understanding,
+  visibility/screen signals, accelerator probe with CPU default, notification/permission, debug
+  triggers). The saved integration baseline is committed through `1a1d500`; feature groups
+  `48349ce`, `7817241`, `beab4ed`, `9c92389`; docs `7b20d22`, `2c660f0`, `d8c3b28`.
 - **Working on device now:** Settings AI/readiness (real), Explore→Collections (correct tab), Viewer
   "Understand this photo now" (wired), Changed-settings layout (no clipping), Coverage sheet
   (differentiated + keyboard collapses), Back transition (slide, no centre shrink).
-- **Search indexing works:** 42+ images embedded and committed in one run, continuing. The pinned
-  EmbeddingGemma pack is verified on disk and loads on CPU.
-- **Not done:** full 13.7k index; text-search result qualification; GPU/AI Core acceleration (probe
-  in progress); background-index notification and in-app progress bar; model management
-  (download/remove/update/reinstall); full test/lint pass; benchmarks.
+- **Background understanding works:** the runtime now receives `AppVisible`/`ScreenOn`, so a
+  WorkManager/ScreenOff window leaves `Still`; background C3 gets the 15 s bulk cap. Device evidence:
+  `EmbedImage done 819..837` while hidden, and the notification showed `829 of 13,779 · Continues
+  while you're away.` with `android.progress=829/13779`.
+- **Indexing:** the pinned EmbeddingGemma pack loads on CPU and commits vectors; Visual done is
+  rising. CPU is the default because the declared GPU text path made no real progress.
+- **Not done:** full 13.7k index; object/text/people end-to-end (models chosen, slices in
+  [ai-buildout](docs/development/ai-buildout-2026-11-11.md)); text-search result qualification;
+  model management; in-app progress bar; permission dialog exercised by a real tap; full test/lint;
+  benchmarks.
 
 ## What was fixed (do not regress)
 
@@ -53,22 +58,29 @@ Walk the person's actual task before coding: what are they trying to do, where w
 8. No StrictMode screen flash; keep disk/WorkManager work off the main thread.
 9. Central `LumaScaffold`/`LumaRootScaffold`: bars and content are siblings, not magic padding.
 10. Coverage counts real results only; skipped work is separate and requeued when its model arrives.
+11. Forward `AppVisible` and `ScreenOn` to the runtime. Without them `mode=Still` caps C3 at 30 ms and
+    background analysis silently does nothing.
+12. Background/ScreenOff C3 bulk uses a 15 s quantum cap; interactive C1/C2 keep the 250 ms cap. A
+    cold first sample must not veto the rest of the index.
+13. Background indexing posts a normal ongoing notification (not an FGS) only while the app is not
+    visible, and never if the user declined notification permission.
 
 ## Work next, in parallel where independent
 
-1. **Finish accelerator probe/fallback** (GPU/AI Core if genuinely supported, CPU otherwise) and
-   verify speed on the Pixel. Never claim accelerator success without a device run.
-2. **Progress UX**: background-index notification with determinate progress (currently only
-   "Finish now" posts one) and an in-app progress bar on All/Settings. Progress must be leaf-only,
-   ≤4 Hz, with real counts and wait reasons.
-3. **Model management**: download/remove/update/reinstall with real states and reachable entry
-   points. Objects stays "Unavailable" until `yolo26n_float16.tflite` is exported, pinned, hosted
-   and requalified; do not fake it.
-4. **Qualify the AI-03 journey**: let the full index finish, search for a real photo description,
-   open the result, verify source evidence and return; measure time/memory.
-5. **Tests/lint** on a frozen tree: `assembleDebug testDebugUnitTest :app:lintDebug`; rerun the
-   affected focused suites after the backend change; record exact counts and limits.
-6. **Commit** the session groups and update [project state](docs/project-state.md), [roadmap](docs/roadmap.md) and the [ledger](docs/development/verification-ledger.md).
+1. **Build the AI slices** in [ai-buildout](docs/development/ai-buildout-2026-11-11.md): OCR first
+   (Documents + snippets), then RF-DETR objects (Things + evidence), then People (pack, face
+   transport/clustering), with the pinned models in
+   [model-decision](docs/development/model-decision-2026-11-11.md).
+2. **Model management**: download/remove/update/reinstall for search/people/text/editing packs with
+   real states, progress and a reachable entry. Nothing is "Unavailable" merely because it is not
+   installed.
+3. **In-app progress bar** on All/Settings: leaf-only, ≤4 Hz, real done/total/wait reasons. The
+   background notification is done.
+4. **Qualify the journey**: let the index run, search for real object/text/people queries, open
+   results, verify evidence and return; measure time/memory/thermal.
+5. **Tests/lint** on a frozen tree: `assembleDebug testDebugUnitTest :app:lintDebug`; note the four
+   known `ConductorSimulationTest` failures and rerun the focused suites after each slice.
+6. **Commit** the slices and update project state, roadmap, ledger and this handoff.
 
 ## Device automation
 
@@ -77,8 +89,14 @@ Use the **debug-only** receiver (`app/src/debug/…/DebugIndexReceiver.kt`) inst
 ```powershell
 adb -s <serial> shell am broadcast -a app.luma.debug.FINISH_NOW -p app.luma.gallery.debug
 adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_STATE -p app.luma.gallery.debug
+adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_BACKGROUND -p app.luma.gallery.debug
+adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_WORKER -p app.luma.gallery.debug
 adb -s <serial> logcat -s LumaIndex
 ```
+
+`INDEX_BACKGROUND` enqueues a plain one-time `IndexWorker` (the real background path); `INDEX_WORKER`
+uses the expedited helper. Background analysis only proceeds after the app is actually hidden; press
+HOME and wait for `mode=Background|ScreenOff`.
 
 It is not present in release builds. Navigation 3 restores the last overlay on cold start, so
 coordinate taps are unreliable; reset to a known screen or use the debug hook.

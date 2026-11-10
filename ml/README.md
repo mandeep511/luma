@@ -2,6 +2,13 @@
 
 Status: **prepared, nothing downloaded or installed.** Facts verified 2026-10-09 via HF API / PyPI / vendor docs. No inference has been run; all latency numbers below are vendor claims.
 
+> **Decision (11 November 2026):** objects → RF-DETR Nano LiteRT (Apache-2.0, prebuilt, split
+> graph); text → PP-OCRv6 Small LiteRT (Apache-2.0, prebuilt, 18,710-token vocabulary); people →
+> keep YuNet + buffalo_s ArcFace-512; segmentation → keep EdgeTAM/BiRefNet/MagicTouch. Add the
+> missing `litert-gpu` artifact. Exact pins and adapter work:
+> [model decision](../docs/development/model-decision-2026-11-11.md). The shortlist below is the
+> historical exploration, not the shipped choice.
+
 ## Shortlist
 
 | Model | Role | Repo / URL | Size | License | Gated | Runtime target |

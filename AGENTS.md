@@ -75,7 +75,7 @@ Build in Kotlin/Compose. HTML prototypes in design/explorations are references o
 - Visual direction is the light pearl theme (ivory, dark taupe, restrained bronze, editorial serif titles) plus the Umber night dark theme; the app ships both. Motion follows the lens language (`docs/design/motion.md`).
 - Continuity: date, photo, selection and scroll position survive round trips.
 - Gestures never wait for inference. Operations are reversible. AI results show source evidence and conservative review.
-- Background indexing is quiet (no notification); the first full index waits for a charger; only Finish now is a foreground service.
+- Background indexing is quiet (no sound, no heads-up, no interruption). When the app is not visible while WorkManager is actually indexing, it posts a low-importance, determinate progress notification and removes it on return, pause or completion; it never starts a foreground service. The first full index waits for a charger; only Finish now is a foreground service. Notification permission is asked in context, never at first launch.
 - Generation uploads cutouts plus the chosen reference photo only; original library photos are never uploaded. No visible mark or embedded metadata on generated images.
 - Performance numbers in the docs are targets. Validate them on physical devices.
 

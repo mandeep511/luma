@@ -92,17 +92,24 @@ predictive Back, then tune the 300 ms glide/25 % parallax if needed.
 
 ### POLISH-03 — Visible indexing progress (notification + in-app)
 
-**Status 11 Nov: requested, not built.** Background indexing has no visible indicator; the
-foreground service posts one. Add a low-importance ongoing notification with determinate progress
-and Stop/Open, plus a leaf-only in-app progress bar (≤4 Hz) on All and Settings. Keep real
-done/total/wait reasons; no fake completion.
+**Status 11 Nov: background notification built and device-verified; in-app leaf bar pending.**
+`IndexWorker` posts a low-importance, determinate `understanding` notification only while the app is
+not visible (real counts, no FGS), and removes it on return/pause/end. Permission is asked in context
+on enabling understanding or Finish now. Device evidence: `829 of 13,779 · Continues while you're
+away.` with `android.progress=829/13779` while the worker committed `819..837`. Remaining: the
+leaf-only in-app progress bar (≤4 Hz) on All/Settings; keep real done/total/wait reasons and no fake
+completion.
 
 ### MODELS-01 — Model management and accelerator choice
 
-**Status 11 Nov: accelerator probe in progress; management UI read-only.** Add real
-download/remove/update/reinstall, a reachable "Models on this phone" entry, and a GPU/AI Core probe
-with CPU fallback and a logged reason. Objects remains unavailable until YOLO is pinned/hosted and
-requalified; People stays pending until its pack is downloaded.
+**Status 11 Nov: accelerator probe built; CPU default; management UI still read-only.**
+`EmbeddingBackendResolver` reads the `.litertlm` header and GPU/NPU support, maps lanes and retries
+CPU on init/invoke failure. The pinned model declares GPU text support but real image work made no
+progress on GPU, so the persisted default is CPU and Auto/GPU/NPU remain explicit experiments.
+`litert-gpu` is still missing from the module. Add real download/remove/update/reinstall for every
+pack and a reachable "Models on this phone" entry. Objects/Text/People packs are chosen and pinned
+in [the model decision](development/model-decision-2026-11-11.md); build-out slices are in
+[ai-buildout-2026-11-11.md](development/ai-buildout-2026-11-11.md).
 
 ### SET-02 — Settings Library and About adapters
 
