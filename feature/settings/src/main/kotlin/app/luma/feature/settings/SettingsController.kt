@@ -12,11 +12,13 @@ import app.luma.core.preferences.InternalKeys
 import app.luma.core.preferences.ProviderKeys
 import app.luma.core.preferences.SettingDescriptor
 import app.luma.core.preferences.SettingKey
+import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsRegistry
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaSnackbarResult
 import app.luma.feature.settings.search.SettingsSearchState
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -81,7 +83,45 @@ class SettingsController(
     fun <T> observe(key: SettingKey<T>): StateFlow<T> = env.store.observe(key)
 
     fun <T> set(key: SettingKey<T>, value: T) {
-        scope.launch { env.store.set(key, value) }
+        scope.launch { write(key, value) }
+    }
+
+    /**
+     * One write path. Search consent (`ai.understand_enabled`, `ai.model_downloads`) goes through
+     * [SearchConsentPort] so the app can persist it, queue/cancel the real download and await the
+     * durable acknowledgement. Everything else is a plain store write.
+     */
+    private suspend fun <T> write(key: SettingKey<T>, value: T) {
+        if (
+            key.id == SettingKeys.AiUnderstandEnabled.id ||
+                key.id == SettingKeys.AiModelDownloads.id
+        ) {
+            writeSearchConsent(key, value)
+        } else {
+            env.store.set(key, value)
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> writeSearchConsent(key: SettingKey<T>, value: T) {
+        try {
+            val switch = key.id == SettingKeys.AiUnderstandEnabled.id
+            val enabled =
+                if (switch) value as Boolean else env.store.read(SettingKeys.AiUnderstandEnabled)
+            val mobile =
+                if (switch) env.store.read(SettingKeys.AiModelDownloads) == "any"
+                else (value as String) == "any"
+            if (!switch && !enabled) {
+                // With understanding off the coordinator only cancels work; keep the network
+                // choice for the next acceptance instead of losing it.
+                env.store.set(SettingKeys.AiModelDownloads, if (mobile) "any" else "wifi")
+            }
+            env.searchConsent.setSearchConsent(enabled, mobile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            snackbar.show(ConsentWriteFailed)
+        }
     }
 
     /** Resets one setting and offers Undo ("{label} reset to {default} · Undo"). */
@@ -103,15 +143,15 @@ class SettingsController(
         @Suppress("UNCHECKED_CAST") val key = d.key as? SettingKey<Any?> ?: return
         val value = key.decode(token)
         if (!key.isValid(value)) return
-        val before = observe(key).value
         scope.launch {
-            env.store.set(key, value)
+            val before = env.store.read(key)
+            write(key, value)
             val text =
                 if (settingId == "ai.charging_only" && token == "true")
                     "Now works only while charging"
                 else "${d.label} changed"
             val r = snackbar.show(text, actionLabel = "Undo")
-            if (r == LumaSnackbarResult.ActionPerformed) env.store.set(key, before)
+            if (r == LumaSnackbarResult.ActionPerformed) write(key, before)
         }
     }
 
@@ -228,3 +268,7 @@ object SettingsPages {
             }
         }
 }
+
+/** Shown when the download/indexing owner cannot acknowledge a consent change. */
+private const val ConsentWriteFailed =
+    "Couldn't save that change. Check storage and connection, then try again."

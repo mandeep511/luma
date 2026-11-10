@@ -1,10 +1,12 @@
 package app.luma.feature.settings
 
 import app.luma.core.model.ApiFormat
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.IndexingStatus
 import app.luma.core.model.ProviderHealth
 import app.luma.core.model.ProviderHealthState
+import app.luma.core.model.SpaceCoverage
 import app.luma.core.model.WaitReason
 import app.luma.feature.settings.about.TapCounter
 import app.luma.feature.settings.ai.BatteryMath
@@ -43,7 +45,14 @@ class BatteryMathTest {
             BatteryMath.estimate(50, 40, false, 312, 6),
         )
         assertTrue(BatteryMath.estimate(50, 40, true, 312, 6)!!.startsWith("Charging now"))
-        assertEquals("Every photo is understood.", BatteryMath.estimate(50, 40, true, 0, 0))
+        assertEquals(
+            "Every photo is understood.",
+            BatteryMath.estimate(50, 40, true, 0, 0, hasCoverage = true),
+        )
+        assertEquals(
+            "Not indexed yet.",
+            BatteryMath.estimate(50, 40, true, 0, 0, hasCoverage = false),
+        )
     }
 
     @Test
@@ -175,7 +184,7 @@ class SmallRulesTest {
         val idx = IndexingFacts(48_210, 48_522, 312, true, false, 78, false, 6)
         assertEquals(
             "Search is ready." to
-                " ${SettingsCopy.count(48_210)} photos understood, ${SettingsCopy.count(312)} more today.",
+                " ${SettingsCopy.count(48_210)} photos understood; ${SettingsCopy.count(312)} to go.",
             SettingsCopy.statusSentence(true, idx),
         )
         assertEquals("Photo understanding is off.", SettingsCopy.statusSentence(false, idx).first)
@@ -192,11 +201,25 @@ class SmallRulesTest {
     @Test
     fun indexingStatusMapsToFacts() {
         val s =
-            IndexingStatus(IndexingPhase.Waiting, 10, 100, emptyList(), WaitReason.Charger, 10, 30)
+            IndexingStatus(
+                IndexingPhase.Waiting,
+                understood = 60,
+                total = 200,
+                spaces =
+                    listOf(
+                        SpaceCoverage(IndexSpace.Visual, 10, 100),
+                        SpaceCoverage(IndexSpace.Faces, 50, 100),
+                    ),
+                waitingFor = WaitReason.Charger,
+                percent = 30,
+                etaMinutes = 30,
+            )
         val f = s.toFacts(batteryPercent = 60, charging = false, firstPassDone = false, today = 3)
-        assertTrue(f.waitingForCharger)
+        assertEquals(10, f.done)
+        assertEquals(100, f.total)
         assertEquals(90, f.left)
-        assertEquals(30, f.minutesLeft)
+        assertTrue(f.waitingForCharger)
+        assertEquals(30, f.minutesLeft ?: -1)
     }
 }
 

@@ -19,9 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
-import app.luma.core.preferences.SecretStore
 import app.luma.core.preferences.SettingsRegistry
-import app.luma.core.preferences.SettingsStore
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.settings.ui.RootPage
 import app.luma.feature.settings.ui.SettingsChildPage
@@ -52,9 +50,9 @@ data class SettingsRoute(
 @Inject
 @ViewModelKey
 @ContributesIntoMap(AppScope::class)
-class SettingsViewModel(store: SettingsStore, secrets: SecretStore) : ViewModel() {
-    // TODO(wiring): inject the real facts/domain environments once their modules exist.
-    val env = SettingsEnvironment(store, secrets)
+class SettingsViewModel(factory: SettingsEnvironmentFactory) : ViewModel() {
+    // `:app` binds the real AI/readiness factory; other domains still resolve to their fakes.
+    val env = factory.create(viewModelScope)
     private var controller: SettingsController? = null
 
     fun controller(route: SettingsRoute): SettingsController =

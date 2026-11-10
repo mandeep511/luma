@@ -76,10 +76,16 @@ class BatteryState(
     val committed: Int,
     val chargingOnly: Boolean,
     val firstPassDone: Boolean,
-    val batteryPercent: Int,
-    val charging: Boolean,
+    /** Null when the runtime link is disconnected; the control then omits the "Now" marker. */
+    val batteryPercent: Int?,
+    val charging: Boolean?,
     val photosLeft: Int,
-    val minutesLeft: Int,
+    /** Null when the indexer has no honest remaining-time estimate. */
+    val minutesLeft: Int?,
+    /** False until Visual coverage exists; 0/0 never means "every photo is understood". */
+    val hasCoverage: Boolean = photosLeft > 0,
+    /** False when photo understanding itself is off; the estimate then has nothing to promise. */
+    val enabled: Boolean = true,
 )
 
 private val NubWidth = 6.dp
@@ -161,6 +167,7 @@ fun BatteryThreshold(
             state.charging,
             state.photosLeft,
             state.minutesLeft,
+            state.hasCoverage,
         ) {
             BatteryMath.estimate(
                 detent,
@@ -168,6 +175,7 @@ fun BatteryThreshold(
                 state.charging,
                 state.photosLeft,
                 state.minutesLeft,
+                state.hasCoverage,
             )
         }
 
@@ -182,10 +190,12 @@ fun BatteryThreshold(
         }
     val nowLabel =
         remember(state.batteryPercent, colors) {
-            measurer.measure(
-                AnnotatedString("Now ${state.batteryPercent}%"),
-                type.caption.copy(color = colors.content),
-            )
+            state.batteryPercent?.let { pct ->
+                measurer.measure(
+                    AnnotatedString("Now $pct%"),
+                    type.caption.copy(color = colors.content),
+                )
+            }
         }
     val nubPx = with(LocalDensity.current) { NubWidth.toPx() }
     val showKnobValue = fontScale < 2f
@@ -274,16 +284,21 @@ fun BatteryThreshold(
                         drawRect(sand, Offset(t * w, 0f), Size(w - t * w, h))
                         hatch(Rect(0.2f * w, 0f, t * w, h), hatchLight, 9.dp.toPx())
                         hatch(Rect(0f, 0f, 0.2f * w, h), hatchDense, 5.dp.toPx())
-                        // Current charge marker.
-                        val bx = BatteryMath.fractionOf(state.batteryPercent) * w
-                        drawLine(colors.content, Offset(bx, 0f), Offset(bx, h), 2.dp.toPx())
-                        val lx =
-                            if (bx > w * 0.6f) bx - nowLabel.size.width - 6.dp.toPx()
-                            else bx + 6.dp.toPx()
-                        drawText(
-                            nowLabel,
-                            topLeft = Offset(lx, h - nowLabel.size.height - 6.dp.toPx()),
-                        )
+                        // Current charge marker; omitted when the runtime link is disconnected.
+                        state.batteryPercent?.let { percent ->
+                            val bx = BatteryMath.fractionOf(percent) * w
+                            drawLine(colors.content, Offset(bx, 0f), Offset(bx, h), 2.dp.toPx())
+                            val label = nowLabel
+                            if (label != null) {
+                                val lx =
+                                    if (bx > w * 0.6f) bx - label.size.width - 6.dp.toPx()
+                                    else bx + 6.dp.toPx()
+                                drawText(
+                                    label,
+                                    topLeft = Offset(lx, h - label.size.height - 6.dp.toPx()),
+                                )
+                            }
+                        }
                     }
                     drawPath(body, outline, style = Stroke(1.5.dp.toPx()))
                     drawRoundRect(
@@ -318,7 +333,7 @@ fun BatteryThreshold(
         TickCaptions(detent, knob, measurer, twoRows = fontScale > 1.5f)
         Spacer(Modifier.height(6.dp))
         Legend()
-        if (enabled && estimate != null) {
+        if (enabled && state.enabled && estimate != null) {
             LumaText(
                 estimate,
                 Modifier.padding(top = 8.dp),

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -34,6 +33,7 @@ import app.luma.feature.settings.SettingsCopy
 import app.luma.feature.settings.ui.CommandRow
 import app.luma.feature.settings.ui.CustomRow
 import app.luma.feature.settings.ui.SettingRow
+import app.luma.feature.settings.ui.SettingsFootnote
 import app.luma.feature.settings.ui.changedState
 import app.luma.feature.settings.ui.state
 import app.luma.feature.settings.ui.subtitleState
@@ -54,7 +54,18 @@ internal val aiRows: Map<String, CustomRow> =
         "ai.this_is_me" to { d, c, a -> ThisIsMeRow(d, c, a) },
         "ai.hidden_people" to
             { d, c, a ->
-                CommandRow(d, c, a, onClick = { c.env.ai.openHiddenPeople() }, chevron = true)
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = {
+                        when (val r = c.env.ai.openHiddenPeople()) {
+                            HiddenPeopleResult.Opened -> Unit
+                            is HiddenPeopleResult.Unavailable -> c.message(r.reason)
+                        }
+                    },
+                    chevron = true,
+                )
             },
         "ai.delete_faces" to { d, c, a -> DeleteFacesRow(d, c, a) },
         "ai.models_list" to { _, c, _ -> ModelsList(c) },
@@ -62,6 +73,37 @@ internal val aiRows: Map<String, CustomRow> =
 
 /** Custom page bodies, by page id. */
 internal val aiPageBodies: Map<String, PageBody> = emptyMap()
+
+// ---- Truth leaves -----------------------------------------------------------------------------
+
+/** Header title. Consent, a missing model and empty coverage are three different states. */
+fun readinessTitle(enabled: Boolean, f: IndexingFacts): String =
+    when {
+        !enabled -> "Photo understanding is off"
+        !f.searchModelOnDisk -> "Search model isn't on this phone"
+        !f.hasCoverage -> "Not indexed yet"
+        else -> "Search is ready"
+    }
+
+/** "12,000 of 48,522 photos understood"; null when there is no coverage to count. */
+fun readinessCount(f: IndexingFacts): String? =
+    if (!f.hasCoverage) null
+    else "${SettingsCopy.count(f.done)} of ${SettingsCopy.count(f.total)} photos understood"
+
+/** The third line: what is happening, or the specific reason it is not. */
+fun readinessStateLine(f: IndexingFacts): String? =
+    when {
+        !f.searchModelOnDisk -> "It downloads on Wi-Fi, or when you allow mobile data."
+        !f.hasCoverage -> "Understanding starts when your phone is idle and charging."
+        f.left == 0 -> "Every photo is understood"
+        f.waitingForCharger -> "${SettingsCopy.count(f.left)} left · waiting for a charger"
+        else -> "${SettingsCopy.count(f.left)} left · working when you're not using Gallery"
+    }
+
+/** 0..1 ring progress; zero until there is a model and real Visual coverage. */
+fun readinessProgress(enabled: Boolean, f: IndexingFacts): Float =
+    if (!enabled || !f.searchModelOnDisk || !f.hasCoverage) 0f
+    else f.done.toFloat() / f.total
 
 // ---- Readiness header -------------------------------------------------------------------------
 
@@ -85,16 +127,13 @@ private fun ReadinessHeader(c: SettingsController) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LumaProgressRing(
-            progress = {
-                val f = facts.value
-                if (!enabled.value || f.total <= 0) 0f else f.done.toFloat() / f.total
-            },
+            progress = { readinessProgress(enabled.value, facts.value) },
             size = 56.dp,
             strokeWidth = 4.dp,
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
-            ReadyTitle(enabled)
+            ReadyTitle(enabled, facts)
             DoneCount(enabled, facts)
             StateLine(enabled, facts)
         }
@@ -102,9 +141,9 @@ private fun ReadinessHeader(c: SettingsController) {
 }
 
 @Composable
-private fun ReadyTitle(enabled: State<Boolean>) {
+private fun ReadyTitle(enabled: State<Boolean>, facts: State<IndexingFacts>) {
     LumaText(
-        if (enabled.value) "Search is ready" else "Photo understanding is off",
+        readinessTitle(enabled.value, facts.value),
         style = LumaTheme.typography.section,
     )
 }
@@ -112,9 +151,9 @@ private fun ReadyTitle(enabled: State<Boolean>) {
 @Composable
 private fun DoneCount(enabled: State<Boolean>, facts: State<IndexingFacts>) {
     if (!enabled.value) return
-    val f = facts.value
+    val text = readinessCount(facts.value) ?: return
     LumaText(
-        "${SettingsCopy.count(f.done)} of ${SettingsCopy.count(f.total)} photos understood",
+        text,
         style = LumaTheme.typography.bodyNumeric,
         color = LumaTheme.colors.contentSecondary,
     )
@@ -123,13 +162,7 @@ private fun DoneCount(enabled: State<Boolean>, facts: State<IndexingFacts>) {
 @Composable
 private fun StateLine(enabled: State<Boolean>, facts: State<IndexingFacts>) {
     if (!enabled.value) return
-    val f = facts.value
-    val text =
-        when {
-            f.left == 0 -> "Every photo is understood"
-            f.waitingForCharger -> "${SettingsCopy.count(f.left)} left · waiting for a charger"
-            else -> "${SettingsCopy.count(f.left)} left · working when you're not using Gallery"
-        }
+    val text = readinessStateLine(facts.value) ?: return
     LumaText(
         text,
         style = LumaTheme.typography.bodyNumeric,
@@ -144,10 +177,11 @@ private fun StateLine(enabled: State<Boolean>, facts: State<IndexingFacts>) {
 private fun BatteryThresholdRow(label: String, c: SettingsController) {
     val floor by c.state(SettingKeys.AiBatteryFloor)
     val chargingOnly by c.state(SettingKeys.AiChargingOnly)
+    val understanding by c.state(SettingKeys.AiUnderstandEnabled)
     // Sampled at 1 Hz and de-duplicated: the control recomposes on coarse changes only.
     val facts by remember(c) { sampledIndexing(c, 1_000) }.collectAsStateWithLifecycle()
     val state =
-        remember(floor, chargingOnly, facts) {
+        remember(floor, chargingOnly, understanding, facts) {
             BatteryState(
                 committed = floor,
                 chargingOnly = chargingOnly,
@@ -156,6 +190,8 @@ private fun BatteryThresholdRow(label: String, c: SettingsController) {
                 charging = facts.charging,
                 photosLeft = facts.left,
                 minutesLeft = facts.minutesLeft,
+                hasCoverage = facts.hasCoverage,
+                enabled = understanding,
             )
         }
     BatteryThreshold(label, state, onCommit = { c.set(SettingKeys.AiBatteryFloor, it) })
@@ -173,9 +209,18 @@ private fun FinishNowRow(
         arg,
         onClick = {
             c.scope.launch {
-                if (!c.env.ai.finishNow())
-                    c.message("Finish now needs a charger. Plug in and try again.")
-                else c.message("Finishing now. Progress shows in your notifications.")
+                when (val r = c.env.ai.finishNow()) {
+                    FinishNowResult.Started ->
+                        c.message("Finishing now. Keep the phone plugged in.")
+                    FinishNowResult.NeedsCharger ->
+                        c.message("Finish now needs the charger. Plug in, then try again.")
+                    FinishNowResult.ConsentOff ->
+                        c.message("Turn on Understand my photos first.")
+                    is FinishNowResult.Failed ->
+                        c.message(
+                            "Couldn't start finishing now." + (r.reason?.let { " $it" } ?: "")
+                        )
+                }
             }
         },
         chevron = true,
@@ -202,6 +247,12 @@ private fun ThisIsMeRow(
                 PersonChoice("Not chosen", current == null) {
                     c.set(SettingKeys.AiThisIsMe, null)
                     dismiss()
+                }
+                if (people.isEmpty()) {
+                    SettingsFootnote(
+                        "No people yet. Turn on face grouping to group people you know.",
+                        Modifier.padding(horizontal = 16.dp),
+                    )
                 }
                 people.forEach { p ->
                     key(p.id) {
@@ -252,9 +303,17 @@ private fun DeleteFacesRow(
                 confirmLabel = "Delete face data",
             ) {
                 c.scope.launch {
-                    c.env.ai.deleteFaceData()
-                    c.set(SettingKeys.AiFaces, false)
-                    c.message("Face data deleted")
+                    when (val r = c.env.ai.deleteFaceData()) {
+                        DeleteFaceDataResult.Deleted -> {
+                            c.set(SettingKeys.AiFaces, false)
+                            c.message("Face data deleted")
+                        }
+                        is DeleteFaceDataResult.Failed ->
+                            c.message(
+                                "Couldn't delete face data." +
+                                    (r.reason?.let { " $it" } ?: " Your photos are unchanged.")
+                            )
+                    }
                 }
             }
         },
@@ -265,47 +324,86 @@ private fun DeleteFacesRow(
 
 @Composable
 private fun ModelsList(c: SettingsController) {
-    val models by c.env.ai.models.collectAsState()
+    val models by c.env.ai.models.collectAsStateWithLifecycle()
     Column {
         models.forEach { m ->
             key(m.id) {
+                val detail = m.detail
+                val belowContent: (@Composable () -> Unit)? =
+                    if (detail == null) null
+                    else {
+                        { SettingsFootnote(detail, error = m.state == ModelState.Failed) }
+                    }
                 SettingRow(
                     m.name,
                     staticSubtitle = m.role,
                     role = null,
-                    trailing = {
-                        when (m.state) {
-                            ModelState.Ready ->
-                                LumaText(
-                                    SettingsCopy.bytes(m.sizeBytes),
-                                    style = LumaTheme.typography.bodyNumeric,
-                                    color = LumaTheme.colors.contentSecondary,
-                                )
-                            ModelState.Downloading ->
-                                app.luma.designsystem.component.LumaProgressRing(
-                                    progress = { m.progress },
-                                    size = 24.dp,
-                                )
-                            ModelState.NotDownloaded ->
-                                LumaText(
-                                    "Not downloaded",
-                                    style = LumaTheme.typography.caption,
-                                    color = LumaTheme.colors.contentSecondary,
-                                )
-                        }
-                    },
+                    trailing = { ModelTrailing(m) },
+                    below = belowContent,
                 )
             }
         }
-        if (models.any { it.state == ModelState.NotDownloaded }) {
+        val retryable =
+            models.any {
+                it.state == ModelState.NotDownloaded || it.state == ModelState.Failed
+            }
+        if (retryable) {
             Spacer(Modifier.height(8.dp))
             LumaButton(
                 "Download missing models",
-                onClick = { c.env.ai.downloadMissingModels() },
+                onClick = {
+                    c.scope.launch {
+                        val text =
+                            when (val r = c.env.ai.downloadMissingModels()) {
+                                ModelDownloadResult.Started ->
+                                    "Download started. It continues in the background."
+                                ModelDownloadResult.AlreadyComplete ->
+                                    "The search model is already on this phone."
+                                ModelDownloadResult.ConsentOff ->
+                                    "Turn on Understand my photos first. Downloads follow it."
+                                is ModelDownloadResult.Failed ->
+                                    "Couldn't start the download." +
+                                        (r.reason?.let { " $it" } ?: "")
+                            }
+                        c.message(text)
+                    }
+                },
                 style = LumaButtonStyle.Secondary,
                 size = LumaButtonSize.Compact,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ModelTrailing(m: ModelRow) {
+    val secondary = LumaTheme.colors.contentSecondary
+    when (m.state) {
+        ModelState.Downloading ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LumaProgressRing(progress = { m.progress }, size = 24.dp)
+                Spacer(Modifier.width(8.dp))
+                LumaText(
+                    "${(m.progress * 100).toInt()}%",
+                    style = LumaTheme.typography.bodyNumeric,
+                    color = secondary,
+                )
+            }
+        ModelState.Failed ->
+            LumaText("Failed", style = LumaTheme.typography.caption, color = LumaTheme.colors.error)
+        else ->
+            LumaText(
+                when (m.state) {
+                    ModelState.Downloaded -> "On this phone"
+                    ModelState.Loaded -> "In memory"
+                    ModelState.Queued -> "Queued"
+                    ModelState.Retrying -> "Retrying"
+                    ModelState.Unavailable -> "Unavailable"
+                    else -> "Not downloaded"
+                },
+                style = LumaTheme.typography.caption,
+                color = secondary,
+            )
     }
 }

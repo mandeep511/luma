@@ -1,0 +1,124 @@
+package app.luma.app.settings
+
+import app.luma.app.ai.SearchSetupCoordinator
+import app.luma.core.common.LumaError
+import app.luma.core.common.Outcome
+import app.luma.core.data.api.IndexingControl
+import app.luma.core.data.api.PeopleRepository
+import app.luma.core.ml.api.Ml
+import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.preferences.SettingKeys
+import app.luma.core.preferences.SettingsStore
+import app.luma.feature.settings.SearchConsentPort
+import app.luma.feature.settings.ai.AiEnvironment
+import app.luma.feature.settings.ai.DeleteFaceDataResult
+import app.luma.feature.settings.ai.FinishNowResult
+import app.luma.feature.settings.ai.HiddenPeopleResult
+import app.luma.feature.settings.ai.ModelDownloadResult
+import app.luma.feature.settings.ai.PersonOption
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * Settings' real AI actions.
+ *
+ * - Models come from [SearchPackMonitor] (verified disk + the unique WorkManager job + runtime
+ *   residency), never from a canned list.
+ * - People come from [PeopleRepository]; an empty result stays empty.
+ * - Finish now checks authoritative consent and the actual charger before dispatching the foreground
+ *   index. Starting the service is not the same as finishing inference, and the copy says so.
+ * - Face deletion surfaces the repository's failure instead of claiming success.
+ * - Download uses the existing setup coordinator and awaits its durable acknowledgement.
+ */
+class AppAiEnvironment(
+    private val settings: SettingsStore,
+    private val peopleRepository: PeopleRepository,
+    private val control: IndexingControl,
+    private val monitor: SearchPackMonitor,
+    private val ml: Ml,
+    private val coordinator: SearchSetupCoordinator,
+    scope: CoroutineScope,
+) : AiEnvironment {
+    override val models = monitor.rows
+
+    override val people =
+        peopleRepository.observePeople()
+            .map { list ->
+                list.mapNotNull { person ->
+                    person.name
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { PersonOption(person.id.value.toString(), it) }
+                }.toImmutableList()
+            }
+            .stateIn(
+                scope,
+                SharingStarted.Eagerly,
+                emptyList<PersonOption>().toImmutableList(),
+            )
+
+    override suspend fun finishNow(): FinishNowResult {
+        if (!settings.read(SettingKeys.AiUnderstandEnabled)) return FinishNowResult.ConsentOff
+        val runtime = ml.state.value
+        if (!runtime.connected) {
+            return FinishNowResult.Failed(
+                "Gallery's AI runtime isn't connected yet. Try again in a moment."
+            )
+        }
+        if (!runtime.charging) return FinishNowResult.NeedsCharger
+        monitor.refresh()
+        if (!monitor.verified.value) {
+            return FinishNowResult.Failed("The search model isn't on this phone yet.")
+        }
+        return when (val result = control.finishNow()) {
+            is Outcome.Success -> FinishNowResult.Started
+            is Outcome.Failure -> FinishNowResult.Failed(message(result.error))
+        }
+    }
+
+    override suspend fun deleteFaceData(): DeleteFaceDataResult =
+        when (val result = peopleRepository.setConsent(FaceGroupingConsent.Declined, purge = true)) {
+            is Outcome.Success -> DeleteFaceDataResult.Deleted
+            is Outcome.Failure -> DeleteFaceDataResult.Failed(message(result.error))
+        }
+
+    override fun openHiddenPeople(): HiddenPeopleResult =
+        // The People screen owns this list; Settings has no safe route to it yet, so it explains
+        // rather than pretending to open a counter.
+        HiddenPeopleResult.Unavailable(
+            "Hidden people are managed in People. Open People from Explore to review them."
+        )
+
+    override suspend fun downloadMissingModels(): ModelDownloadResult {
+        if (!settings.read(SettingKeys.AiUnderstandEnabled)) return ModelDownloadResult.ConsentOff
+        monitor.refresh()
+        if (monitor.verified.value) return ModelDownloadResult.AlreadyComplete
+        return try {
+            coordinator.reconcile()
+            ModelDownloadResult.Started
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ModelDownloadResult.Failed("The download queue didn't confirm it. Try again.")
+        }
+    }
+
+    private fun message(error: LumaError): String =
+        when (error) {
+            LumaError.AccessRevoked -> "Access was revoked."
+            LumaError.SourceUnavailable -> "The library is unavailable right now."
+            LumaError.NotFound -> "That data is no longer here."
+            LumaError.NoSpace -> "There isn't enough free space."
+            is LumaError.Io -> error.message?.takeIf { it.isNotBlank() } ?: "Storage failed."
+        }
+}
+
+/** Routes Settings consent through the application's coordinator and awaits its acknowledgement. */
+class CoordinatorSearchConsent(private val coordinator: SearchSetupCoordinator) :
+    SearchConsentPort {
+    override suspend fun setSearchConsent(enabled: Boolean, allowMobileData: Boolean) =
+        coordinator.setSearchConsent(enabled, allowMobileData)
+}

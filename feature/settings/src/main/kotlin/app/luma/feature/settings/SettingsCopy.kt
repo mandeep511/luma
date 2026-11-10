@@ -4,6 +4,7 @@ import app.luma.core.preferences.SettingDescriptor
 import app.luma.core.preferences.SettingKey
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingType
+import app.luma.feature.settings.ai.ModelState
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
@@ -138,11 +139,13 @@ object SettingsCopy {
                 combine(
                     s.observe(SettingKeys.AiFaces),
                     s.observe(SettingKeys.AiThisIsMe),
-                    f.library,
-                ) { faces, me, lib ->
+                    c.env.ai.people,
+                ) { faces, me, people ->
                     if (!faces) "Off"
                     else
-                        "On · ${plural(lib.peopleCount, "person", "people")}" +
+                        "On · " +
+                            (if (people.isEmpty()) "no people yet"
+                            else plural(people.size, "person", "people")) +
                             (me?.let { " · this is you: $it" } ?: "")
                 }
             "ai.this_is_me" ->
@@ -150,10 +153,7 @@ object SettingsCopy {
                     if (it != null) "$it · used for Wardrobe and reference suggestions"
                     else "Not chosen"
                 }
-            "ai.hidden_people" ->
-                s.observe(SettingKeys.AiHiddenPeople).map {
-                    if (it.isEmpty()) "None" else "${it.size} hidden from People"
-                }
+            "ai.hidden_people" -> kotlinx.coroutines.flow.flowOf("Managed in People")
             "ai.provenance" ->
                 s.observe(SettingKeys.AiProvMarker).map {
                     when (it) {
@@ -225,17 +225,29 @@ object SettingsCopy {
                     else "Unavailable now. Its ${count(it.sdPhotos)} photos stay listed."
                 }
             "ai.finish_now" ->
-                f.indexing.map {
-                    if (it.left == 0) "Every photo is understood"
-                    else "${plural(it.left, "photo")} left · about ${duration(it.minutesLeft)}"
+                f.indexing.map { idx ->
+                    when {
+                        !idx.searchModelOnDisk -> "Waiting for the search model"
+                        idx.total <= 0 -> "Nothing is indexed yet"
+                        idx.left == 0 -> "Every photo is understood"
+                        idx.waitingForCharger ->
+                            "${plural(idx.left, "photo")} left · waits for a charger"
+                        else -> "${plural(idx.left, "photo")} left · finishes while charging"
+                    }
                 }
             "ai.delete_faces" ->
-                f.library.map {
-                    "Removes face groups and names for ${plural(it.peopleCount, "person", "people")}. Photos stay."
+                c.env.ai.people.map { people ->
+                    if (people.isEmpty())
+                        "Removes face groups and names from this phone. Photos stay."
+                    else
+                        "Removes face groups and names for " +
+                            "${plural(people.size, "person", "people")}. Photos stay."
                 }
             "ai.models" ->
                 c.env.ai.models.map { ms ->
-                    "${plural(ms.size, "model")} · ${bytes(ms.sumOf { it.sizeBytes })}"
+                    val downloadable = ms.filter { it.state != ModelState.Unavailable }
+                    "${plural(downloadable.size, "model")} · " +
+                        bytes(downloadable.sumOf { it.sizeBytes })
                 }
             "gen.activity" ->
                 combine(c.env.wardrobe.activity, f.spentCents) { rows, spent ->
@@ -283,8 +295,14 @@ object SettingsCopy {
                 }
             "ai" ->
                 combine(s.observe(SettingKeys.AiUnderstandEnabled), f.indexing) { on, idx ->
-                    if (!on) "Photo understanding is off"
-                    else "Search ready · ${count(idx.done)} photos indexed"
+                    when {
+                        !on -> "Photo understanding is off"
+                        !idx.searchModelOnDisk -> "Waiting for the search model"
+                        !idx.hasCoverage -> "Not indexed yet"
+                        idx.left == 0 -> "Every photo understood · ${plural(idx.done, "photo")} indexed"
+                        else ->
+                            "Search ready · ${count(idx.done)} of ${count(idx.total)} photos indexed"
+                    }
                 }
             "wardrobe" ->
                 combine(
@@ -315,16 +333,26 @@ object SettingsCopy {
         }
     }
 
-    /** Status sentence: (first clause, rest). Priority per section 1.3. */
+    /**
+     * Status sentence: (first clause, rest). Priority per section 1.3. Consent alone is never
+     * readiness: a missing search model or zero Visual coverage says so plainly, and a partial
+     * index never claims completion.
+     */
     fun statusSentence(enabled: Boolean, idx: IndexingFacts): Pair<String, String> =
         when {
             !enabled -> "Photo understanding is off." to " Search finds dates, places and folders."
+            !idx.searchModelOnDisk ->
+                "Search needs its model." to
+                    " It downloads on Wi-Fi, or when you allow mobile data."
+            !idx.hasCoverage ->
+                "Nothing is indexed yet." to
+                    " Understanding starts when your phone is idle and charging."
             idx.left == 0 -> "Every photo is understood." to ""
             idx.waitingForCharger ->
                 "Search is ready." to
                     " ${count(idx.done)} photos understood; ${count(idx.left)} wait for a charger."
             else ->
                 "Search is ready." to
-                    " ${count(idx.done)} photos understood, ${count(idx.left)} more today."
+                    " ${count(idx.done)} photos understood; ${count(idx.left)} to go."
         }
 }

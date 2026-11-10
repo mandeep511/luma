@@ -9,7 +9,9 @@ Files in `feature/settings/src/main/kotlin/app/luma/feature/settings/` (`Setting
 |---|---|
 | `SettingsRoute(highlightKey, from, applyChange)` | Serializable `NavKey`; in-app only. |
 | `SettingsScreen(route, onBack)` | Metro VM entry. `SettingsContent(controller, onLeave)` is the stateless one used by tests. |
-| `SettingsEnvironment(store, secrets, facts, library, ai, wardrobe, privacy, about)` | Ports to the rest of the app; fakes by default. |
+| `SettingsEnvironment(store, secrets, facts, library, ai, wardrobe, privacy, about, searchConsent)` | Ports to the rest of the app. AI/readiness is real in production; other domains default to fakes. |
+| `SettingsEnvironmentFactory.create(scope)` | Feature-owned factory; `:app` contributes `AppSettingsEnvironmentFactory` with Metro. |
+| `SearchConsentPort` | Routes consent writes through the app's `SearchSetupCoordinator`. |
 | `GenerationServiceWardrobe`, `IndexingStatus.toFacts` | Ready adapters over core contracts. |
 
 
@@ -29,7 +31,12 @@ SettingsRoute -> SettingsViewModel -> SettingsController (stack, sheet, dialog, 
 ## 4. Decisions & why
 | Decision | Why | Rejected |
 |---|---|---|
-| Ports (interfaces + fakes), adapters not Metro-bound | A missing binding elsewhere cannot break the graph; UI testable | Injecting `GenerationService` etc. into the VM |
+| Ports (interfaces + fakes) with an app-owned factory for AI/readiness | Feature stays independent of `:app`; Metro fails the app build if the real binding is missing; screenshots keep constructing `SettingsEnvironment` directly | Constructing `SettingsEnvironment(store, secrets)` inside the ViewModel |
+| `IndexingStatus.spaces[Visual]` for readiness counts | Aggregate `understood` mixes Faces/Text/Provenance, so it cannot prove search coverage | Aggregate `understood/total` |
+| Model evidence = `.ok` disk + unique work + `Ml.state` residency | Verified disk, queued work, loaded session and inference completion are different facts; a complete `.part` is not verified | Trusting file length or treating `ENQUEUED` as downloading |
+| Consent writes go through `SearchSetupCoordinator` | The switch must persist, enqueue/cancel real work and await the durable acknowledgement; a store write alone lies | Direct `SettingsStore.set` for `ai.understand_enabled` / `ai.model_downloads` |
+| `FinishNowResult`, `DeleteFaceDataResult`, `ModelDownloadResult` | Every visible action explains its real outcome; dispatch is not completion and failures are surfaced | Bare `Boolean` / silent success |
+| YOLO26 shown as `Unavailable` | The catalog artifact is unpinned/unhosted; a row must never offer a download that cannot exist | Copying the fake five-model Ready list |
 | Provider config owned by `GenerationService`; 4 extra flags in settings | `ProviderConfig` is the contract; flags have no field there | Duplicating all provider fields as per-provider keys |
 | Reorder by custom drag on plain `Column` | List is short, rows animate in `graphicsLayer` | Nested `LazyColumn` |
 | `SecretTextField` local copy | `LumaTextField` lacks `visualTransformation` | Editing designsystem here |
@@ -41,7 +48,9 @@ SettingsRoute -> SettingsViewModel -> SettingsController (stack, sheet, dialog, 
 - Change dot, highlight, battery knob/fill, storage bar, spend meter, reorder offsets: read in draw / `graphicsLayer` only.
 - Battery: drag state is a local `MutableFloatState`; only a detent crossing recomposes sentence/estimate/knob label.
 - Live values are sampled: root status 4 Hz, battery estimate 1 Hz, `distinctUntilChanged`.
-- Search ranks on Default; results have stable keys. Storage measuring, test connection, clears run on IO inside the ports.
+- AI readiness text leaves read the sampled facts; the model row list re-emits only on coarse worker/disk/runtime steps. `IndexingStatusSource` already caps at ~4 Hz.
+- Unknown battery/charge renders no "Now" marker and no invented percentage; unknown ETA has no duration.
+- Search ranks on Default; results have stable keys. Storage measuring, test connection, clears run on IO inside the ports. Disk snapshots and WorkManager queries run off Main.
 - Never use `innerHTML`-style rebuilds: `CheckSequenceState` creates its rows once and mutates fields.
 
 ## 6. How to extend
@@ -51,26 +60,41 @@ SettingsRoute -> SettingsViewModel -> SettingsController (stack, sheet, dialog, 
 - **New port call:** add to the domain `Environment` interface, the `Fake…`, and the adapter in WIRING.md.
 - **New deep link source:** `SettingsRoute("<registry id>", from = "<caller>")`.
 - **Sheets/dialogs:** `c.showSheet`, `c.choiceSheet`, `c.textSheet`, `c.confirm(details = …)`; reversible changes use `c.message(text, "Undo")`.
+- **New consent-like write:** add the key to `SettingsController.write` so it reaches its owner; do not bypass with `store.set` in UI code.
 
 ## 7. Wiring
-Full guide: [feature/settings/WIRING.md](../../feature/settings/WIRING.md) (route registration, environment adapters, contracts the real services must honour, backup rules).
+Full guide: [feature/settings/WIRING.md](../../feature/settings/WIRING.md) (route registration, environment factory, exact truth-state mapping, remaining fakes, backup rules).
 - Root All/Folders/Explore headers expose the shared 48dp, labeled Settings action; app-owned callbacks push `SettingsRoute(from = caller)` without removing the caller. All hides it during selection/picking and Explore during space editing. View options closes before opening the Appearance row through More in Settings.
-- Route registered in `app/navigation/LumaNavDisplay.kt`; `SettingsViewModel` (Metro `@ContributesIntoMap`) builds `SettingsEnvironment`.
+- Route registered in `app/navigation/LumaNavDisplay.kt`; `SettingsViewModel` (Metro `@ContributesIntoMap`) receives `SettingsEnvironmentFactory` and creates the environment in `viewModelScope`.
+- Production binding: `app.luma.app.settings.AppSettingsEnvironmentFactory` (`@Inject @SingleIn @ContributesBinding(AppScope::class)`) plus `AppSettingsBindings` exposing `LumaApplication.searchSetup`.
 - `:app` depends on `:core:preferences` directly.
 
 ## 8. Gotchas & TODOs
 - Reversible removals use a snackbar Undo; permanent ones use a dialog and never offer Undo.
 - `SettingRow`, `CheckSequence`, `ReturnPill`, `BatteryThreshold` are feature-local; TODO move to `:core:designsystem` (and `visualTransformation` for `LumaTextField`).
 - TODO: `ReferencePhotoStore` has no thumbnail API (slots show a placeholder); own-server capability test ("Run a $0.01 test") not wired; announce provider reorder to TalkBack.
-- Registry subtitles with numbers are mock; see `SettingsCopy.liveIds`.
-- `SettingsViewModel` caches one controller; pass the env there (WIRING.md).
-- Unverified: nothing here has been compiled or run yet.
+- Library/wardrobe/privacy/about and the non-AI `SettingsFacts` fields remain fake/pending; they are not AI readiness evidence.
+- Hidden people has no safe route from Settings yet: the real adapter explains that it lives in People.
+- "Finish now" success means the foreground service was dispatched, not that inference finished. Real download/load/results still need a device check.
+- Model rows require `:feature:settings` screenshots to be re-recorded (the old fake Ready list and 14-person count are gone).
+- `SettingsViewModel` caches one controller per route; the environment is created once per ViewModel.
+- Nothing here has been run on a physical device; only source/compile review is claimed.
 
 ## 9. Tests
-Run: `./gradlew :feature:settings:testDebugUnitTest`; shots `:feature:settings:recordRoborazziDebug`. Files in `feature/settings/src/test`.
-- `LogicTest.kt`: battery math, address classes, connection reports, Labs tap counter, money steps, route/status copy, search ranking, deep-link destinations.
-- `PagesScreenshotTest.kt`: Roborazzi shots of every page in light and dark (`recordRoborazziDebug`), plus behaviour tests (switch writes one key, Labs unlock, apply-change deep link).
+Run: `./gradlew :feature:settings:testDebugUnitTest`; shots `:feature:settings:recordRoborazziDebug`. Files in `feature/settings/src/test` and `app/src/test/kotlin/app/luma/app/settings`.
+- `LogicTest.kt`: battery math, address classes, connection reports, Labs tap counter, money steps, route/status copy, search ranking, deep-link destinations, Visual-coverage mapping.
+- `SettingsAiTruthTest.kt`: enabled+missing pack and Visual 0/0 cannot claim ready/complete; partial vs complete coverage; disconnected battery is unknown; model work matrix (queued/running/retrying/failed/cancelled/succeeded), verified+cold vs resident, YOLO unavailable; factory→ViewModel; consent writes route through the port.
+- `SearchWorkMappingTest.kt` (app): WorkManager state/attempt/progress/output mapping, including storage bytes.
+- `AppSettingsFactsTest.kt` (app): disconnected runtime leaves battery/charge unknown, connected values pass through, model verification reaches facts.
+- `ModelDiskTruthTest.kt` (app): pinned EmbeddingGemma identity, `.ok` marker semantics, complete `.part` never verified.
+- `AppSettingsBindingTest.kt` (app): app factory implements the feature port.
+- `PagesScreenshotTest.kt`: Roborazzi shots of every page in light and dark (`recordRoborazziDebug`), plus behaviour tests (switch writes one key, Labs unlock, apply-change deep link). Re-record after the AI truth changes.
 - `RootScreenshotTest.kt`: root, search, deep link.
+- `SettingsEntryContinuityTest.kt`: room Back returns to Settings before leaving the caller.
+
+## Integration update (10 November 2026)
+
+Settings AI/readiness is production-wired: `AppSettingsEnvironmentFactory` supplies real Visual coverage, real People, verified model evidence, the coordinator-backed download/consent path and truthful finish/delete results. Other Settings domains remain explicitly fake. The counts came from `IndexingStatus.spaces[Visual]`, not the aggregate; battery is unknown when the runtime is disconnected; YOLO26 is permanently unavailable because it is unpinned/unhosted. Source review only; the affected `:feature:settings`/`:app` compiles and focused tests are still to be run by the orchestrator, and no device/inference result is claimed.
 
 ## Integration update (10 October 2026)
 

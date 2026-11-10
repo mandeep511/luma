@@ -25,23 +25,32 @@ object BatteryMath {
 
     /**
      * The estimate line under the control. Null when nothing needs saying (control disabled, or
-     * nothing left). [minutes] is the runtime's rough remaining time.
+     * nothing left). [minutes] is the runtime's rough remaining time; null means there is no honest
+     * estimate, so the copy does not invent one. [batteryPercent] and [charging] are null when the
+     * runtime link is disconnected: an unknown charge is never shown as a real percentage.
      */
     fun estimate(
         threshold: Int,
-        batteryPercent: Int,
-        charging: Boolean,
+        batteryPercent: Int?,
+        charging: Boolean?,
         left: Int,
-        minutes: Int,
+        minutes: Int?,
+        hasCoverage: Boolean = left > 0,
     ): String? {
+        if (!hasCoverage) return "Not indexed yet."
         if (left <= 0) return "Every photo is understood."
         val photos = SettingsCopy.count(left)
-        val time = SettingsCopy.duration(minutes)
+        val time = minutes?.let { SettingsCopy.duration(it) }
         return when {
-            charging -> "Charging now, so it's working. $photos photos left, about $time."
+            charging == true ->
+                "Charging now, so it's working. $photos photos left" +
+                    (time?.let { ", about $it." } ?: ".")
+            batteryPercent == null -> "$photos photos left. Current charge is unknown."
             batteryPercent < threshold ->
                 "Now $batteryPercent%, below $threshold%. $photos photos wait for a charger."
-            else -> "Now $batteryPercent%. The last $photos photos finish in about $time."
+            time != null -> "Now $batteryPercent%. The last $photos photos finish in about $time."
+            else ->
+                "Now $batteryPercent%. The last $photos photos finish when your phone is idle."
         }
     }
 

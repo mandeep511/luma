@@ -1,10 +1,12 @@
 package app.luma.feature.settings
 
 import androidx.compose.runtime.Immutable
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.IndexingStatus
 import app.luma.core.model.WaitReason
 import app.luma.core.preferences.SecretStore
+import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
 import app.luma.feature.settings.about.AboutEnvironment
 import app.luma.feature.settings.about.FakeAboutEnvironment
@@ -16,13 +18,15 @@ import app.luma.feature.settings.privacy.FakePrivacyEnvironment
 import app.luma.feature.settings.privacy.PrivacyEnvironment
 import app.luma.feature.settings.wardrobe.FakeWardrobeEnvironment
 import app.luma.feature.settings.wardrobe.WardrobeEnvironment
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Everything Settings reads or does besides the stored values: app state and commands owned by
  * other modules (indexing, library, generation, storage). Each domain is a small port with narrow
- * flows; the defaults are fakes until `:app` wires the real adapters (see `WIRING.md`).
+ * flows; the AI/readiness ports are bound to the real app in production, the remaining domains
+ * still default to fakes until their adapters land (see `WIRING.md`).
  */
 class SettingsEnvironment(
     val store: SettingsStore,
@@ -33,50 +37,96 @@ class SettingsEnvironment(
     val wardrobe: WardrobeEnvironment = FakeWardrobeEnvironment(),
     val privacy: PrivacyEnvironment = FakePrivacyEnvironment(),
     val about: AboutEnvironment = FakeAboutEnvironment(),
+    /**
+     * Consent writes that must also reach the download/indexing owner. Defaults to a direct store
+     * write so previews and logic tests stay self-contained; `:app` binds the coordinator.
+     */
+    val searchConsent: SearchConsentPort = StoreSearchConsent(store),
 )
+
+/**
+ * Builds the environment for one Settings session. The feature owns the contract so it never
+ * depends on `:app`; the app module contributes the production implementation with Metro.
+ */
+interface SettingsEnvironmentFactory {
+    fun create(scope: CoroutineScope): SettingsEnvironment
+}
+
+/**
+ * Photo-understanding and model-download consent. The real implementation persists the choice and
+ * awaits the durable WorkManager acknowledgement; it may throw when the queue cannot be committed.
+ */
+interface SearchConsentPort {
+    suspend fun setSearchConsent(enabled: Boolean, allowMobileData: Boolean)
+}
+
+/** Default port for fakes/previews: persists the two preference keys without a coordinator. */
+class StoreSearchConsent(private val store: SettingsStore) : SearchConsentPort {
+    override suspend fun setSearchConsent(enabled: Boolean, allowMobileData: Boolean) {
+        store.set(SettingKeys.AiModelDownloads, if (allowMobileData) "any" else "wifi")
+        store.set(SettingKeys.AiUnderstandEnabled, enabled)
+    }
+}
 
 /** Indexing progress, in whole photos (coarse steps; the root samples it at 4 Hz). */
 @Immutable
 data class IndexingFacts(
+    /** Photos with a Visual (search) embedding on this phone. */
     val done: Int,
+    /** Photos that need a Visual embedding. */
     val total: Int,
-    /** Photos understood so far today (status sentence "312 more today"). */
-    val today: Int,
+    /** Photos understood today; null when the source does not report a daily count. */
+    val today: Int?,
     val firstPassDone: Boolean,
     val waitingForCharger: Boolean,
-    val batteryPercent: Int,
-    val charging: Boolean,
-    val minutesLeft: Int,
+    /** Current charge, or null when the runtime link is disconnected (never a stand-in 100). */
+    val batteryPercent: Int?,
+    /** Charger state, or null when unknown. */
+    val charging: Boolean?,
+    /** Rough remaining minutes from the indexer, or null when there is no honest estimate. */
+    val minutesLeft: Int?,
+    /** True once the search pack is verified on disk. Verified is still cold until loaded. */
+    val searchModelOnDisk: Boolean = true,
 ) {
     val left: Int
         get() = (total - done).coerceAtLeast(0)
+
+    /** True only when there is real Visual coverage to call complete. */
+    val hasCoverage: Boolean
+        get() = done > 0 && total > 0
 }
 
 /**
- * Maps the shared [IndexingStatus] plus device facts to [IndexingFacts]. Pure; the real
- * [SettingsFacts] calls it from a `combine` on Default.
+ * Maps the shared [IndexingStatus] plus device facts to [IndexingFacts]. Pure; the app adapter calls
+ * it from a `combine` on Default.
  *
- * "Waiting for a charger" is true for a charger wait, and for any wait before the first full pass
- * has finished while unplugged (D22: the first full index waits for a charger).
+ * Visual coverage comes from [IndexingStatus.spaces], never the aggregate [IndexingStatus.understood]
+ * (that also counts Faces, Text and Provenance). "Waiting for a charger" needs an actual charger
+ * wait, or a known-unplugged phone before its first full pass (D22); an unknown charger state is
+ * never reported as waiting.
  */
 fun IndexingStatus.toFacts(
-    batteryPercent: Int,
-    charging: Boolean,
+    batteryPercent: Int?,
+    charging: Boolean?,
     firstPassDone: Boolean,
-    today: Int,
-): IndexingFacts =
-    IndexingFacts(
-        done = understood,
-        total = total,
+    today: Int? = null,
+    searchModelOnDisk: Boolean = true,
+): IndexingFacts {
+    val visual = spaces.firstOrNull { it.space == IndexSpace.Visual }
+    return IndexingFacts(
+        done = visual?.done ?: 0,
+        total = visual?.total ?: 0,
         today = today,
         firstPassDone = firstPassDone || phase == IndexingPhase.Complete,
         waitingForCharger =
             phase == IndexingPhase.Waiting &&
-                (waitingFor == WaitReason.Charger || (!firstPassDone && !charging)),
+                (waitingFor == WaitReason.Charger || (!firstPassDone && charging == false)),
         batteryPercent = batteryPercent,
         charging = charging,
-        minutesLeft = etaMinutes ?: 0,
+        minutesLeft = etaMinutes,
+        searchModelOnDisk = searchModelOnDisk,
     )
+}
 
 @Immutable
 data class LibraryFacts(
@@ -116,7 +166,7 @@ interface SettingsFacts {
         get() = ""
 }
 
-/** Demo facts matching the prototype's mock state. */
+/** Demo/pending facts: used by previews and as the non-AI delegate in production for now. */
 class FakeSettingsFacts(
     indexing: IndexingFacts =
         IndexingFacts(
@@ -128,6 +178,7 @@ class FakeSettingsFacts(
             batteryPercent = 78,
             charging = false,
             minutesLeft = 6,
+            searchModelOnDisk = true,
         )
 ) : SettingsFacts {
     override val indexing = MutableStateFlow(indexing)
@@ -140,7 +191,7 @@ class FakeSettingsFacts(
                 limitedAccess = true,
                 trashItems = 38,
                 trashBytes = 1_200_000_000L,
-                peopleCount = 14,
+                peopleCount = 0,
                 internalFreeBytes = 142_000_000_000L,
                 internalTotalBytes = 256_000_000_000L,
                 internalPhotos = 47_102,
