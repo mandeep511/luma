@@ -10,9 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.luma.feature.all.AllFirstGrid
 import app.luma.feature.onboarding.hang.FrameHangController
@@ -58,6 +60,7 @@ import app.luma.feature.folders.CollectionScreen
 import app.luma.feature.folders.FolderDetailRoute
 import app.luma.feature.folders.FolderDetailScreen
 import app.luma.feature.folders.FoldersRoute
+import app.luma.feature.folders.FoldersScope
 import app.luma.feature.folders.FoldersScreen
 import app.luma.feature.folders.RecentlyDeletedRoute
 import app.luma.feature.folders.RecentlyDeletedScreen
@@ -107,6 +110,53 @@ private fun RootDock(selected: Int, onSelect: (Int) -> Unit, onSearch: () -> Uni
     LumaRootDock(selectedIndex = selected, onSelect = onSelect, onSearch = onSearch,
         searchModifier = if (ring == null) Modifier else Modifier.aiSearchRing(ring, onSearch))
 }
+
+/**
+ * Switches to a root without rebuilding it. `All` stays at the bottom of the stack (its scroll,
+ * selection and ViewModel survive every trip), a root already in the stack is reused by trimming
+ * whatever sits above it, and a root that is not in the stack is pushed on top of the roots already
+ * there, so switching Folders -> Explore keeps Folders (and its tab) alive. Selecting the current
+ * root is a no-op, so a root never appears twice because of repeated taps.
+ *
+ * [index] is the dock position: 0 All, 1 Folders, 2 Explore. [foldersScope] only applies when the
+ * Folders root has to be created; an existing entry keeps the scope and state it already owns.
+ */
+internal fun MutableList<NavKey>.selectRoot(index: Int, foldersScope: FoldersScope) {
+    val route: NavKey =
+        when (index) {
+            0 -> AllRoute
+            1 -> FoldersRoute(foldersScope)
+            2 -> ExploreRoute
+            else -> return
+        }
+    if (lastOrNull() == route) return
+    // All is pinned at index 0, so it is always "present"; selecting it returns home.
+    val existing = if (index == 0) 0 else indexOfLast { it.isRootAt(index) }
+    if (existing >= 0) {
+        while (size > existing + 1) removeAt(lastIndex)
+    } else {
+        add(route)
+    }
+}
+
+/**
+ * Opens the Folders root's Collections scope as its own entry above the caller. The caller and the
+ * physical Folders entry (if any) stay untouched, so Back returns exactly where the user was.
+ * Returns false when that scope is already the top entry, which keeps rapid taps from stacking two.
+ */
+internal fun MutableList<NavKey>.openCollectionsScope(): Boolean {
+    val route = FoldersRoute(FoldersScope.Collections)
+    if (lastOrNull() == route) return false
+    add(route)
+    return true
+}
+
+private fun NavKey.isRootAt(index: Int): Boolean =
+    when (index) {
+        0 -> this is AllRoute
+        1 -> this is FoldersRoute
+        else -> this is ExploreRoute
+    }
 
 /**
  * App-owned back stack (Navigation 3). Features expose a route key + screen and report intents
@@ -160,24 +210,26 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
             }
         }
     // Root tabs keep All at the bottom of the stack, so its scroll position, selection and
-    // ViewModel survive a trip to Folders (continuity).
+    // ViewModel survive a trip to Folders (continuity). A non-All root that is already in the
+    // stack is reused rather than rebuilt, so its tab, scroll and selection come back with it;
+    // repeated taps therefore never add a second entry for the same root.
+    var foldersScope by rememberSaveable { mutableIntStateOf(FoldersScope.Folders.tabIndex) }
     val selectRoot: (Int) -> Unit =
         remember(backStack) {
-            { index ->
-                when (index) {
-                    0 -> while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                    1 ->
-                        if (backStack.lastOrNull() !is FoldersRoute) {
-                            while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                            backStack.add(FoldersRoute)
-                        }
-                    2 ->
-                        if (backStack.lastOrNull() !is ExploreRoute) {
-                            while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                            backStack.add(ExploreRoute)
-                        }
-                    else -> Unit
-                }
+            // The delegate read sees the latest remembered scope; the lambda itself is stable.
+            { index -> backStack.selectRoot(index, FoldersScope.ofTab(foldersScope)) }
+        }
+    val noteFoldersScope: (FoldersScope) -> Unit =
+        remember {
+            { scope -> foldersScope = scope.tabIndex }
+        }
+    // Explore's Collections card opens the Folders *Collections* scope as its own entry: Back
+    // returns to Explore, and the physical Folders entry underneath keeps its own context.
+    val openCollections: () -> Unit =
+        remember(backStack) {
+            {
+                foldersScope = FoldersScope.Collections.tabIndex
+                backStack.openCollectionsScope()
             }
         }
     val openSearch: () -> Unit = remember(backStack) { { backStack.add(SearchRoute) } }
@@ -274,14 +326,16 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
                                 )
                             }
                         }
-                        entry<FoldersRoute> {
+                        entry<FoldersRoute> { key ->
                             FoldersScreen(
                                 modifier = rootModifier,
+                                initialScope = key.initialScope,
+                                onScopeChange = noteFoldersScope,
                                 onOpenFolder = { backStack.add(FolderDetailRoute(it.value)) },
                                 onOpenCollection = { backStack.add(CollectionRoute(it.value)) },
                                 onOpenRecentlyDeleted = { backStack.add(RecentlyDeletedRoute) },
                                 onOpenSources = { backStack.add(SourcesRoute) },
-                                onOpenAppSettings = { backStack.openRootSettings(FoldersRoute, "Folders") },
+                                onOpenAppSettings = { backStack.openRootSettings(key, "Folders") },
                                 onOpenMedia = openMedia,
                                 dock = { if (!rail) RootDock(1, selectRoot, openSearch) },
                             )
@@ -318,12 +372,18 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
                             ExploreScreen(
                                 onOpenSettings = { backStack.openRootSettings(ExploreRoute, "Explore") },
                                 onSetupSpace = { kind ->
-                                    backStack.add(when (kind) {
-                                        ExploreSpaceKind.People -> PeopleRoute
-                                        ExploreSpaceKind.Wardrobe -> WardrobeSetupRoute
-                                        ExploreSpaceKind.Collections -> FoldersRoute
-                                        else -> SettingsRoute(highlightKey = "ai.understand_enabled", from = "Explore")
-                                    })
+                                    when (kind) {
+                                        ExploreSpaceKind.People -> backStack.add(PeopleRoute)
+                                        ExploreSpaceKind.Wardrobe -> backStack.add(WardrobeSetupRoute)
+                                        ExploreSpaceKind.Collections -> openCollections()
+                                        else ->
+                                            backStack.add(
+                                                SettingsRoute(
+                                                    highlightKey = "ai.understand_enabled",
+                                                    from = "Explore",
+                                                )
+                                            )
+                                    }
                                 },
                                 modifier = rootModifier,
                                 dock = { if (!rail) RootDock(2, selectRoot, openSearch) },
@@ -331,7 +391,7 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
                                     when (space.kind) {
                                         ExploreSpaceKind.People -> backStack.add(PeopleRoute)
                                         ExploreSpaceKind.Wardrobe -> backStack.add(WardrobeRoute)
-                                        ExploreSpaceKind.Collections -> backStack.add(FoldersRoute)
+                                        ExploreSpaceKind.Collections -> openCollections()
                                         ExploreSpaceKind.LiveCollection ->
                                             space.collectionId?.let {
                                                 backStack.add(CollectionRoute(it.value))
@@ -434,10 +494,14 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
                         entry<DiagnosticsRoute> { DiagnosticsScreen(onBack = back) }
                     },
             )
-            if (rail && (root == AllRoute || root == FoldersRoute || root == ExploreRoute)) {
+            if (rail && (root is AllRoute || root is FoldersRoute || root is ExploreRoute)) {
                 LumaRootDock(
                     selectedIndex =
-                        if (root == FoldersRoute) 1 else if (root == ExploreRoute) 2 else 0,
+                        when (root) {
+                            is FoldersRoute -> 1
+                            is ExploreRoute -> 2
+                            else -> 0
+                        },
                     onSelect = selectRoot,
                     onSearch = openSearch,
                     orientation = LumaDockOrientation.Vertical,

@@ -95,6 +95,9 @@ import kotlin.math.roundToInt
  * @param detailViewModel supplies the detail pane's ViewModel; only invoked at Expanded width.
  * @param splitAt list-pane width in list-detail. `:app` passes `hinge x - rail` on a foldable with
  *   a vertical hinge so nothing straddles the fold; null uses 320dp.
+ * @param initialScope the route's one-shot local-scope intent (Explore opens Collections). It seeds
+ *   the first composition only; Back, rotation and process recreation restore the user's own tab.
+ * @param onScopeChange reports the user's tab choice so `:app` can reopen this root on it later.
  */
 @Composable
 public fun FoldersScreen(
@@ -109,6 +112,8 @@ public fun FoldersScreen(
     viewModel: FoldersViewModel = metroViewModel(),
     detailViewModel: @Composable () -> FolderDetailViewModel = { metroViewModel() },
     onOpenAppSettings: (() -> Unit)? = null,
+    initialScope: FoldersScope = FoldersScope.Folders,
+    onScopeChange: (FoldersScope) -> Unit = {},
 ) {
     val vm = viewModel
     val state by vm.state.collectAsStateWithLifecycle()
@@ -123,9 +128,21 @@ public fun FoldersScreen(
     val config = LocalConfiguration.current
     val expanded = config.screenWidthDp >= EXPANDED_WIDTH_DP && config.screenHeightDp >= 480
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Seeded once from the route intent; the state then owns it, so recomposition and restoration
+    // never re-apply the initial scope over the user's later choice.
+    var tab by rememberSaveable { mutableIntStateOf(initialScope.tabIndex) }
     val selected = rememberSaveable { mutableLongStateOf(0L) }
     val overlays = remember { FolderOverlays() }
+    val currentOnScopeChange by rememberUpdatedState(onScopeChange)
+    val onTab: (Int) -> Unit =
+        remember {
+            { index ->
+                if (index != tab) {
+                    tab = index
+                    currentOnScopeChange(FoldersScope.ofTab(index))
+                }
+            }
+        }
 
     val currentOpenFolder by rememberUpdatedState(onOpenFolder)
     val currentOpenCollection by rememberUpdatedState(onOpenCollection)
@@ -172,7 +189,7 @@ public fun FoldersScreen(
                 covers = vm.covers,
                 pipeline = vm.thumbnails,
                 tab = tab,
-                onTab = { tab = it },
+                onTab = onTab,
                 selected = selected,
                 actions = actions,
                 overlays = overlays,
@@ -192,7 +209,7 @@ public fun FoldersScreen(
                 covers = vm.covers,
                 pipeline = vm.thumbnails,
                 tab = tab,
-                onTab = { tab = it },
+                onTab = onTab,
                 actions = actions,
                 overlays = overlays,
                 bottomInset = bottomInset,

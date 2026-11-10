@@ -55,7 +55,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 - **A scope chip (for example Place):** add the field to `SearchScope` (core model), a setter in `SearchController`, an `item(key=…)` in `ScopeRow`, a section in `FiltersSheet`, and handling in `SearchController.merge`.
 - **An evidence kind:** add the `SearchEvidence` subtype (core model), a branch in `EvidenceRow` (`ui/EvidenceSheet.kt`) and a string.
 - **A reformulation rule:** add a `ReformulationKind` and its logic in `Reformulator.candidates`, a label in `reformulationLabel`, then extend `ReformulatorTest`.
-- **An Explore space kind:** add it to `ExploreSpaceKind`, then update `kindTitle`, `kindSupporting`, `kindIcon` and the preview branch in `SpaceCard`, `ExploreRow.isFullWidth` if it's wide, and the `onOpenSpace` mapping in `:app`.
+- **An Explore space kind:** add it to `ExploreSpaceKind`, then update `kindTitle`, `kindSupporting`, `kindIcon` and the preview branch in `SpaceCard`, `ExploreRow.isFullWidth` if it's wide, and the `onOpenSpace` mapping in `:app`. Collections (and its empty-space setup) maps to `FoldersRoute(FoldersScope.Collections)` pushed above Explore, never to the physical Folders tab.
 - **A status line state (Paused, Downloading):** add a `CoverageLine` case, map it in `CoverageStatus`, and add the [first-run.md §9.4](../design/first-run.md) copy.
 
 ## 7. Wiring
@@ -97,3 +97,11 @@ Reformulation candidates with no text and the default scope are discarded. A per
 ## Empty Explore setup (11 October 2026, awaiting verification)
 
 An empty fresh catalog still omits data-free dashboard cards. Add a space now offers People, Wardrobe, Documents and Collections even when their hidden default configuration rows were already seeded. Choosing an empty kind closes the sheet and opens its owning setup/consent task (People, Wardrobe setup, Folders collections, or Photo understanding settings for Documents); it does not fabricate a card or count. Populated kinds remain added normally. Things/Cleanup remain unavailable until their result sources exist. Regression tests: `ExploreSetupTest` over the real catalog and `ExploreControllerTest.emptySpaceChoiceOpensSetupWithoutCreatingSyntheticCard`.
+
+## Collections opens the Collections scope (10 November 2026)
+
+Both `onOpenSpace` and `onSetupSpace` for `ExploreSpaceKind.Collections` now push
+`FoldersRoute(FoldersScope.Collections)` in `:app` (a separate entry above Explore), so the user
+lands on the Folders root's Collections tab rather than tab 0. Back returns to Explore, the physical
+Folders entry underneath keeps its own tab/scroll, and no fourth dock tab was added. Regression
+tests: `RootNavigationTest` in `:app`. Validation: awaiting the orchestrator's compile/test run.

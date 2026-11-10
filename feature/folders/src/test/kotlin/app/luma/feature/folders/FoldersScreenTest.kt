@@ -3,6 +3,9 @@ package app.luma.feature.folders
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -89,13 +92,19 @@ class FoldersScreenTest {
         return Triple(vm, repo, cols)
     }
 
-    private fun show(dark: Boolean, vm: FoldersViewModel, onSettings: (() -> Unit)? = null) {
+    private fun show(
+        dark: Boolean,
+        vm: FoldersViewModel,
+        onSettings: (() -> Unit)? = null,
+        initialScope: FoldersScope = FoldersScope.Folders,
+    ) {
         rule.setContent {
             Themed(dark) {
                 FoldersScreen(
                     onOpenFolder = {},
                     onOpenMedia = {},
                     onOpenAppSettings = onSettings,
+                    initialScope = initialScope,
                     viewModel = vm,
                 )
             }
@@ -200,6 +209,105 @@ class FoldersScreenTest {
         rule.onNodeWithText("Collections group photos without moving them.").assertIsDisplayed()
         rule.onNodeWithText("Goa trip").assertIsDisplayed()
         shot("folders_collections_light")
+    }
+
+    @Test
+    fun theRouteIntentOpensTheCollectionsScope() {
+        val (vm, _, _) = viewModel(collections = listOf(mediaCollection(7, "Goa trip", 38)))
+        show(false, vm, initialScope = FoldersScope.Collections)
+        // Explore's Collections card lands here: the Collections tab, not the physical folders.
+        rule.onNodeWithText("Collections group photos without moving them.").assertIsDisplayed()
+        rule.onNodeWithText("Goa trip").assertIsDisplayed()
+        rule.onNodeWithText("12,480 items · Internal · DCIM").assertDoesNotExist()
+    }
+
+    @Test
+    fun theUsersTabChoiceSurvivesRecreation() {
+        val (vm, _, _) = viewModel(collections = listOf(mediaCollection(7, "Goa trip", 38)))
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            Themed(false) {
+                FoldersScreen(
+                    onOpenFolder = {},
+                    initialScope = FoldersScope.Collections,
+                    viewModel = vm,
+                )
+            }
+        }
+        rule.waitUntil(5_000) { vm.state.value.loaded }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("Goa trip").assertIsDisplayed()
+
+        // "Folders" also names the screen, so pick the selectable tab, never the title.
+        rule.onNode(hasText("Folders") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("12,480 items · Internal · DCIM").assertIsDisplayed()
+
+        // Rotation or process recreation restores the user's own tab, not the route intent.
+        restoration.emulateSavedInstanceStateRestore()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("12,480 items · Internal · DCIM").assertIsDisplayed()
+        rule.onNodeWithText("Goa trip").assertDoesNotExist()
+    }
+
+    @Test
+    fun reportingTheTabChoiceIsOneShotPerUserAction() {
+        val (vm, _, _) = viewModel(collections = listOf(mediaCollection(7, "Goa trip", 38)))
+        val reported = mutableListOf<FoldersScope>()
+        rule.setContent {
+            Themed(false) {
+                FoldersScreen(
+                    onOpenFolder = {},
+                    initialScope = FoldersScope.Collections,
+                    onScopeChange = { reported += it },
+                    viewModel = vm,
+                )
+            }
+        }
+        rule.waitUntil(5_000) { vm.state.value.loaded }
+        rule.waitForIdle()
+        // Composition and restoration do not report anything.
+        rule.runOnIdle { assertEquals(emptyList<FoldersScope>(), reported) }
+
+        rule.onNode(hasText("Folders") and hasClickAction()).performClick()
+        rule.runOnIdle { assertEquals(listOf(FoldersScope.Folders), reported) }
+        // Tapping the already selected tab is not a new choice.
+        rule.onNode(hasText("Folders") and hasClickAction()).performClick()
+        rule.runOnIdle { assertEquals(listOf(FoldersScope.Folders), reported) }
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h560dp-land-420dpi")
+    fun theRouteIntentOpensCollectionsInListDetailToo() {
+        val (vm, _, cols) = viewModel(collections = listOf(mediaCollection(7, "Goa trip", 38)))
+        val detail =
+            FolderDetailViewModel(
+                folders = FakeFolders(emptyList()),
+                collections = cols,
+                trash = FakeTrash(RuntimeEnvironment.getApplication()),
+                media = FakeMedia(),
+                thumbnails = FakePipeline(),
+            )
+        rule.setContent {
+            Themed(false) {
+                FoldersScreen(
+                    onOpenFolder = {},
+                    onOpenMedia = {},
+                    initialScope = FoldersScope.Collections,
+                    viewModel = vm,
+                    detailViewModel = { detail },
+                )
+            }
+        }
+        rule.waitUntil(5_000) { vm.state.value.loaded }
+        rule.waitUntil(5_000) { detail.header.value is DetailHeader.OfCollection }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        // List pane: collections, not the physical folder cards. Detail pane: the first collection.
+        rule.onNodeWithText("12,480 items · Internal · DCIM").assertDoesNotExist()
+        assertEquals("Goa trip", (detail.header.value as DetailHeader.OfCollection).collection.name)
     }
 
     @Test

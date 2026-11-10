@@ -13,7 +13,7 @@ class RootSettingsNavigationTest {
     @Test
     fun eachRootRetainsItsExistingEntryAndBackReturnsToThatCaller() {
         for ((caller, label) in
-            listOf(AllRoute to "All", FoldersRoute to "Folders", ExploreRoute to "Explore")) {
+            listOf(AllRoute to "All", FoldersRoute() to "Folders", ExploreRoute to "Explore")) {
             val stack = mutableListOf<NavKey>(AllRoute)
             if (caller != AllRoute) stack.add(caller)
             val original = stack.toList()
@@ -42,10 +42,10 @@ class RootSettingsNavigationTest {
     @Test
     fun callbackFromAnInactiveRootCannotInterruptAnotherTask() {
         val viewer = ViewerRoute(1)
-        val stack = mutableListOf<NavKey>(AllRoute, FoldersRoute, viewer)
+        val stack = mutableListOf<NavKey>(AllRoute, FoldersRoute(), viewer)
         val original = stack.toList()
         stack.openRootSettings(AllRoute, "All")
-        stack.openRootSettings(FoldersRoute, "Folders")
+        stack.openRootSettings(FoldersRoute(), "Folders")
         assertEquals(original, stack)
     }
 }

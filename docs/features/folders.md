@@ -6,13 +6,31 @@ Folders root (physical folders + virtual collections), folder/collection detail,
 
 | Key (`FoldersNavigation.kt`) | Composable | Notes |
 |---|---|---|
-| `FoldersRoute` | `FoldersScreen(onOpenFolder, dock, onOpen*, splitAt, ...)` | Root tab; list-detail at >= 840dp wide, >= 480dp high |
+| `FoldersRoute(initialScope = FoldersScope.Folders)` | `FoldersScreen(onOpenFolder, dock, onOpen*, splitAt, initialScope, onScopeChange, ...)` | Root tab; list-detail at >= 840dp wide, >= 480dp high. `initialScope` only seeds the first composition |
 | `FolderDetailRoute(folderId)` | `FolderDetailScreen(folderId, onBack?, onOpenMedia, ...)` | `onBack = null` inside list-detail |
 | `CollectionRoute(collectionId)` | `CollectionScreen(...)` | Same grid and VM as folder detail |
 | `RecentlyDeletedRoute` | `RecentlyDeletedScreen(onBack, ...)` | Grouped by days left |
 | `SourcesRoute` | `SourcesScreen(onBack, ...)` | Mock 18 |
 
 Public ViewModels: `FoldersViewModel`, `FolderDetailViewModel`, `RecentlyDeletedViewModel`, `SourcesViewModel`. Public port: `FileActivitySource`.
+
+## Local scope and root continuity
+
+`FoldersScope` (`Folders` = physical folders, `Collections` = virtual collections) is the route's
+explicit serializable intent. `FoldersScreen` seeds its tab from it once
+(`rememberSaveable { mutableIntStateOf(initialScope.tabIndex) }`), then the saved tab owns the
+screen: Back from a child, rotation and process recreation restore the user's own choice and never
+re-apply the route intent. The same hoisted `tab` drives the grid and the Expanded list-detail.
+
+`:app` uses the intent for two flows:
+
+- The dock's Folders tab creates `FoldersRoute()` (physical folders). Re-tapping it reuses the
+  entry already in the stack, so the tab, scroll and selection never reset and no duplicate entry
+  appears.
+- Explore's Collections card (open and setup) pushes `FoldersRoute(FoldersScope.Collections)` as
+  its own entry above Explore. Back returns to Explore, and the physical Folders entry underneath
+  keeps its tab and scroll. `onScopeChange` reports the user's tab choice back to `:app`, which
+  reopens this root on that scope after a trip through All.
 
 ## How it works
 
@@ -35,6 +53,8 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 | Decision | Why | Rejected |
 |---|---|---|
 | One detail VM for folder and collection (`GridSource`) | Same grid, selection, trash, organize | Two VMs duplicating paging |
+| Route carries the local scope as a one-shot intent | Explore can open Collections without a second dock tab or a mutable global | Resetting the tab whenever the screen recomposes |
+| Tab choice reported through `onScopeChange` | The root can be rebuilt after a trip through All and still open where the user left it | Reading the tab from the VM or persisting it in preferences |
 | Media-id keys in the detail grid | Ids known per page; reload never re-anchors | Ordinals like the timeline (needs a layout) |
 | Selection stored inverted | Select-all over 100k photos is free | Materializing ids |
 | Move is always reviewed first (`MovePlan`) | Spec: capability-aware review; no silent overwrite | Instant move with undo only |
@@ -85,7 +105,7 @@ See [WIRING.md](../../feature/folders/WIRING.md): nav entries, required bindings
 | `FoldersModelsTest` | partition, ambiguity, excluded, days left, trash grouping, source rows |
 | `FoldersViewModelTest` | pin/exclude+undo, label, collections, access refresh |
 | `FolderDetailViewModelTest` | paging, reload, resolve, trash + consent, organize move/copy/undo/partial failure |
-| `FoldersScreenTest` | light/dark/expanded snapshots, recomposition scope, empty and unavailable states |
+| `FoldersScreenTest` | light/dark/expanded snapshots, recomposition scope, empty and unavailable states, route intent -> Collections tab, tab choice across recreation, one-shot scope reporting |
 | `ChildScreensTest` | folder detail (selection, trash, move flow, edge states), Recently deleted, Sources |
 | `Fakes.kt` | in-memory repos, scripted consent, solid-colour thumbnails |
 
@@ -97,3 +117,14 @@ Validation: source wiring applied; awaiting first full assembleDebug and device 
 ViewModels with additional action interfaces declare Metro binding<ViewModel>() explicitly; annotated status text imports its Compose builder extension.
 
 FolderDetailViewModel exposes updateSort as its user command; this avoids the observable sort property setter signature.
+
+## Root scope continuity (10 November 2026)
+
+`FoldersRoute` is now a data class carrying `initialScope`, so Explore's Collections card opens the
+Folders root's Collections tab instead of the physical folder grid; the dock's Folders tab still
+defaults to `FoldersScope.Folders`. The scope seeds the screen once and the saved tab wins after
+that. `:app` keeps one entry per root (All pinned at the bottom), reuses a root that is already on
+the stack and pushes Explore's Collections scope as its own entry so Back returns to Explore.
+Regression tests: `FoldersScreenTest.theRouteIntentOpensTheCollectionsScope`,
+`FoldersScreenTest.theUsersTabChoiceSurvivesRecreation`, and (in `:app`)
+`RootNavigationTest`. Validation: awaiting the orchestrator's compile/test run.
