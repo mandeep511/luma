@@ -19,6 +19,7 @@
     <string name="details_select_text">Select text</string>
     <string name="details_share_safely">Share safely</string>
     <string name="details_understand_now">Understand this photo now</string>
+    <string name="details_open_ai_settings">Open AI settings</string>
     <string name="details_row_similar">Similar and copies</string>
     <string name="details_row_lives">Where it lives</string>
     <string name="details_row_edits">Edits</string>

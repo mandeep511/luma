@@ -50,6 +50,16 @@ enum class NoticeKind {
     WatermarkSaved,
     /** The photo on screen was trashed or deleted by another app. */
     RemovedElsewhere,
+
+    /** Whole-image indexing committed for this exact revision. */
+    Understood,
+
+    /** The action needs understanding consent; the notice offers Settings. */
+    NeedsConsent,
+
+    /** The action needs the verified search pack; the notice offers Settings. */
+    NeedsModel,
+
     /** A command failed in an expected way; existing content stays. */
     Failed,
 }

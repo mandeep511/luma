@@ -174,6 +174,7 @@ fun ViewerContent(
     startWithDetails: Boolean = false,
     animateOpen: Boolean = true,
     detailsActions: DetailsActions = DetailsActions.None,
+    onOpenAiSetup: () -> Unit = {},
     snackbar: LumaSnackbarHostState = remember { LumaSnackbarHostState() },
     layoutOverride: ViewerLayout? = null,
 ) {
@@ -477,6 +478,7 @@ fun ViewerContent(
                         onRequestClose = { scope.launch { details.close() } },
                         actions = detailsActions,
                         onNavigate = onNavigate,
+                        onOpenAiSetup = onOpenAiSetup,
                     )
                 }
             }
@@ -613,6 +615,7 @@ fun ViewerContent(
                     onRequestClose = { paneOpen = false },
                     actions = detailsActions,
                     onNavigate = onNavigate,
+                    onOpenAiSetup = onOpenAiSetup,
                     modifier =
                         Modifier.align(Alignment.CenterEnd).width(paneWidth).graphicsLayer {
                             val hidden = (1f - paneShift.value) * size.width

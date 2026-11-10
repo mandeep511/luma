@@ -27,6 +27,9 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - `ViewerWindow` is an immutable, bounded slice of the collection: at most 240 items, loaded 24 at a time, keyed by media id.
 - `ViewerMotion` holds the open/close progress, dismiss drag, predictive back and chrome alpha. `ViewerZoomState` is per page. `ViewerDetailsProgress` is the sheet's `p`.
 - `details/DetailsMapper.kt` is a pure mapping from repository facts to the sheet model, and `DetailsCopy` writes every sentence.
+- **Understand this photo now** (`DetailsActions.understandNow`) is whole-image understanding, not face analysis. `ViewerViewModel` owns `PhotoUnderstandingController`, which asks `MlGateway.understandImage` for one `IndexSpace.Visual` item at the supported viewport (C1) priority. It never reads the People/faces switch: understanding works with face grouping off. The sheet renders `Idle / Queued / Working / Done / Failed(reason) / NeedsConsent / NeedsModel`. Queueing is never "understood"; `Done` appears only when `MlGateway.observeImageIndexed` sees the committed `model:revision` identity in the catalog.
+- The settled-photo callback cancels the previous photo's observation. Swiping, leaving the viewer or revoking understanding consent stops observation; a durable plan already in the ledger is not deleted, and its eventual completion can only appear when that photo is observed again.
+- `NeedsConsent` / `NeedsModel` show a snackbar with **Open AI settings** and an inline chip in the People panel. `:app` pushes `SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")` over the Viewer entry; Back restores the same entry and the settled photo (`pager.currentId`), not the route's opening id.
 - Layout classes: `Portrait` (phone portrait and Medium), `Landscape` (end-edge action column plus a 320dp pane) and `Expanded` (floating pill plus a 360dp pushing pane), per [adaptive-layouts.md](../design/adaptive-layouts.md). Motion: [motion.md](../design/motion.md).
 
 ## 4. Decisions & why
@@ -38,6 +41,9 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 | Catalog `mutations` (`LibrarySync.version`) drive deletion and refresh | One indexed row read per change | Observing details for every settled page, which costs an EXIF read |
 | Info is a side pane in landscape | The 384dp print band doesn't fit a 412dp-tall window | The sheet in landscape |
 | TextureView for video | Follows the graphicsLayer scale and alpha during dismiss | SurfaceView |
+| Whole-image "Understand now" uses `MlGateway` directly | Visual understanding is independent of People consent, and the catalog identity is the only honest completion signal | Reusing `PeopleRepository.analyzeNow` (face-only) or a timer |
+| Understanding status is per settled photo and observation is cancelled on switch | A completion for another photo can never appear as this photo's result | A global spinner or app-wide snackbar |
+| Setup blockers return through the Viewer entry | Consent/model fixes must land back on the exact photo and origin | Replacing the back stack or resetting the pager |
 | Layout class from `derivedStateOf` over the window size | A resize inside one class recomposes nothing | `BoxWithConstraints` |
 
 ## 5. Performance contracts
@@ -64,10 +70,11 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
           mediaId = MediaId(key.mediaId), openDetails = key.details,
           onBack = { backStack.removeLastOrNull() },
           onNavigate = { d -> if (d is ViewerDestination.Editor) backStack.add(EditorRoute(d.mediaId.value)) },
+          onOpenAiSetup = { backStack.add(SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")) },
       )
   }
   ```
-  Edit (from the bar and from Details › Edits) arrives as `ViewerDestination.Editor`. There is no `onEdit` parameter.
+  Edit (from the bar and from Details › Edits) arrives as `ViewerDestination.Editor`. There is no `onEdit` parameter. Settings is pushed above the Viewer entry, so Back restores the same Viewer entry, pager window and settled photo.
 - **Shared element:** the grid only shows through the fading canvas if :app keeps All composed under the viewer (an overlay scene strategy) and turns NavDisplay transitions off for this entry. All then supplies a `ViewerReturnTarget` (`boundsOf` in root px, `ensureVisible`, `setHidden`). Without that, pass `null` and the viewer fades in place.
 - **Contributed here:** `CatalogViewerMediaSource` (bound as `ViewerMediaSource`), `PlatformViewerImageLoader` (`ViewerImageLoader`), `RepositoryViewerDetailsSource` (`ViewerDetailsSource`), and `ViewerViewModel` through `@ContributesIntoMap`.
 - **Consumed** (AppScope):
@@ -79,6 +86,9 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 
 ## 8. Gotchas & TODOs
 - **Integration:** production catalog and details adapters are implemented; current full-flow qualification remains open in the [roadmap](../roadmap.md).
+- **Understanding truth:** `Accepted` means one Visual item was queued, never that a model is downloaded, loaded, ran, or that the photo is indexed. `Done` requires the catalog's committed identity for the current revision. `RuntimeUnavailable` is a setup/runtime fact; it is not an inference failure with a result.
+- **Device qualification:** no physical-device image-inference or model-quality claim is made here. Missing consent and an unverified pack (including a complete `.part`) route to Settings; the action must not be used to imply the search pack is installed.
+
 - **Theme:** when Viewer background is "dark" (the default) and the app theme is light, the whole viewer, chrome included, switches to Umber night.
 - **Paging:** bounded origin paging supports All sort, physical folders and manual collections. Person/Single and live or task results without a durable ordered context remain single-photo contexts; broader result-order continuity remains open.
 - **TODO, no API yet:**
@@ -99,12 +109,14 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - **Hand-off URLs:** the URLs in `details/DetailsSheets.kt` need product confirmation.
 
 ## 9. Tests
-All tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with goldens in `src/test/snapshots`.
+Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with goldens in `src/test/snapshots`; the app route test is in `app/src/test`.
 
 | Test | Covers |
 |---|---|
 | `pager/ViewerPagerControllerTest`, `ViewerWindowTest` | Window loading and trimming; favourites, including optimistic flips and failures; deletion and refresh |
 | `details/DetailsMapperTest`, `CatalogDetailsTest`, `DetailsCopyTest` | Repository-to-story mapping and the sentence rules |
+| `details/PhotoUnderstandingControllerTest`, `UnderstandingCopyTest` | Accepted waits for committed identity before Done; consent/model/runtime failures; consent revocation; switching photo cancels the old observation; copy never claims understanding while queued |
+| `app/navigation/ViewerAiSetupNavigationTest` | Settings is pushed over the exact Viewer entry; Back restores that same entry |
 | `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
 | `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` | Portrait, landscape, Expanded and the pane, in light and dark |
 | `details/ViewerDetailsScreenshotTest`, `DetailsPaneScreenshotTest` | Sheet, pane and correction sheets |

@@ -47,7 +47,8 @@ import kotlinx.serialization.Serializable
  * viewer own Back (predictive back, close animation); it is called after the close lands. Pass
  * [returnTarget] (the grid's tile bounds by id) for the shared-element open and close; without it
  * the viewer fades in and out. [onCurrentChanged] reports the settled photo, so the caller can
- * restore the grid to it (continuity) even without a return target.
+ * restore the grid to it (continuity) even without a return target. [onOpenAiSetup] opens the AI
+ * understanding setup and must return to this same Viewer entry (the photo is not reset).
  */
 @Composable
 fun ViewerScreen(
@@ -58,6 +59,7 @@ fun ViewerScreen(
     returnTarget: ViewerReturnTarget? = null,
     openDetails: Boolean = false,
     onCurrentChanged: (MediaId) -> Unit = {},
+    onOpenAiSetup: () -> Unit = {},
     viewModel: ViewerViewModel = metroViewModel(),
     origin: ViewerOrigin = ViewerOrigin.All(),
 ) {
@@ -65,20 +67,29 @@ fun ViewerScreen(
     LaunchedEffect(mediaId, origin) { pager.start(mediaId, origin) }
     val snackbar = remember { LumaSnackbarHostState() }
     val resources = LocalContext.current.resources
+    val openAiSetup by rememberUpdatedState(onOpenAiSetup)
     LaunchedEffect(viewModel, resources) {
         viewModel.notices.collect { notice ->
+            val needsSetup =
+                notice.kind == NoticeKind.NeedsConsent || notice.kind == NoticeKind.NeedsModel
             val result =
                 snackbar.show(
                     message = noticeText(resources, notice),
                     actionLabel =
-                        if (notice.undo != null) resources.getString(R.string.viewer_undo)
-                        else null,
+                        when {
+                            notice.undo != null -> resources.getString(R.string.viewer_undo)
+                            needsSetup ->
+                                resources.getString(R.string.viewer_open_ai_settings)
+                            else -> null
+                        },
                     tone =
                         if (notice.kind == NoticeKind.Failed) LumaSnackbarTone.Error
                         else LumaSnackbarTone.Neutral,
                 )
-            val undo = notice.undo
-            if (result == LumaSnackbarResult.ActionPerformed && undo != null) viewModel.undo(undo)
+            if (result == LumaSnackbarResult.ActionPerformed) {
+                val undo = notice.undo
+                if (undo != null) viewModel.undo(undo) else if (needsSetup) openAiSetup()
+            }
         }
     }
     val current by rememberUpdatedState(onCurrentChanged)
@@ -86,6 +97,9 @@ fun ViewerScreen(
 
     ViewerTheme(dark = darkBackground) {
         val window = pager.window
+        // Returning from Settings must land on the photo the user was reading, not the route's
+        // opening id; the settled id lives in the ViewModel and survives the push/pop.
+        val initialId = pager.currentId ?: mediaId
         when {
             pager.missing ->
                 Box(
@@ -103,7 +117,7 @@ fun ViewerScreen(
             else ->
                 ViewerContent(
                     window = window,
-                    initialId = mediaId,
+                    initialId = initialId,
                     favourite = pager.favourite,
                     images = viewModel.images,
                     detailsSource = viewModel.details,
@@ -114,6 +128,7 @@ fun ViewerScreen(
                     onToggleFavourite = pager::toggleFavourite,
                     onNavigate = onNavigate,
                     onBack = onBack,
+                    onOpenAiSetup = onOpenAiSetup,
                     modifier = modifier,
                     returnTarget = returnTarget,
                     startWithDetails = openDetails,
@@ -161,6 +176,9 @@ internal fun noticeText(res: Resources, n: ViewerNotice): String {
         NoticeKind.PersonNamed -> res.getString(R.string.viewer_notice_named, name.orEmpty())
         NoticeKind.WatermarkSaved -> res.getString(R.string.viewer_notice_watermark)
         NoticeKind.RemovedElsewhere -> res.getString(R.string.viewer_notice_removed_elsewhere)
+        NoticeKind.Understood -> res.getString(R.string.viewer_notice_understood)
+        NoticeKind.NeedsConsent -> res.getString(R.string.viewer_notice_needs_consent)
+        NoticeKind.NeedsModel -> res.getString(R.string.viewer_notice_needs_model)
         NoticeKind.Failed -> res.getString(R.string.viewer_notice_failed)
     }
 }

@@ -8,10 +8,53 @@ import app.luma.core.model.WatermarkService
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
 /** A named person offered by "It's someone else…" / "Same as someone you've named…". */
 @Immutable data class PersonChoice(val id: Long, val name: String, val photoCount: Int)
+
+/** Why one photo's whole-image understanding did not produce a committed index entry. */
+enum class UnderstandFailure {
+    /** The runtime is not connected right now. */
+    RuntimeUnavailable,
+
+    /** The photo cannot be understood here (remote, video, hidden or inaccessible). */
+    NotEligible,
+
+    /** Queueing threw; nothing was promised. */
+    Error,
+}
+
+/**
+ * Truthful state of one photo's whole-image understanding. "Done" means the catalog holds a
+ * committed image vector for this exact revision; queued/working never mean understood.
+ */
+@Immutable
+sealed interface PhotoUnderstanding {
+    data object Idle : PhotoUnderstanding
+
+    /** The viewport item is in the durable ledger but the runtime is not running it now. */
+    data object Queued : PhotoUnderstanding
+
+    /** The runtime is processing the bulk queue; this photo's result is not committed yet. */
+    data object Working : PhotoUnderstanding
+
+    /** The catalog has committed the current revision's image vector. */
+    data object Done : PhotoUnderstanding
+
+    data class Failed(val reason: UnderstandFailure) : PhotoUnderstanding
+
+    /** Understanding consent is off. */
+    data object NeedsConsent : PhotoUnderstanding
+
+    /** The verified search pack is not on disk. */
+    data object NeedsModel : PhotoUnderstanding
+}
+
+/** Shared idle state for previews and fakes that do not model understanding. */
+private val IdleUnderstanding: StateFlow<PhotoUnderstanding> =
+    kotlinx.coroutines.flow.MutableStateFlow<PhotoUnderstanding>(PhotoUnderstanding.Idle)
 
 /**
  * Commands the story sheet issues. The viewer's ViewModel implements them on its own scope, so a
@@ -28,8 +71,14 @@ interface DetailsActions {
 
     fun reapplyEdits(id: MediaId)
 
-    /** "Understand this photo now": face analysis for this item at visible priority. */
+    /** "Understand this photo now": whole-image understanding for this item. */
     fun understandNow(id: MediaId)
+
+    /**
+     * Live whole-image understanding state for [id]. Read in the smallest leaf that shows it;
+     * "Done" is catalog truth, never an optimistic timer.
+     */
+    fun understanding(id: MediaId): StateFlow<PhotoUnderstanding> = IdleUnderstanding
 
     /** Applies a people correction for one face; [personName] is the name the snackbar uses. */
     fun correct(correction: PersonCorrection, personName: String?)

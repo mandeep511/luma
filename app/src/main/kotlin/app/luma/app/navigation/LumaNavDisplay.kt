@@ -151,6 +151,15 @@ internal fun MutableList<NavKey>.openCollectionsScope(): Boolean {
     return true
 }
 
+/**
+ * Opens Settings › AI & search on the photo-understanding row over the viewer. The viewer entry
+ * stays in the stack, so Back restores the same photo and origin without rebuilding either.
+ */
+internal fun MutableList<NavKey>.openViewerAiSetup() {
+    if (lastOrNull() !is ViewerRoute) return
+    add(SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer"))
+}
+
 private fun NavKey.isRootAt(index: Int): Boolean =
     when (index) {
         0 -> this is AllRoute
@@ -407,6 +416,7 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
                                 origin = key.origin,
                                 onBack = back,
                                 openDetails = key.details,
+                                onOpenAiSetup = { backStack.openViewerAiSetup() },
                                 onNavigate = { destination ->
                                     when (destination) {
                                         is ViewerDestination.Editor ->

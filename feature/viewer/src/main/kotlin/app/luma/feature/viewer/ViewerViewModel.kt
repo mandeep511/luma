@@ -13,6 +13,7 @@ import app.luma.core.data.api.FavoritesRepository
 import app.luma.core.data.api.MediaDetailsRepository
 import app.luma.core.data.api.PeopleRepository
 import app.luma.core.data.api.ProvenanceRepository
+import app.luma.core.data.ml.MlGateway
 import app.luma.core.model.FaceId
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonCorrection
@@ -26,6 +27,8 @@ import app.luma.feature.viewer.data.ViewerMediaSource
 import app.luma.feature.viewer.details.DetailsActions
 import app.luma.feature.viewer.details.DetailsPerson
 import app.luma.feature.viewer.details.PersonChoice
+import app.luma.feature.viewer.details.PhotoUnderstanding
+import app.luma.feature.viewer.details.PhotoUnderstandingController
 import app.luma.feature.viewer.details.ViewerDetailsSource
 import app.luma.feature.viewer.image.ViewerImageLoader
 import app.luma.feature.viewer.pager.ViewerWindow
@@ -67,6 +70,7 @@ class ViewerViewModel(
     private val people: PeopleRepository,
     private val provenance: ProvenanceRepository,
     settings: SettingsStore,
+    private val ml: MlGateway,
     val images: ViewerImageLoader,
     val details: ViewerDetailsSource,
     @Dispatcher(LumaDispatcher.Default) private val default: CoroutineDispatcher,
@@ -76,8 +80,18 @@ class ViewerViewModel(
     /** Snackbars, consumed once by the screen. */
     val notices: Flow<ViewerNotice> = noticeChannel.receiveAsFlow()
 
+    /** Whole-image understanding for the photo the pager settled on. */
+    private val understandingController =
+        PhotoUnderstandingController(ml, settings, viewModelScope, ::notify)
+
     val pager =
-        ViewerPagerController(media, favorites, viewModelScope) { noticeChannel.trySend(it) }
+        ViewerPagerController(
+            media,
+            favorites,
+            viewModelScope,
+            onSettled = understandingController::onCurrentPhoto,
+            onNotice = { noticeChannel.trySend(it) },
+        )
 
     /** Settings › Appearance › Viewer background: "dark" (default) or "theme". */
     val darkBackground: StateFlow<Boolean> =
@@ -113,8 +127,11 @@ class ViewerViewModel(
     }
 
     override fun understandNow(id: MediaId) {
-        command { people.analyzeNow(id).failed() }
+        understandingController.understandNow(id)
     }
+
+    override fun understanding(id: MediaId): StateFlow<PhotoUnderstanding> =
+        understandingController.status(id)
 
     override fun correct(correction: PersonCorrection, personName: String?) {
         val kind =
@@ -220,6 +237,8 @@ class ViewerPagerController(
     private val media: ViewerMediaSource,
     private val favorites: FavoritesRepository,
     private val scope: CoroutineScope,
+    /** The settled photo changed: stop per-photo observation for the previous one. */
+    private val onSettled: (MediaId) -> Unit = {},
     private val onNotice: (ViewerNotice) -> Unit = {},
 ) {
     var window: ViewerWindow by mutableStateOf(ViewerWindow(moreBefore = false, moreAfter = false))
@@ -248,6 +267,7 @@ class ViewerPagerController(
         started = true
         this.origin = origin
         currentId = id
+        onSettled(id)
         scope.launch {
             val item = media.item(id)
             if (item == null) {
@@ -265,6 +285,7 @@ class ViewerPagerController(
     fun onPageSettled(id: MediaId) {
         if (currentId == id) return
         currentId = id
+        onSettled(id)
         observeFavourite(id)
         val index = window.indexOf(id)
         if (index >= 0) {
@@ -294,7 +315,10 @@ class ViewerPagerController(
         window = next
         if (currentId == id) {
             currentId = neighbour
-            if (neighbour != null) observeFavourite(neighbour) else missing = true
+            if (neighbour != null) {
+                onSettled(neighbour)
+                observeFavourite(neighbour)
+            } else missing = true
         }
         return neighbour
     }

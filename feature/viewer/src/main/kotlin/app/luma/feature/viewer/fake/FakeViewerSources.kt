@@ -12,6 +12,7 @@ import app.luma.feature.viewer.data.ViewerMediaSource
 import app.luma.feature.viewer.details.DetailsActions
 import app.luma.feature.viewer.details.DetailsPerson
 import app.luma.feature.viewer.details.PersonChoice
+import app.luma.feature.viewer.details.PhotoUnderstanding
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.Flow
@@ -90,6 +91,11 @@ class FakeDetailsActions(
 ) : DetailsActions {
     val calls = ArrayList<String>()
     val corrections = ArrayList<PersonCorrection>()
+    private val statusFlows =
+        java.util.concurrent.ConcurrentHashMap<MediaId, kotlinx.coroutines.flow.MutableStateFlow<PhotoUnderstanding>>()
+
+    override fun understanding(id: MediaId): kotlinx.coroutines.flow.StateFlow<PhotoUnderstanding> =
+        statusFlows.getOrPut(id) { kotlinx.coroutines.flow.MutableStateFlow(PhotoUnderstanding.Idle) }
 
     override fun setRemoveLocation(id: MediaId, remove: Boolean) {
         calls += "removeLocation:${id.value}:$remove"

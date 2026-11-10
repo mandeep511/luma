@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.model.MediaItem
 import app.luma.core.model.WatermarkService
 import app.luma.designsystem.component.LumaSkeletonLine
@@ -174,6 +176,7 @@ internal fun DetailsSheet(
     onNavigate: (ViewerDestination) -> Unit = {},
     onCorrect: (DetailsPerson) -> Unit = {},
     onWatermarkCheck: (WatermarkService) -> Unit = {},
+    onOpenAiSetup: () -> Unit = {},
     pane: Boolean = false,
 ) {
     val colors = LumaTheme.colors
@@ -348,8 +351,10 @@ internal fun DetailsSheet(
                         copy,
                         state,
                         photo,
+                        actions,
                         onCorrect = onCorrect,
                         onUnderstandNow = { actions.understandNow(item.id) },
+                        onOpenAiSetup = onOpenAiSetup,
                     ) {
                         if (
                             listState.firstVisibleItemIndex > 0 ||
@@ -694,13 +699,18 @@ private fun PeopleBlock(
     copy: DetailsCopy,
     state: DetailsSheetState,
     photo: @Composable (Modifier) -> Unit,
+    actions: DetailsActions,
     onCorrect: (DetailsPerson) -> Unit,
     onUnderstandNow: () -> Unit,
+    onOpenAiSetup: () -> Unit,
     onSelected: () -> Unit,
 ) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
     val list = (people as? PeopleFacts.Found)?.people
+    val understanding by
+        remember(actions, item.id) { actions.understanding(item.id) }
+            .collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
         DetailsSectionHeader(
             LumaIcons.People,
@@ -761,14 +771,52 @@ private fun PeopleBlock(
                         }
                     )
                     Spacer(Modifier.height(4.dp))
+                    val busy =
+                        understanding is PhotoUnderstanding.Queued ||
+                            understanding is PhotoUnderstanding.Working ||
+                            understanding is PhotoUnderstanding.Done
                     DetailsChipButton(
                         stringResource(R.string.details_understand_now),
                         onClick = onUnderstandNow,
                         outline = true,
+                        enabled = !busy,
                     )
+                    UnderstandingNote(understanding, copy, onOpenAiSetup)
                 }
             }
         }
+    }
+}
+
+/**
+ * One honest line under the action plus, when setup is the blocker, the route to Settings.
+ * Queueing never reads as "understood"; only a committed catalog identity says Done.
+ */
+@Composable
+private fun UnderstandingNote(
+    understanding: PhotoUnderstanding,
+    copy: DetailsCopy,
+    onOpenAiSetup: () -> Unit,
+) {
+    val line = copy.understandingLine(understanding)
+    if (line != null) {
+        Spacer(Modifier.height(6.dp))
+        LumaText(
+            line,
+            style = LocalDetailsStyles.current.caption,
+            color = LumaTheme.colors.contentSecondary,
+        )
+    }
+    if (
+        understanding is PhotoUnderstanding.NeedsConsent ||
+            understanding is PhotoUnderstanding.NeedsModel
+    ) {
+        Spacer(Modifier.height(2.dp))
+        DetailsChipButton(
+            stringResource(R.string.details_open_ai_settings),
+            onClick = onOpenAiSetup,
+            outline = true,
+        )
     }
 }
 

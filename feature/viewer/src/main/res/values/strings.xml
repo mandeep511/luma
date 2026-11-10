@@ -42,5 +42,9 @@
     <string name="viewer_notice_named">Named %1$s.</string>
     <string name="viewer_notice_watermark">Saved what you found.</string>
     <string name="viewer_notice_removed_elsewhere">Moved to Trash by another app.</string>
+    <string name="viewer_notice_understood">Visual index saved for this photo.</string>
+    <string name="viewer_notice_needs_consent">Photo understanding is off. Turn it on in AI &amp; search.</string>
+    <string name="viewer_notice_needs_model">The search model isn\'t ready on this phone. Set it up in AI &amp; search.</string>
+    <string name="viewer_open_ai_settings">Open AI settings</string>
     <string name="viewer_notice_failed">Couldn\'t do that. Nothing was changed.</string>
 </resources>

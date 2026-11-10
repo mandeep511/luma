@@ -1,13 +1,19 @@
 package app.luma.core.data.ml
 
 import app.luma.core.ml.api.AssetId
+import app.luma.core.ml.api.BulkItem
+import app.luma.core.ml.api.BulkOrigin
+import app.luma.core.ml.api.BulkPlan
 import app.luma.core.ml.api.DetectKind
 import app.luma.core.ml.api.Hint
+import app.luma.core.ml.api.ImageVectorPage
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
 import app.luma.core.ml.api.Priority
 import app.luma.core.ml.api.SupersessionKey
+import app.luma.core.ml.models.ModelCatalog
+import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
@@ -16,6 +22,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -27,6 +36,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Main-safe data adapter for the real ML process API. Repository requests are consent-gated;
@@ -36,11 +46,12 @@ import kotlinx.coroutines.launch
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class CoreMlGateway(
+open class CoreMlGateway(
     private val ml: Ml,
     private val control: app.luma.core.ml.api.MlControl,
     private val context: android.content.Context,
     private val dao: app.luma.core.database.dao.MediaDao,
+    private val search: app.luma.core.database.dao.SearchDao,
     private val refs: app.luma.core.ml.client.AssetRefResolver,
     private val settings: app.luma.core.preferences.SettingsStore,
     @app.luma.core.common.ApplicationScope scope: kotlinx.coroutines.CoroutineScope,
@@ -133,6 +144,68 @@ class CoreMlGateway(
         if (settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
             ml.hint(Hint.SearchLikely)
     }
+
+    /**
+     * One photo, one Visual item, viewport (C1) origin. Consent and verified model presence are
+     * checked first; the faces switch is deliberately not consulted, so whole-image understanding
+     * stays independent of People. [UnderstandImageResult.Accepted] is a queue fact only.
+     */
+    override suspend fun understandImage(mediaId: MediaId): UnderstandImageResult {
+        // Authoritative read: the UI cache may still hold the value from before a Settings change.
+        if (!settings.read(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled))
+            return UnderstandImageResult.ConsentOff
+        if (!verifiedSearchPack()) return UnderstandImageResult.ModelMissing
+        if (!ml.state.value.connected) return UnderstandImageResult.RuntimeUnavailable
+        val row =
+            withContext(Dispatchers.IO) { dao.byId(mediaId.value) }
+                ?: return UnderstandImageResult.OutOfScope
+        if (row.accessible != 1 || row.hidden != 0 || row.kind != 0)
+            return UnderstandImageResult.OutOfScope
+        val ref = refs.resolve(listOf(AssetId(mediaId.value))).firstOrNull()
+            ?: return UnderstandImageResult.OutOfScope
+        return try {
+            ml.enqueueBulk(
+                BulkPlan(
+                    items = listOf(BulkItem(ref, 0)),
+                    spaces = setOf(IndexSpace.Visual),
+                    origin = BulkOrigin.Viewport,
+                )
+            )
+            UnderstandImageResult.Accepted
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            UnderstandImageResult.Failed
+        }
+    }
+
+    /**
+     * Committed identity in `kv_state` (`model:revision`) for the row's current revision. A marker
+     * from an older revision is not evidence for this photo, and hidden/deleted rows never count.
+     */
+    override fun observeImageIndexed(mediaId: MediaId): Flow<Boolean> {
+        val key = MlResultsBridge.identityKey(mediaId.value)
+        return search.observeKv(key)
+            .map { identity ->
+                if (identity == null) false
+                else {
+                    val row = dao.byId(mediaId.value)
+                    row != null &&
+                        row.accessible == 1 &&
+                        row.hidden == 0 &&
+                        row.kind == 0 &&
+                        identity == "${ImageVectorPage.MODEL}:${row.revision}"
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+    }
+
+    /** Disk evidence only: a complete `.part` is not a verified pack. Runs off the main thread. */
+    protected open suspend fun verifiedSearchPack(): Boolean =
+        withContext(Dispatchers.IO) {
+            ModelPackManager(File(context.filesDir, "models")).isVerified(ModelCatalog.SearchPack)
+        }
 
     override suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>? =
         if (!settings.observe(app.luma.core.preferences.SettingKeys.AiFaces).value) null

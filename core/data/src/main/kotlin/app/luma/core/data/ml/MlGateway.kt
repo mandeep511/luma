@@ -32,7 +32,24 @@ interface MlGateway {
     /** "Search is likely" (press-down on the search circle). Cheap, idempotent. */
     fun hintSearchLikely()
 
-    /** Faces in one photo at Visible priority ("Understand this photo now"). */
+    /**
+     * Whole-image understanding for one photo: asks the runtime for the Visual space at the
+     * supported interactive (viewport/C1) priority. Consent, a verified model pack and a
+     * connected runtime are checked before anything is queued; faces are not required.
+     *
+     * [UnderstandImageResult.Accepted] only means exactly one durable item was queued. It never
+     * means downloaded, loaded, inferred or indexed; use [observeImageIndexed] for that.
+     */
+    suspend fun understandImage(mediaId: MediaId): UnderstandImageResult =
+        UnderstandImageResult.RuntimeUnavailable
+
+    /**
+     * Catalog truth for one photo: true once the current source revision has a committed image
+     * vector identity. Reads the catalog's durable marker, so it is real persistence evidence.
+     */
+    fun observeImageIndexed(mediaId: MediaId): Flow<Boolean> = emptyFlow()
+
+    /** Faces in one photo at Visible priority. Independent of whole-image understanding. */
     suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>?
 
     /** Garment observations in one photo, Bulk priority unless [visible]. */
@@ -67,6 +84,30 @@ interface MlGateway {
      * Face observations (with identity vectors and cluster proposals) committed by bulk indexing.
      */
     fun faceUpdates(): Flow<List<FaceAnalysis>> = emptyFlow()
+}
+
+/**
+ * Why a user-started whole-image understanding request did not start, or that it was queued.
+ * These are setup/eligibility facts, not inference results.
+ */
+sealed interface UnderstandImageResult {
+    /** Exactly one viewport item for the Visual space was handed to the durable ledger. */
+    data object Accepted : UnderstandImageResult
+
+    /** The authoritative understanding consent is off. */
+    data object ConsentOff : UnderstandImageResult
+
+    /** The search pack is not downloaded and verified on disk (a `.part` never counts). */
+    data object ModelMissing : UnderstandImageResult
+
+    /** Not an accessible, visible photo this build can read. */
+    data object OutOfScope : UnderstandImageResult
+
+    /** The ML runtime is not connected in this process/build. */
+    data object RuntimeUnavailable : UnderstandImageResult
+
+    /** The runtime refused the plan or enqueueing threw. Nothing was promised. */
+    data object Failed : UnderstandImageResult
 }
 
 sealed interface Embedding {
@@ -134,6 +175,11 @@ class UnavailableMlGateway : MlGateway {
     ): Embedding = Embedding.Unavailable(SearchUnavailable.ModelMissing)
 
     override fun hintSearchLikely() = Unit
+
+    override suspend fun understandImage(mediaId: MediaId): UnderstandImageResult =
+        UnderstandImageResult.RuntimeUnavailable
+
+    override fun observeImageIndexed(mediaId: MediaId): Flow<Boolean> = emptyFlow()
 
     override suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>? = null
 

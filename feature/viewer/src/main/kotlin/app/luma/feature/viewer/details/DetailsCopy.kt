@@ -384,6 +384,31 @@ class DetailsCopy(private val locale: Locale = Locale.UK) {
             else -> null
         }
 
+    /**
+     * One truthful line for the whole-image understanding action. Queueing and runtime work never
+     * claim the photo is understood; "Done" means the committed catalog identity exists.
+     */
+    fun understandingLine(u: PhotoUnderstanding): String? =
+        when (u) {
+            PhotoUnderstanding.Idle -> null
+            PhotoUnderstanding.Queued ->
+                "Queued. Gallery will index this photo's visual details when the phone is free."
+            PhotoUnderstanding.Working -> "Working through the understanding queue."
+            PhotoUnderstanding.Done -> "Visual index saved on this phone."
+            is PhotoUnderstanding.Failed ->
+                when (u.reason) {
+                    UnderstandFailure.RuntimeUnavailable ->
+                        "The on-device runtime isn't connected right now. Try again."
+                    UnderstandFailure.NotEligible ->
+                        "This photo can't be understood here. Gallery only understands local photos it can read."
+                    UnderstandFailure.Error -> "Couldn't queue this photo. Nothing was changed."
+                }
+            PhotoUnderstanding.NeedsConsent ->
+                "Photo understanding is off. Turn it on in AI & search."
+            PhotoUnderstanding.NeedsModel ->
+                "The search model isn't ready on this phone. Set it up in AI & search."
+        }
+
     fun sensitiveNote(kind: SensitiveKind): String =
         "Looks like it includes " +
             when (kind) {
