@@ -64,7 +64,8 @@ class CatalogTrashRepository(
     private sealed interface Pending {
         val ids: List<Long>
 
-        class Trash(override val ids: List<Long>, val all: List<Long>, val token: UndoToken) : Pending
+        class Trash(override val ids: List<Long>, val all: List<Long>, val token: UndoToken) :
+            Pending
 
         class Restore(override val ids: List<Long>) : Pending
 
@@ -88,7 +89,10 @@ class CatalogTrashRepository(
 
     override suspend fun trash(ids: List<MediaId>): WriteAttempt<UndoToken> =
         withContext(io) {
-            val rows = load(ids).filter { it.accessible == 1 && (it.hidden and MediaEntity.HIDDEN_TRASHED) == 0 }
+            val rows =
+                load(ids).filter {
+                    it.accessible == 1 && (it.hidden and MediaEntity.HIDDEN_TRASHED) == 0
+                }
             if (rows.isEmpty()) return@withContext WriteAttempt.Completed(undo.register(OWNER) {})
             val sources = sourcesById()
             val now = clock.now()
@@ -96,7 +100,10 @@ class CatalogTrashRepository(
             val systemIds = system.mapTo(HashSet(system.size * 2)) { it.id }
             val all = rows.map { it.id }
             db.withWriteTransaction {
-                for (chunk in all.bindChunks()) mediaDao.setHiddenBit(chunk, MediaEntity.HIDDEN_TRASHED)
+                for (chunk in all.bindChunks()) mediaDao.setHiddenBit(
+                    chunk,
+                    MediaEntity.HIDDEN_TRASHED,
+                )
                 libraryDao.upsertTrash(
                     rows.map { r ->
                         TrashEntity(
@@ -115,7 +122,10 @@ class CatalogTrashRepository(
             if (system.isEmpty()) return@withContext WriteAttempt.Completed(token)
             try {
                 val sender = writer.trashRequest(system.map { it.uri }, trashed = true)
-                WriteAttempt.NeedsConsent(sender, ticket(Pending.Trash(system.map { it.id }, all, token)))
+                WriteAttempt.NeedsConsent(
+                    sender,
+                    ticket(Pending.Trash(system.map { it.id }, all, token)),
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RuntimeException) {
@@ -161,7 +171,8 @@ class CatalogTrashRepository(
         val sources = sourcesById()
         val (system, managed) = rows.partition { it.system }
         // Gallery-managed rows of non-MediaStore sources (synthetic) have no file to delete.
-        val (storeManaged, catalogOnly) = managed.partition { sources[it.sourceId]?.kind == SourceKind.MediaStore.ordinal }
+        val (storeManaged, catalogOnly) =
+            managed.partition { sources[it.sourceId]?.kind == SourceKind.MediaStore.ordinal }
         if (catalogOnly.isNotEmpty()) deleteCatalog(catalogOnly.map { it.mediaId })
         if (storeManaged.isNotEmpty()) {
             val needs = legacyDelete(storeManaged.map { it.mediaId })
@@ -194,10 +205,14 @@ class CatalogTrashRepository(
                 continue
             }
             when (val r = writer.delete(row.uri)) {
-                StoreWrite.Done, StoreWrite.NotFound -> gone += id
+                StoreWrite.Done,
+                StoreWrite.NotFound -> gone += id
                 is StoreWrite.NeedsConsent -> {
                     deleteCatalog(gone)
-                    return WriteAttempt.NeedsConsent(r.intentSender, ticket(Pending.DeleteLegacy(ids.subList(index, ids.size).toList())))
+                    return WriteAttempt.NeedsConsent(
+                        r.intentSender,
+                        ticket(Pending.DeleteLegacy(ids.subList(index, ids.size).toList())),
+                    )
                 }
                 is StoreWrite.Failed -> Unit
             }
@@ -208,7 +223,8 @@ class CatalogTrashRepository(
 
     override suspend fun onConsentResult(ticket: Long, granted: Boolean): WriteAttempt<UndoToken?> =
         withContext(io) {
-            val op = pending.remove(ticket) ?: return@withContext WriteAttempt.Failed(LumaError.NotFound)
+            val op =
+                pending.remove(ticket) ?: return@withContext WriteAttempt.Failed(LumaError.NotFound)
             when (op) {
                 is Pending.Trash ->
                     if (granted) {
@@ -241,7 +257,8 @@ class CatalogTrashRepository(
             }
         }
 
-    override suspend fun undo(token: UndoToken): Outcome<Unit> = withContext(io) { undo.undo(OWNER, token) }
+    override suspend fun undo(token: UndoToken): Outcome<Unit> =
+        withContext(io) { undo.undo(OWNER, token) }
 
     /**
      * Undo of [trash]. Gallery-managed rows come back at once; system-trash rows are untrashed with
@@ -253,7 +270,8 @@ class CatalogTrashRepository(
         val rows = ids.bindChunks().flatMap { libraryDao.trashRows(it) }
         val back = ArrayList<Long>()
         var blocked = false
-        val media = load(rows.filter { it.system }.map { MediaId(it.mediaId) }).associateBy { it.id }
+        val media =
+            load(rows.filter { it.system }.map { MediaId(it.mediaId) }).associateBy { it.id }
         for (row in rows) {
             if (!row.system || !row.confirmed) {
                 back += row.mediaId
@@ -263,7 +281,8 @@ class CatalogTrashRepository(
             when (writer.setTrashed(uri, trashed = false)) {
                 StoreWrite.Done -> back += row.mediaId
                 StoreWrite.NotFound -> Unit
-                is StoreWrite.NeedsConsent, is StoreWrite.Failed -> blocked = true
+                is StoreWrite.NeedsConsent,
+                is StoreWrite.Failed -> blocked = true
             }
         }
         clearTrash(back)
@@ -289,8 +308,8 @@ class CatalogTrashRepository(
     }
 
     /**
-     * Expiry: the platform purges system-trash items itself (30 days on Android 11+); Gallery
-     * drops their catalog rows. Gallery-managed rows of MediaStore sources delete their file when
+     * Expiry: the platform purges system-trash items itself (30 days on Android 11+); Gallery drops
+     * their catalog rows. Gallery-managed rows of MediaStore sources delete their file when
      * possible (owned items); others stay hidden until the user empties Trash.
      */
     suspend fun purgeExpired(): Int =
@@ -305,11 +324,13 @@ class CatalogTrashRepository(
                 for (row in expired) {
                     when {
                         row.system -> drop += row.mediaId
-                        sources[row.sourceId]?.kind != SourceKind.MediaStore.ordinal -> drop += row.mediaId
+                        sources[row.sourceId]?.kind != SourceKind.MediaStore.ordinal ->
+                            drop += row.mediaId
                         else -> {
                             val uri = load(listOf(MediaId(row.mediaId))).firstOrNull()?.uri
                             when (if (uri == null) StoreWrite.NotFound else writer.delete(uri)) {
-                                StoreWrite.Done, StoreWrite.NotFound -> drop += row.mediaId
+                                StoreWrite.Done,
+                                StoreWrite.NotFound -> drop += row.mediaId
                                 else -> keep += row.mediaId
                             }
                         }
@@ -343,7 +364,8 @@ class CatalogTrashRepository(
     private suspend fun uris(ids: List<Long>): List<String> =
         ids.bindChunks().flatMap { chunk -> mediaDao.byIds(chunk).map { it.uri } }
 
-    private suspend fun sourcesById(): Map<Long, SourceEntity> = sourceDao.all().associateBy { it.id }
+    private suspend fun sourcesById(): Map<Long, SourceEntity> =
+        sourceDao.all().associateBy { it.id }
 
     private fun isSystem(source: SourceEntity?): Boolean =
         source != null && source.kind == SourceKind.MediaStore.ordinal && writer.supportsSystemTrash

@@ -10,12 +10,13 @@ import java.util.concurrent.Executors
 /**
  * Explicit "Capture trace" from Diagnostics, Storage (telemetry.md section 7, decision U5).
  * `ProfilingManager.requestProfiling` needs API 35 *(verify the exact signature against the
- * platform docs)*. Results are moved into `noBackupFilesDir/captures/` outside the 8 MiB
- * telemetry cap: at most 2 files, 32 MB in total, deleted after 3 days. Never automatic.
+ * platform docs)*. Results are moved into `noBackupFilesDir/captures/` outside the 8 MiB telemetry
+ * cap: at most 2 files, 32 MB in total, deleted after 3 days. Never automatic.
  */
 @android.annotation.SuppressLint("NewApi") // every use sits behind the SDK_INT >= 35 guard
 class TraceCapture(private val context: Context) {
-    @Volatile var state: CaptureState =
+    @Volatile
+    var state: CaptureState =
         if (Build.VERSION.SDK_INT >= 35) CaptureState.Idle else CaptureState.Unsupported
         private set
 
@@ -76,7 +77,11 @@ class TraceCapture(private val context: Context) {
         var total = 0L
         val keep = ArrayList<File>()
         for (f in files.reversed()) {
-            if (f.lastModified() < cutoff || keep.size >= MAX_FILES || total + f.length() > MAX_BYTES) {
+            if (
+                f.lastModified() < cutoff ||
+                    keep.size >= MAX_FILES ||
+                    total + f.length() > MAX_BYTES
+            ) {
                 f.delete()
             } else {
                 keep.add(f)

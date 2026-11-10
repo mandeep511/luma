@@ -22,8 +22,8 @@ import kotlinx.coroutines.withContext
 /**
  * App-private garment cutouts (`filesDir/cutouts/<key>.jpg`): real pixels of the source region,
  * re-encoded without metadata, long edge ≤ [MAX_EDGE]. Masks (segmentation) replace the file and
- * bump the revision later; until then a cutout is the rectangular region. The key is opaque (never a
- * path or a content URI), per [CutoutRef].
+ * bump the revision later; until then a cutout is the rectangular region. The key is opaque (never
+ * a path or a content URI), per [CutoutRef].
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -42,7 +42,9 @@ class CutoutStore(
     /** Cuts [box] out of [uri]; null when the source cannot be decoded. */
     suspend fun create(mediaId: Long, uri: String, box: NormBox): CutoutRef? =
         withContext(io) {
-            val image = recoder.recode(uri, box, MAX_EDGE, EncodeFormat.Jpeg, quality = 92) ?: return@withContext null
+            val image =
+                recoder.recode(uri, box, MAX_EDGE, EncodeFormat.Jpeg, quality = 92)
+                    ?: return@withContext null
             val key = "c" + UUID.randomUUID().toString().replace("-", "")
             val tmp = File(dir, "$key.tmp")
             tmp.writeBytes(image.bytes)

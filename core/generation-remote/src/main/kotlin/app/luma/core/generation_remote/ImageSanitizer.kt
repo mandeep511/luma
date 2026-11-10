@@ -15,14 +15,20 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** An image ready for the wire: re-encoded, metadata-free. */
-class SanitizedImage(val bytes: ByteArray, val mimeType: String, val widthPx: Int, val heightPx: Int) {
-    override fun toString(): String = "SanitizedImage($mimeType ${widthPx}x$heightPx, ${bytes.size} B)"
+class SanitizedImage(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val widthPx: Int,
+    val heightPx: Int,
+) {
+    override fun toString(): String =
+        "SanitizedImage($mimeType ${widthPx}x$heightPx, ${bytes.size} B)"
 }
 
 /**
  * Last step before the wire (section 3.4): every upload is decoded, resized to `maxEdge` and
- * re-encoded (we never forward original bytes), then passed through [MetadataStripper] so no
- * EXIF, GPS, XMP, IPTC, text chunks, timestamps or ICC profiles leave the device.
+ * re-encoded (we never forward original bytes), then passed through [MetadataStripper] so no EXIF,
+ * GPS, XMP, IPTC, text chunks, timestamps or ICC profiles leave the device.
  */
 interface ImageSanitizer {
     /** Null when [image] is not a decodable image within the size guard. */
@@ -75,7 +81,12 @@ class BitmapImageSanitizer : ImageSanitizer {
                 else bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
             if (!ok) return null
             val clean = MetadataStripper.strip(out.toByteArray()) ?: return null
-            return SanitizedImage(clean, if (png) "image/png" else "image/jpeg", bitmap.width, bitmap.height)
+            return SanitizedImage(
+                clean,
+                if (png) "image/png" else "image/jpeg",
+                bitmap.width,
+                bitmap.height,
+            )
         } finally {
             if (bitmap !== decoded) bitmap.recycle()
             decoded.recycle()
@@ -106,7 +117,8 @@ class BitmapImageSanitizer : ImageSanitizer {
                 }
                 y += step
             }
-            for (i in colors.indices) result[i] = samples > 0 && counts[i] * 100 >= samples // >= 1 %
+            for (i in colors.indices) result[i] =
+                samples > 0 && counts[i] * 100 >= samples // >= 1 %
         } finally {
             bmp.recycle()
         }

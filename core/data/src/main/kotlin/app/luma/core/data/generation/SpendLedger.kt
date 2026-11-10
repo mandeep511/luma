@@ -13,7 +13,10 @@ enum class SpendDecision {
     Ok,
     /** Above the ask threshold, or the estimate is unknown while a limit is set: confirm first. */
     Ask,
-    /** A monthly cap (global or per provider) would be passed: confirm interactively, pause unattended. */
+    /**
+     * A monthly cap (global or per provider) would be passed: confirm interactively, pause
+     * unattended.
+     */
     CapReached,
 }
 
@@ -58,16 +61,21 @@ object SpendRules {
 }
 
 /**
- * Local monthly spend counters per provider: actual `usage.cost` when the provider reports it,
- * else the estimate (shown as "about"). Kept in [GenerationStateStore]; never leaves the device.
+ * Local monthly spend counters per provider: actual `usage.cost` when the provider reports it, else
+ * the estimate (shown as "about"). Kept in [GenerationStateStore]; never leaves the device.
  */
 @SingleIn(AppScope::class)
 @Inject
 class SpendLedger(private val store: GenerationStateStore) {
-    suspend fun spentThisMonth(nowMillis: Long = System.currentTimeMillis()): Map<ProviderId, Long> =
-        store.snapshot().spend[SpendRules.monthKey(nowMillis)].orEmpty()
+    suspend fun spentThisMonth(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Map<ProviderId, Long> = store.snapshot().spend[SpendRules.monthKey(nowMillis)].orEmpty()
 
-    suspend fun record(provider: ProviderId, micros: Long, nowMillis: Long = System.currentTimeMillis()) {
+    suspend fun record(
+        provider: ProviderId,
+        micros: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
         if (micros <= 0) return
         val month = SpendRules.monthKey(nowMillis)
         store.update { s ->

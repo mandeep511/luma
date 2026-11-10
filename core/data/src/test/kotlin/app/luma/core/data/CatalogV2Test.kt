@@ -49,10 +49,17 @@ class CatalogV2Test {
     private val writer = MediaStoreWriter(RuntimeEnvironment.getApplication(), Dispatchers.IO)
     private val trash = CatalogTrashRepository(db, writer, undo, clock, Dispatchers.IO)
     private val folders =
-        CatalogFoldersRepository(db, writer, MoveEngine(db, writer, undo, clock, scope, Dispatchers.IO), Dispatchers.IO, Dispatchers.Default)
+        CatalogFoldersRepository(
+            db,
+            writer,
+            MoveEngine(db, writer, undo, clock, scope, Dispatchers.IO),
+            Dispatchers.IO,
+            Dispatchers.Default,
+        )
     private val index = FlatVectorIndex(db, clock, scope, Dispatchers.IO, Dispatchers.Default)
     private val engine = SearchEngine(db, index, UnavailableMlGateway(), scope, Dispatchers.IO)
-    private val collections = CatalogCollectionsRepository(db, engine, undo, clock, Dispatchers.IO, Dispatchers.Default)
+    private val collections =
+        CatalogCollectionsRepository(db, engine, undo, clock, Dispatchers.IO, Dispatchers.Default)
     private val favorites = CatalogFavoritesRepository(db, clock, Dispatchers.IO)
 
     @After
@@ -128,7 +135,8 @@ class CatalogV2Test {
     @Test
     fun collectionCountsFollowMembershipAndVisibility() = runBlocking {
         catalog.seed(50)
-        val id = (collections.createManual("Goa", (1L..10L).map(::MediaId)) as Outcome.Success).value
+        val id =
+            (collections.createManual("Goa", (1L..10L).map(::MediaId)) as Outcome.Success).value
         assertEquals(10, collections.observeCollection(id).first()!!.itemCount)
         trash.trash(listOf(MediaId(1), MediaId(2), MediaId(3)))
         assertEquals(7, collections.observeCollection(id).first()!!.itemCount)
@@ -162,6 +170,10 @@ class CatalogV2Test {
         catalog.seed(10)
         fun axis(i: Int) = FloatArray(256) { if (it == i) 1f else 0.01f }
         index.put("test", listOf(1L to axis(0), 2L to axis(1), 3L to axis(2)))
+        for (id in 1L..3L) {
+            val revision = db.mediaDao().byId(id)!!.revision
+            db.searchDao().putKv(app.luma.core.database.model.KvEntity("ml.image.identity:$id", "test:$revision"))
+        }
         val hits = index.search(FlatVectorIndex.normalized(axis(1)), allowed = null, k = 3)
         assertEquals(2L, hits.first().mediaId)
         trash.trash(listOf(MediaId(2)))

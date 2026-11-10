@@ -9,8 +9,8 @@ import kotlin.math.sqrt
 object Geometry {
     /**
      * YuNet 2023mar decode (OpenCV FaceDetectorYN): per stride s in {8,16,32}, a grid of
-     * `(size/s)^2` priors; score = sqrt(cls * obj); box centre `(col + dx) * s`, size `exp(dw) * s`;
-     * landmarks `(col + kx) * s`. Then NMS.
+     * `(size/s)^2` priors; score = sqrt(cls * obj); box centre `(col + dx) * s`, size `exp(dw) *
+     * s`; landmarks `(col + kx) * s`. Then NMS.
      */
     fun decodeYuNet(
         outputs: Map<String, FloatArray>,
@@ -63,7 +63,18 @@ object Geometry {
 
     /** ArcFace 112x112 reference landmarks (eyes, nose, mouth corners). */
     val ARCFACE_TEMPLATE: FloatArray =
-        floatArrayOf(38.2946f, 51.6963f, 73.5318f, 51.5014f, 56.0252f, 71.7366f, 41.5493f, 92.3655f, 70.7299f, 92.2041f)
+        floatArrayOf(
+            38.2946f,
+            51.6963f,
+            73.5318f,
+            51.5014f,
+            56.0252f,
+            71.7366f,
+            41.5493f,
+            92.3655f,
+            70.7299f,
+            92.2041f,
+        )
 
     /**
      * Least-squares similarity transform (Umeyama, no reflection) mapping [src] points onto [dst].

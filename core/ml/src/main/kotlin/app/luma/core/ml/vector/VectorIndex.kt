@@ -30,8 +30,8 @@ import kotlin.math.roundToInt
  * rows and returns their global seq; [flush] fsyncs once per quantum; on open, [recover] truncates
  * to the highest seq the ledger committed, so a crash never leaves an orphan vector.
  *
- * Threads: one writer (the bulk lane) and any number of readers (C0 lanes). Rows are published
- * by a volatile count after their bytes are written; masks are replaced, never mutated.
+ * Threads: one writer (the bulk lane) and any number of readers (C0 lanes). Rows are published by a
+ * volatile count after their bytes are written; masks are replaced, never mutated.
  */
 public class VectorIndex(
     private val dir: File,
@@ -81,7 +81,9 @@ public class VectorIndex(
     private fun map(file: File, size: Long): MappedByteBuffer =
         RandomAccessFile(file, "rw").use { raf ->
             if (raf.length() < size) raf.setLength(size)
-            raf.channel.map(FileChannel.MapMode.READ_WRITE, 0, size).also { it.order(ByteOrder.LITTLE_ENDIAN) }
+            raf.channel.map(FileChannel.MapMode.READ_WRITE, 0, size).also {
+                it.order(ByteOrder.LITTLE_ENDIAN)
+            }
         }
 
     // ------------------------------------------------------------------ lifecycle
@@ -99,7 +101,8 @@ public class VectorIndex(
             for (s in 0 until maxOf(segCount, 1)) segments += Segment(s)
             // Segments past the committed tail are an uncommitted WAL: drop them.
             dir.listFiles()?.forEach { f ->
-                val n = f.name.removePrefix("seg-").substringBefore('.').toIntOrNull() ?: return@forEach
+                val n =
+                    f.name.removePrefix("seg-").substringBefore('.').toIntOrNull() ?: return@forEach
                 if (f.name.startsWith("seg-") && n >= maxOf(segCount, 1)) f.delete()
             }
             count = committedRows
@@ -131,8 +134,8 @@ public class VectorIndex(
 
     /**
      * Appends one row per asset id ([vector] is L2-normalized fp32, length >= [dims]). Older rows
-     * of the same asset are tombstoned (re-embedding). Returns the seq of the last row written.
-     * Not visible to the ledger until [flush] and the ledger commit.
+     * of the same asset are tombstoned (re-embedding). Returns the seq of the last row written. Not
+     * visible to the ledger until [flush] and the ledger commit.
      */
     public fun append(assetIds: List<Long>, vector: FloatArray): Long {
         synchronized(lock) {
@@ -230,7 +233,9 @@ public class VectorIndex(
         val seg = segments[row / segmentRows]
         val r = row % segmentRows
         val next = seg.mask.copyOf()
-        next[r ushr 6] = if (on) next[r ushr 6] or (1L shl (r and 63)) else next[r ushr 6] and (1L shl (r and 63)).inv()
+        next[r ushr 6] =
+            if (on) next[r ushr 6] or (1L shl (r and 63))
+            else next[r ushr 6] and (1L shl (r and 63)).inv()
         seg.mask = next
     }
 
@@ -248,9 +253,12 @@ public class VectorIndex(
     // ------------------------------------------------------------------ reads (any lane)
 
     /** Dequantized vector of the newest live row of [assetId], or null when not indexed. */
-    public fun vectorOf(assetId: Long): FloatArray? {
-        val row = synchronized(lock) { rowsOf[assetId]?.let { if (it.size == 0) null else it[it.size - 1] } } ?: return null
-        if (row >= count) return null
+    public fun vectorOf(assetId: Long, committedThrough: Long = Long.MAX_VALUE): FloatArray? {
+        val row =
+            synchronized(lock) {
+                rowsOf[assetId]?.let { if (it.size == 0) null else it[it.size - 1] }
+            } ?: return null
+        if (row >= count || row.toLong() > committedThrough) return null
         val seg = segments[row / segmentRows]
         val r = row % segmentRows
         if ((seg.mask[r ushr 6] ushr (r and 63)) and 1L != 0L) return null
@@ -261,9 +269,9 @@ public class VectorIndex(
     public fun contains(assetId: Long): Boolean = vectorOf(assetId) != null
 
     /**
-     * Three-stage search. [onCoarse] receives the stage-B order (anytime partial). [query] must
-     * be L2-normalized with at least [dims] values (Matryoshka-truncated by the caller).
-     * [cancelled] is polled between segments so a superseded query stops scanning early.
+     * Three-stage search. [onCoarse] receives the stage-B order (anytime partial). [query] must be
+     * L2-normalized with at least [dims] values (Matryoshka-truncated by the caller). [cancelled]
+     * is polled between segments so a superseded query stops scanning early.
      */
     public fun search(
         query: FloatArray,
@@ -307,7 +315,8 @@ public class VectorIndex(
                     if (filterIds && !scopeAdmits(seg, r, scope, exclude)) continue
                     var ham = 0
                     val off = r * bitsBytes
-                    for (w in 0 until words) ham += java.lang.Long.bitCount(seg.bits.getLong(off + w * 8) xor qBits[w])
+                    for (w in 0 until words) ham +=
+                        java.lang.Long.bitCount(seg.bits.getLong(off + w * 8) xor qBits[w])
                     heap.offer(ham, base + r)
                 }
             }
@@ -329,7 +338,12 @@ public class VectorIndex(
         val bRows = top.rowsSortedDesc()
         if (onCoarse != null) {
             val m = minOf(k, bRows.size)
-            onCoarse(RankedHits(LongArray(m) { idOf(bRows[it]) }, FloatArray(m) { top.scoreOfSorted(it) / (127f * 127f) }))
+            onCoarse(
+                RankedHits(
+                    LongArray(m) { idOf(bRows[it]) },
+                    FloatArray(m) { top.scoreOfSorted(it) / (127f * 127f) },
+                )
+            )
         }
 
         // Stage C: exact fp32 query x dequantized int8.
@@ -345,10 +359,14 @@ public class VectorIndex(
         }
         val order = (0 until m).sortedByDescending { scores[it] }
         val outN = minOf(k, m)
-        return RankedHits(LongArray(outN) { idOf(bRows[order[it]]) }, FloatArray(outN) { scores[order[it]] })
+        return RankedHits(
+            LongArray(outN) { idOf(bRows[order[it]]) },
+            FloatArray(outN) { scores[order[it]] },
+        )
     }
 
-    private fun idOf(row: Int): Long = segments[row / segmentRows].ids.getLong((row % segmentRows) * 8)
+    private fun idOf(row: Int): Long =
+        segments[row / segmentRows].ids.getLong((row % segmentRows) * 8)
 
     private fun visible(row: Int, scope: Scope, filterIds: Boolean, exclude: Long): Boolean {
         val seg = segments[row / segmentRows]
@@ -369,7 +387,9 @@ public class VectorIndex(
 
     private fun readIds(f: File): List<Long> {
         if (!f.exists()) return emptyList()
-        return DataInputStream(f.inputStream().buffered()).use { inp -> List(inp.readInt()) { inp.readLong() } }
+        return DataInputStream(f.inputStream().buffered()).use { inp ->
+            List(inp.readInt()) { inp.readLong() }
+        }
     }
 
     private fun writeIds(f: File, ids: Collection<Long>) {
@@ -383,7 +403,10 @@ public class VectorIndex(
 
     private fun readBits(f: File, limit: Int): java.util.BitSet {
         if (!f.exists()) return java.util.BitSet()
-        val words = DataInputStream(f.inputStream().buffered()).use { inp -> LongArray(inp.readInt()) { inp.readLong() } }
+        val words =
+            DataInputStream(f.inputStream().buffered()).use { inp ->
+                LongArray(inp.readInt()) { inp.readLong() }
+            }
         val bs = java.util.BitSet.valueOf(words)
         if (bs.length() > limit) bs.clear(limit, bs.length())
         dead.clear()
@@ -520,3 +543,4 @@ internal class MinHeap(private val capacity: Int) {
 
     fun scoreOfSorted(i: Int): Float = sortedScores[i]
 }
+

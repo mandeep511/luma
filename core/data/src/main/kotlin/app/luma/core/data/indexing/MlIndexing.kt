@@ -134,16 +134,20 @@ class MlIndexingStatusSource(
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class MlIndexingControl(private val ml: MlGateway, private val bridge: MlResultsBridge) : IndexingControl {
+class MlIndexingControl(private val ml: MlGateway, private val bridge: MlResultsBridge) :
+    IndexingControl {
     override suspend fun finishNow(): Outcome<Unit> {
         bridge.start()
         ml.enqueueLibraryIndex()
-        return if (ml.finishNow()) Outcome.Success(Unit) else Outcome.Failure(LumaError.Io("indexing runtime unavailable"))
+        return if (ml.finishNow()) Outcome.Success(Unit)
+        else Outcome.Failure(LumaError.Io("indexing runtime unavailable"))
     }
 
     override suspend fun pause(): Outcome<Unit> =
-        if (ml.pause()) Outcome.Success(Unit) else Outcome.Failure(LumaError.Io("indexing runtime unavailable"))
+        if (ml.pause()) Outcome.Success(Unit)
+        else Outcome.Failure(LumaError.Io("indexing runtime unavailable"))
 
     override suspend fun resume(): Outcome<Unit> =
-        if (ml.resume()) Outcome.Success(Unit) else Outcome.Failure(LumaError.Io("indexing runtime unavailable"))
+        if (ml.resume()) Outcome.Success(Unit)
+        else Outcome.Failure(LumaError.Io("indexing runtime unavailable"))
 }

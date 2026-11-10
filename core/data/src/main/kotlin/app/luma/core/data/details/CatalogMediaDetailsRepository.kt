@@ -91,7 +91,11 @@ class CatalogMediaDetailsRepository(
             .distinctUntilChanged()
             .flowOn(io)
 
-    override suspend fun setDateOverride(id: MediaId, millis: Long?, utcOffsetSeconds: Int?): Outcome<UndoToken> =
+    override suspend fun setDateOverride(
+        id: MediaId,
+        millis: Long?,
+        utcOffsetSeconds: Int?,
+    ): Outcome<UndoToken> =
         editOverride(id) { o, now ->
             o.copy(
                 dateMillis = millis,
@@ -100,7 +104,11 @@ class CatalogMediaDetailsRepository(
             )
         }
 
-    override suspend fun setLocationOverride(id: MediaId, latitude: Double?, longitude: Double?): Outcome<UndoToken> =
+    override suspend fun setLocationOverride(
+        id: MediaId,
+        latitude: Double?,
+        longitude: Double?,
+    ): Outcome<UndoToken> =
         editOverride(id) { o, now ->
             val set = latitude != null && longitude != null
             o.copy(
@@ -118,18 +126,22 @@ class CatalogMediaDetailsRepository(
             }
         }
 
-    override suspend fun undo(token: UndoToken): Outcome<Unit> = withContext(io) { undo.undo(OWNER, token) }
+    override suspend fun undo(token: UndoToken): Outcome<Unit> =
+        withContext(io) { undo.undo(OWNER, token) }
 
     private suspend fun editOverride(
         id: MediaId,
         change: (MediaOverrideEntity, Long) -> MediaOverrideEntity,
     ): Outcome<UndoToken> =
         withContext(io) {
-            if (db.mediaDao().byId(id.value) == null) return@withContext Outcome.Failure(LumaError.NotFound)
+            if (db.mediaDao().byId(id.value) == null)
+                return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 val before = dao.override(id.value)
                 write(change(before ?: emptyOverride(id.value), clock.now()))
-                undo.register(OWNER) { if (before == null) dao.deleteOverride(id.value) else dao.upsertOverride(before) }
+                undo.register(OWNER) {
+                    if (before == null) dao.deleteOverride(id.value) else dao.upsertOverride(before)
+                }
             }
         }
 
@@ -138,7 +150,8 @@ class CatalogMediaDetailsRepository(
         if (empty) dao.deleteOverride(o.mediaId) else dao.upsertOverride(o)
     }
 
-    private fun emptyOverride(id: Long) = MediaOverrideEntity(id, null, null, null, null, null, null, null)
+    private fun emptyOverride(id: Long) =
+        MediaOverrideEntity(id, null, null, null, null, null, null, null)
 
     /** Out-of-scope items close the sheet; offline sources keep showing what was saved. */
     private fun visible(row: DetailsCatalogRow): Boolean =
@@ -189,7 +202,10 @@ class CatalogMediaDetailsRepository(
         val video = row.kind == 1
         val path = row.relativePath.orEmpty()
         val screenshot = isScreenshot(row.displayName, path)
-        val missing = { if (offline) MissingReason.SourceUnavailable else missingReason(row.displayName, path, meta) }
+        val missing = {
+            if (offline) MissingReason.SourceUnavailable
+            else missingReason(row.displayName, path, meta)
+        }
         val camera = meta?.let(::camera)
         val location = location(row, meta)
         return MediaDetails(
@@ -198,7 +214,8 @@ class CatalogMediaDetailsRepository(
             availability =
                 when {
                     offline -> DetailsAvailability.CachedOffline
-                    meta != null && (!meta.ok || meta.truncatedReadableBytes != null) -> DetailsAvailability.Partial
+                    meta != null && (!meta.ok || meta.truncatedReadableBytes != null) ->
+                        DetailsAvailability.Partial
                     else -> DetailsAvailability.Full
                 },
             metadataLoaded = loaded,
@@ -221,17 +238,31 @@ class CatalogMediaDetailsRepository(
                     truncatedReadableBytes = meta?.truncatedReadableBytes,
                 ),
             camera = camera,
-            cameraMissing = if (loaded && camera == null) (if (screenshot) MissingReason.Screenshot else missing()) else null,
+            cameraMissing =
+                if (loaded && camera == null)
+                    (if (screenshot) MissingReason.Screenshot else missing())
+                else null,
             location = location,
-            locationMissing = if (loaded && location == null) (if (screenshot) MissingReason.Screenshot else missing()) else null,
-            collections = row.collections?.split(',')?.mapNotNull { it.trim().toLongOrNull()?.let(::CollectionId) }.orEmpty(),
+            locationMissing =
+                if (loaded && location == null)
+                    (if (screenshot) MissingReason.Screenshot else missing())
+                else null,
+            collections =
+                row.collections
+                    ?.split(',')
+                    ?.mapNotNull { it.trim().toLongOrNull()?.let(::CollectionId) }
+                    .orEmpty(),
             favorite = row.favorite,
             recipeState = recipeState(row),
             screenshotAppLabel = if (screenshot) screenshotApp(row.displayName) else null,
         )
     }
 
-    private fun date(row: DetailsCatalogRow, meta: MediaMetadataEntity?, generatedAt: Long?): DateDetails {
+    private fun date(
+        row: DetailsCatalogRow,
+        meta: MediaMetadataEntity?,
+        generatedAt: Long?,
+    ): DateDetails {
         val natural = naturalDate(row, meta, generatedAt)
         val overrideAt = row.overrideDateSetAt
         val overrideMillis = row.overrideDateMillis
@@ -250,35 +281,102 @@ class CatalogMediaDetailsRepository(
     }
 
     /** Precedence per viewer-details.md §5.3 (C2PA timestamps arrive with the C2PA reader). */
-    private fun naturalDate(row: DetailsCatalogRow, meta: MediaMetadataEntity?, generatedAt: Long?): DateDetails {
-        fun d(millis: Long?, source: DetailDateSource, offset: Int?, hasTime: Boolean, field: String?, provider: String? = null) =
-            DateDetails(millis, source, offset, hasTime, field, provider, null, null, row.dateAddedMillis, row.dateModifiedMillis)
+    private fun naturalDate(
+        row: DetailsCatalogRow,
+        meta: MediaMetadataEntity?,
+        generatedAt: Long?,
+    ): DateDetails {
+        fun d(
+            millis: Long?,
+            source: DetailDateSource,
+            offset: Int?,
+            hasTime: Boolean,
+            field: String?,
+            provider: String? = null,
+        ) =
+            DateDetails(
+                millis,
+                source,
+                offset,
+                hasTime,
+                field,
+                provider,
+                null,
+                null,
+                row.dateAddedMillis,
+                row.dateModifiedMillis,
+            )
         val taken = meta?.takenMillis
         if (meta != null && taken != null) {
-            return if (meta.takenHasOffset) d(taken, DetailDateSource.ExifWithOffset, meta.utcOffsetSeconds, true, "EXIF DateTimeOriginal")
+            return if (meta.takenHasOffset)
+                d(
+                    taken,
+                    DetailDateSource.ExifWithOffset,
+                    meta.utcOffsetSeconds,
+                    true,
+                    "EXIF DateTimeOriginal",
+                )
             else d(taken, DetailDateSource.Exif, null, true, "EXIF DateTimeOriginal")
         }
-        if (generatedAt != null) return d(generatedAt, DetailDateSource.GalleryRecord, null, true, null)
+        if (generatedAt != null)
+            return d(generatedAt, DetailDateSource.GalleryRecord, null, true, null)
         meta?.fileMetadataMillis?.let {
-            return d(it, DetailDateSource.FileMetadata, null, true, if (row.kind == 1) "Video creation_time" else "XMP CreateDate")
+            return d(
+                it,
+                DetailDateSource.FileMetadata,
+                null,
+                true,
+                if (row.kind == 1) "Video creation_time" else "XMP CreateDate",
+            )
         }
         // Before the file is read, the catalog's capture time stands in (MediaStore DATE_TAKEN is
         // the camera clock, so it is shown as Taken without a zone).
-        if (meta == null && row.dateTakenMillis != null && row.dateSource == DateSource.Taken.ordinal) {
-            return d(row.dateTakenMillis, DetailDateSource.Exif, null, true, "MediaStore DATE_TAKEN")
+        if (
+            meta == null &&
+                row.dateTakenMillis != null &&
+                row.dateSource == DateSource.Taken.ordinal
+        ) {
+            return d(
+                row.dateTakenMillis,
+                DetailDateSource.Exif,
+                null,
+                true,
+                "MediaStore DATE_TAKEN",
+            )
         }
         FileNameDates.parse(row.displayName)?.let { (millis, hasTime) ->
             return d(millis, DetailDateSource.FileName, null, hasTime, "File name")
         }
         if (row.sourceKind == SourceKind.SafTree.ordinal) {
-            return d(row.dateModifiedMillis, DetailDateSource.ProviderReported, null, true, "Last modified", row.sourceLabel)
+            return d(
+                row.dateModifiedMillis,
+                DetailDateSource.ProviderReported,
+                null,
+                true,
+                "Last modified",
+                row.sourceLabel,
+            )
         }
-        if (row.dateTakenMillis != null) return d(row.dateTakenMillis, DetailDateSource.Exif, null, true, "MediaStore DATE_TAKEN")
+        if (row.dateTakenMillis != null)
+            return d(
+                row.dateTakenMillis,
+                DetailDateSource.Exif,
+                null,
+                true,
+                "MediaStore DATE_TAKEN",
+            )
         return d(row.dateAddedMillis, DetailDateSource.Added, null, true, "MediaStore DATE_ADDED")
     }
 
     private fun camera(m: MediaMetadataEntity): CameraDetails? {
-        if (m.make == null && m.model == null && m.fNumber == null && m.exposureSeconds == null && m.iso == null) return null
+        if (
+            m.make == null &&
+                m.model == null &&
+                m.fNumber == null &&
+                m.exposureSeconds == null &&
+                m.iso == null
+        )
+            return null
         val lens = m.lens
         val module =
             when {
@@ -309,25 +407,51 @@ class CatalogMediaDetailsRepository(
         val oLat = row.overrideLatitude
         val oLng = row.overrideLongitude
         if (oLat != null && oLng != null) {
-            return LocationDetails(oLat, oLng, null, null, null, userSet = true, stripOnShareOverride = row.overrideStripLocation)
+            return LocationDetails(
+                oLat,
+                oLng,
+                null,
+                null,
+                null,
+                userSet = true,
+                stripOnShareOverride = row.overrideStripLocation,
+            )
         }
         if (m == null) return null
         val lat = m.latitude ?: return null
         val lng = m.longitude ?: return null
-        return LocationDetails(lat, lng, m.altitude, m.accuracy, m.placeName, userSet = false, stripOnShareOverride = row.overrideStripLocation)
+        return LocationDetails(
+            lat,
+            lng,
+            m.altitude,
+            m.accuracy,
+            m.placeName,
+            userSet = false,
+            stripOnShareOverride = row.overrideStripLocation,
+        )
     }
 
     private fun recipeState(row: DetailsCatalogRow): RecipeState {
-        val fp = EditFingerprint.of(row.revision, row.sizeBytes, row.dateModifiedMillis, row.widthPx, row.heightPx)
+        val activeSteps = row.editActiveSteps
+        val lastSteps = row.editLastSteps
+        val fp =
+            EditFingerprint.of(
+                row.revision,
+                row.sizeBytes,
+                row.dateModifiedMillis,
+                row.widthPx,
+                row.heightPx,
+            )
         return when {
-            row.editActiveSteps != null ->
+            activeSteps != null ->
                 RecipeState(
-                    if (row.editActiveFingerprint != null && row.editActiveFingerprint != fp) RecipeStatus.SourceChanged
+                    if (row.editActiveFingerprint != null && row.editActiveFingerprint != fp)
+                        RecipeStatus.SourceChanged
                     else RecipeStatus.Active,
-                    row.editActiveSteps,
+                    activeSteps,
                     row.editActiveAt,
                 )
-            row.editLastSteps != null -> RecipeState(RecipeStatus.Reverted, row.editLastSteps, row.editLastAt)
+            lastSteps != null -> RecipeState(RecipeStatus.Reverted, lastSteps, row.editLastAt)
             else -> RecipeState.None
         }
     }
@@ -336,20 +460,25 @@ class CatalogMediaDetailsRepository(
         const val OWNER = "details"
 
         fun isScreenshot(name: String, path: String): Boolean =
-            name.startsWith("Screenshot", ignoreCase = true) || path.contains("Screenshots", ignoreCase = true)
+            name.startsWith("Screenshot", ignoreCase = true) ||
+                path.contains("Screenshots", ignoreCase = true)
 
         fun screenshotApp(name: String): String? {
             // Screenshot_20260821-071402_IndiGo.jpg -> IndiGo
             val base = name.substringBeforeLast('.')
             val last = base.substringAfterLast('_', "")
-            return last.takeIf { it.isNotEmpty() && it.any(Char::isLetter) && !base.endsWith("Screenshot") }
+            return last.takeIf {
+                it.isNotEmpty() && it.any(Char::isLetter) && !base.endsWith("Screenshot")
+            }
         }
 
         fun missingReason(name: String, path: String, meta: MediaMetadataEntity?): MissingReason =
             when {
-                meta != null && (!meta.ok || meta.truncatedReadableBytes != null) -> MissingReason.Corrupt
-                MESSAGING.any { path.contains(it, ignoreCase = true) || name.contains(it, ignoreCase = true) } ->
-                    MissingReason.StrippedByMessagingApp
+                meta != null && (!meta.ok || meta.truncatedReadableBytes != null) ->
+                    MissingReason.Corrupt
+                MESSAGING.any {
+                    path.contains(it, ignoreCase = true) || name.contains(it, ignoreCase = true)
+                } -> MissingReason.StrippedByMessagingApp
                 path.contains("Download", ignoreCase = true) -> MissingReason.Download
                 else -> MissingReason.NotRecorded
             }
@@ -360,12 +489,14 @@ class CatalogMediaDetailsRepository(
             val base =
                 when (mime.lowercase()) {
                     "image/jpeg" -> "JPEG"
-                    "image/heic", "image/heif" -> "HEIF"
+                    "image/heic",
+                    "image/heif" -> "HEIF"
                     "image/avif" -> "AVIF"
                     "image/png" -> "PNG"
                     "image/webp" -> "WebP"
                     "image/gif" -> "GIF"
-                    "image/x-adobe-dng", "image/dng" -> "DNG (RAW)"
+                    "image/x-adobe-dng",
+                    "image/dng" -> "DNG (RAW)"
                     "video/mp4" -> "MP4"
                     "video/quicktime" -> "MOV"
                     "video/webm" -> "WebM"
@@ -388,13 +519,23 @@ object EditFingerprint {
  * the device zone, like other zone-less times. Returns (millis, hasTime).
  */
 internal object FileNameDates {
-    private val withTime = Regex("""(?<!\d)(20\d{2}|19\d{2})(\d{2})(\d{2})[_\-T ]?(\d{2})(\d{2})(\d{2})""")
+    private val withTime =
+        Regex("""(?<!\d)(20\d{2}|19\d{2})(\d{2})(\d{2})[_\-T ]?(\d{2})(\d{2})(\d{2})""")
     private val dateOnly = Regex("""(?<!\d)(20\d{2}|19\d{2})[\-_]?(\d{2})[\-_]?(\d{2})(?!\d)""")
 
     fun parse(name: String, zone: ZoneId = ZoneId.systemDefault()): Pair<Long, Boolean>? {
         withTime.find(name)?.let { m ->
             val v = m.groupValues
-            return at(v[1].toInt(), v[2].toInt(), v[3].toInt(), v[4].toInt(), v[5].toInt(), v[6].toInt(), zone)?.let { it to true }
+            return at(
+                    v[1].toInt(),
+                    v[2].toInt(),
+                    v[3].toInt(),
+                    v[4].toInt(),
+                    v[5].toInt(),
+                    v[6].toInt(),
+                    zone,
+                )
+                ?.let { it to true }
         }
         dateOnly.find(name)?.let { m ->
             val v = m.groupValues

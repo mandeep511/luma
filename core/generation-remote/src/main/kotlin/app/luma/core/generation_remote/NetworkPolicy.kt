@@ -40,13 +40,19 @@ class CleartextPolicyInterceptor(
             HostClass.Localhost -> Unit
             HostClass.Lan ->
                 if (!lanConfirmed) {
-                    throw CleartextBlockedException("Unencrypted server on your network not confirmed")
+                    throw CleartextBlockedException(
+                        "Unencrypted server on your network not confirmed"
+                    )
                 }
-            HostClass.Public -> throw CleartextBlockedException("Unencrypted connection to a public address")
+            HostClass.Public ->
+                throw CleartextBlockedException("Unencrypted connection to a public address")
         }
     }
 
-    /** Literal or `.local`/localhost names classify directly; other names by their resolved addresses. */
+    /**
+     * Literal or `.local`/localhost names classify directly; other names by their resolved
+     * addresses.
+     */
     private fun classOf(host: String): HostClass {
         val direct = HostClassifier.classify(host)
         if (direct != HostClass.Public || HostClassifier.isLiteralAddress(host)) return direct
@@ -64,7 +70,8 @@ class CleartextPolicyInterceptor(
  * DNS guard for cleartext endpoints: when the endpoint is `http://`, every resolved address must be
  * localhost or LAN, so a name cannot be re-pointed at a public host between check and connect.
  */
-class PolicyDns(private val cleartextEndpoint: Boolean, private val delegate: Dns = Dns.SYSTEM) : Dns {
+class PolicyDns(private val cleartextEndpoint: Boolean, private val delegate: Dns = Dns.SYSTEM) :
+    Dns {
     override fun lookup(hostname: String): List<InetAddress> {
         val addresses = delegate.lookup(hostname)
         if (!cleartextEndpoint) return addresses
@@ -109,9 +116,10 @@ class SameHostRedirectInterceptor : Interceptor {
         while (response.isRedirect && hops < MAX) {
             val location = response.header("Location") ?: return response
             val target = request.url.resolve(location) ?: return response
-            if (target.scheme != request.url.scheme ||
-                target.host != request.url.host ||
-                target.port != request.url.port
+            if (
+                target.scheme != request.url.scheme ||
+                    target.host != request.url.host ||
+                    target.port != request.url.port
             ) {
                 response.close()
                 throw RedirectBlockedException("Redirect to another address refused")

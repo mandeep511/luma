@@ -8,8 +8,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Declared model costs (section 2): bytes per residency level (PSS + accelerator memory, from
- * calibration or the pack manifest) and the cost to climb from each level to the next.
- * [lane] is the calibrated lane its load quanta run on.
+ * calibration or the pack manifest) and the cost to climb from each level to the next. [lane] is
+ * the calibrated lane its load quanta run on.
  */
 public class ModelDescriptor(
     public val id: ModelId,
@@ -117,7 +117,8 @@ public class UsePredictor(private val clock: MonoClock, private val windowNanos:
         val row = transitions[current]
         val total = row.sum()
         var p = pNeed(current)
-        if (total > 0) for (s in row.indices) if (row[s] > 0) p += row[s].toDouble() / total * pNeed(s)
+        if (total > 0)
+            for (s in row.indices) if (row[s] > 0) p += row[s].toDouble() / total * pNeed(s)
         return p.coerceIn(0.0, 1.0)
     }
 
@@ -127,7 +128,8 @@ public class UsePredictor(private val clock: MonoClock, private val windowNanos:
 }
 
 /** A pin on a model: P(use) = 1 while held; never evicted. */
-public class ModelLease internal constructor(
+public class ModelLease
+internal constructor(
     public val model: ModelId,
     private val manager: ResidencyManager,
     internal val exclusive: Boolean,
@@ -138,7 +140,8 @@ public class ModelLease internal constructor(
     @Volatile internal var onClose: (() -> Unit)? = null
 
     /** Set when a C0 job needs this lease's memory: the holder should checkpoint and release. */
-    @Volatile public var revokeRequested: Boolean = false
+    @Volatile
+    public var revokeRequested: Boolean = false
         internal set
 
     override fun close() {
@@ -161,9 +164,9 @@ public sealed interface Reservation {
 }
 
 /**
- * Residency manager (section 2): budget admission and cost-aware predictive eviction, stepping
- * down one level at a time. Decisions are synchronized and O(models); actual upward transitions
- * run as Load quanta on the model's lane (see [QuantumScope.acquire]).
+ * Residency manager (section 2): budget admission and cost-aware predictive eviction, stepping down
+ * one level at a time. Decisions are synchronized and O(models); actual upward transitions run as
+ * Load quanta on the model's lane (see [QuantumScope.acquire]).
  */
 public class ResidencyManager(
     internal val host: ModelHost,
@@ -179,7 +182,8 @@ public class ResidencyManager(
     private var exclusiveHolder: ModelLease? = null
     private val changes = MutableStateFlow(0L)
 
-    @Volatile public var budgetBytes: Long = initialBudget
+    @Volatile
+    public var budgetBytes: Long = initialBudget
         private set
 
     /** Bumps on every change; waiters for memory or a model collect it. */
@@ -192,8 +196,7 @@ public class ResidencyManager(
         bump()
     }
 
-    @Synchronized
-    public fun descriptor(id: ModelId): ModelDescriptor? = descriptors[id]
+    @Synchronized public fun descriptor(id: ModelId): ModelDescriptor? = descriptors[id]
 
     @Synchronized
     public fun levelOf(id: ModelId): ResidencyLevel = level[id] ?: ResidencyLevel.Absent
@@ -236,8 +239,7 @@ public class ResidencyManager(
         bump()
     }
 
-    @Synchronized
-    public fun exclusiveActive(): Boolean = exclusiveHolder != null
+    @Synchronized public fun exclusiveActive(): Boolean = exclusiveHolder != null
 
     /** A hint raises P(use) until [untilNanos]. */
     @Synchronized
@@ -271,11 +273,17 @@ public class ResidencyManager(
     /**
      * Admission for moving [model] one level up to [to]. Evicts lowest-retention unpinned models
      * one step at a time until it fits. [mayEvictValue]: a hint-driven load only evicts models
-     * worth less than the hinted model (it never forces over budget); a C0 load may also ask
-     * pinned bulk holders to checkpoint ([revokeRequested]).
+     * worth less than the hinted model (it never forces over budget); a C0 load may also ask pinned
+     * bulk holders to checkpoint ([revokeRequested]).
      */
     @Synchronized
-    public fun reserve(model: ModelId, to: ResidencyLevel, now: Long, interactive: Boolean, hintOnly: Boolean): Reservation {
+    public fun reserve(
+        model: ModelId,
+        to: ResidencyLevel,
+        now: Long,
+        interactive: Boolean,
+        hintOnly: Boolean,
+    ): Reservation {
         val d = descriptors[model] ?: return Reservation.Absent
         val cur = level[model] ?: ResidencyLevel.Absent
         if (cur == ResidencyLevel.Absent) return Reservation.Absent
@@ -285,7 +293,9 @@ public class ResidencyManager(
             // At most one heavy model above Mapped.
             for ((id, other) in descriptors) {
                 if (id == model || other.small) continue
-                while ((level[id] ?: ResidencyLevel.Absent).ordinal > ResidencyLevel.Mapped.ordinal) {
+                while (
+                    (level[id] ?: ResidencyLevel.Absent).ordinal > ResidencyLevel.Mapped.ordinal
+                ) {
                     if (!pins[id].isNullOrEmpty()) {
                         if (interactive) pins[id]?.forEach { it.revokeRequested = true }
                         return Reservation.NoRoom(delta, budgetBytes)
@@ -370,6 +380,7 @@ public class ResidencyManager(
     }
 }
 
-internal fun ResidencyLevel.next(): ResidencyLevel = ResidencyLevel.entries[minOf(ordinal + 1, ResidencyLevel.entries.size - 1)]
+internal fun ResidencyLevel.next(): ResidencyLevel =
+    ResidencyLevel.entries[minOf(ordinal + 1, ResidencyLevel.entries.size - 1)]
 
 internal fun ResidencyLevel.prev(): ResidencyLevel = ResidencyLevel.entries[maxOf(ordinal - 1, 0)]

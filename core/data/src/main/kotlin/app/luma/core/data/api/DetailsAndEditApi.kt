@@ -18,20 +18,28 @@ import kotlinx.coroutines.flow.Flow
  * Facts for the viewer's details sheet. Implemented in :core:data (catalog + EXIF reader in
  * :core:media, results cached in a lazy side table).
  *
- * Performance: the first emission comes from the catalog only (no file I/O) within one frame
- * budget of collection, with `metadataLoaded = false`; EXIF/XMP is read on IO and arrives as at
- * most one more emission (`metadataLoaded = true`). Later emissions only when the item's revision or
- * a Gallery-side override changes.
+ * Performance: the first emission comes from the catalog only (no file I/O) within one frame budget
+ * of collection, with `metadataLoaded = false`; EXIF/XMP is read on IO and arrives as at most one
+ * more emission (`metadataLoaded = true`). Later emissions only when the item's revision or a
+ * Gallery-side override changes.
  */
 interface MediaDetailsRepository {
     /** Null when the item is unknown or no longer accessible (the sheet closes). */
     fun observeDetails(id: MediaId): Flow<MediaDetails?>
 
     /** Gallery-side date override ("Set by you"); null clears it. Never rewrites the file. */
-    suspend fun setDateOverride(id: MediaId, millis: Long?, utcOffsetSeconds: Int?): Outcome<UndoToken>
+    suspend fun setDateOverride(
+        id: MediaId,
+        millis: Long?,
+        utcOffsetSeconds: Int?,
+    ): Outcome<UndoToken>
 
     /** Gallery-side location override; null lat/lng clears it. Never rewrites the file. */
-    suspend fun setLocationOverride(id: MediaId, latitude: Double?, longitude: Double?): Outcome<UndoToken>
+    suspend fun setLocationOverride(
+        id: MediaId,
+        latitude: Double?,
+        longitude: Double?,
+    ): Outcome<UndoToken>
 
     /** Per-photo "Remove location from shared copies"; null follows the global setting. */
     suspend fun setStripLocationOnShare(id: MediaId, strip: Boolean?): Outcome<Unit>
@@ -80,16 +88,20 @@ sealed interface ExportEvent {
 }
 
 /**
- * Full-resolution export of a recipe to a new MediaStore item. Implemented in :feature:editor
- * (its export renderer shares the transform math with the preview; contributed with
+ * Full-resolution export of a recipe to a new MediaStore item. Implemented in :feature:editor (its
+ * export renderer shares the transform math with the preview; contributed with
  * `@ContributesBinding(AppScope::class)`, and :feature:editor is a direct :app dependency). It
- * writes an `IS_PENDING = 1` row, streams pixels, then publishes. The original is never modified. Runs
- * entirely off the main thread; tiled so peak memory stays bounded for very large sources.
+ * writes an `IS_PENDING = 1` row, streams pixels, then publishes. The original is never modified.
+ * Runs entirely off the main thread; tiled so peak memory stays bounded for very large sources.
  */
 interface ExportService {
     /** Cold; cancelling the collector cancels the export and deletes the pending row. */
     fun export(id: MediaId, recipe: EditRecipe?, options: ExportOptions): Flow<ExportEvent>
 
     /** Resolution after the recipe's crop, for "Tight crops expose real export resolution". */
-    suspend fun outputSize(id: MediaId, recipe: EditRecipe?, options: ExportOptions): Outcome<Pair<Int, Int>>
+    suspend fun outputSize(
+        id: MediaId,
+        recipe: EditRecipe?,
+        options: ExportOptions,
+    ): Outcome<Pair<Int, Int>>
 }

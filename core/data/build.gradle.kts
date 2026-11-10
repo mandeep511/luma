@@ -6,6 +6,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    systemProperty("luma.catalogSchemas", project(":core:database").file("schemas").absolutePath)
+}
+
 dependencies {
     api(projects.core.model)
     api(projects.core.common)

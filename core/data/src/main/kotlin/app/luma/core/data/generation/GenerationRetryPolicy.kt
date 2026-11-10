@@ -90,7 +90,9 @@ object GenerationRetryPolicy {
             else -> true
         }
 
-    /** Delay before attempt [attempt] + 1, full jitter in `[0, cap]`, or `Retry-After` when given. */
+    /**
+     * Delay before attempt [attempt] + 1, full jitter in `[0, cap]`, or `Retry-After` when given.
+     */
     fun backoffMillis(error: GenError, attempt: Int, random: Random = Random.Default): Long {
         if (error is GenError.RateLimited) {
             val after = error.retryAfterMillis

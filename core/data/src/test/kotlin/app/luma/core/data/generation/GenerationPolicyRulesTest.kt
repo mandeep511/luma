@@ -27,8 +27,24 @@ class GenerationRetryPolicyTest {
 
     @Test
     fun neverRetriesAuthCreditRefusalOrUnsupported() {
-        for (e in listOf(GenError.AuthFailed, GenError.NoCredit(null), GenError.ContentRefused("x"), GenError.Unsupported("y"), GenError.NeedsVerification("z"), GenError.BadResponse("b"))) {
-            assertFalse(e.toString(), p.shouldRetry(e, uploadCompleted = false, format = ApiFormat.OpenAiCompatible, attempt = 1))
+        for (e in
+            listOf(
+                GenError.AuthFailed,
+                GenError.NoCredit(null),
+                GenError.ContentRefused("x"),
+                GenError.Unsupported("y"),
+                GenError.NeedsVerification("z"),
+                GenError.BadResponse("b"),
+            )) {
+            assertFalse(
+                e.toString(),
+                p.shouldRetry(
+                    e,
+                    uploadCompleted = false,
+                    format = ApiFormat.OpenAiCompatible,
+                    attempt = 1,
+                ),
+            )
         }
     }
 
@@ -74,31 +90,58 @@ class SpendRulesTest {
 
     @Test
     fun asksAboveThreshold() {
-        assertEquals(SpendDecision.Ok, SpendRules.decide(40_000, quarter, null, 0, null, 0, free = false))
-        assertEquals(SpendDecision.Ask, SpendRules.decide(300_000, quarter, null, 0, null, 0, free = false))
+        assertEquals(
+            SpendDecision.Ok,
+            SpendRules.decide(40_000, quarter, null, 0, null, 0, free = false),
+        )
+        assertEquals(
+            SpendDecision.Ask,
+            SpendRules.decide(300_000, quarter, null, 0, null, 0, free = false),
+        )
     }
 
     @Test
     fun monthlyCapReached() {
-        assertEquals(SpendDecision.CapReached, SpendRules.decide(40_000, quarter, five, five, null, 0, free = false))
-        assertEquals(SpendDecision.CapReached, SpendRules.decide(40_000, quarter, five, five - 10_000, null, 0, free = false))
-        assertEquals(SpendDecision.Ok, SpendRules.decide(40_000, quarter, five, 1_000_000, null, 0, free = false))
+        assertEquals(
+            SpendDecision.CapReached,
+            SpendRules.decide(40_000, quarter, five, five, null, 0, free = false),
+        )
+        assertEquals(
+            SpendDecision.CapReached,
+            SpendRules.decide(40_000, quarter, five, five - 10_000, null, 0, free = false),
+        )
+        assertEquals(
+            SpendDecision.Ok,
+            SpendRules.decide(40_000, quarter, five, 1_000_000, null, 0, free = false),
+        )
     }
 
     @Test
     fun providerCapApplies() {
-        assertEquals(SpendDecision.CapReached, SpendRules.decide(40_000, null, null, 0, 1_000_000, 990_000, free = false))
+        assertEquals(
+            SpendDecision.CapReached,
+            SpendRules.decide(40_000, null, null, 0, 1_000_000, 990_000, free = false),
+        )
     }
 
     @Test
     fun unknownPriceAsksOnlyWhenProtected() {
-        assertEquals(SpendDecision.Ask, SpendRules.decide(null, quarter, null, 0, null, 0, free = false))
-        assertEquals(SpendDecision.Ok, SpendRules.decide(null, null, null, 0, null, 0, free = false))
+        assertEquals(
+            SpendDecision.Ask,
+            SpendRules.decide(null, quarter, null, 0, null, 0, free = false),
+        )
+        assertEquals(
+            SpendDecision.Ok,
+            SpendRules.decide(null, null, null, 0, null, 0, free = false),
+        )
     }
 
     @Test
     fun freeServersNeverAsk() {
-        assertEquals(SpendDecision.Ok, SpendRules.decide(null, quarter, five, five, null, 0, free = true))
+        assertEquals(
+            SpendDecision.Ok,
+            SpendRules.decide(null, quarter, five, five, null, 0, free = true),
+        )
     }
 
     @Test
@@ -132,12 +175,18 @@ class HostClassifierTest {
     fun networkClassFromScheme() {
         assertEquals(NetworkClass.LanHttp, HostClassifier.networkClassOf("http", "192.168.1.2"))
         assertEquals(NetworkClass.Localhost, HostClassifier.networkClassOf("http", "localhost"))
-        assertEquals(NetworkClass.PublicHttps, HostClassifier.networkClassOf("https", "openrouter.ai"))
+        assertEquals(
+            NetworkClass.PublicHttps,
+            HostClassifier.networkClassOf("https", "openrouter.ai"),
+        )
     }
 
     @Test
     fun urlParts() {
-        assertEquals(UrlParts("http", "192.168.1.20", 8080), UrlParts.parse("http://192.168.1.20:8080/v1"))
+        assertEquals(
+            UrlParts("http", "192.168.1.20", 8080),
+            UrlParts.parse("http://192.168.1.20:8080/v1"),
+        )
         assertEquals(UrlParts("https", "::1", 443), UrlParts.parse("https://[::1]:443/v1"))
         assertEquals("api.openai.com", UrlParts.parse("https://API.openai.com/v1")?.host)
         assertNull(UrlParts.parse("ftp://x"))
@@ -152,16 +201,31 @@ class RenderKeysAndCompositionTest {
         )
 
     private fun request(vararg inputs: GenInput, seed: Long? = null) =
-        GenerationRequest(GenFeature.OutfitOnYou, "prompt", inputs.toList(), GenSize(1024, 1536), 1, seed, OutfitId(7))
+        GenerationRequest(
+            GenFeature.OutfitOnYou,
+            "prompt",
+            inputs.toList(),
+            GenSize(1024, 1536),
+            1,
+            seed,
+            OutfitId(7),
+        )
 
-    private fun key(r: GenerationRequest) = RenderKeys.of(r, ApiFormat.OpenRouter, "openrouter.ai", ModelId("m"), 1024)
+    private fun key(r: GenerationRequest) =
+        RenderKeys.of(r, ApiFormat.OpenRouter, "openrouter.ai", ModelId("m"), 1024)
 
     @Test
     fun keyChangesWithReferenceRevisionMaskRevisionAndSeed() {
         val base = request(GenInput.Reference(ReferencePhotoId(1), 3), cutout(1), cutout(2))
         assertEquals(key(base), key(base.copy()))
-        assertNotEquals(key(base), key(request(GenInput.Reference(ReferencePhotoId(1), 4), cutout(1), cutout(2))))
-        assertNotEquals(key(base), key(request(GenInput.Reference(ReferencePhotoId(1), 3), cutout(1, rev = 2), cutout(2))))
+        assertNotEquals(
+            key(base),
+            key(request(GenInput.Reference(ReferencePhotoId(1), 4), cutout(1), cutout(2))),
+        )
+        assertNotEquals(
+            key(base),
+            key(request(GenInput.Reference(ReferencePhotoId(1), 3), cutout(1, rev = 2), cutout(2))),
+        )
         assertNotEquals(key(base), key(base.copy(seed = 99)))
         assertNotEquals(key(base), key(request(cutout(1), cutout(2))))
         assertEquals(64, key(base).value.length)
@@ -169,7 +233,13 @@ class RenderKeysAndCompositionTest {
 
     @Test
     fun composerPutsPersonFirstAndAppliesLadderStepOne() {
-        val r = request(cutout(1), GenInput.Reference(ReferencePhotoId(1), 1), GenInput.Reference(ReferencePhotoId(2), 1), cutout(2))
+        val r =
+            request(
+                cutout(1),
+                GenInput.Reference(ReferencePhotoId(1), 1),
+                GenInput.Reference(ReferencePhotoId(2), 1),
+                cutout(2),
+            )
         val all = InputComposer.compose(r, 10)!!
         assertTrue(all.inputs[0] is GenInput.Reference && all.inputs[1] is GenInput.Reference)
         assertNull(all.compositionNote)
@@ -185,7 +255,10 @@ class RenderKeysAndCompositionTest {
     @Test
     fun supersessionKeyUsesOutfit() {
         assertEquals("gen.outfit(7)", SupersessionKey.of(request(cutout(1))).value)
-        assertEquals("gen.item(5)", SupersessionKey.of(request(cutout(5)).copy(outfitId = null)).value)
+        assertEquals(
+            "gen.item(5)",
+            SupersessionKey.of(request(cutout(5)).copy(outfitId = null)).value,
+        )
     }
 
     @Test

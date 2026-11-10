@@ -23,8 +23,8 @@ public enum class GarmentSlot {
 }
 
 /**
- * Garment categories, including Indian and global attire, without forcing everything into a
- * Western taxonomy. [Other] carries a free label on the item.
+ * Garment categories, including Indian and global attire, without forcing everything into a Western
+ * taxonomy. [Other] carries a free label on the item.
  */
 public enum class GarmentCategory(public val slot: GarmentSlot) {
     Shirt(GarmentSlot.Top),
@@ -126,7 +126,9 @@ public enum class ObservationStatus {
     NotClothing,
 }
 
-/** One garment seen in one photo. Two black shirts stay separate until evidence or the user merges. */
+/**
+ * One garment seen in one photo. Two black shirts stay separate until evidence or the user merges.
+ */
 public data class GarmentObservation(
     val id: ObservationId,
     val mediaId: MediaId,
@@ -199,8 +201,8 @@ public data class ReferenceCheckResult(
 
 /**
  * A private reference photo of the user (max three). The pixels are an encrypted, re-encoded copy
- * in app-private no-backup storage; the original is never linked by path. Used only in a
- * generation the user starts with the reference included.
+ * in app-private no-backup storage; the original is never linked by path. Used only in a generation
+ * the user starts with the reference included.
  */
 public data class ReferencePhoto(
     val id: ReferencePhotoId,

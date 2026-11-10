@@ -99,7 +99,9 @@ object Telemetry {
             Cells.level = v
         }
 
-    /** Milliseconds until Debug reverts to Full, or -1 when not in Debug (the visible countdown). */
+    /**
+     * Milliseconds until Debug reverts to Full, or -1 when not in Debug (the visible countdown).
+     */
     fun debugRemainingMs(nowNanos: Long = System.nanoTime()): Long {
         val since = debugSinceNanos
         if (since == 0L || Cells.level != Level.DEBUG) return -1L

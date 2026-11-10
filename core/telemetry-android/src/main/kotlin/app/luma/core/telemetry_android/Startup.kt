@@ -15,10 +15,10 @@ import java.util.concurrent.Executor
 /**
  * Start-type bookkeeping and the `startup.*` timings (telemetry.md sections 1 and 7).
  *
- * Time zero is `Process.getStartElapsedRealtime()` for a cold start and the activity's
- * `onCreate` for a warm one. First frame is the first `FIRST_DRAW_FRAME` seen by the frame
- * listener; fully drawn is whatever the first viewport reports through [fullyDrawn] (call it
- * where `reportFullyDrawn()` is called, once the first visible tiles are drawn).
+ * Time zero is `Process.getStartElapsedRealtime()` for a cold start and the activity's `onCreate`
+ * for a warm one. First frame is the first `FIRST_DRAW_FRAME` seen by the frame listener; fully
+ * drawn is whatever the first viewport reports through [fullyDrawn] (call it where
+ * `reportFullyDrawn()` is called, once the first visible tiles are drawn).
  *
  * Everything here is a handful of field reads and one histogram record per start: cold paths.
  */
@@ -30,7 +30,10 @@ class StartupMarks {
     private var coldDone = false
     private val stopped = HashSet<Int>()
 
-    /** Records `startup.app_create_us` for the cold start; call at the end of `Application.onCreate`. */
+    /**
+     * Records `startup.app_create_us` for the cold start; call at the end of
+     * `Application.onCreate`.
+     */
     fun onApplicationCreated() {
         val sinceStartMs = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
         StartupTelemetry.appCreateUs.record(StartType.Cold, sinceStartMs * 1_000L)
@@ -103,8 +106,8 @@ class StartupMarks {
 }
 
 /**
- * `ApplicationStartInfo` (API 35): one event per start carrying the OS's start reason and type.
- * The completion listener fires once per process start; it is cheap and runs on [executor].
+ * `ApplicationStartInfo` (API 35): one event per start carrying the OS's start reason and type. The
+ * completion listener fires once per process start; it is cheap and runs on [executor].
  */
 @android.annotation.SuppressLint("NewApi") // guarded by SDK_INT >= 35 in register()
 class StartInfoReader(private val context: Context, private val executor: Executor) {

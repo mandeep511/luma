@@ -2,8 +2,8 @@ package app.luma.core.model
 
 /**
  * Stored AI-information state, highest precedence first (docs/research/ai-image-provenance.md
- * §6.1). Lower signals never override a higher one; they only add evidence. Copy never says
- * "Not AI" or "Real".
+ * §6.1). Lower signals never override a higher one; they only add evidence. Copy never says "Not
+ * AI" or "Real".
  */
 public enum class AiInfoState {
     /** Gallery generated this image (database record, never detection). */
@@ -122,6 +122,16 @@ public data class Provenance(
 ) {
     public companion object {
         public fun unchecked(mediaId: MediaId): Provenance =
-            Provenance(mediaId, AiInfoState.NO_SIGNALS, emptyList(), null, null, null, null, null, null)
+            Provenance(
+                mediaId,
+                AiInfoState.NO_SIGNALS,
+                emptyList(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+            )
     }
 }

@@ -12,10 +12,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GovernorTest {
+    @Test
+    fun consentBlocksBulkEvenWhenChargingWithFinishNowWindow() {
+        charging()
+        g.openWindow(BulkContext.FinishNow)
+        g.setPolicy(IndexPolicy(understandingEnabled = false))
+        assertEquals(WaitReason.Consent, g.bulkWaitReason())
+        assertFalse(g.admits(JobClass.C3, Lane.CpuLittle, MS, 0, now))
+        assertTrue(g.admits(JobClass.C0, Lane.CpuLittle, MS, 0, now))
+    }
+
     private var now = 10 * SEC
     private val g = Governor(MonoClock { now })
 
-    private fun charging() = g.onSystem(SystemSignal.Power(true, 80, powerSave = false, deviceIdle = false))
+    private fun charging() =
+        g.onSystem(SystemSignal.Power(true, 80, powerSave = false, deviceIdle = false))
 
     @Test
     fun touchIsFeedForwardAndStillNeedsHysteresis() {
@@ -39,8 +50,14 @@ class GovernorTest {
         charging()
         g.onSystem(SystemSignal.FirstIndexDone(true))
         assertTrue(g.admits(JobClass.C3, Lane.CpuLittle, 25 * MS, 0, now))
-        assertFalse("over the 30 ms Still cap", g.admits(JobClass.C3, Lane.CpuLittle, 31 * MS, 0, now))
-        assertFalse("bulk never on GPU while visible", g.admits(JobClass.C3, Lane.Gpu, 1 * MS, 0, now))
+        assertFalse(
+            "over the 30 ms Still cap",
+            g.admits(JobClass.C3, Lane.CpuLittle, 31 * MS, 0, now),
+        )
+        assertFalse(
+            "bulk never on GPU while visible",
+            g.admits(JobClass.C3, Lane.Gpu, 1 * MS, 0, now),
+        )
         g.onUi(UiSignal.TouchDown(now))
         assertFalse(g.admits(JobClass.C1, Lane.CpuLittle, 1 * MS, 0, now))
         assertTrue("C0 always on CPU", g.admits(JobClass.C0, Lane.CpuBig, 500 * MS, 0, now))
@@ -53,7 +70,10 @@ class GovernorTest {
         assertFalse(g.admits(JobClass.C3, Lane.Gpu, 100 * MS, 0, now))
         g.openWindow(BulkContext.Worker)
         assertTrue(g.admits(JobClass.C3, Lane.Gpu, 200 * MS, 0, now))
-        assertFalse("over the 250 ms Background cap", g.admits(JobClass.C3, Lane.Gpu, 300 * MS, 0, now))
+        assertFalse(
+            "over the 250 ms Background cap",
+            g.admits(JobClass.C3, Lane.Gpu, 300 * MS, 0, now),
+        )
         g.closeWindow(BulkContext.Worker)
         assertFalse(g.admits(JobClass.C3, Lane.Gpu, 100 * MS, 0, now))
     }
@@ -87,7 +107,10 @@ class GovernorTest {
         g.onQuantumEnd(Lane.CpuLittle, JobClass.C3, s, now, now + 20 * MS)
         g.onUi(UiSignal.FrameOverrun(now + 5 * MS, now + 21 * MS))
         assertEquals(8, g.batchLimit(s))
-        assertTrue("cap shrinks 25%", g.laneCapNanos(Lane.CpuLittle, GovernorMode.Still, now) < 30 * MS)
+        assertTrue(
+            "cap shrinks 25%",
+            g.laneCapNanos(Lane.CpuLittle, GovernorMode.Still, now) < 30 * MS,
+        )
         repeat(2) { i ->
             val t = now + (i + 1) * SEC
             g.onQuantumStart(Lane.CpuLittle, JobClass.C3, s, t)
@@ -120,15 +143,35 @@ class GovernorTest {
     @Test
     fun bulkPowerPolicy() {
         val p = IndexPolicy(batteryThresholdPercent = 50)
-        assertEquals(WaitReason.Charger, BulkPowerPolicy.waitReason(false, 90, false, false, firstIndexDone = false, policy = p))
-        assertNull(BulkPowerPolicy.waitReason(true, 10, false, false, firstIndexDone = false, policy = p))
-        assertNull(BulkPowerPolicy.waitReason(false, 60, false, false, firstIndexDone = true, policy = p))
-        assertEquals(WaitReason.BatteryLow, BulkPowerPolicy.waitReason(false, 40, false, false, true, p))
-        assertEquals(WaitReason.PowerSaver, BulkPowerPolicy.waitReason(true, 90, true, false, true, p))
+        assertEquals(
+            WaitReason.Charger,
+            BulkPowerPolicy.waitReason(false, 90, false, false, firstIndexDone = false, policy = p),
+        )
+        assertNull(
+            BulkPowerPolicy.waitReason(true, 10, false, false, firstIndexDone = false, policy = p)
+        )
+        assertNull(
+            BulkPowerPolicy.waitReason(false, 60, false, false, firstIndexDone = true, policy = p)
+        )
+        assertEquals(
+            WaitReason.BatteryLow,
+            BulkPowerPolicy.waitReason(false, 40, false, false, true, p),
+        )
+        assertEquals(
+            WaitReason.PowerSaver,
+            BulkPowerPolicy.waitReason(true, 90, true, false, true, p),
+        )
         assertEquals(WaitReason.Thermal, BulkPowerPolicy.waitReason(true, 90, false, true, true, p))
         assertEquals(
             WaitReason.Charger,
-            BulkPowerPolicy.waitReason(false, 90, false, false, true, p.copy(onlyWhileCharging = true)),
+            BulkPowerPolicy.waitReason(
+                false,
+                90,
+                false,
+                false,
+                true,
+                p.copy(onlyWhileCharging = true),
+            ),
         )
     }
 }

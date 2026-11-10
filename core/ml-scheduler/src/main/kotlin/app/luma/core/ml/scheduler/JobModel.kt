@@ -79,8 +79,8 @@ public class LaneCost(public val lane: Lane, public val predictedNanos: Long)
 
 /**
  * A bounded, non-interruptible step. [lanes] lists the acceptable lanes in preference order with
- * their predicted p95. [label] must be a static string (`class:node:model@b{batch}` is built by
- * the tracer, never from user data). [costKey] identifies the cost-model entry to update with the
+ * their predicted p95. [label] must be a static string (`class:node:model@b{batch}` is built by the
+ * tracer, never from user data). [costKey] identifies the cost-model entry to update with the
  * measured duration (null = do not learn).
  */
 public class QuantumSpec(
@@ -123,16 +123,16 @@ public class QuantumSpec(
 
 /**
  * Lane threads. Implementations create one dedicated thread per lane with the right nice value
- * (C0/CPU-big at THREAD_PRIORITY_FOREGROUND, bulk lanes at +10) so backend thread pools created
- * on that thread inherit it. Tests return a single virtual-time dispatcher for every lane.
+ * (C0/CPU-big at THREAD_PRIORITY_FOREGROUND, bulk lanes at +10) so backend thread pools created on
+ * that thread inherit it. Tests return a single virtual-time dispatcher for every lane.
  */
 public fun interface LaneDispatchers {
     public fun dispatcherFor(lane: Lane): CoroutineDispatcher
 }
 
 /**
- * Perfetto hook (section 7). Async sections per lane track and counters. Labels are static
- * strings. The Android implementation uses androidx.tracing; the default is a no-op.
+ * Perfetto hook (section 7). Async sections per lane track and counters. Labels are static strings.
+ * The Android implementation uses androidx.tracing; the default is a no-op.
  */
 public interface MlTracer {
     public fun beginQuantum(lane: Lane, cls: JobClass, label: String, cookie: Int)

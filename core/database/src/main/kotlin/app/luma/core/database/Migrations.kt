@@ -5,8 +5,8 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
 /**
- * Schema migrations. Each one is additive and keeps the catalog (no forced rescan): new columns
- * get defaults, new tables start empty, derived tables are rebuilt from `media` in SQL.
+ * Schema migrations. Each one is additive and keeps the catalog (no forced rescan): new columns get
+ * defaults, new tables start empty, derived tables are rebuilt from `media` in SQL.
  *
  * The CREATE statements mirror what Room generates for the entities (column affinity, nullability,
  * primary keys, defaults and index names are what Room's open-time validation compares). The
@@ -16,9 +16,9 @@ object Migrations {
     /**
      * v1 -> v2: library, details, search, people and wardrobe tables; `media.hidden` (Trash and
      * excluded folders hide rows without touching scope); visibility leads the timeline indices;
-     * `folders.has_nomedia`; `media_fts` gains place/OCR columns and is filled from `media`.
-     * Folder ids are backfilled by the first sync pass after the upgrade (triggers then maintain
-     * counts and covers).
+     * `folders.has_nomedia`; `media_fts` gains place/OCR columns and is filled from `media`. Folder
+     * ids are backfilled by the first sync pass after the upgrade (triggers then maintain counts
+     * and covers).
      */
     val MIGRATION_1_2: Migration =
         object : Migration(1, 2) {

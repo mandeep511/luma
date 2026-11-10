@@ -31,9 +31,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * One dedicated thread per lane (section 2.4). Nice values are set on the thread itself, so
- * backend thread pools created there (XNNPACK, ORT intra-op) inherit them: C0/CPU-big at
- * FOREGROUND (never display priority), bulk lanes at BACKGROUND (+10).
+ * One dedicated thread per lane (section 2.4). Nice values are set on the thread itself, so backend
+ * thread pools created there (XNNPACK, ORT intra-op) inherit them: C0/CPU-big at FOREGROUND (never
+ * display priority), bulk lanes at BACKGROUND (+10).
  */
 class LaneThreads : LaneDispatchers, AutoCloseable {
     private val executors =
@@ -48,15 +48,20 @@ class LaneThreads : LaneDispatchers, AutoCloseable {
                 )
             }
         }
-    private val dispatchers: Map<Lane, CoroutineDispatcher> = executors.mapValues { it.value.asCoroutineDispatcher() }
+    private val dispatchers: Map<Lane, CoroutineDispatcher> = executors.mapValues {
+        it.value.asCoroutineDispatcher()
+    }
 
     /** The Conductor's own thread. */
     val conductor: CoroutineDispatcher =
         Executors.newSingleThreadExecutor { r ->
-                Thread({
-                    Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
-                    r.run()
-                }, "luma-ml-conductor")
+                Thread(
+                    {
+                        Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+                        r.run()
+                    },
+                    "luma-ml-conductor",
+                )
             }
             .asCoroutineDispatcher()
 
@@ -71,7 +76,8 @@ class LaneThreads : LaneDispatchers, AutoCloseable {
             Lane.CpuBig,
             Lane.Gpu -> Process.THREAD_PRIORITY_FOREGROUND
             Lane.Npu,
-            Lane.Decode -> Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE
+            Lane.Decode ->
+                Process.THREAD_PRIORITY_BACKGROUND + Process.THREAD_PRIORITY_MORE_FAVORABLE
             Lane.CpuLittle,
             Lane.Net -> Process.THREAD_PRIORITY_BACKGROUND
         }
@@ -80,22 +86,28 @@ class LaneThreads : LaneDispatchers, AutoCloseable {
 /** Perfetto: one async track per lane, `class:label` sections, counters (section 7). */
 object AndroidMlTracer : MlTracer {
     override fun beginQuantum(lane: Lane, cls: JobClass, label: String, cookie: Int) {
-        if (Trace.isEnabled()) Trace.beginAsyncSection(lane.trackName + ":" + cls.name + ":" + label, cookie)
+        if (Trace.isEnabled())
+            Trace.beginAsyncSection(lane.trackName + ":" + cls.name + ":" + label, cookie)
     }
 
     override fun endQuantum(lane: Lane, cls: JobClass, label: String, cookie: Int) {
-        if (Trace.isEnabled()) Trace.endAsyncSection(lane.trackName + ":" + cls.name + ":" + label, cookie)
+        if (Trace.isEnabled())
+            Trace.endAsyncSection(lane.trackName + ":" + cls.name + ":" + label, cookie)
     }
 
     override fun counter(name: String, value: Long) {
-        if (Trace.isEnabled()) Trace.setCounter(name, value.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt())
+        if (Trace.isEnabled())
+            Trace.setCounter(
+                name,
+                value.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+            )
     }
 }
 
 /**
  * 4 KB mmap'd flight recorder (section 1.6): the asset fingerprint and node in flight before each
- * invoke. A dirty mapped page survives a native SIGSEGV, so the next start can attribute the
- * crash to the asset and feed quarantine.
+ * invoke. A dirty mapped page survives a native SIGSEGV, so the next start can attribute the crash
+ * to the asset and feed quarantine.
  */
 class FlightRecorder(file: File) {
     private val map: MappedByteBuffer =
@@ -134,33 +146,38 @@ class FlightRecorder(file: File) {
     }
 }
 
-/** ApplicationExitInfo for the `:ml` process (API 30+): LMK penalty and native-crash attribution. */
+/**
+ * ApplicationExitInfo for the `:ml` process (API 30+): LMK penalty and native-crash attribution.
+ */
 class ExitHistory(private val context: Context) {
     class Summary(val lmkRecently: Boolean, val nativeCrashLast: Boolean, val deathsThisWeek: Int)
 
     fun read(processName: String): Summary {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Summary(false, false, 0)
-        val am = context.getSystemService(ActivityManager::class.java) ?: return Summary(false, false, 0)
-        val exits = am.getHistoricalProcessExitReasons(null, 0, 32).filter { it.processName == processName }
+        val am =
+            context.getSystemService(ActivityManager::class.java) ?: return Summary(false, false, 0)
+        val exits =
+            am.getHistoricalProcessExitReasons(null, 0, 32).filter { it.processName == processName }
         val now = System.currentTimeMillis()
         val day = 24L * 3600 * 1000
-        val lmk = exits.any { it.reason == ApplicationExitInfo.REASON_LOW_MEMORY && now - it.timestamp < day }
+        val lmk = exits.any {
+            it.reason == ApplicationExitInfo.REASON_LOW_MEMORY && now - it.timestamp < day
+        }
         val native = exits.firstOrNull()?.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
-        val week =
-            exits.count {
-                now - it.timestamp < 7 * day &&
-                    (it.reason == ApplicationExitInfo.REASON_LOW_MEMORY ||
-                        it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
-                        it.reason == ApplicationExitInfo.REASON_CRASH)
-            }
+        val week = exits.count {
+            now - it.timestamp < 7 * day &&
+                (it.reason == ApplicationExitInfo.REASON_LOW_MEMORY ||
+                    it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                    it.reason == ApplicationExitInfo.REASON_CRASH)
+        }
         return Summary(lmk, native, week)
     }
 }
 
 /**
- * Thermal, power and memory readings for the governor and residency budget (section 4.1):
- * thermal headroom at <= 1 Hz only while ML is active, battery via sticky broadcasts, memory info
- * at <= 1 Hz. Runs in the `:ml` process on a background dispatcher.
+ * Thermal, power and memory readings for the governor and residency budget (section 4.1): thermal
+ * headroom at <= 1 Hz only while ML is active, battery via sticky broadcasts, memory info at <= 1
+ * Hz. Runs in the `:ml` process on a background dispatcher.
  */
 class SystemMonitor(
     private val context: Context,
@@ -179,7 +196,9 @@ class SystemMonitor(
     private val powerSaveReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
-                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { publishPower(it) }
+                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let {
+                    publishPower(it)
+                }
             }
         }
 
@@ -191,11 +210,17 @@ class SystemMonitor(
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             ?.let { publishPower(it) }
-        val f = IntentFilter().apply {
-            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
-        }
-        ContextCompat.registerReceiver(context, powerSaveReceiver, f, ContextCompat.RECEIVER_NOT_EXPORTED)
+        val f =
+            IntentFilter().apply {
+                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            }
+        ContextCompat.registerReceiver(
+            context,
+            powerSaveReceiver,
+            f,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         scope.launch {
             while (isActive) {
                 if (active()) {
@@ -215,7 +240,9 @@ class SystemMonitor(
 
     private fun publishPower(intent: Intent) {
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        val charging =
+            status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 100)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
         onSignal(
@@ -230,7 +257,8 @@ class SystemMonitor(
 
     private fun sampleThermal() {
         val pm = power ?: return
-        val headroom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pm.getThermalHeadroom(10) else 0f
+        val headroom =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pm.getThermalHeadroom(10) else 0f
         val severe = pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
         onSignal(SystemSignal.Thermal(headroom, severe))
     }

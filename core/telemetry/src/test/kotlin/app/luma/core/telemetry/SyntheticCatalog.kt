@@ -165,7 +165,7 @@ object MlTelemetry : MetricGroup("ml") {
 
 object ErrorTelemetry : MetricGroup("error") {
     val raised = counter("raised", dim<Reason>(), dim<Slot>())
-    val raisedEvent = event("raised", minLevel = Level.BASIC, protected = true)
+    val raisedEvent = event("raised_event", minLevel = Level.BASIC, protected = true)
 }
 
 /** Fillers that bring the synthetic catalog to the section 1 estimate of series counts. */

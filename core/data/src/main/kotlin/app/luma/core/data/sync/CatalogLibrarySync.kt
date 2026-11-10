@@ -248,11 +248,33 @@ class CatalogLibrarySync(
         val systemTrash = writer.supportsSystemTrash
         val outcome =
             if (needsFull) {
-                syncer.fullScan(adapter, row.id, zone, fullAccess, exifEligible = true, systemTrash = systemTrash)
+                syncer.fullScan(
+                    adapter,
+                    row.id,
+                    zone,
+                    fullAccess,
+                    exifEligible = true,
+                    systemTrash = systemTrash,
+                )
             } else {
                 val since = SyncToken(row.locator, row.syncVersion.orEmpty(), row.syncGeneration)
-                syncer.incremental(adapter, since, row.id, zone, fullAccess, exifEligible = true, systemTrash = systemTrash)
-                    ?: syncer.fullScan(adapter, row.id, zone, fullAccess, exifEligible = true, systemTrash = systemTrash)
+                syncer.incremental(
+                    adapter,
+                    since,
+                    row.id,
+                    zone,
+                    fullAccess,
+                    exifEligible = true,
+                    systemTrash = systemTrash,
+                )
+                    ?: syncer.fullScan(
+                        adapter,
+                        row.id,
+                        zone,
+                        fullAccess,
+                        exifEligible = true,
+                        systemTrash = systemTrash,
+                    )
             }
         return when (outcome) {
             is Outcome.Success -> {

@@ -50,7 +50,11 @@ class ProvenanceMetaParserTest {
 
     @Test
     fun jpegApp11JumbfMarksC2pa() {
-        val jumbf = ByteArray(40).also { "JP".toByteArray().copyInto(it, 0); "jumbc2pa".toByteArray().copyInto(it, 10) }
+        val jumbf =
+            ByteArray(40).also {
+                "JP".toByteArray().copyInto(it, 0)
+                "jumbc2pa".toByteArray().copyInto(it, 10)
+            }
         val meta = parser.parse(ByteArrayInputStream(jpeg(0xEB to jumbf)))
         assertTrue(meta.c2paManifestPresent)
     }
@@ -75,21 +79,47 @@ class ProvenanceMetaParserTest {
     private fun pngChunk(type: String, data: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         val len = data.size
-        out.write(byteArrayOf((len ushr 24).toByte(), (len ushr 16).toByte(), (len ushr 8).toByte(), len.toByte()))
+        out.write(
+            byteArrayOf(
+                (len ushr 24).toByte(),
+                (len ushr 16).toByte(),
+                (len ushr 8).toByte(),
+                len.toByte(),
+            )
+        )
         val t = type.toByteArray(Charsets.ISO_8859_1)
         out.write(t)
         out.write(data)
-        val crc = CRC32().apply { update(t); update(data) }.value
-        out.write(byteArrayOf((crc ushr 24).toByte(), (crc ushr 16).toByte(), (crc ushr 8).toByte(), crc.toByte()))
+        val crc =
+            CRC32()
+                .apply {
+                    update(t)
+                    update(data)
+                }
+                .value
+        out.write(
+            byteArrayOf(
+                (crc ushr 24).toByte(),
+                (crc ushr 16).toByte(),
+                (crc ushr 8).toByte(),
+                crc.toByte(),
+            )
+        )
         return out.toByteArray()
     }
 
     @Test
     fun pngParametersChunkBeforeIdat() {
         val sig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-        val text = "parameters\u0000a cat, Steps: 20, Sampler: Euler a, Seed: 42".toByteArray(Charsets.ISO_8859_1)
-        val bytes = sig + pngChunk("IHDR", ByteArray(13)) + pngChunk("tEXt", text) + pngChunk("IDAT", ByteArray(8)) +
-            pngChunk("tEXt", "Software\u0000late".toByteArray())
+        val text =
+            "parameters\u0000a cat, Steps: 20, Sampler: Euler a, Seed: 42"
+                .toByteArray(Charsets.ISO_8859_1)
+        val bytes =
+            sig +
+                pngChunk("IHDR", ByteArray(13)) +
+                pngChunk("tEXt", text) +
+                pngChunk("IDAT", ByteArray(8)) +
+                pngChunk("tEXt", "Software\u0000late".toByteArray())
         val meta = parser.parse(ByteArrayInputStream(bytes))
         assertEquals(ContainerFormat.Png, meta.format)
         assertTrue(meta.pngTextKeys.contains("parameters"))
@@ -119,8 +149,14 @@ class ProvenanceMetaParserTest {
         assertNull(MediaPaths.normalize("/"))
         assertEquals("Camera", MediaPaths.displayName("DCIM/Camera"))
         assertEquals("DCIM", MediaPaths.parent("DCIM/Camera"))
-        assertEquals("external_primary", MediaPaths.volumeOf("content://media/external_primary/images/media/4"))
+        assertEquals(
+            "external_primary",
+            MediaPaths.volumeOf("content://media/external_primary/images/media/4"),
+        )
         assertEquals("IMG_1 (2).jpg", MediaPaths.resolveConflict("IMG_1.jpg", setOf("img_1.jpg")))
-        assertEquals("IMG_1 (3).jpg", MediaPaths.resolveConflict("IMG_1.jpg", setOf("img_1.jpg", "img_1 (2).jpg")))
+        assertEquals(
+            "IMG_1 (3).jpg",
+            MediaPaths.resolveConflict("IMG_1.jpg", setOf("img_1.jpg", "img_1 (2).jpg")),
+        )
     }
 }

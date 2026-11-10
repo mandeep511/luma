@@ -102,7 +102,7 @@ object InputComposer {
      * caller asks (Choose another model / Make a flat-lay instead / Cancel), never silently.
      *
      * TODO(generation): ladder step 2 (Person + the exact collage image) needs the outfit collage
-     * bytes from the wardrobe module.
+     *   bytes from the wardrobe module.
      */
     fun compose(request: GenerationRequest, maxReferences: Int): ComposedInputs? {
         val refs = request.inputs.filterIsInstance<GenInput.Reference>()
@@ -111,7 +111,8 @@ object InputComposer {
         if (ordered.size <= maxReferences) return ComposedInputs(ordered, null)
         if (refs.size > 1) {
             val reduced = listOf(refs.first()) + garments
-            if (reduced.size <= maxReferences) return ComposedInputs(reduced, "Used one reference photo")
+            if (reduced.size <= maxReferences)
+                return ComposedInputs(reduced, "Used one reference photo")
         }
         return null
     }
@@ -137,7 +138,8 @@ class GenerationInputLoader(
                     out +=
                         UploadImage(
                             bytes.value,
-                            if (input is GenInput.Reference) InputRole.Person else InputRole.Garment,
+                            if (input is GenInput.Reference) InputRole.Person
+                            else InputRole.Garment,
                         )
                 is Outcome.Failure -> return bytes
             }

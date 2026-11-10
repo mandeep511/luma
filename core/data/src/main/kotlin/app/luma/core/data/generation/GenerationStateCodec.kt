@@ -37,13 +37,16 @@ internal object GenerationStateCodec {
         return doc?.toDomain() ?: GenerationState()
     }
 
-    fun encode(state: GenerationState): String = json.encodeToString(StateDoc.serializer(), state.toDoc())
+    fun encode(state: GenerationState): String =
+        json.encodeToString(StateDoc.serializer(), state.toDoc())
 
     fun encodeRequest(request: GenerationRequest): String =
         json.encodeToString(RequestDto.serializer(), request.toDto())
 
-    fun decodeRequest(text: String): GenerationRequest? =
-        runCatching { json.decodeFromString(RequestDto.serializer(), text).toDomain() }.getOrNull()
+    fun decodeRequest(text: String): GenerationRequest? = runCatching {
+        json.decodeFromString(RequestDto.serializer(), text).toDomain()
+    }
+        .getOrNull()
 
     // --- documents ---
 
@@ -137,7 +140,8 @@ internal object GenerationStateCodec {
             disclosures = disclosures.entries.associate { ProviderId(it.key) to it.value.toSet() },
             models =
                 models.entries.associate { (k, v) ->
-                    ProviderId(k) to CachedModels(v.fetchedAt, v.models.mapNotNull { it.toDomain() })
+                    ProviderId(k) to
+                        CachedModels(v.fetchedAt, v.models.mapNotNull { it.toDomain() })
                 },
             probes =
                 probes.entries
@@ -257,7 +261,9 @@ internal object GenerationStateCodec {
                                 cutoutH = input.cutout.heightPx,
                                 sourceMediaId = input.cutout.sourceMediaId.value,
                                 box =
-                                    with(input.cutout.sourceBox) { listOf(left, top, right, bottom) },
+                                    with(input.cutout.sourceBox) {
+                                        listOf(left, top, right, bottom)
+                                    },
                             )
                         is GenInput.Reference ->
                             InputDto(
@@ -293,7 +299,8 @@ internal object GenerationStateCodec {
                                         heightPx = d.cutoutH,
                                         sourceMediaId = MediaId(d.sourceMediaId),
                                         sourceBox =
-                                            if (d.box.size == 4) NormBox(d.box[0], d.box[1], d.box[2], d.box[3])
+                                            if (d.box.size == 4)
+                                                NormBox(d.box[0], d.box[1], d.box[2], d.box[3])
                                             else NormBox.Full,
                                     ),
                             )

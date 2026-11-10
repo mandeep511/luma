@@ -66,15 +66,24 @@ class CatalogCollectionsRepository(
     private val live = HashMap<Long, LiveCache>()
 
     override fun observeCollections(): Flow<List<MediaCollection>> =
-        dao.observeCollections().map { rows -> rows.map { it.toModel() } }.distinctUntilChanged().flowOn(compute)
+        dao.observeCollections()
+            .map { rows -> rows.map { it.toModel() } }
+            .distinctUntilChanged()
+            .flowOn(compute)
 
     override fun observeCollection(id: CollectionId): Flow<MediaCollection?> =
         dao.observeCollection(id.value).map { it?.toModel() }.distinctUntilChanged().flowOn(compute)
 
     override fun observeCollectionsOf(mediaId: MediaId): Flow<List<CollectionId>> =
-        dao.observeCollectionsOf(mediaId.value).map { ids -> ids.map(::CollectionId) }.distinctUntilChanged()
+        dao.observeCollectionsOf(mediaId.value)
+            .map { ids -> ids.map(::CollectionId) }
+            .distinctUntilChanged()
 
-    override suspend fun mediaPage(id: CollectionId, after: TimelineItem?, limit: Int): List<TimelineItem> =
+    override suspend fun mediaPage(
+        id: CollectionId,
+        after: TimelineItem?,
+        limit: Int,
+    ): List<TimelineItem> =
         withContext(io) {
             val c = dao.collection(id.value) ?: return@withContext emptyList()
             if (c.kind == CollectionKind.Live.ordinal) {
@@ -84,7 +93,11 @@ class CatalogCollectionsRepository(
             }
         }
 
-    private suspend fun livePage(c: CollectionEntity, after: TimelineItem?, limit: Int): List<TimelineItem> {
+    private suspend fun livePage(
+        c: CollectionEntity,
+        after: TimelineItem?,
+        limit: Int,
+    ): List<TimelineItem> {
         val json = c.queryJson ?: return emptyList()
         val rows = liveRows(c.id, json)
         var start = 0
@@ -95,7 +108,9 @@ class CatalogCollectionsRepository(
             while (lo < hi) {
                 val mid = (lo + hi) ushr 1
                 val r = rows[mid]
-                val before = r.sortKey > after.sortKey || (r.sortKey == after.sortKey && r.id >= after.id.value)
+                val before =
+                    r.sortKey > after.sortKey ||
+                        (r.sortKey == after.sortKey && r.id >= after.id.value)
                 if (before) lo = mid + 1 else hi = mid
             }
             start = lo
@@ -107,14 +122,18 @@ class CatalogCollectionsRepository(
     private suspend fun liveRows(collectionId: Long, json: String): List<TimelineRow> {
         val stamp = mediaDao.maxId() xor engine.catalogStamp()
         liveLock.withLock {
-            live[collectionId]?.let { if (it.queryJson == json && it.stamp == stamp) return it.rows }
+            live[collectionId]?.let {
+                if (it.queryJson == json && it.stamp == stamp) return it.rows
+            }
         }
         val query = SearchQueryCodec.decode(json) ?: return emptyList()
         val ids = engine.evaluateIds(query)
         val rows = ids.bindChunks().flatMap { mediaDao.visibleRows(it) }
         val sorted =
             withContext(compute) {
-                rows.sortedWith(compareByDescending<TimelineRow> { it.sortKey }.thenByDescending { it.id })
+                rows.sortedWith(
+                    compareByDescending<TimelineRow> { it.sortKey }.thenByDescending { it.id }
+                )
             }
         dao.setLiveSummary(collectionId, sorted.size, sorted.firstOrNull()?.id)
         liveLock.withLock { live[collectionId] = LiveCache(json, stamp, sorted) }
@@ -126,7 +145,10 @@ class CatalogCollectionsRepository(
             guarded {
                 val now = clock.now()
                 db.withWriteTransaction {
-                    val id = dao.insertCollection(newEntity(CollectionKind.Manual, name.trim(), null, now))
+                    val id =
+                        dao.insertCollection(
+                            newEntity(CollectionKind.Manual, name.trim(), null, now)
+                        )
                     insertMembers(id, initial.map { it.value }, now)
                     CollectionId(id)
                 }
@@ -138,7 +160,9 @@ class CatalogCollectionsRepository(
             guarded {
                 val now = clock.now()
                 val json = SearchQueryCodec.encode(query)
-                CollectionId(dao.insertCollection(newEntity(CollectionKind.Live, name.trim(), json, now)))
+                CollectionId(
+                    dao.insertCollection(newEntity(CollectionKind.Live, name.trim(), json, now))
+                )
             }
         }
 
@@ -152,14 +176,24 @@ class CatalogCollectionsRepository(
         }
 
     override suspend fun setCover(id: CollectionId, cover: MediaId?): Outcome<Unit> =
-        edit(id) { it.copy(coverMediaId = cover?.value, coverPinned = cover != null, updatedAtMillis = clock.now()) }
+        edit(id) {
+            it.copy(
+                coverMediaId = cover?.value,
+                coverPinned = cover != null,
+                updatedAtMillis = clock.now(),
+            )
+        }
 
     override suspend fun setPinned(id: CollectionId, pinned: Boolean): Outcome<Unit> =
         edit(id) { it.copy(pinned = pinned) }
 
-    private suspend fun edit(id: CollectionId, change: (CollectionEntity) -> CollectionEntity): Outcome<Unit> =
+    private suspend fun edit(
+        id: CollectionId,
+        change: (CollectionEntity) -> CollectionEntity,
+    ): Outcome<Unit> =
         withContext(io) {
-            val c = dao.collection(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val c =
+                dao.collection(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 val next = change(c)
                 if (next != c) dao.updateCollection(next)
@@ -173,14 +207,15 @@ class CatalogCollectionsRepository(
             }
             guarded {
                 val now = clock.now()
-                val added =
-                    db.withWriteTransaction {
-                        val added = insertMembers(id.value, items.map { it.value }, now)
-                        if (added.isNotEmpty()) dao.touch(id.value, now)
-                        added
-                    }
+                val added = db.withWriteTransaction {
+                    val added = insertMembers(id.value, items.map { it.value }, now)
+                    if (added.isNotEmpty()) dao.touch(id.value, now)
+                    added
+                }
                 undo.register(OWNER) {
-                    db.withWriteTransaction { for (chunk in added.bindChunks()) dao.deleteMembers(id.value, chunk) }
+                    db.withWriteTransaction {
+                        for (chunk in added.bindChunks()) dao.deleteMembers(id.value, chunk)
+                    }
                 }
             }
         }
@@ -189,48 +224,59 @@ class CatalogCollectionsRepository(
         withContext(io) {
             guarded {
                 val raw = items.map { it.value }
-                val removed =
-                    db.withWriteTransaction {
-                        val snapshot = raw.bindChunks().flatMap { dao.members(id.value, it) }
-                        for (chunk in raw.bindChunks()) dao.deleteMembers(id.value, chunk)
-                        if (snapshot.isNotEmpty()) dao.touch(id.value, clock.now())
-                        snapshot
-                    }
+                val removed = db.withWriteTransaction {
+                    val snapshot = raw.bindChunks().flatMap { dao.members(id.value, it) }
+                    for (chunk in raw.bindChunks()) dao.deleteMembers(id.value, chunk)
+                    if (snapshot.isNotEmpty()) dao.touch(id.value, clock.now())
+                    snapshot
+                }
                 undo.register(OWNER) { db.withWriteTransaction { dao.insertMembers(removed) } }
             }
         }
 
     override suspend fun delete(id: CollectionId): Outcome<UndoToken> =
         withContext(io) {
-            val c = dao.collection(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val c =
+                dao.collection(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
-                val members =
-                    db.withWriteTransaction {
-                        val members = dao.allMembers(id.value)
-                        dao.deleteAllMembers(id.value)
-                        dao.deleteCollection(id.value)
-                        members
-                    }
+                val members = db.withWriteTransaction {
+                    val members = dao.allMembers(id.value)
+                    dao.deleteAllMembers(id.value)
+                    dao.deleteCollection(id.value)
+                    members
+                }
                 liveLock.withLock { live.remove(id.value) }
                 undo.register(OWNER) {
                     db.withWriteTransaction {
                         // Count starts at zero; the member triggers count visible members again.
-                        dao.insertCollection(c.copy(itemCount = if (c.kind == CollectionKind.Live.ordinal) c.itemCount else 0))
+                        dao.insertCollection(
+                            c.copy(
+                                itemCount =
+                                    if (c.kind == CollectionKind.Live.ordinal) c.itemCount else 0
+                            )
+                        )
                         dao.insertMembers(members)
                     }
                 }
             }
         }
 
-    override suspend fun undo(token: UndoToken): Outcome<Unit> = withContext(io) { undo.undo(OWNER, token) }
+    override suspend fun undo(token: UndoToken): Outcome<Unit> =
+        withContext(io) { undo.undo(OWNER, token) }
 
     /** Inserts members with their mirrored sort key; returns the ids actually added. */
-    private suspend fun insertMembers(collectionId: Long, mediaIds: List<Long>, now: Long): List<Long> {
+    private suspend fun insertMembers(
+        collectionId: Long,
+        mediaIds: List<Long>,
+        now: Long,
+    ): List<Long> {
         if (mediaIds.isEmpty()) return emptyList()
         val added = ArrayList<Long>()
         for (chunk in mediaIds.distinct().bindChunks()) {
             val rows = mediaDao.byIds(chunk)
-            val members = rows.map { CollectionMemberEntity(collectionId, it.id, now, it.sortTakenMillis) }
+            val members = rows.map {
+                CollectionMemberEntity(collectionId, it.id, now, it.sortTakenMillis)
+            }
             val result = dao.insertMembers(members)
             for (i in result.indices) if (result[i] != -1L) added += members[i].mediaId
         }

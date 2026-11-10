@@ -67,7 +67,7 @@ data class QueuedGeneration(
  * multi-reference probe results, spend counters, offline queue. One immutable snapshot.
  *
  * TODO(generation): move providers/queue/activity into the Room tables of section 5
- * (`gen_provider`, `gen_job`, `gen_activity`) with a schema bump and migration in :core:database.
+ *   (`gen_provider`, `gen_job`, `gen_activity`) with a schema bump and migration in :core:database.
  */
 data class GenerationState(
     val providers: List<ProviderConfig> = emptyList(),
@@ -83,7 +83,8 @@ data class GenerationState(
     fun provider(id: ProviderId): ProviderConfig? = providers.firstOrNull { it.id == id }
 
     companion object {
-        fun probeKey(provider: ProviderId, model: ModelId): String = provider.value + "|" + model.value
+        fun probeKey(provider: ProviderId, model: ModelId): String =
+            provider.value + "|" + model.value
     }
 }
 
@@ -105,12 +106,13 @@ class InMemoryGenerationStateStore(initial: GenerationState = GenerationState())
 
     override suspend fun snapshot(): GenerationState = flow.value
 
-    override suspend fun update(transform: (GenerationState) -> GenerationState) = flow.update(transform)
+    override suspend fun update(transform: (GenerationState) -> GenerationState) =
+        flow.update(transform)
 }
 
 /**
- * DataStore file `luma_generation` (app-private; to be excluded from backups with the secrets file).
- * The document is small (providers, hashes, counters), so it is one JSON value.
+ * DataStore file `luma_generation` (app-private; to be excluded from backups with the secrets
+ * file). The document is small (providers, hashes, counters), so it is one JSON value.
  */
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)

@@ -71,13 +71,13 @@ fun interface AssetRefResolver {
 }
 
 /**
- * UI-process client of the `:ml` service (section 12). Every call is main-safe: binder
- * transactions run on [io] or on a single ordered signal thread, never the caller's thread.
+ * UI-process client of the `:ml` service (section 12). Every call is main-safe: binder transactions
+ * run on [io] or on a single ordered signal thread, never the caller's thread.
  *
  * Binder death: in-flight requests complete with `Unavailable(Restarting)` (streams end with the
- * same), state drops to disconnected, and the client rebinds with exponential backoff. On
- * reconnect it re-sends visibility, policy, pause and any open bulk windows; durable work resumes
- * from the ledger inside `:ml`.
+ * same), state drops to disconnected, and the client rebinds with exponential backoff. On reconnect
+ * it re-sends visibility, policy, pause and any open bulk windows; durable work resumes from the
+ * ledger inside `:ml`.
  */
 class MlClient(
     private val context: Context,
@@ -89,7 +89,9 @@ class MlClient(
     private val seq = AtomicLong(Random.nextLong(1L shl 40) shl 20)
     private val pending = ConcurrentHashMap<Long, Pending>()
     private val signalThread: ScheduledExecutorService =
-        Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "luma-ml-client").apply { isDaemon = true } }
+        Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "luma-ml-client").apply { isDaemon = true }
+        }
     @Volatile private var bound = false
     private var backoffMs = 250L
 
@@ -98,11 +100,13 @@ class MlClient(
     @Volatile private var lastScreenOn: Boolean? = null
     @Volatile private var policy: IndexPolicy? = null
     @Volatile private var paused: Boolean? = null
-    private val windows = ConcurrentHashMap<Long, Pair<BulkContext, Long>>() // client token -> (ctx, server token)
+    private val windows =
+        ConcurrentHashMap<Long, Pair<BulkContext, Long>>() // client token -> (ctx, server token)
     private val hints = ConcurrentHashMap<Long, Pair<ByteArray, Long>>()
 
     private val stateFlow = MutableStateFlow(RuntimeState.Disconnected)
-    private val coverageFlows = IndexSpace.entries.associateWith { MutableStateFlow(Coverage.empty(it)) }
+    private val coverageFlows =
+        IndexSpace.entries.associateWith { MutableStateFlow(Coverage.empty(it)) }
 
     // Frame activity is coalesced to <= 10 Hz with a trailing update (section 4.1).
     @Volatile private var lastFrameSentAt = 0L
@@ -129,7 +133,13 @@ class MlClient(
                     is Pending.Stream -> {
                         p.channel.trySend(
                             when (r) {
-                                is MlResult.Ok -> Partial.Value(r.value, Int.MAX_VALUE, isFinal = true, degraded = r.degraded)
+                                is MlResult.Ok ->
+                                    Partial.Value(
+                                        r.value,
+                                        Int.MAX_VALUE,
+                                        isFinal = true,
+                                        degraded = r.degraded,
+                                    )
                                 is MlResult.Unavailable -> Partial.Unavailable(r.reason)
                                 is MlResult.Failed -> Partial.Failed(r.error)
                             }
@@ -241,12 +251,15 @@ class MlClient(
         lastScreenOn?.let { svc.signal(Wire.encodeSignal(UiSignal.ScreenOn(it))) }
         policy?.let { svc.setIndexPolicy(Wire.encodePolicy(it)) }
         paused?.let { svc.setBulkPaused(it) }
-        for ((clientToken, w) in windows) windows[clientToken] = w.first to svc.openBulkWindow(w.first.ordinal)
+        for ((clientToken, w) in windows) windows[clientToken] =
+            w.first to svc.openBulkWindow(w.first.ordinal)
         for ((leaseId, h) in hints) svc.hint(leaseId, h.first, h.second)
     }
 
     private suspend fun awaitService(): IMlService? {
-        service?.let { return it }
+        service?.let {
+            return it
+        }
         connect()
         return withTimeoutOrNull(CONNECT_TIMEOUT_MS) { connected.first { it != null } }
     }
@@ -254,13 +267,21 @@ class MlClient(
     // ------------------------------------------------------------------ Ml
 
     @Suppress("UNCHECKED_CAST")
-    override suspend fun <R> run(task: MlTask<R>, priority: Priority, deadline: Duration?, supersede: SupersessionKey?): MlResult<R> =
+    override suspend fun <R> run(
+        task: MlTask<R>,
+        priority: Priority,
+        deadline: Duration?,
+        supersede: SupersessionKey?,
+    ): MlResult<R> =
         withContext(io) {
-            val svc = awaitService() ?: return@withContext MlResult.Unavailable(UnavailableReason.Restarting)
+            val svc =
+                awaitService()
+                    ?: return@withContext MlResult.Unavailable(UnavailableReason.Restarting)
             val id = seq.incrementAndGet()
             val result = CompletableDeferred<MlResult<Any?>>()
             pending[id] = Pending.Single(result)
-            val deadlineNanos = deadline?.let { System.nanoTime() + it.inWholeNanoseconds } ?: Long.MAX_VALUE
+            val deadlineNanos =
+                deadline?.let { System.nanoTime() + it.inWholeNanoseconds } ?: Long.MAX_VALUE
             if (!send(svc, id, task, priority, deadlineNanos, supersede, stream = false)) {
                 pending.remove(id)
                 return@withContext MlResult.Unavailable(UnavailableReason.Restarting)
@@ -275,27 +296,31 @@ class MlClient(
         }
 
     @Suppress("UNCHECKED_CAST")
-    override fun <R> stream(task: MlTask<R>, priority: Priority, supersede: SupersessionKey?): Flow<Partial<R>> =
-        channelFlow {
-            val svc = awaitService()
-            if (svc == null) {
-                send(Partial.Unavailable(UnavailableReason.Restarting))
-                return@channelFlow
-            }
-            val id = seq.incrementAndGet()
-            val ch = Channel<Partial<Any?>>(Channel.UNLIMITED)
-            pending[id] = Pending.Stream(ch)
-            if (!send(svc, id, task, priority, Long.MAX_VALUE, supersede, stream = true)) {
-                pending.remove(id)
-                send(Partial.Unavailable(UnavailableReason.Restarting))
-                return@channelFlow
-            }
-            try {
-                for (p in ch) send(p as Partial<R>)
-            } finally {
-                if (pending.remove(id) != null) runCatching { svc.cancel(id) }
-            }
-        }.flowOn(io)
+    override fun <R> stream(
+        task: MlTask<R>,
+        priority: Priority,
+        supersede: SupersessionKey?,
+    ): Flow<Partial<R>> = channelFlow {
+        val svc = awaitService()
+        if (svc == null) {
+            send(Partial.Unavailable(UnavailableReason.Restarting))
+            return@channelFlow
+        }
+        val id = seq.incrementAndGet()
+        val ch = Channel<Partial<Any?>>(Channel.UNLIMITED)
+        pending[id] = Pending.Stream(ch)
+        if (!send(svc, id, task, priority, Long.MAX_VALUE, supersede, stream = true)) {
+            pending.remove(id)
+            send(Partial.Unavailable(UnavailableReason.Restarting))
+            return@channelFlow
+        }
+        try {
+            for (p in ch) send(p as Partial<R>)
+        } finally {
+            if (pending.remove(id) != null) runCatching { svc.cancel(id) }
+        }
+    }
+        .flowOn(io)
 
     private suspend fun send(
         svc: IMlService,
@@ -308,7 +333,8 @@ class MlClient(
     ): Boolean {
         val ids = Wire.assetsOf(task)
         val refs = if (ids.isEmpty()) emptyList() else resolver.resolve(ids)
-        val bytes = Wire.encodeRequest(Wire.Request(task, priority, deadlineNanos, supersede, stream, refs))
+        val bytes =
+            Wire.encodeRequest(Wire.Request(task, priority, deadlineNanos, supersede, stream, refs))
         return try {
             SharedPayload.pack(bytes).use { svc.submit(id, it.bundle, callback) }
             true
@@ -354,7 +380,15 @@ class MlClient(
         }
     }
 
-    override fun coverage(space: IndexSpace): StateFlow<Coverage> = coverageFlows.getValue(space).asStateFlow()
+    override fun coverage(space: IndexSpace): StateFlow<Coverage> =
+        coverageFlows.getValue(space).asStateFlow()
+
+    override suspend fun imageVectorPage(after: app.luma.core.ml.api.ImageVectorCursor): app.luma.core.ml.api.ImageVectorPage? =
+        call(null) { service ->
+            service.imageVectorPage(after.sequence, after.asset)?.let { bytes ->
+                Wire.decodeImageVectorPage(java.nio.ByteBuffer.wrap(bytes))
+            }
+        }
 
     override val state: StateFlow<RuntimeState> = stateFlow.asStateFlow()
 
@@ -377,7 +411,9 @@ class MlClient(
         pendingFrame = at
         if (at - lastFrameSentAt >= FRAME_INTERVAL_NANOS) {
             lastFrameSentAt = at
-            signalThread.execute { runCatching { service?.signal(Wire.encodeSignal(UiSignal.FrameActivity(at))) } }
+            signalThread.execute {
+                runCatching { service?.signal(Wire.encodeSignal(UiSignal.FrameActivity(at))) }
+            }
         } else if (!frameFlushScheduled) {
             frameFlushScheduled = true
             signalThread.schedule(

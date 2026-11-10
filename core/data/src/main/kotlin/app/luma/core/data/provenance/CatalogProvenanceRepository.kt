@@ -58,41 +58,52 @@ class CatalogProvenanceRepository(
 ) : ProvenanceRepository {
     private val dao = db.detailsDao()
 
-    override fun observeProvenance(id: MediaId): Flow<Provenance> =
-        channelFlow {
-                val media = db.mediaDao().byId(id.value)
-                if (media != null && media.kind == 0 && dao.generatedFor(id.value) == null) {
-                    val existing = dao.provenance(id.value)
-                    if (existing == null || existing.revision != media.revision ||
-                        existing.parserVersion != ProvenanceMetaReader.PARSER_VERSION
-                    ) {
-                        launch { check(id.value, media.uri, media.revision, existing) }
-                    }
-                }
-                combine(dao.observeProvenance(id.value), dao.observeGeneratedFor(id.value)) { row, generated ->
-                        toModel(id, row, generated)
-                    }
-                    .collect { send(it) }
+    override fun observeProvenance(id: MediaId): Flow<Provenance> = channelFlow {
+        val media = db.mediaDao().byId(id.value)
+        if (media != null && media.kind == 0 && dao.generatedFor(id.value) == null) {
+            val existing = dao.provenance(id.value)
+            if (
+                existing == null ||
+                    existing.revision != media.revision ||
+                    existing.parserVersion != ProvenanceMetaReader.PARSER_VERSION
+            ) {
+                launch { check(id.value, media.uri, media.revision, existing) }
             }
-            .distinctUntilChanged()
-            .flowOn(io)
+        }
+        combine(dao.observeProvenance(id.value), dao.observeGeneratedFor(id.value)) { row, generated
+                ->
+                toModel(id, row, generated)
+            }
+            .collect { send(it) }
+    }
+        .distinctUntilChanged()
+        .flowOn(io)
 
     override fun observeGlyphIds(): Flow<Set<MediaId>> =
-        // TODO(settings): honour the grid-glyph setting; default per §6.1 is AI_LUMA/VERIFIED/EDITED.
+        // TODO(settings): honour the grid-glyph setting; default per §6.1 is
+        // AI_LUMA/VERIFIED/EDITED.
         dao.observeGlyphIds(GLYPH_DEFAULT.map { it.ordinal })
             .map { ids -> ids.mapTo(HashSet(ids.size * 2), ::MediaId) as Set<MediaId> }
             .distinctUntilChanged()
             .flowOn(io)
 
-    override suspend fun recordUserCheck(id: MediaId, service: WatermarkService, found: Boolean): Outcome<Unit> =
+    override suspend fun recordUserCheck(
+        id: MediaId,
+        service: WatermarkService,
+        found: Boolean,
+    ): Outcome<Unit> =
         withContext(io) {
-            val media = db.mediaDao().byId(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val media =
+                db.mediaDao().byId(id.value)
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 val row = dao.provenance(id.value) ?: emptyRow(id.value, media.revision)
                 val current = AiInfoState.entries.getOrElse(row.state) { AiInfoState.NO_SIGNALS }
                 // A found watermark adds evidence; it never overrides a higher-precedence state.
                 val state =
-                    if (found && AiInfoState.AI_WATERMARK_USER.ordinal < current.ordinal) AiInfoState.AI_WATERMARK_USER else current
+                    if (found && AiInfoState.AI_WATERMARK_USER.ordinal < current.ordinal)
+                        AiInfoState.AI_WATERMARK_USER
+                    else current
                 dao.upsertProvenance(
                     row.copy(
                         state = state.ordinal,
@@ -107,17 +118,25 @@ class CatalogProvenanceRepository(
 
     override suspend fun recheck(id: MediaId): Outcome<Unit> =
         withContext(io) {
-            val media = db.mediaDao().byId(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val media =
+                db.mediaDao().byId(id.value)
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded { check(id.value, media.uri, media.revision, dao.provenance(id.value)) }
         }
 
     /** One metadata pass for one item; keeps any user check already recorded. */
-    internal suspend fun check(mediaId: Long, uri: String, revision: Long, previous: ProvenanceEntity?) {
+    internal suspend fun check(
+        mediaId: Long,
+        uri: String,
+        revision: Long,
+        previous: ProvenanceEntity?,
+    ) {
         val meta = reader.read(uri)
         val result = ProvenanceClassifier.classify(meta)
         val userFound = previous?.userCheckFound
         var state = result.state
-        if (userFound == true && AiInfoState.AI_WATERMARK_USER.ordinal < state.ordinal) state = AiInfoState.AI_WATERMARK_USER
+        if (userFound == true && AiInfoState.AI_WATERMARK_USER.ordinal < state.ordinal)
+            state = AiInfoState.AI_WATERMARK_USER
         dao.upsertProvenance(
             ProvenanceEntity(
                 mediaId = mediaId,
@@ -152,10 +171,20 @@ class CatalogProvenanceRepository(
             userCheckAtMillis = null,
         )
 
-    private fun toModel(id: MediaId, row: ProvenanceEntity?, generated: GeneratedRenderEntity?): Provenance {
+    private fun toModel(
+        id: MediaId,
+        row: ProvenanceEntity?,
+        generated: GeneratedRenderEntity?,
+    ): Provenance {
         val userCheck =
             row?.userCheckAtMillis?.let { at ->
-                UserWatermarkCheck(WatermarkService.entries.getOrElse(row.userCheckService ?: 0) { WatermarkService.Google }, row.userCheckFound == true, at)
+                UserWatermarkCheck(
+                    WatermarkService.entries.getOrElse(row.userCheckService ?: 0) {
+                        WatermarkService.Google
+                    },
+                    row.userCheckFound == true,
+                    at,
+                )
             }
         if (generated != null) {
             return Provenance(
@@ -163,7 +192,15 @@ class CatalogProvenanceRepository(
                 state = AiInfoState.AI_LUMA,
                 signals =
                     listOf(
-                        ProvenanceSignal(SignalKind.GalleryRecord, ProvenanceTier.Recorded, "Gallery record", "${generated.provider} · ${generated.model}", null, true, null)
+                        ProvenanceSignal(
+                            SignalKind.GalleryRecord,
+                            ProvenanceTier.Recorded,
+                            "Gallery record",
+                            "${generated.provider} · ${generated.model}",
+                            null,
+                            true,
+                            null,
+                        )
                     ),
                 checkedAtMillis = generated.createdAtMillis,
                 readerVersion = null,
@@ -173,9 +210,14 @@ class CatalogProvenanceRepository(
                         renderKey = RenderKey(generated.renderKey),
                         providerName = generated.provider,
                         model = generated.model,
-                        feature = GenFeature.entries.firstOrNull { it.name == generated.feature } ?: GenFeature.entries.first(),
+                        feature =
+                            GenFeature.entries.firstOrNull { it.name == generated.feature }
+                                ?: GenFeature.entries.first(),
                         createdAtMillis = generated.createdAtMillis,
-                        sourceItems = generated.sourceItems.split(',').mapNotNull { it.trim().toLongOrNull()?.let(::WardrobeItemId) },
+                        sourceItems =
+                            generated.sourceItems.split(',').mapNotNull {
+                                it.trim().toLongOrNull()?.let(::WardrobeItemId)
+                            },
                         referenceRevision = generated.referenceRevision,
                         costMicrosUsd = generated.costMicrosUsd,
                         providerSignalsFound = generated.providerSignalsFound,
@@ -184,7 +226,8 @@ class CatalogProvenanceRepository(
                 inheritedFromOriginal = null,
             )
         }
-        if (row == null || row.checkedAtMillis == 0L) return Provenance.unchecked(id).copy(userCheck = userCheck)
+        if (row == null || row.checkedAtMillis == 0L)
+            return Provenance.unchecked(id).copy(userCheck = userCheck)
         return Provenance(
             mediaId = id,
             state = AiInfoState.entries.getOrElse(row.state) { AiInfoState.NO_SIGNALS },
@@ -206,7 +249,8 @@ class CatalogProvenanceRepository(
         const val EV_PNG_TEXT = 16
         const val EV_WM_USER = 32
 
-        val GLYPH_DEFAULT = listOf(AiInfoState.AI_LUMA, AiInfoState.AI_VERIFIED, AiInfoState.AI_EDITED)
+        val GLYPH_DEFAULT =
+            listOf(AiInfoState.AI_LUMA, AiInfoState.AI_VERIFIED, AiInfoState.AI_EDITED)
     }
 }
 
@@ -221,7 +265,12 @@ internal object ProvenanceClassifier {
     )
 
     private val AI_SOURCE_TYPES =
-        setOf("trainedAlgorithmicMedia", "compositeWithTrainedAlgorithmicMedia", "algorithmicMedia", "compositeSynthetic")
+        setOf(
+            "trainedAlgorithmicMedia",
+            "compositeWithTrainedAlgorithmicMedia",
+            "algorithmicMedia",
+            "compositeSynthetic",
+        )
 
     /** Known generator names in Software/CreatorTool strings (lowercase substrings). */
     private val GENERATORS =
@@ -261,14 +310,32 @@ internal object ProvenanceClassifier {
             mask = mask or CatalogProvenanceRepository.EV_IPTC
             val ai = t in AI_SOURCE_TYPES
             tagged = tagged || ai
-            signals += ProvenanceSignal(SignalKind.IptcDigitalSourceType, ProvenanceTier.Tagged, "IPTC digital source type", t, null, true, null)
+            signals +=
+                ProvenanceSignal(
+                    SignalKind.IptcDigitalSourceType,
+                    ProvenanceTier.Tagged,
+                    "IPTC digital source type",
+                    t,
+                    null,
+                    true,
+                    null,
+                )
         }
         meta.creatorTool?.let { tool ->
             mask = mask or CatalogProvenanceRepository.EV_XMP
             generatorIn(tool)?.let {
                 generator = it
                 tagged = true
-                signals += ProvenanceSignal(SignalKind.XmpTag, ProvenanceTier.Tagged, "XMP CreatorTool", tool, null, true, null)
+                signals +=
+                    ProvenanceSignal(
+                        SignalKind.XmpTag,
+                        ProvenanceTier.Tagged,
+                        "XMP CreatorTool",
+                        tool,
+                        null,
+                        true,
+                        null,
+                    )
             }
         }
         val software = meta.exifSoftware ?: meta.pngSoftware
@@ -277,10 +344,22 @@ internal object ProvenanceClassifier {
                 generator = generator ?: it
                 tagged = true
                 mask = mask or CatalogProvenanceRepository.EV_EXIF
-                signals += ProvenanceSignal(SignalKind.ExifSoftware, ProvenanceTier.Tagged, "Software", sw, null, true, null)
+                signals +=
+                    ProvenanceSignal(
+                        SignalKind.ExifSoftware,
+                        ProvenanceTier.Tagged,
+                        "Software",
+                        sw,
+                        null,
+                        true,
+                        null,
+                    )
             }
         }
-        val sdParams = meta.pngParameters?.let { it.contains("Steps:") && (it.contains("Sampler:") || it.contains("Seed:")) } == true
+        val sdParams =
+            meta.pngParameters?.let {
+                it.contains("Steps:") && (it.contains("Sampler:") || it.contains("Seed:"))
+            } == true
         val comfy = "workflow" in meta.pngTextKeys || "prompt" in meta.pngTextKeys
         if (sdParams || comfy) {
             tagged = true
@@ -299,7 +378,16 @@ internal object ProvenanceClassifier {
         }
         if (meta.c2paManifestPresent) {
             mask = mask or CatalogProvenanceRepository.EV_C2PA
-            signals += ProvenanceSignal(SignalKind.C2pa, ProvenanceTier.Unverified, "Content Credentials", null, null, true, "Not validated yet")
+            signals +=
+                ProvenanceSignal(
+                    SignalKind.C2pa,
+                    ProvenanceTier.Unverified,
+                    "Content Credentials",
+                    null,
+                    null,
+                    true,
+                    "Not validated yet",
+                )
         }
         return Result(
             state = if (tagged) AiInfoState.AI_TAGGED else AiInfoState.NO_SIGNALS,
@@ -329,11 +417,18 @@ class ProvenanceIndexer(
             var done = 0
             var after = 0L
             while (done < maxItems) {
-                val ids = db.detailsDao().provenancePending(after, ProvenanceMetaReader.PARSER_VERSION, BATCH)
+                val ids =
+                    db.detailsDao()
+                        .provenancePending(after, ProvenanceMetaReader.PARSER_VERSION, BATCH)
                 if (ids.isEmpty()) break
                 for (row in db.mediaDao().byIds(ids)) {
                     kotlinx.coroutines.yield()
-                    repository.check(row.id, row.uri, row.revision, db.detailsDao().provenance(row.id))
+                    repository.check(
+                        row.id,
+                        row.uri,
+                        row.revision,
+                        db.detailsDao().provenance(row.id),
+                    )
                     done++
                 }
                 after = ids.last()

@@ -186,8 +186,8 @@ class TelemetryReader(private val sources: List<TelemetrySource>) {
     }
 
     /**
-     * Per-window p-quantile of a histogram metric, for sparklines and small multiples. Windows
-     * with no samples are skipped.
+     * Per-window p-quantile of a histogram metric, for sparklines and small multiples. Windows with
+     * no samples are skipped.
      */
     fun percentileSeries(
         fullName: String,
@@ -207,7 +207,11 @@ class TelemetryReader(private val sources: List<TelemetrySource>) {
                     val i = b.histIds.binarySearch(def.id)
                     if (i < 0) continue
                     val m = perWindow.getOrPut(b.windowStartMin) { java.util.TreeMap() }
-                    for (j in b.histBuckets[i].indices) m.merge(b.histBuckets[i][j], b.histCounts[i][j], Long::plus)
+                    for (j in b.histBuckets[i].indices) m.merge(
+                        b.histBuckets[i][j],
+                        b.histCounts[i][j],
+                        Long::plus,
+                    )
                 }
             }
         }

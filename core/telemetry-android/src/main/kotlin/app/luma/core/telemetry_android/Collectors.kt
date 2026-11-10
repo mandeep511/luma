@@ -88,7 +88,10 @@ class MemorySampler(private val freeBytes: () -> Long) {
     private companion object {
         const val PSS_EVERY_MS = 5L * 60_000L
 
-        /** 0: under 200 MB (telemetry pauses), 1: under 1 GB, 2: under 4 GB, 3: under 16 GB, 4: more. */
+        /**
+         * 0: under 200 MB (telemetry pauses), 1: under 1 GB, 2: under 4 GB, 3: under 16 GB, 4:
+         * more.
+         */
         fun bucket(bytes: Long): Long =
             when {
                 bytes < 200L * 1024 * 1024 -> 0L
@@ -101,10 +104,10 @@ class MemorySampler(private val freeBytes: () -> Long) {
 }
 
 /**
- * Counts main-thread disk and network violations in release at Full (decision U7). Counts only:
- * no log, no death, no stack. The number should be about zero and catches regressions in the
- * field. The policy is per thread, so call [install] on the main thread in `Application.onCreate`.
- * Debug builds keep the app's own StrictMode setup (`DebugHooks`); this skips them.
+ * Counts main-thread disk and network violations in release at Full (decision U7). Counts only: no
+ * log, no death, no stack. The number should be about zero and catches regressions in the field.
+ * The policy is per thread, so call [install] on the main thread in `Application.onCreate`. Debug
+ * builds keep the app's own StrictMode setup (`DebugHooks`); this skips them.
  */
 @android.annotation.SuppressLint("NewApi") // every use sits behind the SDK_INT >= 28 guard
 object StrictModeCounter {

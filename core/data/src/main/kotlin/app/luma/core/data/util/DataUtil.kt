@@ -26,15 +26,19 @@ class SystemClock : Clock {
 }
 
 /**
- * Process-lifetime registry of reversible operations. Each repository registers the inverse of
- * what it just committed and hands the token to the UI; `undo` takes it back exactly once. Tokens
- * are owner-scoped (a trash token cannot undo a collection change) and bounded: the oldest entries
+ * Process-lifetime registry of reversible operations. Each repository registers the inverse of what
+ * it just committed and hands the token to the UI; `undo` takes it back exactly once. Tokens are
+ * owner-scoped (a trash token cannot undo a collection change) and bounded: the oldest entries
  * expire first, after which `undo` reports `NotFound` as the contract says.
  */
 @Inject
 @SingleIn(AppScope::class)
 class UndoRegistry {
-    private class Entry(val owner: String, val action: suspend () -> Unit, val onExpire: (() -> Unit)?)
+    private class Entry(
+        val owner: String,
+        val action: suspend () -> Unit,
+        val onExpire: (() -> Unit)?,
+    )
 
     private val seq = AtomicLong(1)
     private val lock = Any()
@@ -45,7 +49,11 @@ class UndoRegistry {
      * token is evicted without being used (for example a deferred purge); never on the main thread
      * by contract of the callers (they only do cheap bookkeeping there).
      */
-    fun register(owner: String, onExpire: (() -> Unit)? = null, action: suspend () -> Unit): UndoToken {
+    fun register(
+        owner: String,
+        onExpire: (() -> Unit)? = null,
+        action: suspend () -> Unit,
+    ): UndoToken {
         val token = seq.getAndIncrement()
         var evicted: Entry? = null
         synchronized(lock) {
@@ -116,6 +124,7 @@ suspend inline fun <T> guarded(crossinline block: suspend () -> T): Outcome<T> =
 const val MAX_BIND: Int = 900
 
 /** Splits [ids] into bind-safe chunks without copying when it already fits. */
-fun <T> List<T>.bindChunks(): List<List<T>> = if (size <= MAX_BIND) listOf(this) else chunked(MAX_BIND)
+fun <T> List<T>.bindChunks(): List<List<T>> =
+    if (size <= MAX_BIND) listOf(this) else chunked(MAX_BIND)
 
 fun success(): Outcome<Unit> = Outcome.Success(Unit)

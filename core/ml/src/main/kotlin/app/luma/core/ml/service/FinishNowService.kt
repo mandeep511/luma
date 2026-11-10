@@ -75,7 +75,12 @@ class FinishNowService : Service() {
                 Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 else -> 0
             }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, progress(host.runtime.state.value), type)
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            progress(host.runtime.state.value),
+            type,
+        )
         if (watcher != null) return
         watcher =
             host.scope.launch {
@@ -90,7 +95,8 @@ class FinishNowService : Service() {
                         when {
                             s.bulkPhase == BulkPhase.Complete -> finish(Ending.Finished)
                             s.bulkPhase == BulkPhase.Paused -> finish(Ending.Paused)
-                            s.bulkPhase == BulkPhase.Waiting && s.waitingFor in STOPPING -> finish(Ending.Waiting(s.waitingFor))
+                            s.bulkPhase == BulkPhase.Waiting && s.waitingFor in STOPPING ->
+                                finish(Ending.Waiting(s.waitingFor))
                             else -> {
                                 val now = System.currentTimeMillis()
                                 if (now - lastPost >= 1_000) {
@@ -133,24 +139,46 @@ class FinishNowService : Service() {
         val (title, text, public) =
             when (ending) {
                 Ending.Finished ->
-                    if (wasFirstIndex) Triple(getString(R.string.ml_finished_title), getString(R.string.ml_finished_text, n.format(total)), R.string.ml_public_finished)
+                    if (wasFirstIndex)
+                        Triple(
+                            getString(R.string.ml_finished_title),
+                            getString(R.string.ml_finished_text, n.format(total)),
+                            R.string.ml_public_finished,
+                        )
                     else return
-                Ending.Paused -> Triple(getString(R.string.ml_paused_title), getString(R.string.ml_paused_text, n.format(done), n.format(total)), R.string.ml_public_paused)
+                Ending.Paused ->
+                    Triple(
+                        getString(R.string.ml_paused_title),
+                        getString(R.string.ml_paused_text, n.format(done), n.format(total)),
+                        R.string.ml_public_paused,
+                    )
                 is Ending.Waiting ->
                     if (ending.reason == WaitReason.Thermal) {
-                        Triple(getString(R.string.ml_thermal_title), getString(R.string.ml_thermal_text, n.format(done), n.format(total)), R.string.ml_public_waiting)
+                        Triple(
+                            getString(R.string.ml_thermal_title),
+                            getString(R.string.ml_thermal_text, n.format(done), n.format(total)),
+                            R.string.ml_public_waiting,
+                        )
                     } else {
-                        Triple(getString(R.string.ml_waiting_charger_title), getString(R.string.ml_waiting_text, n.format(done), n.format(total)), R.string.ml_public_waiting)
+                        Triple(
+                            getString(R.string.ml_waiting_charger_title),
+                            getString(R.string.ml_waiting_text, n.format(done), n.format(total)),
+                            R.string.ml_public_waiting,
+                        )
                     }
             }
         notify(STATUS_ID, status(title, text, public))
     }
 
     private fun notify(id: Int, n: Notification) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) return
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(
+                    this,
+                    android.Manifest.permission.POST_NOTIFICATIONS,
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+            return
         NotificationManagerCompat.from(this).notify(id, n)
     }
 
@@ -158,8 +186,15 @@ class FinishNowService : Service() {
         val (done, total) = counts()
         val n = NumberFormat.getIntegerInstance()
         val text =
-            if (!s.firstIndexDone || s.charging) getString(R.string.ml_understanding_text_charging, n.format(done), n.format(total))
-            else getString(R.string.ml_understanding_text_battery, n.format(done), n.format(total), BATTERY_THRESHOLD)
+            if (!s.firstIndexDone || s.charging)
+                getString(R.string.ml_understanding_text_charging, n.format(done), n.format(total))
+            else
+                getString(
+                    R.string.ml_understanding_text_battery,
+                    n.format(done),
+                    n.format(total),
+                    BATTERY_THRESHOLD,
+                )
         val pause =
             PendingIntent.getService(
                 this,
@@ -209,7 +244,9 @@ class FinishNowService : Service() {
             .build()
     }
 
-    /** Tap target: the app's launch intent (deep link `gallery://settings/understanding` is TODO). */
+    /**
+     * Tap target: the app's launch intent (deep link `gallery://settings/understanding` is TODO).
+     */
     private fun launchIntent(): PendingIntent? =
         packageManager.getLaunchIntentForPackage(packageName)?.let {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
@@ -223,23 +260,37 @@ class FinishNowService : Service() {
         private const val STATUS_ID = 0x4c55_0002
         // TODO(wiring): read the user's threshold (Settings > Photo understanding).
         private const val BATTERY_THRESHOLD = 50
-        private val STOPPING = setOf(WaitReason.Charger, WaitReason.BatteryLow, WaitReason.PowerSaver, WaitReason.Thermal)
+        private val STOPPING =
+            setOf(
+                WaitReason.Charger,
+                WaitReason.BatteryLow,
+                WaitReason.PowerSaver,
+                WaitReason.Thermal,
+            )
 
         /** Starts Finish now. Must be called while the app is in the foreground (FGS rules). */
         fun start(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, FinishNowService::class.java).setAction(ACTION_START))
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, FinishNowService::class.java).setAction(ACTION_START),
+            )
         }
 
         fun ensureChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             if (nm.getNotificationChannel(CHANNEL) != null) return
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, context.getString(R.string.ml_channel_understanding), NotificationManager.IMPORTANCE_LOW).apply {
-                    description = context.getString(R.string.ml_channel_understanding_description)
-                    setShowBadge(false)
-                }
+                NotificationChannel(
+                        CHANNEL,
+                        context.getString(R.string.ml_channel_understanding),
+                        NotificationManager.IMPORTANCE_LOW,
+                    )
+                    .apply {
+                        description =
+                            context.getString(R.string.ml_channel_understanding_description)
+                        setShowBadge(false)
+                    }
             )
         }
     }
 }
-

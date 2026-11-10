@@ -45,12 +45,12 @@ private inline fun outcome(item: ClaimedItem, block: () -> BulkOutcome): BulkOut
     }
 
 /**
- * embed.image: grid-thumbnail bytes (decode lane) -> EmbeddingGemma vision (one invoke per
- * quantum; LiteRT-LM takes one image per call) -> 256-D int8 + sign bits appended to the index
- * WAL, fsynced once per batch before the runtime commits the ledger.
+ * embed.image: grid-thumbnail bytes (decode lane) -> EmbeddingGemma vision (one invoke per quantum;
+ * LiteRT-LM takes one image per call) -> 256-D int8 + sign bits appended to the index WAL, fsynced
+ * once per batch before the runtime commits the ledger.
  *
- * The ~100-175 ms vision invoke cannot fit the 30 ms Still cap, so in the foreground this node
- * only runs where calibration measured it under the cap (NPU builds); otherwise it waits for a
+ * The ~100-175 ms vision invoke cannot fit the 30 ms Still cap, so in the foreground this node only
+ * runs where calibration measured it under the cap (NPU builds); otherwise it waits for a
  * WorkManager / Finish-now window, exactly as section 1.4 prescribes.
  */
 class EmbedImageExecutor(
@@ -71,7 +71,9 @@ class EmbedImageExecutor(
     override fun predictedNanos(batch: Int): Long = itemNanos() * batch
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
-        val lease = scope.acquire(SlotIds.Semantic) ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
+        val lease =
+            scope.acquire(SlotIds.Semantic)
+                ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
         try {
             val probe = textProbe ?: computeProbe(scope).also { textProbe = it }
             val out = ArrayList<BulkOutcome>(items.size)
@@ -79,28 +81,62 @@ class EmbedImageExecutor(
                 out +=
                     outcome(item) {
                         val bytes =
-                            scope.quantum(QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.embed")) {
+                            scope.quantum(
+                                QuantumSpec.single(
+                                    QuantumKind.Decode,
+                                    Lane.Decode,
+                                    Priors.DECODE,
+                                    "decode.embed",
+                                )
+                            ) {
                                 images.encodedForEmbedding(item.asset)
                             }
                         val lanes =
-                            if (gpu) listOf(LaneCost(Lane.Gpu, itemNanos()), LaneCost(Lane.CpuLittle, Priors.IMAGE_CPU * 2))
+                            if (gpu)
+                                listOf(
+                                    LaneCost(Lane.Gpu, itemNanos()),
+                                    LaneCost(Lane.CpuLittle, Priors.IMAGE_CPU * 2),
+                                )
                             else listOf(LaneCost(Lane.CpuLittle, itemNanos()))
                         val raw =
-                            scope.quantum(QuantumSpec(QuantumKind.Invoke, lanes, "embed.image", costKey = "embed.image.bulk")) {
+                            scope.quantum(
+                                QuantumSpec(
+                                    QuantumKind.Invoke,
+                                    lanes,
+                                    "embed.image",
+                                    costKey = "embed.image.bulk",
+                                )
+                            ) {
                                 flight?.mark(item.fp.hex, "embed.image")
-                                synchronized(model) { model.embedImage(bytes) }.also { flight?.clear() }
+                                synchronized(model) { model.embedImage(bytes) }
+                                    .also { flight?.clear() }
                             }
-                        val v = app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims).toFloatArray()
+                        val v =
+                            app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims)
+                                .toFloatArray()
                         val seq = index.append(item.assetIds, v)
                         var cos = 0f
                         for (d in v.indices) cos += v[d] * probe[d]
                         val texty = item.asset.isScreenshot || cos > TEXT_PROBE_THRESHOLD
-                        val digest = digestOf { md -> for (x in v) md.update((x * 127f).toInt().toByte()) }
-                        BulkOutcome.Done(item.fp, NodeOutput(seq, digest, mapOf(AnalysisDag.FACT_TEXTY to if (texty) 1 else 0)))
+                        val digest = digestOf { md ->
+                            for (x in v) md.update((x * 127f).toInt().toByte())
+                        }
+                        BulkOutcome.Done(
+                            item.fp,
+                            NodeOutput(
+                                seq,
+                                digest,
+                                mapOf(AnalysisDag.FACT_TEXTY to if (texty) 1 else 0),
+                            ),
+                        )
                     }
             }
             // WAL before commit: one fsync per batch.
-            scope.quantum(QuantumSpec.single(QuantumKind.Commit, Lane.Decode, 3_000_000L, "vec.flush")) { index.flush() }
+            scope.quantum(
+                QuantumSpec.single(QuantumKind.Commit, Lane.Decode, 3_000_000L, "vec.flush")
+            ) {
+                index.flush()
+            }
             return out
         } finally {
             lease.close()
@@ -109,8 +145,17 @@ class EmbedImageExecutor(
 
     private suspend fun computeProbe(scope: QuantumScope): FloatArray {
         val raw =
-            scope.quantum(QuantumSpec.single(QuantumKind.Invoke, Lane.CpuLittle, Priors.TEXT_CPU, "embed.text")) {
-                synchronized(model) { model.embedText(EmbeddingGemmaSlot.DOCUMENT_PREFIX + TEXT_PROBE) }
+            scope.quantum(
+                QuantumSpec.single(
+                    QuantumKind.Invoke,
+                    Lane.CpuLittle,
+                    Priors.TEXT_CPU,
+                    "embed.text",
+                )
+            ) {
+                synchronized(model) {
+                    model.embedText(EmbeddingGemmaSlot.DOCUMENT_PREFIX + TEXT_PROBE)
+                }
             }
         return app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims).toFloatArray()
     }
@@ -131,17 +176,27 @@ class DetectObjectsExecutor(
 ) : BulkNodeExecutor {
     override val node: String = AnalysisDag.DETECT_OBJECTS
 
-    override fun predictedNanos(batch: Int): Long = costs.p95("detect.obj.bulk", Priors.DETECT * 2) * batch
+    override fun predictedNanos(batch: Int): Long =
+        costs.p95("detect.obj.bulk", Priors.DETECT * 2) * batch
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
-        val lease = scope.acquire(SlotIds.Objects) ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
+        val lease =
+            scope.acquire(SlotIds.Objects)
+                ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
         val size = model.inputSize
         val input = FloatPool.take(size * size * 3)
         try {
             return items.map { item ->
                 outcome(item) {
                     val lb =
-                        scope.quantum(QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.detect")) {
+                        scope.quantum(
+                            QuantumSpec.single(
+                                QuantumKind.Decode,
+                                Lane.Decode,
+                                Priors.DECODE,
+                                "decode.detect",
+                            )
+                        ) {
                             val bmp = images.decode(item.asset, size)
                             try {
                                 Tensors.letterboxRgb01(bmp, size, input)
@@ -151,7 +206,13 @@ class DetectObjectsExecutor(
                         }
                     val boxes =
                         scope.quantum(
-                            QuantumSpec.single(QuantumKind.Invoke, Lane.CpuLittle, predictedNanos(1), "detect.obj", costKey = "detect.obj.bulk")
+                            QuantumSpec.single(
+                                QuantumKind.Invoke,
+                                Lane.CpuLittle,
+                                predictedNanos(1),
+                                "detect.obj",
+                                costKey = "detect.obj.bulk",
+                            )
                         ) {
                             synchronized(model) { model.detect(input) }
                         }
@@ -167,17 +228,22 @@ class DetectObjectsExecutor(
                         }
                     }
                     // Early-cutoff digest: class set + boxes on a 1/50 grid (~IoU 0.95).
-                    val digest =
-                        digestOf { md ->
-                            for (b in boxes.sortedBy { it.classId * 10_000 + (lb.normX(b.x1) * 50).toInt() }) {
-                                md.update(b.classId.toByte())
-                                md.update((lb.normX(b.x1) * 50).toInt().toByte())
-                                md.update((lb.normY(b.y1) * 50).toInt().toByte())
-                                md.update((lb.normX(b.x2) * 50).toInt().toByte())
-                                md.update((lb.normY(b.y2) * 50).toInt().toByte())
-                            }
+                    val digest = digestOf { md ->
+                        for (b in
+                            boxes.sortedBy {
+                                it.classId * 10_000 + (lb.normX(it.x1) * 50).toInt()
+                            }) {
+                            md.update(b.classId.toByte())
+                            md.update((lb.normX(b.x1) * 50).toInt().toByte())
+                            md.update((lb.normY(b.y1) * 50).toInt().toByte())
+                            md.update((lb.normX(b.x2) * 50).toInt().toByte())
+                            md.update((lb.normY(b.y2) * 50).toInt().toByte())
                         }
-                    BulkOutcome.Done(item.fp, NodeOutput(null, digest, mapOf("objects" to boxes.size)))
+                    }
+                    BulkOutcome.Done(
+                        item.fp,
+                        NodeOutput(null, digest, mapOf("objects" to boxes.size)),
+                    )
                 }
             }
         } finally {
@@ -200,14 +266,23 @@ class DetectFacesExecutor(
         items.map { item ->
             outcome(item) {
                 val faces =
-                    tasks.detectFaces(scope, item.asset) ?: return@outcome BulkOutcome.Skip(item.fp, "model_absent")
+                    tasks.detectFaces(scope, item.asset)
+                        ?: return@outcome BulkOutcome.Skip(item.fp, "model_absent")
                 val minSide = MIN_FACE_PX / maxOf(item.asset.width, item.asset.height, 1).toFloat()
                 val good =
-                    faces.filter { (it.box[2] - it.box[0]) >= minSide && (it.box[3] - it.box[1]) >= minSide }
+                    faces
+                        .filter {
+                            (it.box[2] - it.box[0]) >= minSide && (it.box[3] - it.box[1]) >= minSide
+                        }
                         .take(AndroidTaskExecutor.MAX_FACES)
                 blobs.write(node, item.fp) { FaceBlobs.write(it, good) }
-                val digest = digestOf { md -> for (f in good) for (v in f.box) md.update((v * 50).toInt().toByte()) }
-                BulkOutcome.Done(item.fp, NodeOutput(null, digest, mapOf(AnalysisDag.FACT_FACES to good.size)))
+                val digest = digestOf { md ->
+                    for (f in good) for (v in f.box) md.update((v * 50).toInt().toByte())
+                }
+                BulkOutcome.Done(
+                    item.fp,
+                    NodeOutput(null, digest, mapOf(AnalysisDag.FACT_FACES to good.size)),
+                )
             }
         }
 
@@ -228,40 +303,77 @@ class EmbedFacesExecutor(
     override fun predictedNanos(batch: Int): Long = Priors.FACE_EMBED * 3 * batch
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
-        val lease = scope.acquire(SlotIds.FaceEmbed) ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
+        val lease =
+            scope.acquire(SlotIds.FaceEmbed)
+                ?: return items.map { BulkOutcome.Skip(it.fp, "model_absent") }
         try {
-            val out =
-                items.map { item ->
-                    outcome(item) {
-                        val faces =
-                            blobs.read(AnalysisDag.DETECT_FACES, item.fp) { FaceBlobs.read(it) }
-                                ?: return@outcome BulkOutcome.Fail(item.fp, false, "faces_missing")
-                        val crops =
-                            scope.quantum(QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE * 2, "decode.faces")) {
-                                val bmp: Bitmap = images.decode(item.asset, 1600)
-                                try {
-                                    faces.map { f ->
-                                        val lm = FloatArray(10) { i -> f.landmarks[i] * if (i % 2 == 0) bmp.width else bmp.height }
-                                        FloatArray(3 * 112 * 112).also { Tensors.alignedFace(bmp, lm, it) }
+            val out = items.map { item ->
+                outcome(item) {
+                    val faces =
+                        blobs.read(AnalysisDag.DETECT_FACES, item.fp) { FaceBlobs.read(it) }
+                            ?: return@outcome BulkOutcome.Fail(item.fp, false, "faces_missing")
+                    val crops =
+                        scope.quantum(
+                            QuantumSpec.single(
+                                QuantumKind.Decode,
+                                Lane.Decode,
+                                Priors.DECODE * 2,
+                                "decode.faces",
+                            )
+                        ) {
+                            val bmp: Bitmap = images.decode(item.asset, 1600)
+                            try {
+                                faces.map { f ->
+                                    val lm =
+                                        FloatArray(10) { i ->
+                                            f.landmarks[i] *
+                                                if (i % 2 == 0) bmp.width else bmp.height
+                                        }
+                                    FloatArray(3 * 112 * 112).also {
+                                        Tensors.alignedFace(bmp, lm, it)
                                     }
-                                } finally {
-                                    bmp.recycle()
                                 }
+                            } finally {
+                                bmp.recycle()
                             }
-                        var last = -1L
-                        val md = MessageDigest.getInstance("SHA-256")
-                        crops.forEachIndexed { i, crop ->
-                            val v =
-                                scope.quantum(QuantumSpec.single(QuantumKind.Invoke, Lane.CpuLittle, Priors.FACE_EMBED, "face.embed", costKey = "face.embed")) {
-                                    synchronized(model) { model.embed(crop) }
-                                }
-                            for (x in v) md.update((x * 127f).toInt().toByte())
-                            last = index.append(item.assetIds.map { AndroidTaskExecutor.faceKey(it, i) }, v)
                         }
-                        BulkOutcome.Done(item.fp, NodeOutput(last.takeIf { it >= 0 }, NodeKeys.hex(md.digest(), 12), mapOf(AnalysisDag.FACT_FACES to crops.size)))
+                    var last = -1L
+                    val md = MessageDigest.getInstance("SHA-256")
+                    crops.forEachIndexed { i, crop ->
+                        val v =
+                            scope.quantum(
+                                QuantumSpec.single(
+                                    QuantumKind.Invoke,
+                                    Lane.CpuLittle,
+                                    Priors.FACE_EMBED,
+                                    "face.embed",
+                                    costKey = "face.embed",
+                                )
+                            ) {
+                                synchronized(model) { model.embed(crop) }
+                            }
+                        for (x in v) md.update((x * 127f).toInt().toByte())
+                        last =
+                            index.append(
+                                item.assetIds.map { AndroidTaskExecutor.faceKey(it, i) },
+                                v,
+                            )
                     }
+                    BulkOutcome.Done(
+                        item.fp,
+                        NodeOutput(
+                            last.takeIf { it >= 0 },
+                            NodeKeys.hex(md.digest(), 12),
+                            mapOf(AnalysisDag.FACT_FACES to crops.size),
+                        ),
+                    )
                 }
-            scope.quantum(QuantumSpec.single(QuantumKind.Commit, Lane.Decode, 3_000_000L, "vec.flush")) { index.flush() }
+            }
+            scope.quantum(
+                QuantumSpec.single(QuantumKind.Commit, Lane.Decode, 3_000_000L, "vec.flush")
+            ) {
+                index.flush()
+            }
             return out
         } finally {
             lease.close()

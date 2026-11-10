@@ -1,0 +1,76 @@
+package app.luma.core.data
+
+import app.luma.core.database.LumaDatabase
+import androidx.room3.RoomRawQuery
+import androidx.room3.withReadTransaction
+import app.luma.core.common.Dispatcher
+import app.luma.core.common.LumaDispatcher
+import app.luma.core.model.MediaId
+import app.luma.core.model.MediaItem
+import app.luma.core.model.ViewerOrigin
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+
+/** Bidirectional bounded pages in the opening task's order, returned in display order. */
+interface ViewerNeighborsRepository {
+    suspend fun neighbours(origin: ViewerOrigin, anchor: MediaId, before: Boolean, count: Int): List<MediaItem>
+}
+
+@Inject
+@ContributesBinding(AppScope::class)
+class CatalogViewerNeighborsRepository(private val db: LumaDatabase, @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher) : ViewerNeighborsRepository {
+    override suspend fun neighbours(origin: ViewerOrigin, anchor: MediaId, before: Boolean, count: Int): List<MediaItem> = withContext(io) {
+        val shape = shape(origin) ?: return@withContext emptyList()
+        val limit = count.coerceIn(0, 48)
+        if (limit == 0) return@withContext emptyList()
+        db.withReadTransaction {
+            val dao = db.mediaDao()
+            // Membership and visibility are checked in the SAME origin as the next page.
+            val center = dao.timeline(RoomRawQuery("${shape.select} AND m.id = ? LIMIT 1") { statement ->
+                var p = 1
+                shape.owner?.let { statement.bindLong(p++, it) }
+                statement.bindLong(p, anchor.value)
+            }).firstOrNull() ?: return@withReadTransaction emptyList()
+            val keys = if (shape.dayOrder) "(${shape.day}, ${shape.key}, m.id)" else "(${shape.key}, m.id)"
+            val placeholders = if (shape.dayOrder) "(?, ?, ?)" else "(?, ?)"
+            val order = if (before) "ASC" else "DESC"
+            val comparison = if (before) ">" else "<"
+            val orderKeys = if (shape.dayOrder) "${shape.day} $order, ${shape.key} $order, m.id $order" else "${shape.key} $order, m.id $order"
+            val rows = dao.timeline(RoomRawQuery("${shape.select} AND $keys $comparison $placeholders ORDER BY $orderKeys LIMIT ?") { statement ->
+                var p = 1
+                shape.owner?.let { statement.bindLong(p++, it) }
+                if (shape.dayOrder) statement.bindLong(p++, center.day.toLong())
+                statement.bindLong(p++, center.sortKey)
+                statement.bindLong(p++, center.id)
+                statement.bindLong(p, limit.toLong())
+            })
+            if (rows.isEmpty()) return@withReadTransaction emptyList()
+            val ordered = if (before) rows.asReversed() else rows
+            val items = dao.byIds(rows.map { it.id }).associateBy { it.id }
+            ordered.mapNotNull { items[it.id]?.toModel() }
+        }
+    }
+
+    private data class Shape(val select: String, val key: String, val day: String, val dayOrder: Boolean = false, val owner: Long? = null)
+
+    private fun shape(origin: ViewerOrigin): Shape? {
+        val sort = when (origin) {
+            is ViewerOrigin.All -> origin.sort
+            is ViewerOrigin.Folder -> origin.sort
+            else -> app.luma.core.model.MediaSort.Taken
+        }
+        val key = "m." + arrayOf("sort_taken", "date_added", "date_modified")[sort.ordinal]
+        val day = "m." + arrayOf("day_taken", "day_added", "day_modified")[sort.ordinal]
+        val cells = "m.id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees"
+        return when (origin) {
+            is ViewerOrigin.All -> Shape("SELECT $cells, $key AS sort_key, $day AS day FROM media m WHERE m.accessible = 1 AND m.hidden = 0", key, day, true)
+            is ViewerOrigin.Folder -> Shape("SELECT $cells, $key AS sort_key, $day AS day FROM media m WHERE m.folder_id = ? AND m.accessible = 1 AND (m.hidden & 1) = 0", key, day, owner = origin.id)
+            is ViewerOrigin.Collection -> Shape("SELECT $cells, cm.sort_key AS sort_key, m.day_taken AS day FROM collection_members cm JOIN media m ON m.id = cm.media_id JOIN collections c ON c.id = cm.collection_id WHERE cm.collection_id = ? AND c.kind = 0 AND m.accessible = 1 AND m.hidden = 0", "cm.sort_key", "m.day_taken", owner = origin.id)
+            // Live collections / search require a durable frozen result-order context.
+            is ViewerOrigin.Person, ViewerOrigin.Single -> null
+        }
+    }
+}

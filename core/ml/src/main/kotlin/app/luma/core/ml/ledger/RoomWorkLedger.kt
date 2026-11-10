@@ -16,11 +16,12 @@ import app.luma.core.ml.scheduler.WorkLedger
 import app.luma.core.ml.scheduler.WorkState
 
 /**
- * Room-backed [WorkLedger] with the exact semantics of `InMemoryLedger` (the scheduler's
- * simulation tests are the specification). Every multi-row change is one write transaction, so
- * a crash leaves either the old or the new state, never half of it.
+ * Room-backed [WorkLedger] with the exact semantics of `InMemoryLedger` (the scheduler's simulation
+ * tests are the specification). Every multi-row change is one write transaction, so a crash leaves
+ * either the old or the new state, never half of it.
  */
-class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = WallClock.System) : WorkLedger {
+class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = WallClock.System) :
+    WorkLedger {
     private val dao = db.ledgerDao()
 
     override suspend fun upsertAssets(items: List<BulkItem>) {
@@ -30,7 +31,10 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
             dao.upsertAssets(
                 items.map { b ->
                     val old = existing[b.asset.id.value]
-                    val changed = old == null || old.revision != b.asset.revision || old.sizeBytes != b.asset.sizeBytes
+                    val changed =
+                        old == null ||
+                            old.revision != b.asset.revision ||
+                            old.sizeBytes != b.asset.sizeBytes
                     b.asset.toEntity(
                         rank = if (old == null) b.rank else minOf(old.rank, b.rank),
                         fp = if (changed) null else old?.fp,
@@ -41,12 +45,15 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         }
     }
 
-    override suspend fun claimUnfingerprinted(limit: Int, leaseUntilMillis: Long, nowMillis: Long): List<BulkItem> =
-        db.withWriteTransaction {
-            val rows = dao.unfingerprinted(nowMillis, limit)
-            if (rows.isNotEmpty()) dao.leaseFingerprints(rows.map { it.assetId }, leaseUntilMillis)
-            rows.map { BulkItem(it.toRef(), it.rank) }
-        }
+    override suspend fun claimUnfingerprinted(
+        limit: Int,
+        leaseUntilMillis: Long,
+        nowMillis: Long,
+    ): List<BulkItem> = db.withWriteTransaction {
+        val rows = dao.unfingerprinted(nowMillis, limit)
+        if (rows.isNotEmpty()) dao.leaseFingerprints(rows.map { it.assetId }, leaseUntilMillis)
+        rows.map { BulkItem(it.toRef(), it.rank) }
+    }
 
     override suspend fun setFingerprint(asset: AssetId, revision: Long, fp: ContentFp) {
         dao.setFingerprint(asset.value, revision, fp.hex)
@@ -63,28 +70,60 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
                     if (s.rank < cur.rank) rows += cur.copy(rank = s.rank)
                     continue
                 }
-                rows += WorkItemEntity(s.fp.hex, s.node, s.nodeKey, WorkState.Queued.code, null, 0, 0, 0, null, null, s.rank, now)
+                rows +=
+                    WorkItemEntity(
+                        s.fp.hex,
+                        s.node,
+                        s.nodeKey,
+                        WorkState.Queued.code,
+                        null,
+                        0,
+                        0,
+                        0,
+                        null,
+                        null,
+                        s.rank,
+                        now,
+                    )
             }
             if (rows.isNotEmpty()) dao.upsertItems(rows)
         }
     }
 
-    override suspend fun claim(node: String, limit: Int, leaseUntilMillis: Long, nowMillis: Long): List<ClaimedItem> =
-        db.withWriteTransaction {
-            val ready = dao.ready(node, nowMillis, limit)
-            if (ready.isEmpty()) return@withWriteTransaction emptyList()
-            dao.markRunning(node, ready.map { it.assetFp }, leaseUntilMillis, nowMillis)
-            ready.mapNotNull { w ->
-                val first = dao.firstAssetFor(w.assetFp) ?: return@mapNotNull null
-                ClaimedItem(ContentFp(w.assetFp), node, w.nodeKey, first.toRef(), dao.assetsFor(w.assetFp), w.rank)
-            }
+    override suspend fun claim(
+        node: String,
+        limit: Int,
+        leaseUntilMillis: Long,
+        nowMillis: Long,
+    ): List<ClaimedItem> = db.withWriteTransaction {
+        val ready = dao.ready(node, nowMillis, limit)
+        if (ready.isEmpty()) return@withWriteTransaction emptyList()
+        dao.markRunning(node, ready.map { it.assetFp }, leaseUntilMillis, nowMillis)
+        ready.mapNotNull { w ->
+            val first = dao.firstAssetFor(w.assetFp) ?: return@mapNotNull null
+            ClaimedItem(
+                ContentFp(w.assetFp),
+                node,
+                w.nodeKey,
+                first.toRef(),
+                dao.assetsFor(w.assetFp),
+                w.rank,
+            )
         }
+    }
 
     override suspend fun complete(completions: List<Completion>) {
         if (completions.isEmpty()) return
         val now = wall.millis()
         db.withWriteTransaction {
-            for (c in completions) dao.complete(c.fp.hex, c.node, c.nodeKey, c.payloadRef, c.outDigest, now)
+            for (c in completions) dao.complete(
+                c.fp.hex,
+                c.node,
+                c.nodeKey,
+                c.payloadRef,
+                c.outDigest,
+                now,
+            )
         }
     }
 
@@ -93,8 +132,28 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         db.withWriteTransaction {
             val cur = dao.item(fp.hex, node)
             val row =
-                (cur ?: WorkItemEntity(fp.hex, node, nodeKey, WorkState.Skipped.code, reason, 0, 0, 0, null, null, Int.MAX_VALUE, now))
-                    .copy(nodeKey = nodeKey, state = WorkState.Skipped.code, skipReason = reason, leaseUntil = 0, updatedAt = now)
+                (cur
+                        ?: WorkItemEntity(
+                            fp.hex,
+                            node,
+                            nodeKey,
+                            WorkState.Skipped.code,
+                            reason,
+                            0,
+                            0,
+                            0,
+                            null,
+                            null,
+                            Int.MAX_VALUE,
+                            now,
+                        ))
+                    .copy(
+                        nodeKey = nodeKey,
+                        state = WorkState.Skipped.code,
+                        skipReason = reason,
+                        leaseUntil = 0,
+                        updatedAt = now,
+                    )
             dao.upsertItems(listOf(row))
         }
     }
@@ -110,7 +169,17 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
                     attempts >= LedgerPolicy.MAX_ATTEMPTS -> WorkState.Failed
                     else -> WorkState.Queued
                 }
-            dao.upsertItems(listOf(cur.copy(state = next.code, attempts = attempts, crashes = crashes, leaseUntil = 0, updatedAt = wall.millis())))
+            dao.upsertItems(
+                listOf(
+                    cur.copy(
+                        state = next.code,
+                        attempts = attempts,
+                        crashes = crashes,
+                        leaseUntil = 0,
+                        updatedAt = wall.millis(),
+                    )
+                )
+            )
             next
         }
 
@@ -118,9 +187,11 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         dao.release(fp.hex, node)
     }
 
-    override suspend fun get(fp: ContentFp, node: String): WorkItem? = dao.item(fp.hex, node)?.toItem()
+    override suspend fun get(fp: ContentFp, node: String): WorkItem? =
+        dao.item(fp.hex, node)?.toItem()
 
-    override suspend fun fingerprintOf(asset: AssetId): ContentFp? = dao.fingerprintOf(asset.value)?.let { ContentFp(it) }
+    override suspend fun fingerprintOf(asset: AssetId): ContentFp? =
+        dao.fingerprintOf(asset.value)?.let { ContentFp(it) }
 
     override suspend fun assetsFor(fp: ContentFp): List<Long> = dao.assetsFor(fp.hex)
 
@@ -175,7 +246,19 @@ private fun AssetRef.toEntity(rank: Int, fp: String?, fpLease: Long) =
     )
 
 private fun MlAssetEntity.toRef() =
-    AssetRef(AssetId(assetId), uri, revision, sizeBytes, modifiedMillis, orientation, mime, thumb, screenshot, width, height)
+    AssetRef(
+        AssetId(assetId),
+        uri,
+        revision,
+        sizeBytes,
+        modifiedMillis,
+        orientation,
+        mime,
+        thumb,
+        screenshot,
+        width,
+        height,
+    )
 
 private fun WorkItemEntity.toItem() =
     WorkItem(

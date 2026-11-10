@@ -18,8 +18,8 @@ object LiveRings {
 }
 
 /**
- * Ring of `(totalUs, overrunUs, UiContext)` packed in one long:
- * `ctx(16) shl 48 | overrunUs(24) shl 24 | totalUs(24)`. Both times saturate at 16.7 s.
+ * Ring of `(totalUs, overrunUs, UiContext)` packed in one long: `ctx(16) shl 48 | overrunUs(24) shl
+ * 24 | totalUs(24)`. Both times saturate at 16.7 s.
  */
 class FrameRing(val capacity: Int) {
     private val data = AtomicLongArray(capacity)
@@ -68,7 +68,8 @@ class FrameRing(val capacity: Int) {
 
         @JvmStatic fun mode(packed: Long): Int = ((packed ushr 48) and 0xFF).toInt()
 
-        private fun clamp24(v: Long): Long = if (v < 0L) 0L else if (v > 0xFF_FFFFL) 0xFF_FFFFL else v
+        private fun clamp24(v: Long): Long =
+            if (v < 0L) 0L else if (v > 0xFF_FFFFL) 0xFF_FFFFL else v
     }
 }
 
@@ -114,8 +115,8 @@ class LaneRing(val capacity: Int) {
 
     /**
      * Copies records with sequence >= [sinceSeq] (at most `out.size / 3`) into [out] as triples and
-     * returns how many. Lapped records are skipped: the first copied record is
-     * `max(sinceSeq, nextSeq - capacity)`. [LaneBatch.firstSeq] reports where the copy began.
+     * returns how many. Lapped records are skipped: the first copied record is `max(sinceSeq,
+     * nextSeq - capacity)`. [LaneBatch.firstSeq] reports where the copy began.
      */
     fun readSince(sinceSeq: Long, out: LaneBatch): Int {
         val h = head

@@ -72,9 +72,11 @@ interface LibraryDao {
     )
     fun observeCollections(): Flow<List<CollectionRow>>
 
-    @Query("$COLLECTION_SELECT WHERE c.id = :id") fun observeCollection(id: Long): Flow<CollectionRow?>
+    @Query("$COLLECTION_SELECT WHERE c.id = :id")
+    fun observeCollection(id: Long): Flow<CollectionRow?>
 
-    @Query("SELECT * FROM collections WHERE id = :id") suspend fun collection(id: Long): CollectionEntity?
+    @Query("SELECT * FROM collections WHERE id = :id")
+    suspend fun collection(id: Long): CollectionEntity?
 
     @Insert suspend fun insertCollection(collection: CollectionEntity): Long
 
@@ -85,7 +87,9 @@ interface LibraryDao {
     @Query("UPDATE collections SET updated_at = :now WHERE id = :id")
     suspend fun touch(id: Long, now: Long)
 
-    @Query("UPDATE collections SET item_count = :count, cover_media_id = :cover WHERE id = :id AND kind = 1")
+    @Query(
+        "UPDATE collections SET item_count = :count, cover_media_id = :cover WHERE id = :id AND kind = 1"
+    )
     suspend fun setLiveSummary(id: Long, count: Int, cover: Long?)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -103,10 +107,14 @@ interface LibraryDao {
     @Query("DELETE FROM collection_members WHERE collection_id = :id")
     suspend fun deleteAllMembers(id: Long)
 
-    @Query("SELECT collection_id FROM collection_members WHERE media_id = :mediaId ORDER BY collection_id")
+    @Query(
+        "SELECT collection_id FROM collection_members WHERE media_id = :mediaId ORDER BY collection_id"
+    )
     fun observeCollectionsOf(mediaId: Long): Flow<List<Long>>
 
-    @Query("SELECT collection_id FROM collection_members WHERE media_id = :mediaId ORDER BY collection_id")
+    @Query(
+        "SELECT collection_id FROM collection_members WHERE media_id = :mediaId ORDER BY collection_id"
+    )
     suspend fun collectionsOf(mediaId: Long): List<Long>
 
     /** Member page; built by the data layer with row-value keyset SQL. */
@@ -125,7 +133,8 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFavorites(favorites: List<FavoriteEntity>)
 
-    @Query("DELETE FROM favorites WHERE media_id IN (:ids)") suspend fun deleteFavorites(ids: List<Long>)
+    @Query("DELETE FROM favorites WHERE media_id IN (:ids)")
+    suspend fun deleteFavorites(ids: List<Long>)
 
     @RawQuery suspend fun favoritesPage(query: RoomRawQuery): List<FavoriteEntity>
 
@@ -148,13 +157,15 @@ interface LibraryDao {
 
     @Upsert suspend fun upsertTrash(rows: List<TrashEntity>)
 
-    @Query("SELECT * FROM trash WHERE media_id IN (:ids)") suspend fun trashRows(ids: List<Long>): List<TrashEntity>
+    @Query("SELECT * FROM trash WHERE media_id IN (:ids)")
+    suspend fun trashRows(ids: List<Long>): List<TrashEntity>
 
     @Query("SELECT media_id FROM trash") suspend fun allTrashIds(): List<Long>
 
     @Query("DELETE FROM trash WHERE media_id IN (:ids)") suspend fun deleteTrash(ids: List<Long>)
 
-    @Query("UPDATE trash SET confirmed = 1 WHERE media_id IN (:ids)") suspend fun confirmTrash(ids: List<Long>)
+    @Query("UPDATE trash SET confirmed = 1 WHERE media_id IN (:ids)")
+    suspend fun confirmTrash(ids: List<Long>)
 
     @Query("SELECT * FROM trash WHERE expires_at <= :now ORDER BY expires_at LIMIT :limit")
     suspend fun expiredTrash(now: Long, limit: Int): List<TrashEntity>
@@ -170,7 +181,8 @@ interface LibraryDao {
     @Query("SELECT * FROM move_items WHERE op_id = :opId ORDER BY media_id")
     suspend fun moveItems(opId: Long): List<MoveItemEntity>
 
-    @Query("SELECT * FROM move_ops WHERE state = 0 ORDER BY id") suspend fun runningMoveOps(): List<MoveOpEntity>
+    @Query("SELECT * FROM move_ops WHERE state = 0 ORDER BY id")
+    suspend fun runningMoveOps(): List<MoveOpEntity>
 
     @Query("SELECT * FROM move_ops WHERE id = :id") suspend fun moveOp(id: Long): MoveOpEntity?
 
@@ -178,7 +190,9 @@ interface LibraryDao {
     suspend fun finishMoveOp(id: Long, now: Long)
 
     /** History is kept, bounded: finished ops older than [before] are dropped. */
-    @Query("DELETE FROM move_items WHERE op_id IN (SELECT id FROM move_ops WHERE state = 1 AND finished_at < :before)")
+    @Query(
+        "DELETE FROM move_items WHERE op_id IN (SELECT id FROM move_ops WHERE state = 1 AND finished_at < :before)"
+    )
     suspend fun pruneMoveItems(before: Long)
 
     @Query("DELETE FROM move_ops WHERE state = 1 AND finished_at < :before")

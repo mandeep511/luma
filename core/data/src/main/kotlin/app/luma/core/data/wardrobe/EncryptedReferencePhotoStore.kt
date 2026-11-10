@@ -1,6 +1,8 @@
 package app.luma.core.data.wardrobe
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.room3.withWriteTransaction
 import app.luma.core.common.ApplicationScope
 import app.luma.core.common.Dispatcher
@@ -80,9 +82,11 @@ class TinkReferenceCipher(private val context: Context) : ReferenceCipher {
             .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
     }
 
-    override fun encrypt(plain: ByteArray, associatedData: ByteArray): ByteArray = aead.encrypt(plain, associatedData)
+    override fun encrypt(plain: ByteArray, associatedData: ByteArray): ByteArray =
+        aead.encrypt(plain, associatedData)
 
-    override fun decrypt(cipher: ByteArray, associatedData: ByteArray): ByteArray = aead.decrypt(cipher, associatedData)
+    override fun decrypt(cipher: ByteArray, associatedData: ByteArray): ByteArray =
+        aead.decrypt(cipher, associatedData)
 
     private companion object {
         const val KEYSET_NAME = "luma_reference_keyset"
@@ -138,12 +142,18 @@ class EncryptedReferencePhotoStore(
             .distinctUntilChanged()
             .flatMapLatest { consent ->
                 if (consent != FaceGroupingConsent.Granted) flowOf(emptyList())
-                else db.peopleDao().observeMe().map { me -> if (me == null) emptyList() else suggestions(me.id, slot) }
+                else
+                    db.peopleDao().observeMe().map { me ->
+                        if (me == null) emptyList() else suggestions(me.id, slot)
+                    }
             }
             .distinctUntilChanged()
             .flowOn(io)
 
-    private suspend fun suggestions(personId: Long, slot: ReferenceSlot): List<ReferenceSuggestion> {
+    private suspend fun suggestions(
+        personId: Long,
+        slot: ReferenceSlot,
+    ): List<ReferenceSuggestion> {
         val faces = db.peopleDao().facesOf(listOf(personId)).filter { (it.quality ?: 0f) > 0f }
         if (faces.isEmpty()) return emptyList()
         val media = faces.map { it.mediaId }.distinct().take(MAX_CANDIDATES)
@@ -167,25 +177,45 @@ class EncryptedReferencePhotoStore(
             .map { (f, _) ->
                 val row = rows.getValue(f.mediaId)
                 val parts = ArrayList<String>(4)
-                parts += when (slot) {
-                    ReferenceSlot.FullBody -> "Full body"
-                    ReferenceSlot.Face -> "Close-up"
-                    ReferenceSlot.SecondAngle -> "Another angle"
-                }
+                parts +=
+                    when (slot) {
+                        ReferenceSlot.FullBody -> "Full body"
+                        ReferenceSlot.Face -> "Close-up"
+                        ReferenceSlot.SecondAngle -> "Another angle"
+                    }
                 if (f.frontal) parts += "facing camera"
                 if (f.sharp) parts += "sharp"
-                parts += fmt.format(Instant.ofEpochMilli(row.sortKey.coerceAtLeast(0)).atZone(ZoneId.systemDefault()))
-                ReferenceSuggestion(MediaId(row.id), row.uri, row.revision, slot, parts.joinToString(" · "))
+                parts +=
+                    fmt.format(
+                        Instant.ofEpochMilli(row.sortKey.coerceAtLeast(0))
+                            .atZone(ZoneId.systemDefault())
+                    )
+                ReferenceSuggestion(
+                    MediaId(row.id),
+                    row.uri,
+                    row.revision,
+                    slot,
+                    parts.joinToString(" · "),
+                )
             }
     }
 
-    override suspend fun importFromLibrary(mediaId: MediaId, slot: ReferenceSlot, crop: NormBox?): Outcome<ReferencePhotoId> =
+    override suspend fun importFromLibrary(
+        mediaId: MediaId,
+        slot: ReferenceSlot,
+        crop: NormBox?,
+    ): Outcome<ReferencePhotoId> =
         withContext(io) {
-            val media = db.mediaDao().byId(mediaId.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val media =
+                db.mediaDao().byId(mediaId.value)
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
             import(media.uri, slot, crop, faceSource = mediaId)
         }
 
-    override suspend fun importCapture(captureUri: String, slot: ReferenceSlot): Outcome<ReferencePhotoId> =
+    override suspend fun importCapture(
+        captureUri: String,
+        slot: ReferenceSlot,
+    ): Outcome<ReferencePhotoId> =
         withContext(io) {
             val result = import(captureUri, slot, crop = null, faceSource = null)
             // The capture temp file is app-private; never keep a second unencrypted copy.
@@ -195,31 +225,36 @@ class EncryptedReferencePhotoStore(
             result
         }
 
-    private suspend fun import(uri: String, slot: ReferenceSlot, crop: NormBox?, faceSource: MediaId?): Outcome<ReferencePhotoId> {
-        val image = recoder.recode(uri, crop, MAX_EDGE, EncodeFormat.Jpeg, quality = 92)
-            ?: return Outcome.Failure(LumaError.Io("could not read the photo"))
+    private suspend fun import(
+        uri: String,
+        slot: ReferenceSlot,
+        crop: NormBox?,
+        faceSource: MediaId?,
+    ): Outcome<ReferencePhotoId> {
+        val image =
+            recoder.recode(uri, crop, MAX_EDGE, EncodeFormat.Jpeg, quality = 92)
+                ?: return Outcome.Failure(LumaError.Io("could not read the photo"))
         return guarded {
             val now = clock.now()
             val revision = now
-            val id =
-                db.withWriteTransaction {
-                    val replaced = dao.referencesInSlot(slot.ordinal)
-                    for (r in replaced) dao.updateReference(r.copy(removedAtMillis = now))
-                    dao.insertReference(
-                        ReferencePhotoEntity(
-                            slot = slot.ordinal,
-                            revision = revision,
-                            width = image.widthPx,
-                            height = image.heightPx,
-                            fileName = "pending",
-                            checksJson = null,
-                            blocked = false,
-                            createdAtMillis = now,
-                            updatedAtMillis = now,
-                            removedAtMillis = null,
-                        )
+            val id = db.withWriteTransaction {
+                val replaced = dao.referencesInSlot(slot.ordinal)
+                for (r in replaced) dao.updateReference(r.copy(removedAtMillis = now))
+                dao.insertReference(
+                    ReferencePhotoEntity(
+                        slot = slot.ordinal,
+                        revision = revision,
+                        width = image.widthPx,
+                        height = image.heightPx,
+                        fileName = "pending",
+                        checksJson = null,
+                        blocked = false,
+                        createdAtMillis = now,
+                        updatedAtMillis = now,
+                        removedAtMillis = null,
                     )
-                }
+                )
+            }
             val fileName = "$id-$revision.bin"
             writeEncrypted(fileName, image.bytes, ad(id, revision))
             val row = dao.reference(id)!!.copy(fileName = fileName)
@@ -232,7 +267,8 @@ class EncryptedReferencePhotoStore(
 
     override suspend fun recheck(id: ReferencePhotoId): Outcome<Unit> =
         withContext(io) {
-            val row = dao.reference(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val row =
+                dao.reference(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
             runChecks(row, faceSource = null)
             Outcome.Success(Unit)
         }
@@ -245,26 +281,56 @@ class EncryptedReferencePhotoStore(
     private suspend fun runChecks(row: ReferencePhotoEntity, faceSource: MediaId?) {
         val checks = ArrayList<ReferenceCheckResult>(4)
         val longEdge = maxOf(row.width, row.height)
-        checks += ReferenceCheckResult(ReferenceCheck.Resolution, longEdge >= GOOD_EDGE, if (longEdge >= GOOD_EDGE) null else "Try a sharper, larger photo")
+        checks +=
+            ReferenceCheckResult(
+                ReferenceCheck.Resolution,
+                longEdge >= GOOD_EDGE,
+                if (longEdge >= GOOD_EDGE) null else "Try a sharper, larger photo",
+            )
         var blocked = longEdge < MIN_EDGE
         val faces: List<FaceDetection>? = faceSource?.let { ml.detectFaces(it) }
         if (faces != null) {
-            checks += ReferenceCheckResult(ReferenceCheck.FaceVisible, faces.isNotEmpty(), if (faces.isEmpty()) "Retake" else null)
-            checks += ReferenceCheckResult(ReferenceCheck.SinglePerson, faces.size == 1, if (faces.size > 1) "Crop to you" else null)
+            checks +=
+                ReferenceCheckResult(
+                    ReferenceCheck.FaceVisible,
+                    faces.isNotEmpty(),
+                    if (faces.isEmpty()) "Retake" else null,
+                )
+            checks +=
+                ReferenceCheckResult(
+                    ReferenceCheck.SinglePerson,
+                    faces.size == 1,
+                    if (faces.size > 1) "Crop to you" else null,
+                )
             if (ReferenceSlot.entries.getOrNull(row.slot) == ReferenceSlot.FullBody) {
                 val small = faces.firstOrNull()?.let { it.box.height < 0.22f } ?: false
-                checks += ReferenceCheckResult(ReferenceCheck.WholeBody, small, if (small) null else "Step back so your whole body is in frame")
+                checks +=
+                    ReferenceCheckResult(
+                        ReferenceCheck.WholeBody,
+                        small,
+                        if (small) null else "Step back so your whole body is in frame",
+                    )
             }
             blocked = blocked || faces.isEmpty()
         }
         val current = dao.reference(row.id) ?: return
-        dao.updateReference(current.copy(checksJson = ReferenceChecksCodec.encode(checks), blocked = blocked, updatedAtMillis = clock.now()))
+        dao.updateReference(
+            current.copy(
+                checksJson = ReferenceChecksCodec.encode(checks),
+                blocked = blocked,
+                updatedAtMillis = clock.now(),
+            )
+        )
     }
 
-    override suspend fun remove(id: ReferencePhotoId, alsoDeletePreviews: Boolean): Outcome<UndoToken> =
+    override suspend fun remove(
+        id: ReferencePhotoId,
+        alsoDeletePreviews: Boolean,
+    ): Outcome<UndoToken> =
         withContext(io) {
-            val row = dao.reference(id.value)?.takeIf { it.removedAtMillis == null }
-                ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val row =
+                dao.reference(id.value)?.takeIf { it.removedAtMillis == null }
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 dao.updateReference(row.copy(removedAtMillis = clock.now()))
                 if (alsoDeletePreviews) {
@@ -278,15 +344,20 @@ class EncryptedReferencePhotoStore(
                 }
                 schedulePurge()
                 undo.register(OWNER) {
-                    val current = dao.reference(row.id) ?: throw java.io.IOException("already purged")
+                    val current =
+                        dao.reference(row.id) ?: throw java.io.IOException("already purged")
                     dao.updateReference(current.copy(removedAtMillis = null))
                 }
             }
         }
 
-    override suspend fun undoRemove(token: UndoToken): Outcome<Unit> = withContext(io) { undo.undo(OWNER, token) }
+    override suspend fun undoRemove(token: UndoToken): Outcome<Unit> =
+        withContext(io) { undo.undo(OWNER, token) }
 
-    override suspend fun openForGeneration(id: ReferencePhotoId, revision: Long): Outcome<ByteArray> =
+    override suspend fun openForGeneration(
+        id: ReferencePhotoId,
+        revision: Long,
+    ): Outcome<ByteArray> =
         withContext(io) {
             val row = dao.reference(id.value)
             if (row == null || row.removedAtMillis != null || row.revision != revision) {
@@ -299,6 +370,38 @@ class EncryptedReferencePhotoStore(
                 Outcome.Failure(LumaError.Io(e.message))
             } catch (_: GeneralSecurityException) {
                 Outcome.Failure(LumaError.Io("reference photo could not be decrypted"))
+            }
+        }
+
+    /** UI-only thumbnail; plaintext is cleared and never enters a disk cache. */
+    suspend fun openThumbnail(id: ReferencePhotoId, revision: Long): Bitmap? =
+        withContext(io) {
+            val row = dao.reference(id.value)
+            if (row == null || row.removedAtMillis != null || row.revision != revision)
+                return@withContext null
+            try {
+                val file = File(dir, row.fileName)
+                if (file.length() !in 1..16L * 1024 * 1024) return@withContext null
+                val plain = cipher.decrypt(file.readBytes(), ad(row.id, row.revision))
+                try {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(plain, 0, plain.size, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 256) sample *= 2
+                    BitmapFactory.decodeByteArray(
+                        plain,
+                        0,
+                        plain.size,
+                        BitmapFactory.Options().apply { inSampleSize = sample },
+                    )
+                } finally {
+                    plain.fill(0)
+                }
+            } catch (_: java.io.IOException) {
+                null
+            } catch (_: GeneralSecurityException) {
+                null
             }
         }
 
@@ -339,7 +442,9 @@ class EncryptedReferencePhotoStore(
             heightPx = height,
             checks = checks,
             blocked = blocked,
-            stale = clock.now() - updatedAtMillis > STALE_MS || checks.any { !it.passed && it.check == ReferenceCheck.FaceVisible },
+            stale =
+                clock.now() - updatedAtMillis > STALE_MS ||
+                    checks.any { !it.passed && it.check == ReferenceCheck.FaceVisible },
             createdAtMillis = createdAtMillis,
             updatedAtMillis = updatedAtMillis,
         )
@@ -354,7 +459,9 @@ class EncryptedReferencePhotoStore(
         const val MAX_CANDIDATES = 400
         const val MAX_SUGGESTIONS = 12
 
-        /** Default staleness; TODO(settings): read the user's chosen interval from SettingsStore. */
+        /**
+         * Default staleness; TODO(settings): read the user's chosen interval from SettingsStore.
+         */
         const val STALE_MS = 180L * 24 * 60 * 60 * 1000
     }
 }

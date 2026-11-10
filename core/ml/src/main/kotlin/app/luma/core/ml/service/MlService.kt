@@ -37,14 +37,16 @@ class MlService : Service() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        val trim = if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) TrimLevel.Background else TrimLevel.UiHidden
+        val trim =
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) TrimLevel.Background
+            else TrimLevel.UiHidden
         host.runtime.onSystem(SystemSignal.Trim(trim))
     }
 }
 
 /**
- * The AIDL implementation. Requests become runtime jobs in the host scope; cancellation and
- * client death cancel them (a dead callback throws on delivery). Results always go back through
+ * The AIDL implementation. Requests become runtime jobs in the host scope; cancellation and client
+ * death cancel them (a dead callback throws on delivery). Results always go back through
  * [SharedPayload], so a 1 MB mask never touches the Binder buffer.
  */
 class MlBinder private constructor(private val host: MlHost) : IMlService.Stub() {
@@ -81,12 +83,21 @@ class MlBinder private constructor(private val host: MlHost) : IMlService.Stub()
 
     override fun protocolVersion(): Int = Wire.VERSION
 
+    override fun imageVectorPage(afterSeq: Long, afterAsset: Long): ByteArray? =
+        runBlocking(Dispatchers.IO) {
+            host.imageVectorPage(app.luma.core.ml.api.ImageVectorCursor(afterSeq, afterAsset))?.let(Wire::encodeImageVectorPage)
+        }
+
     override fun submit(requestId: Long, request: Bundle, callback: IMlCallback) {
         val req =
             try {
                 SharedPayload.unpack(request, Wire::decodeRequest)
             } catch (t: Throwable) {
-                deliver(callback, requestId, MlResult.Failed(MlError(MlError.Code.Internal, "bad request")))
+                deliver(
+                    callback,
+                    requestId,
+                    MlResult.Failed(MlError(MlError.Code.Internal, "bad request")),
+                )
                 return
             }
         host.refs.put(req.refs)
@@ -98,16 +109,24 @@ class MlBinder private constructor(private val host: MlHost) : IMlService.Stub()
                         host.runtime.stream(req.task, req.priority, req.supersede).collect { p ->
                             when (p) {
                                 is Partial.Value ->
-                                    if (p.isFinal) deliver(callback, requestId, MlResult.Ok(p.value, p.degraded))
+                                    if (p.isFinal)
+                                        deliver(
+                                            callback,
+                                            requestId,
+                                            MlResult.Ok(p.value, p.degraded),
+                                        )
                                     else partial(callback, requestId, p)
-                                is Partial.Unavailable -> deliver(callback, requestId, MlResult.Unavailable(p.reason))
-                                is Partial.Failed -> deliver(callback, requestId, MlResult.Failed(p.error))
+                                is Partial.Unavailable ->
+                                    deliver(callback, requestId, MlResult.Unavailable(p.reason))
+                                is Partial.Failed ->
+                                    deliver(callback, requestId, MlResult.Failed(p.error))
                             }
                         }
                     } else {
                         val deadline =
                             if (req.deadlineNanos == Long.MAX_VALUE) null
-                            else (req.deadlineNanos - System.nanoTime()).coerceAtLeast(0).nanoseconds
+                            else
+                                (req.deadlineNanos - System.nanoTime()).coerceAtLeast(0).nanoseconds
                         val r = host.runtime.run(req.task, req.priority, deadline, req.supersede)
                         deliver(callback, requestId, r)
                     }
@@ -177,10 +196,15 @@ class MlBinder private constructor(private val host: MlHost) : IMlService.Stub()
     }
 
     override fun setIndexPolicy(policy: ByteArray) {
-        runBlocking { host.runtime.setIndexPolicy(Wire.decodePolicy(java.nio.ByteBuffer.wrap(policy))) }
+        runBlocking(Dispatchers.IO) {
+            host.ready.await()
+            host.runtime.setIndexPolicy(Wire.decodePolicy(java.nio.ByteBuffer.wrap(policy)))
+        }
     }
 
-    override fun openBulkWindow(context: Int): Long = runBlocking { host.runtime.openBulkWindow(Wire.bulkContext(context)) }
+    override fun openBulkWindow(context: Int): Long = runBlocking {
+        host.runtime.openBulkWindow(Wire.bulkContext(context))
+    }
 
     override fun closeBulkWindow(token: Long) {
         runBlocking { host.runtime.closeBulkWindow(token) }
@@ -194,7 +218,9 @@ class MlBinder private constructor(private val host: MlHost) : IMlService.Stub()
         listeners.register(listener)
         runCatching {
             listener.onState(Wire.encodeState(host.runtime.state.value))
-            for (space in IndexSpace.entries) listener.onCoverage(Wire.encodeCoverage(host.runtime.coverage(space).value))
+            for (space in IndexSpace.entries) listener.onCoverage(
+                Wire.encodeCoverage(host.runtime.coverage(space).value)
+            )
         }
     }
 
@@ -205,6 +231,7 @@ class MlBinder private constructor(private val host: MlHost) : IMlService.Stub()
     companion object {
         @Volatile private var instance: MlBinder? = null
 
-        fun get(host: MlHost): MlBinder = instance ?: synchronized(this) { instance ?: MlBinder(host).also { instance = it } }
+        fun get(host: MlHost): MlBinder =
+            instance ?: synchronized(this) { instance ?: MlBinder(host).also { instance = it } }
     }
 }

@@ -164,7 +164,11 @@ internal class SourceSyncer(
                     existing[row.sourceItemKey] = row
                 }
             }
-            val folders = resolveFolders(sourceId, items.mapNotNullTo(HashSet()) { MediaPaths.normalize(it.relativePath) })
+            val folders =
+                resolveFolders(
+                    sourceId,
+                    items.mapNotNullTo(HashSet()) { MediaPaths.normalize(it.relativePath) },
+                )
             val inserts = ArrayList<MediaEntity>()
             val updates = ArrayList<MediaEntity>()
             val revive = ArrayList<Long>()
@@ -176,24 +180,46 @@ internal class SourceSyncer(
                 for (item in items) {
                     val e = existing[item.sourceItemKey]
                     val folder = MediaPaths.normalize(item.relativePath)?.let(folders::get)
-                    val excludedBit = if (folder?.excluded == true) MediaEntity.HIDDEN_EXCLUDED else 0
+                    val excludedBit =
+                        if (folder?.excluded == true) MediaEntity.HIDDEN_EXCLUDED else 0
                     when {
                         e == null ->
-                            inserts += item.toEntity(0L, sourceId, zone, now, exifEligible, folder?.id, excludedBit)
+                            inserts +=
+                                item.toEntity(
+                                    0L,
+                                    sourceId,
+                                    zone,
+                                    now,
+                                    exifEligible,
+                                    folder?.id,
+                                    excludedBit,
+                                )
                         e.revision != item.revision -> {
                             val hidden = (e.hidden and MediaEntity.HIDDEN_TRASHED) or excludedBit
-                            updates += item.toEntity(e.id, sourceId, zone, now, exifEligible, folder?.id, hidden)
+                            updates +=
+                                item.toEntity(
+                                    e.id,
+                                    sourceId,
+                                    zone,
+                                    now,
+                                    exifEligible,
+                                    folder?.id,
+                                    hidden,
+                                )
                         }
                         else -> {
                             if (e.accessible == 0) revive += e.id
                             if (folder != null && e.folderId != folder.id) {
                                 refolderIds += e.id
                                 refolderFolders += folder.id
-                                refolderHidden += (e.hidden and MediaEntity.HIDDEN_TRASHED) or excludedBit
+                                refolderHidden +=
+                                    (e.hidden and MediaEntity.HIDDEN_TRASHED) or excludedBit
                             }
                         }
                     }
-                    if (systemTrash && e != null && (e.hidden and MediaEntity.HIDDEN_TRASHED) != 0) {
+                    if (
+                        systemTrash && e != null && (e.hidden and MediaEntity.HIDDEN_TRASHED) != 0
+                    ) {
                         restoreCandidates += e.id
                     }
                 }
@@ -201,7 +227,11 @@ internal class SourceSyncer(
             if (inserts.isNotEmpty()) dao.insert(inserts)
             if (updates.isNotEmpty()) dao.update(updates)
             for (chunk in revive.chunked(MAX_BIND)) dao.markAccessible(chunk)
-            for (i in refolderIds.indices) dao.assignFolder(refolderIds[i], refolderFolders[i], refolderHidden[i])
+            for (i in refolderIds.indices) dao.assignFolder(
+                refolderIds[i],
+                refolderFolders[i],
+                refolderHidden[i],
+            )
             val restored = externalRestores(restoreCandidates, now)
             SyncStats(
                 inserted = inserts.size,
@@ -219,7 +249,10 @@ internal class SourceSyncer(
      * Maps folder [paths] of one source to their `folders` rows, creating missing rows. Runs inside
      * the caller's transaction; a batch touches a handful of folders.
      */
-    private suspend fun resolveFolders(sourceId: Long, paths: Set<String>): Map<String, FolderKeyRow> {
+    private suspend fun resolveFolders(
+        sourceId: Long,
+        paths: Set<String>,
+    ): Map<String, FolderKeyRow> {
         if (paths.isEmpty()) return emptyMap()
         val out = HashMap<String, FolderKeyRow>(paths.size * 2)
         val wanted = paths.toList()
@@ -249,15 +282,18 @@ internal class SourceSyncer(
 
     /**
      * Items in Gallery's mirror of the system trash that the source reports again were restored by
-     * another app. Unconfirmed rows (consent dialog still open) are left alone for a grace period so
-     * a sync during the dialog cannot undo the user's action.
+     * another app. Unconfirmed rows (consent dialog still open) are left alone for a grace period
+     * so a sync during the dialog cannot undo the user's action.
      */
     private suspend fun externalRestores(candidates: List<Long>, now: Long): Int {
         if (candidates.isEmpty()) return 0
         val restored = ArrayList<Long>()
         for (chunk in candidates.chunked(MAX_BIND)) {
             for (row in libraryDao.trashRows(chunk)) {
-                if (row.system && (row.confirmed || now - row.trashedAtMillis > UNCONFIRMED_GRACE_MS)) {
+                if (
+                    row.system &&
+                        (row.confirmed || now - row.trashedAtMillis > UNCONFIRMED_GRACE_MS)
+                ) {
                     restored += row.mediaId
                 }
             }
@@ -270,9 +306,9 @@ internal class SourceSyncer(
     }
 
     /**
-     * Folder backfill for rows written before folders were tracked (catalog v1, or a row whose
-     * path appeared without a batch pass). Pages by id and commits per page; a no-op probe when
-     * nothing is pending. Rows without a relative path never get a folder (they stay at the root).
+     * Folder backfill for rows written before folders were tracked (catalog v1, or a row whose path
+     * appeared without a batch pass). Pages by id and commits per page; a no-op probe when nothing
+     * is pending. Rows without a relative path never get a folder (they stay at the root).
      */
     suspend fun backfillFolders(): Int {
         var after = 0L
@@ -282,11 +318,16 @@ internal class SourceSyncer(
             if (page.isEmpty()) break
             db.withWriteTransaction {
                 for ((sourceId, rows) in page.groupBy { it.sourceId }) {
-                    val paths = rows.mapNotNullTo(HashSet()) { MediaPaths.normalize(it.relativePath) }
+                    val paths =
+                        rows.mapNotNullTo(HashSet()) { MediaPaths.normalize(it.relativePath) }
                     val folders = resolveFolders(sourceId, paths)
                     for (r in rows) {
                         val f = MediaPaths.normalize(r.relativePath)?.let(folders::get) ?: continue
-                        dao.assignFolder(r.id, f.id, if (f.excluded) MediaEntity.HIDDEN_EXCLUDED else 0)
+                        dao.assignFolder(
+                            r.id,
+                            f.id,
+                            if (f.excluded) MediaEntity.HIDDEN_EXCLUDED else 0,
+                        )
                         done++
                     }
                 }

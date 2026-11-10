@@ -38,7 +38,8 @@ import kotlinx.coroutines.withContext
  * Explore's task spaces: configuration in `explore_spaces`, live counts and previews from the
  * owning tables. The list is rebuilt only when one of those tables changes (Room invalidation),
  * throttled to ~1 Hz, never per media write burst. Spaces whose data does not exist yet (no OCR
- * text, no people, no consent) are omitted rather than shown empty.
+ * text, no people, no consent) are omitted rather than shown empty. Their setup entry stays in
+ * Add a space, even when a hidden default row was already seeded.
  *
  * Things and Cleanup need object detection and duplicate detection results that the catalog does
  * not hold yet; they are never available (see IMPLEMENTATION_NOTES.md).
@@ -86,9 +87,13 @@ class CatalogExploreRepository(
         changes()
             .mapLatest {
                 val a = availability()
+                seedIfNeeded()
                 val added = dao.spaces().map { it.kind }.toSet()
                 ExploreSpaceKind.entries.filter { k ->
-                    k != ExploreSpaceKind.LiveCollection && k.name !in added && available(k, a)
+                    // Empty setup-capable spaces are reachable here, not empty dashboard cards.
+                    k != ExploreSpaceKind.LiveCollection &&
+                        ((k.name !in added && available(k, a)) ||
+                            (k in DEFAULTS && !available(k, a)))
                 }
             }
             .distinctUntilChanged()
@@ -97,22 +102,37 @@ class CatalogExploreRepository(
     override suspend fun addSpace(kind: ExploreSpaceKind): Outcome<SpaceId> =
         withContext(io) {
             // A live collection space needs its collection; it is pinned from Collections instead.
-            if (kind == ExploreSpaceKind.LiveCollection) return@withContext Outcome.Failure(LumaError.NotFound)
+            if (kind == ExploreSpaceKind.LiveCollection)
+                return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 val id = kind.name.lowercase()
                 val order = (dao.spaces().maxOfOrNull { it.ord } ?: 0) + 1
-                dao.upsertSpace(ExploreSpaceEntity(id, kind.name, pinned = false, ord = order, collectionId = null, addedAtMillis = clock.now()))
+                dao.upsertSpace(
+                    ExploreSpaceEntity(
+                        id,
+                        kind.name,
+                        pinned = false,
+                        ord = order,
+                        collectionId = null,
+                        addedAtMillis = clock.now(),
+                    )
+                )
                 SpaceId(id)
             }
         }
 
-    override suspend fun removeSpace(id: SpaceId): Outcome<Unit> = withContext(io) { guarded { dao.deleteSpace(id.value) } }
+    override suspend fun removeSpace(id: SpaceId): Outcome<Unit> =
+        withContext(io) { guarded { dao.deleteSpace(id.value) } }
 
     override suspend fun setPinned(id: SpaceId, pinned: Boolean): Outcome<Unit> =
         withContext(io) {
-            val e = dao.spaces().firstOrNull { it.id == id.value } ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val e =
+                dao.spaces().firstOrNull { it.id == id.value }
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
-                val order = if (pinned) (dao.spaces().filter { it.pinned }.maxOfOrNull { it.ord } ?: 0) + 1 else e.ord
+                val order =
+                    if (pinned) (dao.spaces().filter { it.pinned }.maxOfOrNull { it.ord } ?: 0) + 1
+                    else e.ord
                 dao.upsertSpace(e.copy(pinned = pinned, ord = order))
             }
         }
@@ -124,8 +144,11 @@ class CatalogExploreRepository(
                     val all = dao.spaces().associateBy { it.id }
                     val wanted = ordered.map { it.value }
                     val updates = ArrayList<ExploreSpaceEntity>()
-                    wanted.forEachIndexed { i, id -> all[id]?.let { updates += it.copy(pinned = true, ord = i + 1) } }
-                    for ((id, e) in all) if (id !in wanted && e.pinned) updates += e.copy(pinned = false)
+                    wanted.forEachIndexed { i, id ->
+                        all[id]?.let { updates += it.copy(pinned = true, ord = i + 1) }
+                    }
+                    for ((id, e) in all) if (id !in wanted && e.pinned)
+                        updates += e.copy(pinned = false)
                     dao.upsertSpaces(updates)
                 }
             }
@@ -153,7 +176,16 @@ class CatalogExploreRepository(
             if (dao.kv(SEEDED_KEY) != null) return@withWriteTransaction
             val now = clock.now()
             DEFAULTS.forEachIndexed { i, k ->
-                dao.upsertSpace(ExploreSpaceEntity(k.name.lowercase(), k.name, pinned = true, ord = i + 1, collectionId = null, addedAtMillis = now))
+                dao.upsertSpace(
+                    ExploreSpaceEntity(
+                        k.name.lowercase(),
+                        k.name,
+                        pinned = true,
+                        ord = i + 1,
+                        collectionId = null,
+                        addedAtMillis = now,
+                    )
+                )
             }
             dao.putKv(KvEntity(SEEDED_KEY, "1"))
         }
@@ -163,25 +195,34 @@ class CatalogExploreRepository(
         val consent = PeopleConsent.parse(dao.kv(PeopleConsent.KEY))
         val people =
             if (consent == FaceGroupingConsent.Granted) {
-                ids("SELECT id FROM persons WHERE hidden = 0 AND photo_count > 0 ORDER BY (name IS NULL), photo_count DESC LIMIT 3")
+                ids(
+                    "SELECT id FROM persons WHERE hidden = 0 AND photo_count > 0 ORDER BY (name IS NULL), photo_count DESC LIMIT 3"
+                )
             } else {
                 emptyList()
             }
         val peopleCovers =
             if (people.isEmpty()) emptyList()
-            else ids(
-                "SELECT f.media_id FROM persons p JOIN faces f ON f.id = p.cover_face_id WHERE p.id IN (${people.joinToString(",")})"
-            )
+            else
+                ids(
+                    "SELECT f.media_id FROM persons p JOIN faces f ON f.id = p.cover_face_id WHERE p.id IN (${people.joinToString(",")})"
+                )
         return Availability(
             people = people,
             peopleCovers = peopleCovers,
-            personCount = if (people.isEmpty()) 0 else count("SELECT COUNT(*) FROM persons WHERE hidden = 0 AND photo_count > 0"),
+            personCount =
+                if (people.isEmpty()) 0
+                else count("SELECT COUNT(*) FROM persons WHERE hidden = 0 AND photo_count > 0"),
             wardrobeItems = count("SELECT COUNT(*) FROM wardrobe_items"),
             outfits = count("SELECT COUNT(*) FROM outfits"),
             wardrobePreview =
-                ids("SELECT c.media_id FROM wardrobe_items w JOIN cutouts c ON c.`key` = w.cover_key ORDER BY w.updated_at DESC LIMIT 4"),
+                ids(
+                    "SELECT c.media_id FROM wardrobe_items w JOIN cutouts c ON c.`key` = w.cover_key ORDER BY w.updated_at DESC LIMIT 4"
+                ),
             documents =
-                count("SELECT COUNT(*) FROM media_text t JOIN media m ON m.id = t.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND length(t.ocr_text) >= 40"),
+                count(
+                    "SELECT COUNT(*) FROM media_text t JOIN media m ON m.id = t.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND length(t.ocr_text) >= 40"
+                ),
             documentPreview =
                 ids(
                     "SELECT m.id FROM media_text t JOIN media m ON m.id = t.media_id WHERE m.accessible = 1 AND m.hidden = 0 " +
@@ -195,7 +236,10 @@ class CatalogExploreRepository(
                         "AND m.hidden = 0 ORDER BY mm.sort_key DESC LIMIT 1) AS cover, c.updated_at AS u " +
                         "FROM collections c) WHERE cover IS NOT NULL ORDER BY u DESC LIMIT 4"
                 ),
-            places = count("SELECT COUNT(DISTINCT place_name) FROM media_metadata WHERE place_name IS NOT NULL"),
+            places =
+                count(
+                    "SELECT COUNT(DISTINCT place_name) FROM media_metadata WHERE place_name IS NOT NULL"
+                ),
             placePreview =
                 ids(
                     "SELECT x.media_id FROM media_metadata x JOIN media m ON m.id = x.media_id WHERE x.place_name IS NOT NULL " +
@@ -212,13 +256,24 @@ class CatalogExploreRepository(
             ExploreSpaceKind.Collections -> a.collections > 0
             ExploreSpaceKind.Places -> a.places > 0
             ExploreSpaceKind.LiveCollection -> true
-            ExploreSpaceKind.Things, ExploreSpaceKind.Cleanup -> false
+            ExploreSpaceKind.Things,
+            ExploreSpaceKind.Cleanup -> false
         }
 
-    private fun toSpace(e: ExploreSpaceEntity, a: Availability, collectionNames: Map<Long, String>): ExploreSpace? {
+    private fun toSpace(
+        e: ExploreSpaceEntity,
+        a: Availability,
+        collectionNames: Map<Long, String>,
+    ): ExploreSpace? {
         val kind = ExploreSpaceKind.entries.firstOrNull { it.name == e.kind } ?: return null
         if (!available(kind, a)) return null
-        fun space(title: String, subtitle: String?, previews: List<Long>, count: Int?, people: List<Long> = emptyList()) =
+        fun space(
+            title: String,
+            subtitle: String?,
+            previews: List<Long>,
+            count: Int?,
+            people: List<Long> = emptyList(),
+        ) =
             ExploreSpace(
                 id = SpaceId(e.id),
                 kind = kind,
@@ -232,17 +287,39 @@ class CatalogExploreRepository(
                 collectionId = e.collectionId?.let(::CollectionId),
             )
         return when (kind) {
-            ExploreSpaceKind.People -> space("People", plural(a.personCount, "person", "people"), a.peopleCovers, a.personCount, a.people)
-            ExploreSpaceKind.Wardrobe -> space("Wardrobe", "Items and outfits", a.wardrobePreview, a.wardrobeItems)
-            ExploreSpaceKind.Documents -> space("Documents", plural(a.documents, "photo", "photos"), a.documentPreview, a.documents)
-            ExploreSpaceKind.Collections -> space("Collections", plural(a.collections, "collection", "collections"), a.collectionPreview, a.collections)
-            ExploreSpaceKind.Places -> space("Places", plural(a.places, "place", "places"), a.placePreview, a.places)
+            ExploreSpaceKind.People ->
+                space(
+                    "People",
+                    plural(a.personCount, "person", "people"),
+                    a.peopleCovers,
+                    a.personCount,
+                    a.people,
+                )
+            ExploreSpaceKind.Wardrobe ->
+                space("Wardrobe", "Items and outfits", a.wardrobePreview, a.wardrobeItems)
+            ExploreSpaceKind.Documents ->
+                space(
+                    "Documents",
+                    plural(a.documents, "photo", "photos"),
+                    a.documentPreview,
+                    a.documents,
+                )
+            ExploreSpaceKind.Collections ->
+                space(
+                    "Collections",
+                    plural(a.collections, "collection", "collections"),
+                    a.collectionPreview,
+                    a.collections,
+                )
+            ExploreSpaceKind.Places ->
+                space("Places", plural(a.places, "place", "places"), a.placePreview, a.places)
             ExploreSpaceKind.LiveCollection -> {
                 val id = e.collectionId ?: return null
                 val name = collectionNames[id] ?: return null
                 space(name, null, emptyList(), null)
             }
-            ExploreSpaceKind.Things, ExploreSpaceKind.Cleanup -> null
+            ExploreSpaceKind.Things,
+            ExploreSpaceKind.Cleanup -> null
         }
     }
 
@@ -255,14 +332,21 @@ class CatalogExploreRepository(
 
     private suspend fun count(sql: String): Int = mediaDao.count(RoomRawQuery(sql))
 
-    private suspend fun ids(sql: String): List<Long> = dao.ids(RoomRawQuery(sql)).filter { it != 0L }
+    private suspend fun ids(sql: String): List<Long> =
+        dao.ids(RoomRawQuery(sql)).filter { it != 0L }
 
-    private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "%,d $many".format(n)
+    private fun plural(n: Int, one: String, many: String) =
+        if (n == 1) "1 $one" else "%,d $many".format(n)
 
     private companion object {
         const val SEEDED_KEY = "explore.seeded"
         const val PERIOD_MS = 1_000L
         val DEFAULTS =
-            listOf(ExploreSpaceKind.People, ExploreSpaceKind.Wardrobe, ExploreSpaceKind.Documents, ExploreSpaceKind.Collections)
+            listOf(
+                ExploreSpaceKind.People,
+                ExploreSpaceKind.Wardrobe,
+                ExploreSpaceKind.Documents,
+                ExploreSpaceKind.Collections,
+            )
     }
 }

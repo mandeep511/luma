@@ -1,10 +1,10 @@
 package app.luma.core.ml.api
 
 /**
- * Runtime controls that are not inference requests: governor signals from the UI process,
- * privacy tombstones, pause/resume, execution windows for WorkManager / the Finish-now service.
- * Implemented by the same objects as [Ml]. Used by :core:data (IndexingControl, visibility),
- * :core:ml workers and the app root (interaction signals); features never call it.
+ * Runtime controls that are not inference requests: governor signals from the UI process, privacy
+ * tombstones, pause/resume, execution windows for WorkManager / the Finish-now service. Implemented
+ * by the same objects as [Ml]. Used by :core:data (IndexingControl, visibility), :core:ml workers
+ * and the app root (interaction signals); features never call it.
  */
 public interface MlControl {
     /**
@@ -51,6 +51,9 @@ public data class IndexPolicy(
     val onlyWhileCharging: Boolean = false,
     /** "Anticipate actions" (D5): speculative C2 work and preloading. */
     val speculationEnabled: Boolean = true,
+    /** Consent gates apply to durable work as well as new requests. */
+    val understandingEnabled: Boolean = true,
+    val facesEnabled: Boolean = true,
 )
 
 /**

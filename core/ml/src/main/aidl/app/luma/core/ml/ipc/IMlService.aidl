@@ -25,6 +25,8 @@ interface IMlService {
 
     /** Returns after the plan is durable in the ledger. */
     void enqueueBulk(in Bundle plan);
+    /** At most 32 committed 256-D vectors; never pixels or unbounded library payloads. */
+    byte[] imageVectorPage(long afterSeq, long afterAsset);
     void forget(in long[] assets);
     void setHidden(in long[] assets, boolean hidden);
     void setBulkPaused(boolean paused);

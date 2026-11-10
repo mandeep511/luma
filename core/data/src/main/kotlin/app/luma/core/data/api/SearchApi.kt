@@ -16,12 +16,12 @@ import kotlinx.coroutines.flow.Flow
  * tiered flat scan). Features never call the ML runtime directly.
  *
  * Streaming contract: [search] is a cold Flow that emits complete, ordered snapshots in phases:
- * first [app.luma.core.model.SearchPhase.Coarse] (target: under 100 ms on Pixel 9 for a warm index),
- * then zero or more `Refined`, then exactly one `Final`, after which the flow completes. Emissions
- * are throttled to at most ~4 Hz. Collect with `collectLatest` on the committed query: cancelling
- * the collector supersedes the in-flight ML job (the implementation passes a supersession key).
- * An empty query emits one `Final` with no hits. Hits only ever include accessible, non-excluded,
- * non-locked items.
+ * first [app.luma.core.model.SearchPhase.Coarse] (target: under 100 ms on Pixel 9 for a warm
+ * index), then zero or more `Refined`, then exactly one `Final`, after which the flow completes.
+ * Emissions are throttled to at most ~4 Hz. Collect with `collectLatest` on the committed query:
+ * cancelling the collector supersedes the in-flight ML job (the implementation passes a
+ * supersession key). An empty query emits one `Final` with no hits. Hits only ever include
+ * accessible, non-excluded, non-locked items.
  */
 interface SearchRepository {
     fun search(query: SearchQuery): Flow<SearchResult>
@@ -51,7 +51,7 @@ interface ExploreRepository {
     /** Pinned spaces first by order, then the rest. Unconfigured/unavailable spaces are omitted. */
     fun observeSpaces(): Flow<List<ExploreSpace>>
 
-    /** Kinds offered by "Add a space" that are available and not yet added. */
+    /** Available kinds not added, plus empty setup-capable kinds that open their owning task. */
     fun observeAddableKinds(): Flow<List<ExploreSpaceKind>>
 
     suspend fun addSpace(kind: ExploreSpaceKind): Outcome<SpaceId>

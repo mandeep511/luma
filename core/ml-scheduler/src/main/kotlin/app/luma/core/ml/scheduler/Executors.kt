@@ -23,8 +23,8 @@ public interface QuantumScope {
 
     /**
      * Waits for admission on one of [spec]'s lanes, runs [work] there (non-cancellable once
-     * started, like a LiteRT invoke), then yields back to the Conductor. If the job was
-     * cancelled during the invoke the result is dropped (Abandoned) and this throws.
+     * started, like a LiteRT invoke), then yields back to the Conductor. If the job was cancelled
+     * during the invoke the result is dropped (Abandoned) and this throws.
      */
     public suspend fun <T> quantum(spec: QuantumSpec, work: suspend () -> T): T
 
@@ -33,11 +33,14 @@ public interface QuantumScope {
      * needed. Null when the weights are absent (job goes Blocked -> feature shows non-ML state).
      * Close the lease when done.
      */
-    public suspend fun acquire(model: ModelId, target: ResidencyLevel = ResidencyLevel.Hot): ModelLease?
+    public suspend fun acquire(
+        model: ModelId,
+        target: ResidencyLevel = ResidencyLevel.Hot,
+    ): ModelLease?
 
     /**
-     * Coalescing (singleflight) for a sub-result: jobs with the same [key] share one execution;
-     * the shared job inherits the most urgent waiter's class (priority inheritance).
+     * Coalescing (singleflight) for a sub-result: jobs with the same [key] share one execution; the
+     * shared job inherits the most urgent waiter's class (priority inheritance).
      */
     public suspend fun <T> shared(key: ResultKey, compute: suspend QuantumScope.() -> T): T
 }
@@ -88,7 +91,11 @@ public sealed interface BulkOutcome {
 
     public data class Skip(override val fp: ContentFp, val reason: String) : BulkOutcome
 
-    public data class Fail(override val fp: ContentFp, val crashAttributed: Boolean, val message: String?) : BulkOutcome
+    public data class Fail(
+        override val fp: ContentFp,
+        val crashAttributed: Boolean,
+        val message: String?,
+    ) : BulkOutcome
 }
 
 /**
@@ -112,6 +119,11 @@ public interface Fingerprinter {
 /** Tiny persisted runtime flags. */
 public interface RuntimePrefs {
     public var firstIndexDone: Boolean
+    public var indexPolicy: app.luma.core.ml.api.IndexPolicy
 
-    public class InMemory(override var firstIndexDone: Boolean = false) : RuntimePrefs
+    public class InMemory(
+        override var firstIndexDone: Boolean = false,
+        override var indexPolicy: app.luma.core.ml.api.IndexPolicy =
+            app.luma.core.ml.api.IndexPolicy(),
+    ) : RuntimePrefs
 }

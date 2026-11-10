@@ -38,13 +38,15 @@ class LiveSnapshot(registry: Registry) {
  * caller's thread (an IO thread); they allocate, which is fine off the hot path.
  */
 class LiveStats(private val registry: Registry) {
-    private val bySeries = HashMap<String, Series>(registry.series.size * 2).also { m ->
-        for (s in registry.series) m[s.key] = s
-    }
+    private val bySeries =
+        HashMap<String, Series>(registry.series.size * 2).also { m ->
+            for (s in registry.series) m[s.key] = s
+        }
 
-    private val metricByName = HashMap<String, Metric>().also { m ->
-        for (s in registry.series) m.putIfAbsent(s.metric.fullName, s.metric)
-    }
+    private val metricByName =
+        HashMap<String, Metric>().also { m ->
+            for (s in registry.series) m.putIfAbsent(s.metric.fullName, s.metric)
+        }
 
     /** Series keys, e.g. `thumb.lookup{Memory}`. */
     val keys: Set<String>

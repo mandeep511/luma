@@ -1,10 +1,10 @@
 package app.luma.core.telemetry.store
 
 /**
- * Privacy scrubbing for crash, ANR and tombstone text (telemetry.md section 7). Exception
- * messages are never written (they routinely contain file paths); stack text keeps class names,
- * method names, file names and line numbers only. Anything path- or URI-like that slips in from a
- * system trace is redacted by regex.
+ * Privacy scrubbing for crash, ANR and tombstone text (telemetry.md section 7). Exception messages
+ * are never written (they routinely contain file paths); stack text keeps class names, method
+ * names, file names and line numbers only. Anything path- or URI-like that slips in from a system
+ * trace is redacted by regex.
  */
 object Scrubber {
     const val MAX_FRAMES = 32
@@ -29,7 +29,11 @@ object Scrubber {
     }
 
     /** Keeps the first [maxFrames] lines after the header lines; drops everything else. */
-    fun clip(text: String, maxFrames: Int = MAX_FRAMES, maxBytes: Int = MAX_ARTIFACT_BYTES): String {
+    fun clip(
+        text: String,
+        maxFrames: Int = MAX_FRAMES,
+        maxBytes: Int = MAX_ARTIFACT_BYTES,
+    ): String {
         val lines = text.lineSequence().toList()
         val out = StringBuilder()
         var frames = 0
@@ -86,14 +90,19 @@ class CrashArtifact(
         const val KEEP = 8
 
         /** `kind` = crash | anr | native_crash. */
-        fun format(kind: String, process: String, thread: String, tsMs: Long, body: String): String =
-            buildString {
-                append("kind=").append(kind).append('\n')
-                append("process=").append(process).append('\n')
-                append("thread=").append(thread).append('\n')
-                append("ts=").append(tsMs).append('\n')
-                append(Scrubber.clip(Scrubber.redact(body)))
-            }
+        fun format(
+            kind: String,
+            process: String,
+            thread: String,
+            tsMs: Long,
+            body: String,
+        ): String = buildString {
+            append("kind=").append(kind).append('\n')
+            append("process=").append(process).append('\n')
+            append("thread=").append(thread).append('\n')
+            append("ts=").append(tsMs).append('\n')
+            append(Scrubber.clip(Scrubber.redact(body)))
+        }
 
         fun parse(name: String, text: String): CrashArtifact {
             val headers = HashMap<String, String>()
@@ -102,12 +111,14 @@ class CrashArtifact(
             while (i < lines.size) {
                 val l = lines[i]
                 val eq = l.indexOf('=')
-                if (eq <= 0 || l.startsWith("at ") || l.startsWith("chain=") || l.startsWith("#")) break
+                if (eq <= 0 || l.startsWith("at ") || l.startsWith("chain=") || l.startsWith("#"))
+                    break
                 headers[l.substring(0, eq)] = l.substring(eq + 1)
                 i++
             }
             val body = lines.drop(i).joinToString("\n")
-            val first = body.lines().firstOrNull { it.isNotBlank() }?.removePrefix("chain=").orEmpty()
+            val first =
+                body.lines().firstOrNull { it.isNotBlank() }?.removePrefix("chain=").orEmpty()
             return CrashArtifact(
                 name = name,
                 kind = headers["kind"] ?: "crash",
@@ -123,7 +134,9 @@ class CrashArtifact(
             source
                 .list(Layout.CRASH_DIR)
                 .mapNotNull { n ->
-                    source.read("${Layout.CRASH_DIR}/$n")?.let { parse(n, it.toString(Charsets.UTF_8)) }
+                    source.read("${Layout.CRASH_DIR}/$n")?.let {
+                        parse(n, it.toString(Charsets.UTF_8))
+                    }
                 }
                 .sortedByDescending { it.tsMs }
     }

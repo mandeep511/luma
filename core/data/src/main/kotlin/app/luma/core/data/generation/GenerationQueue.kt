@@ -55,7 +55,9 @@ interface GenerationQueue {
 
     suspend fun cancel(id: String): Outcome<Unit>
 
-    /** User re-confirmed a `NeedsConfirmation` or `PausedAtCap` item: send it with today's estimate. */
+    /**
+     * User re-confirmed a `NeedsConfirmation` or `PausedAtCap` item: send it with today's estimate.
+     */
     suspend fun reconfirm(id: String, candidate: GenCandidate): Outcome<Unit>
 
     /** Re-applies the network setting (call after the user changes "Send queued previews"). */
@@ -154,7 +156,8 @@ class WorkManagerGenerationQueue(
         val constraints =
             Constraints.Builder()
                 .setRequiredNetworkType(
-                    if (network == QueueNetwork.WifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+                    if (network == QueueNetwork.WifiOnly) NetworkType.UNMETERED
+                    else NetworkType.CONNECTED
                 )
                 .build()
         val request =
@@ -185,8 +188,9 @@ class GenerationQueueProcessor(
         val handled = HashSet<String>()
         while (true) {
             val item =
-                store.snapshot().queue.firstOrNull { it.state == QueueState.Waiting && it.id !in handled }
-                    ?: break
+                store.snapshot().queue.firstOrNull {
+                    it.state == QueueState.Waiting && it.id !in handled
+                } ?: break
             handled += item.id
             process(item)
         }
@@ -198,7 +202,8 @@ class GenerationQueueProcessor(
     private suspend fun process(item: QueuedGeneration) {
         setState(item.id, QueueState.Sending)
         val plan = planner.plan(item.request)
-        val candidate = plan.candidates.firstOrNull { it.provider == item.provider && it.model == item.model }
+        val candidate =
+            plan.candidates.firstOrNull { it.provider == item.provider && it.model == item.model }
         val confirmed = item.confirmedEstimateMaxMicros
         val now = candidate?.estimate?.costMax?.micros
         val costRose =
@@ -207,7 +212,11 @@ class GenerationQueueProcessor(
                 confirmed == null -> now > 0
                 else -> now * 100 > confirmed * 125
             }
-        if (candidate == null || candidate.disclosure.hash != item.confirmedDisclosureHash || costRose) {
+        if (
+            candidate == null ||
+                candidate.disclosure.hash != item.confirmedDisclosureHash ||
+                costRose
+        ) {
             setState(item.id, QueueState.NeedsConfirmation)
             return
         }
@@ -230,14 +239,17 @@ class GenerationQueueProcessor(
                 val next =
                     when {
                         terminal.error == GenError.SpendCapReached -> QueueState.PausedAtCap
-                        terminal.retryable && item.attempts + 1 < MAX_QUEUE_ATTEMPTS -> QueueState.Waiting
+                        terminal.retryable && item.attempts + 1 < MAX_QUEUE_ATTEMPTS ->
+                            QueueState.Waiting
                         else -> QueueState.Failed
                     }
                 store.update { s ->
                     s.copy(
                         queue =
                             s.queue.map {
-                                if (it.id == item.id) it.copy(state = next, attempts = it.attempts + 1) else it
+                                if (it.id == item.id)
+                                    it.copy(state = next, attempts = it.attempts + 1)
+                                else it
                             }
                     )
                 }
@@ -247,7 +259,9 @@ class GenerationQueueProcessor(
     }
 
     private suspend fun setState(id: String, state: QueueState) {
-        store.update { s -> s.copy(queue = s.queue.map { if (it.id == id) it.copy(state = state) else it }) }
+        store.update { s ->
+            s.copy(queue = s.queue.map { if (it.id == id) it.copy(state = state) else it })
+        }
     }
 
     private companion object {

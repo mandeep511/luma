@@ -39,7 +39,8 @@ class GenerationPlanner(
         val providers = state.providers.filter { it.enabled }.sortedBy { it.order }
         // preferRemote off: on-device first when eligible; on: remotes first (section 2.3 rule 1).
         val ordered =
-            if (policy.preferRemote) providers.sortedBy { if (it.format == ApiFormat.OnDevice) 1 else 0 }
+            if (policy.preferRemote)
+                providers.sortedBy { if (it.format == ApiFormat.OnDevice) 1 else 0 }
             else providers.sortedBy { if (it.format == ApiFormat.OnDevice) 0 else 1 }
         val candidates = ordered.map { candidateFor(it, request, state, policy, online) }
         return GenPlan(request, candidates)
@@ -57,7 +58,12 @@ class GenerationPlanner(
         val baseHealth = health.health.value[config.id]
         val shownHealth =
             if (!online && config.network == NetworkClass.PublicHttps) {
-                ProviderHealth(ProviderHealthState.Offline, baseHealth?.latencyMillis, null, System.currentTimeMillis())
+                ProviderHealth(
+                    ProviderHealthState.Offline,
+                    baseHealth?.latencyMillis,
+                    null,
+                    System.currentTimeMillis(),
+                )
             } else baseHealth
         if (config.format == ApiFormat.OnDevice || model == null) {
             return GenCandidate(
@@ -80,19 +86,28 @@ class GenerationPlanner(
             when {
                 config.network == NetworkClass.LanHttp && !switches.cleartextConfirmed ->
                     "Confirm this server on your network first"
-                request.inputs.isEmpty() && !caps.textToImage -> "This model can't make images from text"
+                request.inputs.isEmpty() && !caps.textToImage ->
+                    "This model can't make images from text"
                 request.inputs.isNotEmpty() && !caps.imageEdit -> "Pick a model that edits images"
                 composed == null && request.includesReference -> "This model can't use a reference"
                 composed == null -> "Pick a model that accepts several images"
                 !online && config.network == NetworkClass.PublicHttps -> "You're offline"
                 else -> null
             }
-        val estimate = estimate(config, model, request, composed?.inputs ?: request.inputs, state, policy)
+        val estimate =
+            estimate(config, model, request, composed?.inputs ?: request.inputs, state, policy)
         val free = ProviderEndpoints.isFree(config)
         val spend =
-            ledger.decide(config.id, config.limits.monthlyCap?.micros, estimate.costMax?.micros, policy, free)
+            ledger.decide(
+                config.id,
+                config.limits.monthlyCap?.micros,
+                estimate.costMax?.micros,
+                policy,
+                free,
+            )
         val perJobOver =
-            config.limits.perJobCap?.let { cap -> (estimate.costMax?.micros ?: 0L) > cap.micros } == true
+            config.limits.perJobCap?.let { cap -> (estimate.costMax?.micros ?: 0L) > cap.micros } ==
+                true
         return GenCandidate(
             provider = config.id,
             providerName = config.displayName,
@@ -167,7 +182,8 @@ class GenerationPlanner(
             }
         val latency = health.health.value[config.id]?.latencyMillis
         val secondsMin = latency?.let { (it * 6 / 10_000).toInt().coerceAtLeast(1) } ?: 10
-        val secondsMax = latency?.let { (it * 16 / 10_000).toInt().coerceAtLeast(secondsMin + 1) } ?: 60
+        val secondsMax =
+            latency?.let { (it * 16 / 10_000).toInt().coerceAtLeast(secondsMin + 1) } ?: 60
         return GenEstimate(
             costMin = cost,
             costMax = cost,

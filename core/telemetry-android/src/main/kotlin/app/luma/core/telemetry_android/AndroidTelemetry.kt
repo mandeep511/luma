@@ -32,11 +32,11 @@ import dev.zacsweers.metro.Provides
 import java.io.File
 import java.io.OutputStream
 import java.time.ZoneId
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.CopyOnWriteArrayList
 
 /** Perfetto hook (section 6.3): the `traced {}` label becomes an atrace section. */
 object AndroidTracer : Tracer {
@@ -46,12 +46,16 @@ object AndroidTracer : Tracer {
 }
 
 class TelemetryOptions(
-    /** `Ui` for the main process, `Ml` inside the `:ml` process (segments go to `telemetry/ml/`). */
+    /**
+     * `Ui` for the main process, `Ml` inside the `:ml` process (segments go to `telemetry/ml/`).
+     */
     val process: ProcessKind = ProcessKind.Ui,
     /** `ApplicationInfo.FLAG_DEBUGGABLE`. Debug builds start at Debug level; release at Full. */
     val debuggable: Boolean = false,
     val startLevel: Int = if (debuggable) Level.DEBUG else Level.FULL,
-    /** Extra per-frame consumers (the ML governor's feedback). Same callback, no second listener. */
+    /**
+     * Extra per-frame consumers (the ML governor's feedback). Same callback, no second listener.
+     */
     val frameListeners: List<FrameCollector.FrameListener> = emptyList(),
     /** Count main-thread disk and network violations (release, Full). */
     val strictModeCounting: Boolean = true,
@@ -103,7 +107,9 @@ object AndroidTelemetry {
         if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) onBackground(false)
     }
 
-    /** `ProcessLifecycleOwner` ON_STOP (`sync = true`, fsync) or trim UI_HIDDEN (`sync = false`). */
+    /**
+     * `ProcessLifecycleOwner` ON_STOP (`sync = true`, fsync) or trim UI_HIDDEN (`sync = false`).
+     */
     fun onBackground(sync: Boolean) {
         runtime?.postFlush(sync)
     }
@@ -113,7 +119,9 @@ object AndroidTelemetry {
         runtime?.lanes = source
     }
 
-    /** Adds a row to Diagnostics, Storage, "Everything else" (thumbnail cache, vector index, ...). */
+    /**
+     * Adds a row to Diagnostics, Storage, "Everything else" (thumbnail cache, vector index, ...).
+     */
     fun registerStorageProbe(label: String, bytes: () -> Long) {
         probes.add(label to bytes)
     }
@@ -122,7 +130,8 @@ object AndroidTelemetry {
 }
 
 /** Owns the telemetry thread and everything that lives for the process. */
-class TelemetryRuntime internal constructor(
+class TelemetryRuntime
+internal constructor(
     private val app: Application,
     private val groups: Collection<MetricGroup>,
     private val options: TelemetryOptions,
@@ -142,8 +151,10 @@ class TelemetryRuntime internal constructor(
     val startup: StartupMarks? = if (options.process == ProcessKind.Ui) StartupMarks() else null
     var frames: FrameCollector? = null
         private set
+
     var exitReader: ExitInfoReader? = null
         private set
+
     internal val capture = TraceCapture(app)
 
     internal val host: DiagnosticsHost = Host()
@@ -190,7 +201,8 @@ class TelemetryRuntime internal constructor(
 
     private fun initOnTelemetryThread() {
         val base = File(app.noBackupFilesDir, "telemetry")
-        val root = if (options.process == ProcessKind.Ml) File(base, TelemetryReader.ML_DIR) else base
+        val root =
+            if (options.process == ProcessKind.Ml) File(base, TelemetryReader.ML_DIR) else base
         rootDir = root
         val registry = Telemetry.registry ?: return
         val f = Flusher.open(registry, root, zone = ZoneId.systemDefault())
@@ -283,7 +295,16 @@ class TelemetryRuntime internal constructor(
         override fun otherStorage(): List<StorageEntry> {
             val list = ArrayList<StorageEntry>()
             for ((label, bytes) in AndroidTelemetry.probes) {
-                list.add(StorageEntry(label, try { bytes() } catch (_: Throwable) { -1L }))
+                list.add(
+                    StorageEntry(
+                        label,
+                        try {
+                            bytes()
+                        } catch (_: Throwable) {
+                            -1L
+                        },
+                    )
+                )
             }
             list.add(StorageEntry("Trace captures", capture.bytes()))
             return list
@@ -329,7 +350,8 @@ class TelemetryRuntime internal constructor(
 object TelemetryBindings {
     @Provides fun diagnosticsHost(): DiagnosticsHost = AndroidTelemetry.host
 
-    @Provides fun telemetryControl(): app.luma.core.telemetry.TelemetryControl = AndroidTelemetry.host
+    @Provides
+    fun telemetryControl(): app.luma.core.telemetry.TelemetryControl = AndroidTelemetry.host
 }
 
 /** Before install (and in previews): everything empty, nothing throws. */
@@ -344,7 +366,9 @@ internal object UnavailableHost : DiagnosticsHost {
     override fun openReader(filter: ProcessFilter): TelemetryReader = TelemetryReader(emptyList())
 
     override val lanes: LaneSource = LaneSource.Local
+
     override fun usage(): Map<StoreTier, Long> = emptyMap()
+
     override val capBytes: Long = Policy().capBytes
 
     override fun otherStorage(): List<StorageEntry> = emptyList()

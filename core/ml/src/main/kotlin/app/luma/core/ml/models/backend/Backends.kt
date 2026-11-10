@@ -39,7 +39,8 @@ class OnnxRunner(path: String, threads: Int = 2) : AutoCloseable {
     val inputNames: List<String> = session.inputNames.toList()
     val outputNames: List<String> = session.outputNames.toList()
 
-    private fun typeOf(name: String): OnnxJavaType? = (session.inputInfo[name]?.info as? TensorInfo)?.type
+    private fun typeOf(name: String): OnnxJavaType? =
+        (session.inputInfo[name]?.info as? TensorInfo)?.type
 
     fun inputShape(name: String): LongArray? = (session.inputInfo[name]?.info as? TensorInfo)?.shape
 
@@ -47,14 +48,21 @@ class OnnxRunner(path: String, threads: Int = 2) : AutoCloseable {
      * Runs with float inputs (converted to fp16 when the graph wants fp16) and int64 inputs.
      * Returns every output as fp32.
      */
-    fun run(floats: Map<String, Tensor>, longs: Map<String, Pair<LongArray, LongArray>> = emptyMap()): Map<String, Tensor> {
+    // The fp16 values are serialized as raw 16-bit bits into an ONNX input buffer.
+    @android.annotation.SuppressLint("HalfFloat")
+    fun run(
+        floats: Map<String, Tensor>,
+        longs: Map<String, Pair<LongArray, LongArray>> = emptyMap(),
+    ): Map<String, Tensor> {
         val created = ArrayList<OnnxTensor>(floats.size + longs.size)
         try {
             val feed = HashMap<String, OnnxTensor>()
             for ((name, t) in floats) {
                 val tensor =
                     if (typeOf(name) == OnnxJavaType.FLOAT16) {
-                        val bb = ByteBuffer.allocateDirect(t.data.size * 2).order(ByteOrder.nativeOrder())
+                        val bb =
+                            ByteBuffer.allocateDirect(t.data.size * 2)
+                                .order(ByteOrder.nativeOrder())
                         for (v in t.data) bb.putShort(Half.toHalf(v))
                         bb.flip()
                         OnnxTensor.createTensor(env, bb, t.shape, OnnxJavaType.FLOAT16)
@@ -93,7 +101,10 @@ class OnnxRunner(path: String, threads: Int = 2) : AutoCloseable {
 /** LiteRT CompiledModel with one float input and float outputs. */
 class LiteRtRunner(path: String, gpu: Boolean) : AutoCloseable {
     private val model: CompiledModel =
-        CompiledModel.create(path, CompiledModel.Options(if (gpu) Accelerator.GPU else Accelerator.CPU))
+        CompiledModel.create(
+            path,
+            CompiledModel.Options(if (gpu) Accelerator.GPU else Accelerator.CPU),
+        )
     private val inputs: List<TensorBuffer> = model.createInputBuffers()
     private val outputs: List<TensorBuffer> = model.createOutputBuffers()
 

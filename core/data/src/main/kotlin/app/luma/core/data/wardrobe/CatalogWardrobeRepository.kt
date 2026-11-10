@@ -95,7 +95,10 @@ class CatalogWardrobeRepository(
     private var scanJob: Job? = null
 
     override fun observeItems(filter: WardrobeFilter): Flow<List<WardrobeItem>> =
-        combine(dao.observeItems(), dao.observeAllViews(), dao.observeCutouts()) { items, views, cuts ->
+        combine(dao.observeItems(), dao.observeAllViews(), dao.observeCutouts()) {
+                items,
+                views,
+                cuts ->
                 val byKey = cuts.associateBy { it.key }
                 val viewsByItem = views.groupBy { it.itemId }
                 val text = filter.text?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
@@ -105,7 +108,8 @@ class CatalogWardrobeRepository(
                     .filter { filter.categories.isEmpty() || it.category in filter.categories }
                     .filter { filter.ownership.isEmpty() || it.ownership in filter.ownership }
                     .filter {
-                        text == null || it.name.lowercase().contains(text) ||
+                        text == null ||
+                            it.name.lowercase().contains(text) ||
                             it.customCategoryLabel?.lowercase()?.contains(text) == true ||
                             it.notes?.lowercase()?.contains(text) == true
                     }
@@ -115,7 +119,10 @@ class CatalogWardrobeRepository(
             .flowOn(compute)
 
     override fun observeItem(id: WardrobeItemId): Flow<WardrobeItem?> =
-        combine(dao.observeItem(id.value), dao.observeAllViews(), dao.observeCutouts()) { item, views, cuts ->
+        combine(dao.observeItem(id.value), dao.observeAllViews(), dao.observeCutouts()) {
+                item,
+                views,
+                cuts ->
                 item?.toModel(cuts.associateBy { it.key }, views.filter { it.itemId == item.id })
             }
             .distinctUntilChanged()
@@ -144,7 +151,10 @@ class CatalogWardrobeRepository(
                 when (scope) {
                     is WardrobeScope.Photos -> scope.items.map { it.value }
                     is WardrobeScope.PersonGroup -> {
-                        if (PeopleConsent.parse(db.searchDao().kv(PeopleConsent.KEY)) != FaceGroupingConsent.Granted) {
+                        if (
+                            PeopleConsent.parse(db.searchDao().kv(PeopleConsent.KEY)) !=
+                                FaceGroupingConsent.Granted
+                        ) {
                             return@withContext Outcome.Failure(LumaError.AccessRevoked)
                         }
                         personMedia(scope.person.value)
@@ -182,28 +192,31 @@ class CatalogWardrobeRepository(
                 yield()
                 val media = mediaDao.byId(id) ?: continue
                 if (media.accessible != 1 || media.hidden != 0 || media.kind != 0) continue
-                val detections = ml.detectGarments(MediaId(id), visible = false) ?: return // runtime unavailable
+                val detections =
+                    ml.detectGarments(MediaId(id), visible = false) ?: return // runtime unavailable
                 val now = clock.now()
-                val rows =
-                    detections.map { d ->
-                        val cut = cutouts.create(id, media.uri, d.box)
-                        GarmentObservationEntity(
-                            mediaId = id,
-                            boxLeft = d.box.left,
-                            boxTop = d.box.top,
-                            boxRight = d.box.right,
-                            boxBottom = d.box.bottom,
-                            category = d.category?.takeIf { c -> GarmentCategory.entries.any { it.name == c } },
-                            personId = group?.person?.value,
-                            status = ObservationStatus.Candidate.ordinal,
-                            itemId = null,
-                            suggestedItemId = d.vector?.let { v -> bestMatch(v, d.category)?.first },
-                            cutoutKey = cut?.key,
-                            score = d.score,
-                            vector = d.vector?.let(::quantize),
-                            createdAtMillis = now,
-                        )
-                    }
+                val rows = detections.map { d ->
+                    val cut = cutouts.create(id, media.uri, d.box)
+                    GarmentObservationEntity(
+                        mediaId = id,
+                        boxLeft = d.box.left,
+                        boxTop = d.box.top,
+                        boxRight = d.box.right,
+                        boxBottom = d.box.bottom,
+                        category =
+                            d.category?.takeIf { c ->
+                                GarmentCategory.entries.any { it.name == c }
+                            },
+                        personId = group?.person?.value,
+                        status = ObservationStatus.Candidate.ordinal,
+                        itemId = null,
+                        suggestedItemId = d.vector?.let { v -> bestMatch(v, d.category)?.first },
+                        cutoutKey = cut?.key,
+                        score = d.score,
+                        vector = d.vector?.let(::quantize),
+                        createdAtMillis = now,
+                    )
+                }
                 db.withWriteTransaction {
                     if (rows.isNotEmpty()) dao.insertObservations(rows)
                     dao.markScanned(listOf(WardrobeScanEntity(id, now)))
@@ -212,21 +225,45 @@ class CatalogWardrobeRepository(
         }
     }
 
-    override suspend fun decide(observation: ObservationId, decision: CandidateDecision): Outcome<UndoToken> =
+    override suspend fun decide(
+        observation: ObservationId,
+        decision: CandidateDecision,
+    ): Outcome<UndoToken> =
         withContext(io) {
-            val obs = dao.observation(observation.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val obs =
+                dao.observation(observation.value)
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 val now = clock.now()
                 when (decision) {
                     is CandidateDecision.Add -> {
-                        val itemId =
-                            db.withWriteTransaction {
-                                val id = dao.insertItem(newItem(decision.name, decision.category, obs.cutoutKey, obs.vector, now))
-                                obs.cutoutKey?.let { dao.insertView(WardrobeViewEntity(itemId = id, kind = ItemViewKind.Worn.ordinal, cutoutKey = it, observationId = obs.id)) }
-                                dao.updateObservation(obs.copy(status = ObservationStatus.Confirmed.ordinal, itemId = id))
-                                dao.refreshSeenIn(listOf(id), now)
-                                id
+                        val itemId = db.withWriteTransaction {
+                            val id =
+                                dao.insertItem(
+                                    newItem(
+                                        decision.name,
+                                        decision.category,
+                                        obs.cutoutKey,
+                                        obs.vector,
+                                        now,
+                                    )
+                                )
+                            obs.cutoutKey?.let {
+                                dao.insertView(
+                                    WardrobeViewEntity(
+                                        itemId = id,
+                                        kind = ItemViewKind.Worn.ordinal,
+                                        cutoutKey = it,
+                                        observationId = obs.id,
+                                    )
+                                )
                             }
+                            dao.updateObservation(
+                                obs.copy(status = ObservationStatus.Confirmed.ordinal, itemId = id)
+                            )
+                            dao.refreshSeenIn(listOf(id), now)
+                            id
+                        }
                         undo.register(OWNER) {
                             db.withWriteTransaction {
                                 dao.deleteViews(itemId)
@@ -236,9 +273,15 @@ class CatalogWardrobeRepository(
                         }
                     }
                     is CandidateDecision.SameAs -> {
-                        if (dao.item(decision.item.value) == null) throw IllegalStateException("item gone")
+                        if (dao.item(decision.item.value) == null)
+                            throw IllegalStateException("item gone")
                         db.withWriteTransaction {
-                            dao.updateObservation(obs.copy(status = ObservationStatus.Confirmed.ordinal, itemId = decision.item.value))
+                            dao.updateObservation(
+                                obs.copy(
+                                    status = ObservationStatus.Confirmed.ordinal,
+                                    itemId = decision.item.value,
+                                )
+                            )
                             dao.refreshSeenIn(listOf(decision.item.value), now)
                         }
                         undo.register(OWNER) {
@@ -248,8 +291,11 @@ class CatalogWardrobeRepository(
                             }
                         }
                     }
-                    CandidateDecision.NotMine, CandidateDecision.NotClothing -> {
-                        val status = if (decision == CandidateDecision.NotMine) ObservationStatus.NotMine else ObservationStatus.NotClothing
+                    CandidateDecision.NotMine,
+                    CandidateDecision.NotClothing -> {
+                        val status =
+                            if (decision == CandidateDecision.NotMine) ObservationStatus.NotMine
+                            else ObservationStatus.NotClothing
                         dao.updateObservation(obs.copy(status = status.ordinal))
                         undo.register(OWNER) { dao.updateObservation(obs) }
                     }
@@ -257,10 +303,19 @@ class CatalogWardrobeRepository(
             }
         }
 
-    override suspend fun addFromPhoto(mediaId: MediaId, box: NormBox, category: GarmentCategory, name: String?): Outcome<WardrobeItemId> =
+    override suspend fun addFromPhoto(
+        mediaId: MediaId,
+        box: NormBox,
+        category: GarmentCategory,
+        name: String?,
+    ): Outcome<WardrobeItemId> =
         withContext(io) {
-            val media = mediaDao.byId(mediaId.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
-            val cut = cutouts.create(media.id, media.uri, box) ?: return@withContext Outcome.Failure(LumaError.Io("could not read the photo"))
+            val media =
+                mediaDao.byId(mediaId.value)
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val cut =
+                cutouts.create(media.id, media.uri, box)
+                    ?: return@withContext Outcome.Failure(LumaError.Io("could not read the photo"))
             val vector = ml.embedGarment(mediaId, box)?.let(::quantize)
             guarded {
                 val now = clock.now()
@@ -268,26 +323,34 @@ class CatalogWardrobeRepository(
                     val id = dao.insertItem(newItem(name, category, cut.key, vector, now))
                     val obsId =
                         dao.insertObservations(
-                            listOf(
-                                GarmentObservationEntity(
-                                    mediaId = media.id,
-                                    boxLeft = box.left,
-                                    boxTop = box.top,
-                                    boxRight = box.right,
-                                    boxBottom = box.bottom,
-                                    category = category.name,
-                                    personId = null,
-                                    status = ObservationStatus.Confirmed.ordinal,
-                                    itemId = id,
-                                    suggestedItemId = null,
-                                    cutoutKey = cut.key,
-                                    score = 1f,
-                                    vector = vector,
-                                    createdAtMillis = now,
+                                listOf(
+                                    GarmentObservationEntity(
+                                        mediaId = media.id,
+                                        boxLeft = box.left,
+                                        boxTop = box.top,
+                                        boxRight = box.right,
+                                        boxBottom = box.bottom,
+                                        category = category.name,
+                                        personId = null,
+                                        status = ObservationStatus.Confirmed.ordinal,
+                                        itemId = id,
+                                        suggestedItemId = null,
+                                        cutoutKey = cut.key,
+                                        score = 1f,
+                                        vector = vector,
+                                        createdAtMillis = now,
+                                    )
                                 )
                             )
-                        ).first()
-                    dao.insertView(WardrobeViewEntity(itemId = id, kind = ItemViewKind.Worn.ordinal, cutoutKey = cut.key, observationId = obsId))
+                            .first()
+                    dao.insertView(
+                        WardrobeViewEntity(
+                            itemId = id,
+                            kind = ItemViewKind.Worn.ordinal,
+                            cutoutKey = cut.key,
+                            observationId = obsId,
+                        )
+                    )
                     dao.refreshSeenIn(listOf(id), now)
                     WardrobeItemId(id)
                 }
@@ -321,17 +384,33 @@ class CatalogWardrobeRepository(
     override suspend fun setCover(id: WardrobeItemId, cover: CutoutRef): Outcome<Unit> =
         withContext(io) {
             val item = dao.item(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
-            if (dao.cutout(cover.key) == null) return@withContext Outcome.Failure(LumaError.NotFound)
-            guarded { dao.updateItem(item.copy(coverKey = cover.key, updatedAtMillis = clock.now())) }
+            if (dao.cutout(cover.key) == null)
+                return@withContext Outcome.Failure(LumaError.NotFound)
+            guarded {
+                dao.updateItem(item.copy(coverKey = cover.key, updatedAtMillis = clock.now()))
+            }
         }
 
-    override suspend fun addView(id: WardrobeItemId, observation: ObservationId, kind: ItemViewKind): Outcome<Unit> =
+    override suspend fun addView(
+        id: WardrobeItemId,
+        observation: ObservationId,
+        kind: ItemViewKind,
+    ): Outcome<Unit> =
         withContext(io) {
-            val obs = dao.observation(observation.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val obs =
+                dao.observation(observation.value)
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
             val key = obs.cutoutKey ?: return@withContext Outcome.Failure(LumaError.NotFound)
             if (dao.item(id.value) == null) return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
-                dao.insertView(WardrobeViewEntity(itemId = id.value, kind = kind.ordinal, cutoutKey = key, observationId = obs.id))
+                dao.insertView(
+                    WardrobeViewEntity(
+                        itemId = id.value,
+                        kind = kind.ordinal,
+                        cutoutKey = key,
+                        observationId = obs.id,
+                    )
+                )
                 Unit
             }
         }
@@ -339,7 +418,8 @@ class CatalogWardrobeRepository(
     override suspend fun merge(from: WardrobeItemId, into: WardrobeItemId): Outcome<UndoToken> =
         withContext(io) {
             if (from == into) return@withContext Outcome.Failure(LumaError.NotFound)
-            val source = dao.item(from.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val source =
+                dao.item(from.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
             if (dao.item(into.value) == null) return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 val snapshot = snapshot(source)
@@ -374,7 +454,11 @@ class CatalogWardrobeRepository(
             guarded {
                 val snapshot = snapshot(item)
                 db.withWriteTransaction {
-                    dao.upsertObservations(snapshot.observations.map { it.copy(itemId = null, status = ObservationStatus.NotMine.ordinal) })
+                    dao.upsertObservations(
+                        snapshot.observations.map {
+                            it.copy(itemId = null, status = ObservationStatus.NotMine.ordinal)
+                        }
+                    )
                     dao.deleteViews(id.value)
                     dao.deletePiecesWithItem(id.value)
                     dao.clearSuggestions(id.value)
@@ -392,7 +476,11 @@ class CatalogWardrobeRepository(
     )
 
     private suspend fun snapshot(item: WardrobeItemEntity): ItemSnapshot {
-        val pieces = dao.piecesWithItem(item.id).map { it.outfitId }.distinct().associateWith { dao.pieces(it) }
+        val pieces =
+            dao.piecesWithItem(item.id)
+                .map { it.outfitId }
+                .distinct()
+                .associateWith { dao.pieces(it) }
         return ItemSnapshot(item, dao.views(item.id), dao.observationsOf(item.id), pieces)
     }
 
@@ -410,10 +498,20 @@ class CatalogWardrobeRepository(
         }
     }
 
-    override suspend fun findMyVersion(query: ImageQuery, category: GarmentCategory?): Outcome<List<WardrobeItemId>> =
+    override suspend fun findMyVersion(
+        query: ImageQuery,
+        category: GarmentCategory?,
+    ): Outcome<List<WardrobeItemId>> =
         withContext(io) {
-            val vector = ml.embedGarment(query.mediaId, query.region ?: NormBox.Full) ?: return@withContext Outcome.Success(emptyList())
-            Outcome.Success(rank(vector, category?.name).filter { it.second >= MATCH_FLOOR }.take(10).map { WardrobeItemId(it.first) })
+            val vector =
+                ml.embedGarment(query.mediaId, query.region ?: NormBox.Full)
+                    ?: return@withContext Outcome.Success(emptyList())
+            Outcome.Success(
+                rank(vector, category?.name)
+                    .filter { it.second >= MATCH_FLOOR }
+                    .take(10)
+                    .map { WardrobeItemId(it.first) }
+            )
         }
 
     /** Best existing item for a detection, for the "Same as" suggestion. */
@@ -427,7 +525,11 @@ class CatalogWardrobeRepository(
         val items = dao.itemsWithVectors()
         return withContext(compute) {
             items
-                .filter { slot == null || GarmentCategory.entries.firstOrNull { c -> c.name == it.category }?.slot == slot }
+                .filter {
+                    slot == null ||
+                        GarmentCategory.entries.firstOrNull { c -> c.name == it.category }?.slot ==
+                            slot
+                }
                 .mapNotNull { item ->
                     val v = item.vector ?: return@mapNotNull null
                     var dot = 0f
@@ -444,7 +546,10 @@ class CatalogWardrobeRepository(
     }
 
     override fun observeOutfits(): Flow<List<Outfit>> =
-        combine(dao.observeOutfits(), dao.observeAllPieces(), dao.observeAllPreviews()) { outfits, pieces, previews ->
+        combine(dao.observeOutfits(), dao.observeAllPieces(), dao.observeAllPreviews()) {
+                outfits,
+                pieces,
+                previews ->
                 val p = pieces.groupBy { it.outfitId }
                 val r = previews.groupBy { it.outfitId }
                 outfits.map { it.toModel(p[it.id].orEmpty(), r[it.id].orEmpty()) }
@@ -453,13 +558,21 @@ class CatalogWardrobeRepository(
             .flowOn(compute)
 
     override fun observeOutfit(id: OutfitId): Flow<Outfit?> =
-        combine(dao.observeOutfit(id.value), dao.observePieces(id.value), dao.observePreviews(id.value)) { o, pieces, previews ->
+        combine(
+                dao.observeOutfit(id.value),
+                dao.observePieces(id.value),
+                dao.observePreviews(id.value),
+            ) { o, pieces, previews ->
                 o?.toModel(pieces, previews)
             }
             .distinctUntilChanged()
             .flowOn(compute)
 
-    override suspend fun saveOutfit(id: OutfitId?, name: String, pieces: List<OutfitPiece>): Outcome<OutfitId> =
+    override suspend fun saveOutfit(
+        id: OutfitId?,
+        name: String,
+        pieces: List<OutfitPiece>,
+    ): Outcome<OutfitId> =
         withContext(io) {
             guarded {
                 val now = clock.now()
@@ -467,16 +580,35 @@ class CatalogWardrobeRepository(
                     val existing = id?.let { dao.outfit(it.value) }
                     val outfitId =
                         if (existing != null) {
-                            dao.upsertOutfit(existing.copy(name = name.trim(), updatedAtMillis = now))
+                            dao.upsertOutfit(
+                                existing.copy(name = name.trim(), updatedAtMillis = now)
+                            )
                             existing.id
                         } else {
-                            dao.insertOutfit(OutfitEntity(name = name.trim(), createdAtMillis = now, updatedAtMillis = now))
+                            dao.insertOutfit(
+                                OutfitEntity(
+                                    name = name.trim(),
+                                    createdAtMillis = now,
+                                    updatedAtMillis = now,
+                                )
+                            )
                         }
                     dao.deletePieces(outfitId)
                     dao.insertPieces(
-                        pieces.distinctBy { it.itemId }.map {
-                            OutfitPieceEntity(outfitId, it.itemId.value, it.placement.cx, it.placement.cy, it.placement.w, it.placement.h, it.z, it.pinned)
-                        }
+                        pieces
+                            .distinctBy { it.itemId }
+                            .map {
+                                OutfitPieceEntity(
+                                    outfitId,
+                                    it.itemId.value,
+                                    it.placement.cx,
+                                    it.placement.cy,
+                                    it.placement.w,
+                                    it.placement.h,
+                                    it.z,
+                                    it.pinned,
+                                )
+                            }
                     )
                     OutfitId(outfitId)
                 }
@@ -485,7 +617,8 @@ class CatalogWardrobeRepository(
 
     override suspend fun deleteOutfit(id: OutfitId): Outcome<UndoToken> =
         withContext(io) {
-            val outfit = dao.outfit(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val outfit =
+                dao.outfit(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 val pieces = dao.pieces(id.value)
                 val previews = dao.previews(id.value)
@@ -504,9 +637,16 @@ class CatalogWardrobeRepository(
             }
         }
 
-    override suspend fun undo(token: UndoToken): Outcome<Unit> = withContext(io) { undo.undo(OWNER, token) }
+    override suspend fun undo(token: UndoToken): Outcome<Unit> =
+        withContext(io) { undo.undo(OWNER, token) }
 
-    private fun newItem(name: String?, category: GarmentCategory, coverKey: String?, vector: ByteArray?, now: Long) =
+    private fun newItem(
+        name: String?,
+        category: GarmentCategory,
+        coverKey: String?,
+        vector: ByteArray?,
+        now: Long,
+    ) =
         WardrobeItemEntity(
             name = name?.trim()?.takeIf { it.isNotEmpty() } ?: defaultName(category),
             category = category.name,
@@ -522,20 +662,30 @@ class CatalogWardrobeRepository(
         )
 
     private fun defaultName(c: GarmentCategory): String =
-        c.name.replace(Regex("([a-z])([A-Z])"), "$1 $2").let { if (c == GarmentCategory.TShirt) "T-shirt" else it }
+        c.name.replace(Regex("([a-z])([A-Z])"), "$1 $2").let {
+            if (c == GarmentCategory.TShirt) "T-shirt" else it
+        }
 
-    private fun WardrobeItemEntity.toModel(cuts: Map<String, CutoutEntity>, views: List<WardrobeViewEntity>) =
+    private fun WardrobeItemEntity.toModel(
+        cuts: Map<String, CutoutEntity>,
+        views: List<WardrobeViewEntity>,
+    ) =
         WardrobeItem(
             id = WardrobeItemId(id),
             name = name,
-            category = GarmentCategory.entries.firstOrNull { it.name == category } ?: GarmentCategory.Other,
+            category =
+                GarmentCategory.entries.firstOrNull { it.name == category }
+                    ?: GarmentCategory.Other,
             customCategoryLabel = customCategoryLabel,
             ownership = Ownership.entries.firstOrNull { it.name == ownership } ?: Ownership.Owned,
             cover = coverKey?.let(cuts::get)?.toRef(),
             views =
                 views.mapNotNull { v ->
                     val cut = cuts[v.cutoutKey] ?: return@mapNotNull null
-                    ItemView(ItemViewKind.entries.getOrElse(v.kind) { ItemViewKind.Worn }, cut.toRef())
+                    ItemView(
+                        ItemViewKind.entries.getOrElse(v.kind) { ItemViewKind.Worn },
+                        cut.toRef(),
+                    )
                 },
             colorArgb = colorArgb,
             notes = notes,
@@ -557,11 +707,22 @@ class CatalogWardrobeRepository(
             cutout = cutoutKey?.let(cuts::get)?.toRef(),
         )
 
-    private fun OutfitEntity.toModel(pieces: List<OutfitPieceEntity>, previews: List<OutfitPreviewEntity>) =
+    private fun OutfitEntity.toModel(
+        pieces: List<OutfitPieceEntity>,
+        previews: List<OutfitPreviewEntity>,
+    ) =
         Outfit(
             id = OutfitId(id),
             name = name,
-            pieces = pieces.map { OutfitPiece(WardrobeItemId(it.itemId), NormRect(it.cx, it.cy, it.w, it.h), it.z, it.pinned) },
+            pieces =
+                pieces.map {
+                    OutfitPiece(
+                        WardrobeItemId(it.itemId),
+                        NormRect(it.cx, it.cy, it.w, it.h),
+                        it.z,
+                        it.pinned,
+                    )
+                },
             previews = previews.map { RenderKey(it.renderKey) },
             createdAtMillis = createdAtMillis,
             updatedAtMillis = updatedAtMillis,

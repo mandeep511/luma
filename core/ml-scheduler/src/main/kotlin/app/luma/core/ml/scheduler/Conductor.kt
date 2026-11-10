@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 /** One job (task execution or bulk batch). Mutable fields are written only through the runtime. */
 internal class MlJob(
@@ -21,7 +22,8 @@ internal class MlJob(
     /** Started by a hint: its model loads never evict anything worth more (never over budget). */
     val hinted: Boolean = false,
 ) {
-    @Volatile var effectiveClass: JobClass = baseClass
+    @Volatile
+    var effectiveClass: JobClass = baseClass
         private set
 
     /** C1 ordering: distance from the settled viewport (smaller first). */
@@ -65,15 +67,15 @@ internal sealed interface ConductorEvent {
 }
 
 /**
- * The Conductor (section 1.1): a single-threaded actor that makes every admission decision.
- * Lanes never choose work; when a lane is idle the Conductor grants it the best admissible
- * pending quantum:
+ * The Conductor (section 1.1): a single-threaded actor that makes every admission decision. Lanes
+ * never choose work; when a lane is idle the Conductor grants it the best admissible pending
+ * quantum:
  * - between classes: strict priority (bulk deliberately has no aging);
- * - C0: earliest deadline first; C1: smallest viewport distance; C3: EEVDF-style virtual
- *   deadline across streams; C2/C4: FIFO.
+ * - C0: earliest deadline first; C1: smallest viewport distance; C3: EEVDF-style virtual deadline
+ *   across streams; C2/C4: FIFO.
  *
- * The pending set stays small by construction (bulk keeps one request per stream; the backlog
- * lives in the ledger), so selection is a linear scan with no allocation.
+ * The pending set stays small by construction (bulk keeps one request per stream; the backlog lives
+ * in the ledger), so selection is a linear scan with no allocation.
  */
 internal class Conductor(
     private val scope: CoroutineScope,
@@ -107,6 +109,14 @@ internal class Conductor(
         scope.launch(dispatcher) {
             for (e in events) {
                 handle(e)
+                while (true) {
+                    val next = events.tryReceive().getOrNull() ?: break
+                    handle(next)
+                }
+                // Exec replies can resume a stream to submit its next quantum. Give that
+                // producer one control turn before choosing among bulk streams; otherwise
+                // a waiting stream always wins the lane and weights collapse to round-robin.
+                yield()
                 while (true) {
                     val next = events.tryReceive().getOrNull() ?: break
                     handle(next)
@@ -192,7 +202,12 @@ internal class Conductor(
         governor.admits(cls, lane, r.spec.predictedOn(lane), r.spec.gpuNanos, now)
 
     /** A request listing a more-preferred lane that is idle and admits it waits for that lane. */
-    private fun prefersAnotherIdleLane(r: AdmitRequest, cls: JobClass, lane: Lane, now: Long): Boolean {
+    private fun prefersAnotherIdleLane(
+        r: AdmitRequest,
+        cls: JobClass,
+        lane: Lane,
+        now: Long,
+    ): Boolean {
         for (c in r.spec.lanes) {
             if (c.lane == lane) return false
             if (c.lane !in laneOrder) continue
@@ -265,7 +280,9 @@ internal class Conductor(
             }
     }
 
-    /** Pending count per class (call on the Conductor thread, e.g. inside [ConductorEvent.Exec]). */
+    /**
+     * Pending count per class (call on the Conductor thread, e.g. inside [ConductorEvent.Exec]).
+     */
     fun queueDepths(): List<Int> {
         val counts = IntArray(JobClass.entries.size)
         for (r in pending) counts[r.job.effectiveClass.ordinal]++
@@ -276,10 +293,10 @@ internal class Conductor(
 }
 
 /**
- * EEVDF-style fairness across bulk streams (section 1.2): each stream's virtual runtime advances
- * by `measured / weight`; selection takes the earliest virtual deadline
- * `vruntime + expected / weight`. A stream joining late starts at the current minimum so it can't
- * monopolise lanes with a stale low vruntime. Conductor thread only.
+ * EEVDF-style fairness across bulk streams (section 1.2): each stream's virtual runtime advances by
+ * `measured / weight`; selection takes the earliest virtual deadline `vruntime + expected /
+ * weight`. A stream joining late starts at the current minimum so it can't monopolise lanes with a
+ * stale low vruntime. Conductor thread only.
  */
 internal class StreamFairness {
     private val vruntime = HashMap<StreamId, Double>()

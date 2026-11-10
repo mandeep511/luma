@@ -55,8 +55,8 @@ internal object MoveItemState {
  * Protocol per item, journaled in `move_items` *before* each effect:
  * 1. Same volume and a move: rewrite RELATIVE_PATH (MediaStore moves the file atomically).
  * 2. Otherwise: insert an `IS_PENDING` destination row and journal its URI, stream bytes, verify
- *    the size, publish; only then (for a move) delete the original. A crash before publish leaves
- *    a pending row that recovery deletes; a crash after publish resumes at the delete.
+ *    the size, publish; only then (for a move) delete the original. A crash before publish leaves a
+ *    pending row that recovery deletes; a crash after publish resumes at the delete.
  *
  * The work runs in the application scope, so leaving the screen does not stop a move halfway;
  * [execute]'s flow only reports progress (at most ~4 Hz) and the final [MoveEvent.Done]. The
@@ -82,16 +82,19 @@ class MoveEngine(
     fun execute(plan: MovePlan): Flow<MoveEvent> = channelFlow {
         val events = MutableSharedFlow<MoveEvent>(replay = 1, extraBufferCapacity = 4)
         scope.launch(io) {
-                val opId = journal(plan)
-                val done = run(opId) { p -> events.tryEmit(MoveEvent.Running(p)) }
-                events.emit(done)
-            }
-        // The collector leaving does not cancel the launched work: committed work stays committed and the
+            val opId = journal(plan)
+            val done = run(opId) { p -> events.tryEmit(MoveEvent.Running(p)) }
+            events.emit(done)
+        }
+        // The collector leaving does not cancel the launched work: committed work stays committed
+        // and the
         // rest of the op finishes in the background (recovered after process death too).
-        events.transformWhile { e ->
-            emit(e)
-            e !is MoveEvent.Done
-        }.collect { send(it) }
+        events
+            .transformWhile { e ->
+                emit(e)
+                e !is MoveEvent.Done
+            }
+            .collect { send(it) }
     }
 
     /** Resumes every unfinished op (app start). Never deletes a source that was not verified. */
@@ -143,15 +146,21 @@ class MoveEngine(
 
     private suspend fun run(opId: Long, onProgress: (Progress) -> Unit): MoveEvent.Done =
         runLock.withLock {
-            val op = dao.moveOp(opId) ?: return@withLock MoveEvent.Done(emptyList(), emptyList(), null)
+            val op =
+                dao.moveOp(opId) ?: return@withLock MoveEvent.Done(emptyList(), emptyList(), null)
             val dest = sourceDao.all().firstOrNull { it.id == op.destSourceId }
             val items = dao.moveItems(opId)
             val sameVolume = HashMap<Long, Boolean>()
-            val mediaSources = items.map { it.mediaId }.bindChunks().flatMap { mediaDao.byIds(it) }
-                .associate { it.id to it.sourceId }
+            val mediaSources =
+                items
+                    .map { it.mediaId }
+                    .bindChunks()
+                    .flatMap { mediaDao.byIds(it) }
+                    .associate { it.id to it.sourceId }
             val taken = HashSet<String>()
             if (dest != null) {
-                taken += writer.existingNames(dest.locator, op.destPath, items.map { it.sourceName })
+                taken +=
+                    writer.existingNames(dest.locator, op.destPath, items.map { it.sourceName })
             }
             var lastEmit = 0L
             items.forEachIndexed { index, item ->
@@ -165,21 +174,26 @@ class MoveEngine(
                     return@forEachIndexed
                 }
                 val inPlace =
-                    !op.copy && sameVolume.getOrPut(item.mediaId) { mediaSources[item.mediaId] == dest.id }
+                    !op.copy &&
+                        sameVolume.getOrPut(item.mediaId) { mediaSources[item.mediaId] == dest.id }
                 step(op, dest, item, inPlace, taken)
             }
             onProgress(Progress(items.size.toLong(), items.size.toLong()))
             val final = dao.moveItems(opId)
             dao.finishMoveOp(opId, clock.now())
-            val moved = final.filter { it.state == MoveItemState.DONE || it.state == MoveItemState.MOVED_IN_PLACE }
-            val failed = final.filter { it.state == MoveItemState.FAILED || it.state == MoveItemState.SOURCE_KEPT }
-            val reversible =
-                final.filter {
-                    it.state == MoveItemState.MOVED_IN_PLACE ||
-                        (op.copy && it.state == MoveItemState.DONE) ||
-                        it.state == MoveItemState.SOURCE_KEPT
-                }
-            val token = if (reversible.isEmpty()) null else undo.register(OWNER) { revert(reversible) }
+            val moved = final.filter {
+                it.state == MoveItemState.DONE || it.state == MoveItemState.MOVED_IN_PLACE
+            }
+            val failed = final.filter {
+                it.state == MoveItemState.FAILED || it.state == MoveItemState.SOURCE_KEPT
+            }
+            val reversible = final.filter {
+                it.state == MoveItemState.MOVED_IN_PLACE ||
+                    (op.copy && it.state == MoveItemState.DONE) ||
+                    it.state == MoveItemState.SOURCE_KEPT
+            }
+            val token =
+                if (reversible.isEmpty()) null else undo.register(OWNER) { revert(reversible) }
             MoveEvent.Done(
                 moved = moved.map { MediaId(it.mediaId) },
                 failed = failed.map { MediaId(it.mediaId) },
@@ -188,7 +202,13 @@ class MoveEngine(
         }
 
     /** Advances one item from whatever state the journal says it is in. */
-    private suspend fun step(op: MoveOpEntity, dest: SourceEntity, start: MoveItemEntity, inPlace: Boolean, taken: MutableSet<String>) {
+    private suspend fun step(
+        op: MoveOpEntity,
+        dest: SourceEntity,
+        start: MoveItemEntity,
+        inPlace: Boolean,
+        taken: MutableSet<String>,
+    ) {
         var item = start
         try {
             if (item.state == MoveItemState.COPYING) {
@@ -198,22 +218,37 @@ class MoveEngine(
             }
             if (item.state == MoveItemState.PLANNED && inPlace) {
                 val name = MediaPaths.resolveConflict(item.sourceName, taken)
-                when (val r = writer.moveInPlace(item.sourceUri, op.destPath, name.takeIf { it != item.sourceName })) {
+                when (
+                    val r =
+                        writer.moveInPlace(
+                            item.sourceUri,
+                            op.destPath,
+                            name.takeIf { it != item.sourceName },
+                        )
+                ) {
                     StoreWrite.Done -> {
                         taken += name.lowercase()
-                        mark(item, MoveItemState.MOVED_IN_PLACE, destUri = item.sourceUri, destName = name)
+                        mark(
+                            item,
+                            MoveItemState.MOVED_IN_PLACE,
+                            destUri = item.sourceUri,
+                            destName = name,
+                        )
                     }
                     StoreWrite.NotFound -> mark(item, MoveItemState.FAILED, error = "not found")
-                    // Executing a plan cannot show a consent dialog (no consent channel in MoveEvent);
+                    // Executing a plan cannot show a consent dialog (no consent channel in
+                    // MoveEvent);
                     // the original is untouched. See IMPLEMENTATION_NOTES.md.
-                    is StoreWrite.NeedsConsent -> mark(item, MoveItemState.FAILED, error = "needs permission")
+                    is StoreWrite.NeedsConsent ->
+                        mark(item, MoveItemState.FAILED, error = "needs permission")
                     is StoreWrite.Failed -> mark(item, MoveItemState.FAILED, error = r.message)
                 }
                 return
             }
             if (item.state == MoveItemState.PLANNED) {
                 val name = MediaPaths.resolveConflict(item.sourceName, taken)
-                val pending = writer.createPending(dest.locator, item.video, name, item.mimeType, op.destPath)
+                val pending =
+                    writer.createPending(dest.locator, item.video, name, item.mimeType, op.destPath)
                 if (pending == null) {
                     mark(item, MoveItemState.FAILED, error = "destination refused")
                     return
@@ -223,7 +258,9 @@ class MoveEngine(
                 val written = writer.copyBytes(item.sourceUri, pending)
                 val stored = writer.sizeOf(pending)
                 val expected = item.sizeBytes
-                if ((expected > 0 && written != expected) || (stored != null && stored != written)) {
+                if (
+                    (expected > 0 && written != expected) || (stored != null && stored != written)
+                ) {
                     writer.discardOwn(pending)
                     mark(item, MoveItemState.FAILED, destUri = null, error = "copy did not verify")
                     return
@@ -240,7 +277,8 @@ class MoveEngine(
                     mark(item, MoveItemState.DONE)
                 } else {
                     when (writer.delete(item.sourceUri)) {
-                        StoreWrite.Done, StoreWrite.NotFound -> mark(item, MoveItemState.DONE)
+                        StoreWrite.Done,
+                        StoreWrite.NotFound -> mark(item, MoveItemState.DONE)
                         else -> mark(item, MoveItemState.SOURCE_KEPT, error = "original remains")
                     }
                 }
@@ -248,21 +286,32 @@ class MoveEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            item.destUri?.takeIf { item.state == MoveItemState.COPYING }?.let { writer.discardOwn(it) }
+            item.destUri
+                ?.takeIf { item.state == MoveItemState.COPYING }
+                ?.let { writer.discardOwn(it) }
             mark(item, MoveItemState.FAILED, destUri = null, error = e.message ?: "io")
         } catch (e: SecurityException) {
-            item.destUri?.takeIf { item.state == MoveItemState.COPYING }?.let { writer.discardOwn(it) }
+            item.destUri
+                ?.takeIf { item.state == MoveItemState.COPYING }
+                ?.let { writer.discardOwn(it) }
             mark(item, MoveItemState.FAILED, destUri = null, error = "permission")
         }
     }
 
-    /** Undo: in-place moves go back; copies Gallery made are deleted (they are Gallery's own rows). */
+    /**
+     * Undo: in-place moves go back; copies Gallery made are deleted (they are Gallery's own rows).
+     */
     private suspend fun revert(items: List<MoveItemEntity>) {
         for (item in items) {
             when (item.state) {
                 MoveItemState.MOVED_IN_PLACE ->
-                    writer.moveInPlace(item.sourceUri, item.sourcePath.orEmpty(), item.sourceName.takeIf { it != item.destName })
-                MoveItemState.DONE, MoveItemState.SOURCE_KEPT -> item.destUri?.let { writer.discardOwn(it) }
+                    writer.moveInPlace(
+                        item.sourceUri,
+                        item.sourcePath.orEmpty(),
+                        item.sourceName.takeIf { it != item.destName },
+                    )
+                MoveItemState.DONE,
+                MoveItemState.SOURCE_KEPT -> item.destUri?.let { writer.discardOwn(it) }
             }
         }
     }

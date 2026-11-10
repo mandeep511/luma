@@ -103,8 +103,8 @@ interface MediaDao {
     @Query("DELETE FROM media WHERE source_id = :sourceId") suspend fun deleteSource(sourceId: Long)
 
     /**
-     * Reconcile page. Rows in the *system* trash are skipped: MediaStore no longer reports them, and
-     * that is Trash, not deletion (the trash mirror purges them at expiry).
+     * Reconcile page. Rows in the *system* trash are skipped: MediaStore no longer reports them,
+     * and that is Trash, not deletion (the trash mirror purges them at expiry).
      */
     @Query(
         """

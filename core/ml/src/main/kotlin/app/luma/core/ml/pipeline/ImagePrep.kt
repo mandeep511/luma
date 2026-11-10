@@ -16,9 +16,9 @@ import kotlin.math.roundToInt
 
 /**
  * Decode and preprocessing for the `:ml` process (section 3.1-3.2). Runs only inside Decode-lane
- * quanta. The cheapest decode is the one the grid already did: the disk thumbnail is used
- * whenever it is at least the needed size; otherwise ImageDecoder decodes straight to the target
- * size (DCT downscale), software allocator, EXIF orientation applied.
+ * quanta. The cheapest decode is the one the grid already did: the disk thumbnail is used whenever
+ * it is at least the needed size; otherwise ImageDecoder decodes straight to the target size (DCT
+ * downscale), software allocator, EXIF orientation applied.
  */
 class ImageSource(private val resolver: ContentResolver) {
     /** Bitmap whose longer side is about [maxSide] (never upscaled). Caller recycles it. */
@@ -27,7 +27,8 @@ class ImageSource(private val resolver: ContentResolver) {
             val f = File(path)
             if (f.isFile) {
                 val thumb = decodeSource(ImageDecoder.createSource(f), maxSide)
-                if (max(thumb.width, thumb.height) >= minOf(maxSide, max(ref.width, ref.height))) return thumb
+                if (max(thumb.width, thumb.height) >= minOf(maxSide, max(ref.width, ref.height)))
+                    return thumb
                 thumb.recycle()
             }
         }
@@ -41,7 +42,10 @@ class ImageSource(private val resolver: ContentResolver) {
             val longer = max(w, h)
             if (longer > maxSide) {
                 val s = maxSide.toFloat() / longer
-                decoder.setTargetSize((w * s).roundToInt().coerceAtLeast(1), (h * s).roundToInt().coerceAtLeast(1))
+                decoder.setTargetSize(
+                    (w * s).roundToInt().coerceAtLeast(1),
+                    (h * s).roundToInt().coerceAtLeast(1),
+                )
             }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
@@ -80,8 +84,7 @@ object FloatPool {
         if (q.size < 4) q.addLast(a)
     }
 
-    @Synchronized
-    fun clear() = free.clear()
+    @Synchronized fun clear() = free.clear()
 }
 
 /** Letterbox mapping from model input pixels back to normalized image coordinates. */
@@ -104,7 +107,14 @@ object Tensors {
         val canvasBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(canvasBmp)
         canvas.drawColor(0xFF727272.toInt())
-        canvas.drawBitmap(src, Matrix().apply { setScale(s, s); postTranslate(px, py) }, paint)
+        canvas.drawBitmap(
+            src,
+            Matrix().apply {
+                setScale(s, s)
+                postTranslate(px, py)
+            },
+            paint,
+        )
         val pixels = IntArray(size * size)
         canvasBmp.getPixels(pixels, 0, size, 0, 0, size, size)
         canvasBmp.recycle()
@@ -121,15 +131,33 @@ object Tensors {
      * Stretched resize to [size]^2, NCHW, `(v/255 - mean) / std` per channel ([bgr] swaps order,
      * [raw255] skips normalization: YuNet wants BGR 0..255).
      */
-    fun nchw(src: Bitmap, size: Int, out: FloatArray, mean: FloatArray, std: FloatArray, bgr: Boolean = false, raw255: Boolean = false) {
-        val scaled = if (src.width == size && src.height == size) src else Bitmap.createScaledBitmap(src, size, size, true)
+    fun nchw(
+        src: Bitmap,
+        size: Int,
+        out: FloatArray,
+        mean: FloatArray,
+        std: FloatArray,
+        bgr: Boolean = false,
+        raw255: Boolean = false,
+    ) {
+        val scaled =
+            if (src.width == size && src.height == size) src
+            else Bitmap.createScaledBitmap(src, size, size, true)
         val pixels = IntArray(size * size)
         scaled.getPixels(pixels, 0, size, 0, 0, size, size)
         if (scaled !== src) scaled.recycle()
         fillNchw(pixels, size * size, out, mean, std, bgr, raw255)
     }
 
-    internal fun fillNchw(pixels: IntArray, plane: Int, out: FloatArray, mean: FloatArray, std: FloatArray, bgr: Boolean, raw255: Boolean) {
+    internal fun fillNchw(
+        pixels: IntArray,
+        plane: Int,
+        out: FloatArray,
+        mean: FloatArray,
+        std: FloatArray,
+        bgr: Boolean,
+        raw255: Boolean,
+    ) {
         for (i in 0 until plane) {
             val p = pixels[i]
             val r = ((p shr 16) and 0xff).toFloat()

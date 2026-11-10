@@ -1,13 +1,13 @@
 package app.luma.core.data.ml
 
-import app.luma.core.ml.AssetId
-import app.luma.core.ml.DetectKind
-import app.luma.core.ml.Hint
-import app.luma.core.ml.Ml
-import app.luma.core.ml.MlResult
-import app.luma.core.ml.MlTask
-import app.luma.core.ml.Priority
-import app.luma.core.ml.SupersessionKey
+import app.luma.core.ml.api.AssetId
+import app.luma.core.ml.api.DetectKind
+import app.luma.core.ml.api.Hint
+import app.luma.core.ml.api.Ml
+import app.luma.core.ml.api.MlResult
+import app.luma.core.ml.api.MlTask
+import app.luma.core.ml.api.Priority
+import app.luma.core.ml.api.SupersessionKey
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
@@ -17,105 +17,304 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
- * [MlGateway] over the `Ml` client of `:core:ml`, written against the Kotlin API sketch in
- * docs/architecture/ml-runtime.md §8. This is the ONLY file in `:core:data` that names `:core:ml`
- * types; if the runtime's final names differ (task classes, result fields, the vector type), adjust
- * them here. Assumptions are listed in core/data/IMPLEMENTATION_NOTES.md ("core/ml API").
- *
- * Tasks the §8 sketch does not define yet (region embedding, garment embedding, finish-now,
- * pause/resume, results streams) report "unavailable" until the runtime exposes them.
+ * Main-safe data adapter for the real ML process API. Repository requests are consent-gated;
+ * catalog plans are bounded to 256 assets and runtime status is coarse. Region/garment vectors and
+ * durable result streams await corresponding runtime contracts.
  */
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class CoreMlGateway(private val ml: Ml) : MlGateway {
-    override suspend fun embedText(text: String, supersede: String?): Embedding =
-        when (
-            val r =
-                ml.run(
-                    MlTask.EmbedText(text, dims = DIMS),
-                    priority = Priority.Interactive,
-                    supersede = supersede?.let(::SupersessionKey),
-                )
-        ) {
-            is MlResult.Ok -> Embedding.Ok(r.value.values, MODEL_TEXT)
-            is MlResult.Unavailable -> Embedding.Unavailable(SearchUnavailable.ModelMissing)
-            is MlResult.Failed -> Embedding.Unavailable(SearchUnavailable.ModelMissing)
+class CoreMlGateway(
+    private val ml: Ml,
+    private val control: app.luma.core.ml.api.MlControl,
+    private val context: android.content.Context,
+    private val dao: app.luma.core.database.dao.MediaDao,
+    private val refs: app.luma.core.ml.client.AssetRefResolver,
+    private val settings: app.luma.core.preferences.SettingsStore,
+    @app.luma.core.common.ApplicationScope scope: kotlinx.coroutines.CoroutineScope,
+) : MlGateway {
+    init {
+        scope.launch {
+            settings.awaitLoaded()
+            var previous: app.luma.core.ml.api.IndexPolicy? = null
+            val power =
+                combine(
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiBatteryFloor),
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiChargingOnly),
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiAnticipate),
+                ) { battery, charging, anticipate ->
+                    app.luma.core.ml.api.IndexPolicy(battery, charging, anticipate)
+                }
+            val consent =
+                combine(
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled),
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiFaces),
+                ) { understanding, faces ->
+                    understanding to faces
+                }
+            combine(power, consent) { policy, enabled ->
+                    policy.copy(understandingEnabled = enabled.first, facesEnabled = enabled.second)
+                }
+                .distinctUntilChanged()
+                .collectLatest { policy ->
+                    val prior = previous
+                    previous = policy
+                    control.setIndexPolicy(policy)
+                    if (policy.understandingEnabled) {
+                        if (
+                            prior?.understandingEnabled != true ||
+                                (policy.facesEnabled && prior?.facesEnabled != true)
+                        )
+                            enqueueLibraryIndex()
+                        app.luma.core.ml.work.IndexScheduler.schedule(
+                            context,
+                            ml.state.value.firstIndexDone,
+                            policy,
+                        )
+                    }
+                }
         }
+    }
 
-    override suspend fun embedRegion(mediaId: MediaId, region: NormBox?, supersede: String?): Embedding =
+    private suspend fun currentPolicy(): app.luma.core.ml.api.IndexPolicy {
+        settings.awaitLoaded()
+        return app.luma.core.ml.api.IndexPolicy(
+            batteryThresholdPercent =
+                settings.observe(app.luma.core.preferences.SettingKeys.AiBatteryFloor).value,
+            onlyWhileCharging =
+                settings.observe(app.luma.core.preferences.SettingKeys.AiChargingOnly).value,
+            speculationEnabled =
+                settings.observe(app.luma.core.preferences.SettingKeys.AiAnticipate).value,
+            understandingEnabled =
+                settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value,
+            facesEnabled = settings.observe(app.luma.core.preferences.SettingKeys.AiFaces).value,
+        )
+    }
+
+    override suspend fun embedText(text: String, supersede: String?): Embedding =
+        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
+            Embedding.Unavailable(SearchUnavailable.ModelMissing)
+        else
+            when (
+                val r =
+                    ml.run(
+                        MlTask.EmbedText(text, dims = DIMS),
+                        priority = Priority.Interactive,
+                        supersede = supersede?.let(::SupersessionKey),
+                    )
+            ) {
+                is MlResult.Ok -> Embedding.Ok(r.value.toFloatArray(), MODEL_TEXT)
+                is MlResult.Unavailable -> Embedding.Unavailable(SearchUnavailable.ModelMissing)
+                is MlResult.Failed -> Embedding.Unavailable(SearchUnavailable.ModelMissing)
+            }
+
+    override suspend fun embedRegion(
+        mediaId: MediaId,
+        region: NormBox?,
+        supersede: String?,
+    ): Embedding =
         // No region-embedding task in the §8 sketch yet; whole-image queries use stored vectors.
         Embedding.Unavailable(SearchUnavailable.ModelMissing)
 
     override fun hintSearchLikely() {
         // The lease expires on its own ttl (§8: never forces work over budget).
-        ml.hint(Hint.SearchLikely)
+        if (settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
+            ml.hint(Hint.SearchLikely)
     }
 
     override suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>? =
-        when (val r = ml.run(MlTask.Detect(AssetId(mediaId.value), DetectKind.Face), priority = Priority.Visible)) {
-            is MlResult.Ok ->
-                r.value.map { d ->
-                    FaceDetection(
-                        box = NormBox(d.box.left, d.box.top, d.box.right, d.box.bottom),
-                        quality = d.score,
-                        sizePx = 0,
-                        frontal = true,
-                        sharp = true,
-                        occluded = false,
-                        embedding = null,
+        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiFaces).value) null
+        else
+            when (
+                val r =
+                    ml.run(
+                        MlTask.Detect(AssetId(mediaId.value), DetectKind.Faces),
+                        priority = Priority.Visible,
                     )
-                }
-            else -> null
-        }
+            ) {
+                is MlResult.Ok ->
+                    r.value.map { d ->
+                        FaceDetection(
+                            box = NormBox(d.box.left, d.box.top, d.box.right, d.box.bottom),
+                            quality = d.score,
+                            sizePx = 0,
+                            frontal = true,
+                            sharp = true,
+                            occluded = false,
+                            embedding = null,
+                        )
+                    }
+                else -> null
+            }
 
-    override suspend fun detectGarments(mediaId: MediaId, visible: Boolean): List<GarmentDetection>? =
-        when (
-            val r =
-                ml.run(
-                    MlTask.Detect(AssetId(mediaId.value), DetectKind.Garment),
-                    priority = if (visible) Priority.Visible else Priority.Bulk,
-                )
-        ) {
-            is MlResult.Ok ->
-                r.value.map { d ->
-                    GarmentDetection(
-                        box = NormBox(d.box.left, d.box.top, d.box.right, d.box.bottom),
-                        category = d.label,
-                        score = d.score,
-                        wearerFaceBox = null,
-                        vector = null,
+    override suspend fun detectGarments(
+        mediaId: MediaId,
+        visible: Boolean,
+    ): List<GarmentDetection>? =
+        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value) null
+        else
+            when (
+                val r =
+                    ml.run(
+                        MlTask.Detect(AssetId(mediaId.value), DetectKind.Garments),
+                        priority = if (visible) Priority.Visible else Priority.Bulk,
                     )
-                }
-            else -> null
-        }
+            ) {
+                is MlResult.Ok ->
+                    r.value.map { d ->
+                        GarmentDetection(
+                            box = NormBox(d.box.left, d.box.top, d.box.right, d.box.bottom),
+                            category = d.label,
+                            score = d.score,
+                            wearerFaceBox = null,
+                            vector = null,
+                        )
+                    }
+                else -> null
+            }
 
     override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
 
     override fun coverage(space: IndexSpace): Flow<SpaceProgress> =
         ml.coverage(space).map { SpaceProgress(it.done, it.total) }.distinctUntilChanged()
 
-    // TODO(integration): map `ml.state` (RuntimeState) to phase / wait reason / ETA once its fields
-    // are final; until then indexing status derives phase from coverage alone.
-    override val runtime: Flow<RuntimeSnapshot> = flowOf(RuntimeSnapshot.Idle)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun imageVectorUpdates(): Flow<List<VectorUpdate>> = kotlinx.coroutines.flow.flow {
+        settings.awaitLoaded()
+        emitAll(
+            combine(settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled), dao.observeVisibleCount()) { enabled, _ -> enabled }
+                .flatMapLatest { enabled ->
+                    if (!enabled) kotlinx.coroutines.flow.emptyFlow()
+                    else kotlinx.coroutines.flow.flow {
+                        var cursor = app.luma.core.ml.api.ImageVectorCursor()
+                        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                            val page = ml.imageVectorPage(cursor)
+                            if (page == null || page.cursor == cursor) {
+                                kotlinx.coroutines.delay(1_000)
+                                continue
+                            }
+                            check(page.cursor.sequence > cursor.sequence ||
+                                (page.cursor.sequence == cursor.sequence && page.cursor.asset > cursor.asset))
+                            check(page.records.size <= app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
+                            if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value) break
+                            if (page.model == app.luma.core.ml.api.ImageVectorPage.MODEL && page.records.isNotEmpty())
+                                emit(page.records.map { VectorUpdate(MediaId(it.asset.value), page.model, it.vector, it.revision) })
+                            // Process/consent restart replays from zero, so a transport handoff is never an acknowledgement.
+                            cursor = page.cursor
+                            kotlinx.coroutines.yield()
+                        }
+                    }
+                }
+        )
+    }.flowOn(kotlinx.coroutines.Dispatchers.IO).buffer(0)
 
-    override suspend fun enqueueLibraryIndex() {
-        // TODO(integration): `ml.enqueueBulk(BulkPlan...)` once BulkPlan's constructor is final.
+    // Coarse phase changes only; numeric coverage is collected by leaf UI.
+    override val runtime: Flow<RuntimeSnapshot> =
+        ml.state
+            .map { state ->
+                RuntimeSnapshot(
+                    phase =
+                        if (state.finishingNow) app.luma.core.model.IndexingPhase.FinishingNow
+                        else
+                            when (state.bulkPhase) {
+                                app.luma.core.ml.api.BulkPhase.Idle ->
+                                    app.luma.core.model.IndexingPhase.Idle
+                                app.luma.core.ml.api.BulkPhase.Running ->
+                                    app.luma.core.model.IndexingPhase.Running
+                                app.luma.core.ml.api.BulkPhase.Waiting ->
+                                    app.luma.core.model.IndexingPhase.Waiting
+                                app.luma.core.ml.api.BulkPhase.Paused ->
+                                    app.luma.core.model.IndexingPhase.Paused
+                                app.luma.core.ml.api.BulkPhase.Complete ->
+                                    app.luma.core.model.IndexingPhase.Complete
+                            },
+                    waitingFor = state.waitingFor,
+                    etaMinutes = null,
+                )
+            }
+            .distinctUntilChanged()
+
+    override suspend fun enqueueLibraryIndex() =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            control.setIndexPolicy(currentPolicy())
+            if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
+                return@withContext
+            var afterId = 0L
+            while (true) {
+                if (
+                    !settings
+                        .observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled)
+                        .value
+                )
+                    break
+                val ids = dao.visibleIdsPage(afterId, 256)
+                if (ids.isEmpty()) break
+                val assets = refs.resolve(ids.map(::MediaId))
+                ml.enqueueBulk(
+                    app.luma.core.ml.api.BulkPlan(
+                        items = assets.map { app.luma.core.ml.api.BulkItem(it, 0) },
+                        spaces =
+                            buildSet {
+                                add(IndexSpace.Visual)
+                                add(IndexSpace.Objects)
+                                if (
+                                    settings
+                                        .observe(app.luma.core.preferences.SettingKeys.AiFaces)
+                                        .value
+                                )
+                                    add(IndexSpace.Faces)
+                            },
+                        origin =
+                            if (ml.state.value.firstIndexDone)
+                                app.luma.core.ml.api.BulkOrigin.Incremental
+                            else app.luma.core.ml.api.BulkOrigin.FirstIndex,
+                    )
+                )
+                afterId = ids.last()
+            }
+        }
+
+    override suspend fun finishNow(): Boolean {
+        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
+            return false
+        app.luma.core.ml.service.FinishNowService.start(context)
+        return true
     }
 
-    override suspend fun finishNow(): Boolean = false
+    override suspend fun pause(): Boolean {
+        control.setBulkPaused(true)
+        return true
+    }
 
-    override suspend fun pause(): Boolean = false
-
-    override suspend fun resume(): Boolean = false
+    override suspend fun resume(): Boolean {
+        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
+            return false
+        enqueueLibraryIndex()
+        val policy = currentPolicy()
+        control.setIndexPolicy(policy)
+        control.setBulkPaused(false)
+        app.luma.core.ml.work.IndexScheduler.schedule(
+            context,
+            ml.state.value.firstIndexDone,
+            policy,
+        )
+        return true
+    }
 
     private companion object {
         const val DIMS = 256
-        const val MODEL_TEXT = "embeddinggemma2-256"
+        const val MODEL_TEXT = app.luma.core.ml.api.ImageVectorPage.MODEL
     }
 }

@@ -24,7 +24,9 @@ interface MlGateway {
      */
     suspend fun embedText(text: String, supersede: String?): Embedding
 
-    /** Example-image or region query vector; falls back to the stored vector when [region] is null. */
+    /**
+     * Example-image or region query vector; falls back to the stored vector when [region] is null.
+     */
     suspend fun embedRegion(mediaId: MediaId, region: NormBox?, supersede: String?): Embedding
 
     /** "Search is likely" (press-down on the search circle). Cheap, idempotent. */
@@ -61,7 +63,9 @@ interface MlGateway {
     /** OCR text committed by bulk indexing. */
     fun ocrUpdates(): Flow<List<OcrUpdate>> = emptyFlow()
 
-    /** Face observations (with identity vectors and cluster proposals) committed by bulk indexing. */
+    /**
+     * Face observations (with identity vectors and cluster proposals) committed by bulk indexing.
+     */
     fun faceUpdates(): Flow<List<FaceAnalysis>> = emptyFlow()
 }
 
@@ -105,7 +109,7 @@ class GarmentDetection(
     val vector: FloatArray?,
 )
 
-class VectorUpdate(val mediaId: MediaId, val model: String, val vector: FloatArray)
+class VectorUpdate(val mediaId: MediaId, val model: String, val vector: FloatArray, val revision: Long? = null)
 
 class OcrUpdate(val mediaId: MediaId, val text: String, val version: String)
 
@@ -123,20 +127,27 @@ class UnavailableMlGateway : MlGateway {
     override suspend fun embedText(text: String, supersede: String?): Embedding =
         Embedding.Unavailable(SearchUnavailable.ModelMissing)
 
-    override suspend fun embedRegion(mediaId: MediaId, region: NormBox?, supersede: String?): Embedding =
-        Embedding.Unavailable(SearchUnavailable.ModelMissing)
+    override suspend fun embedRegion(
+        mediaId: MediaId,
+        region: NormBox?,
+        supersede: String?,
+    ): Embedding = Embedding.Unavailable(SearchUnavailable.ModelMissing)
 
     override fun hintSearchLikely() = Unit
 
     override suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>? = null
 
-    override suspend fun detectGarments(mediaId: MediaId, visible: Boolean): List<GarmentDetection>? = null
+    override suspend fun detectGarments(
+        mediaId: MediaId,
+        visible: Boolean,
+    ): List<GarmentDetection>? = null
 
     override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
 
     override fun coverage(space: IndexSpace): Flow<SpaceProgress> = emptyFlow()
 
-    override val runtime: Flow<RuntimeSnapshot> = kotlinx.coroutines.flow.flowOf(RuntimeSnapshot.Idle)
+    override val runtime: Flow<RuntimeSnapshot> =
+        kotlinx.coroutines.flow.flowOf(RuntimeSnapshot.Idle)
 
     override suspend fun enqueueLibraryIndex() = Unit
 
@@ -146,3 +157,4 @@ class UnavailableMlGateway : MlGateway {
 
     override suspend fun resume(): Boolean = false
 }
+

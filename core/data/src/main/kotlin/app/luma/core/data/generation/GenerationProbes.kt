@@ -9,12 +9,15 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 
 /**
- * Settings-only tools beside [app.luma.core.data.api.GenerationService] (section 4.3 step 5).
- * The paid probe uses two synthetic built-in images, never user photos; the settings screen shows
- * "Run a $0.0x test" and calls this only after the user confirms.
+ * Settings-only tools beside [app.luma.core.data.api.GenerationService] (section 4.3 step 5). The
+ * paid probe uses two synthetic built-in images, never user photos; the settings screen shows "Run
+ * a $0.0x test" and calls this only after the user confirms.
  */
 interface GenerationProbes {
-    suspend fun runMultiReferenceProbe(provider: ProviderId, model: ModelId): Outcome<MultiReferenceSupport>
+    suspend fun runMultiReferenceProbe(
+        provider: ProviderId,
+        model: ModelId,
+    ): Outcome<MultiReferenceSupport>
 }
 
 @Inject
@@ -28,11 +31,14 @@ class DefaultGenerationProbes(
         provider: ProviderId,
         model: ModelId,
     ): Outcome<MultiReferenceSupport> {
-        val config = store.snapshot().provider(provider) ?: return Outcome.Failure(LumaError.NotFound)
+        val config =
+            store.snapshot().provider(provider) ?: return Outcome.Failure(LumaError.NotFound)
         return when (val r = gateway.probeMultiReference(endpoints.endpoint(config), model)) {
             is RemoteResult.Ok -> {
                 store.update { s ->
-                    s.copy(probes = s.probes + (GenerationState.probeKey(provider, model) to r.value))
+                    s.copy(
+                        probes = s.probes + (GenerationState.probeKey(provider, model) to r.value)
+                    )
                 }
                 Outcome.Success(r.value)
             }

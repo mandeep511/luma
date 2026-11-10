@@ -10,7 +10,6 @@ import app.luma.core.telemetry.catalog.standardGroups
 import app.luma.core.telemetry.live.FrameRing
 import app.luma.core.telemetry.live.LaneBatch
 import app.luma.core.telemetry.live.LaneRing
-import app.luma.core.telemetry.live.LiveStats
 import app.luma.core.telemetry.live.LiveWindow
 import app.luma.core.telemetry.reader.TelemetryReader
 import app.luma.core.telemetry.store.CrashArtifact
@@ -36,7 +35,8 @@ class DiagnosticsSupportTest {
 
     @Test
     fun standardCatalogFreezesWithoutRejectionsAndFitsTheBudgets() {
-        val reg = Telemetry.start(standardGroups, TelemetryConfig(level = Level.FULL, strict = true))
+        val reg =
+            Telemetry.start(standardGroups, TelemetryConfig(level = Level.FULL, strict = true))
         assertEquals(0, reg.rejected, "rejected: ${reg.rejectedNames}")
         assertTrue(reg.series.size < Registry.MAX_SERIES)
         // Affine region holds the frame histograms: stays well inside the section 3.5 budget.
@@ -67,7 +67,11 @@ class DiagnosticsSupportTest {
     @Test
     fun frameRingPacksAndWraps() {
         val ring = FrameRing(8)
-        for (i in 0 until 20) ring.record(totalUs = 1_000L + i, overrunUs = i * 10L, uiContext = (3 shl 8) or 2)
+        for (i in 0 until 20) ring.record(
+            totalUs = 1_000L + i,
+            overrunUs = i * 10L,
+            uiContext = (3 shl 8) or 2,
+        )
         val out = LongArray(8)
         val n = ring.copyLatest(out)
         assertEquals(8, n)
@@ -92,7 +96,15 @@ class DiagnosticsSupportTest {
     fun laneRingDeltaReadsSkipLappedRecords() {
         Telemetry.start(listOf(DiagProbe), TelemetryConfig(level = Level.FULL))
         val ring = LaneRing(16)
-        for (i in 0 until 40) ring.record(i * 1_000L, 500L + i, lane = i % 4, cls = i % 5, slot = 7, batch = 3, jobId = i.toLong())
+        for (i in 0 until 40) ring.record(
+            i * 1_000L,
+            500L + i,
+            lane = i % 4,
+            cls = i % 5,
+            slot = 7,
+            batch = 3,
+            jobId = i.toLong(),
+        )
         val batch = LaneBatch(64)
         ring.readSince(0, batch)
         assertEquals(16, batch.count)
@@ -137,7 +149,7 @@ class DiagnosticsSupportTest {
 
         assertEquals(3L, live.counter("dp.hits{Scroll}", b, a))
         assertEquals(8L, live.counter("dp.hits{Scroll}", b))
-        assertEquals(5L, live.counterSum("dp.hits", b, a, filter = { true }) )
+        assertEquals(5L, live.counterSum("dp.hits", b, a, filter = { true }))
         val h = live.histogram("dp.lat_us{Scroll}", b, a)!!
         assertEquals(10L, h.count)
         assertTrue(Math.abs(h.percentile(0.5) - 4_000.0) / 4_000.0 < 0.0625)
@@ -183,7 +195,11 @@ class DiagnosticsSupportTest {
 
     @Test
     fun describeKeepsTheClassChainAndDropsMessages() {
-        val e = IllegalStateException("secret /storage/emulated/0/x.jpg", java.io.IOException("inner secret"))
+        val e =
+            IllegalStateException(
+                "secret /storage/emulated/0/x.jpg",
+                java.io.IOException("inner secret"),
+            )
         val text = Scrubber.describe(e)
         assertTrue(text.startsWith("chain=java.lang.IllegalStateException < java.io.IOException"))
         assertFalse(text.contains("secret"))
@@ -216,7 +232,15 @@ class DiagnosticsSupportTest {
                 )
             )
         File(crash, "0000000000100-ml-anr.txt")
-            .writeText(CrashArtifact.format("anr", "ml", "main", 100L, "\"main\" tid=1\nat x.Y.z(Z.kt:9)\n"))
+            .writeText(
+                CrashArtifact.format(
+                    "anr",
+                    "ml",
+                    "main",
+                    100L,
+                    "\"main\" tid=1\nat x.Y.z(Z.kt:9)\n",
+                )
+            )
         val r = TelemetryReader(listOf(DirSource(dir)))
         val all = r.crashArtifacts()
         assertEquals(2, all.size)

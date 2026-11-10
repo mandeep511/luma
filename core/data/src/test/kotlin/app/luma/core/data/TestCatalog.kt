@@ -19,10 +19,12 @@ import org.robolectric.RuntimeEnvironment
 internal class TestCatalog(
     exif: ExifDateSource = ExifDateSource { _, _ -> null },
     val zone: ZoneId = ZoneOffset.UTC,
+    databaseName: String? = null,
 ) : AutoCloseable {
     val db: LumaDatabase =
         LumaDatabase.configure(
-                Room.inMemoryDatabaseBuilder<LumaDatabase>(RuntimeEnvironment.getApplication())
+                if (databaseName == null) Room.inMemoryDatabaseBuilder<LumaDatabase>(RuntimeEnvironment.getApplication())
+                else Room.databaseBuilder<LumaDatabase>(RuntimeEnvironment.getApplication(), databaseName)
             )
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()

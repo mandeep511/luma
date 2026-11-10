@@ -104,15 +104,19 @@ public class AssetSet private constructor(private val ids: LongArray) {
         }
 
         public fun of(ids: Collection<AssetId>): AssetSet =
-            of(LongArray(ids.size).also { arr -> ids.forEachIndexed { i, id -> arr[i] = id.value } })
+            of(
+                LongArray(ids.size).also { arr ->
+                    ids.forEachIndexed { i, id -> arr[i] = id.value }
+                }
+            )
     }
 }
 
 /**
  * Exact filter for a scan (section 6.2: exact filtering is a privacy requirement). [allow] null
  * means "every indexed, visible asset". [deny] is ANDed out before scoring. Locked, excluded and
- * revoked assets are additionally tombstoned in the index through [MlControl], so they never
- * score even if a caller forgets [deny].
+ * revoked assets are additionally tombstoned in the index through [MlControl], so they never score
+ * even if a caller forgets [deny].
  */
 public data class Scope(val allow: AssetSet? = null, val deny: AssetSet = AssetSet.Empty) {
     public fun admits(id: Long): Boolean = (allow == null || id in allow) && id !in deny

@@ -31,8 +31,8 @@ public enum class TrimLevel {
 
 /**
  * Battery/charger rule for C3 bulk in every context (D2): the first full index runs only while
- * charging; afterwards also on battery at or above the user's threshold, with battery saver off
- * and thermal status at most moderate.
+ * charging; afterwards also on battery at or above the user's threshold, with battery saver off and
+ * thermal status at most moderate.
  */
 public object BulkPowerPolicy {
     public fun allows(
@@ -42,7 +42,9 @@ public object BulkPowerPolicy {
         thermalSevere: Boolean,
         firstIndexDone: Boolean,
         policy: IndexPolicy,
-    ): Boolean = waitReason(charging, batteryPercent, powerSave, thermalSevere, firstIndexDone, policy) == null
+    ): Boolean =
+        waitReason(charging, batteryPercent, powerSave, thermalSevere, firstIndexDone, policy) ==
+            null
 
     public fun waitReason(
         charging: Boolean,
@@ -266,6 +268,7 @@ public class Governor(
 
     /** Why bulk is not running right now, or null if it may run. */
     public fun bulkWaitReason(now: Long = clock.nanos()): WaitReason? {
+        if (!policy.understandingEnabled) return WaitReason.Consent
         BulkPowerPolicy.waitReason(
                 charging,
                 batteryPercent,
@@ -293,10 +296,15 @@ public class Governor(
         gpuNanos: Long,
         now: Long,
     ): Boolean {
+        if (cls.ordinal >= JobClass.C3.ordinal && !policy.understandingEnabled) return false
         val m = mode(now)
         val hot = thermalSevere || thermalHeadroom > 0.85f
         if (cls == JobClass.C0) {
-            if (lane == Lane.Gpu && visible && (m == GovernorMode.Gesture || m == GovernorMode.Animating)) {
+            if (
+                lane == Lane.Gpu &&
+                    visible &&
+                    (m == GovernorMode.Gesture || m == GovernorMode.Animating)
+            ) {
                 // Frame-gap slotting: only if the GPU work fits the gap this frame leaves.
                 return gpuNanos <= vsyncNanos - lastGpuNanos - 2 * MS
             }
@@ -311,7 +319,8 @@ public class Governor(
             JobClass.C1 ->
                 when (m) {
                     GovernorMode.Gesture -> false
-                    GovernorMode.Animating -> lane == Lane.Npu || lane == Lane.CpuLittle || lane == Lane.Decode
+                    GovernorMode.Animating ->
+                        lane == Lane.Npu || lane == Lane.CpuLittle || lane == Lane.Decode
                     else -> true
                 }
             JobClass.C2 -> {
@@ -322,7 +331,16 @@ public class Governor(
             }
             JobClass.C3 -> {
                 if (bulkPaused || powerSave || lowBattery) return false
-                if (!BulkPowerPolicy.allows(charging, batteryPercent, powerSave, hot, firstIndexDone, policy))
+                if (
+                    !BulkPowerPolicy.allows(
+                        charging,
+                        batteryPercent,
+                        powerSave,
+                        hot,
+                        firstIndexDone,
+                        policy,
+                    )
+                )
                     return false
                 when (m) {
                     GovernorMode.Gesture,
@@ -357,7 +375,11 @@ public class Governor(
     /** Earliest time an admission decision can change without a new event (timer wake-up). */
     public fun nextWakeAt(now: Long): Long {
         var t = Long.MAX_VALUE
-        val stillAt = maxOf(lastFrameAt + config.stillAfterFrameNanos, lastTouchUpAt + config.stillAfterTouchUpNanos)
+        val stillAt =
+            maxOf(
+                lastFrameAt + config.stillAfterFrameNanos,
+                lastTouchUpAt + config.stillAfterTouchUpNanos,
+            )
         if (stillAt > now) t = minOf(t, stillAt)
         for (i in dutyWindowStart.indices) {
             val end = dutyWindowStart[i] + config.dutyWindowNanos
@@ -415,7 +437,8 @@ public class Governor(
         rollSpec(now)
         val inter = interactiveNanos.sum()
         val spec = speculativeNanos.sum()
-        val allowance = maxOf((inter * config.speculationShare).toLong(), config.speculationFloorNanos)
+        val allowance =
+            maxOf((inter * config.speculationShare).toLong(), config.speculationFloorNanos)
         return spec + predicted <= allowance
     }
 
@@ -465,7 +488,8 @@ public class Governor(
         return best
     }
 
-    public fun batchLimit(stream: StreamId): Int = batchLimit[stream] ?: config.compiledBatches.last()
+    public fun batchLimit(stream: StreamId): Int =
+        batchLimit[stream] ?: config.compiledBatches.last()
 
     public fun isLaneBanned(lane: Lane): Boolean = laneBanned[lane.ordinal]
 

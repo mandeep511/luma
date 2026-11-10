@@ -60,9 +60,9 @@ internal object Priors {
 }
 
 /**
- * The `:ml` process's [TaskExecutor]: every interactive task, each step a quantum on its
- * calibrated lane. Pixels never leave this process; masks return as buffers the transport moves
- * through SharedMemory.
+ * The `:ml` process's [TaskExecutor]: every interactive task, each step a quantum on its calibrated
+ * lane. Pixels never leave this process; masks return as buffers the transport moves through
+ * SharedMemory.
  */
 class AndroidTaskExecutor(
     private val images: ImageSource,
@@ -76,7 +76,9 @@ class AndroidTaskExecutor(
 ) : TaskExecutor {
     private val queryCache =
         object : LinkedHashMap<String, Vector>(64, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Vector>?): Boolean = size > 512
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, Vector>?
+            ): Boolean = size > 512
         }
 
     private inline fun <reified T> slot(id: ModelId): T? = slots[id] as? T
@@ -91,11 +93,26 @@ class AndroidTaskExecutor(
 
     override fun hintPlan(hint: Hint): HintPlan =
         when (hint) {
-            Hint.SearchLikely -> HintPlan(warm = listOf(SlotIds.Semantic to ResidencyLevel.Hot), warmClass = JobClass.C1)
-            is Hint.ViewerDwell -> HintPlan(speculative = listOf(MlTask.Detect(hint.asset, DetectKind.Objects)))
-            is Hint.EditorLikely -> HintPlan(warm = listOf(SlotIds.SegEncoder to ResidencyLevel.Prepared), warmClass = JobClass.C1)
+            Hint.SearchLikely ->
+                HintPlan(
+                    warm = listOf(SlotIds.Semantic to ResidencyLevel.Hot),
+                    warmClass = JobClass.C1,
+                )
+            is Hint.ViewerDwell ->
+                HintPlan(speculative = listOf(MlTask.Detect(hint.asset, DetectKind.Objects)))
+            is Hint.EditorLikely ->
+                HintPlan(
+                    warm = listOf(SlotIds.SegEncoder to ResidencyLevel.Prepared),
+                    warmClass = JobClass.C1,
+                )
             Hint.PeopleOpen ->
-                HintPlan(streamBoost = mapOf(StreamId(AnalysisDag.DETECT_FACES) to 4.0, StreamId(AnalysisDag.EMBED_FACES) to 4.0))
+                HintPlan(
+                    streamBoost =
+                        mapOf(
+                            StreamId(AnalysisDag.DETECT_FACES) to 4.0,
+                            StreamId(AnalysisDag.EMBED_FACES) to 4.0,
+                        )
+                )
             Hint.WardrobeBuilder -> HintPlan.None
         }
 
@@ -117,14 +134,20 @@ class AndroidTaskExecutor(
     }
 
     @Suppress("UNCHECKED_CAST")
-    override suspend fun <R> execute(scope: QuantumScope, task: MlTask<R>, emit: suspend (value: R, stage: Int) -> Unit): MlResult<R> =
+    override suspend fun <R> execute(
+        scope: QuantumScope,
+        task: MlTask<R>,
+        emit: suspend (value: R, stage: Int) -> Unit,
+    ): MlResult<R> =
         when (task) {
             is MlTask.EmbedText -> embedText(scope, task.text, task.dims) as MlResult<R>
-            is MlTask.Search -> search(scope, task, emit as suspend (RankedHits, Int) -> Unit) as MlResult<R>
+            is MlTask.Search ->
+                search(scope, task, emit as suspend (RankedHits, Int) -> Unit) as MlResult<R>
             is MlTask.Similar -> similar(scope, task) as MlResult<R>
             is MlTask.Detect -> detect(scope, task) as MlResult<R>
             is MlTask.SegmentPrepare -> segmentPrepare(scope, task.asset) as MlResult<R>
-            is MlTask.SegmentPoint -> segmentPoint(scope, task, emit as suspend (Mask, Int) -> Unit) as MlResult<R>
+            is MlTask.SegmentPoint ->
+                segmentPoint(scope, task, emit as suspend (Mask, Int) -> Unit) as MlResult<R>
             is MlTask.SubjectMatte -> matte(scope, task) as MlResult<R>
             is MlTask.Ocr,
             is MlTask.Generate -> MlResult.Unavailable(UnavailableReason.NotSupported)
@@ -133,18 +156,35 @@ class AndroidTaskExecutor(
     // ------------------------------------------------------------------ embeddings / search
 
     private fun textLanes(): List<LaneCost> =
-        if (gpuText) listOf(LaneCost(Lane.Gpu, Priors.TEXT_GPU), LaneCost(Lane.CpuBig, Priors.TEXT_CPU))
+        if (gpuText)
+            listOf(LaneCost(Lane.Gpu, Priors.TEXT_GPU), LaneCost(Lane.CpuBig, Priors.TEXT_CPU))
         else listOf(LaneCost(Lane.CpuBig, Priors.TEXT_CPU))
 
     private suspend fun embedText(scope: QuantumScope, text: String, dims: Int): MlResult<Vector> {
         val key = "$dims:${text.trim()}"
-        synchronized(queryCache) { queryCache[key] }?.let { return MlResult.Ok(it) }
-        val model = slot<EmbeddingModel>(SlotIds.Semantic) ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
-        val lease = scope.acquire(SlotIds.Semantic) ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+        synchronized(queryCache) { queryCache[key] }
+            ?.let {
+                return MlResult.Ok(it)
+            }
+        val model =
+            slot<EmbeddingModel>(SlotIds.Semantic)
+                ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
+        val lease =
+            scope.acquire(SlotIds.Semantic)
+                ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         try {
             val raw =
-                scope.quantum(QuantumSpec(QuantumKind.Invoke, textLanes(), "embed.text", costKey = "embed.text")) {
-                    synchronized(model) { model.embedText(EmbeddingGemmaSlot.QUERY_PREFIX + text.trim()) }
+                scope.quantum(
+                    QuantumSpec(
+                        QuantumKind.Invoke,
+                        textLanes(),
+                        "embed.text",
+                        costKey = "embed.text",
+                    )
+                ) {
+                    synchronized(model) {
+                        model.embedText(EmbeddingGemmaSlot.QUERY_PREFIX + text.trim())
+                    }
                 }
             val v = Vector.truncateNormalized(raw, dims)
             synchronized(queryCache) { queryCache[key] = v }
@@ -157,7 +197,9 @@ class AndroidTaskExecutor(
     private suspend fun embedImage(scope: QuantumScope, ref: AssetRef, region: NormRect?): Vector? {
         val model = slot<EmbeddingModel>(SlotIds.Semantic) ?: return null
         val bytes =
-            scope.quantum(QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.embed")) {
+            scope.quantum(
+                QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.embed")
+            ) {
                 if (region == null) images.encodedForEmbedding(ref) else cropEncoded(ref, region)
             }
         val lease = scope.acquire(SlotIds.Semantic) ?: return null
@@ -166,7 +208,10 @@ class AndroidTaskExecutor(
                 scope.quantum(
                     QuantumSpec(
                         QuantumKind.Invoke,
-                        listOf(LaneCost(Lane.Gpu, Priors.IMAGE_GPU), LaneCost(Lane.CpuBig, Priors.IMAGE_CPU)),
+                        listOf(
+                            LaneCost(Lane.Gpu, Priors.IMAGE_GPU),
+                            LaneCost(Lane.CpuBig, Priors.IMAGE_CPU),
+                        ),
                         "embed.image",
                         costKey = "embed.image.c0",
                     )
@@ -196,17 +241,36 @@ class AndroidTaskExecutor(
         }
     }
 
-    private suspend fun scan(scope: QuantumScope, q: FloatArray, sc: Scope, k: Int, exclude: Long, emit: (suspend (RankedHits, Int) -> Unit)?): RankedHits {
+    private suspend fun scan(
+        scope: QuantumScope,
+        q: FloatArray,
+        sc: Scope,
+        k: Int,
+        exclude: Long,
+        emit: (suspend (RankedHits, Int) -> Unit)?,
+    ): RankedHits {
         var coarse: RankedHits? = null
         val hits =
-            scope.quantum(QuantumSpec.single(QuantumKind.Invoke, Lane.CpuBig, Priors.SCAN, "search.scan", costKey = "search.scan")) {
+            scope.quantum(
+                QuantumSpec.single(
+                    QuantumKind.Invoke,
+                    Lane.CpuBig,
+                    Priors.SCAN,
+                    "search.scan",
+                    costKey = "search.scan",
+                )
+            ) {
                 semanticIndex.search(q, sc, k, exclude, onCoarse = { coarse = it })
             }
         coarse?.let { emit?.invoke(it, 1) }
         return hits
     }
 
-    private suspend fun search(scope: QuantumScope, task: MlTask.Search, emit: suspend (RankedHits, Int) -> Unit): MlResult<RankedHits> {
+    private suspend fun search(
+        scope: QuantumScope,
+        task: MlTask.Search,
+        emit: suspend (RankedHits, Int) -> Unit,
+    ): MlResult<RankedHits> {
         val (vector, exclude) =
             when (val q = task.query) {
                 is Query.Text ->
@@ -217,7 +281,12 @@ class AndroidTaskExecutor(
                     }
                 is Query.Embedding -> q.vector to Long.MIN_VALUE
                 is Query.Image -> {
-                    val stored = if (q.region == null) semanticIndex.vectorOf(q.asset.value)?.let { Vector.truncateNormalized(it, semanticIndex.dims) } else null
+                    val stored =
+                        if (q.region == null)
+                            semanticIndex.vectorOf(q.asset.value)?.let {
+                                Vector.truncateNormalized(it, semanticIndex.dims)
+                            }
+                        else null
                     val v =
                         stored
                             ?: refs.get(q.asset)?.let { embedImage(scope, it, q.region) }
@@ -232,7 +301,11 @@ class AndroidTaskExecutor(
     private suspend fun similar(scope: QuantumScope, task: MlTask.Similar): MlResult<RankedHits> {
         // Indexed photo, whole frame: a vector lookup, zero inference (section 10.1).
         val v =
-            (if (task.region == null) semanticIndex.vectorOf(task.asset.value)?.let { Vector.truncateNormalized(it, semanticIndex.dims) } else null)
+            (if (task.region == null)
+                semanticIndex.vectorOf(task.asset.value)?.let {
+                    Vector.truncateNormalized(it, semanticIndex.dims)
+                }
+            else null)
                 ?: refs.get(task.asset)?.let { embedImage(scope, it, task.region) }
                 ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
         val q = FloatArray(semanticIndex.dims).also { v.copyInto(it) }
@@ -241,16 +314,28 @@ class AndroidTaskExecutor(
 
     // ------------------------------------------------------------------ detection
 
-    private suspend fun detect(scope: QuantumScope, task: MlTask.Detect): MlResult<List<Detection>> {
+    private suspend fun detect(
+        scope: QuantumScope,
+        task: MlTask.Detect,
+    ): MlResult<List<Detection>> {
         val ref = refs.get(task.asset) ?: return MlResult.Unavailable(UnavailableReason.OutOfScope)
         return when (task.kind) {
             DetectKind.Objects -> {
-                val det = slot<ObjectDetector>(SlotIds.Objects) ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
+                val det =
+                    slot<ObjectDetector>(SlotIds.Objects)
+                        ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
                 val size = det.inputSize
                 val input = FloatPool.take(size * size * 3)
                 try {
                     val box =
-                        scope.quantum(QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.detect")) {
+                        scope.quantum(
+                            QuantumSpec.single(
+                                QuantumKind.Decode,
+                                Lane.Decode,
+                                Priors.DECODE,
+                                "decode.detect",
+                            )
+                        ) {
                             val bmp = images.decode(ref, size)
                             try {
                                 Tensors.letterboxRgb01(bmp, size, input)
@@ -258,13 +343,18 @@ class AndroidTaskExecutor(
                                 bmp.recycle()
                             }
                         }
-                    val lease = scope.acquire(SlotIds.Objects) ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+                    val lease =
+                        scope.acquire(SlotIds.Objects)
+                            ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
                     val raw =
                         try {
                             scope.quantum(
                                 QuantumSpec(
                                     QuantumKind.Invoke,
-                                    listOf(LaneCost(Lane.CpuBig, Priors.DETECT), LaneCost(Lane.CpuLittle, Priors.DETECT * 2)),
+                                    listOf(
+                                        LaneCost(Lane.CpuBig, Priors.DETECT),
+                                        LaneCost(Lane.CpuLittle, Priors.DETECT * 2),
+                                    ),
                                     "detect.obj",
                                     costKey = "detect.obj",
                                 )
@@ -277,7 +367,12 @@ class AndroidTaskExecutor(
                     MlResult.Ok(
                         raw.map {
                             Detection(
-                                NormBox(box.normX(it.x1), box.normY(it.y1), box.normX(it.x2), box.normY(it.y2)),
+                                NormBox(
+                                    box.normX(it.x1),
+                                    box.normY(it.y1),
+                                    box.normX(it.x2),
+                                    box.normY(it.y2),
+                                ),
                                 CocoLabels.of(it.classId),
                                 it.classId,
                                 it.score,
@@ -289,10 +384,18 @@ class AndroidTaskExecutor(
                 }
             }
             DetectKind.Faces -> {
-                val faces = detectFaces(scope, ref) ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+                val faces =
+                    detectFaces(scope, ref)
+                        ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
                 MlResult.Ok(
                     faces.map { f ->
-                        Detection(NormBox(f.box[0], f.box[1], f.box[2], f.box[3]), "face", 0, f.score, f.landmarks.toList())
+                        Detection(
+                            NormBox(f.box[0], f.box[1], f.box[2], f.box[3]),
+                            "face",
+                            0,
+                            f.score,
+                            f.landmarks.toList(),
+                        )
                     }
                 )
             }
@@ -306,10 +409,20 @@ class AndroidTaskExecutor(
         val size = det.inputSize
         val input = FloatPool.take(3 * size * size)
         try {
-            scope.quantum(QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.face")) {
+            scope.quantum(
+                QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.face")
+            ) {
                 val bmp = images.decode(ref, 1280)
                 try {
-                    Tensors.nchw(bmp, size, input, Tensors.ZERO, Tensors.ONE, bgr = true, raw255 = true)
+                    Tensors.nchw(
+                        bmp,
+                        size,
+                        input,
+                        Tensors.ZERO,
+                        Tensors.ONE,
+                        bgr = true,
+                        raw255 = true,
+                    )
                 } finally {
                     bmp.recycle()
                 }
@@ -317,7 +430,15 @@ class AndroidTaskExecutor(
             val lease = scope.acquire(SlotIds.Faces) ?: return null
             val raw =
                 try {
-                    scope.quantum(QuantumSpec.single(QuantumKind.Invoke, Lane.CpuLittle, Priors.FACE_DETECT, "detect.face", costKey = "detect.face")) {
+                    scope.quantum(
+                        QuantumSpec.single(
+                            QuantumKind.Invoke,
+                            Lane.CpuLittle,
+                            Priors.FACE_DETECT,
+                            "detect.face",
+                            costKey = "detect.face",
+                        )
+                    ) {
                         synchronized(det) { det.detect(input) }
                     }
                 } finally {
@@ -326,7 +447,9 @@ class AndroidTaskExecutor(
             val s = size.toFloat()
             return raw.map { f ->
                 StoredFace(
-                    floatArrayOf(f.x / s, f.y / s, (f.x + f.w) / s, (f.y + f.h) / s).also { b -> for (i in b.indices) b[i] = b[i].coerceIn(0f, 1f) },
+                    floatArrayOf(f.x / s, f.y / s, (f.x + f.w) / s, (f.y + f.h) / s).also { b ->
+                        for (i in b.indices) b[i] = b[i].coerceIn(0f, 1f)
+                    },
                     FloatArray(10) { f.landmarks[it] / s },
                     f.score,
                 )
@@ -339,8 +462,12 @@ class AndroidTaskExecutor(
     // ------------------------------------------------------------------ segmentation
 
     private fun segmenter(): Pair<ModelId, Segmenter>? {
-        slot<Segmenter>(SlotIds.SegEncoder)?.let { return SlotIds.SegEncoder to it }
-        slot<Segmenter>(SlotIds.SegLowEnd)?.let { return SlotIds.SegLowEnd to it }
+        slot<Segmenter>(SlotIds.SegEncoder)?.let {
+            return SlotIds.SegEncoder to it
+        }
+        slot<Segmenter>(SlotIds.SegLowEnd)?.let {
+            return SlotIds.SegLowEnd to it
+        }
         return null
     }
 
@@ -349,25 +476,44 @@ class AndroidTaskExecutor(
         sessions.find(asset.value, ref.revision)?.let {
             return MlResult.Ok(SegSession(it.id, asset, ref.revision, it.width, it.height))
         }
-        val candidates = listOfNotNull(slot<Segmenter>(SlotIds.SegEncoder)?.let { SlotIds.SegEncoder to it }, slot<Segmenter>(SlotIds.SegLowEnd)?.let { SlotIds.SegLowEnd to it })
+        val candidates =
+            listOfNotNull(
+                slot<Segmenter>(SlotIds.SegEncoder)?.let { SlotIds.SegEncoder to it },
+                slot<Segmenter>(SlotIds.SegLowEnd)?.let { SlotIds.SegLowEnd to it },
+            )
         for ((id, seg) in candidates) {
             val lease = scope.acquire(id) ?: continue
             try {
                 val size = seg.inputSize
                 val input = FloatArray(3 * size * size)
                 val lowEnd = id == SlotIds.SegLowEnd
-                scope.quantum(QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.seg")) {
+                scope.quantum(
+                    QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.seg")
+                ) {
                     val bmp = images.decode(ref, size)
                     try {
                         if (lowEnd) Tensors.nchw(bmp, size, input, Tensors.ZERO, Tensors.ONE)
-                        else Tensors.nchw(bmp, size, input, Tensors.IMAGENET_MEAN, Tensors.IMAGENET_STD)
+                        else
+                            Tensors.nchw(
+                                bmp,
+                                size,
+                                input,
+                                Tensors.IMAGENET_MEAN,
+                                Tensors.IMAGENET_STD,
+                            )
                     } finally {
                         bmp.recycle()
                     }
                 }
                 val emb =
                     scope.quantum(
-                        QuantumSpec.single(QuantumKind.InvokeSegment, Lane.CpuBig, Priors.SEG_ENCODE, "seg.encode", costKey = "seg.encode.${id.value}")
+                        QuantumSpec.single(
+                            QuantumKind.InvokeSegment,
+                            Lane.CpuBig,
+                            Priors.SEG_ENCODE,
+                            "seg.encode",
+                            costKey = "seg.encode.${id.value}",
+                        )
                     ) {
                         synchronized(seg) { seg.encode(input) }
                     }
@@ -380,10 +526,17 @@ class AndroidTaskExecutor(
         return MlResult.Unavailable(UnavailableReason.ModelAbsent)
     }
 
-    private suspend fun segmentPoint(scope: QuantumScope, task: MlTask.SegmentPoint, emit: suspend (Mask, Int) -> Unit): MlResult<Mask> {
-        val entry = sessions.get(task.session.id) ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
-        val (id, seg) = (if (entry.lowEnd) slot<Segmenter>(SlotIds.SegLowEnd)?.let { SlotIds.SegLowEnd to it } else segmenter())
-            ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+    private suspend fun segmentPoint(
+        scope: QuantumScope,
+        task: MlTask.SegmentPoint,
+        emit: suspend (Mask, Int) -> Unit,
+    ): MlResult<Mask> {
+        val entry =
+            sessions.get(task.session.id)
+                ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
+        val (id, seg) =
+            (if (entry.lowEnd) slot<Segmenter>(SlotIds.SegLowEnd)?.let { SlotIds.SegLowEnd to it }
+            else segmenter()) ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         val size = seg.inputSize.toFloat()
         val pts = ArrayList<Float>()
         val labels = ArrayList<Int>()
@@ -407,8 +560,18 @@ class AndroidTaskExecutor(
         val lease = scope.acquire(id) ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         val out =
             try {
-                scope.quantum(QuantumSpec.single(QuantumKind.Invoke, Lane.CpuBig, Priors.SEG_DECODE, "seg.decode", costKey = "seg.decode.${id.value}")) {
-                    synchronized(seg) { seg.decode(entry.embedding, pts.toFloatArray(), labels.toIntArray()) }
+                scope.quantum(
+                    QuantumSpec.single(
+                        QuantumKind.Invoke,
+                        Lane.CpuBig,
+                        Priors.SEG_DECODE,
+                        "seg.decode",
+                        costKey = "seg.decode.${id.value}",
+                    )
+                ) {
+                    synchronized(seg) {
+                        seg.decode(entry.embedding, pts.toFloatArray(), labels.toIntArray())
+                    }
                 }
             } finally {
                 lease.close()
@@ -420,7 +583,14 @@ class AndroidTaskExecutor(
     }
 
     /** Bilinear upsample of [logits] ([src]^2) to [w] x [h], threshold at 0 with a soft edge. */
-    private fun maskOf(logits: FloatArray, src: Int, w: Int, h: Int, score: Float, lowRes: Boolean): Mask {
+    private fun maskOf(
+        logits: FloatArray,
+        src: Int,
+        w: Int,
+        h: Int,
+        score: Float,
+        lowRes: Boolean,
+    ): Mask {
         val buf = ByteBuffer.allocateDirect(w * h)
         val sx = src.toFloat() / w
         val sy = src.toFloat() / h
@@ -445,11 +615,15 @@ class AndroidTaskExecutor(
     }
 
     private suspend fun matte(scope: QuantumScope, task: MlTask.SubjectMatte): MlResult<Mask> {
-        val m = slot<SubjectMatte>(SlotIds.Matte) ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
+        val m =
+            slot<SubjectMatte>(SlotIds.Matte)
+                ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
         val ref = refs.get(task.asset) ?: return MlResult.Unavailable(UnavailableReason.OutOfScope)
         val size = m.inputSize
         val input = FloatArray(3 * size * size)
-        scope.quantum(QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.matte")) {
+        scope.quantum(
+            QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.matte")
+        ) {
             val bmp = images.decode(ref, size)
             try {
                 Tensors.nchw(bmp, size, input, Tensors.IMAGENET_MEAN, Tensors.IMAGENET_STD)
@@ -457,10 +631,20 @@ class AndroidTaskExecutor(
                 bmp.recycle()
             }
         }
-        val lease = scope.acquire(SlotIds.Matte) ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+        val lease =
+            scope.acquire(SlotIds.Matte)
+                ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         val alpha =
             try {
-                scope.quantum(QuantumSpec.single(QuantumKind.InvokeSegment, Lane.CpuBig, Priors.MATTE, "matte", costKey = "matte")) {
+                scope.quantum(
+                    QuantumSpec.single(
+                        QuantumKind.InvokeSegment,
+                        Lane.CpuBig,
+                        Priors.MATTE,
+                        "matte",
+                        costKey = "matte",
+                    )
+                ) {
                     synchronized(m) { m.matte(input) }
                 }
             } finally {
@@ -473,7 +657,13 @@ class AndroidTaskExecutor(
             if (r != null) {
                 val nx = x / size.toFloat()
                 val ny = y / size.toFloat()
-                if (nx < r.cx - r.w / 2 || nx > r.cx + r.w / 2 || ny < r.cy - r.h / 2 || ny > r.cy + r.h / 2) a = 0f
+                if (
+                    nx < r.cx - r.w / 2 ||
+                        nx > r.cx + r.w / 2 ||
+                        ny < r.cy - r.h / 2 ||
+                        ny > r.cy + r.h / 2
+                )
+                    a = 0f
             }
             buf.put((a * 255f).toInt().coerceIn(0, 255).toByte())
         }

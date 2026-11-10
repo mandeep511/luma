@@ -61,7 +61,11 @@ class DefaultRemoteGenerationGateway(
     override suspend fun testConnection(endpoint: RemoteEndpoint): ConnectionReport {
         val adapter =
             adapter(endpoint.format)
-                ?: return ConnectionReport(health(ProviderHealthState.Unverified, null, "Not an online provider"), null, null)
+                ?: return ConnectionReport(
+                    health(ProviderHealthState.Unverified, null, "Not an online provider"),
+                    null,
+                    null,
+                )
         val started = System.nanoTime()
         val models = adapter.listModels(endpoint)
         val latency = (System.nanoTime() - started) / 1_000_000
@@ -87,7 +91,8 @@ class DefaultRemoteGenerationGateway(
         discovered: GenModel?,
         overrides: CapabilityOverrides,
     ): GenCapabilities =
-        adapter(endpoint.format)?.capabilities(endpoint, model, discovered, overrides) ?: NO_CAPABILITIES
+        adapter(endpoint.format)?.capabilities(endpoint, model, discovered, overrides)
+            ?: NO_CAPABILITIES
 
     override suspend fun generate(
         endpoint: RemoteEndpoint,
@@ -103,7 +108,10 @@ class DefaultRemoteGenerationGateway(
                 }
             }
         if (clean.any { it == null }) {
-            return RemoteResult.Err(GenError.BadResponse("A selected image couldn't be prepared"), false)
+            return RemoteResult.Err(
+                GenError.BadResponse("A selected image couldn't be prepared"),
+                false,
+            )
         }
         return adapter.generate(endpoint, model, call, clean.filterNotNull(), onUpload)
     }
@@ -127,21 +135,28 @@ class DefaultRemoteGenerationGateway(
                 seed = null,
                 maxEdge = PROBE_SIZE,
             )
-        val clean = withContext(compute) { call.images.mapNotNull { sanitizer.sanitize(it, PROBE_SIZE) } }
-        if (clean.size != 2) return RemoteResult.Err(GenError.BadResponse("Test images unavailable"), false)
+        val clean =
+            withContext(compute) { call.images.mapNotNull { sanitizer.sanitize(it, PROBE_SIZE) } }
+        if (clean.size != 2)
+            return RemoteResult.Err(GenError.BadResponse("Test images unavailable"), false)
         return when (val r = adapter.generate(endpoint, model, call, clean) {}) {
             is RemoteResult.Err ->
                 when (r.error) {
-                    is GenError.Unsupported, is GenError.BadResponse -> RemoteResult.Ok(MultiReferenceSupport.NotSupported)
+                    is GenError.Unsupported,
+                    is GenError.BadResponse -> RemoteResult.Ok(MultiReferenceSupport.NotSupported)
                     else -> r
                 }
             is RemoteResult.Ok -> {
                 val found =
                     withContext(compute) {
-                        sanitizer.containsColors(r.value.bytes, intArrayOf(SyntheticImages.RED, SyntheticImages.BLUE))
+                        sanitizer.containsColors(
+                            r.value.bytes,
+                            intArrayOf(SyntheticImages.RED, SyntheticImages.BLUE),
+                        )
                     }
                 RemoteResult.Ok(
-                    if (found.all { it }) MultiReferenceSupport.Works else MultiReferenceSupport.Ignored
+                    if (found.all { it }) MultiReferenceSupport.Works
+                    else MultiReferenceSupport.Ignored
                 )
             }
         }
@@ -156,10 +171,13 @@ class DefaultRemoteGenerationGateway(
     private fun healthFor(error: GenError, latency: Long): ProviderHealth =
         when (error) {
             GenError.AuthFailed -> health(ProviderHealthState.AuthFailed, latency, "Key rejected")
-            is GenError.NeedsVerification -> health(ProviderHealthState.AuthFailed, latency, error.hint)
+            is GenError.NeedsVerification ->
+                health(ProviderHealthState.AuthFailed, latency, error.hint)
             is GenError.NoCredit -> health(ProviderHealthState.NoCredit, latency, "Add credit")
-            GenError.Offline -> health(ProviderHealthState.Offline, null, "Can't reach this address")
-            is GenError.Timeout -> health(ProviderHealthState.Offline, null, "Can't reach this address")
+            GenError.Offline ->
+                health(ProviderHealthState.Offline, null, "Can't reach this address")
+            is GenError.Timeout ->
+                health(ProviderHealthState.Offline, null, "Can't reach this address")
             is GenError.BadResponse -> health(ProviderHealthState.Degraded, latency, error.detail)
             is GenError.Unsupported -> health(ProviderHealthState.Degraded, latency, error.what)
             else -> health(ProviderHealthState.Degraded, latency, null)

@@ -49,6 +49,8 @@ data class VectorRow(
 
 data class LabelRow(val label: String, val n: Int)
 
+data class CurrentImageVectorRow(@ColumnInfo(name = "media_id") val mediaId: Long, val seq: Long)
+
 @Dao
 interface SearchDao {
     @RawQuery suspend fun textHits(query: RoomRawQuery): List<TextHitRow>
@@ -93,10 +95,45 @@ interface SearchDao {
         WHERE space = :space AND model = :model AND seq > :afterSeq ORDER BY seq LIMIT :limit
         """
     )
-    suspend fun vectorsAfter(space: String, model: String, afterSeq: Long, limit: Int): List<VectorRow>
+    suspend fun vectorsAfter(
+        space: String,
+        model: String,
+        afterSeq: Long,
+        limit: Int,
+    ): List<VectorRow>
 
     @Query("SELECT media_id, seq, bits, quant FROM media_vectors WHERE media_id = :mediaId")
     suspend fun vectorOf(mediaId: Long): VectorRow?
+
+    /** Only exact current image identities are eligible; legacy rows require reindexing. */
+    @Query("""
+        SELECT m.id FROM media m
+        JOIN media_vectors v ON v.media_id = m.id AND v.space = 'image' AND v.model = :model
+        JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
+          AND k.value = :model || ':' || m.revision
+        WHERE m.accessible = 1 AND m.hidden = 0 AND m.kind = 0 AND m.id > :after
+        ORDER BY m.id LIMIT :limit
+        """)
+    suspend fun currentImageIdsPage(model: String, after: Long, limit: Int): List<Long>
+
+    @Query("""
+        SELECT v.seq FROM media m
+        JOIN media_vectors v ON v.media_id = m.id AND v.space = 'image' AND v.model = :model
+        JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
+          AND k.value = :model || ':' || m.revision
+        WHERE m.id = :id AND m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
+        """)
+    suspend fun currentImageSequence(model: String, id: Long): Long?
+
+    /** Final bounded result validation closes the asynchronous invalidation delivery window. */
+    @Query("""
+        SELECT v.media_id, v.seq FROM media m
+        JOIN media_vectors v ON v.media_id = m.id AND v.space = 'image' AND v.model = :model
+        JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
+          AND k.value = :model || ':' || m.revision
+        WHERE m.id IN (:ids) AND m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
+        """)
+    suspend fun currentImageVectors(model: String, ids: List<Long>): List<CurrentImageVectorRow>
 
     @Upsert suspend fun upsertVectors(rows: List<MediaVectorEntity>)
 
@@ -141,7 +178,8 @@ interface SearchDao {
     @Query("SELECT * FROM search_recent ORDER BY used_at DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<SearchRecentEntity>>
 
-    @Query("SELECT * FROM search_recent WHERE query_key = :key") suspend fun recent(key: String): SearchRecentEntity?
+    @Query("SELECT * FROM search_recent WHERE query_key = :key")
+    suspend fun recent(key: String): SearchRecentEntity?
 
     @Insert suspend fun insertRecent(row: SearchRecentEntity): Long
 
@@ -176,7 +214,15 @@ interface SearchDao {
 
     @Query("SELECT value FROM kv_state WHERE `key` = :key") suspend fun kv(key: String): String?
 
-    @Query("SELECT value FROM kv_state WHERE `key` = :key") fun observeKv(key: String): Flow<String?>
+    @Query("SELECT value FROM kv_state WHERE `key` = :key")
+    fun observeKv(key: String): Flow<String?>
 
     @Upsert suspend fun putKv(row: KvEntity)
+
+    /** Indexed keyset pages: reconciliation never materializes all identity rows. */
+    @Query("SELECT `key` FROM kv_state WHERE `key` >= 'ml.image.identity:' AND `key` < 'ml.image.identity;' AND `key` > :after ORDER BY `key` LIMIT :limit")
+    suspend fun imageIdentityKeysPage(after: String, limit: Int): List<String>
+
+    @Query("DELETE FROM kv_state WHERE `key` IN (:keys)")
+    suspend fun deleteIdentityKeys(keys: List<String>)
 }

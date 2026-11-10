@@ -3,8 +3,8 @@ package app.luma.core.data.api
 import app.luma.core.common.Outcome
 import app.luma.core.model.Face
 import app.luma.core.model.FaceCluster
-import app.luma.core.model.FaceId
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.FaceId
 import app.luma.core.model.FaceReviewCandidate
 import app.luma.core.model.MediaId
 import app.luma.core.model.Person

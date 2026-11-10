@@ -27,7 +27,7 @@ import kotlinx.serialization.json.Json
  * to [capBytes]; renders the user saved are never evicted. Deleting a render never touches sources.
  *
  * TODO(generation): mirror the index into Room `generated_render` / `generated_render_source` once
- * :core:database ships those tables (provenance `AI_LUMA` lookups by MediaId).
+ *   :core:database ships those tables (provenance `AI_LUMA` lookups by MediaId).
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -100,7 +100,9 @@ class RenderCache(
                 val meta = readMeta(key) ?: return@withLock false
                 writeAtomically(
                     File(dir, key.value + ".json"),
-                    json.encodeToString(MetaDto.serializer(), meta.copy(saved = true)).encodeToByteArray(),
+                    json
+                        .encodeToString(MetaDto.serializer(), meta.copy(saved = true))
+                        .encodeToByteArray(),
                 )
                 true
             }
@@ -130,12 +132,13 @@ class RenderCache(
                     runCatching { json.decodeFromString(MetaDto.serializer(), f.readText()) }
                         .getOrNull()
                         ?.let { it to f }
-                }
-                ?: return
+                } ?: return
         var total = metas.sumOf { (m, _) -> File(dir, m.file).length() }
         if (total <= capBytes) return
         val evictable =
-            metas.filter { (m, _) -> !m.saved }.sortedBy { (m, _) -> File(dir, m.file).lastModified() }
+            metas
+                .filter { (m, _) -> !m.saved }
+                .sortedBy { (m, _) -> File(dir, m.file).lastModified() }
         for ((m, metaFile) in evictable) {
             if (total <= capBytes) break
             val image = File(dir, m.file)

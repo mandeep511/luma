@@ -60,10 +60,18 @@ class CatalogFoldersRepository(
     private val sourceDao = db.sourceDao()
 
     override fun observeFolders(): Flow<List<FolderSummary>> =
-        folderDao.observeSummaries().map { rows -> rows.map { it.toModel() } }.distinctUntilChanged().flowOn(compute)
+        folderDao
+            .observeSummaries()
+            .map { rows -> rows.map { it.toModel() } }
+            .distinctUntilChanged()
+            .flowOn(compute)
 
     override fun observeFolder(id: FolderId): Flow<FolderSummary?> =
-        folderDao.observeSummary(id.value).map { it?.toModel() }.distinctUntilChanged().flowOn(compute)
+        folderDao
+            .observeSummary(id.value)
+            .map { it?.toModel() }
+            .distinctUntilChanged()
+            .flowOn(compute)
 
     override suspend fun mediaPage(
         id: FolderId,
@@ -71,7 +79,9 @@ class CatalogFoldersRepository(
         after: TimelineItem?,
         limit: Int,
     ): List<TimelineItem> =
-        withContext(io) { mediaDao.timeline(PageSql.folder(id.value, sort, after, limit)).map(TimelineRow::toItem) }
+        withContext(io) {
+            mediaDao.timeline(PageSql.folder(id.value, sort, after, limit)).map(TimelineRow::toItem)
+        }
 
     override suspend fun setPinned(id: FolderId, pinned: Boolean): Outcome<Unit> =
         withContext(io) {
@@ -94,7 +104,8 @@ class CatalogFoldersRepository(
                     val wantedSet = wanted.toHashSet()
                     val updates = ArrayList<FolderPrefsEntity>()
                     for (p in folderDao.pinned()) {
-                        if (p.folderId !in wantedSet) updates += p.copy(pinned = false, pinOrder = 0)
+                        if (p.folderId !in wantedSet)
+                            updates += p.copy(pinned = false, pinOrder = 0)
                     }
                     wanted.forEachIndexed { i, folderId ->
                         val p = folderDao.prefs(folderId) ?: defaults(folderId)
@@ -107,13 +118,15 @@ class CatalogFoldersRepository(
 
     override suspend fun setExcluded(id: FolderId, excluded: Boolean): Outcome<Unit> =
         withContext(io) {
-            if (folderDao.byId(id.value) == null) return@withContext Outcome.Failure(LumaError.NotFound)
+            if (folderDao.byId(id.value) == null)
+                return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 db.withWriteTransaction {
                     val current = folderDao.prefs(id.value) ?: defaults(id.value)
                     if (current.excluded != excluded) {
                         folderDao.upsertPrefs(current.copy(excluded = excluded))
-                        if (excluded) mediaDao.excludeFolder(id.value) else mediaDao.includeFolder(id.value)
+                        if (excluded) mediaDao.excludeFolder(id.value)
+                        else mediaDao.includeFolder(id.value)
                     }
                 }
             }
@@ -124,7 +137,9 @@ class CatalogFoldersRepository(
             guarded {
                 db.withWriteTransaction {
                     val current = folderDao.prefs(id.value) ?: defaults(id.value)
-                    folderDao.upsertPrefs(current.copy(customLabel = label?.trim()?.takeIf { it.isNotEmpty() }))
+                    folderDao.upsertPrefs(
+                        current.copy(customLabel = label?.trim()?.takeIf { it.isNotEmpty() })
+                    )
                 }
             }
         }
@@ -136,39 +151,49 @@ class CatalogFoldersRepository(
         copy: Boolean,
     ): Outcome<MovePlan> =
         withContext(io) {
-            val dest = sourceDao.all().firstOrNull { it.id == destinationSourceId.value }
-                ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val dest =
+                sourceDao.all().firstOrNull { it.id == destinationSourceId.value }
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
             val destPath = MediaPaths.normalize(destinationRelativePath).orEmpty()
             val sources = sourceDao.all().associateBy { it.id }
             val rows = items.map { it.value }.bindChunks().flatMap { mediaDao.byIds(it) }
-            val movable =
-                rows.filter { r ->
-                    val src = sources[r.sourceId]
-                    r.accessible == 1 &&
-                        (r.hidden and MediaEntity.HIDDEN_TRASHED) == 0 &&
-                        src != null &&
-                        src.access < SourceAccess.Revoked.ordinal &&
-                        src.kind == SourceKind.MediaStore.ordinal &&
-                        // A move into the folder it is already in is a no-op.
-                        (copy || r.sourceId != dest.id || MediaPaths.normalize(r.relativePath).orEmpty() != destPath)
-                }
-            val destUsable = dest.kind == SourceKind.MediaStore.ordinal && dest.access < SourceAccess.Revoked.ordinal
+            val movable = rows.filter { r ->
+                val src = sources[r.sourceId]
+                r.accessible == 1 &&
+                    (r.hidden and MediaEntity.HIDDEN_TRASHED) == 0 &&
+                    src != null &&
+                    src.access < SourceAccess.Revoked.ordinal &&
+                    src.kind == SourceKind.MediaStore.ordinal &&
+                    // A move into the folder it is already in is a no-op.
+                    (copy ||
+                        r.sourceId != dest.id ||
+                        MediaPaths.normalize(r.relativePath).orEmpty() != destPath)
+            }
+            val destUsable =
+                dest.kind == SourceKind.MediaStore.ordinal &&
+                    dest.access < SourceAccess.Revoked.ordinal
             val crossProvider = movable.any { it.sourceId != dest.id }
-            val bytesRequired = movable.filter { copy || it.sourceId != dest.id }.sumOf { it.sizeBytes }
+            val bytesRequired =
+                movable.filter { copy || it.sourceId != dest.id }.sumOf { it.sizeBytes }
             val names = movable.map { it.displayName }
             val conflicts =
                 if (!destUsable) 0
                 else {
                     val taken = writer.existingNames(dest.locator, destPath, names)
                     val seen = HashSet<String>()
-                    names.count { n -> val k = n.lowercase(); k in taken || !seen.add(k) }
+                    names.count { n ->
+                        val k = n.lowercase()
+                        k in taken || !seen.add(k)
+                    }
                 }
             val free = if (destUsable) writer.freeBytes(dest.locator) else null
             val blocked =
                 when {
                     !destUsable -> "This place can't receive files right now."
-                    movable.isEmpty() -> "Nothing selected can be ${if (copy) "copied" else "moved"} here."
-                    free != null && bytesRequired > free -> "Not enough space on ${dest.displayName}."
+                    movable.isEmpty() ->
+                        "Nothing selected can be ${if (copy) "copied" else "moved"} here."
+                    free != null && bytesRequired > free ->
+                        "Not enough space on ${dest.displayName}."
                     else -> null
                 }
             Outcome.Success(
@@ -191,7 +216,13 @@ class CatalogFoldersRepository(
     override fun executeMove(plan: MovePlan): Flow<MoveEvent> = moves.execute(plan)
 
     private fun defaults(folderId: Long) =
-        FolderPrefsEntity(folderId = folderId, pinned = false, pinOrder = 0, excluded = false, customLabel = null)
+        FolderPrefsEntity(
+            folderId = folderId,
+            pinned = false,
+            pinOrder = 0,
+            excluded = false,
+            customLabel = null,
+        )
 
     private fun FolderSummaryRow.toModel(): FolderSummary {
         val kind = SourceKind.entries.getOrElse(sourceKind) { SourceKind.MediaStore }
@@ -224,8 +255,14 @@ class CatalogFoldersRepository(
     private fun capabilitiesOf(kind: SourceKind): Capabilities =
         when (kind) {
             SourceKind.MediaStore -> {
-                var c = Capabilities.Read + Capabilities.Thumbnail + Capabilities.Export + Capabilities.Write +
-                    Capabilities.Rename + Capabilities.Move + Capabilities.Delete
+                var c =
+                    Capabilities.Read +
+                        Capabilities.Thumbnail +
+                        Capabilities.Export +
+                        Capabilities.Write +
+                        Capabilities.Rename +
+                        Capabilities.Move +
+                        Capabilities.Delete
                 if (writer.supportsSystemTrash) c += Capabilities.Trash
                 c
             }

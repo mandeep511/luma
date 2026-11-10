@@ -98,7 +98,8 @@ class MediaMetadataReader(
             try {
                 retriever.setDataSource(context, Uri.parse(uri))
                 val created = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
-                val location = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)
+                val location =
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)
                 val (lat, lng) = Iso6709.parse(location)
                 MetadataSnapshot(
                     fileMetadataMillis = VideoDates.parse(created),
@@ -114,14 +115,13 @@ class MediaMetadataReader(
     private fun fromExif(exif: ExifInterface): MetadataSnapshot {
         val dateTime = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
         val offset = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
-        val offsetSeconds =
-            offset?.let {
-                try {
-                    ZoneOffset.of(it.trim()).totalSeconds
-                } catch (_: java.time.DateTimeException) {
-                    null
-                }
+        val offsetSeconds = offset?.let {
+            try {
+                ZoneOffset.of(it.trim()).totalSeconds
+            } catch (_: java.time.DateTimeException) {
+                null
             }
+        }
         val taken =
             ExifDates.parse(
                 dateTime = dateTime,
@@ -157,7 +157,8 @@ class MediaMetadataReader(
         return MetadataSnapshot(
             make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim()?.takeIf { it.isNotEmpty() },
             model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
-            lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
+            lens =
+                exif.getAttribute(ExifInterface.TAG_LENS_MODEL)?.trim()?.takeIf { it.isNotEmpty() },
             focalLengthMm = focal.takeIf { it > 0 }?.toFloat(),
             focalLength35mm = f35.takeIf { it > 0 },
             fNumber = fNumber.takeIf { it > 0 }?.toFloat(),
@@ -166,7 +167,8 @@ class MediaMetadataReader(
             exposureBias = bias.takeIf { !it.isNaN() }?.toFloat(),
             flashFired = if (flash < 0) null else (flash and 1) == 1,
             whiteBalance = wb,
-            software = exif.getAttribute(ExifInterface.TAG_SOFTWARE)?.trim()?.takeIf { it.isNotEmpty() },
+            software =
+                exif.getAttribute(ExifInterface.TAG_SOFTWARE)?.trim()?.takeIf { it.isNotEmpty() },
             takenMillis = taken,
             takenHasOffset = taken != null && offsetSeconds != null,
             utcOffsetSeconds = offsetSeconds,
@@ -178,7 +180,8 @@ class MediaMetadataReader(
             colorSpace = colorSpace,
             ultraHdr = xmp?.contains("hdrgm:Version") == true,
             motionPhoto =
-                xmp != null && (xmp.contains("GCamera:MotionPhoto") || xmp.contains("GCamera:MicroVideo")),
+                xmp != null &&
+                    (xmp.contains("GCamera:MotionPhoto") || xmp.contains("GCamera:MicroVideo")),
             hasExif = dateTime != null || exif.getAttribute(ExifInterface.TAG_MAKE) != null,
         )
     }
@@ -207,7 +210,8 @@ internal object Iso6709 {
             }
         }
         val lng = s.substring(split, end).toDoubleOrNull()
-        return if (lat == null || lng == null || (lat == 0.0 && lng == 0.0)) null to null else lat to lng
+        return if (lat == null || lng == null || (lat == 0.0 && lng == 0.0)) null to null
+        else lat to lng
     }
 }
 

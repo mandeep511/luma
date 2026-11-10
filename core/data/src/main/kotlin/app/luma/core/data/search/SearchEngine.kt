@@ -55,9 +55,9 @@ class SearchPlan(
 /**
  * Search core shared by [CatalogSearchRepository] (streaming) and live collections (one-shot):
  * literal matches from `media_fts`, scope filters in SQL, and semantic ranking from
- * [FlatVectorIndex] with a query vector from the [MlGateway]. Every SQL path filters
- * `accessible = 1 AND hidden = 0`, and the vector path tests the same visibility bitmap, so
- * excluded and trashed items never appear.
+ * [FlatVectorIndex] with a query vector from the [MlGateway]. Every SQL path filters `accessible =
+ * 1 AND hidden = 0`, and the vector path tests the same visibility bitmap, so excluded and trashed
+ * items never appear.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -74,7 +74,14 @@ class SearchEngine(
     init {
         scope.launch {
             db.invalidationTracker
-                .createFlow("media", "media_fts", "media_vectors", "faces", "favorites", "ai_provenance")
+                .createFlow(
+                    "media",
+                    "media_fts",
+                    "media_vectors",
+                    "faces",
+                    "favorites",
+                    "ai_provenance",
+                )
                 .collect { stamp.incrementAndGet() }
         }
     }
@@ -162,7 +169,10 @@ class SearchEngine(
                 )
             val cells = cells(ids)
             ids.mapIndexedNotNull { rank, id ->
-                cells[id]?.toHit(1f - rank / (ids.size * 2f).coerceAtLeast(1f), plan.impliedEvidence.ifEmpty { listOf(scopeEvidence(plan)) })
+                cells[id]?.toHit(
+                    1f - rank / (ids.size * 2f).coerceAtLeast(1f),
+                    plan.impliedEvidence.ifEmpty { listOf(scopeEvidence(plan)) },
+                )
             }
         }
 
@@ -170,14 +180,22 @@ class SearchEngine(
      * Semantic ranking. Returns the hits plus the reason visual search is unavailable, if it is.
      * [coarse] uses Hamming order only (stage A), for the first streamed phase of image queries.
      */
-    suspend fun semanticHits(plan: SearchPlan, coarse: Boolean, limit: Int = SEMANTIC_LIMIT): Pair<List<SearchHit>, SearchUnavailable?> {
+    suspend fun semanticHits(
+        plan: SearchPlan,
+        coarse: Boolean,
+        limit: Int = SEMANTIC_LIMIT,
+    ): Pair<List<SearchHit>, SearchUnavailable?> {
         val query = plan.query
         val vector: FloatArray =
             when {
                 query.image != null && query.image!!.region == null ->
-                    index.vectorOf(query.image!!.mediaId.value) ?: return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
+                    index.vectorOf(query.image!!.mediaId.value)
+                        ?: return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
                 query.image != null ->
-                    when (val e = ml.embedRegion(query.image!!.mediaId, query.image!!.region, SUPERSEDE)) {
+                    when (
+                        val e =
+                            ml.embedRegion(query.image!!.mediaId, query.image!!.region, SUPERSEDE)
+                    ) {
                         is Embedding.Ok -> e.vector
                         is Embedding.Unavailable -> return emptyList<SearchHit>() to e.reason
                     }
@@ -188,20 +206,23 @@ class SearchEngine(
                     }
                 else -> return emptyList<SearchHit>() to null
             }
-        if (index.size == 0 && !index.refresh()) return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
+        if (index.size == 0 && !index.refresh())
+            return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
         val q = refine(FlatVectorIndex.normalized(vector), query.moreLike, query.lessLike)
         val allowed = allowedSet(plan)
         val exclude = query.image?.mediaId?.value
-        val scored = index.search(q, allowed, limit + 1, coarse).filter { it.mediaId != exclude }.take(limit)
-        if (scored.isEmpty()) return emptyList<SearchHit>() to (if (index.size == 0) SearchUnavailable.IndexNotStarted else null)
+        val scored =
+            index.search(q, allowed, limit + 1, coarse).filter { it.mediaId != exclude }.take(limit)
+        if (scored.isEmpty())
+            return emptyList<SearchHit>() to
+                (if (index.size == 0) SearchUnavailable.IndexNotStarted else null)
         val cells = cells(scored.map { it.mediaId })
         val top = scored.first().score.coerceAtLeast(1e-3f)
-        val hits =
-            scored.mapNotNull { s ->
-                val c = cells[s.mediaId] ?: return@mapNotNull null
-                if (s.score < MIN_SCORE) return@mapNotNull null
-                c.toHit(s.score, listOf(SearchEvidence.Visual(strength(s.score, top))))
-            }
+        val hits = scored.mapNotNull { s ->
+            val c = cells[s.mediaId] ?: return@mapNotNull null
+            if (s.score < MIN_SCORE) return@mapNotNull null
+            c.toHit(s.score, listOf(SearchEvidence.Visual(strength(s.score, top))))
+        }
         return hits to null
     }
 
@@ -211,7 +232,8 @@ class SearchEngine(
         val plan = plan(query)
         val out = LinkedHashSet<Long>()
         textHits(plan).forEach { out += it.mediaId.value }
-        if (plan.filterOnly || query.isEmpty) filterHits(plan, LIVE_LIMIT).forEach { out += it.mediaId.value }
+        if (plan.filterOnly || query.isEmpty)
+            filterHits(plan, LIVE_LIMIT).forEach { out += it.mediaId.value }
         semanticHits(plan, coarse = false).first.forEach { out += it.mediaId.value }
         return out.toList()
     }
@@ -221,17 +243,31 @@ class SearchEngine(
         withContext(io) {
             val filter = ScopeSql.build(plan.scope, "m")
             if (filter.sql.isEmpty()) return@withContext null
-            val sql = "SELECT m.id FROM media m WHERE m.accessible = 1 AND m.hidden = 0${filter.sql}"
-            val ids = dao.ids(RoomRawQuery(sql) { st -> filter.args.forEachIndexed { i, a -> st.bindLong(i + 1, a) } })
+            val sql =
+                "SELECT m.id FROM media m WHERE m.accessible = 1 AND m.hidden = 0${filter.sql}"
+            val ids =
+                dao.ids(
+                    RoomRawQuery(sql) { st ->
+                        filter.args.forEachIndexed { i, a -> st.bindLong(i + 1, a) }
+                    }
+                )
             BitSet().apply { for (id in ids) if (id <= Int.MAX_VALUE) set(id.toInt()) }
         }
 
     /** moreLike/lessLike: Rocchio-style shift of the query vector, renormalized (experimental). */
-    private suspend fun refine(q: FloatArray, more: List<MediaId>, less: List<MediaId>): FloatArray {
+    private suspend fun refine(
+        q: FloatArray,
+        more: List<MediaId>,
+        less: List<MediaId>,
+    ): FloatArray {
         if (more.isEmpty() && less.isEmpty()) return q
         val out = q.copyOf()
-        for (m in more) index.vectorOf(m.value)?.let { v -> for (d in out.indices) out[d] += 0.5f * v[d] / more.size }
-        for (m in less) index.vectorOf(m.value)?.let { v -> for (d in out.indices) out[d] -= 0.35f * v[d] / less.size }
+        for (m in more) index.vectorOf(m.value)?.let { v ->
+            for (d in out.indices) out[d] += 0.5f * v[d] / more.size
+        }
+        for (m in less) index.vectorOf(m.value)?.let { v ->
+            for (d in out.indices) out[d] -= 0.35f * v[d] / less.size
+        }
         return FlatVectorIndex.normalized(out)
     }
 
@@ -250,6 +286,7 @@ class SearchEngine(
         }
 
     private fun TextHitRow.toHit(score: Float, plan: SearchPlan): SearchHit {
+        val place = place
         val evidence = ArrayList<SearchEvidence>(2)
         val terms = plan.semanticText.orEmpty().lowercase().split(' ').filter { it.isNotBlank() }
         val inName = terms.any { displayName.lowercase().contains(it) }
@@ -257,7 +294,8 @@ class SearchEngine(
         val inPlace = place != null && terms.any { place.lowercase().contains(it) }
         when {
             inName -> evidence += SearchEvidence.Metadata("File name", displayName)
-            inFolder -> evidence += SearchEvidence.Metadata("Folder", relativePath.orEmpty().trimEnd('/'))
+            inFolder ->
+                evidence += SearchEvidence.Metadata("Folder", relativePath.orEmpty().trimEnd('/'))
             inPlace -> evidence += SearchEvidence.Place(place!!)
             else -> evidence += snippetEvidence(snippet)
         }
@@ -296,7 +334,8 @@ class SearchEngine(
         /** Uncalibrated floor for unit vectors; tune with the eval set (IMPLEMENTATION_NOTES). */
         private const val MIN_SCORE = 0.08f
 
-        private val AI_PHRASES = setOf("ai", "ai images", "ai photos", "ai generated", "ai-generated", "made with ai")
+        private val AI_PHRASES =
+            setOf("ai", "ai images", "ai photos", "ai generated", "ai-generated", "made with ai")
 
         /** Each word becomes a quoted prefix term, AND-ed: `"sunset"* "goa"*`. */
         fun ftsExpression(text: String): String? {
@@ -350,8 +389,10 @@ internal object ScopeSql {
                 args += it
             }
         }
-        if (scope.sources.isNotEmpty()) inList(sql, args, "$m.source_id", scope.sources.map { it.value })
-        if (scope.folders.isNotEmpty()) inList(sql, args, "$m.folder_id", scope.folders.map { it.value })
+        if (scope.sources.isNotEmpty())
+            inList(sql, args, "$m.source_id", scope.sources.map { it.value })
+        if (scope.folders.isNotEmpty())
+            inList(sql, args, "$m.folder_id", scope.folders.map { it.value })
         if (scope.kinds.isNotEmpty() && scope.kinds.size < MediaKind.entries.size) {
             inList(sql, args, "$m.kind", scope.kinds.map { if (it == MediaKind.Video) 1L else 0L })
         }
@@ -359,7 +400,9 @@ internal object ScopeSql {
         if (scope.people.isNotEmpty()) {
             // Every chosen person must be in the photo.
             for (p in scope.people) {
-                sql.append(" AND $m.id IN (SELECT media_id FROM faces WHERE person_id = ? AND assignment IN (1, 2, 3))")
+                sql.append(
+                    " AND $m.id IN (SELECT media_id FROM faces WHERE person_id = ? AND assignment IN (1, 2, 3))"
+                )
                 args += p.value
             }
         }
@@ -369,14 +412,21 @@ internal object ScopeSql {
             sql.append(states.joinToString(",") { "?" }).append("))")
             args += states
             if (AiInfoState.AI_LUMA in aiStates(filter, scope.includeAiEstimates)) {
-                sql.append(" OR $m.id IN (SELECT media_id FROM generated_renders WHERE media_id IS NOT NULL)")
+                sql.append(
+                    " OR $m.id IN (SELECT media_id FROM generated_renders WHERE media_id IS NOT NULL)"
+                )
             }
             sql.append(")")
         }
         return Fragment(sql.toString(), args)
     }
 
-    private fun inList(sql: StringBuilder, args: MutableList<Long>, column: String, values: List<Long>) {
+    private fun inList(
+        sql: StringBuilder,
+        args: MutableList<Long>,
+        column: String,
+        values: List<Long>,
+    ) {
         sql.append(" AND $column IN (").append(values.joinToString(",") { "?" }).append(")")
         args += values
     }
@@ -384,13 +434,26 @@ internal object ScopeSql {
     fun aiStates(filter: AiFilter, estimates: Boolean): Set<AiInfoState> {
         val base =
             when (filter) {
-                AiFilter.MadeWithAi -> setOf(AiInfoState.AI_LUMA, AiInfoState.AI_VERIFIED, AiInfoState.AI_TAGGED, AiInfoState.AI_WATERMARK_USER)
+                AiFilter.MadeWithAi ->
+                    setOf(
+                        AiInfoState.AI_LUMA,
+                        AiInfoState.AI_VERIFIED,
+                        AiInfoState.AI_TAGGED,
+                        AiInfoState.AI_WATERMARK_USER,
+                    )
                 AiFilter.EditedWithAi -> setOf(AiInfoState.AI_EDITED)
                 AiFilter.HasContentCredentials ->
-                    setOf(AiInfoState.AI_VERIFIED, AiInfoState.AI_EDITED, AiInfoState.CAMERA_CREDENTIALED, AiInfoState.SIGNED_UNTRUSTED)
+                    setOf(
+                        AiInfoState.AI_VERIFIED,
+                        AiInfoState.AI_EDITED,
+                        AiInfoState.CAMERA_CREDENTIALED,
+                        AiInfoState.SIGNED_UNTRUSTED,
+                    )
                 AiFilter.AnyAi -> AiInfoState.entries.filter { it.matchesAiFilter }.toSet()
             }
-        return if (estimates && filter != AiFilter.HasContentCredentials) base + AiInfoState.LIKELY_AI_CLASSIFIER else base
+        return if (estimates && filter != AiFilter.HasContentCredentials)
+            base + AiInfoState.LIKELY_AI_CLASSIFIER
+        else base
     }
 }
 
@@ -426,12 +489,28 @@ internal object DatePhrases {
                     day == null -> LocalDate.of(y, month, 1).let { it to it.plusMonths(1) }
                     else -> LocalDate.of(y, month, day).let { it to it.plusDays(1) }
                 }
-            TimeRange(from.atStartOfDay(zone).toInstant().toEpochMilli(), to.atStartOfDay(zone).toInstant().toEpochMilli() - 1)
+            TimeRange(
+                from.atStartOfDay(zone).toInstant().toEpochMilli(),
+                to.atStartOfDay(zone).toInstant().toEpochMilli() - 1,
+            )
         } catch (_: java.time.DateTimeException) {
             null
         }
     }
 
     private val MONTH_NAMES =
-        listOf("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+        listOf(
+            "january",
+            "february",
+            "march",
+            "april",
+            "may",
+            "june",
+            "july",
+            "august",
+            "september",
+            "october",
+            "november",
+            "december",
+        )
 }

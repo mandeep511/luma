@@ -8,8 +8,8 @@ import app.luma.core.ml.scheduler.ModelId
 import java.io.File
 
 /**
- * A model slot (ml-runtime.md preamble): stable id, declared costs and a residency lifecycle.
- * The scheduler only ever sees slots; candidates (YOLO26 vs RF-DETR, ArcFace vs SFace, EdgeTAM vs
+ * A model slot (ml-runtime.md preamble): stable id, declared costs and a residency lifecycle. The
+ * scheduler only ever sees slots; candidates (YOLO26 vs RF-DETR, ArcFace vs SFace, EdgeTAM vs
  * MobileSAM) plug in by implementing the typed sub-interface for their role.
  *
  * Lifecycle contract: [stepUp]/[stepDown] move exactly one [ResidencyLevel], are idempotent, and
@@ -82,9 +82,23 @@ interface SubjectMatte : ModelSlot {
     fun matte(rgb: FloatArray): FloatArray
 }
 
-class RawBox(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val classId: Int)
+class RawBox(
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float,
+    val score: Float,
+    val classId: Int,
+)
 
-class RawFace(val x: Float, val y: Float, val w: Float, val h: Float, val score: Float, val landmarks: FloatArray)
+class RawFace(
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val score: Float,
+    val landmarks: FloatArray,
+)
 
 /** Encoder output held in RAM for the current image only (never persisted, ~8-12 MB). */
 class SegEmbedding(val tensors: Map<String, FloatArray>, val shapes: Map<String, LongArray>) {
@@ -132,11 +146,13 @@ abstract class FileSlot(
     final override fun stepUp(from: ResidencyLevel) {
         when (from) {
             ResidencyLevel.Absent -> error("weights absent: ${id.value}")
-            ResidencyLevel.OnDisk -> check(files.all { packs.isVerified(it) }) { "pack not verified: ${id.value}" }
-            ResidencyLevel.Mapped -> if (!opened) {
-                open()
-                opened = true
-            }
+            ResidencyLevel.OnDisk ->
+                check(files.all { packs.isVerified(it) }) { "pack not verified: ${id.value}" }
+            ResidencyLevel.Mapped ->
+                if (!opened) {
+                    open()
+                    opened = true
+                }
             ResidencyLevel.Prepared -> compile()
             ResidencyLevel.AccelResident -> warmUp()
             ResidencyLevel.Hot -> Unit

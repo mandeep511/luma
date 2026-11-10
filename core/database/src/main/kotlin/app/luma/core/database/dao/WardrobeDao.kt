@@ -24,9 +24,11 @@ interface WardrobeDao {
     @Query("SELECT * FROM wardrobe_items ORDER BY updated_at DESC, id DESC")
     fun observeItems(): Flow<List<WardrobeItemEntity>>
 
-    @Query("SELECT * FROM wardrobe_items WHERE id = :id") fun observeItem(id: Long): Flow<WardrobeItemEntity?>
+    @Query("SELECT * FROM wardrobe_items WHERE id = :id")
+    fun observeItem(id: Long): Flow<WardrobeItemEntity?>
 
-    @Query("SELECT * FROM wardrobe_items WHERE id = :id") suspend fun item(id: Long): WardrobeItemEntity?
+    @Query("SELECT * FROM wardrobe_items WHERE id = :id")
+    suspend fun item(id: Long): WardrobeItemEntity?
 
     @Query("SELECT * FROM wardrobe_items WHERE vector IS NOT NULL")
     suspend fun itemsWithVectors(): List<WardrobeItemEntity>
@@ -51,7 +53,8 @@ interface WardrobeDao {
 
     // ---- views and cutouts ----
 
-    @Query("SELECT * FROM wardrobe_views ORDER BY item_id, kind, id") fun observeAllViews(): Flow<List<WardrobeViewEntity>>
+    @Query("SELECT * FROM wardrobe_views ORDER BY item_id, kind, id")
+    fun observeAllViews(): Flow<List<WardrobeViewEntity>>
 
     @Query("SELECT * FROM wardrobe_views WHERE item_id = :itemId ORDER BY kind, id")
     suspend fun views(itemId: Long): List<WardrobeViewEntity>
@@ -60,16 +63,19 @@ interface WardrobeDao {
 
     @Insert suspend fun insertViews(rows: List<WardrobeViewEntity>)
 
-    @Query("DELETE FROM wardrobe_views WHERE item_id = :itemId") suspend fun deleteViews(itemId: Long)
+    @Query("DELETE FROM wardrobe_views WHERE item_id = :itemId")
+    suspend fun deleteViews(itemId: Long)
 
     @Query("UPDATE wardrobe_views SET item_id = :into WHERE item_id = :from")
     suspend fun moveViews(from: Long, into: Long)
 
     @Query("SELECT * FROM cutouts") fun observeCutouts(): Flow<List<CutoutEntity>>
 
-    @Query("SELECT * FROM cutouts WHERE `key` IN (:keys)") suspend fun cutouts(keys: List<String>): List<CutoutEntity>
+    @Query("SELECT * FROM cutouts WHERE `key` IN (:keys)")
+    suspend fun cutouts(keys: List<String>): List<CutoutEntity>
 
-    @Query("SELECT * FROM cutouts WHERE `key` = :key") suspend fun cutout(key: String): CutoutEntity?
+    @Query("SELECT * FROM cutouts WHERE `key` = :key")
+    suspend fun cutout(key: String): CutoutEntity?
 
     @Upsert suspend fun upsertCutout(row: CutoutEntity)
 
@@ -93,7 +99,8 @@ interface WardrobeDao {
     )
     fun observeObservations(itemId: Long): Flow<List<GarmentObservationEntity>>
 
-    @Query("SELECT * FROM garment_observations WHERE id = :id") suspend fun observation(id: Long): GarmentObservationEntity?
+    @Query("SELECT * FROM garment_observations WHERE id = :id")
+    suspend fun observation(id: Long): GarmentObservationEntity?
 
     @Query("SELECT * FROM garment_observations WHERE item_id = :itemId")
     suspend fun observationsOf(itemId: Long): List<GarmentObservationEntity>
@@ -107,7 +114,9 @@ interface WardrobeDao {
     @Query("UPDATE garment_observations SET item_id = :into WHERE item_id = :from")
     suspend fun moveObservations(from: Long, into: Long)
 
-    @Query("UPDATE garment_observations SET suggested_item_id = NULL WHERE suggested_item_id = :itemId")
+    @Query(
+        "UPDATE garment_observations SET suggested_item_id = NULL WHERE suggested_item_id = :itemId"
+    )
     suspend fun clearSuggestions(itemId: Long)
 
     // ---- scans ----
@@ -120,7 +129,8 @@ interface WardrobeDao {
 
     // ---- outfits ----
 
-    @Query("SELECT * FROM outfits ORDER BY updated_at DESC, id DESC") fun observeOutfits(): Flow<List<OutfitEntity>>
+    @Query("SELECT * FROM outfits ORDER BY updated_at DESC, id DESC")
+    fun observeOutfits(): Flow<List<OutfitEntity>>
 
     @Query("SELECT * FROM outfits WHERE id = :id") fun observeOutfit(id: Long): Flow<OutfitEntity?>
 
@@ -132,26 +142,33 @@ interface WardrobeDao {
 
     @Query("DELETE FROM outfits WHERE id = :id") suspend fun deleteOutfit(id: Long)
 
-    @Query("SELECT * FROM outfit_pieces ORDER BY outfit_id, z") fun observeAllPieces(): Flow<List<OutfitPieceEntity>>
+    @Query("SELECT * FROM outfit_pieces ORDER BY outfit_id, z")
+    fun observeAllPieces(): Flow<List<OutfitPieceEntity>>
 
-    @Query("SELECT * FROM outfit_pieces WHERE outfit_id = :id ORDER BY z") fun observePieces(id: Long): Flow<List<OutfitPieceEntity>>
+    @Query("SELECT * FROM outfit_pieces WHERE outfit_id = :id ORDER BY z")
+    fun observePieces(id: Long): Flow<List<OutfitPieceEntity>>
 
-    @Query("SELECT * FROM outfit_pieces WHERE outfit_id = :id ORDER BY z") suspend fun pieces(id: Long): List<OutfitPieceEntity>
+    @Query("SELECT * FROM outfit_pieces WHERE outfit_id = :id ORDER BY z")
+    suspend fun pieces(id: Long): List<OutfitPieceEntity>
 
     @Insert suspend fun insertPieces(rows: List<OutfitPieceEntity>)
 
     @Query("DELETE FROM outfit_pieces WHERE outfit_id = :id") suspend fun deletePieces(id: Long)
 
-    @Query("SELECT * FROM outfit_pieces WHERE item_id = :itemId") suspend fun piecesWithItem(itemId: Long): List<OutfitPieceEntity>
+    @Query("SELECT * FROM outfit_pieces WHERE item_id = :itemId")
+    suspend fun piecesWithItem(itemId: Long): List<OutfitPieceEntity>
 
-    @Query("DELETE FROM outfit_pieces WHERE item_id = :itemId") suspend fun deletePiecesWithItem(itemId: Long)
+    @Query("DELETE FROM outfit_pieces WHERE item_id = :itemId")
+    suspend fun deletePiecesWithItem(itemId: Long)
 
-    @Query("SELECT * FROM outfit_previews ORDER BY created_at DESC") fun observeAllPreviews(): Flow<List<OutfitPreviewEntity>>
+    @Query("SELECT * FROM outfit_previews ORDER BY created_at DESC")
+    fun observeAllPreviews(): Flow<List<OutfitPreviewEntity>>
 
     @Query("SELECT * FROM outfit_previews WHERE outfit_id = :id ORDER BY created_at DESC")
     fun observePreviews(id: Long): Flow<List<OutfitPreviewEntity>>
 
-    @Query("SELECT * FROM outfit_previews WHERE outfit_id = :id") suspend fun previews(id: Long): List<OutfitPreviewEntity>
+    @Query("SELECT * FROM outfit_previews WHERE outfit_id = :id")
+    suspend fun previews(id: Long): List<OutfitPreviewEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPreviews(rows: List<OutfitPreviewEntity>)
@@ -166,7 +183,8 @@ interface WardrobeDao {
     @Query("SELECT * FROM reference_photos WHERE removed_at IS NULL ORDER BY slot")
     fun observeReferences(): Flow<List<ReferencePhotoEntity>>
 
-    @Query("SELECT * FROM reference_photos WHERE id = :id") suspend fun reference(id: Long): ReferencePhotoEntity?
+    @Query("SELECT * FROM reference_photos WHERE id = :id")
+    suspend fun reference(id: Long): ReferencePhotoEntity?
 
     @Query("SELECT * FROM reference_photos WHERE slot = :slot AND removed_at IS NULL")
     suspend fun referencesInSlot(slot: Int): List<ReferencePhotoEntity>

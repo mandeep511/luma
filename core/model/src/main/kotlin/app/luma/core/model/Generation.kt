@@ -182,7 +182,10 @@ public data class GenCandidate(
     val estimate: GenEstimate,
     val disclosure: Disclosure,
     val health: ProviderHealth?,
-    /** Non-null when this candidate cannot satisfy the request ("needs a model that accepts several images"). */
+    /**
+     * Non-null when this candidate cannot satisfy the request ("needs a model that accepts several
+     * images").
+     */
     val blockedReason: String?,
     /** True when spend would exceed the "ask above" threshold or monthly cap. */
     val needsCostConfirmation: Boolean,

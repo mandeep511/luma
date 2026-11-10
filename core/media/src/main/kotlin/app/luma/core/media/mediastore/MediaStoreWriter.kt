@@ -35,9 +35,9 @@ sealed interface StoreWrite {
 }
 
 /**
- * Every MediaStore mutation Gallery performs: trash/restore/delete requests, in-place moves, and the
- * pending-row copy protocol (insert `IS_PENDING = 1`, stream bytes, verify, publish). All calls are
- * main-safe (they switch to [io]); none of them launches UI. Consent is returned as an
+ * Every MediaStore mutation Gallery performs: trash/restore/delete requests, in-place moves, and
+ * the pending-row copy protocol (insert `IS_PENDING = 1`, stream bytes, verify, publish). All calls
+ * are main-safe (they switch to [io]); none of them launches UI. Consent is returned as an
  * [IntentSender] for the screen to launch.
  */
 @Inject
@@ -58,19 +58,22 @@ class MediaStoreWriter(
 
     /** Consent for moving [uris] into (or out of, [trashed] = false) the system trash. R+ only. */
     fun trashRequest(uris: List<String>, trashed: Boolean): IntentSender {
-        check(supportsSystemTrash) { "system trash needs Android 11" }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+            throw IllegalStateException("system trash needs Android 11")
         return MediaStore.createTrashRequest(resolver, uris.map(Uri::parse), trashed).intentSender
     }
 
     /** Consent for permanently deleting [uris]. R+ only. */
     fun deleteRequest(uris: List<String>): IntentSender {
-        check(supportsSystemTrash) { "delete requests need Android 11" }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+            throw IllegalStateException("delete requests need Android 11")
         return MediaStore.createDeleteRequest(resolver, uris.map(Uri::parse)).intentSender
     }
 
     /** Consent for modifying [uris] (moves of items other apps own). R+ only. */
     fun writeRequest(uris: List<String>): IntentSender {
-        check(supportsSystemTrash) { "write requests need Android 11" }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+            throw IllegalStateException("write requests need Android 11")
         return MediaStore.createWriteRequest(resolver, uris.map(Uri::parse)).intentSender
     }
 
@@ -78,7 +81,10 @@ class MediaStoreWriter(
     suspend fun setTrashed(uri: String, trashed: Boolean): StoreWrite =
         write("MediaStore.setTrashed") {
             if (!supportsSystemTrash) return@write StoreWrite.Failed("no system trash")
-            val values = ContentValues(1).apply { put(MediaStore.MediaColumns.IS_TRASHED, if (trashed) 1 else 0) }
+            val values =
+                ContentValues(1).apply {
+                    put(MediaStore.MediaColumns.IS_TRASHED, if (trashed) 1 else 0)
+                }
             val n = resolver.update(Uri.parse(uri), values, null, null)
             if (n > 0) StoreWrite.Done else StoreWrite.NotFound
         }
@@ -122,7 +128,10 @@ class MediaStoreWriter(
                     ContentValues(4).apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                         put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, MediaPaths.toMediaStore(folderPath))
+                        put(
+                            MediaStore.MediaColumns.RELATIVE_PATH,
+                            MediaPaths.toMediaStore(folderPath),
+                        )
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
                     }
                 try {
@@ -184,9 +193,7 @@ class MediaStoreWriter(
         withContext(io) {
             try {
                 resolver.delete(Uri.parse(dest), null, null)
-            } catch (_: IllegalArgumentException) {
-            } catch (_: SecurityException) {
-            }
+            } catch (_: IllegalArgumentException) {} catch (_: SecurityException) {}
         }
     }
 
@@ -212,7 +219,11 @@ class MediaStoreWriter(
         }
 
     /** Lowercased display names among [names] that already exist in [folderPath] on [volume]. */
-    suspend fun existingNames(volume: String, folderPath: String, names: Collection<String>): Set<String> =
+    suspend fun existingNames(
+        volume: String,
+        folderPath: String,
+        names: Collection<String>,
+    ): Set<String> =
         withContext(io) {
             if (names.isEmpty()) return@withContext emptySet()
             val out = HashSet<String>()
@@ -222,15 +233,22 @@ class MediaStoreWriter(
                 val selection =
                     "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
                         "${MediaStore.MediaColumns.DISPLAY_NAME} IN (" +
-                        chunk.joinToString(",") { "?" } + ")"
+                        chunk.joinToString(",") { "?" } +
+                        ")"
                 val args = arrayOf(MediaPaths.toMediaStore(folderPath)) + chunk.toTypedArray()
                 try {
                     resolver
-                        .query(files, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), selection, args, null)
-                        ?.use { c -> while (c.moveToNext()) c.getString(0)?.let { out += it.lowercase() } }
-                } catch (_: IllegalArgumentException) {
-                } catch (_: SecurityException) {
-                }
+                        .query(
+                            files,
+                            arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                            selection,
+                            args,
+                            null,
+                        )
+                        ?.use { c ->
+                            while (c.moveToNext()) c.getString(0)?.let { out += it.lowercase() }
+                        }
+                } catch (_: IllegalArgumentException) {} catch (_: SecurityException) {}
             }
             out
         }
@@ -240,7 +258,8 @@ class MediaStoreWriter(
         withContext(io) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext null
             try {
-                val storage = context.getSystemService(StorageManager::class.java) ?: return@withContext null
+                val storage =
+                    context.getSystemService(StorageManager::class.java) ?: return@withContext null
                 val dir = storage.getStorageVolume(MediaStore.Files.getContentUri(volume)).directory
                 dir?.let { StatFs(it.path).availableBytes }
             } catch (_: IllegalArgumentException) {
@@ -250,7 +269,10 @@ class MediaStoreWriter(
             }
         }
 
-    private suspend inline fun write(label: String, crossinline block: () -> StoreWrite): StoreWrite =
+    private suspend inline fun write(
+        label: String,
+        crossinline block: () -> StoreWrite,
+    ): StoreWrite =
         withContext(io) {
             traceSection(label) {
                 try {

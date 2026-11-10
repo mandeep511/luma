@@ -64,7 +64,10 @@ class AdaptersTest {
         ) to List(images) { SanitizedImage(png, "image/png", 64, 64) }
 
     private fun json(body: String, code: Int = 200) =
-        MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
+        MockResponse()
+            .setResponseCode(code)
+            .setHeader("Content-Type", "application/json")
+            .setBody(body)
 
     // --- OpenAI-compatible ---
 
@@ -72,7 +75,13 @@ class AdaptersTest {
     fun openAiEditsSendsRepeatedImagePartsAsMultipart() = runTest {
         server.enqueue(json("""{"data":[{"b64_json":"$pngB64"}]}"""))
         val (c, imgs) = call(3)
-        val result = OpenAiCompatibleImages(http).generate(endpoint(ApiFormat.OpenAiCompatible, "/v1"), ModelId("gpt-image-2"), c, imgs) {}
+        val result =
+            OpenAiCompatibleImages(http).generate(
+                endpoint(ApiFormat.OpenAiCompatible, "/v1"),
+                ModelId("gpt-image-2"),
+                c,
+                imgs,
+            ) {}
 
         val req = server.takeRequest()
         assertEquals("/v1/images/edits", req.path)
@@ -92,7 +101,12 @@ class AdaptersTest {
     fun openAiTextOnlyUsesGenerationsJson() = runTest {
         server.enqueue(json("""{"data":[{"b64_json":"$pngB64"}]}"""))
         val (c, imgs) = call(0)
-        OpenAiCompatibleImages(http).generate(endpoint(ApiFormat.OpenAiCompatible, "/v1"), ModelId("m"), c, imgs) {}
+        OpenAiCompatibleImages(http).generate(
+            endpoint(ApiFormat.OpenAiCompatible, "/v1"),
+            ModelId("m"),
+            c,
+            imgs,
+        ) {}
         val req = server.takeRequest()
         assertEquals("/v1/images/generations", req.path)
         val body = req.body.readUtf8()
@@ -104,7 +118,9 @@ class AdaptersTest {
     @Test
     fun keylessLanServerSendsNoAuthorization() = runTest {
         server.enqueue(json("""{"data":[{"id":"flux-kontext"}]}"""))
-        val r = OpenAiCompatibleImages(http).listModels(endpoint(ApiFormat.OpenAiCompatible, "/v1", key = null))
+        val r =
+            OpenAiCompatibleImages(http)
+                .listModels(endpoint(ApiFormat.OpenAiCompatible, "/v1", key = null))
         assertEquals(null, server.takeRequest().getHeader("Authorization"))
         assertEquals("flux-kontext", (r as RemoteResult.Ok).value.single().id.value)
     }
@@ -113,11 +129,26 @@ class AdaptersTest {
     fun customServerNeverAssumesMultiReference() {
         val adapter = OpenAiCompatibleImages(http)
         val ep = endpoint(ApiFormat.OpenAiCompatible, "/v1")
-        assertEquals(0, adapter.capabilities(ep, ModelId("x"), null, CapabilityOverrides()).maxReferenceImages)
-        assertEquals(1, adapter.capabilities(ep, ModelId("x"), null, CapabilityOverrides(editsDeclared = true)).maxReferenceImages)
+        assertEquals(
+            0,
+            adapter.capabilities(ep, ModelId("x"), null, CapabilityOverrides()).maxReferenceImages,
+        )
+        assertEquals(
+            1,
+            adapter
+                .capabilities(ep, ModelId("x"), null, CapabilityOverrides(editsDeclared = true))
+                .maxReferenceImages,
+        )
         assertEquals(
             OpenAiCompatibleImages.CUSTOM_MULTI_REFERENCES,
-            adapter.capabilities(ep, ModelId("x"), null, CapabilityOverrides(editsDeclared = true, severalDeclared = true)).maxReferenceImages,
+            adapter
+                .capabilities(
+                    ep,
+                    ModelId("x"),
+                    null,
+                    CapabilityOverrides(editsDeclared = true, severalDeclared = true),
+                )
+                .maxReferenceImages,
         )
     }
 
@@ -128,16 +159,28 @@ class AdaptersTest {
         val (c, imgs) = call(1)
 
         server.enqueue(json("""{"error":{"message":"bad key"}}""", 401))
-        assertEquals(GenError.AuthFailed, (adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error)
+        assertEquals(
+            GenError.AuthFailed,
+            (adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error,
+        )
 
         server.enqueue(json("""{"error":{}}""", 429).setHeader("Retry-After", "7"))
-        assertEquals(GenError.RateLimited(7_000), (adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error)
+        assertEquals(
+            GenError.RateLimited(7_000),
+            (adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error,
+        )
 
         server.enqueue(json("""{"error":{"code":"insufficient_quota"}}""", 429))
-        assertTrue((adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error is GenError.NoCredit)
+        assertTrue(
+            (adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error
+                is GenError.NoCredit
+        )
 
         server.enqueue(json("""{"error":{"code":"content_policy_violation"}}""", 400))
-        assertTrue((adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error is GenError.ContentRefused)
+        assertTrue(
+            (adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error
+                is GenError.ContentRefused
+        )
 
         server.enqueue(json("""{"error":"boom"}""", 503))
         val server5xx = adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err
@@ -145,7 +188,10 @@ class AdaptersTest {
         assertTrue(server5xx.uploadCompleted)
 
         server.enqueue(json("""{"data":[{"b64_json":"bm90IGFuIGltYWdl"}]}"""))
-        assertTrue((adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error is GenError.BadResponse)
+        assertTrue(
+            (adapter.generate(ep, ModelId("m"), c, imgs) {} as RemoteResult.Err).error
+                is GenError.BadResponse
+        )
     }
 
     @Test
@@ -153,7 +199,14 @@ class AdaptersTest {
         server.enqueue(json("""{"data":[{"b64_json":"$pngB64"}]}"""))
         val (c, imgs) = call(2)
         val seen = ArrayList<app.luma.core.model.Progress>()
-        OpenAiCompatibleImages(http).generate(endpoint(ApiFormat.OpenAiCompatible, "/v1"), ModelId("m"), c, imgs) { seen += it }
+        OpenAiCompatibleImages(http).generate(
+            endpoint(ApiFormat.OpenAiCompatible, "/v1"),
+            ModelId("m"),
+            c,
+            imgs,
+        ) {
+            seen += it
+        }
         val last = seen.last()
         assertNotNull(last.total)
         assertEquals(last.total, last.done)
@@ -169,7 +222,11 @@ class AdaptersTest {
                    "supported_parameters":["input_references","aspect_ratio"],"pricing":{"image_output":"0.039"}}]}"""
             )
         )
-        server.enqueue(json("""{"data":[{"b64_json":"$pngB64","media_type":"image/png"}],"usage":{"cost":0.04}}"""))
+        server.enqueue(
+            json(
+                """{"data":[{"b64_json":"$pngB64","media_type":"image/png"}],"usage":{"cost":0.04}}"""
+            )
+        )
         val adapter = OpenRouterImages(http)
         val ep = endpoint(ApiFormat.OpenRouter, "/api/v1")
 
@@ -218,8 +275,12 @@ class AdaptersTest {
         )
         val (c, imgs) = call(3)
         val r =
-            GeminiNativeImages(http).generate(endpoint(ApiFormat.Gemini, "/v1beta"), ModelId("gemini-3.1-flash-image"), c, imgs) {}
-                as RemoteResult.Ok
+            GeminiNativeImages(http).generate(
+                endpoint(ApiFormat.Gemini, "/v1beta"),
+                ModelId("gemini-3.1-flash-image"),
+                c,
+                imgs,
+            ) {} as RemoteResult.Ok
         val req = server.takeRequest()
         assertEquals("/v1beta/models/gemini-3.1-flash-image:generateContent", req.path)
         assertEquals("sk-test", req.getHeader("x-goog-api-key"))
@@ -235,8 +296,12 @@ class AdaptersTest {
         server.enqueue(json("""{"promptFeedback":{"blockReason":"SAFETY"}}"""))
         val (c, imgs) = call(1)
         val err =
-            GeminiNativeImages(http).generate(endpoint(ApiFormat.Gemini, "/v1beta"), ModelId("gemini-3-pro-image"), c, imgs) {}
-                as RemoteResult.Err
+            GeminiNativeImages(http).generate(
+                endpoint(ApiFormat.Gemini, "/v1beta"),
+                ModelId("gemini-3-pro-image"),
+                c,
+                imgs,
+            ) {} as RemoteResult.Err
         assertTrue(err.error is GenError.ContentRefused)
     }
 
@@ -244,7 +309,17 @@ class AdaptersTest {
     fun geminiReferenceLimits() {
         val adapter = GeminiNativeImages(http)
         val ep = endpoint(ApiFormat.Gemini, "/v1beta")
-        assertEquals(14, adapter.capabilities(ep, ModelId("gemini-3.1-flash-image"), null, CapabilityOverrides()).maxReferenceImages)
-        assertEquals(9, adapter.capabilities(ep, ModelId("gemini-3-pro-image"), null, CapabilityOverrides()).maxReferenceImages)
+        assertEquals(
+            14,
+            adapter
+                .capabilities(ep, ModelId("gemini-3.1-flash-image"), null, CapabilityOverrides())
+                .maxReferenceImages,
+        )
+        assertEquals(
+            9,
+            adapter
+                .capabilities(ep, ModelId("gemini-3-pro-image"), null, CapabilityOverrides())
+                .maxReferenceImages,
+        )
     }
 }

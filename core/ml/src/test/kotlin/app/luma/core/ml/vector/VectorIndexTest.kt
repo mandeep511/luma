@@ -13,6 +13,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VectorIndexTest {
+    @Test
+    fun publicationNeverReadsAnUncommittedReplacement() {
+        val index = VectorIndex(dir(), 256)
+        index.recover(0)
+        index.append(listOf(9L), FloatArray(256) { if (it == 0) 1f else 0f })
+        index.flush()
+        assertTrue(index.vectorOf(9L, committedThrough = 0L) != null)
+        index.append(listOf(9L), FloatArray(256) { if (it == 1) 1f else 0f })
+        assertNull(index.vectorOf(9L, committedThrough = 0L))
+        assertTrue(index.vectorOf(9L, committedThrough = 1L) != null)
+        index.setHidden(listOf(9L), true)
+        assertNull(index.vectorOf(9L, committedThrough = 1L))
+        index.forget(listOf(9L))
+        assertNull(index.vectorOf(9L, committedThrough = 1L))
+    }
+
     private val dims = 256
 
     private fun dir(): File = Files.createTempDirectory("vec").toFile()
@@ -47,7 +63,11 @@ class VectorIndexTest {
         index.recover(0)
         val vs = fill(index, 100)
         index.setHidden(listOf(5L), hide = true)
-        assertTrue((0 until index.search(vs[4], Scope.All, 100).size).none { index.search(vs[4], Scope.All, 100).idAt(it) == 5L })
+        assertTrue(
+            (0 until index.search(vs[4], Scope.All, 100).size).none {
+                index.search(vs[4], Scope.All, 100).idAt(it) == 5L
+            }
+        )
         index.setHidden(listOf(5L), hide = false)
         assertEquals(5L, index.search(vs[4], Scope.All, 1).idAt(0))
         index.forget(listOf(5L))
@@ -111,3 +131,4 @@ class VectorIndexTest {
         assertTrue("cosine ${dot / n}", dot / n > 0.99f)
     }
 }
+

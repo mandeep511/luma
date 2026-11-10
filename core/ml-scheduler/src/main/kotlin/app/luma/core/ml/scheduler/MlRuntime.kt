@@ -51,13 +51,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Thrown inside a bulk job when a C0 load needs its model's memory (section 1.3 item 4). */
 public class CheckpointRequested : CancellationException("checkpoint requested")
 
 /**
- * The runtime: [Ml] + [MlControl] over the Conductor. Hosted in the `:ml` process by :core:ml
- * (and in-process for tests and the single-process fallback). One instance per process.
+ * The runtime: [Ml] + [MlControl] over the Conductor. Hosted in the `:ml` process by :core:ml (and
+ * in-process for tests and the single-process fallback). One instance per process.
  *
  * Threads: the Conductor runs on [conductorDispatcher] (single thread); job control flow runs on
  * [control]; quanta run on [lanes]. Nothing here ever runs on the caller's thread beyond enqueuing
@@ -87,8 +88,10 @@ public class MlRuntime(
     private val publishIntervalMillis: Long = 250,
 ) : Ml, MlControl {
     private val governor = Governor(clock, governorConfig)
-    internal val conductor = Conductor(scope, conductorDispatcher, clock, governor, costs, tracer, enabledLanes)
-    public val dag: AnalysisDag = AnalysisDag.standard(bulkExecutors.map { it.node }.toSet(), versionOf)
+    internal val conductor =
+        Conductor(scope, conductorDispatcher, clock, governor, costs, tracer, enabledLanes)
+    public val dag: AnalysisDag =
+        AnalysisDag.standard(bulkExecutors.map { it.node }.toSet(), versionOf)
     private val bulk = bulkExecutors.filter { it.node in dag.nodes }.associateBy { it.node }
 
     private val jobSeq = AtomicLong()
@@ -103,6 +106,12 @@ public class MlRuntime(
 
     @Volatile private var activeSpaces: Set<IndexSpace> = defaultSpaces
     @Volatile private var policy: IndexPolicy = IndexPolicy()
+    private val bulkJobs = ConcurrentHashMap<String, Job>()
+
+    private fun consentAllows(node: String): Boolean =
+        policy.understandingEnabled &&
+            (policy.facesEnabled ||
+                (node != AnalysisDag.DETECT_FACES && node != AnalysisDag.EMBED_FACES))
 
     private val wake = MutableStateFlow(0L)
     private val dirty = MutableStateFlow(0L)
@@ -118,6 +127,10 @@ public class MlRuntime(
 
     /** Starts the Conductor, the bulk streams and the (throttled) state publisher. */
     public fun start() {
+        // Android host calls start on IO after recovery, so reading persisted policy never
+        // waits for SharedPreferences disk loading on the service/main thread.
+        policy = prefs.indexPolicy
+        governor.setPolicy(policy)
         conductor.start()
         governor.onSystem(SystemSignal.FirstIndexDone(prefs.firstIndexDone))
         conductor.post(
@@ -176,46 +189,57 @@ public class MlRuntime(
         }
     }
 
-    override fun <R> stream(task: MlTask<R>, priority: Priority, supersede: SupersessionKey?): Flow<Partial<R>> =
-        channelFlow {
-            val cls = JobClass.of(priority)
-            var lastStage = 0
-            val submission: Deferred<MlResult<R>> =
-                scope.async(control, start = CoroutineStart.LAZY) {
-                    val job = newJob(cls, Long.MAX_VALUE, supersede, null)
-                    job.coroutine = currentCoroutineContext()[Job]
-                    try {
-                        executor.execute(ScopeImpl(job), task) { value, stage ->
-                            lastStage = stage
-                            send(Partial.Value(value, stage, isFinal = false))
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (t: Throwable) {
-                        MlResult.Failed(MlError(MlError.Code.Internal, t.message))
-                    }
-                }
-            register(supersede, submission)
-            submission.start()
-            val result =
+    override fun <R> stream(
+        task: MlTask<R>,
+        priority: Priority,
+        supersede: SupersessionKey?,
+    ): Flow<Partial<R>> = channelFlow {
+        val cls = JobClass.of(priority)
+        var lastStage = 0
+        val submission: Deferred<MlResult<R>> =
+            scope.async(control, start = CoroutineStart.LAZY) {
+                val job = newJob(cls, Long.MAX_VALUE, supersede, null)
+                job.coroutine = currentCoroutineContext()[Job]
                 try {
-                    submission.await()
-                } catch (e: CancellationException) {
-                    if (!isActive) {
-                        submission.cancel()
-                        throw e
+                    executor.execute(ScopeImpl(job), task) { value, stage ->
+                        lastStage = stage
+                        send(Partial.Value(value, stage, isFinal = false))
                     }
-                    send(Partial.Unavailable(UnavailableReason.Superseded))
-                    return@channelFlow
-                } finally {
-                    unregister(supersede, submission)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    MlResult.Failed(MlError(MlError.Code.Internal, t.message))
                 }
-            when (result) {
-                is MlResult.Ok -> send(Partial.Value(result.value, lastStage + 1, isFinal = true, degraded = result.degraded))
-                is MlResult.Unavailable -> send(Partial.Unavailable(result.reason))
-                is MlResult.Failed -> send(Partial.Failed(result.error))
             }
+        register(supersede, submission)
+        submission.start()
+        val result =
+            try {
+                submission.await()
+            } catch (e: CancellationException) {
+                if (!isActive) {
+                    submission.cancel()
+                    throw e
+                }
+                send(Partial.Unavailable(UnavailableReason.Superseded))
+                return@channelFlow
+            } finally {
+                unregister(supersede, submission)
+            }
+        when (result) {
+            is MlResult.Ok ->
+                send(
+                    Partial.Value(
+                        result.value,
+                        lastStage + 1,
+                        isFinal = true,
+                        degraded = result.degraded,
+                    )
+                )
+            is MlResult.Unavailable -> send(Partial.Unavailable(result.reason))
+            is MlResult.Failed -> send(Partial.Failed(result.error))
         }
+    }
 
     override fun hint(hint: Hint, ttl: Duration): HintLease {
         if (!policy.speculationEnabled) return NoopLease
@@ -225,9 +249,12 @@ public class MlRuntime(
 
     override suspend fun enqueueBulk(plan: BulkPlan) {
         withContext(control) {
-            if (plan.spaces.isNotEmpty() && plan.origin != BulkOrigin.Viewport) activeSpaces = plan.spaces
+            if (!policy.understandingEnabled) return@withContext
+            if (plan.spaces.isNotEmpty() && plan.origin != BulkOrigin.Viewport)
+                activeSpaces = plan.spaces
             val items =
-                if (plan.origin == BulkOrigin.Viewport) plan.items.map { it.copy(rank = it.rank - VIEWPORT_RANK_OFFSET) }
+                if (plan.origin == BulkOrigin.Viewport)
+                    plan.items.map { it.copy(rank = it.rank - VIEWPORT_RANK_OFFSET) }
                 else plan.items
             for (chunk in items.chunked(500)) {
                 ledger.upsertAssets(chunk)
@@ -244,7 +271,8 @@ public class MlRuntime(
         }
     }
 
-    override fun coverage(space: IndexSpace): StateFlow<Coverage> = coverageFlows.getValue(space).asStateFlow()
+    override fun coverage(space: IndexSpace): StateFlow<Coverage> =
+        coverageFlows.getValue(space).asStateFlow()
 
     override val state: StateFlow<RuntimeState> = stateFlow.asStateFlow()
 
@@ -260,7 +288,10 @@ public class MlRuntime(
     /** Signals the hosting process reads itself (thermal, power, trim). */
     public fun onSystem(signal: SystemSignal) {
         if (signal is SystemSignal.Trim) {
-            residency.trim(if (signal.level == TrimLevel.UiHidden) ResidencyLevel.Prepared else ResidencyLevel.Mapped)
+            residency.trim(
+                if (signal.level == TrimLevel.UiHidden) ResidencyLevel.Prepared
+                else ResidencyLevel.Mapped
+            )
             executor.onTrim(signal.level)
         }
         conductor.post(ConductorEvent.Sys(signal))
@@ -290,7 +321,10 @@ public class MlRuntime(
 
     override suspend fun setIndexPolicy(policy: IndexPolicy) {
         this.policy = policy
+        withContext(control) { prefs.indexPolicy = policy }
         onConductor { governor.setPolicy(policy) }
+        for ((node, job) in bulkJobs) if (!consentAllows(node)) job.cancel()
+        wake.value++
         dirty.value++
     }
 
@@ -312,14 +346,26 @@ public class MlRuntime(
     /** Remaining bulk items across streams (fingerprinting included). */
     public suspend fun bulkRemaining(): Int {
         var n = ledger.unfingerprintedCount()
-        for (node in bulk.keys) n += ledger.pendingCount(node)
+        for (node in bulk.keys) {
+            if (
+                !policy.facesEnabled &&
+                    (node == AnalysisDag.DETECT_FACES || node == AnalysisDag.EMBED_FACES)
+            )
+                continue
+            n += ledger.pendingCount(node)
+        }
         return n
     }
 
     // ---------------------------------------------------------------- jobs
 
-    private fun newJob(cls: JobClass, deadline: Long, key: SupersessionKey?, stream: StreamId?, hinted: Boolean = false) =
-        MlJob(jobSeq.incrementAndGet(), cls, deadline, key, stream, hinted)
+    private fun newJob(
+        cls: JobClass,
+        deadline: Long,
+        key: SupersessionKey?,
+        stream: StreamId?,
+        hinted: Boolean = false,
+    ) = MlJob(jobSeq.incrementAndGet(), cls, deadline, key, stream, hinted)
 
     private suspend fun <R> executeTask(scope: QuantumScope, task: MlTask<R>): MlResult<R> =
         try {
@@ -361,7 +407,11 @@ public class MlRuntime(
                                 }
                             Flight(job, d).also { created ->
                                 flights[key] = created
-                                d.invokeOnCompletion { synchronized(lock) { if (flights[key] === created) flights.remove(key) } }
+                                d.invokeOnCompletion {
+                                    synchronized(lock) {
+                                        if (flights[key] === created) flights.remove(key)
+                                    }
+                                }
                             }
                         }
                 f.waiters++
@@ -414,8 +464,11 @@ public class MlRuntime(
             get() = this@MlRuntime.costs
 
         override suspend fun <T> quantum(spec: QuantumSpec, work: suspend () -> T): T {
+            job.stream?.let { if (!consentAllows(it.value)) throw CheckpointRequested() }
             if (job.baseClass.ordinal >= JobClass.C3.ordinal) {
-                synchronized(leases) { if (leases.any { it.revokeRequested }) throw CheckpointRequested() }
+                synchronized(leases) {
+                    if (leases.any { it.revokeRequested }) throw CheckpointRequested()
+                }
             }
             val req = AdmitRequest(job, spec, requestSeq.incrementAndGet())
             conductor.post(ConductorEvent.Submit(req))
@@ -432,12 +485,15 @@ public class MlRuntime(
                     // An invoke can't be interrupted: run it to the end, decide afterwards.
                     withContext(NonCancellable + lanes.dispatcherFor(lane)) { work() }
                 } catch (t: Throwable) {
-                    conductor.post(ConductorEvent.Release(req, clock.nanos() - start, abandoned = true))
+                    conductor.post(
+                        ConductorEvent.Release(req, clock.nanos() - start, abandoned = true)
+                    )
                     throw t
                 }
             val active = currentCoroutineContext().isActive
             conductor.post(ConductorEvent.Release(req, clock.nanos() - start, abandoned = !active))
             currentCoroutineContext().ensureActive() // superseded mid-invoke: drop the result
+            job.stream?.let { if (!consentAllows(it.value)) throw CheckpointRequested() }
             return result
         }
 
@@ -445,56 +501,62 @@ public class MlRuntime(
             val desc = residency.descriptor(model) ?: return null
             val lease = residency.pin(model)
             try {
-                loadLocks.getOrPut(model) { Mutex() }.withLock {
-                    while (true) {
-                        val seen = residency.changed.value
-                        val cur = residency.levelOf(model)
-                        if (cur == ResidencyLevel.Absent) {
-                            lease.close()
-                            return null
-                        }
-                        if (cur.ordinal >= target.ordinal) break
-                        val next = cur.next()
-                        when (
-                            residency.reserve(
+                loadLocks
+                    .getOrPut(model) { Mutex() }
+                    .withLock {
+                        while (true) {
+                            val seen = residency.changed.value
+                            val cur = residency.levelOf(model)
+                            if (cur == ResidencyLevel.Absent) {
+                                lease.close()
+                                return null
+                            }
+                            if (cur.ordinal >= target.ordinal) break
+                            val next = cur.next()
+                            when (
+                                residency.reserve(
                                     model,
                                     next,
                                     clock.nanos(),
                                     interactive = job.effectiveClass == JobClass.C0,
-                                hintOnly = job.hinted,
-                            )
-                        ) {
-                            Reservation.Granted -> {
-                                val cost = costs.p95("${model.value}@load@${cur.name}", desc.climbNanos[cur.ordinal])
-                                quantum(
-                                    QuantumSpec.single(
-                                        QuantumKind.Load,
-                                        desc.lane,
-                                        cost,
-                                        "load",
-                                        costKey = "${model.value}@load@${cur.name}",
-                                        model = model,
-                                    )
-                                ) {
-                                    residencyHost(model, cur)
+                                    hintOnly = job.hinted,
+                                )
+                            ) {
+                                Reservation.Granted -> {
+                                    val cost =
+                                        costs.p95(
+                                            "${model.value}@load@${cur.name}",
+                                            desc.climbNanos[cur.ordinal],
+                                        )
+                                    quantum(
+                                        QuantumSpec.single(
+                                            QuantumKind.Load,
+                                            desc.lane,
+                                            cost,
+                                            "load",
+                                            costKey = "${model.value}@load@${cur.name}",
+                                            model = model,
+                                        )
+                                    ) {
+                                        residencyHost(model, cur)
+                                    }
+                                    residency.commitUp(model, next)
                                 }
-                                residency.commitUp(model, next)
-                            }
-                            Reservation.Absent -> {
-                                lease.close()
-                                return null
-                            }
-                            is Reservation.NoRoom -> {
-                                if (job.hinted) {
-                                    // A hint never forces a load over budget.
+                                Reservation.Absent -> {
                                     lease.close()
                                     return null
                                 }
-                                residency.changed.first { it != seen }
+                                is Reservation.NoRoom -> {
+                                    if (job.hinted) {
+                                        // A hint never forces a load over budget.
+                                        lease.close()
+                                        return null
+                                    }
+                                    residency.changed.first { it != seen }
+                                }
                             }
                         }
                     }
-                }
             } catch (t: Throwable) {
                 lease.close()
                 throw t
@@ -521,20 +583,24 @@ public class MlRuntime(
         val lane = def.model?.let { residency.descriptor(it)?.lane } ?: Lane.CpuLittle
         while (currentCoroutineContext().isActive) {
             val seen = wake.value
-            val batch =
-                onConductor {
-                    val now = clock.nanos()
-                    val m = governor.mode(now)
-                    val cap =
-                        if (m == GovernorMode.Gesture || m == GovernorMode.Animating) governor.quantumCapNanos(GovernorMode.Still)
-                        else governor.laneCapNanos(lane, m, now)
-                    governor.bulkBatch(stream, cap) { exec.predictedNanos(it) }
-                }
+            if (!consentAllows(node)) {
+                wake.first { it != seen }
+                continue
+            }
+            val batch = onConductor {
+                val now = clock.nanos()
+                val m = governor.mode(now)
+                val cap =
+                    if (m == GovernorMode.Gesture || m == GovernorMode.Animating)
+                        governor.quantumCapNanos(GovernorMode.Still)
+                    else governor.laneCapNanos(lane, m, now)
+                governor.bulkBatch(stream, cap) { exec.predictedNanos(it) }
+            }
             val now = wall.millis()
             val items = ledger.claim(node, batch, now + LedgerPolicy.LEASE_MILLIS, now)
             def.model?.let { residency.setBulkInterest(it, items.size) }
             if (items.isEmpty()) {
-                wake.first { it != seen }
+                awaitWorkOrLeaseExpiry(seen)
                 continue
             }
             val cls = if (items[0].rank < 0) JobClass.C1 else JobClass.C3
@@ -543,7 +609,13 @@ public class MlRuntime(
                 try {
                     coroutineScope {
                         job.coroutine = currentCoroutineContext()[Job]
-                        exec.run(ScopeImpl(job), items)
+                        bulkJobs[node] = currentCoroutineContext()[Job]!!
+                        try {
+                            if (!consentAllows(node)) throw CheckpointRequested()
+                            exec.run(ScopeImpl(job), items)
+                        } finally {
+                            bulkJobs.remove(node)
+                        }
                     }
                 } catch (e: CheckpointRequested) {
                     withContext(NonCancellable) { for (it in items) ledger.release(it.fp, node) }
@@ -552,16 +624,27 @@ public class MlRuntime(
                     continue
                 } catch (e: CancellationException) {
                     withContext(NonCancellable) { for (it in items) ledger.release(it.fp, node) }
+                    if (currentCoroutineContext().isActive) continue
                     throw e
                 } catch (t: Throwable) {
-                    items.map { BulkOutcome.Fail(it.fp, crashAttributed = false, message = t.message) }
+                    items.map {
+                        BulkOutcome.Fail(it.fp, crashAttributed = false, message = t.message)
+                    }
                 }
+            if (!consentAllows(node)) {
+                for (item in items) ledger.release(item.fp, node)
+                continue
+            }
             commit(node, items, outcomes)
             dirty.value++
         }
     }
 
-    private suspend fun commit(node: String, items: List<ClaimedItem>, outcomes: List<BulkOutcome>) {
+    private suspend fun commit(
+        node: String,
+        items: List<ClaimedItem>,
+        outcomes: List<BulkOutcome>,
+    ) {
         val byFp = items.associateBy { it.fp }
         val completions = ArrayList<Completion>(outcomes.size)
         val handled = HashSet<ContentFp>()
@@ -569,7 +652,9 @@ public class MlRuntime(
             val item = byFp[o.fp] ?: continue
             handled += o.fp
             when (o) {
-                is BulkOutcome.Done -> completions += Completion(o.fp, node, item.nodeKey, o.output.payloadRef, o.output.encode())
+                is BulkOutcome.Done ->
+                    completions +=
+                        Completion(o.fp, node, item.nodeKey, o.output.payloadRef, o.output.encode())
                 is BulkOutcome.Skip -> ledger.skip(o.fp, node, item.nodeKey, o.reason)
                 is BulkOutcome.Fail -> ledger.fail(o.fp, node, o.crashAttributed)
             }
@@ -579,7 +664,8 @@ public class MlRuntime(
         for (o in outcomes) {
             if (o !is BulkOutcome.Done) continue
             val item = byFp[o.fp] ?: continue
-            val step = dag.onComplete(o.fp, node, o.output, item.rank) { fp, n -> ledger.get(fp, n) }
+            val step =
+                dag.onComplete(o.fp, node, o.output, item.rank) { fp, n -> ledger.get(fp, n) }
             if (step.seeds.isNotEmpty()) {
                 ledger.seed(step.seeds)
                 seeded = true
@@ -590,23 +676,44 @@ public class MlRuntime(
         if (seeded) wake.value++
     }
 
+    // A killed runner may leave only leased work. No new enqueue event is guaranteed,
+    // so retry after the lease horizon instead of sleeping forever on the wake flow.
+    private suspend fun awaitWorkOrLeaseExpiry(seen: Long) {
+        withTimeoutOrNull(LedgerPolicy.LEASE_MILLIS) { wake.first { it != seen } }
+    }
+
     private suspend fun fingerprintLoop() {
         val fpr = fingerprinter ?: return
         val stream = StreamId("fingerprint")
         while (currentCoroutineContext().isActive) {
             val seen = wake.value
-            val now = wall.millis()
-            val batch = ledger.claimUnfingerprinted(FINGERPRINT_BATCH, now + LedgerPolicy.LEASE_MILLIS, now)
-            if (batch.isEmpty()) {
+            if (!consentAllows("fingerprint")) {
                 wake.first { it != seen }
+                continue
+            }
+            val now = wall.millis()
+            val batch =
+                ledger.claimUnfingerprinted(FINGERPRINT_BATCH, now + LedgerPolicy.LEASE_MILLIS, now)
+            if (batch.isEmpty()) {
+                awaitWorkOrLeaseExpiry(seen)
                 continue
             }
             val seeds = ArrayList<Seed>()
             for (b in batch) {
-                val job = newJob(if (b.rank < 0) JobClass.C1 else JobClass.C3, Long.MAX_VALUE, null, stream)
+                while (!consentAllows("fingerprint")) {
+                    val observed = wake.value
+                    if (!consentAllows("fingerprint")) wake.first { it != observed }
+                }
+                val job =
+                    newJob(
+                        if (b.rank < 0) JobClass.C1 else JobClass.C3,
+                        Long.MAX_VALUE,
+                        null,
+                        stream,
+                    )
                 val fp =
                     try {
-                        fpr.fingerprint(ScopeImpl(job), b.asset)
+                        fingerprintWithConsent(fpr, job, b.asset)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -616,7 +723,12 @@ public class MlRuntime(
                     // Unreadable: mark every root skipped so coverage can still complete.
                     val bad = ContentFp("unreadable-${b.asset.id.value}")
                     ledger.setFingerprint(b.asset.id, b.asset.revision, bad)
-                    for (s in dag.rootSeeds(bad, b.rank, activeSpaces)) ledger.skip(bad, s.node, s.nodeKey, "unreadable")
+                    for (s in dag.rootSeeds(bad, b.rank, activeSpaces)) ledger.skip(
+                        bad,
+                        s.node,
+                        s.nodeKey,
+                        "unreadable",
+                    )
                     continue
                 }
                 ledger.setFingerprint(b.asset.id, b.asset.revision, fp)
@@ -626,6 +738,28 @@ public class MlRuntime(
             wake.value++
             dirty.value++
         }
+    }
+
+    private suspend fun fingerprintWithConsent(
+        fpr: Fingerprinter,
+        job: MlJob,
+        asset: app.luma.core.ml.api.AssetRef,
+    ): ContentFp? {
+        while (currentCoroutineContext().isActive) {
+            val observed = wake.value
+            if (!consentAllows("fingerprint")) {
+                wake.first { it != observed }
+                continue
+            }
+            try {
+                return fpr.fingerprint(ScopeImpl(job), asset)
+            } catch (_: CheckpointRequested) {
+                // Consent changed during a bounded read. Retry the same asset after re-consent;
+                // never misclassify that checkpoint as an unreadable file.
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        return null
     }
 
     // ---------------------------------------------------------------- state
@@ -655,23 +789,22 @@ public class MlRuntime(
             prefs.firstIndexDone = true
             conductor.post(ConductorEvent.Sys(SystemSignal.FirstIndexDone(true)))
         }
-        val snap =
-            onConductor {
-                val now = clock.nanos()
-                val mode = governor.mode(now)
-                Snapshot(
-                    mode,
-                    (governor.quantumCapNanos(mode) / MS).toInt(),
-                    governor.thermalHeadroom,
-                    governor.batteryPercent,
-                    governor.charging,
-                    queueDepths(),
-                    governor.bulkWaitReason(now),
-                    governor.bulkPaused,
-                    governor.dutyCycle(),
-                    governor.finishingNow,
-                )
-            }
+        val snap = onConductor {
+            val now = clock.nanos()
+            val mode = governor.mode(now)
+            Snapshot(
+                mode,
+                (governor.quantumCapNanos(mode) / MS).toInt(),
+                governor.thermalHeadroom,
+                governor.batteryPercent,
+                governor.charging,
+                queueDepths(),
+                governor.bulkWaitReason(now),
+                governor.bulkPaused,
+                governor.dutyCycle(),
+                governor.finishingNow,
+            )
+        }
         val phase =
             when {
                 snap.paused -> BulkPhase.Paused
@@ -755,7 +888,10 @@ public class MlRuntime(
             if (plan.streamBoost.isNotEmpty()) {
                 conductor.post(
                     ConductorEvent.Exec {
-                        for ((s, w) in plan.streamBoost) fairness.setWeight(s, (dag.nodes[s.value]?.streamWeight ?: 1.0) * w)
+                        for ((s, w) in plan.streamBoost) fairness.setWeight(
+                            s,
+                            (dag.nodes[s.value]?.streamWeight ?: 1.0) * w,
+                        )
                     }
                 )
             }
@@ -765,10 +901,11 @@ public class MlRuntime(
         private fun armExpiry() {
             expiry?.cancel()
             val ms = ttl.inWholeMilliseconds
-            expiry = scope.launch(control) {
-                delay(ms)
-                close()
-            }
+            expiry =
+                scope.launch(control) {
+                    delay(ms)
+                    close()
+                }
         }
 
         override fun renew(ttl: Duration) {
@@ -787,7 +924,10 @@ public class MlRuntime(
             if (plan.streamBoost.isNotEmpty()) {
                 conductor.post(
                     ConductorEvent.Exec {
-                        for ((s, _) in plan.streamBoost) fairness.setWeight(s, dag.nodes[s.value]?.streamWeight ?: 1.0)
+                        for ((s, _) in plan.streamBoost) fairness.setWeight(
+                            s,
+                            dag.nodes[s.value]?.streamWeight ?: 1.0,
+                        )
                     }
                 )
             }
@@ -795,8 +935,7 @@ public class MlRuntime(
     }
 
     private suspend fun executeTaskAny(scope: QuantumScope, task: MlTask<*>): MlResult<*> =
-        @Suppress("UNCHECKED_CAST")
-        executeTask(scope, task as MlTask<Any?>)
+        @Suppress("UNCHECKED_CAST") executeTask(scope, task as MlTask<Any?>)
 
     private companion object {
         const val VIEWPORT_RANK_OFFSET = 1_000_000
@@ -809,7 +948,10 @@ public class MlRuntime(
  * Results of hint-driven speculative tasks, kept briefly for the real request (section 10.5) and
  * the per-hint-type hit rate (section 10.9: auto-off below 20% after 10 samples).
  */
-internal class SpeculationCache(private val clock: MonoClock, private val ttlNanos: Long = 30 * SEC) {
+internal class SpeculationCache(
+    private val clock: MonoClock,
+    private val ttlNanos: Long = 30 * SEC,
+) {
     private class Entry(val type: String, val result: MlResult<*>, val at: Long)
 
     private val entries = LinkedHashMap<MlTask<*>, Entry>()

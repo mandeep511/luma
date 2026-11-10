@@ -109,11 +109,13 @@ interface DetailsDao {
     )
     fun observeCatalog(id: Long): Flow<DetailsCatalogRow?>
 
-    @Query("SELECT * FROM media_metadata WHERE media_id = :id") suspend fun metadata(id: Long): MediaMetadataEntity?
+    @Query("SELECT * FROM media_metadata WHERE media_id = :id")
+    suspend fun metadata(id: Long): MediaMetadataEntity?
 
     @Upsert suspend fun upsertMetadata(row: MediaMetadataEntity)
 
-    @Query("SELECT * FROM media_overrides WHERE media_id = :id") suspend fun override(id: Long): MediaOverrideEntity?
+    @Query("SELECT * FROM media_overrides WHERE media_id = :id")
+    suspend fun override(id: Long): MediaOverrideEntity?
 
     @Upsert suspend fun upsertOverride(row: MediaOverrideEntity)
 
@@ -130,17 +132,21 @@ interface DetailsDao {
     @Query("SELECT * FROM edit_recipes WHERE media_id = :id ORDER BY saved_at DESC, id DESC")
     fun observeHistory(id: Long): Flow<List<EditRecipeEntity>>
 
-    @Query("SELECT * FROM edit_recipes WHERE media_id = :id ORDER BY saved_at DESC, id DESC LIMIT 1")
+    @Query(
+        "SELECT * FROM edit_recipes WHERE media_id = :id ORDER BY saved_at DESC, id DESC LIMIT 1"
+    )
     suspend fun latestRecipe(id: Long): EditRecipeEntity?
 
-    @Query("SELECT * FROM edit_recipes WHERE id = :versionId") suspend fun recipe(versionId: Long): EditRecipeEntity?
+    @Query("SELECT * FROM edit_recipes WHERE id = :versionId")
+    suspend fun recipe(versionId: Long): EditRecipeEntity?
 
     @Insert suspend fun insertRecipe(row: EditRecipeEntity): Long
 
     @Query("UPDATE edit_recipes SET active = 0 WHERE media_id = :id AND active = 1")
     suspend fun deactivateRecipes(id: Long)
 
-    @Query("UPDATE edit_recipes SET active = 1 WHERE id = :versionId") suspend fun activateRecipe(versionId: Long)
+    @Query("UPDATE edit_recipes SET active = 1 WHERE id = :versionId")
+    suspend fun activateRecipe(versionId: Long)
 
     @Query(
         """
@@ -161,9 +167,11 @@ interface DetailsDao {
 
     // ---- provenance ----
 
-    @Query("SELECT * FROM ai_provenance WHERE media_id = :id") fun observeProvenance(id: Long): Flow<ProvenanceEntity?>
+    @Query("SELECT * FROM ai_provenance WHERE media_id = :id")
+    fun observeProvenance(id: Long): Flow<ProvenanceEntity?>
 
-    @Query("SELECT * FROM ai_provenance WHERE media_id = :id") suspend fun provenance(id: Long): ProvenanceEntity?
+    @Query("SELECT * FROM ai_provenance WHERE media_id = :id")
+    suspend fun provenance(id: Long): ProvenanceEntity?
 
     @Upsert suspend fun upsertProvenance(row: ProvenanceEntity)
 

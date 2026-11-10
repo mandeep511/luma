@@ -37,7 +37,11 @@ interface ProvenanceRepository {
     fun observeGlyphIds(): Flow<Set<MediaId>>
 
     /** Records the user's hand-off result ("Mark as checked: watermark found / not found"). */
-    suspend fun recordUserCheck(id: MediaId, service: WatermarkService, found: Boolean): Outcome<Unit>
+    suspend fun recordUserCheck(
+        id: MediaId,
+        service: WatermarkService,
+        found: Boolean,
+    ): Outcome<Unit>
 
     /** Re-reads one item now (Details "Try again"). */
     suspend fun recheck(id: MediaId): Outcome<Unit>
@@ -90,9 +94,9 @@ interface GenerationService {
     /**
      * Runs [candidate] from [plan]. Cold; cancelling the collector cancels the HTTP call or local
      * job (best effort). Emits progress at most ~4 Hz and ends with exactly one terminal event
-     * (`Done` or `Failed`). Retries follow the policy in the doc; `ContentRefused` is never
-     * retried and fallback is only suggested ([GenEvent.FallbackSuggested]) unless the user turned
-     * on automatic switching.
+     * (`Done` or `Failed`). Retries follow the policy in the doc; `ContentRefused` is never retried
+     * and fallback is only suggested ([GenEvent.FallbackSuggested]) unless the user turned on
+     * automatic switching.
      */
     fun generate(plan: GenPlan, candidate: GenCandidate): Flow<GenEvent>
 

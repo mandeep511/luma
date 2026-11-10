@@ -50,8 +50,9 @@ class DefaultGenerationService(
         store.state.map { it.providers }.distinctUntilChanged()
 
     override suspend fun saveProvider(config: ProviderConfig): Outcome<Unit> {
-        val url = UrlParts.parse(config.baseUrl)
-            ?: return Outcome.Failure(LumaError.Io("Enter an address starting with https://"))
+        val url =
+            UrlParts.parse(config.baseUrl)
+                ?: return Outcome.Failure(LumaError.Io("Enter an address starting with https://"))
         val network = HostClassifier.networkClassOf(url.scheme, url.host)
         // DG2: HTTP only to this device or the user's own network; public hosts are HTTPS only.
         if (url.scheme == "http" && network == NetworkClass.PublicHttps) {
@@ -59,17 +60,18 @@ class DefaultGenerationService(
                 LumaError.Io("Unencrypted addresses work only on this device or your own network")
             )
         }
-        val normalized = config.copy(baseUrl = config.baseUrl.trim().trimEnd('/'), network = network)
+        val normalized =
+            config.copy(baseUrl = config.baseUrl.trim().trimEnd('/'), network = network)
         store.update { s ->
             val existing = s.provider(config.id)
-            val merged =
-                normalized.copy(keyRef = normalized.keyRef ?: existing?.keyRef)
+            val merged = normalized.copy(keyRef = normalized.keyRef ?: existing?.keyRef)
             val list =
                 if (existing == null) s.providers + merged
                 else s.providers.map { if (it.id == config.id) merged else it }
             // Destination changed: cached models and confirmed disclosures no longer apply.
             val destinationChanged =
-                existing != null && (existing.baseUrl != merged.baseUrl || existing.format != merged.format)
+                existing != null &&
+                    (existing.baseUrl != merged.baseUrl || existing.format != merged.format)
             s.copy(
                 providers = list.sortedBy { it.order },
                 models = if (destinationChanged) s.models - config.id else s.models,
@@ -103,7 +105,9 @@ class DefaultGenerationService(
             // TODO(preferences): a CharArray/ByteArray put() would let us avoid the String.
             secrets.put(ref.value, String(key).trim())
             store.update { s ->
-                s.copy(providers = s.providers.map { if (it.id == id) it.copy(keyRef = ref) else it })
+                s.copy(
+                    providers = s.providers.map { if (it.id == id) it.copy(keyRef = ref) else it }
+                )
             }
             return Outcome.Success(Unit)
         } finally {
@@ -135,7 +139,12 @@ class DefaultGenerationService(
     override suspend fun testConnection(id: ProviderId): ProviderHealth {
         val config =
             store.snapshot().provider(id)
-                ?: return ProviderHealth(ProviderHealthState.Unverified, null, "Provider not found", System.currentTimeMillis())
+                ?: return ProviderHealth(
+                    ProviderHealthState.Unverified,
+                    null,
+                    "Provider not found",
+                    System.currentTimeMillis(),
+                )
         val report = gateway.testConnection(endpoints.endpoint(config))
         report.models?.let { models ->
             store.update { s ->
@@ -164,7 +173,8 @@ class DefaultGenerationService(
     override fun generate(plan: GenPlan, candidate: GenCandidate): Flow<GenEvent> =
         runner.run(plan, candidate, NetPriority.Interactive, unattended = false)
 
-    override suspend fun saveToLibrary(render: RenderKey): Outcome<MediaId> = libraryWriter.save(render)
+    override suspend fun saveToLibrary(render: RenderKey): Outcome<MediaId> =
+        libraryWriter.save(render)
 
     override suspend fun deleteRender(render: RenderKey): Outcome<Unit> =
         if (cache.delete(render)) Outcome.Success(Unit) else Outcome.Failure(LumaError.NotFound)

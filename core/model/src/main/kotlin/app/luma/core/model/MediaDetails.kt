@@ -52,7 +52,10 @@ public data class CameraDetails(
     val module: String?,
     val lens: String?,
     val focalLengthMm: Float?,
-    /** 35 mm equivalent from FocalLengthIn35mmFilm or a known crop; null when unknown, never guessed. */
+    /**
+     * 35 mm equivalent from FocalLengthIn35mmFilm or a known crop; null when unknown, never
+     * guessed.
+     */
     val focalLength35mm: Int?,
     val fNumber: Float?,
     /** Exposure time in seconds (1/1250 s = 0.0008). */

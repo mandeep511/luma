@@ -108,13 +108,18 @@ interface CollectionsRepository {
 
     fun observeCollection(id: CollectionId): Flow<MediaCollection?>
 
-    /** Collections containing [mediaId] (Details "Where it lives", add-to-collection checkmarks). */
+    /**
+     * Collections containing [mediaId] (Details "Where it lives", add-to-collection checkmarks).
+     */
     fun observeCollectionsOf(mediaId: MediaId): Flow<List<CollectionId>>
 
     /** Keyset page of members, newest first. For live collections this runs the saved query. */
     suspend fun mediaPage(id: CollectionId, after: TimelineItem?, limit: Int): List<TimelineItem>
 
-    suspend fun createManual(name: String, initial: List<MediaId> = emptyList()): Outcome<CollectionId>
+    suspend fun createManual(
+        name: String,
+        initial: List<MediaId> = emptyList(),
+    ): Outcome<CollectionId>
 
     /** Saves a live collection from a search query (versioned semantic query plus predicates). */
     suspend fun createLive(name: String, query: SearchQuery): Outcome<CollectionId>

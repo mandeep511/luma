@@ -20,8 +20,8 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
- * Small per-(fingerprint, node) result blobs (boxes, landmarks): one file each, written
- * atomically before the ledger commit. Vectors do not live here (see VectorIndex).
+ * Small per-(fingerprint, node) result blobs (boxes, landmarks): one file each, written atomically
+ * before the ledger commit. Vectors do not live here (see VectorIndex).
  */
 class BlobStore(private val root: File) {
     private fun file(node: String, fp: ContentFp) = File(File(root, node), fp.hex)
@@ -67,14 +67,22 @@ object FaceBlobs {
 }
 
 /**
- * Content fingerprint (section 3.3) over `size || first 64 KB || 3 x 16 KB at 25/50/75% || last
- * 64 KB` (~176 KB of I/O). The spec names xxh3_128; until an xxh3 implementation lands this uses
+ * Content fingerprint (section 3.3) over `size || first 64 KB || 3 x 16 KB at 25/50/75% || last 64
+ * KB` (~176 KB of I/O). The spec names xxh3_128; until an xxh3 implementation lands this uses
  * SHA-256 truncated to 128 bits over the same sampled bytes (I/O-bound either way). Changing the
  * hash changes every fingerprint, so do it before the first release.
  */
 class SampledFingerprinter(private val resolver: ContentResolver) : Fingerprinter {
     override suspend fun fingerprint(scope: QuantumScope, asset: AssetRef): ContentFp? =
-        scope.quantum(QuantumSpec.single(QuantumKind.Io, Lane.Decode, 3_000_000L, "fingerprint", costKey = "fingerprint")) {
+        scope.quantum(
+            QuantumSpec.single(
+                QuantumKind.Io,
+                Lane.Decode,
+                3_000_000L,
+                "fingerprint",
+                costKey = "fingerprint",
+            )
+        ) {
             resolver.openFileDescriptor(Uri.parse(asset.uri), "r")?.use { pfd ->
                 FileInputStream(pfd.fileDescriptor).channel.use { ch ->
                     val size = ch.size()
@@ -109,13 +117,16 @@ class SampledFingerprinter(private val resolver: ContentResolver) : Fingerprinte
 }
 
 /**
- * Asset refs in the `:ml` process: requests carry refs for every id they mention; the ledger is
- * the fallback for bulk-known assets.
+ * Asset refs in the `:ml` process: requests carry refs for every id they mention; the ledger is the
+ * fallback for bulk-known assets.
  */
 class RefCache(private val fallback: suspend (AssetId) -> AssetRef?) {
-    private val map = object : LinkedHashMap<Long, AssetRef>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, AssetRef>?): Boolean = size > 1024
-    }
+    private val map =
+        object : LinkedHashMap<Long, AssetRef>(256, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<Long, AssetRef>?
+            ): Boolean = size > 1024
+        }
 
     @Synchronized
     fun put(refs: List<AssetRef>) {
@@ -126,24 +137,39 @@ class RefCache(private val fallback: suspend (AssetId) -> AssetRef?) {
 }
 
 /**
- * Segmentation encoder output for the current image only (section 11): keyed by
- * (asset, revision), dropped on a new image, editor exit or UI_HIDDEN. Never written to disk.
+ * Segmentation encoder output for the current image only (section 11): keyed by (asset, revision),
+ * dropped on a new image, editor exit or UI_HIDDEN. Never written to disk.
  */
 class SegSessions {
     private var id = 0L
     private var current: Entry? = null
 
-    class Entry(val id: Long, val asset: Long, val revision: Long, val embedding: SegEmbedding, val width: Int, val height: Int, val lowEnd: Boolean)
+    class Entry(
+        val id: Long,
+        val asset: Long,
+        val revision: Long,
+        val embedding: SegEmbedding,
+        val width: Int,
+        val height: Int,
+        val lowEnd: Boolean,
+    )
 
     @Synchronized
-    fun find(asset: Long, revision: Long): Entry? = current?.takeIf { it.asset == asset && it.revision == revision }
+    fun find(asset: Long, revision: Long): Entry? = current?.takeIf {
+        it.asset == asset && it.revision == revision
+    }
+
+    @Synchronized fun get(sessionId: Long): Entry? = current?.takeIf { it.id == sessionId }
 
     @Synchronized
-    fun get(sessionId: Long): Entry? = current?.takeIf { it.id == sessionId }
-
-    @Synchronized
-    fun put(asset: Long, revision: Long, embedding: SegEmbedding, width: Int, height: Int, lowEnd: Boolean): Entry =
-        Entry(++id, asset, revision, embedding, width, height, lowEnd).also { current = it }
+    fun put(
+        asset: Long,
+        revision: Long,
+        embedding: SegEmbedding,
+        width: Int,
+        height: Int,
+        lowEnd: Boolean,
+    ): Entry = Entry(++id, asset, revision, embedding, width, height, lowEnd).also { current = it }
 
     @Synchronized
     fun clear() {

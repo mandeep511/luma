@@ -48,15 +48,50 @@ import java.nio.ByteOrder
 
 /**
  * Compact, versioned binary codec for the `:ml` boundary (section 12). No reflection, no JSON:
- * fixed tags and little-endian primitives. Large payloads (masks, big scopes, bulk plans) are
- * moved by the transport through SharedMemory; the codec itself is transport-agnostic.
+ * fixed tags and little-endian primitives. Large payloads (masks, big scopes, bulk plans) are moved
+ * by the transport through SharedMemory; the codec itself is transport-agnostic.
  *
- * Compatibility rule: tags and field order are append-only; bump [VERSION] on any change and
- * the service rejects mismatched clients (both sides ship in one APK, so this only guards
- * against a stale `:ml` process surviving an update).
+ * Compatibility rule: tags and field order are append-only; bump [VERSION] on any change and the
+ * service rejects mismatched clients (both sides ship in one APK, so this only guards against a
+ * stale `:ml` process surviving an update).
  */
 public object Wire {
-    public const val VERSION: Int = 1
+    public const val VERSION: Int = 3
+
+    public fun encodeImageVectorPage(page: app.luma.core.ml.api.ImageVectorPage): ByteArray =
+        WireWriter().apply {
+            require(page.records.size <= app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
+            long(page.cursor.sequence)
+            long(page.cursor.asset)
+            string(page.model)
+            int(page.records.size)
+            for (record in page.records) {
+                require(record.vector.size == app.luma.core.ml.api.ImageVectorPage.DIMS)
+                require(record.vector.all { it.isFinite() })
+                long(record.asset.value)
+                long(record.revision)
+                floats(record.vector)
+            }
+        }.toByteArray()
+
+    public fun decodeImageVectorPage(buf: ByteBuffer): app.luma.core.ml.api.ImageVectorPage {
+        require(buf.remaining() <= 40_000)
+        val rd = WireReader(buf)
+        val cursor = app.luma.core.ml.api.ImageVectorCursor(rd.long(), rd.long())
+        val model = rd.string(128)
+        val count = rd.int()
+        require(count in 0..app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
+        val records = List(count) {
+            val asset = AssetId(rd.long())
+            val revision = rd.long()
+            // Check the dimension prefix before allocating an attacker-sized float array.
+            require(rd.int() == app.luma.core.ml.api.ImageVectorPage.DIMS)
+            val vector = FloatArray(app.luma.core.ml.api.ImageVectorPage.DIMS) { rd.float() }
+            require(vector.all { it.isFinite() })
+            app.luma.core.ml.api.ImageVectorRecord(asset, revision, vector)
+        }
+        return app.luma.core.ml.api.ImageVectorPage(cursor, model, records)
+    }
 
     // ------------------------------------------------------------ request envelope
 
@@ -71,16 +106,18 @@ public object Wire {
     )
 
     public fun encodeRequest(r: Request): ByteArray =
-        WireWriter().apply {
-            int(VERSION)
-            task(r.task)
-            byte(r.priority.ordinal)
-            long(r.deadlineNanos)
-            nullableString(r.supersede?.value)
-            bool(r.stream)
-            int(r.refs.size)
-            r.refs.forEach { assetRef(it) }
-        }.toByteArray()
+        WireWriter()
+            .apply {
+                int(VERSION)
+                task(r.task)
+                byte(r.priority.ordinal)
+                long(r.deadlineNanos)
+                nullableString(r.supersede?.value)
+                bool(r.stream)
+                int(r.refs.size)
+                r.refs.forEach { assetRef(it) }
+            }
+            .toByteArray()
 
     public fun decodeRequest(buf: ByteBuffer): Request {
         val rd = WireReader(buf)
@@ -96,30 +133,33 @@ public object Wire {
 
     // ------------------------------------------------------------ results / partials
 
-    public fun encodeResult(r: MlResult<*>): ByteArray = WireWriter().apply { result(r) }.toByteArray()
+    public fun encodeResult(r: MlResult<*>): ByteArray =
+        WireWriter().apply { result(r) }.toByteArray()
 
     public fun decodeResult(buf: ByteBuffer): MlResult<Any?> = WireReader(buf).result()
 
     public fun encodePartial(p: Partial<*>): ByteArray =
-        WireWriter().apply {
-            when (p) {
-                is Partial.Value -> {
-                    byte(0)
-                    value(p.value)
-                    int(p.stage)
-                    bool(p.isFinal)
-                    nullableEnum(p.degraded)
-                }
-                is Partial.Unavailable -> {
-                    byte(1)
-                    byte(p.reason.ordinal)
-                }
-                is Partial.Failed -> {
-                    byte(2)
-                    error(p.error)
+        WireWriter()
+            .apply {
+                when (p) {
+                    is Partial.Value -> {
+                        byte(0)
+                        value(p.value)
+                        int(p.stage)
+                        bool(p.isFinal)
+                        nullableEnum(p.degraded)
+                    }
+                    is Partial.Unavailable -> {
+                        byte(1)
+                        byte(p.reason.ordinal)
+                    }
+                    is Partial.Failed -> {
+                        byte(2)
+                        error(p.error)
+                    }
                 }
             }
-        }.toByteArray()
+            .toByteArray()
 
     public fun decodePartial(buf: ByteBuffer): Partial<Any?> {
         val rd = WireReader(buf)
@@ -139,21 +179,23 @@ public object Wire {
     // ------------------------------------------------------------ control messages
 
     public fun encodeHint(h: Hint): ByteArray =
-        WireWriter().apply {
-            when (h) {
-                Hint.SearchLikely -> byte(0)
-                is Hint.ViewerDwell -> {
-                    byte(1)
-                    long(h.asset.value)
+        WireWriter()
+            .apply {
+                when (h) {
+                    Hint.SearchLikely -> byte(0)
+                    is Hint.ViewerDwell -> {
+                        byte(1)
+                        long(h.asset.value)
+                    }
+                    is Hint.EditorLikely -> {
+                        byte(2)
+                        long(h.asset.value)
+                    }
+                    Hint.PeopleOpen -> byte(3)
+                    Hint.WardrobeBuilder -> byte(4)
                 }
-                is Hint.EditorLikely -> {
-                    byte(2)
-                    long(h.asset.value)
-                }
-                Hint.PeopleOpen -> byte(3)
-                Hint.WardrobeBuilder -> byte(4)
             }
-        }.toByteArray()
+            .toByteArray()
 
     public fun decodeHint(buf: ByteBuffer): Hint {
         val rd = WireReader(buf)
@@ -167,16 +209,18 @@ public object Wire {
     }
 
     public fun encodePlan(p: BulkPlan): ByteArray =
-        WireWriter(64 + p.items.size * 96).apply {
-            byte(p.origin.ordinal)
-            int(p.spaces.size)
-            p.spaces.forEach { byte(it.ordinal) }
-            int(p.items.size)
-            p.items.forEach {
-                assetRef(it.asset)
-                int(it.rank)
+        WireWriter(64 + p.items.size * 96)
+            .apply {
+                byte(p.origin.ordinal)
+                int(p.spaces.size)
+                p.spaces.forEach { byte(it.ordinal) }
+                int(p.items.size)
+                p.items.forEach {
+                    assetRef(it.asset)
+                    int(it.rank)
+                }
             }
-        }.toByteArray()
+            .toByteArray()
 
     public fun decodePlan(buf: ByteBuffer): BulkPlan {
         val rd = WireReader(buf)
@@ -187,20 +231,54 @@ public object Wire {
     }
 
     public fun encodeSignal(s: UiSignal): ByteArray =
-        WireWriter(24).apply {
-            when (s) {
-                is UiSignal.TouchDown -> { byte(0); long(s.atNanos) }
-                is UiSignal.TouchUp -> { byte(1); long(s.atNanos) }
-                is UiSignal.ScrollStarted -> { byte(2); long(s.atNanos) }
-                is UiSignal.ScrollSettled -> { byte(3); long(s.atNanos) }
-                is UiSignal.FrameActivity -> { byte(4); long(s.lastFrameNanos) }
-                is UiSignal.FrameOverrun -> { byte(5); long(s.startNanos); long(s.endNanos) }
-                is UiSignal.FrameGpu -> { byte(6); long(s.vsyncPeriodNanos); long(s.lastGpuNanos) }
-                is UiSignal.AppVisible -> { byte(7); bool(s.visible) }
-                is UiSignal.ScreenOn -> { byte(8); bool(s.on) }
-                is UiSignal.ScreenEntered -> { byte(9); string(s.screen) }
+        WireWriter(24)
+            .apply {
+                when (s) {
+                    is UiSignal.TouchDown -> {
+                        byte(0)
+                        long(s.atNanos)
+                    }
+                    is UiSignal.TouchUp -> {
+                        byte(1)
+                        long(s.atNanos)
+                    }
+                    is UiSignal.ScrollStarted -> {
+                        byte(2)
+                        long(s.atNanos)
+                    }
+                    is UiSignal.ScrollSettled -> {
+                        byte(3)
+                        long(s.atNanos)
+                    }
+                    is UiSignal.FrameActivity -> {
+                        byte(4)
+                        long(s.lastFrameNanos)
+                    }
+                    is UiSignal.FrameOverrun -> {
+                        byte(5)
+                        long(s.startNanos)
+                        long(s.endNanos)
+                    }
+                    is UiSignal.FrameGpu -> {
+                        byte(6)
+                        long(s.vsyncPeriodNanos)
+                        long(s.lastGpuNanos)
+                    }
+                    is UiSignal.AppVisible -> {
+                        byte(7)
+                        bool(s.visible)
+                    }
+                    is UiSignal.ScreenOn -> {
+                        byte(8)
+                        bool(s.on)
+                    }
+                    is UiSignal.ScreenEntered -> {
+                        byte(9)
+                        string(s.screen)
+                    }
+                }
             }
-        }.toByteArray()
+            .toByteArray()
 
     public fun decodeSignal(buf: ByteBuffer): UiSignal {
         val rd = WireReader(buf)
@@ -219,15 +297,19 @@ public object Wire {
     }
 
     public fun encodePolicy(p: IndexPolicy): ByteArray =
-        WireWriter(16).apply {
-            int(p.batteryThresholdPercent)
-            bool(p.onlyWhileCharging)
-            bool(p.speculationEnabled)
-        }.toByteArray()
+        WireWriter(16)
+            .apply {
+                int(p.batteryThresholdPercent)
+                bool(p.onlyWhileCharging)
+                bool(p.speculationEnabled)
+                bool(p.understandingEnabled)
+                bool(p.facesEnabled)
+            }
+            .toByteArray()
 
     public fun decodePolicy(buf: ByteBuffer): IndexPolicy {
         val rd = WireReader(buf)
-        return IndexPolicy(rd.int(), rd.bool(), rd.bool())
+        return IndexPolicy(rd.int(), rd.bool(), rd.bool(), rd.bool(), rd.bool())
     }
 
     public fun bulkContext(ordinal: Int): BulkContext = BulkContext.entries[ordinal]
@@ -237,30 +319,32 @@ public object Wire {
     public fun decodeAssets(ids: LongArray): List<AssetId> = ids.map { AssetId(it) }
 
     public fun encodeState(s: RuntimeState): ByteArray =
-        WireWriter(256).apply {
-            bool(s.connected)
-            byte(s.mode.ordinal)
-            int(s.quantumCapMillis)
-            float(s.thermalHeadroom)
-            int(s.batteryPercent)
-            bool(s.charging)
-            long(s.budgetUsedBytes)
-            long(s.budgetBytes)
-            int(s.queueDepths.size)
-            s.queueDepths.forEach { int(it) }
-            int(s.residency.size)
-            s.residency.forEach {
-                string(it.slot)
-                byte(it.level.ordinal)
-                long(it.bytes)
+        WireWriter(256)
+            .apply {
+                bool(s.connected)
+                byte(s.mode.ordinal)
+                int(s.quantumCapMillis)
+                float(s.thermalHeadroom)
+                int(s.batteryPercent)
+                bool(s.charging)
+                long(s.budgetUsedBytes)
+                long(s.budgetBytes)
+                int(s.queueDepths.size)
+                s.queueDepths.forEach { int(it) }
+                int(s.residency.size)
+                s.residency.forEach {
+                    string(it.slot)
+                    byte(it.level.ordinal)
+                    long(it.bytes)
+                }
+                byte(s.bulkPhase.ordinal)
+                nullableEnum(s.waitingFor)
+                int(s.bulkRemaining)
+                float(s.bulkDutyCycle)
+                bool(s.firstIndexDone)
+                bool(s.finishingNow)
             }
-            byte(s.bulkPhase.ordinal)
-            nullableEnum(s.waitingFor)
-            int(s.bulkRemaining)
-            float(s.bulkDutyCycle)
-            bool(s.firstIndexDone)
-            bool(s.finishingNow)
-        }.toByteArray()
+            .toByteArray()
 
     public fun decodeState(buf: ByteBuffer): RuntimeState {
         val rd = WireReader(buf)
@@ -274,7 +358,10 @@ public object Wire {
             budgetUsedBytes = rd.long(),
             budgetBytes = rd.long(),
             queueDepths = List(rd.int()) { rd.int() },
-            residency = List(rd.int()) { ModelResidency(rd.string(), ResidencyLevel.entries[rd.byte()], rd.long()) },
+            residency =
+                List(rd.int()) {
+                    ModelResidency(rd.string(), ResidencyLevel.entries[rd.byte()], rd.long())
+                },
             bulkPhase = BulkPhase.entries[rd.byte()],
             waitingFor = rd.nullableEnum(WaitReason.entries),
             bulkRemaining = rd.int(),
@@ -285,12 +372,14 @@ public object Wire {
     }
 
     public fun encodeCoverage(c: Coverage): ByteArray =
-        WireWriter(16).apply {
-            byte(c.space.ordinal)
-            int(c.done)
-            int(c.total)
-            int(c.failed)
-        }.toByteArray()
+        WireWriter(16)
+            .apply {
+                byte(c.space.ordinal)
+                int(c.done)
+                int(c.total)
+                int(c.failed)
+            }
+            .toByteArray()
 
     public fun decodeCoverage(buf: ByteBuffer): Coverage {
         val rd = WireReader(buf)
@@ -323,7 +412,9 @@ internal class WireWriter(initial: Int = 128) {
 
     private fun ensure(n: Int) {
         if (buf.remaining() >= n) return
-        val next = ByteBuffer.allocate(maxOf(buf.capacity() * 2, buf.position() + n)).order(ByteOrder.LITTLE_ENDIAN)
+        val next =
+            ByteBuffer.allocate(maxOf(buf.capacity() * 2, buf.position() + n))
+                .order(ByteOrder.LITTLE_ENDIAN)
         buf.flip()
         next.put(buf)
         buf = next
@@ -618,8 +709,9 @@ internal class WireReader(src: ByteBuffer) {
 
     fun float(): Float = buf.getFloat()
 
-    fun string(): String {
+    fun string(maxBytes: Int = Int.MAX_VALUE): String {
         val n = int()
+        require(n in 0..minOf(maxBytes, buf.remaining()))
         val b = ByteArray(n)
         buf.get(b)
         return String(b, Charsets.UTF_8)
@@ -708,7 +800,10 @@ internal class WireReader(src: ByteBuffer) {
                 val hasSeed = bool()
                 val seed = long()
                 val target = GenTarget.entries[byte()]
-                MlTask.Generate(GenRequest(prompt, paths, w, h, if (hasSeed) seed else null), target)
+                MlTask.Generate(
+                    GenRequest(prompt, paths, w, h, if (hasSeed) seed else null),
+                    target,
+                )
             }
             else -> MlTask.SubjectMatte(AssetId(long()), rect())
         }

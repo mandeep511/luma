@@ -33,7 +33,7 @@ interface GenerationQueueNotifier {
  * [ACTION_OPEN_RENDER] and [EXTRA_RENDER_KEY] (screen 20).
  *
  * TODO(app): suppress the queued notification while the app is in the foreground (the in-app chip
- * is the indicator there) once a process-lifecycle signal is available to :core:data.
+ *   is the indicator there) once a process-lifecycle signal is available to :core:data.
  */
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
@@ -42,7 +42,8 @@ class AndroidGenerationQueueNotifier(
     private val context: Context,
     private val settings: SettingsStore,
 ) : GenerationQueueNotifier {
-    private val manager: NotificationManager? = context.getSystemService(NotificationManager::class.java)
+    private val manager: NotificationManager? =
+        context.getSystemService(NotificationManager::class.java)
 
     override fun queued(count: Int, network: QueueNetwork) {
         if (!canPost()) return
@@ -108,7 +109,8 @@ class AndroidGenerationQueueNotifier(
     }
 
     private fun appIntent(action: String, renderKey: String?, requestCode: Int): PendingIntent? {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+        val launch =
+            context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
         launch.action = action
         launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         if (renderKey != null) launch.putExtra(EXTRA_RENDER_KEY, renderKey)

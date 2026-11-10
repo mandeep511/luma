@@ -47,7 +47,8 @@ class CodecsTest {
 
     @Test
     fun unknownNodesDecodeAsUnsupported() {
-        val json = """{"schema":2,"fp":"x","nodes":[{"op":"relight","k":1},{"op":"adjust","param":"Glow","value":1}]}"""
+        val json =
+            """{"schema":2,"fp":"x","nodes":[{"op":"relight","k":1},{"op":"adjust","param":"Glow","value":1}]}"""
         val recipe = EditRecipeCodec.decode(json)!!
         assertTrue(recipe.hasUnsupported)
         assertEquals(EditNode.Unsupported("relight"), recipe.nodes[0])
@@ -97,7 +98,9 @@ class CodecsTest {
 
     @Test
     fun snippetMarkersBecomeRanges() {
-        val e = SearchEngine.snippetEvidence("boarding \u0001pass\u0002 to goa") as app.luma.core.model.SearchEvidence.Text
+        val e =
+            SearchEngine.snippetEvidence("boarding \u0001pass\u0002 to goa")
+                as app.luma.core.model.SearchEvidence.Text
         assertEquals("boarding pass to goa", e.snippet)
         assertEquals(listOf(9 until 13), e.ranges)
     }

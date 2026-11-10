@@ -12,8 +12,8 @@ import app.luma.core.ml.models.MagicTouchSegmenter
 import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.models.ModelSlot
 import app.luma.core.ml.models.SlotHost
-import app.luma.core.ml.models.YuNetFaceDetector
 import app.luma.core.ml.models.Yolo26Detector
+import app.luma.core.ml.models.YuNetFaceDetector
 import app.luma.core.ml.pipeline.AndroidTaskExecutor
 import app.luma.core.ml.pipeline.BlobStore
 import app.luma.core.ml.pipeline.DetectFacesExecutor
@@ -64,6 +64,7 @@ class MlHost private constructor(private val context: Context) {
     private val blobs = BlobStore(File(dataDir, "ml-blobs"))
     val refs = RefCache { ledger.ref(it) }
     private val costs = CostModel()
+    private val runtimePrefs = SharedPrefsRuntimePrefs(context)
 
     // Pixel 9 first: LiteRT-LM GPU backend for EmbeddingGemma (427 MB vs 694 MB on CPU).
     private val embedding = EmbeddingGemmaSlot(packs, gpu = true)
@@ -84,15 +85,24 @@ class MlHost private constructor(private val context: Context) {
     private val memory = initialMemory()
     val residency =
         ResidencyManager(
-            SlotHost(slotMap),
-            predictor,
-            MemoryBudget.compute(memory),
-            // 4 GB devices, or repeated `:ml` deaths this week: single-heavy-model mode (section 9).
-            singleHeavy = MemoryBudget.singleHeavy(memory.totalMem) || exits.deathsThisWeek >= 2,
-        ).also { r -> slots.forEach { r.register(it.descriptor) } }
+                SlotHost(slotMap),
+                predictor,
+                MemoryBudget.compute(memory),
+                // 4 GB devices, or repeated `:ml` deaths this week: single-heavy-model mode
+                // (section 9).
+                singleHeavy =
+                    MemoryBudget.singleHeavy(memory.totalMem) || exits.deathsThisWeek >= 2,
+            )
+            .also { r -> slots.forEach { r.register(it.descriptor) } }
 
     private val executor =
-        AndroidTaskExecutor(ImageSource(context.contentResolver), refs, semanticIndex, faceIndex, slotMap)
+        AndroidTaskExecutor(
+            ImageSource(context.contentResolver),
+            refs,
+            semanticIndex,
+            faceIndex,
+            slotMap,
+        )
 
     val runtime: MlRuntime =
         MlRuntime(
@@ -107,30 +117,54 @@ class MlHost private constructor(private val context: Context) {
             executor = executor,
             bulkExecutors =
                 listOf(
-                    EmbedImageExecutor(ImageSource(context.contentResolver), embedding, semanticIndex, costs, flight, gpu = true),
-                    DetectObjectsExecutor(ImageSource(context.contentResolver), slotMap.getValue(app.luma.core.ml.models.SlotIds.Objects) as Yolo26Detector, blobs, costs),
+                    EmbedImageExecutor(
+                        ImageSource(context.contentResolver),
+                        embedding,
+                        semanticIndex,
+                        costs,
+                        flight,
+                        gpu = true,
+                    ),
+                    DetectObjectsExecutor(
+                        ImageSource(context.contentResolver),
+                        slotMap.getValue(app.luma.core.ml.models.SlotIds.Objects) as Yolo26Detector,
+                        blobs,
+                        costs,
+                    ),
                     DetectFacesExecutor(executor, blobs),
-                    EmbedFacesExecutor(ImageSource(context.contentResolver), slotMap.getValue(app.luma.core.ml.models.SlotIds.FaceEmbed) as ArcFaceEmbedder, blobs, faceIndex),
+                    EmbedFacesExecutor(
+                        ImageSource(context.contentResolver),
+                        slotMap.getValue(app.luma.core.ml.models.SlotIds.FaceEmbed)
+                            as ArcFaceEmbedder,
+                        blobs,
+                        faceIndex,
+                    ),
                 ),
             fingerprinter = SampledFingerprinter(context.contentResolver),
             ledger = ledger,
             residency = residency,
             predictor = predictor,
             costs = costs,
-            prefs = SharedPrefsRuntimePrefs(context),
+            prefs = runtimePrefs,
             tracer = AndroidMlTracer,
         )
 
     private val monitor =
-        SystemMonitor(context, onSignal = runtime::onSystem, onMemory = runtime::updateMemory).also {
-            it.lmkPenalty = if (exits.lmkRecently) 0.7f else 1f
-        }
+        SystemMonitor(context, onSignal = runtime::onSystem, onMemory = runtime::updateMemory)
+            .also {
+                it.lmkPenalty = if (exits.lmkRecently) 0.7f else 1f
+            }
 
     private fun initialMemory(): MemoryReading {
         val am = context.getSystemService(ActivityManager::class.java)
         val info = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(info)
-        return MemoryReading(info.totalMem, info.availMem, info.threshold, if (exits.lmkRecently) 0.7f else 1f)
+        return MemoryReading(
+            info.totalMem,
+            info.availMem,
+            info.threshold,
+            if (exits.lmkRecently) 0.7f else 1f,
+        )
     }
 
     private fun start() {
@@ -149,6 +183,22 @@ class MlHost private constructor(private val context: Context) {
         }
     }
 
+    /** WAL is not a publication boundary: only current completed ledger rows certify results. */
+    suspend fun imageVectorPage(after: app.luma.core.ml.api.ImageVectorCursor): app.luma.core.ml.api.ImageVectorPage? {
+        ready.await()
+        if (!runtimePrefs.indexPolicy.understandingEnabled) return null
+        val dag = AnalysisDag.standard(setOf(AnalysisDag.EMBED_IMAGE)) { embedding.version }
+        val key = app.luma.core.ml.scheduler.NodeKeys.key(dag.node(AnalysisDag.EMBED_IMAGE), embedding.version, emptyList())
+        val rows = db.ledgerDao().committedImagePage(key, after.sequence, after.asset, app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
+        val records = rows.mapNotNull { row ->
+            val vector = semanticIndex.vectorOf(row.assetId, row.sequence) ?: return@mapNotNull null
+            app.luma.core.ml.api.ImageVectorRecord(app.luma.core.ml.api.AssetId(row.assetId), row.revision, vector)
+        }
+        if (!runtimePrefs.indexPolicy.understandingEnabled) return null
+        val cursor = rows.lastOrNull()?.let { app.luma.core.ml.api.ImageVectorCursor(it.sequence, it.assetId) } ?: after
+        return app.luma.core.ml.api.ImageVectorPage(cursor, app.luma.core.ml.api.ImageVectorPage.MODEL, records)
+    }
+
     /** A model pack changed on disk (downloaded, verified, deleted). */
     fun refreshModels() {
         for (s in slots) residency.refreshDisk(s.id)
@@ -160,10 +210,11 @@ class MlHost private constructor(private val context: Context) {
         fun get(context: Context): MlHost =
             instance
                 ?: synchronized(this) {
-                    instance ?: MlHost(context.applicationContext).also {
-                        instance = it
-                        it.start()
-                    }
+                    instance
+                        ?: MlHost(context.applicationContext).also {
+                            instance = it
+                            it.start()
+                        }
                 }
     }
 }
@@ -176,6 +227,31 @@ internal class SharedPrefsRuntimePrefs(context: Context) : RuntimePrefs {
         get() = prefs.getBoolean(KEY_FIRST, false)
         set(value) {
             prefs.edit().putBoolean(KEY_FIRST, value).apply()
+        }
+
+    override var indexPolicy: app.luma.core.ml.api.IndexPolicy
+        get() =
+            app.luma.core.ml.api.IndexPolicy(
+                batteryThresholdPercent = prefs.getInt("battery_floor", 50),
+                onlyWhileCharging = prefs.getBoolean("charging_only", false),
+                speculationEnabled = prefs.getBoolean("anticipate", false),
+                understandingEnabled = prefs.getBoolean("understanding", false),
+                facesEnabled = prefs.getBoolean("faces", false),
+            )
+        set(value) {
+            // Called on runtime control dispatcher: persist before acknowledging a consent change.
+            check(
+                prefs
+                    .edit()
+                    .putInt("battery_floor", value.batteryThresholdPercent)
+                    .putBoolean("charging_only", value.onlyWhileCharging)
+                    .putBoolean("anticipate", value.speculationEnabled)
+                    .putBoolean("understanding", value.understandingEnabled)
+                    .putBoolean("faces", value.facesEnabled)
+                    .commit()
+            ) {
+                "Cannot persist ML consent"
+            }
         }
 
     private companion object {

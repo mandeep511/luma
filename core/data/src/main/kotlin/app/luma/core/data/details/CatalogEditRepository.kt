@@ -63,7 +63,13 @@ class CatalogEditRepository(
             .map { rows ->
                 rows.mapNotNull { r ->
                     EditRecipeCodec.decode(r.recipeJson)?.let {
-                        RecipeVersion(RecipeVersionId(r.id), MediaId(r.mediaId), it, r.savedAtMillis, r.active)
+                        RecipeVersion(
+                            RecipeVersionId(r.id),
+                            MediaId(r.mediaId),
+                            it,
+                            r.savedAtMillis,
+                            r.active,
+                        )
                     }
                 }
             }
@@ -71,40 +77,45 @@ class CatalogEditRepository(
 
     override suspend fun save(id: MediaId, recipe: EditRecipe): Outcome<RecipeVersionId> =
         withContext(io) {
-            if (db.mediaDao().byId(id.value) == null) return@withContext Outcome.Failure(LumaError.NotFound)
+            if (db.mediaDao().byId(id.value) == null)
+                return@withContext Outcome.Failure(LumaError.NotFound)
             if (recipe.isIdentity) {
                 // "An identity recipe reverts instead": keep history, show the original.
                 dao.deactivateRecipes(id.value)
-                return@withContext Outcome.Success(RecipeVersionId(dao.latestRecipe(id.value)?.id ?: 0L))
+                return@withContext Outcome.Success(
+                    RecipeVersionId(dao.latestRecipe(id.value)?.id ?: 0L)
+                )
             }
             if (recipe.hasUnsupported) {
                 // Saving would drop nodes written by a newer build.
-                return@withContext Outcome.Failure(LumaError.Io("recipe contains unsupported edits"))
+                return@withContext Outcome.Failure(
+                    LumaError.Io("recipe contains unsupported edits")
+                )
             }
             guarded {
                 val json = EditRecipeCodec.encode(recipe)
                 val steps = EditRecipeCodec.stepCount(recipe)
-                val versionId =
-                    db.withWriteTransaction {
-                        dao.deactivateRecipes(id.value)
-                        dao.insertRecipe(
-                            EditRecipeEntity(
-                                mediaId = id.value,
-                                recipeJson = json,
-                                sourceFingerprint = recipe.sourceFingerprint,
-                                stepCount = steps,
-                                savedAtMillis = clock.now(),
-                                active = true,
-                            )
+                val versionId = db.withWriteTransaction {
+                    dao.deactivateRecipes(id.value)
+                    dao.insertRecipe(
+                        EditRecipeEntity(
+                            mediaId = id.value,
+                            recipeJson = json,
+                            sourceFingerprint = recipe.sourceFingerprint,
+                            stepCount = steps,
+                            savedAtMillis = clock.now(),
+                            active = true,
                         )
-                    }
+                    )
+                }
                 RecipeVersionId(versionId)
             }
         }
 
     override suspend fun revert(id: MediaId): Outcome<UndoToken> =
         withContext(io) {
-            val active = dao.activeRecipe(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val active =
+                dao.activeRecipe(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 dao.deactivateRecipes(id.value)
                 undo.register(OWNER) {
@@ -132,21 +143,47 @@ class CatalogEditRepository(
 
     override suspend fun sourceFingerprint(id: MediaId): Outcome<String> =
         withContext(io) {
-            val m = db.mediaDao().byId(id.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
-            Outcome.Success(EditFingerprint.of(m.revision, m.sizeBytes, m.dateModifiedMillis, m.widthPx, m.heightPx))
+            val m =
+                db.mediaDao().byId(id.value)
+                    ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            Outcome.Success(
+                EditFingerprint.of(
+                    m.revision,
+                    m.sizeBytes,
+                    m.dateModifiedMillis,
+                    m.widthPx,
+                    m.heightPx,
+                )
+            )
         }
 
-    override suspend fun undo(token: UndoToken): Outcome<Unit> = withContext(io) { undo.undo(OWNER, token) }
+    override suspend fun undo(token: UndoToken): Outcome<Unit> =
+        withContext(io) { undo.undo(OWNER, token) }
 
     private fun EditStateRow.toState(): RecipeState {
+        // Snapshot cross-module nullable values once so Kotlin can safely refine their types.
+        val revision = revision
+        val sizeBytes = sizeBytes
+        val dateModifiedMillis = dateModifiedMillis
+        val widthPx = widthPx
+        val heightPx = heightPx
+        val activeSteps = activeSteps
+        val lastSteps = lastSteps
         val fp =
-            if (revision != null && sizeBytes != null && dateModifiedMillis != null && widthPx != null && heightPx != null) {
+            if (
+                revision != null &&
+                    sizeBytes != null &&
+                    dateModifiedMillis != null &&
+                    widthPx != null &&
+                    heightPx != null
+            ) {
                 EditFingerprint.of(revision, sizeBytes, dateModifiedMillis, widthPx, heightPx)
             } else null
         return when {
             activeSteps != null ->
                 RecipeState(
-                    if (activeFingerprint != null && fp != null && activeFingerprint != fp) RecipeStatus.SourceChanged
+                    if (activeFingerprint != null && fp != null && activeFingerprint != fp)
+                        RecipeStatus.SourceChanged
                     else RecipeStatus.Active,
                     activeSteps,
                     activeAt,

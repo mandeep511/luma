@@ -25,13 +25,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * OpenRouter Images API (section 1.1): `POST {base}/images` (JSON, references as base64 data URLs in
- * `input_references`), `GET {base}/images/models` (`supported_parameters` is authoritative for
+ * OpenRouter Images API (section 1.1): `POST {base}/images` (JSON, references as base64 data URLs
+ * in `input_references`), `GET {base}/images/models` (`supported_parameters` is authoritative for
  * multi-reference), `GET {base}/key` (balance). Failed generations are documented as not billed.
  *
  * Only parameters a model lists in `supported_parameters` are sent.
+ *
  * TODO(verify at build time): exact `input_references` element shape (string vs object) and the
- * per-model reference limit field; per-provider caps via `/images/models/{slug}/endpoints`.
+ *   per-model reference limit field; per-provider caps via `/images/models/{slug}/endpoints`.
  */
 internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter {
     /** `supported_parameters` per model id from the last listing (process memory only). */
@@ -43,14 +44,22 @@ internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter 
         return when (val r = http.exchange(endpoint, request, LABEL)) {
             is RemoteResult.Err -> r
             is RemoteResult.Ok -> {
-                val root = Wire.parse(r.value.text())
-                    ?: return RemoteResult.Err(GenError.BadResponse("Unreadable model list"), false)
+                val root =
+                    Wire.parse(r.value.text())
+                        ?: return RemoteResult.Err(
+                            GenError.BadResponse("Unreadable model list"),
+                            false,
+                        )
                 val models =
                     root["data"].arr().orEmpty().mapNotNull { e ->
                         val m = e.obj() ?: return@mapNotNull null
                         val id = m["id"].str() ?: return@mapNotNull null
                         val params =
-                            m["supported_parameters"].arr().orEmpty().mapNotNull { it.str() }.toSet()
+                            m["supported_parameters"]
+                                .arr()
+                                .orEmpty()
+                                .mapNotNull { it.str() }
+                                .toSet()
                         supported[id] = params
                         val maxRefs = maxReferences(m, params)
                         GenModel(
@@ -71,8 +80,8 @@ internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter 
         return when (val r = http.exchange(endpoint, request, LABEL)) {
             is RemoteResult.Err -> r
             is RemoteResult.Ok -> {
-                val data = Wire.parse(r.value.text())?.get("data").obj()
-                    ?: return RemoteResult.Ok(null)
+                val data =
+                    Wire.parse(r.value.text())?.get("data").obj() ?: return RemoteResult.Ok(null)
                 RemoteResult.Ok(
                     AccountInfo(
                         remainingMicrosUsd = Wire.usdToMicros(data["limit_remaining"].num()),
@@ -89,9 +98,15 @@ internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter 
         discovered: GenModel?,
         overrides: CapabilityOverrides,
     ): GenCapabilities {
-        discovered?.let { return it.capabilities }
+        discovered?.let {
+            return it.capabilities
+        }
         val params = supported[model.value] ?: return capabilitiesFor(endpoint, emptySet(), 0)
-        return capabilitiesFor(endpoint, params, if (INPUT_REFERENCES in params) DEFAULT_MAX_REFERENCES else 0)
+        return capabilitiesFor(
+            endpoint,
+            params,
+            if (INPUT_REFERENCES in params) DEFAULT_MAX_REFERENCES else 0,
+        )
     }
 
     private fun capabilitiesFor(endpoint: RemoteEndpoint, params: Set<String>, maxRefs: Int) =
@@ -99,7 +114,8 @@ internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter 
             textToImage = true,
             imageEdit = INPUT_REFERENCES in params,
             maxReferenceImages = if (INPUT_REFERENCES in params) maxRefs else 0,
-            maskSupport = if (INPUT_REFERENCES in params) MaskSupport.PromptGuided else MaskSupport.None,
+            maskSupport =
+                if (INPUT_REFERENCES in params) MaskSupport.PromptGuided else MaskSupport.None,
             maxOutputPixels = 4096 * 4096,
             streamingPreviews = false,
             dataLocation = Wire.dataLocation(endpoint),
@@ -121,12 +137,19 @@ internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter 
             if (images.isNotEmpty()) {
                 putJsonArray(INPUT_REFERENCES) {
                     for (img in images) {
-                        add(JsonPrimitive("data:${img.mimeType};base64," + Base64.getEncoder().encodeToString(img.bytes)))
+                        add(
+                            JsonPrimitive(
+                                "data:${img.mimeType};base64," +
+                                    Base64.getEncoder().encodeToString(img.bytes)
+                            )
+                        )
                     }
                 }
             }
-            if ("aspect_ratio" in params) put("aspect_ratio", Wire.aspectRatio(call.size.widthPx, call.size.heightPx))
-            if ("size" in params) put("size", Wire.sizeString(call.size.widthPx, call.size.heightPx))
+            if ("aspect_ratio" in params)
+                put("aspect_ratio", Wire.aspectRatio(call.size.widthPx, call.size.heightPx))
+            if ("size" in params)
+                put("size", Wire.sizeString(call.size.widthPx, call.size.heightPx))
             if ("seed" in params && call.seed != null) put("seed", call.seed)
         }
         val url = Wire.url(endpoint, "images") ?: return invalid()
@@ -139,14 +162,27 @@ internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter 
     }
 
     private fun parse(reply: HttpReply): RemoteResult<RemoteImage> {
-        val root = Wire.parse(reply.text())
-            ?: return RemoteResult.Err(GenError.BadResponse("Unreadable answer"), true)
-        val first = root["data"].arr()?.firstOrNull().obj()
-            ?: return RemoteResult.Err(GenError.BadResponse("The provider returned no image"), true)
-        val b64 = first["b64_json"].str()
-            ?: return RemoteResult.Err(GenError.BadResponse("The provider returned no image"), true)
-        val bytes = RemoteHttp.decodeImage(b64)
-            ?: return RemoteResult.Err(GenError.BadResponse("The provider returned no usable image"), true)
+        val root =
+            Wire.parse(reply.text())
+                ?: return RemoteResult.Err(GenError.BadResponse("Unreadable answer"), true)
+        val first =
+            root["data"].arr()?.firstOrNull().obj()
+                ?: return RemoteResult.Err(
+                    GenError.BadResponse("The provider returned no image"),
+                    true,
+                )
+        val b64 =
+            first["b64_json"].str()
+                ?: return RemoteResult.Err(
+                    GenError.BadResponse("The provider returned no image"),
+                    true,
+                )
+        val bytes =
+            RemoteHttp.decodeImage(b64)
+                ?: return RemoteResult.Err(
+                    GenError.BadResponse("The provider returned no usable image"),
+                    true,
+                )
         val cost = Wire.usdToMicros(root["usage"].obj()?.get("cost").num())
         return Wire.image(bytes, cost, documentedWatermark = false)
     }
@@ -157,7 +193,8 @@ internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter 
     private fun maxReferences(m: JsonObject, params: Set<String>): Int {
         if (INPUT_REFERENCES !in params) return 0
         val declared =
-            m["max_input_references"].long() ?: m["input_references_max"].long()
+            m["max_input_references"].long()
+                ?: m["input_references_max"].long()
                 ?: m["architecture"].obj()?.get("max_input_images").long()
         return declared?.toInt()?.coerceIn(1, 16) ?: DEFAULT_MAX_REFERENCES
     }
@@ -165,11 +202,13 @@ internal class OpenRouterImages(private val http: RemoteHttp) : ImageApiAdapter 
     /** Price per output image in micro-USD from `pricing` (string or number fields). */
     private fun priceOf(m: JsonObject): Long? {
         val pricing = m["pricing"].obj() ?: return null
-        val usd = pricing["image_output"].num() ?: pricing["image"].num() ?: pricing["per_image"].num()
+        val usd =
+            pricing["image_output"].num() ?: pricing["image"].num() ?: pricing["per_image"].num()
         return Wire.usdToMicros(usd)
     }
 
-    private fun invalid(): RemoteResult.Err = RemoteResult.Err(GenError.Unsupported("This address isn't valid"), false)
+    private fun invalid(): RemoteResult.Err =
+        RemoteResult.Err(GenError.Unsupported("This address isn't valid"), false)
 
     companion object {
         private const val LABEL = "OpenRouter"

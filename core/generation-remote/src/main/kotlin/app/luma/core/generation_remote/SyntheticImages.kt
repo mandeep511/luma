@@ -59,7 +59,18 @@ internal object SyntheticImages {
         deflater.end()
 
         val out = ByteArrayOutputStream()
-        out.write(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A))
+        out.write(
+            byteArrayOf(
+                0x89.toByte(),
+                'P'.code.toByte(),
+                'N'.code.toByte(),
+                'G'.code.toByte(),
+                0x0D,
+                0x0A,
+                0x1A,
+                0x0A,
+            )
+        )
         val ihdr = ByteArrayOutputStream()
         ihdr.writeInt(width)
         ihdr.writeInt(height)

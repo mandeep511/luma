@@ -25,9 +25,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * `POST {base}/images/edits` (multipart/form-data with repeated `image[]` parts, multi-reference).
  * Works for OpenAI itself and any server that speaks this shape (LocalAI, vLLM-Omni, shims).
  *
- * Dialect handling: `response_format` is never sent (GPT Image rejects it); `b64_json` is preferred,
- * `url` results are downloaded under the same host rules; `Authorization` is optional on LAN.
- * Custom servers never get assumed multi-reference support: user toggles or the probe decide.
+ * Dialect handling: `response_format` is never sent (GPT Image rejects it); `b64_json` is
+ * preferred, `url` results are downloaded under the same host rules; `Authorization` is optional on
+ * LAN. Custom servers never get assumed multi-reference support: user toggles or the probe decide.
  */
 internal class OpenAiCompatibleImages(private val http: RemoteHttp) : ImageApiAdapter {
 
@@ -37,15 +37,24 @@ internal class OpenAiCompatibleImages(private val http: RemoteHttp) : ImageApiAd
         return when (val r = http.exchange(endpoint, request, LABEL)) {
             is RemoteResult.Err -> r
             is RemoteResult.Ok -> {
-                val root = Wire.parse(r.value.text())
-                    ?: return RemoteResult.Err(GenError.BadResponse("Unreadable model list"), false)
+                val root =
+                    Wire.parse(r.value.text())
+                        ?: return RemoteResult.Err(
+                            GenError.BadResponse("Unreadable model list"),
+                            false,
+                        )
                 val official = isOfficial(endpoint)
                 val models =
                     root["data"].arr().orEmpty().mapNotNull { m ->
                         val id = m.obj()?.get("id").str() ?: return@mapNotNull null
                         if (official && !isOpenAiImageModel(id)) return@mapNotNull null
                         val model = ModelId(id)
-                        GenModel(model, id, capabilities(endpoint, model, null, CapabilityOverrides()), null)
+                        GenModel(
+                            model,
+                            id,
+                            capabilities(endpoint, model, null, CapabilityOverrides()),
+                            null,
+                        )
                     }
                 RemoteResult.Ok(models)
             }
@@ -66,7 +75,8 @@ internal class OpenAiCompatibleImages(private val http: RemoteHttp) : ImageApiAd
                     GenCapabilities(
                         textToImage = true,
                         imageEdit = true,
-                        // Docs show several `image[]` parts without a hard maximum. TODO(verify at build time).
+                        // Docs show several `image[]` parts without a hard maximum. TODO(verify at
+                        // build time).
                         maxReferenceImages = OPENAI_MAX_REFERENCES,
                         maskSupport = MaskSupport.PromptGuided,
                         maxOutputPixels = 8_294_400,
@@ -75,18 +85,41 @@ internal class OpenAiCompatibleImages(private val http: RemoteHttp) : ImageApiAd
                         providerWatermarks = false,
                     )
                 id == "dall-e-2" ->
-                    GenCapabilities(true, true, 1, MaskSupport.PromptGuided, 1024 * 1024, false, location, false)
-                else -> GenCapabilities(true, false, 0, MaskSupport.None, 1024 * 1792, false, location, false)
+                    GenCapabilities(
+                        true,
+                        true,
+                        1,
+                        MaskSupport.PromptGuided,
+                        1024 * 1024,
+                        false,
+                        location,
+                        false,
+                    )
+                else ->
+                    GenCapabilities(
+                        true,
+                        false,
+                        0,
+                        MaskSupport.None,
+                        1024 * 1792,
+                        false,
+                        location,
+                        false,
+                    )
             }
         }
         // Custom server: probe-and-remember plus the user's toggles (section 2.5).
         val probed = overrides.probed
-        val edits = overrides.editsDeclared || probed == MultiReferenceSupport.Works || probed == MultiReferenceSupport.Ignored
+        val edits =
+            overrides.editsDeclared ||
+                probed == MultiReferenceSupport.Works ||
+                probed == MultiReferenceSupport.Ignored
         val maxRefs =
             when {
                 !edits -> 0
                 probed == MultiReferenceSupport.Works -> CUSTOM_MULTI_REFERENCES
-                probed == MultiReferenceSupport.Ignored || probed == MultiReferenceSupport.NotSupported -> 1
+                probed == MultiReferenceSupport.Ignored ||
+                    probed == MultiReferenceSupport.NotSupported -> 1
                 overrides.severalDeclared -> CUSTOM_MULTI_REFERENCES
                 else -> 1
             }
@@ -147,27 +180,48 @@ internal class OpenAiCompatibleImages(private val http: RemoteHttp) : ImageApiAd
         }
     }
 
-    private suspend fun parseImage(endpoint: RemoteEndpoint, reply: HttpReply): RemoteResult<RemoteImage> {
-        val root = Wire.parse(reply.text())
-            ?: return RemoteResult.Err(GenError.BadResponse("Unreadable answer"), true)
-        val first = root["data"].arr()?.firstOrNull().obj()
-            ?: return RemoteResult.Err(GenError.BadResponse("The provider returned no image"), true)
+    private suspend fun parseImage(
+        endpoint: RemoteEndpoint,
+        reply: HttpReply,
+    ): RemoteResult<RemoteImage> {
+        val root =
+            Wire.parse(reply.text())
+                ?: return RemoteResult.Err(GenError.BadResponse("Unreadable answer"), true)
+        val first =
+            root["data"].arr()?.firstOrNull().obj()
+                ?: return RemoteResult.Err(
+                    GenError.BadResponse("The provider returned no image"),
+                    true,
+                )
         first["b64_json"].str()?.let { b64 ->
-            val bytes = RemoteHttp.decodeImage(b64)
-                ?: return RemoteResult.Err(GenError.BadResponse("The provider returned no usable image"), true)
+            val bytes =
+                RemoteHttp.decodeImage(b64)
+                    ?: return RemoteResult.Err(
+                        GenError.BadResponse("The provider returned no usable image"),
+                        true,
+                    )
             return Wire.image(bytes, null, documentedWatermark = false)
         }
-        val link = first["url"].str()
-            ?: return RemoteResult.Err(GenError.BadResponse("The provider returned no image"), true)
+        val link =
+            first["url"].str()
+                ?: return RemoteResult.Err(
+                    GenError.BadResponse("The provider returned no image"),
+                    true,
+                )
         if (link.startsWith("data:")) {
-            val bytes = RemoteHttp.decodeImage(link)
-                ?: return RemoteResult.Err(GenError.BadResponse("The provider returned no usable image"), true)
+            val bytes =
+                RemoteHttp.decodeImage(link)
+                    ?: return RemoteResult.Err(
+                        GenError.BadResponse("The provider returned no usable image"),
+                        true,
+                    )
             return Wire.image(bytes, null, documentedWatermark = false)
         }
         return when (val d = http.download(http.clientFor(endpoint), endpoint, link)) {
             is HttpOutcome.Failure -> RemoteResult.Err(d.error, true)
             is HttpOutcome.Reply ->
-                if (d.reply.isSuccessful) Wire.image(d.reply.body, null, documentedWatermark = false)
+                if (d.reply.isSuccessful)
+                    Wire.image(d.reply.body, null, documentedWatermark = false)
                 else RemoteResult.Err(GenError.BadResponse("Couldn't fetch the result"), true)
         }
     }

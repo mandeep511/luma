@@ -5,8 +5,8 @@ import java.security.MessageDigest
 
 /**
  * Result of one node for one asset. [digest] identifies the *output* (early cutoff, section 3.4);
- * [facts] are small gate inputs for dependents (`faces=3`, `texty=1`). Both persist in the
- * ledger's `out_digest` column as `digest|k=v,k=v`.
+ * [facts] are small gate inputs for dependents (`faces=3`, `texty=1`). Both persist in the ledger's
+ * `out_digest` column as `digest|k=v,k=v`.
  */
 public data class NodeOutput(
     val payloadRef: Long?,
@@ -14,17 +14,23 @@ public data class NodeOutput(
     val facts: Map<String, Int> = emptyMap(),
 ) {
     public fun encode(): String =
-        if (facts.isEmpty()) digest else digest + "|" + facts.entries.joinToString(",") { "${it.key}=${it.value}" }
+        if (facts.isEmpty()) digest
+        else digest + "|" + facts.entries.joinToString(",") { "${it.key}=${it.value}" }
 
     public companion object {
         public fun decodeFacts(encoded: String?): Map<String, Int> {
             if (encoded == null) return emptyMap()
             val bar = encoded.indexOf('|')
             if (bar < 0) return emptyMap()
-            return encoded.substring(bar + 1).split(',').mapNotNull { kv ->
-                val eq = kv.indexOf('=')
-                if (eq <= 0) null else kv.substring(0, eq) to (kv.substring(eq + 1).toIntOrNull() ?: 0)
-            }.toMap()
+            return encoded
+                .substring(bar + 1)
+                .split(',')
+                .mapNotNull { kv ->
+                    val eq = kv.indexOf('=')
+                    if (eq <= 0) null
+                    else kv.substring(0, eq) to (kv.substring(eq + 1).toIntOrNull() ?: 0)
+                }
+                .toMap()
         }
 
         public fun decodeDigest(encoded: String?): String? = encoded?.substringBefore('|')
@@ -32,8 +38,8 @@ public data class NodeOutput(
 }
 
 /**
- * One DAG node (section 3.1). A node runs only when a consumer needs it and its gate passes.
- * [gate] sees the facts of the node's inputs and returns a skip reason, or null to run.
+ * One DAG node (section 3.1). A node runs only when a consumer needs it and its gate passes. [gate]
+ * sees the facts of the node's inputs and returns a skip reason, or null to run.
  */
 public class NodeDef(
     public val id: String,
@@ -76,8 +82,8 @@ public object NodeKeys {
 public class DagStep(public val seeds: List<Seed>, public val skips: List<Pair<Seed, String>>)
 
 /**
- * Static per app version, instantiated lazily per asset. Only nodes with a registered executor
- * are part of the graph, so coverage can reach 100% on builds without (say) OCR.
+ * Static per app version, instantiated lazily per asset. Only nodes with a registered executor are
+ * part of the graph, so coverage can reach 100% on builds without (say) OCR.
  */
 public class AnalysisDag(
     nodes: List<NodeDef>,
@@ -99,7 +105,8 @@ public class AnalysisDag(
             for (i in n.inputs) nodes[i]?.let { want(it) }
         }
         for (n in nodes.values) if (n.space != null && n.space in spaces) want(n)
-        return wanted.mapNotNull { nodes[it] }
+        return wanted
+            .mapNotNull { nodes[it] }
             .filter { it.inputs.isEmpty() }
             .map { Seed(fp, it.id, NodeKeys.key(it, it.model?.let(versionOf), emptyList()), rank) }
     }
@@ -158,8 +165,19 @@ public class AnalysisDag(
         public fun standard(available: Set<String>, versionOf: (ModelId) -> String?): AnalysisDag {
             val all =
                 listOf(
-                    NodeDef(EMBED_IMAGE, ModelId("embedder.semantic"), 1, space = IndexSpace.Visual, streamWeight = 2.0),
-                    NodeDef(DETECT_OBJECTS, ModelId("detector.object"), 1, space = IndexSpace.Objects),
+                    NodeDef(
+                        EMBED_IMAGE,
+                        ModelId("embedder.semantic"),
+                        1,
+                        space = IndexSpace.Visual,
+                        streamWeight = 2.0,
+                    ),
+                    NodeDef(
+                        DETECT_OBJECTS,
+                        ModelId("detector.object"),
+                        1,
+                        space = IndexSpace.Objects,
+                    ),
                     NodeDef(DETECT_FACES, ModelId("detector.face"), 1, streamWeight = 1.0),
                     NodeDef(
                         EMBED_FACES,
@@ -167,7 +185,9 @@ public class AnalysisDag(
                         1,
                         inputs = listOf(DETECT_FACES),
                         space = IndexSpace.Faces,
-                        gate = { f -> if ((f[DETECT_FACES]?.get(FACT_FACES) ?: 0) > 0) null else "no_faces" },
+                        gate = { f ->
+                            if ((f[DETECT_FACES]?.get(FACT_FACES) ?: 0) > 0) null else "no_faces"
+                        },
                     ),
                     NodeDef(
                         OCR_LATIN,
@@ -175,7 +195,9 @@ public class AnalysisDag(
                         1,
                         inputs = listOf(EMBED_IMAGE),
                         space = IndexSpace.Text,
-                        gate = { f -> if ((f[EMBED_IMAGE]?.get(FACT_TEXTY) ?: 0) > 0) null else "not_texty" },
+                        gate = { f ->
+                            if ((f[EMBED_IMAGE]?.get(FACT_TEXTY) ?: 0) > 0) null else "not_texty"
+                        },
                     ),
                 )
             val kept = all.filter { it.id in available && it.inputs.all { i -> i in available } }
@@ -185,9 +207,9 @@ public class AnalysisDag(
 }
 
 /**
- * Decode-once fan-out (section 3.1): a decoded variant lives only until the last consumer
- * scheduled *in this pass* took it. Never holds a buffer waiting for a model that is not
- * resident; a later pass re-decodes or reuses the grid thumbnail instead.
+ * Decode-once fan-out (section 3.1): a decoded variant lives only until the last consumer scheduled
+ * *in this pass* took it. Never holds a buffer waiting for a model that is not resident; a later
+ * pass re-decodes or reuses the grid thumbnail instead.
  */
 public class DecodeCache<T : Any>(private val maxBytes: Long, private val release: (T) -> Unit) {
     private class Entry<T>(val value: T, val bytes: Long, var consumers: Int)
@@ -218,8 +240,7 @@ public class DecodeCache<T : Any>(private val maxBytes: Long, private val releas
     }
 
     /** Borrow for one consumer; call [done] after use. Null if not cached. */
-    @Synchronized
-    public fun borrow(key: String): T? = entries[key]?.value
+    @Synchronized public fun borrow(key: String): T? = entries[key]?.value
 
     @Synchronized
     public fun done(key: String) {

@@ -17,7 +17,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-/** Scheduling class on the Net lane (ml-runtime.md section 1; generation-providers.md section 2.6). */
+/**
+ * Scheduling class on the Net lane (ml-runtime.md section 1; generation-providers.md section 2.6).
+ */
 enum class NetPriority {
     /** C0 Interactive without a short deadline: a user started this one generation. */
     Interactive,
@@ -25,15 +27,21 @@ enum class NetPriority {
     Bulk,
 }
 
-/** `gen.outfit(<id>)` / `gen.item(<id>)`: a newer generation for the same target replaces the older. */
+/**
+ * `gen.outfit(<id>)` / `gen.item(<id>)`: a newer generation for the same target replaces the older.
+ */
 @JvmInline
 value class SupersessionKey(val value: String) {
     companion object {
         fun of(request: GenerationRequest): SupersessionKey {
-            request.outfitId?.let { return SupersessionKey("gen.outfit(${it.value})") }
-            val firstItem = request.inputs.firstNotNullOfOrNull { (it as? GenInput.GarmentCutout)?.item }
+            request.outfitId?.let {
+                return SupersessionKey("gen.outfit(${it.value})")
+            }
+            val firstItem =
+                request.inputs.firstNotNullOfOrNull { (it as? GenInput.GarmentCutout)?.item }
             return SupersessionKey(
-                if (firstItem != null) "gen.item(${firstItem.value})" else "gen.prompt(${request.prompt.hashCode()})"
+                if (firstItem != null) "gen.item(${firstItem.value})"
+                else "gen.prompt(${request.prompt.hashCode()})"
             )
         }
     }
@@ -45,11 +53,11 @@ class SupersededException : CancellationException("Replaced previous attempt")
 /**
  * The cloud branch of the ML runtime's Net lane: no accelerator, no residency, per-provider
  * concurrency (default from `ProviderLimits.maxConcurrency`), supersession by key and priority at
- * admission (interactive before bulk). Gesture safety is unaffected: nothing here touches the
- * main thread; uploads and downloads are not paused by governor modes (section 2.6).
+ * admission (interactive before bulk). Gesture safety is unaffected: nothing here touches the main
+ * thread; uploads and downloads are not paused by governor modes (section 2.6).
  *
  * TODO(ml): fold into the :core:ml Conductor's Net lane once it exposes one; the cutout re-encode
- * should then run as a governed Preprocess quantum on CPU-little.
+ *   should then run as a governed Preprocess quantum on CPU-little.
  */
 @SingleIn(AppScope::class)
 @Inject

@@ -7,8 +7,8 @@ import androidx.room3.PrimaryKey
 
 /**
  * Lazy side table: what the details pass read from inside the file, cached per [revision] so the
- * file is opened at most once per revision. [ok] = false records an unreadable file (so Details
- * can say so without retrying on every open).
+ * file is opened at most once per revision. [ok] = false records an unreadable file (so Details can
+ * say so without retrying on every open).
  */
 @Entity(tableName = "media_metadata")
 data class MediaMetadataEntity(

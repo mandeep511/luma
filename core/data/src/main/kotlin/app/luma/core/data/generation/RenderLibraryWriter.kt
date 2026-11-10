@@ -53,7 +53,8 @@ class RenderLibraryWriter(
                         )
                         put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
-                val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val collection =
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 val uri = resolver.insert(collection, values) ?: return@withContext null
                 try {
                     resolver.openOutputStream(uri)?.use { it.write(bytes) }
@@ -76,7 +77,9 @@ class RenderLibraryWriter(
             ?: Outcome.Failure(LumaError.Io("Saved; the library is still updating"))
     }
 
-    /** Waits briefly for the sync pass to catalog the new MediaStore row (key = MediaStore `_ID`). */
+    /**
+     * Waits briefly for the sync pass to catalog the new MediaStore row (key = MediaStore `_ID`).
+     */
     private suspend fun catalogIdOf(mediaStoreId: Long): MediaId? {
         val key = mediaStoreId.toString()
         repeat(40) {
@@ -85,7 +88,9 @@ class RenderLibraryWriter(
                     db.sourceDao()
                         .all()
                         .filter { it.kind == SourceKind.MediaStore.ordinal }
-                        .firstNotNullOfOrNull { src -> db.mediaDao().existing(src.id, listOf(key)).firstOrNull() }
+                        .firstNotNullOfOrNull { src ->
+                            db.mediaDao().existing(src.id, listOf(key)).firstOrNull()
+                        }
                 }
             if (found != null) return MediaId(found.id)
             delay(250)

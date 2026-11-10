@@ -150,7 +150,8 @@ object FrameTelemetry : MetricGroup("frame") {
     val total = counter("total", dim<UiScreen>(), dim<UiMode>(), writer = Writer.Affine)
     val missed = counter("missed", dim<UiScreen>(), dim<UiMode>(), writer = Writer.Affine)
     val frozen = counter("frozen", dim<UiScreen>(), dim<UiMode>(), writer = Writer.Affine)
-    val metricsDropped = counter("metrics_dropped", dim<UiScreen>(), dim<UiMode>(), writer = Writer.Affine)
+    val metricsDropped =
+        counter("metrics_dropped", dim<UiScreen>(), dim<UiMode>(), writer = Writer.Affine)
     val overrunUs =
         histogram(
             "overrun_us",
@@ -191,15 +192,39 @@ object FrameTelemetry : MetricGroup("frame") {
 object StartupTelemetry : MetricGroup("startup") {
     val count = counter("count", dim<StartType>())
     val appCreateUs =
-        histogram("app_create_us", MetricUnit.Micros, 1_000L..30_000_000L, dim<StartType>(), subBits = 2)
+        histogram(
+            "app_create_us",
+            MetricUnit.Micros,
+            1_000L..30_000_000L,
+            dim<StartType>(),
+            subBits = 2,
+        )
     val firstFrameUs =
-        histogram("first_frame_us", MetricUnit.Micros, 1_000L..30_000_000L, dim<StartType>(), subBits = 2)
+        histogram(
+            "first_frame_us",
+            MetricUnit.Micros,
+            1_000L..30_000_000L,
+            dim<StartType>(),
+            subBits = 2,
+        )
     val fullyDrawnUs =
-        histogram("fully_drawn_us", MetricUnit.Micros, 1_000L..30_000_000L, dim<StartType>(), subBits = 2)
+        histogram(
+            "fully_drawn_us",
+            MetricUnit.Micros,
+            1_000L..30_000_000L,
+            dim<StartType>(),
+            subBits = 2,
+        )
     val graphUs =
         histogram("graph_us", MetricUnit.Micros, 1_000L..30_000_000L, dim<StartType>(), subBits = 2)
     val dbOpenUs =
-        histogram("db_open_us", MetricUnit.Micros, 1_000L..30_000_000L, dim<StartType>(), subBits = 2)
+        histogram(
+            "db_open_us",
+            MetricUnit.Micros,
+            1_000L..30_000_000L,
+            dim<StartType>(),
+            subBits = 2,
+        )
 
     /** `ProfileVerifier` compilation status code. */
     val profileStatus = gauge("profile_status", MetricUnit.Count)
@@ -211,7 +236,13 @@ object StartupTelemetry : MetricGroup("startup") {
 object ExitTelemetry : MetricGroup("exit") {
     val reason = counter("reason", dim<ExitReason>(), dim<ProcessKind>())
     val pssAtDeathKib =
-        histogram("pss_at_death_kib", MetricUnit.Kib, 1_024L..8_388_608L, dim<ExitReason>(), subBits = 2)
+        histogram(
+            "pss_at_death_kib",
+            MetricUnit.Kib,
+            1_024L..8_388_608L,
+            dim<ExitReason>(),
+            subBits = 2,
+        )
 
     /** Protected events: `packed` = process ordinal, `a` = timestamp ms, `b` = pss kib. */
     val crash = event("crash", minLevel = Level.BASIC, protected = true)
@@ -240,10 +271,20 @@ object ProcTelemetry : MetricGroup("proc") {
 object ErrorTelemetry : MetricGroup("error") {
     val raised = counter("raised", dim<ErrDomain>(), dim<ErrCode>())
     val recovered = counter("recovered", dim<ErrDomain>(), dim<Strategy>())
-    val recoveryUs = histogram("recovery_us", MetricUnit.Micros, 100L..60_000_000L, dim<ErrDomain>(), subBits = 2)
+    val recoveryUs =
+        histogram(
+            "recovery_us",
+            MetricUnit.Micros,
+            100L..60_000_000L,
+            dim<ErrDomain>(),
+            subBits = 2,
+        )
 
-    /** Always kept, rate capped. `packed` = domain shl 8 or code, `a` = class hash, `b` = frames hash. */
-    val raisedEvent = event("raised", minLevel = Level.BASIC, protected = true)
+    /**
+     * Always kept, rate capped. `packed` = domain shl 8 or code, `a` = class hash, `b` = frames
+     * hash.
+     */
+    val raisedEvent = event("raised_event", minLevel = Level.BASIC, protected = true)
 
     fun raise(domain: ErrDomain, code: ErrCode) {
         raised.inc(domain, code)
@@ -268,7 +309,11 @@ object ErrorTelemetry : MetricGroup("error") {
             frames = frames * 31 + st[i].className.hashCode()
             frames = frames * 31 + st[i].methodName.hashCode()
         }
-        raisedEvent.emit((domain.ordinal.toLong() shl 8) or code.ordinal.toLong(), classHash, frames)
+        raisedEvent.emit(
+            (domain.ordinal.toLong() shl 8) or code.ordinal.toLong(),
+            classHash,
+            frames,
+        )
     }
 
     fun recovered(domain: ErrDomain, strategy: Strategy) = recovered.inc(domain, strategy)

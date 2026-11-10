@@ -5,9 +5,9 @@ import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineItem
 
 /**
- * Keyset page statements for folder, collection, favorite and person views. Row values
- * (`(key, id) < (?, ?)`) keep each page a single index range on the view's
- * `(owner, key, id)` index, so cost does not grow with depth. Statements are built once per shape.
+ * Keyset page statements for folder, collection, favorite and person views. Row values (`(key, id)
+ * < (?, ?)`) keep each page a single index range on the view's `(owner, key, id)` index, so cost
+ * does not grow with depth. Statements are built once per shape.
  */
 internal object PageSql {
     private const val CELL = "m.id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees"
@@ -107,7 +107,9 @@ internal object PageSql {
                 it.bindLong(2, limit.toLong())
             }
         } else {
-            RoomRawQuery("$PERSON AND (f.sort_key, f.media_id) < (?, ?) ORDER BY sort_key DESC, id DESC LIMIT ?") {
+            RoomRawQuery(
+                "$PERSON AND (f.sort_key, f.media_id) < (?, ?) ORDER BY sort_key DESC, id DESC LIMIT ?"
+            ) {
                 it.bindLong(1, personId)
                 it.bindLong(2, after.sortKey)
                 it.bindLong(3, after.id.value)

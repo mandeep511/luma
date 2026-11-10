@@ -22,7 +22,11 @@ data class UrlParts(val scheme: String, val host: String, val port: Int?) {
             val scheme = trimmed.substringBefore("://", "").lowercase()
             if (scheme != "http" && scheme != "https") return null
             val authority =
-                trimmed.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+                trimmed
+                    .substringAfter("://")
+                    .substringBefore('/')
+                    .substringBefore('?')
+                    .substringBefore('#')
             val hostPort = authority.substringAfterLast('@')
             if (hostPort.isEmpty()) return null
             return if (hostPort.startsWith("[")) {
@@ -47,9 +51,11 @@ class ProviderEndpoints(
     private val policy: GenerationPolicySource,
 ) {
     suspend fun endpoint(config: ProviderConfig): RemoteEndpoint {
-        val key = config.keyRef?.let { secrets.get(it.value) }?.takeIf { it.isNotEmpty() }?.let(::Secret)
+        val key =
+            config.keyRef?.let { secrets.get(it.value) }?.takeIf { it.isNotEmpty() }?.let(::Secret)
         val confirmed =
-            config.network == NetworkClass.Localhost || policy.provider(config.id).cleartextConfirmed
+            config.network == NetworkClass.Localhost ||
+                policy.provider(config.id).cleartextConfirmed
         return RemoteEndpoint(
             providerId = config.id,
             format = config.format,

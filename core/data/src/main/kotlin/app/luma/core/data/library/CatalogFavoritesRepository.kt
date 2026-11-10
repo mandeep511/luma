@@ -52,9 +52,12 @@ class CatalogFavoritesRepository(
 
     override suspend fun page(after: Favorite?, limit: Int): List<Favorite> =
         withContext(io) {
-            dao.favoritesPage(PageSql.favorites(after?.favoritedAtMillis, after?.mediaId?.value, limit)).map {
-                Favorite(MediaId(it.mediaId), it.favoritedAtMillis)
-            }
+            dao.favoritesPage(
+                    PageSql.favorites(after?.favoritedAtMillis, after?.mediaId?.value, limit)
+                )
+                .map {
+                    Favorite(MediaId(it.mediaId), it.favoritedAtMillis)
+                }
         }
 
     override suspend fun setFavorite(ids: List<MediaId>, favorite: Boolean): Outcome<Unit> =

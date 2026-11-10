@@ -12,7 +12,9 @@ object HostClassifier {
     enum class HostClass {
         /** `localhost`, `127.0.0.0/8`, `::1`. HTTP allowed. */
         Localhost,
-        /** RFC 1918, link-local, Tailscale CGNAT `100.64.0.0/10`, IPv6 ULA/link-local, `*.local`. */
+        /**
+         * RFC 1918, link-local, Tailscale CGNAT `100.64.0.0/10`, IPv6 ULA/link-local, `*.local`.
+         */
         Lan,
         /** Everything else, including unresolved plain hostnames. HTTPS only. */
         Public,
@@ -22,7 +24,9 @@ object HostClassifier {
         val host = rawHost.trim().lowercase().removePrefix("[").removeSuffix("]").removeSuffix(".")
         if (host.isEmpty()) return HostClass.Public
         if (host == "localhost" || host.endsWith(".localhost")) return HostClass.Localhost
-        parseIpv4(host)?.let { return classifyIpv4(it) }
+        parseIpv4(host)?.let {
+            return classifyIpv4(it)
+        }
         if (':' in host) return classifyIpv6(host)
         if (host.endsWith(".local")) return HostClass.Lan
         return HostClass.Public
@@ -37,7 +41,8 @@ object HostClassifier {
     fun networkClassOf(scheme: String, host: String): NetworkClass =
         when (classify(host)) {
             HostClass.Localhost -> NetworkClass.Localhost
-            HostClass.Lan -> if (scheme.equals("http", true)) NetworkClass.LanHttp else NetworkClass.PublicHttps
+            HostClass.Lan ->
+                if (scheme.equals("http", true)) NetworkClass.LanHttp else NetworkClass.PublicHttps
             HostClass.Public -> NetworkClass.PublicHttps
         }
 
@@ -70,13 +75,18 @@ object HostClassifier {
         val h = host.substringBefore('%') // zone id
         if (h == "::1" || h == "0:0:0:0:0:0:0:1") return HostClass.Localhost
         if (h.startsWith("::ffff:")) {
-            parseIpv4(h.removePrefix("::ffff:"))?.let { return classifyIpv4(it) }
+            parseIpv4(h.removePrefix("::ffff:"))?.let {
+                return classifyIpv4(it)
+            }
         }
         val first = h.substringBefore(':')
-        if (first.length != 4 || !first.all { it in '0'..'9' || it in 'a'..'f' }) return HostClass.Public
+        if (first.length != 4 || !first.all { it in '0'..'9' || it in 'a'..'f' })
+            return HostClass.Public
         return when {
             first.startsWith("fc") || first.startsWith("fd") -> HostClass.Lan // fc00::/7 ULA
-            first.startsWith("fe8") || first.startsWith("fe9") || first.startsWith("fea") ||
+            first.startsWith("fe8") ||
+                first.startsWith("fe9") ||
+                first.startsWith("fea") ||
                 first.startsWith("feb") -> HostClass.Lan // fe80::/10 link-local
             else -> HostClass.Public
         }

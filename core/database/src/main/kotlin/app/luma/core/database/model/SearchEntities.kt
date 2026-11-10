@@ -67,5 +67,4 @@ data class ExploreSpaceEntity(
 )
 
 /** Small durable key/value state owned by the data layer (consents, one-shot migrations). */
-@Entity(tableName = "kv_state")
-data class KvEntity(@PrimaryKey val key: String, val value: String)
+@Entity(tableName = "kv_state") data class KvEntity(@PrimaryKey val key: String, val value: String)

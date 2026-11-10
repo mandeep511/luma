@@ -32,8 +32,8 @@ public enum class AdjustParam {
  * decoder) -> [Rotate] -> [Flip] -> [Straighten] about the crop centre -> [Crop] -> [Adjust]s.
  * Neutral nodes are omitted. Serialized as JSON with discriminator `op` and these names: `rotate`,
  * `flip`, `straighten`, `crop`, `adjust` (the codec lives with the implementation in `:core:data`;
- * this module has no serialization plugin). Unknown node types decode to [Unsupported], and a recipe
- * containing one is never applied partially.
+ * this module has no serialization plugin). Unknown node types decode to [Unsupported], and a
+ * recipe containing one is never applied partially.
  */
 public sealed interface EditNode {
     /** Clockwise quarter turns, 0..3. */

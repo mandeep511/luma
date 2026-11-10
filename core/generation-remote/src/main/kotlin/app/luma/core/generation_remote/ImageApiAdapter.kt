@@ -32,7 +32,8 @@ internal interface ImageApiAdapter {
     suspend fun listModels(endpoint: RemoteEndpoint): RemoteResult<List<GenModel>>
 
     /** Account balance where the API offers it (OpenRouter `/key`); else Ok(null). */
-    suspend fun account(endpoint: RemoteEndpoint): RemoteResult<AccountInfo?> = RemoteResult.Ok(null)
+    suspend fun account(endpoint: RemoteEndpoint): RemoteResult<AccountInfo?> =
+        RemoteResult.Ok(null)
 
     fun capabilities(
         endpoint: RemoteEndpoint,
@@ -65,14 +66,19 @@ internal suspend fun RemoteHttp.exchange(
         is HttpOutcome.Failure -> RemoteResult.Err(out.error, out.uploadCompleted)
         is HttpOutcome.Reply ->
             if (out.reply.isSuccessful) RemoteResult.Ok(out.reply)
-            else RemoteResult.Err(RemoteHttp.mapHttpError(endpoint.format, label, out.reply), out.uploadCompleted)
+            else
+                RemoteResult.Err(
+                    RemoteHttp.mapHttpError(endpoint.format, label, out.reply),
+                    out.uploadCompleted,
+                )
     }
 
 internal fun JsonElement?.obj(): JsonObject? = this as? JsonObject
 
 internal fun JsonElement?.arr(): JsonArray? = this as? JsonArray
 
-internal fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+internal fun JsonElement?.str(): String? =
+    (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
 /** Number or numeric string (OpenRouter prices are strings). */
 internal fun JsonElement?.num(): Double? {
@@ -84,7 +90,10 @@ internal fun JsonElement?.long(): Long? = (this as? JsonPrimitive)?.longOrNull
 
 /** Shared helpers for adapters. */
 internal object Wire {
-    val json: Json = Json { ignoreUnknownKeys = true; isLenient = true }
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     fun url(endpoint: RemoteEndpoint, path: String): HttpUrl? =
         (endpoint.baseUrl.trimEnd('/') + "/" + path.trimStart('/')).toHttpUrlOrNull()
@@ -103,15 +112,25 @@ internal object Wire {
         return builder
     }
 
-    fun parse(text: String): JsonObject? =
-        runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+    fun parse(text: String): JsonObject? = runCatching {
+        json.parseToJsonElement(text) as? JsonObject
+    }
+        .getOrNull()
 
-    fun usdToMicros(usd: Double?): Long? = usd?.takeIf { it >= 0 && it.isFinite() }?.let { (it * 1_000_000).toLong() }
+    fun usdToMicros(usd: Double?): Long? =
+        usd?.takeIf { it >= 0 && it.isFinite() }?.let { (it * 1_000_000).toLong() }
 
     /** Builds the returned image after validating magic bytes and size (untrusted input). */
-    fun image(bytes: ByteArray, costMicros: Long?, documentedWatermark: Boolean): RemoteResult<RemoteImage> {
+    fun image(
+        bytes: ByteArray,
+        costMicros: Long?,
+        documentedWatermark: Boolean,
+    ): RemoteResult<RemoteImage> {
         if (!RemoteHttp.isSaneImage(bytes)) {
-            return RemoteResult.Err(GenError.BadResponse("The provider returned no usable image"), true)
+            return RemoteResult.Err(
+                GenError.BadResponse("The provider returned no usable image"),
+                true,
+            )
         }
         val info = ImageHeaders.read(bytes)!!
         return RemoteResult.Ok(

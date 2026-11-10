@@ -27,7 +27,9 @@ class ExitRecord(
     val importance: Int,
 )
 
-/** Subscribers read exits from the single reader, so an exit is never processed twice (section 7). */
+/**
+ * Subscribers read exits from the single reader, so an exit is never processed twice (section 7).
+ */
 fun interface ExitListener {
     fun onExits(exits: List<ExitRecord>)
 }
@@ -80,7 +82,12 @@ class ExitInfoReader(private val context: Context, private val root: File) {
                 }
                 ExitReason.NativeCrash -> {
                     ExitTelemetry.nativeCrash.emit(proc.ordinal.toLong(), i.timestamp, i.pss)
-                    writeArtifact("native_crash", proc, i, "description=${i.description.orEmpty()}\n")
+                    writeArtifact(
+                        "native_crash",
+                        proc,
+                        i,
+                        "description=${i.description.orEmpty()}\n",
+                    )
                 }
                 ExitReason.Crash -> {
                     if (crashArtifactSkipped && proc == ProcessKind.Ui) {
@@ -107,7 +114,9 @@ class ExitInfoReader(private val context: Context, private val root: File) {
         return stream.use { mainThreadSection(it.readNBytesCapped(256 * 1024)) }
     }
 
-    /** Keeps the `"main"` thread block (at most 32 frames); everything else in the trace is dropped. */
+    /**
+     * Keeps the `"main"` thread block (at most 32 frames); everything else in the trace is dropped.
+     */
     private fun mainThreadSection(trace: String): String {
         val lines = trace.lines()
         val start = lines.indexOfFirst { it.startsWith("\"main\"") }
@@ -126,7 +135,12 @@ class ExitInfoReader(private val context: Context, private val root: File) {
         return sb.toString()
     }
 
-    private fun writeArtifact(kind: String, proc: ProcessKind, i: ApplicationExitInfo, body: String) {
+    private fun writeArtifact(
+        kind: String,
+        proc: ProcessKind,
+        i: ApplicationExitInfo,
+        body: String,
+    ) {
         CrashArtifacts.write(root, kind, proc.name.lowercase(), "main", i.timestamp, body)
     }
 
@@ -181,9 +195,9 @@ object CrashArtifacts {
 
 /**
  * The crash path (telemetry.md section 4). An `UncaughtExceptionHandler` writes the crash record
- * into a pre-mapped 64 KB `crash.mmap`: dirty mmap pages survive process death, so there is no
- * file open, no flush and no syscall on the crash path beyond the stores themselves. The record is
- * the class-name chain plus frames (class, method, file, line) and **never the message**, because
+ * into a pre-mapped 64 KB `crash.mmap`: dirty mmap pages survive process death, so there is no file
+ * open, no flush and no syscall on the crash path beyond the stores themselves. The record is the
+ * class-name chain plus frames (class, method, file, line) and **never the message**, because
  * exception messages routinely contain file paths. It chains to the previous handler afterwards.
  *
  * On the next start [recover] converts the record to a scrubbed `crash/` artifact and a protected

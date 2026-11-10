@@ -19,18 +19,29 @@ class ResidencyManagerTest {
     private val clock = MonoClock { now }
 
     private fun manager(budget: Long, singleHeavy: Boolean = false): ResidencyManager {
-        val m = ResidencyManager(FakeModelHost(Burner.Delay), UsePredictor(clock), budget, singleHeavy)
-        m.register(FakeModels.descriptor(ModelId("a"), 400, Lane.CpuLittle, loadMs = 500))
-        m.register(FakeModels.descriptor(ModelId("b"), 400, Lane.CpuLittle, loadMs = 20))
-        m.register(FakeModels.descriptor(ModelId("c"), 400, Lane.CpuLittle, loadMs = 20))
+        val m =
+            ResidencyManager(FakeModelHost(Burner.Delay), UsePredictor(clock), budget, singleHeavy)
+        m.register(costedDescriptor("a", 500))
+        m.register(costedDescriptor("b", 20))
+        m.register(costedDescriptor("c", 20))
         return m
+    }
+
+    // These models differ in the cost of recreating Hot state, the actual eviction step.
+    private fun costedDescriptor(id: String, loadMs: Long): ModelDescriptor {
+        val descriptor = FakeModels.descriptor(ModelId(id), 400, Lane.CpuLittle, loadMs)
+        descriptor.climbNanos[ResidencyLevel.AccelResident.ordinal] = loadMs * 1_000_000L
+        return descriptor
     }
 
     private fun climb(m: ResidencyManager, id: String) {
         val model = ModelId(id)
         while (m.levelOf(model) != ResidencyLevel.Hot) {
             val next = ResidencyLevel.entries[m.levelOf(model).ordinal + 1]
-            assertEquals(Reservation.Granted, m.reserve(model, next, now, interactive = false, hintOnly = false))
+            assertEquals(
+                Reservation.Granted,
+                m.reserve(model, next, now, interactive = false, hintOnly = false),
+            )
             m.commitUp(model, next)
         }
     }
@@ -52,15 +63,38 @@ class ResidencyManagerTest {
         val m = manager(500 * mb)
         climb(m, "a")
         val lease = m.pin(ModelId("a"))
-        val r = m.reserve(ModelId("b"), ResidencyLevel.Mapped, now, interactive = false, hintOnly = false)
+        val r =
+            m.reserve(
+                ModelId("b"),
+                ResidencyLevel.Mapped,
+                now,
+                interactive = false,
+                hintOnly = false,
+            )
         assertEquals(Reservation.Granted, r) // Mapped b fits next to Hot a? 400 + 100 = 500
         m.commitUp(ModelId("b"), ResidencyLevel.Mapped)
-        val r2 = m.reserve(ModelId("b"), ResidencyLevel.Prepared, now, interactive = true, hintOnly = false)
+        val r2 =
+            m.reserve(
+                ModelId("b"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = true,
+                hintOnly = false,
+            )
         assertTrue(r2 is Reservation.NoRoom)
         assertTrue("C0 asks the holder to checkpoint", lease.revokeRequested)
         assertEquals(ResidencyLevel.Hot, m.levelOf(ModelId("a")))
         lease.close()
-        assertEquals(Reservation.Granted, m.reserve(ModelId("b"), ResidencyLevel.Prepared, now, interactive = true, hintOnly = false))
+        assertEquals(
+            Reservation.Granted,
+            m.reserve(
+                ModelId("b"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = true,
+                hintOnly = false,
+            ),
+        )
     }
 
     @Test
@@ -68,7 +102,14 @@ class ResidencyManagerTest {
         val m = manager(450 * mb)
         climb(m, "a")
         m.pin(ModelId("a"))
-        val r = m.reserve(ModelId("c"), ResidencyLevel.Prepared, now, interactive = false, hintOnly = true)
+        val r =
+            m.reserve(
+                ModelId("c"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = true,
+            )
         assertTrue(r is Reservation.NoRoom)
     }
 
@@ -85,7 +126,13 @@ class ResidencyManagerTest {
     fun budgetFormula() {
         val r = MemoryReading(totalMem = 12_000 * mb, availMem = 6_000 * mb, threshold = 500 * mb)
         assertEquals(1_800 * mb, MemoryBudget.compute(r))
-        val tight = MemoryReading(totalMem = 4_000 * mb, availMem = 900 * mb, threshold = 300 * mb, lmkPenalty = 0.7f)
+        val tight =
+            MemoryReading(
+                totalMem = 4_000 * mb,
+                availMem = 900 * mb,
+                threshold = 300 * mb,
+                lmkPenalty = 0.7f,
+            )
         // dynamic = 900 - 300 - 200 - 90 = 310 MB < 320 MB tier cap, x 0.7
         assertEquals((310 * mb * 0.7f).toLong(), MemoryBudget.compute(tight))
     }
@@ -154,8 +201,10 @@ class DagTest {
     private var faceVersion = "yunet@1"
     private val dag =
         AnalysisDag.standard(
-            setOf(AnalysisDag.EMBED_IMAGE, AnalysisDag.DETECT_FACES, AnalysisDag.EMBED_FACES),
-        ) { id -> if (id.value == "detector.face") faceVersion else "v1" }
+            setOf(AnalysisDag.EMBED_IMAGE, AnalysisDag.DETECT_FACES, AnalysisDag.EMBED_FACES)
+        ) { id ->
+            if (id.value == "detector.face") faceVersion else "v1"
+        }
     private val fp = ContentFp("ff")
 
     @Test
@@ -167,19 +216,35 @@ class DagTest {
 
     @Test
     fun gateSkipsAndEarlyCutoffKeepsDownstreamKeys() = runTest {
-        val none = dag.onComplete(fp, AnalysisDag.DETECT_FACES, NodeOutput(null, "d0", mapOf("faces" to 0)), 0) { _, _ -> null }
+        val none =
+            dag.onComplete(
+                fp,
+                AnalysisDag.DETECT_FACES,
+                NodeOutput(null, "d0", mapOf("faces" to 0)),
+                0,
+            ) { _, _ ->
+                null
+            }
         assertTrue(none.seeds.isEmpty())
         assertEquals("no_faces", none.skips.single().second)
 
         val out = NodeOutput(null, "boxes-digest", mapOf("faces" to 2))
-        val k1 = dag.onComplete(fp, AnalysisDag.DETECT_FACES, out, 0) { _, _ -> null }.seeds.single().nodeKey
+        val k1 =
+            dag.onComplete(fp, AnalysisDag.DETECT_FACES, out, 0) { _, _ -> null }
+                .seeds
+                .single()
+                .nodeKey
         // Detector upgrade: its own key changes...
         val before = dag.rootSeeds(fp, 0, setOf(IndexSpace.Faces)).single().nodeKey
         faceVersion = "yunet@2"
         val after = dag.rootSeeds(fp, 0, setOf(IndexSpace.Faces)).single().nodeKey
         assertNotEquals(before, after)
         // ...but an identical output digest leaves the face-embedding key (and result) untouched.
-        val k2 = dag.onComplete(fp, AnalysisDag.DETECT_FACES, out, 0) { _, _ -> null }.seeds.single().nodeKey
+        val k2 =
+            dag.onComplete(fp, AnalysisDag.DETECT_FACES, out, 0) { _, _ -> null }
+                .seeds
+                .single()
+                .nodeKey
         assertEquals(k1, k2)
     }
 

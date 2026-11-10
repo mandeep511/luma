@@ -38,17 +38,22 @@ object MlProcessMode {
     private const val PREFS = "luma_ml_mode"
     private const val KEY = "in_process"
 
-    fun inProcess(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+    fun inProcess(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
 
     /** Takes effect on next app start. */
     fun setInProcess(context: Context, value: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, value).apply()
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY, value)
+            .apply()
     }
 }
 
 /**
- * DI. Requires an [AssetRefResolver] binding (implemented by :core:data over the catalog).
- * Nothing connects at graph creation: the binding is created on first use.
+ * DI. Requires an [AssetRefResolver] binding (implemented by :core:data over the catalog). Nothing
+ * connects at graph creation: the binding is created on first use.
  */
 @BindingContainer
 @ContributesTo(AppScope::class)
@@ -65,7 +70,8 @@ object MlProviders {
 }
 
 /** Single-process fallback: the same runtime behind a direct call instead of Binder. */
-class LocalMlConnection(private val host: MlHost, private val resolver: AssetRefResolver) : MlConnection {
+class LocalMlConnection(private val host: MlHost, private val resolver: AssetRefResolver) :
+    MlConnection {
     private val rt = host.runtime
 
     private suspend fun prefill(task: MlTask<*>) {
@@ -74,12 +80,21 @@ class LocalMlConnection(private val host: MlHost, private val resolver: AssetRef
         host.ready.await()
     }
 
-    override suspend fun <R> run(task: MlTask<R>, priority: Priority, deadline: Duration?, supersede: SupersessionKey?): MlResult<R> {
+    override suspend fun <R> run(
+        task: MlTask<R>,
+        priority: Priority,
+        deadline: Duration?,
+        supersede: SupersessionKey?,
+    ): MlResult<R> {
         prefill(task)
         return rt.run(task, priority, deadline, supersede)
     }
 
-    override fun <R> stream(task: MlTask<R>, priority: Priority, supersede: SupersessionKey?): Flow<Partial<R>> = flow {
+    override fun <R> stream(
+        task: MlTask<R>,
+        priority: Priority,
+        supersede: SupersessionKey?,
+    ): Flow<Partial<R>> = flow {
         prefill(task)
         rt.stream(task, priority, supersede).collect { emit(it) }
     }
@@ -93,6 +108,9 @@ class LocalMlConnection(private val host: MlHost, private val resolver: AssetRef
 
     override fun coverage(space: IndexSpace): StateFlow<Coverage> = rt.coverage(space)
 
+    override suspend fun imageVectorPage(after: app.luma.core.ml.api.ImageVectorCursor): app.luma.core.ml.api.ImageVectorPage? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { host.imageVectorPage(after) }
+
     override val state: StateFlow<RuntimeState>
         get() = rt.state
 
@@ -100,11 +118,15 @@ class LocalMlConnection(private val host: MlHost, private val resolver: AssetRef
 
     override suspend fun forget(assets: List<AssetId>) = rt.forget(assets)
 
-    override suspend fun setHidden(assets: List<AssetId>, hidden: Boolean) = rt.setHidden(assets, hidden)
+    override suspend fun setHidden(assets: List<AssetId>, hidden: Boolean) =
+        rt.setHidden(assets, hidden)
 
     override suspend fun setBulkPaused(paused: Boolean) = rt.setBulkPaused(paused)
 
-    override suspend fun setIndexPolicy(policy: IndexPolicy) = rt.setIndexPolicy(policy)
+    override suspend fun setIndexPolicy(policy: IndexPolicy) {
+        host.ready.await()
+        rt.setIndexPolicy(policy)
+    }
 
     override suspend fun openBulkWindow(context: BulkContext): Long = rt.openBulkWindow(context)
 

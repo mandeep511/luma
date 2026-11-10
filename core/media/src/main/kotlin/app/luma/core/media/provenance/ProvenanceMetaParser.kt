@@ -42,10 +42,10 @@ enum class ContainerFormat {
 }
 
 /**
- * Walks container structure only: JPEG marker segments up to SOS, PNG chunks before IDAT,
- * top-level ISO-BMFF boxes, RIFF/WebP chunks. Pixel data is never read. Reads are bounded by
- * [maxSegmentBytes] per metadata segment and [maxTotalBytes] overall, so a hostile file cannot
- * make the pass allocate or read without limit. Pure JVM; the caller supplies the stream.
+ * Walks container structure only: JPEG marker segments up to SOS, PNG chunks before IDAT, top-level
+ * ISO-BMFF boxes, RIFF/WebP chunks. Pixel data is never read. Reads are bounded by
+ * [maxSegmentBytes] per metadata segment and [maxTotalBytes] overall, so a hostile file cannot make
+ * the pass allocate or read without limit. Pure JVM; the caller supplies the stream.
  */
 class ProvenanceMetaParser(
     private val maxSegmentBytes: Int = 1 shl 20,
@@ -122,11 +122,13 @@ class ProvenanceMetaParser(
     private fun jpegApp1(bytes: ByteArray, acc: Acc) {
         when {
             bytes.startsWithAscii("Exif\u0000\u0000") -> tiff(bytes, 6, acc)
-            bytes.startsWithAscii(XMP_NS) -> xmp(String(bytes, XMP_NS.length, bytes.size - XMP_NS.length, Charsets.UTF_8), acc)
+            bytes.startsWithAscii(XMP_NS) ->
+                xmp(String(bytes, XMP_NS.length, bytes.size - XMP_NS.length, Charsets.UTF_8), acc)
             bytes.startsWithAscii(XMP_EXT_NS) -> {
                 // Extended XMP: 32-byte GUID + 4 + 4 offsets, then a chunk of the packet.
                 val start = XMP_EXT_NS.length + 40
-                if (bytes.size > start) xmp(String(bytes, start, bytes.size - start, Charsets.UTF_8), acc)
+                if (bytes.size > start)
+                    xmp(String(bytes, start, bytes.size - start, Charsets.UTF_8), acc)
             }
         }
     }
@@ -142,15 +144,20 @@ class ProvenanceMetaParser(
             }
         fun u16(o: Int): Int =
             if (o + 2 > b.size) -1
-            else if (little) (b[o].u8()) or (b[o + 1].u8() shl 8) else (b[o].u8() shl 8) or b[o + 1].u8()
+            else if (little) (b[o].u8()) or (b[o + 1].u8() shl 8)
+            else (b[o].u8() shl 8) or b[o + 1].u8()
         fun u32(o: Int): Long =
             if (o + 4 > b.size) -1
             else if (little)
-                (b[o].u8().toLong()) or (b[o + 1].u8().toLong() shl 8) or
-                    (b[o + 2].u8().toLong() shl 16) or (b[o + 3].u8().toLong() shl 24)
+                (b[o].u8().toLong()) or
+                    (b[o + 1].u8().toLong() shl 8) or
+                    (b[o + 2].u8().toLong() shl 16) or
+                    (b[o + 3].u8().toLong() shl 24)
             else
-                (b[o].u8().toLong() shl 24) or (b[o + 1].u8().toLong() shl 16) or
-                    (b[o + 2].u8().toLong() shl 8) or b[o + 3].u8().toLong()
+                (b[o].u8().toLong() shl 24) or
+                    (b[o + 1].u8().toLong() shl 16) or
+                    (b[o + 2].u8().toLong() shl 8) or
+                    b[o + 3].u8().toLong()
         val ifd = u32(base + 4)
         if (ifd < 0 || base + ifd + 2 > b.size) return
         val entries = u16(base + ifd.toInt())
@@ -164,7 +171,8 @@ class ProvenanceMetaParser(
             if (type != 2 || count <= 0 || count > 4096) continue // ASCII only
             val valueOffset = if (count <= 4) e + 8 else base + u32(e + 8).toInt()
             if (valueOffset < 0 || valueOffset + count > b.size) continue
-            val text = String(b, valueOffset, count.toInt(), Charsets.ISO_8859_1).trimEnd('\u0000').trim()
+            val text =
+                String(b, valueOffset, count.toInt(), Charsets.ISO_8859_1).trimEnd('\u0000').trim()
             if (text.isEmpty()) continue
             when (tag) {
                 0x0131 -> acc.software = text.take(128)
@@ -174,10 +182,14 @@ class ProvenanceMetaParser(
     }
 
     private fun xmp(packet: String, acc: Acc) {
-        XmpFields.value(packet, "Iptc4xmpExt:DigitalSourceType")?.let { acc.sourceType = it.substringAfterLast('/') }
+        XmpFields.value(packet, "Iptc4xmpExt:DigitalSourceType")?.let {
+            acc.sourceType = it.substringAfterLast('/')
+        }
         if (acc.sourceType == null) {
             // Some writers use the plain property name without the IPTC prefix.
-            XmpFields.value(packet, "DigitalSourceType")?.let { acc.sourceType = it.substringAfterLast('/') }
+            XmpFields.value(packet, "DigitalSourceType")?.let {
+                acc.sourceType = it.substringAfterLast('/')
+            }
         }
         XmpFields.value(packet, "xmp:CreatorTool")?.let { acc.creatorTool = it.take(128) }
     }
@@ -193,7 +205,9 @@ class ProvenanceMetaParser(
                 val type = String(r.readExact(4), Charsets.ISO_8859_1)
                 if (type == "IDAT" || type == "IEND") break
                 when (type) {
-                    "tEXt", "iTXt", "zTXt" -> {
+                    "tEXt",
+                    "iTXt",
+                    "zTXt" -> {
                         val bytes = r.readBounded(len.toInt(), maxSegmentBytes)
                         if (bytes != null) pngText(type, bytes, acc) else r.skipFully(len)
                     }
@@ -272,7 +286,8 @@ class ProvenanceMetaParser(
                 when (fourcc) {
                     "XMP " -> {
                         val bytes = s.readBounded(len.toInt(), maxSegmentBytes)
-                        if (bytes != null) xmp(String(bytes, Charsets.UTF_8), acc) else s.skipFully(len)
+                        if (bytes != null) xmp(String(bytes, Charsets.UTF_8), acc)
+                        else s.skipFully(len)
                         s.skipFully(padded - len)
                     }
                     "EXIF" -> {
@@ -334,8 +349,13 @@ class ProvenanceMetaParser(
                             val start = text.indexOf("<x:xmpmeta")
                             if (start >= 0) {
                                 val end = text.indexOf("</x:xmpmeta>", start)
-                                val packet = if (end > start) text.substring(start, end) else text.substring(start)
-                                xmp(String(packet.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8), acc)
+                                val packet =
+                                    if (end > start) text.substring(start, end)
+                                    else text.substring(start)
+                                xmp(
+                                    String(packet.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8),
+                                    acc,
+                                )
                             }
                             if (text.contains("c2pa")) acc.c2pa = true
                         } else {
@@ -410,7 +430,8 @@ class ProvenanceMetaParser(
             return out
         }
 
-        fun readBounded(len: Int, cap: Int): ByteArray? = if (len < 0 || len > cap) null else readExact(len)
+        fun readBounded(len: Int, cap: Int): ByteArray? =
+            if (len < 0 || len > cap) null else readExact(len)
 
         fun skipFully(n: Long) {
             if (n <= 0) return
@@ -430,7 +451,9 @@ class ProvenanceMetaParser(
 
         fun readU32Le(): Long {
             val b = readExact(4)
-            return (b[0].u8().toLong()) or (b[1].u8().toLong() shl 8) or (b[2].u8().toLong() shl 16) or
+            return (b[0].u8().toLong()) or
+                (b[1].u8().toLong() shl 8) or
+                (b[2].u8().toLong() shl 16) or
                 (b[3].u8().toLong() shl 24)
         }
     }
@@ -463,7 +486,8 @@ class ProvenanceMetaParser(
             return out
         }
 
-        fun readBounded(len: Int, cap: Int): ByteArray? = if (len < 0 || len > cap) null else readExact(len)
+        fun readBounded(len: Int, cap: Int): ByteArray? =
+            if (len < 0 || len > cap) null else readExact(len)
 
         fun skipFully(n: Long) {
             var left = n
@@ -476,7 +500,9 @@ class ProvenanceMetaParser(
 
         fun readU32Be(): Long {
             val b = readExact(4)
-            return (b[0].u8().toLong() shl 24) or (b[1].u8().toLong() shl 16) or (b[2].u8().toLong() shl 8) or
+            return (b[0].u8().toLong() shl 24) or
+                (b[1].u8().toLong() shl 16) or
+                (b[2].u8().toLong() shl 8) or
                 b[3].u8().toLong()
         }
 
@@ -495,8 +521,22 @@ class ProvenanceMetaParser(
         /** C2PA manifest-store uuid box for BMFF: d8fec3d6-1b0e-483c-9297-5828877ec481. */
         private val C2PA_UUID =
             byteArrayOf(
-                0xD8.toByte(), 0xFE.toByte(), 0xC3.toByte(), 0xD6.toByte(), 0x1B, 0x0E, 0x48, 0x3C,
-                0x92.toByte(), 0x97.toByte(), 0x58, 0x28, 0x87.toByte(), 0x7E, 0xC4.toByte(), 0x81.toByte(),
+                0xD8.toByte(),
+                0xFE.toByte(),
+                0xC3.toByte(),
+                0xD6.toByte(),
+                0x1B,
+                0x0E,
+                0x48,
+                0x3C,
+                0x92.toByte(),
+                0x97.toByte(),
+                0x58,
+                0x28,
+                0x87.toByte(),
+                0x7E,
+                0xC4.toByte(),
+                0x81.toByte(),
             )
 
         private fun Byte.u8(): Int = toInt() and 0xFF
@@ -529,6 +569,7 @@ class ProvenanceMetaParser(
             return -1
         }
 
-        private fun ByteArray.indexOf(value: Int, from: Int = 0): Int = indexOf(value.toByte(), from)
+        private fun ByteArray.indexOf(value: Int, from: Int = 0): Int =
+            indexOf(value.toByte(), from)
     }
 }

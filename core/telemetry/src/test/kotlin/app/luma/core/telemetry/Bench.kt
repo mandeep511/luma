@@ -183,7 +183,8 @@ fun main() {
         }
     }
 
-    // The frame-listener callback body (docs/architecture/telemetry.md section 11.2: <= 5 us, 0 alloc)
+    // The frame-listener callback body (docs/architecture/telemetry.md section 11.2: <= 5 us, 0
+    // alloc)
     // and the live rings, on one thread standing in for luma-signals.
     Telemetry.start(
         app.luma.core.telemetry.catalog.standardGroups,
@@ -206,7 +207,15 @@ fun main() {
             app.luma.core.telemetry.live.LiveRings.frames.record(it.toLong() and 0xFFFF, 0L, 0x0101)
         }
         bench("LaneRing.record (Full)", "<= 10 ns", ops = 10_000_000) {
-            app.luma.core.telemetry.live.LiveRings.lanes.record(it.toLong(), 800L, 1, 2, 3, 4, it.toLong())
+            app.luma.core.telemetry.live.LiveRings.lanes.record(
+                it.toLong(),
+                800L,
+                1,
+                2,
+                3,
+                4,
+                it.toLong(),
+            )
         }
         val live = Telemetry.live()!!
         val snap = live.newSnapshot()

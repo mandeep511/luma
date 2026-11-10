@@ -36,7 +36,9 @@ internal class Harness(
     val predictor = UsePredictor(clock)
     val residency = ResidencyManager(host, predictor, budgetBytes)
     val executor = FakeTaskExecutor(Burner.Delay, embedLanes = embedLanes)
-    val bulk = bulkNodes.map { (node, lane) -> FakeBulkExecutor(node, lane, Burner.Delay, perItemNanos) }
+    val bulk = bulkNodes.map { (node, lane) ->
+        FakeBulkExecutor(node, lane, Burner.Delay, perItemNanos)
+    }
 
     val runtime: MlRuntime
 
@@ -65,14 +67,28 @@ internal class Harness(
     }
 
     fun power(charging: Boolean, battery: Int = 100) {
-        runtime.onSystem(SystemSignal.Power(charging, battery, powerSave = false, deviceIdle = false))
+        runtime.onSystem(
+            SystemSignal.Power(charging, battery, powerSave = false, deviceIdle = false)
+        )
     }
 
     fun processed(): Int = bulk.sumOf { it.processed.size }
 
     companion object {
         fun ref(id: Long): AssetRef =
-            AssetRef(AssetId(id), "content://media/$id", 1, 1000 + id, 0, 0, "image/jpeg", null, false, 4000, 3000)
+            AssetRef(
+                AssetId(id),
+                "content://media/$id",
+                1,
+                1000 + id,
+                0,
+                0,
+                "image/jpeg",
+                null,
+                false,
+                4000,
+                3000,
+            )
 
         fun plan(n: Int, spaces: Set<IndexSpace> = setOf(IndexSpace.Visual)): BulkPlan =
             BulkPlan((1..n).map { BulkItem(ref(it.toLong()), it) }, spaces, BulkOrigin.FirstIndex)

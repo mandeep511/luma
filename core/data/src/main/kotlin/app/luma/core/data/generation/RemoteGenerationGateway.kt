@@ -35,8 +35,8 @@ interface RemoteGenerationGateway {
 
     /**
      * Capabilities of [model] on [endpoint]. Pure (no I/O): uses [discovered] (from the last
-     * [listModels]) and [overrides] (probe results and the user's "accepts several images"
-     * toggles for custom servers). Never assumes multi-reference support.
+     * [listModels]) and [overrides] (probe results and the user's "accepts several images" toggles
+     * for custom servers). Never assumes multi-reference support.
      */
     fun capabilities(
         endpoint: RemoteEndpoint,
@@ -72,12 +72,16 @@ interface RemoteGenerationGateway {
 class RemoteEndpoint(
     val providerId: ProviderId,
     val format: ApiFormat,
-    /** `https://api.openai.com/v1`, `https://openrouter.ai/api/v1`, `http://192.168.1.20:8080/v1`. */
+    /**
+     * `https://api.openai.com/v1`, `https://openrouter.ai/api/v1`, `http://192.168.1.20:8080/v1`.
+     */
     val baseUrl: String,
     val network: NetworkClass,
     /** Null for keyless LAN/localhost servers. */
     val apiKey: Secret?,
-    /** The user confirmed "This is a server on my network, not encrypted" (DG2) for this provider. */
+    /**
+     * The user confirmed "This is a server on my network, not encrypted" (DG2) for this provider.
+     */
     val cleartextConfirmed: Boolean,
 ) {
     override fun toString(): String =

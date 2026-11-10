@@ -4,9 +4,9 @@ import app.luma.core.model.ProviderId
 import app.luma.core.preferences.ProviderKeys
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
+import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import dev.zacsweers.metro.AppScope
 
 /** Network the offline queue may send on (DG6). */
 enum class QueueNetwork {
@@ -49,7 +49,8 @@ class GenerationPolicySource(private val settings: SettingsStore) {
             enabled = settings.observe(SettingKeys.GenEnabled).value,
             preferRemote = settings.observe(SettingKeys.GenPreferRemote).value,
             switchAutomatically = settings.observe(SettingKeys.GenSwitchAuto).value,
-            askAboveMicrosUsd = settings.observe(SettingKeys.GenAskAbove).value?.let(::centsToMicros),
+            askAboveMicrosUsd =
+                settings.observe(SettingKeys.GenAskAbove).value?.let(::centsToMicros),
             monthlyCapMicrosUsd =
                 settings.observe(SettingKeys.GenMonthlyCap).value?.let(::centsToMicros),
             queueNetwork =
@@ -64,7 +65,8 @@ class GenerationPolicySource(private val settings: SettingsStore) {
         return ProviderSwitches(
             cleartextConfirmed =
                 settings.observe(ProviderKeys.of(id.value, SettingKeys.ProviderCleartextOk)).value,
-            editsDeclared = settings.observe(ProviderKeys.of(id.value, SettingKeys.ProviderEdits)).value,
+            editsDeclared =
+                settings.observe(ProviderKeys.of(id.value, SettingKeys.ProviderEdits)).value,
             severalDeclared =
                 settings.observe(ProviderKeys.of(id.value, SettingKeys.ProviderSeveral)).value,
         )

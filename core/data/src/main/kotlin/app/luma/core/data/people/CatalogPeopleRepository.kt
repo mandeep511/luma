@@ -51,7 +51,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-/** Face-grouping consent, stored in `kv_state` (read by People, Explore and the reference store). */
+/**
+ * Face-grouping consent, stored in `kv_state` (read by People, Explore and the reference store).
+ */
 object PeopleConsent {
     const val KEY = "people.consent"
 
@@ -76,20 +78,37 @@ class CatalogPeopleRepository(
     private val undo: UndoRegistry,
     private val clock: Clock,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
+    private val settings: app.luma.core.preferences.SettingsStore,
 ) : PeopleRepository {
     private val dao = db.peopleDao()
     private val kv = db.searchDao()
 
     override val consent: Flow<FaceGroupingConsent> =
-        kv.observeKv(PeopleConsent.KEY).map(PeopleConsent::parse).distinctUntilChanged()
+        kotlinx.coroutines.flow
+            .combine(
+                kv.observeKv(PeopleConsent.KEY),
+                settings.observe(app.luma.core.preferences.SettingKeys.AiFaces),
+            ) { history, enabled ->
+                if (enabled) FaceGroupingConsent.Granted
+                else if (PeopleConsent.parse(history) == FaceGroupingConsent.Granted)
+                    FaceGroupingConsent.Declined
+                else PeopleConsent.parse(history)
+            }
+            .distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun <T> gated(empty: T, source: () -> Flow<T>): Flow<T> =
-        consent.flatMapLatest { if (it == FaceGroupingConsent.Granted) source() else flowOf(empty) }.distinctUntilChanged()
+        consent
+            .flatMapLatest { if (it == FaceGroupingConsent.Granted) source() else flowOf(empty) }
+            .distinctUntilChanged()
 
     override suspend fun setConsent(consent: FaceGroupingConsent, purge: Boolean): Outcome<Unit> =
         withContext(io) {
             guarded {
+                settings.set(
+                    app.luma.core.preferences.SettingKeys.AiFaces,
+                    consent == FaceGroupingConsent.Granted,
+                )
                 db.withWriteTransaction {
                     kv.putKv(KvEntity(PeopleConsent.KEY, consent.name))
                     if (consent != FaceGroupingConsent.Granted && purge) {
@@ -103,15 +122,22 @@ class CatalogPeopleRepository(
         }
 
     override fun observePeople(includeHidden: Boolean): Flow<List<Person>> =
-        gated(emptyList<Person>()) { dao.observePeople(includeHidden).map { rows -> rows.map { it.toModel() } } }.flowOn(io)
+        gated(emptyList<Person>()) {
+                dao.observePeople(includeHidden).map { rows -> rows.map { it.toModel() } }
+            }
+            .flowOn(io)
 
     override fun observePerson(id: PersonId): Flow<Person?> =
         gated<Person?>(null) { dao.observePerson(id.value).map { it?.toModel() } }.flowOn(io)
 
-    override fun observeMe(): Flow<Person?> = gated<Person?>(null) { dao.observeMe().map { it?.toModel() } }.flowOn(io)
+    override fun observeMe(): Flow<Person?> =
+        gated<Person?>(null) { dao.observeMe().map { it?.toModel() } }.flowOn(io)
 
     override fun observeFacesIn(mediaId: MediaId): Flow<List<Face>> =
-        gated(emptyList<Face>()) { dao.observeFacesIn(mediaId.value).map { rows -> rows.map { it.toModel() } } }.flowOn(io)
+        gated(emptyList<Face>()) {
+                dao.observeFacesIn(mediaId.value).map { rows -> rows.map { it.toModel() } }
+            }
+            .flowOn(io)
 
     override fun observeClusters(person: PersonId): Flow<List<FaceCluster>> =
         gated(emptyList<FaceCluster>()) {
@@ -122,7 +148,10 @@ class CatalogPeopleRepository(
                             personId = c.personId?.let(::PersonId),
                             faceCount = c.faceCount,
                             representatives =
-                                c.representatives.split(',').mapNotNull { it.trim().toLongOrNull()?.let(::FaceId) }.take(8),
+                                c.representatives
+                                    .split(',')
+                                    .mapNotNull { it.trim().toLongOrNull()?.let(::FaceId) }
+                                    .take(8),
                         )
                     }
                 }
@@ -130,9 +159,18 @@ class CatalogPeopleRepository(
             .flowOn(io)
 
     override fun observeReviewQueue(person: PersonId?): Flow<List<FaceReviewCandidate>> =
-        gated(emptyList<FaceReviewCandidate>()) { dao.observeReview(person?.value, REVIEW_LIMIT).map { rows -> rows.map { it.toModel() } } }.flowOn(io)
+        gated(emptyList<FaceReviewCandidate>()) {
+                dao.observeReview(person?.value, REVIEW_LIMIT).map { rows ->
+                    rows.map { it.toModel() }
+                }
+            }
+            .flowOn(io)
 
-    override suspend fun mediaPage(person: PersonId, after: TimelineItem?, limit: Int): List<TimelineItem> =
+    override suspend fun mediaPage(
+        person: PersonId,
+        after: TimelineItem?,
+        limit: Int,
+    ): List<TimelineItem> =
         withContext(io) {
             if (!granted()) return@withContext emptyList()
             dao.page(PageSql.person(person.value, after, limit)).map(TimelineRow::toItem)
@@ -141,13 +179,19 @@ class CatalogPeopleRepository(
     override suspend fun rename(person: PersonId, name: String?): Outcome<UndoToken> =
         mutate { tx ->
             val p = tx.person(person.value) ?: throw NotFound()
-            tx.savePerson(p.copy(name = name?.trim()?.takeIf { it.isNotEmpty() }, updatedAtMillis = clock.now()))
+            tx.savePerson(
+                p.copy(
+                    name = name?.trim()?.takeIf { it.isNotEmpty() },
+                    updatedAtMillis = clock.now(),
+                )
+            )
         }
 
     override suspend fun setCover(person: PersonId, face: FaceId?): Outcome<Unit> =
         withContext(io) {
             if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
-            val p = dao.person(person.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            val p =
+                dao.person(person.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
             guarded {
                 db.withWriteTransaction {
                     dao.updatePerson(p.copy(coverFaceId = face?.value, coverPinned = face != null))
@@ -176,53 +220,91 @@ class CatalogPeopleRepository(
             }
         }
 
-    override suspend fun correct(correction: PersonCorrection): Outcome<UndoToken> =
-        mutate { tx ->
-            when (correction) {
-                is PersonCorrection.Confirm -> tx.assign(correction.face.value, correction.person.value, confirm = true)
-                is PersonCorrection.MoveFace -> tx.assign(correction.face.value, correction.to.value, confirm = true)
-                is PersonCorrection.MoveFaceToNewPerson -> {
-                    val p = tx.createPerson(correction.name)
-                    tx.assign(correction.face.value, p, confirm = true)
+    override suspend fun correct(correction: PersonCorrection): Outcome<UndoToken> = mutate { tx ->
+        when (correction) {
+            is PersonCorrection.Confirm ->
+                tx.assign(correction.face.value, correction.person.value, confirm = true)
+            is PersonCorrection.MoveFace ->
+                tx.assign(correction.face.value, correction.to.value, confirm = true)
+            is PersonCorrection.MoveFaceToNewPerson -> {
+                val p = tx.createPerson(correction.name)
+                tx.assign(correction.face.value, p, confirm = true)
+            }
+            is PersonCorrection.NotThisPerson -> {
+                val f = tx.face(correction.face.value) ?: throw NotFound()
+                tx.constraint(f.id, correction.person.value, FaceConstraintEntity.CANNOT_LINK)
+                if (f.personId == correction.person.value) {
+                    tx.saveFace(
+                        f.copy(
+                            personId = null,
+                            assignment = FaceAssignment.None.ordinal,
+                            ambiguous = false,
+                        )
+                    )
                 }
-                is PersonCorrection.NotThisPerson -> {
-                    val f = tx.face(correction.face.value) ?: throw NotFound()
-                    tx.constraint(f.id, correction.person.value, FaceConstraintEntity.CANNOT_LINK)
-                    if (f.personId == correction.person.value) {
-                        tx.saveFace(f.copy(personId = null, assignment = FaceAssignment.None.ordinal, ambiguous = false))
-                    }
-                }
-                is PersonCorrection.Stranger -> {
-                    val f = tx.face(correction.face.value) ?: throw NotFound()
-                    tx.saveFace(f.copy(personId = null, assignment = FaceAssignment.Stranger.ordinal, ambiguous = false))
-                }
-                is PersonCorrection.NotAFace -> {
-                    val f = tx.face(correction.face.value) ?: throw NotFound()
-                    tx.saveFace(f.copy(personId = null, assignment = FaceAssignment.NotAFace.ordinal, ambiguous = false))
-                }
-                is PersonCorrection.Tag -> {
-                    if (tx.person(correction.person.value) == null) throw NotFound()
-                    val media = db.mediaDao().byId(correction.mediaId.value) ?: throw NotFound()
-                    tx.insertFace(manualTag(media.id, correction.box, correction.person.value, media.sortTakenMillis))
-                }
-                is PersonCorrection.Merge -> tx.merge(correction.from.map { it.value }, correction.into.value)
-                is PersonCorrection.Split -> {
-                    val p = tx.createPerson(correction.newName)
-                    for (face in correction.faces) {
-                        tx.assign(face.value, p, confirm = true)
-                        tx.constraint(face.value, correction.from.value, FaceConstraintEntity.CANNOT_LINK)
-                    }
+            }
+            is PersonCorrection.Stranger -> {
+                val f = tx.face(correction.face.value) ?: throw NotFound()
+                tx.saveFace(
+                    f.copy(
+                        personId = null,
+                        assignment = FaceAssignment.Stranger.ordinal,
+                        ambiguous = false,
+                    )
+                )
+            }
+            is PersonCorrection.NotAFace -> {
+                val f = tx.face(correction.face.value) ?: throw NotFound()
+                tx.saveFace(
+                    f.copy(
+                        personId = null,
+                        assignment = FaceAssignment.NotAFace.ordinal,
+                        ambiguous = false,
+                    )
+                )
+            }
+            is PersonCorrection.Tag -> {
+                if (tx.person(correction.person.value) == null) throw NotFound()
+                val media = db.mediaDao().byId(correction.mediaId.value) ?: throw NotFound()
+                tx.insertFace(
+                    manualTag(
+                        media.id,
+                        correction.box,
+                        correction.person.value,
+                        media.sortTakenMillis,
+                    )
+                )
+            }
+            is PersonCorrection.Merge ->
+                tx.merge(correction.from.map { it.value }, correction.into.value)
+            is PersonCorrection.Split -> {
+                val p = tx.createPerson(correction.newName)
+                for (face in correction.faces) {
+                    tx.assign(face.value, p, confirm = true)
+                    tx.constraint(
+                        face.value,
+                        correction.from.value,
+                        FaceConstraintEntity.CANNOT_LINK,
+                    )
                 }
             }
         }
+    }
 
-    override suspend fun undo(token: UndoToken): Outcome<Unit> = withContext(io) { undo.undo(OWNER, token) }
+    override suspend fun undo(token: UndoToken): Outcome<Unit> =
+        withContext(io) { undo.undo(OWNER, token) }
 
     override suspend fun analyzeNow(mediaId: MediaId): Outcome<Unit> =
         withContext(io) {
             if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
-            val faces = ml.detectFaces(mediaId) ?: return@withContext Outcome.Failure(LumaError.Io("face analysis unavailable"))
-            guarded { ingest(listOf(FaceAnalysis(mediaId, faces, faces.map { null }, faces.map { false }))) }
+            val faces =
+                ml.detectFaces(mediaId)
+                    ?: return@withContext Outcome.Failure(LumaError.Io("face analysis unavailable"))
+            guarded {
+                ingest(
+                    listOf(FaceAnalysis(mediaId, faces, faces.map { null }, faces.map { false }))
+                )
+            }
         }
 
     /**
@@ -235,23 +317,38 @@ class CatalogPeopleRepository(
     suspend fun ingest(batch: List<FaceAnalysis>) {
         if (batch.isEmpty() || !granted()) return
         val touched = HashSet<Long>()
+        val touchedClusters = HashSet<Long>()
         val now = clock.now()
         db.withWriteTransaction {
             for (analysis in batch) {
                 val media = db.mediaDao().byId(analysis.mediaId.value) ?: continue
                 val existing = dao.facesIn(media.id)
-                val constraints = if (existing.isEmpty()) emptyList() else dao.constraintsFor(existing.map { it.id })
+                existing.mapNotNullTo(touchedClusters) { it.clusterId }
+                analysis.clusterKeys.filterNotNullTo(touchedClusters)
+                val constraints =
+                    if (existing.isEmpty()) emptyList()
+                    else dao.constraintsFor(existing.map { it.id })
                 val constrained = constraints.mapTo(HashSet()) { it.faceId }
-                // A face carries a user decision when its assignment says so or a constraint exists.
+                // A face carries a user decision when its assignment says so or a constraint
+                // exists.
                 val (decided, replaceable) =
-                    existing.partition { it.assignment >= FaceAssignment.Confirmed.ordinal || it.id in constrained }
+                    existing.partition {
+                        it.assignment >= FaceAssignment.Confirmed.ordinal || it.id in constrained
+                    }
                 replaceable.mapNotNullTo(touched) { it.personId }
                 if (replaceable.isNotEmpty()) dao.deleteFaces(replaceable.map { it.id })
                 analysis.faces.forEachIndexed { i, d ->
                     val box = d.box
                     val match = decided.firstOrNull { iou(it, box) > 0.5f }
                     if (match != null) {
-                        dao.upsertFaces(listOf(match.copy(quality = d.quality, embedding = d.embedding ?: match.embedding)))
+                        dao.upsertFaces(
+                            listOf(
+                                match.copy(
+                                    quality = d.quality,
+                                    embedding = d.embedding ?: match.embedding,
+                                )
+                            )
+                        )
                         return@forEachIndexed
                     }
                     val clusterKey = analysis.clusterKeys.getOrNull(i)
@@ -259,11 +356,9 @@ class CatalogPeopleRepository(
                     if (clusterKey != null) {
                         val cluster = ensureCluster(clusterKey, now)
                         personId = cluster.personId
-                        if (personId == null && cluster.faceCount + 1 >= MIN_CLUSTER_FACES) {
-                            personId = dao.insertPerson(newPerson(null, now))
-                            dao.upsertClusters(listOf(cluster.copy(personId = personId)))
+                        val forbidden = constraints.any { c ->
+                            c.kind == FaceConstraintEntity.CANNOT_LINK && c.personId == personId
                         }
-                        val forbidden = constraints.any { c -> c.kind == FaceConstraintEntity.CANNOT_LINK && c.personId == personId }
                         if (forbidden) personId = null
                     }
                     dao.insertFace(
@@ -280,7 +375,10 @@ class CatalogPeopleRepository(
                             occluded = d.occluded,
                             personId = personId,
                             clusterId = clusterKey,
-                            assignment = (if (personId != null) FaceAssignment.Suggested else FaceAssignment.None).ordinal,
+                            assignment =
+                                (if (personId != null) FaceAssignment.Suggested
+                                    else FaceAssignment.None)
+                                    .ordinal,
                             ambiguous = analysis.ambiguous.getOrNull(i) == true,
                             sortKey = media.sortTakenMillis,
                             embedding = d.embedding,
@@ -289,18 +387,23 @@ class CatalogPeopleRepository(
                     )
                     personId?.let(touched::add)
                 }
-                if (clusterKeysChanged(analysis)) refreshClusters(analysis.clusterKeys.filterNotNull().toSet(), now)
             }
+            refreshClusters(touchedClusters, touched, now)
             if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), now)
         }
     }
 
-    private fun clusterKeysChanged(a: FaceAnalysis) = a.clusterKeys.any { it != null }
-
     private suspend fun ensureCluster(key: Long, now: Long): FaceClusterEntity {
         val found = clusterById(key)
         if (found != null) return found
-        val c = FaceClusterEntity(id = key, personId = null, faceCount = 0, representatives = "", updatedAtMillis = now)
+        val c =
+            FaceClusterEntity(
+                id = key,
+                personId = null,
+                faceCount = 0,
+                representatives = "",
+                updatedAtMillis = now,
+            )
         dao.upsertClusters(listOf(c))
         return c
     }
@@ -308,12 +411,24 @@ class CatalogPeopleRepository(
     private suspend fun clusterById(id: Long): FaceClusterEntity? =
         dao.clustersOfIds(listOf(id)).firstOrNull()
 
-    private suspend fun refreshClusters(keys: Set<Long>, now: Long) {
+    private suspend fun refreshClusters(keys: Set<Long>, touched: MutableSet<Long>, now: Long) {
         for (key in keys) {
             val c = clusterById(key) ?: continue
-            val faces = dao.facesInCluster(key)
-            val reps = faces.sortedByDescending { it.quality ?: 0f }.take(8).joinToString(",") { it.id.toString() }
-            dao.upsertClusters(listOf(c.copy(faceCount = faces.size, representatives = reps, updatedAtMillis = now)))
+            val count = dao.clusterFaceCount(key)
+            val personId = c.personId ?: if (count >= MIN_CLUSTER_FACES) {
+                dao.insertPerson(newPerson(null, now))
+            } else null
+            if (personId != null) {
+                // Promote the earlier observations too. User decisions are never rewritten.
+                dao.assignUnconstrainedClusterFaces(key, personId)
+                touched.add(personId)
+            }
+            val reps = dao.clusterRepresentativeIds(key).joinToString(",")
+            dao.upsertClusters(
+                listOf(
+                    c.copy(personId = personId, faceCount = count, representatives = reps, updatedAtMillis = now)
+                )
+            )
         }
     }
 
@@ -358,14 +473,26 @@ class CatalogPeopleRepository(
         }
 
         suspend fun createPerson(name: String?): Long {
-            val id = dao.insertPerson(newPerson(name?.trim()?.takeIf { it.isNotEmpty() }, clock.now()))
+            val id =
+                dao.insertPerson(newPerson(name?.trim()?.takeIf { it.isNotEmpty() }, clock.now()))
             createdPersons += id
             touched += id
             return id
         }
 
         suspend fun constraint(faceId: Long, personId: Long, kind: Int) {
-            insertedConstraints += dao.insertConstraints(listOf(FaceConstraintEntity(faceId = faceId, personId = personId, kind = kind, createdAtMillis = clock.now()))).first()
+            insertedConstraints +=
+                dao.insertConstraints(
+                        listOf(
+                            FaceConstraintEntity(
+                                faceId = faceId,
+                                personId = personId,
+                                kind = kind,
+                                createdAtMillis = clock.now(),
+                            )
+                        )
+                    )
+                    .first()
         }
 
         /** Confirmed assignment plus must-link; a previous person gets a cannot-link. */
@@ -381,7 +508,8 @@ class CatalogPeopleRepository(
                 )
             )
             constraint(faceId, personId, FaceConstraintEntity.MUST_LINK)
-            if (previous != null && previous != personId) constraint(faceId, previous, FaceConstraintEntity.CANNOT_LINK)
+            if (previous != null && previous != personId)
+                constraint(faceId, previous, FaceConstraintEntity.CANNOT_LINK)
         }
 
         suspend fun merge(from: List<Long>, into: Long) {
@@ -398,7 +526,13 @@ class CatalogPeopleRepository(
                 dao.upsertConstraints(listOf(c.copy(personId = into)))
             }
             val adoptedName = target.name ?: sources.firstNotNullOfOrNull { it.name }
-            savePerson(target.copy(name = adoptedName, isMe = target.isMe || sources.any { it.isMe }, updatedAtMillis = clock.now()))
+            savePerson(
+                target.copy(
+                    name = adoptedName,
+                    isMe = target.isMe || sources.any { it.isMe },
+                    updatedAtMillis = clock.now(),
+                )
+            )
             for (s in sources) personsBefore.putIfAbsent(s.id, s)
             dao.deletePersons(sources.map { it.id })
         }
@@ -422,18 +556,23 @@ class CatalogPeopleRepository(
     private suspend fun revert(tx: Tx) {
         db.withWriteTransaction {
             if (tx.insertedConstraints.isNotEmpty()) dao.deleteConstraints(tx.insertedConstraints)
-            if (tx.constraintsBefore.isNotEmpty()) dao.upsertConstraints(tx.constraintsBefore.values.toList())
+            if (tx.constraintsBefore.isNotEmpty())
+                dao.upsertConstraints(tx.constraintsBefore.values.toList())
             if (tx.personsBefore.isNotEmpty()) dao.upsertPersons(tx.personsBefore.values.toList())
             if (tx.facesBefore.isNotEmpty()) dao.upsertFaces(tx.facesBefore.values.toList())
             if (tx.insertedFaces.isNotEmpty()) dao.deleteFaces(tx.insertedFaces)
-            if (tx.clustersBefore.isNotEmpty()) dao.upsertClusters(tx.clustersBefore.values.toList())
+            if (tx.clustersBefore.isNotEmpty())
+                dao.upsertClusters(tx.clustersBefore.values.toList())
             if (tx.createdPersons.isNotEmpty()) dao.deletePersons(tx.createdPersons)
             val touched = (tx.touched + tx.personsBefore.keys) - tx.createdPersons.toSet()
             if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), clock.now())
         }
     }
 
-    private suspend fun granted(): Boolean = PeopleConsent.parse(kv.kv(PeopleConsent.KEY)) == FaceGroupingConsent.Granted
+    private suspend fun granted(): Boolean {
+        settings.awaitLoaded()
+        return settings.observe(app.luma.core.preferences.SettingKeys.AiFaces).value
+    }
 
     private fun manualTag(mediaId: Long, box: NormBox, personId: Long, sortKey: Long): FaceEntity =
         FaceEntity(
@@ -513,7 +652,8 @@ class CatalogPeopleRepository(
                     quality = quality?.let { FaceQuality(it, sizePx, frontal, sharp, occluded) },
                     personId = personId?.let(::PersonId),
                     clusterId = clusterId?.let(::FaceClusterId),
-                    assignment = FaceAssignment.entries.getOrElse(assignment) { FaceAssignment.None },
+                    assignment =
+                        FaceAssignment.entries.getOrElse(assignment) { FaceAssignment.None },
                 ),
             mediaUri = uri,
             mediaRevision = revision,

@@ -15,14 +15,18 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 
 /**
- * The `:ml` process's own database (never opened by the UI process, so there is no
- * multi-process Room). Holds the work ledger (ml-runtime.md section 1.6) and the assets it was
- * asked to analyse. Derived data only: excluded from backup with the rest of the app data.
+ * The `:ml` process's own database (never opened by the UI process, so there is no multi-process
+ * Room). Holds the work ledger (ml-runtime.md section 1.6) and the assets it was asked to analyse.
+ * Derived data only: excluded from backup with the rest of the app data.
  *
  * Version 1 is pre-release; from the first release every change bumps the version and ships a
  * migration (schemas committed under core/ml/schemas).
  */
-@Database(entities = [MlAssetEntity::class, WorkItemEntity::class], version = 1, exportSchema = true)
+@Database(
+    entities = [MlAssetEntity::class, WorkItemEntity::class],
+    version = 1,
+    exportSchema = true,
+)
 abstract class MlDatabase : RoomDatabase() {
     abstract fun ledgerDao(): LedgerDao
 
@@ -81,11 +85,28 @@ data class WorkItemEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
 
+data class CommittedImageRow(
+    @ColumnInfo(name = "asset_id") val assetId: Long,
+    val revision: Long,
+    @ColumnInfo(name = "payload_ref") val sequence: Long,
+)
+
 @Dao
 interface LedgerDao {
-    @Query("SELECT * FROM ml_asset WHERE asset_id IN (:ids)") suspend fun assets(ids: List<Long>): List<MlAssetEntity>
+    @Query("""
+        SELECT a.asset_id, a.revision, w.payload_ref FROM ml_work_item w
+        JOIN ml_asset a ON a.fp = w.asset_fp
+        WHERE w.node = 'embed.image' AND w.state = 2 AND w.node_key = :nodeKey
+          AND w.payload_ref IS NOT NULL
+          AND (w.payload_ref > :afterSeq OR (w.payload_ref = :afterSeq AND a.asset_id > :afterAsset))
+        ORDER BY w.payload_ref, a.asset_id LIMIT :limit
+    """)
+    suspend fun committedImagePage(nodeKey: String, afterSeq: Long, afterAsset: Long, limit: Int): List<CommittedImageRow>
+    @Query("SELECT * FROM ml_asset WHERE asset_id IN (:ids)")
+    suspend fun assets(ids: List<Long>): List<MlAssetEntity>
 
-    @Query("SELECT * FROM ml_asset WHERE asset_id = :id") suspend fun asset(id: Long): MlAssetEntity?
+    @Query("SELECT * FROM ml_asset WHERE asset_id = :id")
+    suspend fun asset(id: Long): MlAssetEntity?
 
     @Upsert suspend fun upsertAssets(rows: List<MlAssetEntity>)
 
@@ -97,14 +118,19 @@ interface LedgerDao {
     @Query("UPDATE ml_asset SET fp_lease_until = :until WHERE asset_id IN (:ids)")
     suspend fun leaseFingerprints(ids: List<Long>, until: Long)
 
-    @Query("UPDATE ml_asset SET fp = :fp, fp_lease_until = 0 WHERE asset_id = :id AND revision = :revision")
+    @Query(
+        "UPDATE ml_asset SET fp = :fp, fp_lease_until = 0 WHERE asset_id = :id AND revision = :revision"
+    )
     suspend fun setFingerprint(id: Long, revision: Long, fp: String)
 
-    @Query("SELECT fp FROM ml_asset WHERE asset_id = :id") suspend fun fingerprintOf(id: Long): String?
+    @Query("SELECT fp FROM ml_asset WHERE asset_id = :id")
+    suspend fun fingerprintOf(id: Long): String?
 
-    @Query("SELECT asset_id FROM ml_asset WHERE fp = :fp") suspend fun assetsFor(fp: String): List<Long>
+    @Query("SELECT asset_id FROM ml_asset WHERE fp = :fp")
+    suspend fun assetsFor(fp: String): List<Long>
 
-    @Query("SELECT * FROM ml_asset WHERE fp = :fp ORDER BY asset_id LIMIT 1") suspend fun firstAssetFor(fp: String): MlAssetEntity?
+    @Query("SELECT * FROM ml_asset WHERE fp = :fp ORDER BY asset_id LIMIT 1")
+    suspend fun firstAssetFor(fp: String): MlAssetEntity?
 
     @Query("SELECT COUNT(*) FROM ml_asset WHERE fp IS NULL") suspend fun unfingerprintedCount(): Int
 
@@ -112,7 +138,8 @@ interface LedgerDao {
 
     @Query("DELETE FROM ml_asset WHERE asset_id = :id") suspend fun deleteAsset(id: Long)
 
-    @Query("SELECT * FROM ml_work_item WHERE asset_fp = :fp AND node = :node") suspend fun item(fp: String, node: String): WorkItemEntity?
+    @Query("SELECT * FROM ml_work_item WHERE asset_fp = :fp AND node = :node")
+    suspend fun item(fp: String, node: String): WorkItemEntity?
 
     @Upsert suspend fun upsertItems(rows: List<WorkItemEntity>)
 
@@ -128,7 +155,9 @@ interface LedgerDao {
     )
     suspend fun ready(node: String, now: Long, limit: Int): List<WorkItemEntity>
 
-    @Query("UPDATE ml_work_item SET state = 1, lease_until = :until, updated_at = :now WHERE node = :node AND asset_fp IN (:fps)")
+    @Query(
+        "UPDATE ml_work_item SET state = 1, lease_until = :until, updated_at = :now WHERE node = :node AND asset_fp IN (:fps)"
+    )
     suspend fun markRunning(node: String, fps: List<String>, until: Long, now: Long)
 
     @Query(
@@ -138,12 +167,22 @@ interface LedgerDao {
         WHERE asset_fp = :fp AND node = :node AND node_key = :nodeKey
         """
     )
-    suspend fun complete(fp: String, node: String, nodeKey: String, payloadRef: Long?, digest: String?, now: Long)
+    suspend fun complete(
+        fp: String,
+        node: String,
+        nodeKey: String,
+        payloadRef: Long?,
+        digest: String?,
+        now: Long,
+    )
 
-    @Query("UPDATE ml_work_item SET state = 0, lease_until = 0 WHERE asset_fp = :fp AND node = :node AND state = 1")
+    @Query(
+        "UPDATE ml_work_item SET state = 0, lease_until = 0 WHERE asset_fp = :fp AND node = :node AND state = 1"
+    )
     suspend fun release(fp: String, node: String)
 
-    @Query("SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state IN (0, 1)") suspend fun pending(node: String): Int
+    @Query("SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state IN (0, 1)")
+    suspend fun pending(node: String): Int
 
     @Query(
         """
@@ -153,7 +192,10 @@ interface LedgerDao {
     )
     suspend fun countAssetsIn(node: String, states: List<Int>): Int
 
-    @Query("SELECT MAX(payload_ref) FROM ml_work_item WHERE node = :node AND state = 2") suspend fun maxPayloadRef(node: String): Long?
+    @Query("SELECT MAX(payload_ref) FROM ml_work_item WHERE node = :node AND state = 2")
+    suspend fun maxPayloadRef(node: String): Long?
 
     @Query("DELETE FROM ml_work_item WHERE asset_fp = :fp") suspend fun deleteItemsFor(fp: String)
 }
+
+

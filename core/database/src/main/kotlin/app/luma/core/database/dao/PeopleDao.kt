@@ -72,7 +72,8 @@ interface PeopleDao {
 
     @Query("SELECT * FROM persons WHERE id = :id") suspend fun person(id: Long): PersonEntity?
 
-    @Query("SELECT * FROM persons WHERE id IN (:ids)") suspend fun persons(ids: List<Long>): List<PersonEntity>
+    @Query("SELECT * FROM persons WHERE id IN (:ids)")
+    suspend fun persons(ids: List<Long>): List<PersonEntity>
 
     @Insert suspend fun insertPerson(row: PersonEntity): Long
 
@@ -115,14 +116,18 @@ interface PeopleDao {
 
     // ---- faces ----
 
-    @Query("SELECT * FROM faces WHERE media_id = :mediaId AND assignment != 5 ORDER BY box_t, box_l")
+    @Query(
+        "SELECT * FROM faces WHERE media_id = :mediaId AND assignment != 5 ORDER BY box_t, box_l"
+    )
     fun observeFacesIn(mediaId: Long): Flow<List<FaceEntity>>
 
-    @Query("SELECT * FROM faces WHERE media_id = :mediaId") suspend fun facesIn(mediaId: Long): List<FaceEntity>
+    @Query("SELECT * FROM faces WHERE media_id = :mediaId")
+    suspend fun facesIn(mediaId: Long): List<FaceEntity>
 
     @Query("SELECT * FROM faces WHERE id = :id") suspend fun face(id: Long): FaceEntity?
 
-    @Query("SELECT * FROM faces WHERE id IN (:ids)") suspend fun faces(ids: List<Long>): List<FaceEntity>
+    @Query("SELECT * FROM faces WHERE id IN (:ids)")
+    suspend fun faces(ids: List<Long>): List<FaceEntity>
 
     @Query("SELECT * FROM faces WHERE person_id IN (:personIds)")
     suspend fun facesOf(personIds: List<Long>): List<FaceEntity>
@@ -154,7 +159,9 @@ interface PeopleDao {
 
     // ---- clusters ----
 
-    @Query("SELECT * FROM face_clusters WHERE person_id = :personId ORDER BY face_count DESC, id ASC")
+    @Query(
+        "SELECT * FROM face_clusters WHERE person_id = :personId ORDER BY face_count DESC, id ASC"
+    )
     fun observeClusters(personId: Long): Flow<List<FaceClusterEntity>>
 
     @Query("SELECT * FROM face_clusters WHERE person_id IN (:personIds)")
@@ -165,6 +172,33 @@ interface PeopleDao {
 
     @Query("SELECT * FROM faces WHERE cluster_id = :clusterId")
     suspend fun facesInCluster(clusterId: Long): List<FaceEntity>
+
+    /** Counts eligible visible observations without loading the cluster's vectors. */
+    @Query("""
+        SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id
+        WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3)
+          AND m.accessible = 1 AND m.hidden = 0
+        """)
+    suspend fun clusterFaceCount(clusterId: Long): Int
+
+    /** Only the eight cover candidates cross the database boundary. */
+    @Query("""
+        SELECT f.id FROM faces f JOIN media m ON m.id = f.media_id
+        WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3)
+          AND m.accessible = 1 AND m.hidden = 0
+        ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT 8
+        """)
+    suspend fun clusterRepresentativeIds(clusterId: Long): List<Long>
+
+    /** A proposal only assigns undecided faces. Both positive and negative corrections win. */
+    @Query("""
+        UPDATE faces SET person_id = :personId, assignment = 1
+        WHERE cluster_id = :clusterId AND assignment IN (0, 1)
+          AND NOT EXISTS (SELECT 1 FROM face_constraints c WHERE c.face_id = faces.id)
+          AND EXISTS (SELECT 1 FROM media m WHERE m.id = faces.media_id
+                      AND m.accessible = 1 AND m.hidden = 0)
+        """)
+    suspend fun assignUnconstrainedClusterFaces(clusterId: Long, personId: Long)
 
     @Upsert suspend fun upsertClusters(rows: List<FaceClusterEntity>)
 
@@ -182,7 +216,8 @@ interface PeopleDao {
 
     @Upsert suspend fun upsertConstraints(rows: List<FaceConstraintEntity>)
 
-    @Query("DELETE FROM face_constraints WHERE id IN (:ids)") suspend fun deleteConstraints(ids: List<Long>)
+    @Query("DELETE FROM face_constraints WHERE id IN (:ids)")
+    suspend fun deleteConstraints(ids: List<Long>)
 
     // ---- purge (consent withdrawn with purge) ----
 

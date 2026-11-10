@@ -52,7 +52,9 @@ interface DiagnosticsHost : TelemetryControl {
 
     val capBytes: Long
 
-    /** Thumbnail cache, vector index, models, trace captures, free storage (from registered probes). */
+    /**
+     * Thumbnail cache, vector index, models, trace captures, free storage (from registered probes).
+     */
     fun otherStorage(): List<StorageEntry>
 
     /** Free device storage in bytes; telemetry pauses minute blocks below 200 MiB. */

@@ -26,11 +26,11 @@ import java.util.WeakHashMap
  * [FrameListener]s, the ML governor (`ml-runtime.md` section 4.1), so there is exactly one listener
  * per window.
  *
- * Per-callback cost target: <= 5 microseconds, zero allocation (everything is a primitive read,
- * an array index or an enum from a cached `entries` list).
+ * Per-callback cost target: <= 5 microseconds, zero allocation (everything is a primitive read, an
+ * array index or an enum from a cached `entries` list).
  *
- * Overrun = `TOTAL_DURATION - DEADLINE`, the definition Macrobenchmark's `frameOverrunMs` uses
- * (API 31+). Below 31 the deadline falls back to the display period.
+ * Overrun = `TOTAL_DURATION - DEADLINE`, the definition Macrobenchmark's `frameOverrunMs` uses (API
+ * 31+). Below 31 the deadline falls back to the display period.
  */
 class FrameCollector(
     private val startup: StartupMarks? = null,
@@ -42,12 +42,14 @@ class FrameCollector(
         fun onFrame(totalUs: Long, overrunUs: Long, uiContext: Int, dropped: Int)
     }
 
-    private val thread = HandlerThread("luma-signals", Process.THREAD_PRIORITY_DEFAULT).also { it.start() }
+    private val thread =
+        HandlerThread("luma-signals", Process.THREAD_PRIORITY_DEFAULT).also { it.start() }
 
     /** The handler other signal consumers (thermal listener) can share. */
     val handler = Handler(thread.looper)
 
-    @Volatile var refreshHz: Float = 0f
+    @Volatile
+    var refreshHz: Float = 0f
         private set
 
     private val screens = UiScreen.entries
@@ -56,10 +58,9 @@ class FrameCollector(
     private var lastJankNs = 0L
     private var deadlineNs = 16_666_667L
 
-    private val listener =
-        Window.OnFrameMetricsAvailableListener { window, fm, dropped ->
-            onFrame(window, fm, dropped)
-        }
+    private val listener = Window.OnFrameMetricsAvailableListener { window, fm, dropped ->
+        onFrame(window, fm, dropped)
+    }
 
     private fun onFrame(window: Window, fm: FrameMetrics, dropped: Int) {
         val level = Telemetry.level
@@ -95,11 +96,26 @@ class FrameCollector(
 
     /** Phase split of a janky frame, and a rate-limited (1 per second) `frame.jank` event. */
     private fun onJanky(fm: FrameMetrics, totalNs: Long, overrunNs: Long, ctx: Int) {
-        FrameTelemetry.phaseUs.record(FramePhase.Input, fm.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) / 1_000L)
-        FrameTelemetry.phaseUs.record(FramePhase.Anim, fm.getMetric(FrameMetrics.ANIMATION_DURATION) / 1_000L)
-        FrameTelemetry.phaseUs.record(FramePhase.Layout, fm.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) / 1_000L)
-        FrameTelemetry.phaseUs.record(FramePhase.Draw, fm.getMetric(FrameMetrics.DRAW_DURATION) / 1_000L)
-        FrameTelemetry.phaseUs.record(FramePhase.Sync, fm.getMetric(FrameMetrics.SYNC_DURATION) / 1_000L)
+        FrameTelemetry.phaseUs.record(
+            FramePhase.Input,
+            fm.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) / 1_000L,
+        )
+        FrameTelemetry.phaseUs.record(
+            FramePhase.Anim,
+            fm.getMetric(FrameMetrics.ANIMATION_DURATION) / 1_000L,
+        )
+        FrameTelemetry.phaseUs.record(
+            FramePhase.Layout,
+            fm.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) / 1_000L,
+        )
+        FrameTelemetry.phaseUs.record(
+            FramePhase.Draw,
+            fm.getMetric(FrameMetrics.DRAW_DURATION) / 1_000L,
+        )
+        FrameTelemetry.phaseUs.record(
+            FramePhase.Sync,
+            fm.getMetric(FrameMetrics.SYNC_DURATION) / 1_000L,
+        )
         FrameTelemetry.phaseUs.record(
             FramePhase.Swap,
             (fm.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) +
@@ -143,8 +159,8 @@ class FrameCollector(
     }
 
     /**
-     * Attaches to every activity window automatically, so `MainActivity` needs no hook. Returns
-     * the callbacks so the caller can unregister them in tests.
+     * Attaches to every activity window automatically, so `MainActivity` needs no hook. Returns the
+     * callbacks so the caller can unregister them in tests.
      */
     fun attachTo(app: Application): Application.ActivityLifecycleCallbacks {
         val attached = WeakHashMap<Window, Boolean>()

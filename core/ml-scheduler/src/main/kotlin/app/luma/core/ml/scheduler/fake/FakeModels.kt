@@ -37,8 +37,8 @@ import kotlinx.coroutines.delay
 
 /**
  * The M0 "fake ML load" harness (section 13): models that burn configurable time per quantum on
- * chosen lanes, so the governor and scheduler can be proven before real models exist, on the
- * host (virtual time, [Burner.Delay]) and on a phone ([Burner.Spin] burns real CPU).
+ * chosen lanes, so the governor and scheduler can be proven before real models exist, on the host
+ * (virtual time, [Burner.Delay]) and on a phone ([Burner.Spin] burns real CPU).
  */
 public fun interface Burner {
     public suspend fun burn(nanos: Long)
@@ -66,11 +66,17 @@ public object FakeModels {
     private const val MB = 1024L * 1024L
     private const val MS = 1_000_000L
 
-    public fun descriptor(id: ModelId, hotMb: Long, lane: Lane, loadMs: Long = 20): ModelDescriptor =
+    public fun descriptor(
+        id: ModelId,
+        hotMb: Long,
+        lane: Lane,
+        loadMs: Long = 20,
+    ): ModelDescriptor =
         ModelDescriptor(
             id = id,
             version = "fake-1",
-            bytesAt = longArrayOf(0, 0, hotMb / 4 * MB, hotMb / 2 * MB, hotMb * 3 / 4 * MB, hotMb * MB),
+            bytesAt =
+                longArrayOf(0, 0, hotMb / 4 * MB, hotMb / 2 * MB, hotMb * 3 / 4 * MB, hotMb * MB),
             climbNanos = longArrayOf(0, 1 * MS, loadMs * MS, loadMs * MS, 2 * MS),
             lane = lane,
             small = hotMb < 30,
@@ -117,10 +123,18 @@ public class FakeTaskExecutor(
 
     override fun hintPlan(hint: Hint): HintPlan =
         when (hint) {
-            Hint.SearchLikely -> HintPlan(warm = listOf(FakeModels.Text to ResidencyLevel.Hot), warmClass = JobClass.C1)
+            Hint.SearchLikely ->
+                HintPlan(
+                    warm = listOf(FakeModels.Text to ResidencyLevel.Hot),
+                    warmClass = JobClass.C1,
+                )
             is Hint.ViewerDwell ->
-                HintPlan(speculative = listOf(MlTask.Detect(hint.asset, app.luma.core.ml.api.DetectKind.Objects)))
-            Hint.PeopleOpen -> HintPlan(streamBoost = mapOf(StreamId(AnalysisDag.EMBED_FACES) to 4.0))
+                HintPlan(
+                    speculative =
+                        listOf(MlTask.Detect(hint.asset, app.luma.core.ml.api.DetectKind.Objects))
+                )
+            Hint.PeopleOpen ->
+                HintPlan(streamBoost = mapOf(StreamId(AnalysisDag.EMBED_FACES) to 4.0))
             else -> HintPlan.None
         }
 
@@ -133,11 +147,17 @@ public class FakeTaskExecutor(
         executions.incrementAndGet()
         return when (task) {
             is MlTask.EmbedText -> {
-                val lease = scope.acquire(FakeModels.Text) ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+                val lease =
+                    scope.acquire(FakeModels.Text)
+                        ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
                 try {
                     val v =
                         scope.quantum(
-                            QuantumSpec(QuantumKind.Invoke, embedLanes.map { LaneCost(it, embedNanos) }, "embed.text")
+                            QuantumSpec(
+                                QuantumKind.Invoke,
+                                embedLanes.map { LaneCost(it, embedNanos) },
+                                "embed.text",
+                            )
                         ) {
                             burner.burn(embedNanos)
                             deterministicVector(task.text, task.dims)
@@ -149,7 +169,14 @@ public class FakeTaskExecutor(
             }
             is MlTask.Search -> {
                 val hits =
-                    scope.quantum(QuantumSpec.single(QuantumKind.Invoke, Lane.CpuBig, searchNanos, "search.scan")) {
+                    scope.quantum(
+                        QuantumSpec.single(
+                            QuantumKind.Invoke,
+                            Lane.CpuBig,
+                            searchNanos,
+                            "search.scan",
+                        )
+                    ) {
                         burner.burn(searchNanos)
                         RankedHits(longArrayOf(1, 2, 3), floatArrayOf(0.9f, 0.8f, 0.7f))
                     }
@@ -157,13 +184,18 @@ public class FakeTaskExecutor(
                 MlResult.Ok(hits) as MlResult<R>
             }
             is MlTask.Detect -> {
-                val lease = scope.acquire(FakeModels.Detector) ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+                val lease =
+                    scope.acquire(FakeModels.Detector)
+                        ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
                 try {
                     val d =
                         scope.quantum(
                             QuantumSpec(
                                 QuantumKind.Invoke,
-                                listOf(LaneCost(Lane.Npu, detectNanos), LaneCost(Lane.CpuLittle, detectNanos)),
+                                listOf(
+                                    LaneCost(Lane.Npu, detectNanos),
+                                    LaneCost(Lane.CpuLittle, detectNanos),
+                                ),
                                 "detect.obj",
                             )
                         ) {
@@ -200,7 +232,8 @@ public class FakeBulkExecutor(
     private val model: ModelId? = null,
     private val facts: Map<String, Int> = emptyMap(),
 ) : BulkNodeExecutor {
-    public val processed: MutableList<ContentFp> = java.util.Collections.synchronizedList(ArrayList())
+    public val processed: MutableList<ContentFp> =
+        java.util.Collections.synchronizedList(ArrayList())
 
     override fun predictedNanos(batch: Int): Long = perItemNanos * batch
 
@@ -208,12 +241,23 @@ public class FakeBulkExecutor(
         val lease = model?.let { scope.acquire(it) }
         try {
             scope.quantum(
-                QuantumSpec.single(QuantumKind.Invoke, lane, predictedNanos(items.size), node, batch = items.size)
+                QuantumSpec.single(
+                    QuantumKind.Invoke,
+                    lane,
+                    predictedNanos(items.size),
+                    node,
+                    batch = items.size,
+                )
             ) {
                 burner.burn(predictedNanos(items.size))
             }
             processed += items.map { it.fp }
-            return items.map { BulkOutcome.Done(it.fp, NodeOutput(null, NodeKeys.hex(it.fp.hex.toByteArray(), 4), facts)) }
+            return items.map {
+                BulkOutcome.Done(
+                    it.fp,
+                    NodeOutput(null, NodeKeys.hex(it.fp.hex.toByteArray(), 4), facts),
+                )
+            }
         } finally {
             lease?.close()
         }
@@ -225,7 +269,9 @@ public class FakeFingerprinter(private val burner: Burner) : Fingerprinter {
     override suspend fun fingerprint(scope: QuantumScope, asset: AssetRef): ContentFp =
         scope.quantum(QuantumSpec.single(QuantumKind.Io, Lane.Decode, 1_000_000L, "fingerprint")) {
             burner.burn(1_000_000L)
-            val md = MessageDigest.getInstance("SHA-256").digest("${asset.uri}#${asset.sizeBytes}".toByteArray())
+            val md =
+                MessageDigest.getInstance("SHA-256")
+                    .digest("${asset.uri}#${asset.sizeBytes}".toByteArray())
             ContentFp(NodeKeys.hex(md, 16))
         }
 }

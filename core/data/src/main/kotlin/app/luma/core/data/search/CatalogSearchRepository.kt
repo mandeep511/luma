@@ -65,34 +65,45 @@ class CatalogSearchRepository(
     private val mediaDao = db.mediaDao()
     private val warming = AtomicBoolean(false)
 
-    override fun search(query: SearchQuery): Flow<SearchResult> =
-        flow {
-                if (query.isEmpty && query.scope == SearchScope()) {
-                    emit(SearchResult(query, SearchPhase.Final, emptyList(), coverageNow(), partial = false, unavailableReason = null))
-                    return@flow
-                }
-                val coverage = coverageNow()
-                val partial = coverage.visualIndexed < coverage.total
-                val plan = engine.plan(query)
-                val literal = engine.textHits(plan)
-                val filtered = if (plan.filterOnly) engine.filterHits(plan) else emptyList()
-                val coarseVisual =
-                    if (query.image != null && query.image!!.region == null) engine.semanticHits(plan, coarse = true).first
-                    else emptyList()
-                val coarse = merge(merge(literal, filtered), coarseVisual)
-                emit(SearchResult(query, SearchPhase.Coarse, coarse, coverage, partial, null))
-                val coarseAt = clock.now()
-                if (plan.filterOnly) {
-                    pace(coarseAt)
-                    emit(SearchResult(query, SearchPhase.Final, coarse, coverage, partial, null))
-                    return@flow
-                }
-                val (semantic, unavailable) = engine.semanticHits(plan, coarse = false)
-                val final = if (query.image != null) merge(merge(literal, filtered), semantic) else merge(coarse, semantic)
-                pace(coarseAt)
-                emit(SearchResult(query, SearchPhase.Final, final, coverage, partial, unavailable))
-            }
-            .flowOn(io)
+    override fun search(query: SearchQuery): Flow<SearchResult> = flow {
+        if (query.isEmpty && query.scope == SearchScope()) {
+            emit(
+                SearchResult(
+                    query,
+                    SearchPhase.Final,
+                    emptyList(),
+                    coverageNow(),
+                    partial = false,
+                    unavailableReason = null,
+                )
+            )
+            return@flow
+        }
+        val coverage = coverageNow()
+        val partial = coverage.visualIndexed < coverage.total
+        val plan = engine.plan(query)
+        val literal = engine.textHits(plan)
+        val filtered = if (plan.filterOnly) engine.filterHits(plan) else emptyList()
+        val coarseVisual =
+            if (query.image != null && query.image!!.region == null)
+                engine.semanticHits(plan, coarse = true).first
+            else emptyList()
+        val coarse = merge(merge(literal, filtered), coarseVisual)
+        emit(SearchResult(query, SearchPhase.Coarse, coarse, coverage, partial, null))
+        val coarseAt = clock.now()
+        if (plan.filterOnly) {
+            pace(coarseAt)
+            emit(SearchResult(query, SearchPhase.Final, coarse, coverage, partial, null))
+            return@flow
+        }
+        val (semantic, unavailable) = engine.semanticHits(plan, coarse = false)
+        val final =
+            if (query.image != null) merge(merge(literal, filtered), semantic)
+            else merge(coarse, semantic)
+        pace(coarseAt)
+        emit(SearchResult(query, SearchPhase.Final, final, coverage, partial, unavailable))
+    }
+        .flowOn(io)
 
     /** Keeps phases at most ~4 Hz without delaying a Final that is already late. */
     private suspend fun pace(since: Long) {
@@ -114,7 +125,9 @@ class CatalogSearchRepository(
         for (h in first) {
             seen += h.mediaId.value
             val other = extra[h.mediaId.value]
-            out += if (other == null) h else h.copy(evidence = h.evidence + other.evidence.filter { it !in h.evidence })
+            out +=
+                if (other == null) h
+                else h.copy(evidence = h.evidence + other.evidence.filter { it !in h.evidence })
         }
         for (h in second) if (h.mediaId.value !in seen) out += h
         return out
@@ -130,36 +143,52 @@ class CatalogSearchRepository(
             )
         }
 
-    override fun suggestions(prefix: String): Flow<List<SearchSuggestion>> =
-        flow {
-                val p = prefix.trim()
-                if (p.isEmpty()) {
-                    emit(emptyList())
-                    return@flow
-                }
-                val like = escapeLike(p)
-                val out = ArrayList<SearchSuggestion>(MAX_SUGGESTIONS)
-                for (row in dao.peopleLike(like, 3)) {
-                    val id = dao.personNamed(row.label) ?: continue
-                    out += SearchSuggestion(SuggestionKind.Person, row.label, SearchQuery(scope = SearchScope(people = setOf(PersonId(id)))))
-                }
-                DatePhrases.parse(p)?.let { range ->
-                    out += SearchSuggestion(SuggestionKind.Date, p, SearchQuery(scope = SearchScope(time = range)))
-                }
-                for (row in dao.placesLike(like, 3)) out += SearchSuggestion(SuggestionKind.Place, row.label, SearchQuery(text = row.label))
-                for (row in dao.collectionsLike(like, 2)) {
-                    out += SearchSuggestion(SuggestionKind.Collection, row.label, SearchQuery(text = row.label))
-                }
-                val recents = dao.observeRecent(RECENT_KEEP).first()
-                for (r in recents) {
-                    if (out.size >= MAX_SUGGESTIONS) break
-                    val q = SearchQueryCodec.decode(r.queryJson) ?: continue
-                    val text = q.text ?: continue
-                    if (text.startsWith(p, ignoreCase = true)) out += SearchSuggestion(SuggestionKind.Recent, text, q)
-                }
-                emit(out.take(MAX_SUGGESTIONS))
-            }
-            .flowOn(io)
+    override fun suggestions(prefix: String): Flow<List<SearchSuggestion>> = flow {
+        val p = prefix.trim()
+        if (p.isEmpty()) {
+            emit(emptyList())
+            return@flow
+        }
+        val like = escapeLike(p)
+        val out = ArrayList<SearchSuggestion>(MAX_SUGGESTIONS)
+        for (row in dao.peopleLike(like, 3)) {
+            val id = dao.personNamed(row.label) ?: continue
+            out +=
+                SearchSuggestion(
+                    SuggestionKind.Person,
+                    row.label,
+                    SearchQuery(scope = SearchScope(people = setOf(PersonId(id)))),
+                )
+        }
+        DatePhrases.parse(p)?.let { range ->
+            out +=
+                SearchSuggestion(
+                    SuggestionKind.Date,
+                    p,
+                    SearchQuery(scope = SearchScope(time = range)),
+                )
+        }
+        for (row in dao.placesLike(like, 3)) out +=
+            SearchSuggestion(SuggestionKind.Place, row.label, SearchQuery(text = row.label))
+        for (row in dao.collectionsLike(like, 2)) {
+            out +=
+                SearchSuggestion(
+                    SuggestionKind.Collection,
+                    row.label,
+                    SearchQuery(text = row.label),
+                )
+        }
+        val recents = dao.observeRecent(RECENT_KEEP).first()
+        for (r in recents) {
+            if (out.size >= MAX_SUGGESTIONS) break
+            val q = SearchQueryCodec.decode(r.queryJson) ?: continue
+            val text = q.text ?: continue
+            if (text.startsWith(p, ignoreCase = true))
+                out += SearchSuggestion(SuggestionKind.Recent, text, q)
+        }
+        emit(out.take(MAX_SUGGESTIONS))
+    }
+        .flowOn(io)
 
     override fun observeCoverage(): Flow<SearchCoverage> =
         combine(
@@ -189,12 +218,16 @@ class CatalogSearchRepository(
                 val now = clock.now()
                 val existing = dao.recent(key)
                 if (existing != null) dao.touchRecent(existing.id, json, now)
-                else dao.insertRecent(SearchRecentEntity(queryKey = key, queryJson = json, usedAtMillis = now))
+                else
+                    dao.insertRecent(
+                        SearchRecentEntity(queryKey = key, queryJson = json, usedAtMillis = now)
+                    )
                 dao.trimRecent(RECENT_KEEP)
             }
         }
 
-    override suspend fun clearRecent(): Outcome<Unit> = withContext(io) { guarded { dao.clearRecent() } }
+    override suspend fun clearRecent(): Outcome<Unit> =
+        withContext(io) { guarded { dao.clearRecent() } }
 
     override fun prewarm() {
         ml.hintSearchLikely()

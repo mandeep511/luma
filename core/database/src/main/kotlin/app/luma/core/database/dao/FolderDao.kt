@@ -114,7 +114,9 @@ interface FolderDao {
     @Query("SELECT folder_id FROM folder_prefs WHERE excluded = 1")
     fun observeExcludedIds(): Flow<List<Long>>
 
-    @Query("UPDATE folders SET has_nomedia = :flag WHERE source_id = :sourceId AND relative_path IN (:paths)")
+    @Query(
+        "UPDATE folders SET has_nomedia = :flag WHERE source_id = :sourceId AND relative_path IN (:paths)"
+    )
     suspend fun setNoMedia(sourceId: Long, paths: List<String>, flag: Boolean)
 
     @Query("UPDATE folders SET has_nomedia = 0 WHERE source_id = :sourceId AND has_nomedia = 1")

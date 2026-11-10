@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -27,11 +28,65 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Simulation tests on virtual time with the fake-model harness: the invariants of
- * ml-runtime.md (I1 admission, I2 bounded preemption, I3 no lost/duplicated work).
+ * Simulation tests on virtual time with the fake-model harness: the invariants of ml-runtime.md (I1
+ * admission, I2 bounded preemption, I3 no lost/duplicated work).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConductorSimulationTest {
+
+    @Test
+    fun faceConsentWithdrawalStopsOnlyFaceStreams() = runTest {
+        val h =
+            Harness(
+                this,
+                bulkNodes =
+                    listOf(
+                        AnalysisDag.EMBED_IMAGE to Lane.CpuLittle,
+                        AnalysisDag.DETECT_FACES to Lane.CpuLittle,
+                        AnalysisDag.EMBED_FACES to Lane.CpuLittle,
+                    ),
+            )
+        h.power(charging = true)
+        h.runtime.enqueueBulk(Harness.plan(1000, setOf(IndexSpace.Visual, IndexSpace.Faces)))
+        advanceTimeBy(2_000)
+        runCurrent()
+        h.runtime.setIndexPolicy(app.luma.core.ml.api.IndexPolicy(facesEnabled = false))
+        advanceTimeBy(100)
+        runCurrent()
+        val faces = h.bulk[1].processed.size
+        val visual = h.bulk[0].processed.size
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(faces, h.bulk[1].processed.size)
+        assertTrue(h.bulk[0].processed.size > visual)
+        assertFalse(h.prefs.indexPolicy.facesEnabled)
+        h.runtime.setIndexPolicy(app.luma.core.ml.api.IndexPolicy())
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(h.bulk[1].processed.size > faces)
+    }
+
+    @Test
+    fun consentWithdrawalStopsDurableBulkEvenWithAnOpenWindow() = runTest {
+        val h = Harness(this)
+        h.power(charging = true)
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(1000))
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(h.processed() > 0)
+        h.runtime.setIndexPolicy(app.luma.core.ml.api.IndexPolicy(understandingEnabled = false))
+        advanceTimeBy(100)
+        runCurrent()
+        val stopped = h.processed()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(stopped, h.processed())
+        h.runtime.setIndexPolicy(app.luma.core.ml.api.IndexPolicy())
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(h.processed() > stopped)
+    }
 
     @Test
     fun interactiveStartsWithinOneBulkQuantum() = runTest {
@@ -76,9 +131,13 @@ class ConductorSimulationTest {
     @Test
     fun newerJobWithSameKeySupersedesOlder() = runTest {
         val h = Harness(this)
-        val a = async { h.runtime.run(MlTask.EmbedText("a"), supersede = SupersessionKey.SearchQuery) }
+        val a = async {
+            h.runtime.run(MlTask.EmbedText("a"), supersede = SupersessionKey.SearchQuery)
+        }
         runCurrent()
-        val b = async { h.runtime.run(MlTask.EmbedText("ab"), supersede = SupersessionKey.SearchQuery) }
+        val b = async {
+            h.runtime.run(MlTask.EmbedText("ab"), supersede = SupersessionKey.SearchQuery)
+        }
         assertEquals(MlResult.Unavailable(UnavailableReason.Superseded), a.await())
         assertTrue(b.await() is MlResult.Ok)
     }
@@ -106,7 +165,11 @@ class ConductorSimulationTest {
         val h =
             Harness(
                 this,
-                bulkNodes = listOf(AnalysisDag.EMBED_IMAGE to Lane.CpuLittle, AnalysisDag.DETECT_OBJECTS to Lane.CpuLittle),
+                bulkNodes =
+                    listOf(
+                        AnalysisDag.EMBED_IMAGE to Lane.CpuLittle,
+                        AnalysisDag.DETECT_OBJECTS to Lane.CpuLittle,
+                    ),
             )
         h.power(charging = true)
         h.runtime.signal(UiSignal.AppVisible(false))

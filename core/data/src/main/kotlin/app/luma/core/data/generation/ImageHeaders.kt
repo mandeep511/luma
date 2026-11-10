@@ -19,9 +19,7 @@ object ImageHeaders {
                 bytes[0] == 0xFF.toByte() &&
                 bytes[1] == 0xD8.toByte() &&
                 bytes[2] == 0xFF.toByte() -> "image/jpeg"
-            bytes.size >= 12 &&
-                ascii(bytes, 0, "RIFF") &&
-                ascii(bytes, 8, "WEBP") -> "image/webp"
+            bytes.size >= 12 && ascii(bytes, 0, "RIFF") && ascii(bytes, 8, "WEBP") -> "image/webp"
             else -> null
         }
 
@@ -36,7 +34,9 @@ object ImageHeaders {
     private fun png(b: ByteArray): Info? {
         // Signature (8) + length (4) + "IHDR" (4) + width (4) + height (4).
         if (b.size < 24 || !ascii(b, 12, "IHDR")) return null
-        return Info("image/png", be32(b, 16), be32(b, 20)).takeIf { it.widthPx > 0 && it.heightPx > 0 }
+        return Info("image/png", be32(b, 16), be32(b, 20)).takeIf {
+            it.widthPx > 0 && it.heightPx > 0
+        }
     }
 
     private fun jpeg(b: ByteArray): Info? {

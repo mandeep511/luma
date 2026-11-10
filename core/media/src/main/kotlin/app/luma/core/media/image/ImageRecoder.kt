@@ -28,8 +28,8 @@ enum class EncodeFormat {
 
 /**
  * Bounded decode-crop-encode for private copies (reference photos, garment cutouts). Decodes with
- * `ImageDecoder` at a target size so peak memory is bounded by [maxLongEdgePx] of the *crop*, applies
- * EXIF orientation (so [NormBox]es are in displayed coordinates), and re-encodes with
+ * `ImageDecoder` at a target size so peak memory is bounded by [maxLongEdgePx] of the *crop*,
+ * applies EXIF orientation (so [NormBox]es are in displayed coordinates), and re-encodes with
  * `Bitmap.compress`, which writes no metadata. IO + decode run on [io]; never on Main.
  */
 @Inject
@@ -91,7 +91,8 @@ class ImageRecoder(
                     val out = ByteArrayOutputStream(bitmap.byteCount / 8)
                     val ok =
                         when (format) {
-                            EncodeFormat.Jpeg -> bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                            EncodeFormat.Jpeg ->
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
                             EncodeFormat.Png -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                         }
                     if (!ok) null else EncodedImage(out.toByteArray(), bitmap.width, bitmap.height)
@@ -105,7 +106,8 @@ class ImageRecoder(
     suspend fun size(uri: String): Pair<Int, Int>? =
         withContext(io) {
             try {
-                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                val opts =
+                    android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(Uri.parse(uri))?.use {
                     android.graphics.BitmapFactory.decodeStream(it, null, opts)
                 }

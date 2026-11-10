@@ -23,10 +23,10 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.ProducerScope
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -81,8 +81,15 @@ class GenerationRunner(
                 is Terminal.Fail -> {
                     val next =
                         if (unattended || !GenerationRetryPolicy.allowsFallback(t.error)) null
-                        else plan.candidates.firstOrNull { it.blockedReason == null && it.provider !in tried }
-                    if (next != null && policy.switchAutomatically && canSwitchSilently(candidate, next, plan.request)) {
+                        else
+                            plan.candidates.firstOrNull {
+                                it.blockedReason == null && it.provider !in tried
+                            }
+                    if (
+                        next != null &&
+                            policy.switchAutomatically &&
+                            canSwitchSilently(candidate, next, plan.request)
+                    ) {
                         send(GenEvent.Working(null, "Switched to ${next.providerName}"))
                         candidate = next
                         continue
@@ -109,7 +116,8 @@ class GenerationRunner(
         val state = store.snapshot()
         val fromConfig = state.provider(from.provider) ?: return false
         val toConfig = state.provider(to.provider) ?: return false
-        if (fromConfig.format == ApiFormat.OnDevice && toConfig.format != ApiFormat.OnDevice) return false
+        if (fromConfig.format == ApiFormat.OnDevice && toConfig.format != ApiFormat.OnDevice)
+            return false
         if (to.needsCostConfirmation) return false
         return !planner.disclosureFor(toConfig, request, state).needsConfirmation
     }
@@ -126,13 +134,18 @@ class GenerationRunner(
         val config =
             state.provider(candidate.provider)
                 ?: return Terminal.Fail(GenError.Unsupported("This provider was removed"), false)
-        if (!config.enabled) return Terminal.Fail(GenError.Unsupported("This provider is turned off"), false)
-        candidate.blockedReason?.let { return Terminal.Fail(GenError.Unsupported(it), false) }
+        if (!config.enabled)
+            return Terminal.Fail(GenError.Unsupported("This provider is turned off"), false)
+        candidate.blockedReason?.let {
+            return Terminal.Fail(GenError.Unsupported(it), false)
+        }
         if (config.format == ApiFormat.OnDevice) {
-            // TODO(ml): LocalOnDevice adapter (Ml.run(MlTask.Generate(local)), exclusive lease, D6).
+            // TODO(ml): LocalOnDevice adapter (Ml.run(MlTask.Generate(local)), exclusive lease,
+            // D6).
             return Terminal.Fail(GenError.Unsupported("Unavailable on this device"), false)
         }
-        if (!policy.enabled) return Terminal.Fail(GenError.Unsupported("AI previews are turned off"), false)
+        if (!policy.enabled)
+            return Terminal.Fail(GenError.Unsupported("AI previews are turned off"), false)
 
         // One-time disclosure (DG4): generate() must not upload anything not confirmed.
         if (planner.disclosureFor(config, request, state).needsConfirmation) {
@@ -140,15 +153,26 @@ class GenerationRunner(
         }
         val endpoint = endpoints.endpoint(config)
         if (config.network == NetworkClass.LanHttp && !endpoint.cleartextConfirmed) {
-            return Terminal.Fail(GenError.Unsupported("Confirm this server on your network first"), false)
+            return Terminal.Fail(
+                GenError.Unsupported("Confirm this server on your network first"),
+                false,
+            )
         }
 
         // Spend (DG8). Interactive: the UI confirmed `needsCostConfirmation` before calling.
         val free = ProviderEndpoints.isFree(config)
         val estimateMax = candidate.estimate.costMax?.micros
         if (unattended) {
-            val decision = ledger.decide(config.id, config.limits.monthlyCap?.micros, estimateMax, policy, free)
-            if (decision == SpendDecision.CapReached) return Terminal.Fail(GenError.SpendCapReached, false)
+            val decision =
+                ledger.decide(
+                    config.id,
+                    config.limits.monthlyCap?.micros,
+                    estimateMax,
+                    policy,
+                    free,
+                )
+            if (decision == SpendDecision.CapReached)
+                return Terminal.Fail(GenError.SpendCapReached, false)
         }
 
         // Composition ladder (section 2.8) and cache.
@@ -164,35 +188,62 @@ class GenerationRunner(
                 )
         val effective = request.copy(inputs = composed.inputs)
         val host = ProviderEndpoints.hostOf(config)
-        val key = traceSection("Gen.renderKey") {
-            RenderKeys.of(effective, config.format, host, candidate.model, policy.uploadMaxEdge)
+        val key =
+            traceSection("Gen.renderKey") {
+                RenderKeys.of(effective, config.format, host, candidate.model, policy.uploadMaxEdge)
+            }
+        cache.get(key)?.let {
+            return Terminal.Done(it)
         }
-        cache.get(key)?.let { return Terminal.Done(it) }
 
         if (config.network == NetworkClass.PublicHttps && !network.isOnline()) {
             return Terminal.Fail(GenError.Offline, true)
         }
-        if (composed.compositionNote != null) scope.send(GenEvent.Working(null, composed.compositionNote))
+        if (composed.compositionNote != null)
+            scope.send(GenEvent.Working(null, composed.compositionNote))
 
         val images =
             when (val loaded = inputs.load(composed.inputs)) {
                 is Outcome.Success -> loaded.value
                 is Outcome.Failure ->
-                    return Terminal.Fail(GenError.BadResponse("A selected image is no longer available"), false)
+                    return Terminal.Fail(
+                        GenError.BadResponse("A selected image is no longer available"),
+                        false,
+                    )
             }
 
         scope.send(GenEvent.Queued(null))
         var result: Terminal? = null
         val uploaded = AtomicBoolean(false)
-        val work =
-            scope.launch {
-                result =
-                    lane.run(SupersessionKey.of(request), config.id, config.limits.maxConcurrency, priority) {
-                        withTimeoutOrNull(GenerationRetryPolicy.JOB_DEADLINE_MILLIS) {
-                            attemptLoop(scope, config, endpoint, candidate, effective, images, key, free, estimateMax, policy, uploaded)
-                        } ?: Terminal.Fail(GenError.Timeout(afterUpload = uploaded.get()), !uploaded.get())
+        val work = scope.launch {
+            result =
+                lane.run(
+                    SupersessionKey.of(request),
+                    config.id,
+                    config.limits.maxConcurrency,
+                    priority,
+                ) {
+                    withTimeoutOrNull(GenerationRetryPolicy.JOB_DEADLINE_MILLIS) {
+                        attemptLoop(
+                            scope,
+                            config,
+                            endpoint,
+                            candidate,
+                            effective,
+                            images,
+                            key,
+                            free,
+                            estimateMax,
+                            policy,
+                            uploaded,
+                        )
                     }
-            }
+                        ?: Terminal.Fail(
+                            GenError.Timeout(afterUpload = uploaded.get()),
+                            !uploaded.get(),
+                        )
+                }
+        }
         work.join()
         // Superseded by a newer generation for the same outfit/item ("Replaced previous attempt").
         return result ?: Terminal.Fail(GenError.Cancelled, false)
@@ -211,11 +262,10 @@ class GenerationRunner(
         policy: GenerationPolicy,
         uploaded: AtomicBoolean,
     ): Terminal {
-        val stillWorking =
-            scope.launch {
-                delay(GenerationRetryPolicy.STILL_WORKING_AFTER_MILLIS)
-                scope.send(GenEvent.Working(null, "Still working. This can take a minute."))
-            }
+        val stillWorking = scope.launch {
+            delay(GenerationRetryPolicy.STILL_WORKING_AFTER_MILLIS)
+            scope.send(GenEvent.Working(null, "Still working. This can take a minute."))
+        }
         try {
             var attempt = 1
             while (true) {
@@ -234,7 +284,9 @@ class GenerationRunner(
                     gateway.generate(endpoint, candidate.model, call) { p ->
                         scope.trySend(GenEvent.Uploading(p))
                         val total = p.total
-                        if (total != null && p.done >= total && uploaded.compareAndSet(false, true)) {
+                        if (
+                            total != null && p.done >= total && uploaded.compareAndSet(false, true)
+                        ) {
                             scope.trySend(GenEvent.Working(null, null))
                         }
                     }
@@ -250,9 +302,14 @@ class GenerationRunner(
                                 model = candidate.model.value,
                                 feature = request.feature,
                                 createdAtMillis = System.currentTimeMillis(),
-                                sourceItems = request.inputs.mapNotNull { (it as? GenInput.GarmentCutout)?.item },
+                                sourceItems =
+                                    request.inputs.mapNotNull {
+                                        (it as? GenInput.GarmentCutout)?.item
+                                    },
                                 referenceRevision =
-                                    request.inputs.firstNotNullOfOrNull { (it as? GenInput.Reference)?.revision },
+                                    request.inputs.firstNotNullOfOrNull {
+                                        (it as? GenInput.Reference)?.revision
+                                    },
                                 costMicrosUsd = cost,
                                 providerSignalsFound = r.value.providerSignals,
                             )
@@ -265,10 +322,22 @@ class GenerationRunner(
                     is RemoteResult.Err -> {
                         health.failure(config.id, r.error)
                         val afterUpload = r.uploadCompleted || uploaded.get()
-                        if (GenerationRetryPolicy.shouldRetry(r.error, afterUpload, config.format, attempt)) {
+                        if (
+                            GenerationRetryPolicy.shouldRetry(
+                                r.error,
+                                afterUpload,
+                                config.format,
+                                attempt,
+                            )
+                        ) {
                             val wait = GenerationRetryPolicy.backoffMillis(r.error, attempt)
                             if (r.error is GenError.RateLimited) {
-                                scope.send(GenEvent.Working(null, "Busy. Retrying in ${(wait + 999) / 1000} s."))
+                                scope.send(
+                                    GenEvent.Working(
+                                        null,
+                                        "Busy. Retrying in ${(wait + 999) / 1000} s.",
+                                    )
+                                )
                             }
                             delay(wait)
                             attempt++

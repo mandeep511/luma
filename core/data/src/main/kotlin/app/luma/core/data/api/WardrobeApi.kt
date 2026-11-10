@@ -42,9 +42,9 @@ sealed interface WardrobeScope {
  * Wardrobe inventory, candidates and outfits. Implemented in :core:data (Room tables, cutout files
  * in app-private storage) with detection, attribution, masks and retrieval run by :core:ml.
  *
- * Observations stay separate from confirmed items. Candidate scanning is incremental and
- * background (Bulk priority); [observeCandidates] grows as scanning proceeds, throttled to ~1 Hz.
- * Exact outfit boards never depend on generation.
+ * Observations stay separate from confirmed items. Candidate scanning is incremental and background
+ * (Bulk priority); [observeCandidates] grows as scanning proceeds, throttled to ~1 Hz. Exact outfit
+ * boards never depend on generation.
  */
 interface WardrobeRepository {
     fun observeItems(filter: WardrobeFilter = WardrobeFilter()): Flow<List<WardrobeItem>>
@@ -81,7 +81,11 @@ interface WardrobeRepository {
 
     suspend fun setCover(id: WardrobeItemId, cover: CutoutRef): Outcome<Unit>
 
-    suspend fun addView(id: WardrobeItemId, observation: ObservationId, kind: ItemViewKind): Outcome<Unit>
+    suspend fun addView(
+        id: WardrobeItemId,
+        observation: ObservationId,
+        kind: ItemViewKind,
+    ): Outcome<Unit>
 
     /** Merges [from] into [into] (user-confirmed only). */
     suspend fun merge(from: WardrobeItemId, into: WardrobeItemId): Outcome<UndoToken>
@@ -90,14 +94,21 @@ interface WardrobeRepository {
     suspend fun delete(id: WardrobeItemId): Outcome<UndoToken>
 
     /** "Find my version": confirmed items matching an inspiration region, category-constrained. */
-    suspend fun findMyVersion(query: ImageQuery, category: GarmentCategory?): Outcome<List<WardrobeItemId>>
+    suspend fun findMyVersion(
+        query: ImageQuery,
+        category: GarmentCategory?,
+    ): Outcome<List<WardrobeItemId>>
 
     fun observeOutfits(): Flow<List<Outfit>>
 
     fun observeOutfit(id: OutfitId): Flow<Outfit?>
 
     /** Creates or replaces an outfit's pieces. Returns the id (new when [id] is null). */
-    suspend fun saveOutfit(id: OutfitId?, name: String, pieces: List<OutfitPiece>): Outcome<OutfitId>
+    suspend fun saveOutfit(
+        id: OutfitId?,
+        name: String,
+        pieces: List<OutfitPiece>,
+    ): Outcome<OutfitId>
 
     suspend fun deleteOutfit(id: OutfitId): Outcome<UndoToken>
 
@@ -140,13 +151,16 @@ interface ReferencePhotoStore {
      * Removes with a short Undo window; the file is purged when the token expires (after the
      * snackbar). [alsoDeletePreviews] deletes previews made with it.
      */
-    suspend fun remove(id: ReferencePhotoId, alsoDeletePreviews: Boolean = false): Outcome<UndoToken>
+    suspend fun remove(
+        id: ReferencePhotoId,
+        alsoDeletePreviews: Boolean = false,
+    ): Outcome<UndoToken>
 
     suspend fun undoRemove(token: UndoToken): Outcome<Unit>
 
     /**
-     * Decrypted, re-encoded bytes for one upload. Generation-only (see class KDoc). The caller
-     * must not cache or persist them. Fails when [revision] is no longer current.
+     * Decrypted, re-encoded bytes for one upload. Generation-only (see class KDoc). The caller must
+     * not cache or persist them. Fails when [revision] is no longer current.
      */
     suspend fun openForGeneration(id: ReferencePhotoId, revision: Long): Outcome<ByteArray>
 }

@@ -40,8 +40,8 @@ object MediaPaths {
     }
 
     /**
-     * A free name in a folder: `IMG_1.jpg` -> `IMG_1 (2).jpg` while [taken] contains the
-     * candidate. [taken] holds names compared case-insensitively (lowercased by the caller).
+     * A free name in a folder: `IMG_1.jpg` -> `IMG_1 (2).jpg` while [taken] contains the candidate.
+     * [taken] holds names compared case-insensitively (lowercased by the caller).
      */
     fun resolveConflict(displayName: String, taken: Set<String>): String {
         if (displayName.lowercase() !in taken) return displayName

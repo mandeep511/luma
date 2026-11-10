@@ -37,7 +37,11 @@ class MetadataStripperTest {
         jpeg.write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
         segment(jpeg, 0xE0, "JFIF\u0000".toByteArray()) // kept
         segment(jpeg, 0xE1, "Exif\u0000\u0000GPS-DATA".toByteArray()) // EXIF: dropped
-        segment(jpeg, 0xE1, "http://ns.adobe.com/xap/1.0/\u0000<x:xmpmeta/>".toByteArray()) // XMP: dropped
+        segment(
+            jpeg,
+            0xE1,
+            "http://ns.adobe.com/xap/1.0/\u0000<x:xmpmeta/>".toByteArray(),
+        ) // XMP: dropped
         segment(jpeg, 0xED, "Photoshop 3.0\u0000IPTC".toByteArray()) // IPTC: dropped
         segment(jpeg, 0xFE, "a comment".toByteArray()) // COM: dropped
         segment(jpeg, 0xDB, ByteArray(65)) // DQT: kept

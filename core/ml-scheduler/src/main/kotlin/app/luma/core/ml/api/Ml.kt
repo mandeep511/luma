@@ -45,6 +45,9 @@ public interface Ml {
     /** Durable, resumable library work. Idempotent: re-enqueue is a no-op for done items. */
     public suspend fun enqueueBulk(plan: BulkPlan)
 
+    /** Bounded replay of ledger-committed image vectors. Null means temporarily unavailable. */
+    public suspend fun imageVectorPage(after: ImageVectorCursor): ImageVectorPage? = null
+
     /** Coarse coverage ("Search ready for 8,240 of 12,300"); at most ~4 Hz. */
     public fun coverage(space: IndexSpace): StateFlow<Coverage>
 
@@ -97,8 +100,7 @@ public sealed interface MlTask<R> {
      * Addition to section 8 (members are only ever added): one-tap subject lift with a soft alpha
      * matte (SubjectMatte slot, BiRefNet_lite). [region] restricts the lift to a box.
      */
-    public data class SubjectMatte(val asset: AssetId, val region: NormRect? = null) :
-        MlTask<Mask>
+    public data class SubjectMatte(val asset: AssetId, val region: NormRect? = null) : MlTask<Mask>
 }
 
 public sealed interface MlResult<out R> {
