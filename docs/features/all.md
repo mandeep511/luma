@@ -1,5 +1,7 @@
 # feature/all: the All timeline
 
+Current status: [project state](../project-state.md), [verification ledger](../development/verification-ledger.md) and [roadmap](../roadmap.md) govern implementation and qualification. Dated integration notes below preserve historical scope.
+
 ## 1. What it does
 
 All shows every photo and video Gallery can access in one stable, date-sectioned grid (mocks 01/02):
@@ -71,7 +73,7 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 | Photo-count rail scale | Monotonic, no blank travel for empty years; month ticks show calendar context (spec). |
 | Rows ordered by `(day, key, id)` | Row order is identical to bucket order by construction, even across time-zone changes. |
 | Gestures in the Initial pass | A tap still reaches the tile and a drag still scrolls; a recognized long press or pinch consumes, so no stray click or scroll. |
-| Densities 3/4/5/7 | Product brief. The design-system token says 2/3/4/6; reconcile there. |
+| Densities 3/4/5/7 | Current choices in both pinch and the View sheet (`AllSheets.kt`); a two-column View option remains a historical design recommendation. |
 
 ## 5. Performance contracts (CLAUDE.md rules)
 
@@ -95,7 +97,7 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 
 - `TimelineWindow.item()` loads blocks from composition (the same pattern as `LazyPagingItems`). The loads are idempotent.
 - `requestScrollToItem` with a negative offset (pinch) still needs checking on device.
-- Share is disabled under select-all. Organize and Trash are not built. Explore has no route.
+- Share is disabled under select-all. Organize and Trash are not built. Explore is registered by the app host.
 - The bubble only shows while scrubbing, so the date picker opens from a rail tap.
 - Robolectric tests must `Dispatchers.setMain(main looper)`. The first test in a JVM can take 100 s or more to warm up.
 - The module build enables `androidResources` and Roborazzi; this should move into the feature convention plugin.
@@ -111,8 +113,12 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 
 Record with `-Proborazzi.test.record=true`; goldens are in `src/test/snapshots/`. Data-layer coverage is in `core/data` tests (keyset, seeks, anchors, plans).
 
-## Catalog selection validation (25 October 2026)
+## Catalog photo tasks (11 October 2026)
 
-Confirmation suspends while `CatalogPhotoSelectionValidator` rechecks only the distinct selected IDs against current visible photo rows, in queries of at most 900 IDs. Validation runs outside the broker lock; after it returns, the original task identity/token must still match. Any revoked, hidden, deleted, inaccessible or non-photo selection cancels the whole result; catalog failure or malformed validator output also returns null. Valid results keep explicit selection order. Cancelling validation propagates cancellation and releases its pending caller.
+`AllScreen` accepts optional `AllPhotoPicker`: a single photo returns its real catalog ID immediately; multi-photo tasks require explicit taps and an enabled **Use photos** confirmation. Video taps and held presses never choose a photo or enter root batch actions. The task replaces root title/dock/share/select-all controls with a cancel top bar and, for multiple selection, the confirm action. It reuses the bounded timeline window and thumbnail pipeline rather than loading the library into a result list.
 
-Broker and catalog-validator tests cover single/multiple selection, explicit order, deduplication, revoked and inaccessible photos, stale tokens without lookup, concurrent callers, suspended-validation races, malformed validator output and cancellation. Host navigation and picker UI integration remain a separate change.
+The app's `CatalogPhotoPickerBroker` has one pending request and a saveable token route. Cancelling the caller, Back, or the close control resolves null and removes stale routes; late results cannot resolve a different request. Navigation gives the task its own All ViewModel and saveable selection, preserving root All's anchor. Search image-query and Wardrobe reference/setup purposes use this same broker. This is the ordinary catalog browse seam; ranked reference suggestions, quality checks and AI inference remain separate work.
+
+Confirmation suspends while `CatalogPhotoSelectionValidator` rechecks only the distinct selected IDs against current visible photo rows, in queries of at most 900 IDs. Validation runs outside the broker lock; after it returns, the original task identity/token must still match. Any revoked, hidden, deleted, inaccessible or non-photo selection cancels the whole result; catalog failure or malformed validator output also returns null. Valid results keep explicit selection order. Cancelling validation propagates cancellation and releases its pending caller. The navigation callback launches completion in its existing coroutine scope.
+
+Behavioral tests cover single/multiple selection, video and held-press rejection, hidden root/batch chrome, cancel, stale tokens without lookup, deduplicated IDs, concurrent callers, suspended-validation races and fail-closed results. The [verification ledger](../development/verification-ledger.md) records the historical 13 broker and 2 validator cases, plus separately scoped integration evidence. The shared host callback remains saved/uncommitted; these results do not qualify every caller or the complete current app flow.

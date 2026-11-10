@@ -3,7 +3,7 @@
 ## 1. What it does
 Makes AI outfit previews through a user-ordered chain of image providers (OpenAI-compatible, OpenRouter, Gemini native).
 It handles one-time disclosure, spend limits, retries and fallback, the render cache and a Wi-Fi-only offline queue.
-Product rules live in [generation-providers.md](../../docs/architecture/generation-providers.md) (DG1–DG10). App wiring is in [WIRING.md](WIRING.md).
+Product rules live in [generation-providers.md](../../docs/architecture/generation-providers.md) (DG1–DG10). App wiring is in [WIRING.md](../../core/generation-remote/WIRING.md).
 
 ## 2. Entry points
 | Type | Where | Used by |

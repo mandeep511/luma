@@ -1,85 +1,42 @@
 # Gallery
 
-Gallery is an open-source native Android gallery: fast, memory-frugal and beautifully crafted, with on-device AI (embeddings, YOLO detection, segmentation) for search, people, cleanup and a wardrobe/outfit builder. Primarily for personal use initially. Product name: Gallery. Internal codename/package prefix: Luma (`app.luma.*`); applicationId `app.luma.gallery`. The repo is private until v0.1, then public.
+Gallery is a native Android gallery being built as a photographic instrument: immediately responsive, spatially predictable and quietly intelligent. The goal is a beautifully crafted, memory-frugal library with useful on-device search, People, editing and Wardrobe features. Product name: **Gallery**; internal codename/package prefix: Luma (`app.luma.*`), application ID `app.luma.gallery`.
 
-Built with Kotlin and Jetpack Compose (Room/SQLite catalog, Paging, LiteRT). Ships in light (pearl) and dark themes. The repo holds the design and research package; app code is starting.
+**Integration is unfinished. Implementation remains paused after the 26 October 2026 APK delivery; the 10 November work consolidates documentation and removes stale logs/checkpoints.** Read [Start here](docs/start-here.md) to understand the product, evidence, operating rules and next bounded task without chat history.
 
-## Repo map
+## Read by purpose
 
-| Path | Contents |
+| Need | Entry point |
 |---|---|
-| `docs/spec.md` | Product, design and engineering spec (source of truth) |
-| `docs/decisions.md` | Decision log: what was chosen, alternatives, why |
-| `docs/brief.md` | Original user brief, verbatim |
-| `docs/design-tokens.md`, `docs/design-system.md` | Design tokens and component system |
-| `docs/design/` | Design specs: motion (the lens), first run, settings, viewer details, notifications, empty and edge states, adaptive layouts, diagnostics |
-| `docs/architecture/` | ML runtime, telemetry, generation providers, performance audit |
-| `docs/screen-specs/` | Screen index (mocked and unmocked screens and sheets), per-screen contracts (JSON), parity checklist |
-| `docs/research/` | Specialist research |
-| `design/mocks/` | 21 screen PNGs, numbered by task |
-| `design/system/` | 7 design-system / component boards |
-| `design/prototype/` | `end-to-end-mock.html`, interactive 21-screen mock |
-| `design/explorations/` | Design references: HTML prototypes, not the app. One folder per design doc (`motion`, `first-run`, `settings`, `details`, `notifications`, `states`, `adaptive`, `diagnostics`), shared `tokens.css` and `_lib/patch.js` |
-| `tools/perf-lint/` | `check_prototypes.mjs`: flags innerHTML rebuilds and layout-property animation in prototypes |
-| `app/`, `core/`, `feature/`, `build-logic/` | The Gradle build: see Modules below |
-| `baselineprofile/`, `benchmark/` | Profile generation and macrobenchmarks |
-| `ml/` | Python experiments, scripts, model registry |
-| `design/archive/` | `review-outdated.html` — ARCHIVE ONLY: early product review showing the superseded charcoal design; do not use as reference |
+| Give a new agent a short continuation brief | [HANDOFF.md](HANDOFF.md) |
+| Join or continue the project | [Start here](docs/start-here.md) |
+| Know what actually works and what remains open | [Project state](docs/project-state.md) and [roadmap](docs/roadmap.md) |
+| Work with the required taste, robustness and verification loop | [AGENTS.md](AGENTS.md), [craftsmanship standard](docs/quality-standard.md), [workflow](docs/development/workflow.md) |
+| Understand the approved product and design | [Specification](docs/spec.md), [original brief](docs/brief.md), [design decisions](docs/decisions.md) |
+| Prepare a Windows build environment | [Windows guide](docs/development/windows.md) |
+| Find retained source provenance | [History guide](docs/history/README.md) |
 
-## Modules
+## Product and implementation
 
-- `app`: application, Metro graph, Navigation 3 back stack.
-- `core`: `common`, `model` (pure JVM), `database` (Room 3), `media`, `imageloading`, `data`, `designsystem`, `ml` (on-device AI runtime client; runs in the `:ml` process), `preferences` (user settings storage), `telemetry` (local metrics).
-- `feature`: `all`, `folders`, `viewer`, `editor`, `search`, `people`, `wardrobe`, `settings`, `onboarding` (first run).
-- Planned: `core:generation-remote`, `core:telemetry-android`, `core:telemetry-otlp`, `feature:diagnostics`.
+The approved visual direction is pearl light and Umber night, with editorial serif titles, restrained bronze and the weighted, interruptible [lens motion language](docs/design/motion.md). Root browsing is All / Folders / Explore with a separate AI Search action. Continuity preserves the photo, date, selection and scroll position across tasks. Gestures never wait for inference; operations are reversible; AI results carry source evidence.
 
-## Precedence
+Kotlin and Jetpack Compose provide the native UI; Room/SQLite, Paging and bounded image loading support the catalog; MediaStore/SAF provide storage access; LiteRT and a separate `:ml` process support on-device models. Native feature implementations and infrastructure exist, with integration and real AI/result qualification still open. Model research and design discovery are already documented; start from those decisions rather than repeating discovery.
 
-`docs/spec.md` (with `docs/screen-specs/` and the design docs it links), then `design/mocks/`, then `design/system/`.
+The latest delivered APK includes Settings access and durable Search setup. It does **not** establish completed AI, whole-app quality, device compatibility or performance targets. Important tested integration remains uncommitted: a fresh clone of the pre-consolidation source baseline `591490c` will not recreate that APK. [Project state](docs/project-state.md) distinguishes committed source, saved working-tree changes, packaged artifacts and evidence.
 
-## Start here
+## Repository map
 
-Read `docs/brief.md` for intent, then `docs/spec.md`. Open `design/prototype/end-to-end-mock.html` in a browser; it is self-contained and shows fixed images with simulated actions only.
-
-### Preview the explorations
-
-`design/explorations/` holds design references: HTML prototypes, not the app. The `explorations` launch config (`.claude/launch.json`) serves them on port 8765; equivalently, from the repo root:
-
-```
-python -m http.server 8765 --directory design/explorations
-```
-
-Then open `http://localhost:8765/<folder>/`, for example `/motion/`, `/first-run/`, `/settings/`, `/details/`, `/notifications/`, `/states/`, `/adaptive/`, `/diagnostics/`. Check prototypes before committing: `node tools/perf-lint/check_prototypes.mjs [dir]`.
-
-## Research (`docs/research/`)
-
-| File | Domain |
+| Path | Responsibility |
 |---|---|
-| `all-timeline.md` | All grid, date scrubber, selection, stacks, restoration |
-| `folders-organization.md` | Folder grid/hierarchy, collections, cleanup, safe operations |
-| `viewer-editor.md` | Viewing, crop ratios, adjustments, HDR, exports, privacy |
-| `search-people.md` | Semantic/exact search, face groups, corrections, saved queries |
-| `wardrobe-research.md` | Garment discovery, attribution, item evidence, outfits |
-| `android-performance.md` | Storage coverage, catalog/thumbnail architecture, device targets |
-| `model-research.md`, `model-followup.md` | EmbeddingGemma 2, YOLO, identity, segmentation, OCR, generation, licenses |
-| `segmentation.md` | Segmentation model decision (EdgeTAM, BiRefNet, fallbacks) |
-| `ai-image-provenance.md` | AI-image detection signals (C2PA, SynthID) and how Gallery presents them |
-| `whole-product.md` | Whole-gallery review and cross-surface ideas |
+| `docs/spec.md`, `docs/design/`, `docs/architecture/` | Desired product contracts and architecture |
+| `docs/design-tokens.md`, `docs/design-system.md`, `docs/screen-specs/` | Semantic tokens, components, screen inventory and contracts |
+| `docs/features/`, `docs/research/`, `docs/decisions.md` | Implementation notes, completed research and rationale |
+| `design/mocks/`, `design/system/` | Approved screen PNGs and component boards |
+| `design/prototype/`, `design/explorations/` | Reference prototypes with simulated behavior; not the native app |
+| `app/`, `core/`, `feature/`, `build-logic/` | Application, shared infrastructure, features and Gradle conventions |
+| `baselineprofile/`, `benchmark/`, `ml/` | Performance tooling and model experiments/registry |
+| `docs/history/`, `docs/development/` | Provenance, current workflow, scoped handoffs and verification evidence |
 
-## Next step
+The old charcoal review in `design/archive/` is superseded. The specification and its linked design contracts take precedence over raster references. Large design/model files use Git LFS; weights keep their own licenses. The repository is intended to become open source at v0.1; its project license remains undecided. Release signing is not configured, and the delivered debug APK is not a production release.
 
-An instrumented All/Folders/Viewer vertical slice: MediaStore plus optional SAF adapters, date rail, anchor restoration and cancellable bounded thumbnails. Confirm physical-device performance before adding background embeddings. Add models by measured product benefit and verify code/weight redistribution separately.
-
-Large binaries (HTML prototype, PNGs, model weights) are tracked with Git LFS. Run `git lfs install` before cloning.
-
-## Build
-
-Requires JDK 21 and Android SDK platform 37. Put `sdk.dir=…` in `local.properties`.
-
-```
-./gradlew assembleDebug testDebugUnitTest :app:lintDebug
-```
-
-Performance is measured only on the `benchmark` build type on a physical device. The primary test device is a Google Pixel 9.
-
-License: not chosen yet (repo is private until v0.1). Model weights keep their own terms. Ultralytics YOLO is AGPL-3.0, a consideration for when a license is chosen.
+Build commands and host paths are in the [Windows guide](docs/development/windows.md). Performance claims require a physical device and benchmark build; Pixel 9 qualification is deferred. Preview the existing design explorations, if needed, with `python -m http.server 8765 --directory design/explorations` from the checkout root, then open a section such as `/motion/`. The self-contained 21-screen mock is `design/prototype/end-to-end-mock.html`; avoid reading its embedded images wholesale.

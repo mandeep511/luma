@@ -1,6 +1,6 @@
 # feature/onboarding
 
-First run for Gallery: welcome wall, photo access (Android 14+ full/partial/deny/blocked/revoked), the instant first grid ("frame hang"), limited-access card, and the AI awakening (invitation, consent sheets, Search-circle ring, ready/done pills). Spec: [docs/design/first-run.md](../../docs/design/first-run.md). Integration with `:app`, feature/all, search and settings: [WIRING.md](WIRING.md).
+First run for Gallery: welcome wall, photo access (Android 14+ full/partial/deny/blocked/revoked), the instant first grid ("frame hang"), limited-access card, and the AI awakening (invitation, consent sheets, Search-circle ring, ready/done pills). Spec: [docs/design/first-run.md](../../docs/design/first-run.md). Integration with `:app`, feature/all, search and settings: [WIRING.md](../../feature/onboarding/WIRING.md).
 
 ## Entry points
 

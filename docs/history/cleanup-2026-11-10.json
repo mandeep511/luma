@@ -1,0 +1,850 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-11-10",
+  "scopeRoot": "gallery-app (repository: app)",
+  "authorization": "Targeted stale build outputs and superseded pause/resume documentation; preserve all ZIPs, bundle, LFS objects, source, APKs and metadata.",
+  "status": "completed",
+  "counts": {
+    "files": 123,
+    "bytes": 38715099.0
+  },
+  "classes": [
+    {
+      "class": "A-parent-build-output",
+      "files": 54,
+      "bytes": 2047776.0
+    },
+    {
+      "class": "B-device-output",
+      "files": 6,
+      "bytes": 35814804.0
+    },
+    {
+      "class": "C-retired-checkpoint",
+      "files": 4,
+      "bytes": 82596.0
+    },
+    {
+      "class": "D-superseded-development",
+      "files": 15,
+      "bytes": 116951.0
+    },
+    {
+      "class": "E-generated-runtime-log",
+      "files": 41,
+      "bytes": 622390.0
+    },
+    {
+      "class": "F-superseded-validation-report",
+      "files": 3,
+      "bytes": 30582.0
+    }
+  ],
+  "files": [
+    {
+      "scope": "gallery-app",
+      "path": "build44-test-thread-dump.txt",
+      "class": "A-parent-build-output",
+      "bytes": 36129
+    },
+    {
+      "scope": "gallery-app",
+      "path": "emulator-cold-error.log",
+      "class": "A-parent-build-output",
+      "bytes": 3923
+    },
+    {
+      "scope": "gallery-app",
+      "path": "emulator-cold-output.log",
+      "class": "A-parent-build-output",
+      "bytes": 12117
+    },
+    {
+      "scope": "gallery-app",
+      "path": "emulator-error.log",
+      "class": "A-parent-build-output",
+      "bytes": 48501
+    },
+    {
+      "scope": "gallery-app",
+      "path": "emulator-output.log",
+      "class": "A-parent-build-output",
+      "bytes": 8411
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-10.log",
+      "class": "A-parent-build-output",
+      "bytes": 2157
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-11-threads.log",
+      "class": "A-parent-build-output",
+      "bytes": 152331
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-11.log",
+      "class": "A-parent-build-output",
+      "bytes": 49997
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-12.log",
+      "class": "A-parent-build-output",
+      "bytes": 45462
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-13.log",
+      "class": "A-parent-build-output",
+      "bytes": 47849
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-14.log",
+      "class": "A-parent-build-output",
+      "bytes": 7354
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-15.log",
+      "class": "A-parent-build-output",
+      "bytes": 5436
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-16.log",
+      "class": "A-parent-build-output",
+      "bytes": 105830
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-17.log",
+      "class": "A-parent-build-output",
+      "bytes": 2390
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-18.log",
+      "class": "A-parent-build-output",
+      "bytes": 45030
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-19.log",
+      "class": "A-parent-build-output",
+      "bytes": 86273
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-2.log",
+      "class": "A-parent-build-output",
+      "bytes": 303941
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-20-format.log",
+      "class": "A-parent-build-output",
+      "bytes": 1513
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-21-assemble.log",
+      "class": "A-parent-build-output",
+      "bytes": 50466
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-22-telemetry-red.log",
+      "class": "A-parent-build-output",
+      "bytes": 2870
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-23-focused.log",
+      "class": "A-parent-build-output",
+      "bytes": 36778
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-24-format.log",
+      "class": "A-parent-build-output",
+      "bytes": 1455
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-25-module-gates.log",
+      "class": "A-parent-build-output",
+      "bytes": 42877
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-26-quota-red.log",
+      "class": "A-parent-build-output",
+      "bytes": 2541
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-27-format.log",
+      "class": "A-parent-build-output",
+      "bytes": 357
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-28-quota-atomic-red.log",
+      "class": "A-parent-build-output",
+      "bytes": 2532
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-29-picker-red.log",
+      "class": "A-parent-build-output",
+      "bytes": 25645
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-3.log",
+      "class": "A-parent-build-output",
+      "bytes": 303703
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-30-format.log",
+      "class": "A-parent-build-output",
+      "bytes": 357
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-31-quota-green-all-picker-red.log",
+      "class": "A-parent-build-output",
+      "bytes": 14005
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-32-restart-red-picker-gates.log",
+      "class": "A-parent-build-output",
+      "bytes": 29604
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-33-format.log",
+      "class": "A-parent-build-output",
+      "bytes": 357
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-34-telemetry-broad.log",
+      "class": "A-parent-build-output",
+      "bytes": 3141
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-35-picker-gates.log",
+      "class": "A-parent-build-output",
+      "bytes": 2101
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-36-picker-gates.log",
+      "class": "A-parent-build-output",
+      "bytes": 30185
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-37-ml-red.log",
+      "class": "A-parent-build-output",
+      "bytes": 8695
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-38-all-isolated.log",
+      "class": "A-parent-build-output",
+      "bytes": 13604
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-39-all-green.log",
+      "class": "A-parent-build-output",
+      "bytes": 14429
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-4.log",
+      "class": "A-parent-build-output",
+      "bytes": 44152
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-40-picker-apk.log",
+      "class": "A-parent-build-output",
+      "bytes": 31570
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-41-independent.log",
+      "class": "A-parent-build-output",
+      "bytes": 13347
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-42-independent.log",
+      "class": "A-parent-build-output",
+      "bytes": 12491
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-43-independent.log",
+      "class": "A-parent-build-output",
+      "bytes": 13910
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-44-baseline.log",
+      "class": "A-parent-build-output",
+      "bytes": 16083
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-45-red-batch.log",
+      "class": "A-parent-build-output",
+      "bytes": 15691
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-46-red-batch.log",
+      "class": "A-parent-build-output",
+      "bytes": 36187
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-47-targeted-loop.log",
+      "class": "A-parent-build-output",
+      "bytes": 32406
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-5.log",
+      "class": "A-parent-build-output",
+      "bytes": 39709
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-6.log",
+      "class": "A-parent-build-output",
+      "bytes": 51123
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-7.log",
+      "class": "A-parent-build-output",
+      "bytes": 47010
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-8.log",
+      "class": "A-parent-build-output",
+      "bytes": 46604
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build-9.log",
+      "class": "A-parent-build-output",
+      "bytes": 48071
+    },
+    {
+      "scope": "gallery-app",
+      "path": "integration-build.log",
+      "class": "A-parent-build-output",
+      "bytes": 12982
+    },
+    {
+      "scope": "gallery-app",
+      "path": "picker-test-thread-dump.txt",
+      "class": "A-parent-build-output",
+      "bytes": 36094
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/app-crash-build13.log",
+      "class": "B-device-output",
+      "bytes": 5550
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/build21-crash-buffer.log",
+      "class": "B-device-output",
+      "bytes": 91
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/emulator-5556-old.stderr.log",
+      "class": "B-device-output",
+      "bytes": 0
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/emulator-5556-old.stdout.log",
+      "class": "B-device-output",
+      "bytes": 35794103
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/emulator-5556.stderr.log",
+      "class": "B-device-output",
+      "bytes": 0
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/emulator-5556.stdout.log",
+      "class": "B-device-output",
+      "bytes": 15060
+    },
+    {
+      "scope": "gallery-app",
+      "path": "PAUSE_CHECKPOINT.md",
+      "class": "C-retired-checkpoint",
+      "bytes": 40845
+    },
+    {
+      "scope": "gallery-app",
+      "path": "RESUME.md",
+      "class": "C-retired-checkpoint",
+      "bytes": 5898
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/RESUME.md",
+      "class": "C-retired-checkpoint",
+      "bytes": 2829
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/history/resume-through-2026-10-26.md",
+      "class": "C-retired-checkpoint",
+      "bytes": 33024
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/batch2-runtime-2026-10-25.md",
+      "class": "D-superseded-development",
+      "bytes": 2884
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/build-pause-2026-10-10.md",
+      "class": "D-superseded-development",
+      "bytes": 7416
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/build-resume-2026-10-11.md",
+      "class": "D-superseded-development",
+      "bytes": 8151
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/catalog-picker-build40-handoff-2026-10-11.md",
+      "class": "D-superseded-development",
+      "bytes": 7528
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/catalog-picker-resume-2026-10-11.md",
+      "class": "D-superseded-development",
+      "bytes": 4028
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/current-orchestration-2026-10-11.md",
+      "class": "D-superseded-development",
+      "bytes": 9568
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/independent-verification-2026-10-11.md",
+      "class": "D-superseded-development",
+      "bytes": 3991
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/ml-image-ingestion-resume-2026-10-11.md",
+      "class": "D-superseded-development",
+      "bytes": 13245
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/onboarding-explore-resume-2026-10-11.md",
+      "class": "D-superseded-development",
+      "bytes": 3443
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/overlap-resume-2026-10-25.md",
+      "class": "D-superseded-development",
+      "bytes": 8892
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/page-wiring-plan-2026-10-26.md",
+      "class": "D-superseded-development",
+      "bytes": 13836
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/picker-visibility-resume-2026-10-11.md",
+      "class": "D-superseded-development",
+      "bytes": 4810
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/sequential-batch-2-2026-10-25.md",
+      "class": "D-superseded-development",
+      "bytes": 6256
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/sequential-resume-2026-10-25.md",
+      "class": "D-superseded-development",
+      "bytes": 18604
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/viewer-origin-resume.md",
+      "class": "D-superseded-development",
+      "bytes": 4299
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/apk-oct26/build-test.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 33728
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/apk-oct26/repackage.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 30345
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/apk-pause-oct26/assemble.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 30111
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/controller-red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 13574
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/final-focused-green.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 29055
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/focused-green-1.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 27687
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/focused-green-2.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 28511
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/preferences-red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 3713
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 27777
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/review-races-red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 29907
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/scoped-format-absolute.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 1827
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/ai-setup/resumed/reports/scoped-format.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 4091
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/settings/format.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 1758
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/settings/green-final.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 41311
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/settings/green.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 26877
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/navigation-oct26/settings/red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 14444
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/batch-2/runtime/crash-buffer.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 4108
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/batch-2/runtime/emulator.stderr.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 0
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/batch-2/runtime/emulator.stdout.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 14320
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/batch-2/verification/format.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 1665
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/batch-2/verification/integration-build-lint.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 69114
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/batch-2/verification/targeted-tests.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 28228
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/batch-2/verification/wardrobe-integration.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 13202
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/data-network-permission/verification/lint-manifest.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 17527
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/01-new-corner-red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 19326
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/02-corner-red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 13288
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/03-corner-red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 13879
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/04-focused-green.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 12340
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/05-scoped-format.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 2168
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/06-scoped-format.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 1590
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/07-head-comparison-red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 13088
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/08-scoped-format.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 506
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/09-head-comparison-red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 14156
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/10-final-editor-gates.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 22956
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/11-gradle-status.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 287
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/editor/12-gradle-stop.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 38
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/model-partial-recovery/verification-oct26/format-existing-models.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 1606
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/model-partial-recovery/verification-oct26/format.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 1618
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/model-partial-recovery/verification-oct26/green-module.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 5927
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/model-partial-recovery/verification-oct26/red.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 5121
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/.runtime/sequential-oct25/understanding-status/verification/format.log",
+      "class": "E-generated-runtime-log",
+      "bytes": 1616
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/android-runtime-validation.md",
+      "class": "F-superseded-validation-report",
+      "bytes": 8562
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/integration-validation.md",
+      "class": "F-superseded-validation-report",
+      "bytes": 8230
+    },
+    {
+      "scope": "gallery-app",
+      "path": "app/docs/development/blueprint-reconciliation-2026-10-11.md",
+      "class": "F-superseded-validation-report",
+      "bytes": 13790
+    }
+  ],
+  "protectedBefore": [
+    {
+      "scope": "gallery-app",
+      "path": "chat-transcript.zip",
+      "bytes": 43393913,
+      "sha256": "64f37f529ddac097fb5bef6eeccc20d4db5498f129441480cf3fec2f235f1a06"
+    },
+    {
+      "scope": "gallery-app",
+      "path": "gallery-handoff-2026-10-09-v2.zip",
+      "bytes": 156816708,
+      "sha256": "d52915136051da99ff9b7195fa7635c43fdf71c07b7a1ec4815cb951a88b3793"
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/emulator-windows_x64-16428233.zip",
+      "bytes": 455342868,
+      "sha256": "3b524b6e0f1f5506d3d81af62ec9ce15b2a6f80f467e99574e167514ca181401"
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/platform-tools_r37.0.1-win.zip",
+      "bytes": 8044989,
+      "sha256": "45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99"
+    },
+    {
+      "scope": "gallery-app",
+      "path": "gallery.bundle",
+      "bytes": 3428115,
+      "sha256": "89aacd41eb35f4470ca821b092a5211690fe6f1ea4d9ce904813a4079b70357f"
+    }
+  ],
+  "protectedAfter": [
+    {
+      "scope": "gallery-app",
+      "path": "chat-transcript.zip",
+      "bytes": 43393913,
+      "sha256": "64f37f529ddac097fb5bef6eeccc20d4db5498f129441480cf3fec2f235f1a06"
+    },
+    {
+      "scope": "gallery-app",
+      "path": "gallery-handoff-2026-10-09-v2.zip",
+      "bytes": 156816708,
+      "sha256": "d52915136051da99ff9b7195fa7635c43fdf71c07b7a1ec4815cb951a88b3793"
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/emulator-windows_x64-16428233.zip",
+      "bytes": 455342868,
+      "sha256": "3b524b6e0f1f5506d3d81af62ec9ce15b2a6f80f467e99574e167514ca181401"
+    },
+    {
+      "scope": "gallery-app",
+      "path": "validation/android/platform-tools_r37.0.1-win.zip",
+      "bytes": 8044989,
+      "sha256": "45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99"
+    },
+    {
+      "scope": "gallery-app",
+      "path": "gallery.bundle",
+      "bytes": 3428115,
+      "sha256": "89aacd41eb35f4470ca821b092a5211690fe6f1ea4d9ce904813a4079b70357f"
+    }
+  ],
+  "protectedHashesMatch": true,
+  "preservedRuntimeLogs": [],
+  "preserved": "All ZIPs, gallery.bundle, lfs-objects directory, caches, toolchains, source, models, media, secrets, APKs, metadata and non-output runtime artifacts. No Git operations or app execution."
+}

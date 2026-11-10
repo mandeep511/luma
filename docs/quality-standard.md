@@ -1,6 +1,6 @@
 # Gallery craftsmanship standard
 
-Required reading for every builder, reviewer and verification agent. Read this with [the original brief](brief.md), [the canonical spec](spec.md), the affected screen contract and feature doc before making product or implementation decisions. The spec remains authoritative; this document preserves the user's ambition and translates it into reviewable work. It does not reopen approved designs or override later product/privacy decisions.
+Required reading for every builder, reviewer and verification agent. Read this with [the original brief](brief.md), [the canonical spec](spec.md), the affected screen contract and feature doc before making product or implementation decisions. The spec remains the canonical product contract; apply later explicit user changes and reconcile the affected documents. This document preserves the user's ambition and translates it into reviewable work. It does not reopen approved designs or override later product/privacy decisions. Read the [current workflow](development/workflow.md), [intent audit](development/user-intent-audit.md), [project state](project-state.md) and [roadmap](roadmap.md) for execution, provenance and next work.
 
 ## The user's words
 
@@ -48,7 +48,7 @@ Archive line 1055, UUID `b88e2215-8590-4bfd-a11c-6c7f8dfd6dd4`:
 
 ### This machine's continuation
 
-Source: the user's 11 October 2026 instruction in this chat, asking for this document and instruction migration:
+Source: [U17 in the continuation audit](development/user-intent-audit.md#u17), preserved in [the continuation archive](history/chat-user-messages-2026-11-10.json), asking for this document and instruction migration:
 
 > every minnor to major thing should be thought of and polished for smoothness, UI, UX, space, performance, and quality
 
@@ -84,16 +84,34 @@ For a changed hot path, record the appropriate benchmark or profiler evidence: f
 
 Connect real models/results through the defined runtime and repository seams. Explain unavailable model packs and indexing readiness honestly. Search, People, segmentation and Wardrobe must lead to useful evidence-backed results, not arbitrary IDs, synthetic production samples or permanently empty streams masquerading as completion.
 
+A declaration, downloaded pack, verified artifact, loadable native model, completed index and useful result are separate readiness states. Accepting setup must start the real permitted action or explain the specific blockage with a useful recovery. Missing/partial indexing must not appear as an empty successful search. Exercise the actual production DI/backend/repository path: fake-gateway tests alone cannot establish it.
+
 An interactive AI operation must cancel promptly and recover cleanly; background indexing must obey consent, power, thermal and resource policies. Re-test policy changes during running work and after process restart. Show source photos, conservative person/item review and reversible corrections where specified. Judge model quality on representative images and failed cases as well as successful demos.
 
 Follow the current privacy contract, including local-only telemetry and the exact generation upload boundary: garment cutouts plus the chosen reference when included, never original library photos. Keep disclosure clear and compact. Policy rejection, revoked access and missing input fail safely without silent uploads or fallback to a different provider. Generated-image presentation and export follow the canonical spec, including the no-visible-mark/no-embedded-metadata rule.
 
 ## The builder → verifier → fix loop
 
-Split independent feature ownership explicitly and build them in parallel when slots permit. Every builder reads this document and the relevant contracts, preserves others' work, and returns a bounded reviewable change with paths, wiring, behavior, tests/evidence and remaining gaps. Compilation alone does not turn a placeholder into a completed feature.
+Latest [U35](development/user-intent-audit.md#u35) permits independent parallel feature builders and supersedes U24–U26's one-builder limit. Keep bounded ownership with non-overlapping paths/hunks, isolation where needed, agreed shared APIs and a coherent dependency freeze before compiling. Retain U25's batching of broader tests and U26's independent-review overlap. On the known low-memory shared host, only one Gradle invocation may run; reassess actual resources before relaxing that local constraint, and coordinate any isolated builds safely. Main orchestrates; fresh appropriate agents own bounded work where delegation is available, with equivalent independent human review when it is not. Every builder reads this document and the relevant contracts, preserves others' work, and returns a reviewable change with paths, production wiring, behavior, meaningful tests/evidence and remaining gaps. Compilation alone does not turn a placeholder into a completed feature.
 
 When a useful batch is ready, an independent verification agent reviews the diff and runs the appropriate build/test/lint gates against that batch. Keep one Gradle invocation at a time in this workspace. Report separately: compilation, unit/integration tests, lint, visual/runtime behavior and device performance. Each report includes the exact command/build, outcome and scope; partial or interrupted runs remain incomplete.
 
 Send specific failures to the responsible builder with a reproduction, failing assertion or screenshot and affected path. Fix the cause without weakening correct assertions or hiding the symptom. Run focused regression checks first, then the relevant integration gates. Repeat when evidence identifies a remaining defect; avoid redundant full runs when nothing changed. Commit verified changes in logical groups with their behavior/API docs, preserving unrelated work. Never push merely because a commit exists.
 
 A batch is ready when its stated contracts work, applicable checks pass, the real user flow has been reviewed and material gaps are explicitly recorded. Keep unverified work distinguishable from verified work in handoffs. Ambitious quality is a reason to fix concrete defects and measure the result, not to claim perfection or endlessly restart design discovery.
+
+## Latest user acceptance requirements
+
+[U29](development/user-intent-audit.md#u29) reports that a delivered APK seemed unchanged, image setup did not begin downloading and Understand image now appeared ineffective. [U30](development/user-intent-audit.md#u30) reports no discoverable Settings entry and asks that all pages be connected with high UX, continuity and intuitiveness. These are user observations, not a diagnosed technical cause. They make real end-to-end outcomes the priority: reachable Settings, consent → actual download or actionable failure → verified load → durable understanding → useful source-backed result, and correct caller/Back restoration across connected pages. Screen presence and test counts do not establish completion.
+
+For each changed task, review its real entry, production wiring/data source, useful result, cancel/error/retry behavior, partial/revoked permissions, concurrent/stale completion and restart recovery. Use focused meaningful behavior regressions and actual production-binding checks. Do not add tests for trivial reversible copy-only changes, mirror implementation with assertions, require a ritual RED/GREEN rerun, or repeat broad suites without a changed source or unresolved concern. Broader gates remain batched per the current workflow. Report what the specific evidence proves and what still requires an authorized device check.
+
+[U27–U29](development/user-intent-audit.md#u27) require a fresh APK that works beyond one phone and an understandable changelog against the previous identified delivery. Tie every artifact to its exact source candidate, hash/package/version and limitations. Packaged ABIs and alignment do not establish all AI/runtime combinations, including 32-bit support. Maintain a concrete compatibility/flow qualification matrix; physical benchmark evidence is required for performance claims. Source HEAD, a tested dirty tree and an APK can differ: preserve that distinction, curate coherent verified dependencies and never claim clean/tested HEAD on evidence from a different working tree.
+
+Keep diagnostics local, aggregate and content-free; pin model revision/hash/preprocessing/runtime contracts and record model/weight/data terms before enabling a shipping path. Old model cards and personal experiments do not clear distribution or prove current performance. Respect the spec's exact upload/reference/provider boundaries and license decisions. Preserve source evidence and the useful non-generative gallery/collage fallback.
+
+The [workflow](development/workflow.md) defines bounded ownership, before-copies, scoped formatting, one Gradle owner, independent review/fix feedback, logical verified commits without assumed push permission, portable evidence and current handoffs. Preserve unrelated useful mixed work and unique recovery candidates. A local ignored log is not sufficient as the only durable evidence: record command, candidate, result scope and remaining limitations in tracked documentation or a portable evidence package. Latest U36 authorizes removing stale build logs and superseded pause/resume clutter once unique useful context is consolidated; retain the old migration ZIP, original brief, current requirements/history/evidence and unique recovery patches/candidate tests. [U33](development/user-intent-audit.md#u33) paused implementation; [U34](development/user-intent-audit.md#u34) authorizes documentation consolidation and does not resume it.
+
+[U35](development/user-intent-audit.md#u35) also requests a short [new-agent handoff](../HANDOFF.md) carrying motivational user words, reading order, next work and parallel-feature instructions. It omits the prior agent's usage restrictions. Relevant taste/UI/UX skills inform native Kotlin/Compose decisions; web-specific HTML/JS/CSS/scaffolding instructions do not change the platform. The current phase remains documentation and handoff, not resumed app implementation.
+
+For [U36 cleanup](development/user-intent-audit.md#u36), maintain project-state, roadmap, HANDOFF and the portable verification ledger rather than creating more dated pause/resume archives. Cleanup does not authorize deleting useful source, tests, tools or irreplaceable recovery information merely because it is old or uncommitted, and does not resume app implementation.

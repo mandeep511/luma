@@ -76,7 +76,7 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 
 ## Wiring
 
-See [WIRING.md](WIRING.md): nav entries, required bindings, and the `:core:data` contract gaps.
+See [WIRING.md](../../feature/folders/WIRING.md): nav entries, required bindings, and the `:core:data` contract gaps.
 
 ## Tests (`src/test`)
 

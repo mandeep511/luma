@@ -1,0 +1,23 @@
+# Independent documentation and cleanup review - 10 November 2026
+
+**PASS for the maintained context, handoff and authorized cleanup.** This review approached the repo as a newcomer without chat memory or ignored runtime proof. It certifies documentation consistency and the stated cleanup checks, not Android behavior or current app tests. No Gradle, SDK, emulator, device, model transfer, app-source edit or Git mutation was performed by this reviewer.
+
+## Context and handoff
+
+Read README, AGENTS, CLAUDE, HANDOFF, start-here, project state, roadmap, workflow, quality standard, user-intent audit, verification ledger, Windows guide, history guide and the portable Settings AI adapter task. Read all 36 exported entries: 32 human messages, three reply envelopes and one automation envelope. Every entry has a disposition; U35 supersedes the earlier one-builder limit and U36 supersedes obsolete checkpoint retention.
+
+The maintained graph explains the original ambition, pearl/Umber and lens design authority, native taste-skill interpretation, actual saved implementation versus desired features, current implementation pause, independent parallel builders, shared API/file ownership and shared-host Gradle serialization. It identifies baseline integration curation and the real Settings AI adapter as next work, with ownership, existing APIs, exact model pin, executable affected gate, truth matrix and done criteria. It distinguishes Settings fakes, face-only Viewer understanding, unfinished complete AI/results, separate historical 36-test AI and 12-test Settings runs, debug packaging versus device/ML/release support, and committed source versus the tested dirty tree.
+
+All four HANDOFF motivational quotations match exact exported user text (three U01, one U17). HANDOFF carries no old quota restrictions. CLAUDE contains only `@AGENTS.md` and its line ending. The original brief remains unchanged: SHA-256 `DB08DDE4BE7F10DB03E2FBF2C97240378876EA355623330EA57C26E8017360C9`.
+
+After the final corrections, reread state, roadmap, ledger and Settings task; checked exact commit references, four ABI names, U-references, APK/model hashes, model artifact/revision/bytes and test identifiers. Narrow source inspection confirmed the model pin, coordinator public methods, unique WorkManager name and five referenced test class paths. No source behavior was revalidated.
+
+Read the full All, Viewer and Wardrobe feature docs before approving their cleanup edits. Current-status pointers and corrections retain bounded evidence: picker broker 13 plus validator 2; Viewer historical 119-test scope and current origin limits; Wardrobe in-memory Skip fixture and no invented later BuilderSave pass. All currently offers 3/4/5/7 in both pinch and View; the two-column design recommendation is not claimed implemented. Interactive reference crop remains planned under the approved contract.
+
+## Cleanup and portability
+
+The [cleanup inventory](../history/cleanup-2026-11-10.json) records 123 removed files, 38,715,099 bytes. Independently checked all 123 manifest targets are absent and freshly hashed all five protected files: four ZIPs and `gallery.bundle`; exact sizes and SHA-256 values match the preserved inventory. This includes the original transfer ZIP. Unique runtime recovery/candidate content is retained rather than deleting `.runtime` wholesale. RESUME and its old archive are intentionally retired under U36; they are not onboarding dependencies.
+
+The maintained canonical graph resolves without retired files. Its file targets are already tracked or explicit new documents in this consolidation; old untracked reports are only optional local provenance, with useful evidence summarized in the portable ledger. No bulk staging of legacy reports is required. A final broader surviving-doc scan checked 67 Markdown files, 312 relative links and 28 anchor targets with zero missing paths or broken anchors. Three pre-existing bare `WIRING.md` links in Folders, Generation and Onboarding were corrected to their actual module paths; only those targeted link corrections are included from those files. Their older feature content was not fully requalified by this review. A separate maintained-graph check found every file target already tracked or in the explicit new-document list.
+
+Static checks do not validate remote URLs, every renderer, Kotlin builds or device behavior. Application evidence remains historical and scoped in the [verification ledger](verification-ledger.md). Maintain project state, roadmap, HANDOFF and affected feature docs after future work; follow the [workflow](workflow.md) when implementation is explicitly resumed.

@@ -1,12 +1,20 @@
 # AGENTS.md
 
+## Start here and current authorization
+
+For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). Read [docs/start-here.md](docs/start-here.md), [project state](docs/project-state.md), [roadmap](docs/roadmap.md), [workflow](docs/development/workflow.md) and the quality standard below before work. The repo must be sufficient to continue without chat or ignored runtime files.
+
+**App implementation remains PAUSED after the 26 October 2026 APK delivery. The 10 November requests authorize documentation consolidation and cleanup of stale logs/checkpoints; the original transfer ZIP is protected.** Execute only actions actually authorized by the latest user instructions; historical resume/agent rosters are not permission. No fresh app build/test/runtime claim follows from this documentation pass. Current status is evidence-based in project state and the verification ledger, not inferred from the product spec or superseded checkpoint text.
+
 ## Required craftsmanship standard
 
 Every builder, reviewer and verification agent must read [docs/quality-standard.md](docs/quality-standard.md) before work. It preserves the user's original-machine craftsmanship instructions and the current quality/verification loop. Apply it alongside the canonical spec; `docs/spec.md` remains the highest source of truth. Share this document with each newly assigned builder.
 
-## Current execution mode
+## Execution policy when implementation is authorized
 
-Keep **one bounded feature builder active at a time**. The latest user instruction permits that builder to start the next feature while an independent agent tests/reviews the previous frozen batch. Complete features sequentially; batch broader build/test/lint after multiple implementations, and commit only verified logical groups. Keep source ownership separate and coordinate a coherent freeze before compiling shared dependencies. Only one Gradle invocation may run at a time. Usage monitoring remains usage-only. Read the [sequential resume plan](docs/development/sequential-resume-2026-10-25.md), [batch 2 handoff](docs/development/sequential-batch-2-2026-10-25.md) and [latest overlap workflow](docs/development/overlap-resume-2026-10-25.md); newer user instructions supersede historical queue/pause rules. Preserve all unrelated uncommitted work.
+The latest user instruction (U35) permits **multiple independent feature builders in parallel**. Give each a bounded responsibility and explicit file ownership; map dependencies, isolate overlapping source changes and preserve other builders’ work. Independent review can proceed on frozen batches. Batch broader build/test/lint after useful implementation batches and commit only verified logical groups. Coordinate a coherent freeze for shared dependencies. On this low-memory shared Windows host, run **one Gradle invocation at a time** as a resource constraint. Follow the [workflow](docs/development/workflow.md) and short [HANDOFF.md](HANDOFF.md); older one-builder and swarm rosters are historical. Preserve unrelated uncommitted work and obtain no redundant confirmation for actions already authorized.
+
+Use applicable taste/design/UX skills to improve the native Android product. Translate their intent into Kotlin/Compose, semantic tokens, accessibility, continuity, motion and performance; ignore HTML, JavaScript and web-scaffolding rules that do not apply to native Android. The approved specification and design system remain the product contract.
 
 ## Project
 
@@ -16,11 +24,13 @@ Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded ima
 
 Product name: Gallery. Internal codename/package prefix: Luma (app.luma.*); applicationId app.luma.gallery.
 
-Status: integration phase. Native feature implementations, data repositories, ML runtime/scheduler, remote generation, preferences, onboarding and telemetry exist. The All grid was verified before handoff; remaining code is being integrated and compiled. Read `RESUME.md`, current feature docs and local build evidence before claiming readiness. Windows setup: `docs/development/windows.md`.
+Status: integration is unfinished and implementation is paused. Native implementations exist, but important tested integration remains in the dirty working tree and is absent from the pre-consolidation source baseline `591490c`; a fresh clone does not recreate the delivered APK. Read [project state](docs/project-state.md), [verification ledger](docs/development/verification-ledger.md) and [roadmap](docs/roadmap.md) for verified scope, remaining work and the next handoff. Windows setup: [docs/development/windows.md](docs/development/windows.md).
 
 ## Source of truth (highest first)
 
-1. `docs/spec.md`: product, design and engineering spec. It wins every conflict.
+Latest explicit user changes may amend the product contract; record the decision and update the canonical specification when doing so. Until amended, the spec is the desired-product authority. State/evidence documents describe implementation and do not override desired UX.
+
+1. `docs/spec.md`: desired product, design and engineering contracts. It wins product-contract conflicts; it does not establish implementation status or override current authorization.
 2. The design docs `docs/spec.md` links (`docs/design/`, `docs/architecture/`), then `design/mocks/` (current screens), then `design/system/` (component boards; raster references, so values are proposals). Per-screen contracts: `docs/screen-specs/`.
 3. Rationale and evidence: `docs/decisions.md`, `docs/research/*.md`.
 
@@ -76,7 +86,7 @@ Performance is the top priority. A change that makes the UI redo work it doesn't
 
 ## Conventions
 
-- **Build:** `./gradlew assembleDebug testDebugUnitTest :app:lintDebug`. Run `./gradlew spotlessApply` before committing (ktfmt, all `**/*.kt`). Judge performance only on the `benchmark` build type on a physical device (primary: Google Pixel 9, Tensor G4), never debug.
+- **Build:** follow the scoped gates in [workflow](docs/development/workflow.md) and [Windows setup](docs/development/windows.md). Default Windows Gradle flags are `--no-daemon --max-workers=2 --console=plain`; one invocation at a time. Format only the owned changed Kotlin subset with ktfmt/appropriately scoped Spotless before an eligible source commit. Never run unrestricted whole-tree `spotlessApply` against the shared dirty baseline. Documentation-only changes need no Gradle/formatting run. Judge performance only on the `benchmark` build type on a physical device (primary target: Google Pixel 9, Tensor G4), never debug; physical qualification is deferred.
 - **Versions:** only in `gradle/libs.versions.toml`, stable releases only. Kotlin, KSP and Metro move together.
 - **Build config:** in `build-logic` convention plugins, not module build files. Namespaces derive from the module path (`app.luma.core.media`); exceptions: `app.luma.app`, `app.luma.designsystem`.
 - **Modules:** one job each. Features depend only on core modules, never on each other; each exposes a `@Serializable …Route : NavKey` and a `…Screen` composable, wired in `app/navigation/LumaNavDisplay.kt`.

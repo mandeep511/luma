@@ -1,12 +1,14 @@
 # Viewer (`:feature:viewer`)
 
+Current status: [project state](../project-state.md), [verification ledger](../development/verification-ledger.md) and [roadmap](../roadmap.md) govern implementation and qualification. The 9/11 October integration sections and 119-test result are historical evidence, not a current whole-Viewer pass.
+
 ## 1. What it does
-Full-screen photo/video viewer ([spec 09](../spec.md)). It pages through the library and supports zoom, pan and fling, tiled decoding for huge images, a single shared video decoder, the lens open/close and drag-to-dismiss. Details is the "Story" sheet on phones and a side pane in larger windows, with people corrections, edits and AI info ([viewer-details.md](../design/viewer-details.md)).
+Full-screen photo/video viewer ([spec 09](../spec.md)). It pages through the opening All/folder/manual-collection order and supports zoom, pan and fling, tiled decoding for huge images, a single shared video decoder, the lens open/close and drag-to-dismiss. Details is the "Story" sheet on phones and a side pane in larger windows, with people corrections, edits and AI info ([viewer-details.md](../design/viewer-details.md)).
 
 ## 2. Entry points
 | API | File |
 |---|---|
-| `ViewerRoute(mediaId, details)`, `ViewerScreen(mediaId, onNavigate, onBack, returnTarget, openDetails, onCurrentChanged)` | `ViewerNavigation.kt` |
+| `ViewerRoute(mediaId, details, origin)`, `ViewerScreen(..., origin)` | `ViewerNavigation.kt`, `ViewerOriginSerializer.kt` |
 | `ViewerDestination` (hand-offs), `ViewerNotice` / `NoticeKind` / `UndoRef` (snackbars) | `ViewerContract.kt` |
 | `ViewerContent(...)` (stateless, used by previews and tests), `ViewerLayout` | `ViewerContent.kt` |
 | `ViewerReturnTarget` (grid tile bounds by id) | `transition/ViewerMotion.kt` |
@@ -76,9 +78,9 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - **Build:** `feature/viewer/build.gradle.kts` adds `projects.core.preferences`. `:core:preferences` must stay a direct `:app` dependency. No version-catalog changes.
 
 ## 8. Gotchas & TODOs
-- **Blocking:** the `core.data.api` interfaces have no implementations yet, so the graph won't resolve until they do.
+- **Integration:** production catalog and details adapters are implemented; current full-flow qualification remains open in the [roadmap](../roadmap.md).
 - **Theme:** when Viewer background is "dark" (the default) and the app theme is light, the whole viewer, chrome included, switches to Umber night.
-- **Paging:** the viewer pages through the All timeline only (Taken sort), with one catalog read per item.
+- **Paging:** bounded origin paging supports All sort, physical folders and manual collections. Person/Single and live or task results without a durable ordered context remain single-photo contexts; broader result-order continuity remains open.
 - **TODO, no API yet:**
   - point-to-find (Find similar / Add to wardrobe)
   - things, text and similar-shot data
@@ -110,6 +112,25 @@ All tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with golde
 
 Run them with `./gradlew :feature:viewer:testDebugUnitTest`, and record goldens with `:feature:viewer:recordRoborazziDebug`.
 
+## Integration update (9 October 2026)
+
+App now maps ViewerDestination callbacks to Editor, Person, Folder, Sources and wardrobe routes and gives Viewer its Back callback and details deep-link flag. A Navigation3 OverlayScene preserves the originating entry, including its rail inset. Actual tile-bound return targets remain unexposed by All. AAPT failures in viewer string resources were caused by unescaped ASCII apostrophes; they are escaped without changing displayed copy.
+
+ViewerViewModel explicitly contributes binding<ViewModel>() alongside its details action interface.
+
+Viewer overlay eligibility uses public NavEntry metadata (luma.viewer.overlay), so originating entries remain composed without accessing the private route key. Playback commands use updateMuted to avoid the isMuted property setter signature.
+
+Shutter reciprocal denominators use localized digits without thousands grouping (1/1250 s); other counts and dimensions retain their normal locale grouping. Existing hero/copy tests reproduce the former 1/1,250 s formatting defect.
+
+
 ## Viewer copy and test scheduling corrections (11 October 2026)
 
 Shutter reciprocal denominators retain locale digits without grouping (1/1250 s). Pager tests use a drainable StandardTestDispatcher scope parented to backgroundScope so finite collector work completes before assertions. Existing behavior assertions are unchanged. Build 23 passed all 119 Viewer tests.
+
+## Origin paging integration (11 October 2026, verification pending)
+
+`core.model.ViewerOrigin` records All sort, physical folder plus sort, manual collection, Person or Single. A viewer-local wire serializer keeps serialization dependencies out of core:model. `ViewerPagerController` retains its origin per entry; the catalog source is stateless, so overlapping entries cannot change one another's scope. All and Folder callbacks capture the current grid sort at the tap.
+
+`CatalogViewerNeighborsRepository` uses an indexed anchor read in the same origin, a strict directional keyset LIMIT (capped at 48), and one bounded batch of full media records inside a read transaction. Before queries read nearest-first ascending and reverse the bounded result into display order; equal timestamps use ID ties. All includes day in its ordering; folders intentionally permit excluded-but-accessible photos, matching their grid; manual collections follow mirrored membership keys. There is no full-library materialization, offset walk or fallback to All.
+
+Person and task results without a durable ordered context show the selected photo only. Live collections likewise have no manual membership traversal. Search/Find Similar need a durable frozen result order; person bidirectional paging and returning the newly settled photo as a grid scroll anchor remain unfinished. Existing originating grid composition/scroll remains retained by the overlay. See the [current roadmap](../roadmap.md) for remaining origin continuity work and the [verification ledger](../development/verification-ledger.md) for recorded evidence.

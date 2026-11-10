@@ -1,5 +1,7 @@
 # Wardrobe (`:feature:wardrobe`)
 
+Current status: [project state](../project-state.md), [verification ledger](../development/verification-ledger.md) and [roadmap](../roadmap.md) govern implementation and qualification. Dated integration notes below describe historical source and verification scope.
+
 ## 1. What it does
 Builds a wardrobe from photos you already took: setup (whose clothes, which photos), candidate review, an items grid, item detail with evidence, exact-cutout outfits, trip capsules, and optional labelled AI previews (on you with a private reference, flat-lay or ghost mannequin).
 Product rules: [spec.md](../spec.md) screens 12–23 and "Your reference"; [generation-providers.md](../architecture/generation-providers.md); [wardrobe-research.md](../research/wardrobe-research.md); D20–D24 in [decisions.md](../decisions.md).
@@ -33,12 +35,13 @@ GenerationController (owned by builder / saved outfit / item detail)
 | `CollageLayout`, `OutfitEdits`, `OutfitCollage` | Deterministic slot placement; pin, swap, pin rest, one-piece swap; the canvas is placed in layout. |
 | `Capsule.pack` | Dedupes pieces across outfits, groups by slot, ranks by reuse. |
 | `GenerationSheet`, `GenerationOverlays`, `GenerationStatus`, `GeneratedPreviewPane`, `Modifier.generating` | Choice/disclosure/cost/retry sheet, reference sheet host, status line and recovery panel, reveal plus hold-to-compare, glint. |
-| `InMemoryWardrobeEnvironment` + `data/fake/*` | Bound in the graph today. Sample world: Asha's Goa trip. Also the test environment. |
+| `CoreWardrobeEnvironment` | Production adapter for catalog inventory, encrypted references, generation queue/cache, preferences and host photo picker. |
+| `InMemoryWardrobeEnvironment` + `data/fake/*` | Test/screenshot environment only. Sample world: Asha's Goa trip; production never seeds these items. |
 
 ## 4. Decisions & why
 | Decision | Why | Rejected |
 |---|---|---|
-| One `WardrobeEnvironment` seam bound to an in-memory fake | `:core:data` has no wardrobe or reference implementation yet. Binding the core contracts directly would break the Metro graph, or clash later. | Contributing fakes for `WardrobeRepository` etc. (duplicate bindings when the real ones land) |
+| One `WardrobeEnvironment` seam bound to production core adapters | Catalog wardrobe and encrypted references provide durable state; tests substitute the same narrow seam. | Contributing fake repositories to production DI |
 | "Can't use a reference" is detected by planning with and without the reference | Uses only the `GenerationService` contract. The app asks and never drops the reference silently (D20). | Parsing `blockedReason` text; reading `GenCapabilities` directly |
 | `ReferenceUi.usable` = a stored, unblocked full-body photo exists | The request state (sending, unsupported) must not make the reference look absent. | Deriving it from chip status (it made the guard pass and dropped the reference) |
 | Collage placement is automatic by slot, applied in `Layout` | Exact, instant, useful without generation; a placement change never recomposes cutouts. | Free drag as the primary input (later refinement) |
@@ -68,11 +71,11 @@ GenerationController (owned by builder / saved outfit / item detail)
 See [feature/wardrobe/WIRING.md](../../feature/wardrobe/WIRING.md): routes, navigator, DI swap, image provider, FileProvider and needed contract additions.
 
 ## 8. Gotchas & TODOs
-- The app runs on the in-memory sample wardrobe until WIRING §2 lands. `PlaceholderWardrobeImages` draws only fills.
-- The optional reference-photo setup Skip is stored under `InternalKeys.ReferenceSetupSkipped` in the existing typed settings store. The choice survives recreated preferences and app restarts; clearing it persists too. It remains separate from People/face-recognition and photo-understanding consent. `ReferenceSetupPersistenceTest` checks the default, Skip after store recreation, and clearing after another recreation; its store-recreation regression and 37 Wardrobe integration cases passed on 25 October 2026 (see [independent verification](../development/overlap-resume-2026-10-25.md)). The dedicated regression uses an in-memory SettingsSource; it does not establish disk or process-death behavior.
+- The app binds production repositories and `RepositoryWardrobeImages`. Empty inventory is real: garment detection/attribution/vector/mask extraction still needs a qualified model pipeline; do not substitute demo items.
+- The optional reference-photo setup Skip is stored under `InternalKeys.ReferenceSetupSkipped` in the existing typed settings store. The choice survives recreated preferences and app restarts; clearing it persists too. It remains separate from People/face-recognition and photo-understanding consent. `ReferenceSetupPersistenceTest` checks the default, Skip after store recreation, and clearing after another recreation; its store-recreation regression and 37 Wardrobe integration cases passed on 25 October 2026 (see [verification ledger](../development/verification-ledger.md)). The dedicated regression uses an in-memory SettingsSource; it does not establish disk or process-death behavior.
 - TODO: `observeRender` contract. `RenderLookup` is a seam.
 - TODO: item studio previews last for the session only (no model field). Capsule "packed" ticks last for the screen only.
-- TODO: "Crop to you" re-imports a centre band. Replace it with a crop editor when screen 22 gets a mock.
+- TODO: "Crop to you" re-imports a centre band. Replace it with the approved interactive crop contract ([roadmap WARD-01](../roadmap.md)).
 - `FallbackSuggested` cancels the run and offers "Try {next}". That assumes the router does not keep the flow open.
 - "Dismiss" keeps the job in the entry's `viewModelScope`. Popping the screen cancels it; background continuation belongs to the `GenerationQueue`.
 - The fake's undo restores a whole snapshot (fine for tests, not a reference).
@@ -87,3 +90,16 @@ See [feature/wardrobe/WIRING.md](../../feature/wardrobe/WIRING.md): routes, navi
 | `WardrobeScreenshotTest.kt` | Roborazzi shots of screens 12–22 and the capsule, light and dark, plus states (empty, selecting, manual setup, same item, studio, generation off, no reference, unsupported, disclosure, offline, retry, picker fixes, no consent, framing card). |
 
 Run: `./gradlew :feature:wardrobe:testDebugUnitTest`. Snapshots: `:feature:wardrobe:recordRoborazziDebug` / `verifyRoborazziDebug` (into `src/test/snapshots`).
+
+## Integration update (9 October 2026)
+
+All wardrobe routes now use one app-owned WardrobeNavigator. CoreWardrobeEnvironment binds real repositories, SettingsWardrobePrefs, persisted generation queue and RenderCache lookup. Camera URIs use the app FileProvider under cache/reference-capture. Catalog-ID photo picking and LocalWardrobeImages remain host seams; picking cancels rather than inventing sample photos. Render lookup emits the existing cached record once; live render invalidation remains a contract gap.
+Historical 9 October validation: source wiring was applied, with the first full assembleDebug and device checks pending at that date. See the [verification ledger](../development/verification-ledger.md) for later scoped evidence. No performance targets are claimed as measured.
+
+Controller commands are named updateInclude and updateQuery to avoid JVM collisions with observable property setters; callers and existing tests follow the renamed API.
+
+## Outfit edit integrity (11 October 2026)
+
+Renaming an outfit marks the draft dirty and updates its generation subject. Save captures the name and immutable pieces together before awaiting persistence. If the user continues editing during that write, its completion preserves those edits, keeps Back's discard protection active and does not invoke a navigation callback. The completed snapshot still acquires its saved outfit ID, so the next save updates that outfit rather than creating a duplicate. Saving clears in `finally`, including cancellation.
+
+`BuilderSaveTest` covers rename/preview coherence and edits during a deliberately suspended save. Both regressions failed against the old controller in independent build 46; a fresh green run for this fix was still pending in that 11 October handoff. The [verification ledger](../development/verification-ledger.md) is authoritative for later scoped evidence; no later BuilderSave green result is established here. Exact collages remain independent of generation availability. Persistent capsule packing ticks, interactive reference cropping and real garment extraction remain gaps.

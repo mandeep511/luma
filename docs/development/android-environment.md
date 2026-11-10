@@ -49,7 +49,7 @@ the global SDK environment so its existing image resolves correctly; builds keep
 The old saved host-GPU snapshot rendered black on this host. A read-only session's guest
 changes disappear when stopped, so reinstall and recreate test media after a restart.
 If the registered AVD cannot create its lock file on this host, use the workspace-local
-runtime clone documented in [Android runtime validation](android-runtime-validation.md):
+runtime clone documented in the retired Android runtime validation report; use [Windows setup](windows.md) and the [verification ledger](verification-ledger.md) for current setup and historical evidence:
 `-Avd Medium_Phone_Runtime -AvdHome .\.runtime\android\avd-home`. This leaves the
 global AVD unchanged. Logs are in `../validation/android`. The helper fails if its port is already occupied;
 choose another even console port with `-Port` if required.

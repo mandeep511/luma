@@ -1,62 +1,92 @@
-# Local Windows build and validation
+# Windows build and validation guide
 
-The restored Git checkout is `C:/Projects/android-stuff/gallery-app/app`.
-The original handoff archives, bundle and LFS objects remain in its parent.
-Read `RESUME.md` for the integration checklist and `docs/spec.md` for product contracts.
+This is a portable setup guide with a clearly labeled historical host inventory. **Implementation remains paused; the 10 November 2026 documentation pass ran no Gradle, SDK install/update, emulator or device checks.** Start at [project state](../project-state.md), [workflow](workflow.md) and the [roadmap](../roadmap.md). Use commands below only for authorized work.
 
-## Build environment on this machine
+## Checkout and environment
 
-- JDK 21.0.5: `C:/Program Files/Android/Android Studio/jbr`.
-- Gradle 9.8.1: the repository wrapper, downloaded and verified by `--version`.
-- Workspace SDK: `../.toolchain/android-sdk`; `local.properties` points there.
-- Android platform 37.0 revision 2, build-tools 37.0.0; AGP also installs its default build-tools 36.0.0.
-- Gradle cache: `../.gradle-local`. Nothing requires replacing the global Java installation or existing Android SDK.
-- SDK archives were checked against SHA1 values from Google's official repository manifest. Installer-generated platform `package.xml` is present at its canonical SDK path.
+The Gradle checkout is the directory containing `gradlew.bat`, `settings.gradle.kts`, `AGENTS.md` and the application module `app/`. Its parent holds local SDK/cache/validation/archive material and is not the Gradle root; see the historical inventory below for this host’s exact checkout path.
 
-Run from the restored checkout:
+Use JDK 21. Studio's bundled JBR is sufficient; replacing the global Java installation or reinstalling the global SDK is unnecessary. The historical shell inherited Java 13 and an older ADB on PATH, so use explicit tool paths or a session-local environment. Adapt paths on another host; keep `local.properties` and caches local.
+
+From the checkout root, the existing helper configures this PowerShell session only:
 
 ```powershell
-$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
-$env:GRADLE_USER_HOME = 'C:\Projects\android-stuff\gallery-app\.gradle-local'
-.\gradlew.bat assembleDebug --console=plain --max-workers=4
-.\gradlew.bat testDebugUnitTest test --console=plain --max-workers=4
-.\gradlew.bat :app:lintDebug --console=plain --max-workers=4
-.\gradlew.bat spotlessApply --console=plain --max-workers=4
-node tools/perf-lint/check_prototypes.mjs design/explorations
+. .\tools\android-env.ps1
 ```
 
-One Gradle invocation at a time. Preserve compiler/test/lint output and report failures honestly.
-On another machine, change the local Java/SDK/cache paths; keep machine-specific files out of Git.
-
-## Emulator and phone
-
-`Medium_Phone` maps to the installed Android 36 x86_64 image. The differently named
-`Medium_Phone_API_36` entry actually maps to Android 29: do not infer API level from an AVD name.
-WHPX hardware acceleration is available. Use the workspace-local emulator and
-[`android-emulator.ps1`](../../tools/android-emulator.ps1) for hidden cold boots with
-software graphics, no snapshot load/save and read-only guest state. On this host, the
-registered global AVD cannot create its lock file (Windows error 5), so runtime testing
-uses the workspace-local clone described in
-[Android runtime validation](android-runtime-validation.md). The global AVD remains untouched.
-
-For install and launch, use the debug application ID:
+It expects the workspace-local SDK's ADB and emulator to exist and uses the global SDK only to resolve existing AVD images. If you need build-only setup without those emulator prerequisites, configure the session explicitly (adjust the JBR path):
 
 ```powershell
-adb -s emulator-5556 install -r .\app\build\outputs\apk\debug\app-debug.apk
-adb -s emulator-5556 shell am start -W -n app.luma.gallery.debug/app.luma.app.MainActivity
+$galleryCheckout = (Get-Location).Path
+$galleryWorkspace = Split-Path $galleryCheckout -Parent
+$env:JAVA_HOME = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
+$env:ANDROID_HOME = Join-Path $galleryWorkspace '.toolchain\android-sdk'
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+$env:GRADLE_USER_HOME = Join-Path $galleryWorkspace '.gradle-local'
+$env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\emulator;$env:PATH"
+# local.properties must select this SDK with sdk.dir using a valid escaped path.
 ```
 
-Use an emulator for install/startup, permissions, functional flows and visual checks.
-Use the Pixel 9 and the benchmark build for scroll/frame timing, memory, baseline profiles,
-GPU/NPU latency and thermal behavior. An emulator pass does not establish those targets.
-Enable USB debugging on the phone and accept the computer's authorization dialog.
+Read-only preparation: inspect `local.properties`, `gradle/libs.versions.toml`, the helper and tool paths before deciding anything is missing. Check executable versions only when that execution is in scope. Do not install more dependencies merely because inherited PATH points elsewhere.
 
-## Restore checks already run
+## Build discipline
 
-- Repository HEAD on import: `c1ecda3` (108 commits on main).
-- `git lfs fsck`: passes; 142 LFS working-tree paths materialized.
-- Prototype performance guard: 32 files, zero errors and warnings.
-- Build and runtime status are tracked in the local integration log and
-  [Android runtime validation](android-runtime-validation.md).
+Default to `--no-daemon --max-workers=2 --console=plain`. Keep one Gradle invocation active and choose the affected task scope from the current handoff. These broader gates are examples for a deliberately frozen integration batch, not instructions to run them during documentation work:
 
-For remaining product/host seams, use the current `docs/features/*.md` TODO sections.
+```powershell
+.\gradlew.bat assembleDebug --no-daemon --max-workers=2 --console=plain
+.\gradlew.bat testDebugUnitTest test --no-daemon --max-workers=2 --console=plain
+.\gradlew.bat :app:lintDebug --no-daemon --max-workers=2 --console=plain
+```
+
+Preserve command, source snapshot, exit code, logs and scoped XML counts. Distinguish compilation, tests, lint, APK packaging, visual/runtime behavior and physical performance. Format only the owned changed Kotlin subset using ktfmt/scoped Spotless. Unrestricted `spotlessApply` would rewrite unrelated saved work and is inappropriate for this dirty baseline. Existing prototype edits have the separate guard `node tools/perf-lint/check_prototypes.mjs [dir]`.
+
+On this Codex host, the checkout is outside the writable visualization root, so writes and some execution may require the tool's `require_escalated` approval path. That is a session access restriction, not an Android requirement or a rule for every host. Honor established user authorization; do not ask again merely because an older checkpoint describes an earlier permission prompt.
+
+## Historical host inventory — checked 10 October 2026
+
+These versions describe the restored environment; they are not a latest-version recommendation and were not revalidated on 10 November. Current portable scope and evidence are recorded in [verification-ledger.md](verification-ledger.md); old host logs/checkpoint reports are not required.
+
+| Component | Recorded location/version |
+|---|---|
+| Checkout root | `C:/Projects/android-stuff/gallery-app/app` (parent workspace: `C:/Projects/android-stuff/gallery-app`) |
+| Studio / build JDK | `C:/Program Files/Android/Android Studio`; bundled `jbr`, Java 21.0.5 |
+| Wrapper | Repository `gradlew.bat`, Gradle 9.8.1 |
+| Build SDK | Parent workspace `.toolchain/android-sdk`; platform 37 revision 2; build-tools 36.0.0 and 37.0.0 |
+| Gradle cache | Parent workspace `.gradle-local` |
+| Local ADB | `.toolchain/android-sdk/platform-tools/adb.exe`, 37.0.1, relative to parent workspace |
+| Local emulator | `.toolchain/android-sdk/emulator/emulator.exe`, 37.2.12, relative to parent workspace |
+| Global image SDK | `C:/Users/klinu/AppData/Local/Android/Sdk` |
+| Inherited PATH pitfalls | Java 13.0.2; `C:/ADB/platform-tools/adb.exe` 34.0.4 |
+| Command-line SDK manager | Expected SDK layout: `cmdline-tools/<version-or-latest>/bin/sdkmanager.bat`; installation/location is not established by the saved inventory or this documentation pass. Use an existing verified path if needed; do not assume it is on PATH. |
+
+SDK archives were historically checksum-verified against Google's repository manifest. No global SDK/Studio replacement is required by that evidence.
+
+## Emulator and device work, when authorized
+
+`Medium_Phone` was API 36 x86_64; `Medium_Phone_API_36` actually referred to API 29. Inspect configuration/guest API instead of trusting a name. WHPX was usable. The registered global AVD hit a lock-file access failure, so testing used an ignored workspace-local clone while preserving the global AVD:
+
+```powershell
+.\tools\android-emulator.ps1 -Avd Medium_Phone_Runtime -AvdHome .\.runtime\android\avd-home -TimeoutSeconds 240
+```
+
+The helper launches hidden, with software graphics, cold boot, no snapshots and read-only guest state. Read-only changes disappear after shutdown; restore synthetic test media only when needed. Use explicit ADB and serial:
+
+```powershell
+$galleryAdb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+& $galleryAdb -s emulator-5556 shell getprop ro.build.version.sdk
+& $galleryAdb -s emulator-5556 install -r .\app\build\outputs\apk\debug\app-debug.apk
+& $galleryAdb -s emulator-5556 shell am start -W -n app.luma.gallery.debug/app.luma.app.MainActivity
+# When ending the task, stop only the task-owned emulator:
+& $galleryAdb -s emulator-5556 emu kill
+```
+
+Record relevant pending work and verified outcomes in the maintained state/ledger, then stop task-owned emulator/build processes as authorized so their memory is released. Preserve the local AVD clone when it remains useful; stale logs may be removed under the cleanup policy. Never stop unrelated Java processes or the user's phone. Prior functional evidence is summarized in the [verification ledger](verification-ledger.md); it does not establish current feature completion.
+
+A physical Pixel 9 is optional for current documentation and deferred for implementation until device work is authorized/available; the user allowed continuation without it. Emulator checks cover startup, permissions, functional flows and layout. Frame timing, memory budgets, baseline profiles, GPU/NPU latency and thermal claims require a physical device and benchmark build. Do not repeat a connection/ADB permission request already answered in the session; an actual OS authorization dialog may still require the user's action when encountered.
+
+## APK scope and release limits
+
+The latest delivered artifact's exact identity and evidence are in [project state](../project-state.md) and [verification ledger](verification-ledger.md). Its Android 10/API 29 minimum and four packaged ABIs describe debug packaging, not verified support for every feature/device. Native model runtimes have their own 64-bit ABI requirements; 32-bit APK installability does not establish on-device ML support. Model availability, consent, real download/load/inference and representative results need separate qualification.
+
+Release keys/signing are not configured. A request for a final, multi-device APK produced a debug artifact with packaging checks; it did not establish a production release or broad compatibility. The pre-consolidation source baseline `591490c` also lacks significant tested working-tree integration, so preserve and curate that baseline before claiming a fresh clone reproduces the artifact.
