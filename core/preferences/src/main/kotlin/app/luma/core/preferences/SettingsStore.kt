@@ -22,6 +22,11 @@ import kotlinx.coroutines.flow.update
 interface SettingsStore {
     fun <T> observe(key: SettingKey<T>): StateFlow<T>
 
+    /**
+     * Reads the latest source snapshot; unlike observe, this does not depend on UI cache delivery.
+     */
+    suspend fun <T> read(key: SettingKey<T>): T
+
     fun isChanged(key: SettingKey<*>): StateFlow<Boolean>
 
     /** Ids of counted settings that differ from their default ([SettingsRegistry.countedKeys]). */
@@ -85,6 +90,8 @@ open class SourceSettingsStore(
                 .distinctUntilChanged()
                 .stateIn(scope, SharingStarted.Eagerly, key.decode(token(key.id)))
         } as StateFlow<T>
+
+    override suspend fun <T> read(key: SettingKey<T>): T = key.decode(source.data.first()[key.id])
 
     override fun isChanged(key: SettingKey<*>): StateFlow<Boolean> =
         changes.getOrPut(key.id) {

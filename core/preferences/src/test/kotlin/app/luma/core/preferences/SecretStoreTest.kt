@@ -26,8 +26,7 @@ private class XorCipher : SecretCipher {
 
     override fun encrypt(plain: ByteArray, associatedData: ByteArray) = xor(plain, associatedData)
 
-    override fun decrypt(cipher: ByteArray, associatedData: ByteArray) =
-        xor(cipher, associatedData)
+    override fun decrypt(cipher: ByteArray, associatedData: ByteArray) = xor(cipher, associatedData)
 }
 
 @RunWith(RobolectricTestRunner::class)

@@ -15,6 +15,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -63,7 +64,7 @@ class DataStoreSettingsSource(private val store: DataStore<Preferences>) : Setti
 
 /** App-wide store: DataStore I/O on the IO dispatcher, flows shared in the application scope. */
 @SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class)
+@ContributesBinding(AppScope::class, binding = binding<SettingsStore>())
 @Inject
 class DataStoreSettingsStore(
     context: Context,

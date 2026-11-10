@@ -21,10 +21,38 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "root",
             icon = "appearance",
             lead = "How Gallery looks and moves. Your photos always keep their own colours.",
-            sections = persistentListOf(
-                    SettingsSection("Theme", persistentListOf("appearance.theme", "appearance.viewer_bg", "appearance.header_light"), null, false),
-                    SettingsSection("Photo grid", persistentListOf("appearance.grid_columns", "appearance.thumb_shape", "appearance.places_with_dates"), null, false),
-                    SettingsSection("Motion and touch", persistentListOf("appearance.motion", "appearance.haptics", "appearance.date_snap"), "Text size follows your Android display settings.", false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "Theme",
+                        persistentListOf(
+                            "appearance.theme",
+                            "appearance.viewer_bg",
+                            "appearance.header_light",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Photo grid",
+                        persistentListOf(
+                            "appearance.grid_columns",
+                            "appearance.thumb_shape",
+                            "appearance.places_with_dates",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Motion and touch",
+                        persistentListOf(
+                            "appearance.motion",
+                            "appearance.haptics",
+                            "appearance.date_snap",
+                        ),
+                        "Text size follows your Android display settings.",
+                        false,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -32,12 +60,48 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             title = "Library",
             parent = "root",
             icon = "library",
-            lead = "Where your photos come from, how All is arranged, and what happens when you delete.",
-            sections = persistentListOf(
-                    SettingsSection("Sources", persistentListOf("library.sources", "library.photo_access", "library.excluded", "library.show_nomedia"), null, false),
-                    SettingsSection("All", persistentListOf("library.sort", "library.new_items", "library.bursts", "library.screenshots"), null, false),
-                    SettingsSection("Folders", persistentListOf("library.folder_sort", "library.folder_layout"), null, false),
-                    SettingsSection("Trash", persistentListOf("library.trash_days", "library.trash_confirm", "library.trash_open"), null, false),
+            lead =
+                "Where your photos come from, how All is arranged, and what happens when you delete.",
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "Sources",
+                        persistentListOf(
+                            "library.sources",
+                            "library.photo_access",
+                            "library.excluded",
+                            "library.show_nomedia",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "All",
+                        persistentListOf(
+                            "library.sort",
+                            "library.new_items",
+                            "library.bursts",
+                            "library.screenshots",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Folders",
+                        persistentListOf("library.folder_sort", "library.folder_layout"),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Trash",
+                        persistentListOf(
+                            "library.trash_days",
+                            "library.trash_confirm",
+                            "library.trash_open",
+                        ),
+                        null,
+                        false,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -46,9 +110,20 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "library",
             icon = null,
             lead = "Every place Gallery looks for photos.",
-            sections = persistentListOf(
-                    SettingsSection("On this phone", persistentListOf("library.internal", "library.include_sd"), null, false),
-                    SettingsSection("Connected folders", persistentListOf("library.connected_folders", "library.add_folder"), null, false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "On this phone",
+                        persistentListOf("library.internal", "library.include_sd"),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Connected folders",
+                        persistentListOf("library.connected_folders", "library.add_folder"),
+                        null,
+                        false,
+                    ),
                     SettingsSection("", persistentListOf("library.recovery"), null, false),
                 ),
         ),
@@ -57,9 +132,11 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             title = "Excluded folders",
             parent = "library",
             icon = null,
-            lead = "Hidden from All, search, People and Wardrobe. The files stay where they are, and other apps still see them.",
-            sections = persistentListOf(
-                    SettingsSection("", persistentListOf("library.excluded_list"), null, false),
+            lead =
+                "Hidden from All, search, People and Wardrobe. The files stay where they are, and other apps still see them.",
+            sections =
+                persistentListOf(
+                    SettingsSection("", persistentListOf("library.excluded_list"), null, false)
                 ),
         ),
         SettingsPage(
@@ -68,11 +145,48 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "root",
             icon = "editing",
             lead = "Your originals are never changed unless you ask.",
-            sections = persistentListOf(
-                    SettingsSection("Edits", persistentListOf("edit.done", "edit.recipe_info"), null, false),
-                    SettingsSection("Exported copies", persistentListOf("edit.export_format", "edit.export_quality", "edit.export_details", "edit.export_location", "edit.export_folder"), null, false),
-                    SettingsSection("Crop", persistentListOf("edit.straighten_snap", "edit.crop_grid", "edit.suggest_frame", "edit.pinned_ratios"), null, false),
-                    SettingsSection("Sharing", persistentListOf("share.remove_location", "share.camera_details", "share.suggest_hide_faces", "share.size"), null, false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "Edits",
+                        persistentListOf("edit.done", "edit.recipe_info"),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Exported copies",
+                        persistentListOf(
+                            "edit.export_format",
+                            "edit.export_quality",
+                            "edit.export_details",
+                            "edit.export_location",
+                            "edit.export_folder",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Crop",
+                        persistentListOf(
+                            "edit.straighten_snap",
+                            "edit.crop_grid",
+                            "edit.suggest_frame",
+                            "edit.pinned_ratios",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Sharing",
+                        persistentListOf(
+                            "share.remove_location",
+                            "share.camera_details",
+                            "share.suggest_hide_faces",
+                            "share.size",
+                        ),
+                        null,
+                        false,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -81,13 +195,34 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "root",
             icon = "ai",
             lead = null,
-            sections = persistentListOf(
+            sections =
+                persistentListOf(
                     SettingsSection("", persistentListOf("ai.status"), null, false),
-                    SettingsSection("Understanding", persistentListOf("ai.understanding", "ai.read_text", "ai.text_languages", "ai.object_actions"), null, false),
+                    SettingsSection(
+                        "Understanding",
+                        persistentListOf(
+                            "ai.understanding",
+                            "ai.read_text",
+                            "ai.text_languages",
+                            "ai.object_actions",
+                        ),
+                        null,
+                        false,
+                    ),
                     SettingsSection("People", persistentListOf("ai.people"), null, false),
                     SettingsSection("Speed", persistentListOf("ai.anticipate"), null, false),
-                    SettingsSection("AI-made images", persistentListOf("ai.provenance"), null, false),
-                    SettingsSection("Fine-tuning", persistentListOf("ai.model_downloads", "ai.models"), null, true),
+                    SettingsSection(
+                        "AI-made images",
+                        persistentListOf("ai.provenance"),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Fine-tuning",
+                        persistentListOf("ai.model_downloads", "ai.models"),
+                        null,
+                        true,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -95,11 +230,27 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             title = "Photo understanding",
             parent = "ai",
             icon = null,
-            lead = "Gallery reads your photos on this phone so you can search them. It steps aside the moment you touch the screen.",
-            sections = persistentListOf(
+            lead =
+                "Gallery reads your photos on this phone so you can search them. It steps aside the moment you touch the screen.",
+            sections =
+                persistentListOf(
                     SettingsSection("", persistentListOf("ai.understand_enabled"), null, false),
-                    SettingsSection("When it works", persistentListOf("ai.keep_going_away", "ai.charging_only", "ai.battery_floor"), null, false),
-                    SettingsSection("", persistentListOf("ai.finish_now"), "It always pauses while you use Gallery, when the phone is warm, below 20% battery, and when battery saver is on.", false),
+                    SettingsSection(
+                        "When it works",
+                        persistentListOf(
+                            "ai.keep_going_away",
+                            "ai.charging_only",
+                            "ai.battery_floor",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "",
+                        persistentListOf("ai.finish_now"),
+                        "It always pauses while you use Gallery, when the phone is warm, below 20% battery, and when battery saver is on.",
+                        false,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -107,10 +258,17 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             title = "People & faces",
             parent = "ai",
             icon = null,
-            lead = "Face groups are made on this phone. Face data is never uploaded and never used by other features.",
-            sections = persistentListOf(
+            lead =
+                "Face groups are made on this phone. Face data is never uploaded and never used by other features.",
+            sections =
+                persistentListOf(
                     SettingsSection("", persistentListOf("ai.faces"), null, false),
-                    SettingsSection("", persistentListOf("ai.this_is_me", "ai.hidden_people"), null, false),
+                    SettingsSection(
+                        "",
+                        persistentListOf("ai.this_is_me", "ai.hidden_people"),
+                        null,
+                        false,
+                    ),
                     SettingsSection("", persistentListOf("ai.delete_faces"), null, false),
                 ),
         ),
@@ -120,8 +278,9 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "ai",
             icon = null,
             lead = "The small programs that understand your photos. All of them run offline.",
-            sections = persistentListOf(
-                    SettingsSection("", persistentListOf("ai.models_list"), null, false),
+            sections =
+                persistentListOf(
+                    SettingsSection("", persistentListOf("ai.models_list"), null, false)
                 ),
         ),
         SettingsPage(
@@ -130,8 +289,18 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "ai",
             icon = null,
             lead = "How Gallery tells you an image was made or edited with AI.",
-            sections = persistentListOf(
-                    SettingsSection("", persistentListOf("ai.prov_marker", "ai.prov_credentials", "ai.prov_estimates"), "Gallery adds no marks or labels to images it makes. It keeps its own record instead, shown in Details.", false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "",
+                        persistentListOf(
+                            "ai.prov_marker",
+                            "ai.prov_credentials",
+                            "ai.prov_estimates",
+                        ),
+                        "Gallery adds no marks or labels to images it makes. It keeps its own record instead, shown in Details.",
+                        false,
+                    )
                 ),
         ),
         SettingsPage(
@@ -140,9 +309,20 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "root",
             icon = "wardrobe",
             lead = "Your clothes, the photos they came from, and optional AI previews.",
-            sections = persistentListOf(
-                    SettingsSection("Previews", persistentListOf("wardrobe.generation", "wardrobe.reference"), null, false),
-                    SettingsSection("Items", persistentListOf("wardrobe.person", "wardrobe.scan_new"), null, false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "Previews",
+                        persistentListOf("wardrobe.generation", "wardrobe.reference"),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Items",
+                        persistentListOf("wardrobe.person", "wardrobe.scan_new"),
+                        null,
+                        false,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -151,12 +331,42 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "wardrobe",
             icon = null,
             lead = null,
-            sections = persistentListOf(
+            sections =
+                persistentListOf(
                     SettingsSection("", persistentListOf("gen.enabled"), null, false),
-                    SettingsSection("Where previews are made", persistentListOf("gen.where", "gen.prefer_remote", "gen.providers", "gen.add_provider"), null, false),
+                    SettingsSection(
+                        "Where previews are made",
+                        persistentListOf(
+                            "gen.where",
+                            "gen.prefer_remote",
+                            "gen.providers",
+                            "gen.add_provider",
+                        ),
+                        null,
+                        false,
+                    ),
                     SettingsSection("Spending", persistentListOf("gen.spend"), null, false),
-                    SettingsSection("When something changes", persistentListOf("gen.switch_auto", "gen.queue_network", "gen.notify_ready"), null, false),
-                    SettingsSection("What is sent", persistentListOf("gen.disclosure", "gen.upload_size", "gen.keys_unlock", "gen.activity"), "Gallery goes online only when you make a preview or download a model, and to send diagnostics if you set up your own collector.", false),
+                    SettingsSection(
+                        "When something changes",
+                        persistentListOf(
+                            "gen.switch_auto",
+                            "gen.queue_network",
+                            "gen.notify_ready",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "What is sent",
+                        persistentListOf(
+                            "gen.disclosure",
+                            "gen.upload_size",
+                            "gen.keys_unlock",
+                            "gen.activity",
+                        ),
+                        "Gallery goes online only when you make a preview or download a model, and to send diagnostics if you set up your own collector.",
+                        false,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -165,10 +375,33 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "gen",
             icon = null,
             lead = null,
-            sections = persistentListOf(
-                    SettingsSection("Connection", persistentListOf("provider.name", "provider.base_url", "provider.cleartext_ok", "provider.trust_ca", "provider.api_key", "provider.test"), null, false),
-                    SettingsSection("Model", persistentListOf("provider.model", "provider.edits", "provider.several"), null, false),
-                    SettingsSection("Limits", persistentListOf("provider.monthly_cap", "provider.enabled"), null, false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "Connection",
+                        persistentListOf(
+                            "provider.name",
+                            "provider.base_url",
+                            "provider.cleartext_ok",
+                            "provider.trust_ca",
+                            "provider.api_key",
+                            "provider.test",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Model",
+                        persistentListOf("provider.model", "provider.edits", "provider.several"),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Limits",
+                        persistentListOf("provider.monthly_cap", "provider.enabled"),
+                        null,
+                        false,
+                    ),
                     SettingsSection("", persistentListOf("provider.remove"), null, false),
                 ),
         ),
@@ -178,8 +411,9 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "gen",
             icon = null,
             lead = "What was sent, to whom, and what it cost. Kept on this phone only.",
-            sections = persistentListOf(
-                    SettingsSection("", persistentListOf("gen.activity_list"), null, false),
+            sections =
+                persistentListOf(
+                    SettingsSection("", persistentListOf("gen.activity_list"), null, false)
                 ),
         ),
         SettingsPage(
@@ -188,9 +422,19 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "wardrobe",
             icon = null,
             lead = "Used only when you choose to see an outfit on you.",
-            sections = persistentListOf(
+            sections =
+                persistentListOf(
                     SettingsSection("", persistentListOf("reference.slots"), null, false),
-                    SettingsSection("", persistentListOf("reference.include_default", "reference.update_after", "reference.uploaded"), null, false),
+                    SettingsSection(
+                        "",
+                        persistentListOf(
+                            "reference.include_default",
+                            "reference.update_after",
+                            "reference.uploaded",
+                        ),
+                        null,
+                        false,
+                    ),
                     SettingsSection("", persistentListOf("reference.remove"), null, false),
                 ),
         ),
@@ -200,12 +444,33 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "root",
             icon = "privacy",
             lead = null,
-            sections = persistentListOf(
+            sections =
+                persistentListOf(
                     SettingsSection("", persistentListOf("privacy.promise"), null, false),
-                    SettingsSection("Diagnostics", persistentListOf("privacy.diagnostics", "privacy.collector", "privacy.export_file", "privacy.delete_diagnostics"), null, false),
-                    SettingsSection("Search", persistentListOf("privacy.search_history", "privacy.clear_searches"), null, false),
+                    SettingsSection(
+                        "Diagnostics",
+                        persistentListOf(
+                            "privacy.diagnostics",
+                            "privacy.collector",
+                            "privacy.export_file",
+                            "privacy.delete_diagnostics",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Search",
+                        persistentListOf("privacy.search_history", "privacy.clear_searches"),
+                        null,
+                        false,
+                    ),
                     SettingsSection("Storage", persistentListOf("privacy.storage"), null, false),
-                    SettingsSection("Also about your data", persistentListOf("xlink.faces", "xlink.keys", "xlink.activity"), null, false),
+                    SettingsSection(
+                        "Also about your data",
+                        persistentListOf("xlink.faces", "xlink.keys", "xlink.activity"),
+                        null,
+                        false,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -213,10 +478,30 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             title = "Your own collector",
             parent = "privacy",
             icon = null,
-            lead = "Send diagnostics to an OpenTelemetry collector you run. Nothing is sent until a test succeeds.",
-            sections = persistentListOf(
-                    SettingsSection("Connection", persistentListOf("collector.endpoint", "collector.headers", "collector.test"), null, false),
-                    SettingsSection("Sending", persistentListOf("collector.network", "collector.device_model", "collector.reset_id"), null, false),
+            lead =
+                "Send diagnostics to an OpenTelemetry collector you run. Nothing is sent until a test succeeds.",
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "Connection",
+                        persistentListOf(
+                            "collector.endpoint",
+                            "collector.headers",
+                            "collector.test",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Sending",
+                        persistentListOf(
+                            "collector.network",
+                            "collector.device_model",
+                            "collector.reset_id",
+                        ),
+                        null,
+                        false,
+                    ),
                     SettingsSection("", persistentListOf("collector.remove"), null, false),
                 ),
         ),
@@ -226,10 +511,31 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "privacy",
             icon = null,
             lead = "Your photos aren't counted here. They belong to their folders, not to Gallery.",
-            sections = persistentListOf(
-                    SettingsSection("What Gallery keeps", persistentListOf("storage.clear_thumbs", "storage.remove_models", "storage.clear_previews", "storage.rebuild_index"), null, false),
-                    SettingsSection("Still on this phone", persistentListOf("storage.empty_trash"), null, false),
-                    SettingsSection("Limits", persistentListOf("storage.thumb_cap", "storage.preview_cap"), "Clearing never removes your photos.", false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "What Gallery keeps",
+                        persistentListOf(
+                            "storage.clear_thumbs",
+                            "storage.remove_models",
+                            "storage.clear_previews",
+                            "storage.rebuild_index",
+                        ),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Still on this phone",
+                        persistentListOf("storage.empty_trash"),
+                        null,
+                        false,
+                    ),
+                    SettingsSection(
+                        "Limits",
+                        persistentListOf("storage.thumb_cap", "storage.preview_cap"),
+                        "Clearing never removes your photos.",
+                        false,
+                    ),
                 ),
         ),
         SettingsPage(
@@ -238,8 +544,14 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "root",
             icon = "about",
             lead = null,
-            sections = persistentListOf(
-                    SettingsSection("", persistentListOf("about.version", "about.licenses", "about.privacy"), null, false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "",
+                        persistentListOf("about.version", "about.licenses", "about.privacy"),
+                        null,
+                        false,
+                    ),
                     SettingsSection("", persistentListOf("about.labs"), null, false),
                     SettingsSection("", persistentListOf("about.reset_all"), null, false),
                 ),
@@ -258,8 +570,20 @@ internal val GeneratedPages: ImmutableList<SettingsPage> =
             parent = "about",
             icon = null,
             lead = "Tools for testing Gallery. They can slow it down or use more battery.",
-            sections = persistentListOf(
-                    SettingsSection("", persistentListOf("labs.diagnostics", "labs.debug_level", "labs.ml_overlay", "labs.single_process", "labs.local_generation"), null, false),
+            sections =
+                persistentListOf(
+                    SettingsSection(
+                        "",
+                        persistentListOf(
+                            "labs.diagnostics",
+                            "labs.debug_level",
+                            "labs.ml_overlay",
+                            "labs.single_process",
+                            "labs.local_generation",
+                        ),
+                        null,
+                        false,
+                    ),
                     SettingsSection("", persistentListOf("labs.hide"), null, false),
                 ),
         ),
@@ -283,8 +607,21 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("system", "Match Android", null), SettingOption("light", "Light", null), SettingOption("dark", "Dark", null)),
-            synonyms = persistentListOf("dark mode", "night mode", "light mode", "colours", "colors", "black"),
+            options =
+                persistentListOf(
+                    SettingOption("system", "Match Android", null),
+                    SettingOption("light", "Light", null),
+                    SettingOption("dark", "Dark", null),
+                ),
+            synonyms =
+                persistentListOf(
+                    "dark mode",
+                    "night mode",
+                    "light mode",
+                    "colours",
+                    "colors",
+                    "black",
+                ),
             deepLinkedFrom = persistentListOf(),
             why = null,
             link = null,
@@ -304,7 +641,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("dark", "Always dark", "Photos read best on a dark surround"), SettingOption("theme", "Match theme", null)),
+            options =
+                persistentListOf(
+                    SettingOption("dark", "Always dark", "Photos read best on a dark surround"),
+                    SettingOption("theme", "Match theme", null),
+                ),
             synonyms = persistentListOf("black background", "photo viewer"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -346,8 +687,23 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = true,
-            options = persistentListOf(SettingOption("2", "2 per row", null), SettingOption("3", "3 per row", null), SettingOption("4", "4 per row", null), SettingOption("5", "5 per row", null)),
-            synonyms = persistentListOf("density", "grid size", "columns", "thumbnail size", "bigger", "smaller", "zoom"),
+            options =
+                persistentListOf(
+                    SettingOption("2", "2 per row", null),
+                    SettingOption("3", "3 per row", null),
+                    SettingOption("4", "4 per row", null),
+                    SettingOption("5", "5 per row", null),
+                ),
+            synonyms =
+                persistentListOf(
+                    "density",
+                    "grid size",
+                    "columns",
+                    "thumbnail size",
+                    "bigger",
+                    "smaller",
+                    "zoom",
+                ),
             deepLinkedFrom = persistentListOf("All > View options > Photos per row"),
             why = null,
             link = null,
@@ -367,7 +723,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("square", "Square", null), SettingOption("full", "Whole photo", null)),
+            options =
+                persistentListOf(
+                    SettingOption("square", "Square", null),
+                    SettingOption("full", "Whole photo", null),
+                ),
             synonyms = persistentListOf("aspect ratio", "crop thumbnails", "fit"),
             deepLinkedFrom = persistentListOf("All > View options"),
             why = null,
@@ -409,8 +769,21 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("system", "Match Android", "Follows Remove animations in Android settings"), SettingOption("reduced", "Less motion", "Fades instead of movement. Gestures stay just as fast.")),
-            synonyms = persistentListOf("animation", "reduce motion", "transitions", "accessibility"),
+            options =
+                persistentListOf(
+                    SettingOption(
+                        "system",
+                        "Match Android",
+                        "Follows Remove animations in Android settings",
+                    ),
+                    SettingOption(
+                        "reduced",
+                        "Less motion",
+                        "Fades instead of movement. Gestures stay just as fast.",
+                    ),
+                ),
+            synonyms =
+                persistentListOf("animation", "reduce motion", "transitions", "accessibility"),
             deepLinkedFrom = persistentListOf(),
             why = null,
             link = null,
@@ -474,7 +847,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             dynamicSubtitle = true,
             options = persistentListOf(),
             synonyms = persistentListOf("folders", "sd card", "storage", "usb"),
-            deepLinkedFrom = persistentListOf("Sources and recovery (screen 18)", "All > View options > Sources"),
+            deepLinkedFrom =
+                persistentListOf(
+                    "Sources and recovery (screen 18)",
+                    "All > View options > Sources",
+                ),
             why = null,
             link = "library.sources",
             linkTarget = null,
@@ -556,7 +933,12 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("taken", "Date taken", null), SettingOption("added", "Date added", null), SettingOption("modified", "Date modified", null)),
+            options =
+                persistentListOf(
+                    SettingOption("taken", "Date taken", null),
+                    SettingOption("added", "Date added", null),
+                    SettingOption("modified", "Date modified", null),
+                ),
             synonyms = persistentListOf("order", "chronological"),
             deepLinkedFrom = persistentListOf("All > View options > Sort"),
             why = null,
@@ -577,7 +959,15 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("wait", "Wait for me", "A quiet New photos button appears. Your place doesn't move."), SettingOption("now", "Add them right away", null)),
+            options =
+                persistentListOf(
+                    SettingOption(
+                        "wait",
+                        "Wait for me",
+                        "A quiet New photos button appears. Your place doesn't move.",
+                    ),
+                    SettingOption("now", "Add them right away", null),
+                ),
             synonyms = persistentListOf("jump", "refresh", "imports"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -598,7 +988,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("stack", "Stack them", "One cover. Open it to see every shot."), SettingOption("all", "Show every shot", null)),
+            options =
+                persistentListOf(
+                    SettingOption("stack", "Stack them", "One cover. Open it to see every shot."),
+                    SettingOption("all", "Show every shot", null),
+                ),
             synonyms = persistentListOf("burst photos", "similar"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -640,7 +1034,13 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("recent", "Recently updated", null), SettingOption("name", "Name", null), SettingOption("count", "Number of photos", null), SettingOption("size", "Size", null)),
+            options =
+                persistentListOf(
+                    SettingOption("recent", "Recently updated", null),
+                    SettingOption("name", "Name", null),
+                    SettingOption("count", "Number of photos", null),
+                    SettingOption("size", "Size", null),
+                ),
             synonyms = persistentListOf(),
             deepLinkedFrom = persistentListOf("Folders > Options"),
             why = null,
@@ -661,7 +1061,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("flat", "Flat", null), SettingOption("tree", "Nested", null)),
+            options =
+                persistentListOf(
+                    SettingOption("flat", "Flat", null),
+                    SettingOption("tree", "Nested", null),
+                ),
             synonyms = persistentListOf("hierarchy", "tree", "subfolders"),
             deepLinkedFrom = persistentListOf("Folders > Options"),
             why = null,
@@ -682,10 +1086,17 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = true,
-            options = persistentListOf(SettingOption("7", "7 days", null), SettingOption("15", "15 days", null), SettingOption("30", "30 days", null), SettingOption("60", "60 days", null)),
+            options =
+                persistentListOf(
+                    SettingOption("7", "7 days", null),
+                    SettingOption("15", "15 days", null),
+                    SettingOption("30", "30 days", null),
+                    SettingOption("60", "60 days", null),
+                ),
             synonyms = persistentListOf("trash", "bin", "recycle", "retention", "recently deleted"),
             deepLinkedFrom = persistentListOf("Trash > Options"),
-            why = "Photos in internal storage use Android's trash, which empties itself after 30 days. Gallery can't change that. For SD cards and connected folders Gallery keeps its own trash, and this is how long it waits.",
+            why =
+                "Photos in internal storage use Android's trash, which empties itself after 30 days. Gallery can't change that. For SD cards and connected folders Gallery keeps its own trash, and this is how long it waits.",
             link = null,
             linkTarget = null,
             unavailable = null,
@@ -871,8 +1282,21 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("recipe", "Keep the original", "Edits are saved in Gallery and can be undone any time"), SettingOption("copy", "Keep the original and save a copy", "A new edited file appears next to the original")),
-            synonyms = persistentListOf("save edits", "overwrite", "non-destructive", "replace file"),
+            options =
+                persistentListOf(
+                    SettingOption(
+                        "recipe",
+                        "Keep the original",
+                        "Edits are saved in Gallery and can be undone any time",
+                    ),
+                    SettingOption(
+                        "copy",
+                        "Keep the original and save a copy",
+                        "A new edited file appears next to the original",
+                    ),
+                ),
+            synonyms =
+                persistentListOf("save edits", "overwrite", "non-destructive", "replace file"),
             deepLinkedFrom = persistentListOf("Editor > Done (long-press)"),
             why = null,
             link = null,
@@ -890,7 +1314,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             type = SettingType.Info,
             page = "editing",
             anchor = null,
-            subtitle = "Other apps see your originals without Gallery's edits. If you uninstall Gallery, edits you didn't export are lost.",
+            subtitle =
+                "Other apps see your originals without Gallery's edits. If you uninstall Gallery, edits you didn't export are lost.",
             dynamicSubtitle = false,
             options = persistentListOf(),
             synonyms = persistentListOf(),
@@ -913,7 +1338,13 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("same", "Same as the original", "RAW photos export as JPEG"), SettingOption("jpeg", "JPEG", null), SettingOption("heif", "HEIF", "Smaller files, fewer apps open them"), SettingOption("png", "PNG", "Largest, no quality loss")),
+            options =
+                persistentListOf(
+                    SettingOption("same", "Same as the original", "RAW photos export as JPEG"),
+                    SettingOption("jpeg", "JPEG", null),
+                    SettingOption("heif", "HEIF", "Smaller files, fewer apps open them"),
+                    SettingOption("png", "PNG", "Largest, no quality loss"),
+                ),
             synonyms = persistentListOf("export", "file type", "heic", "jpg"),
             deepLinkedFrom = persistentListOf("Editor > Export copy > Format"),
             why = null,
@@ -934,7 +1365,12 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("high", "High", "Best for printing and editing later"), SettingOption("standard", "Standard", "About half the size"), SettingOption("small", "Smaller", "For messages")),
+            options =
+                persistentListOf(
+                    SettingOption("high", "High", "Best for printing and editing later"),
+                    SettingOption("standard", "Standard", "About half the size"),
+                    SettingOption("small", "Smaller", "For messages"),
+                ),
             synonyms = persistentListOf("compression", "file size"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -997,7 +1433,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("beside", "Next to the original", null), SettingOption("gallery", "Pictures > Gallery", null)),
+            options =
+                persistentListOf(
+                    SettingOption("beside", "Next to the original", null),
+                    SettingOption("gallery", "Pictures > Gallery", null),
+                ),
             synonyms = persistentListOf("export folder", "destination"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -1039,7 +1479,12 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("adjusting", "While adjusting", null), SettingOption("always", "Always", null), SettingOption("never", "Never", null)),
+            options =
+                persistentListOf(
+                    SettingOption("adjusting", "While adjusting", null),
+                    SettingOption("always", "Always", null),
+                    SettingOption("never", "Never", null),
+                ),
             synonyms = persistentListOf("rule of thirds", "guides"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -1058,7 +1503,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             type = SettingType.Switch,
             page = "editing",
             anchor = null,
-            subtitle = "Offers Keep everyone, Subject and Composition. Never changes your crop on its own.",
+            subtitle =
+                "Offers Keep everyone, Subject and Composition. Never changes your crop on its own.",
             dynamicSubtitle = false,
             options = persistentListOf(),
             synonyms = persistentListOf("auto crop", "smart crop"),
@@ -1142,7 +1588,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             type = SettingType.Switch,
             page = "editing",
             anchor = null,
-            subtitle = "Share safely marks faces you might cover. Nothing is hidden until you choose.",
+            subtitle =
+                "Share safely marks faces you might cover. Nothing is hidden until you choose.",
             dynamicSubtitle = false,
             options = persistentListOf(),
             synonyms = persistentListOf("blur faces", "redact", "privacy"),
@@ -1165,7 +1612,12 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("original", "Original", null), SettingOption("large", "Large · 2048 px", null), SettingOption("medium", "Medium · 1280 px", null)),
+            options =
+                persistentListOf(
+                    SettingOption("original", "Original", null),
+                    SettingOption("large", "Large · 2048 px", null),
+                    SettingOption("medium", "Medium · 1280 px", null),
+                ),
             synonyms = persistentListOf("resize", "compress", "smaller"),
             deepLinkedFrom = persistentListOf("Share safely > More options"),
             why = null,
@@ -1209,7 +1661,12 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             dynamicSubtitle = true,
             options = persistentListOf(),
             synonyms = persistentListOf("indexing", "background", "scan", "battery", "analysis"),
-            deepLinkedFrom = persistentListOf("Search > coverage line", "Indexing notification > Settings", "Sources and recovery > Photo understanding"),
+            deepLinkedFrom =
+                persistentListOf(
+                    "Search > coverage line",
+                    "Indexing notification > Settings",
+                    "Sources and recovery > Photo understanding",
+                ),
             why = null,
             link = "ai.understanding",
             linkTarget = null,
@@ -1231,7 +1688,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             options = persistentListOf(),
             synonyms = persistentListOf("indexing", "ai off", "turn off ai"),
             deepLinkedFrom = persistentListOf(),
-            why = "Turning this off stops new work. What's already understood stays until you delete it in Storage & cache.",
+            why =
+                "Turning this off stops new work. What's already understood stays until you delete it in Storage & cache.",
             link = null,
             linkTarget = null,
             unavailable = null,
@@ -1247,7 +1705,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             type = SettingType.Switch,
             page = "ai.understanding",
             anchor = null,
-            subtitle = "Works quietly in the background. Finish now shows progress in notifications",
+            subtitle =
+                "Works quietly in the background. Finish now shows progress in notifications",
             dynamicSubtitle = false,
             options = persistentListOf(),
             synonyms = persistentListOf("background", "foreground service", "notification"),
@@ -1291,9 +1750,20 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = true,
-            options = persistentListOf(SettingOption("20", "Above 20%", null), SettingOption("30", "Above 30%", null), SettingOption("40", "Above 40%", null), SettingOption("50", "Above 50%", null), SettingOption("60", "Above 60%", null), SettingOption("70", "Above 70%", null), SettingOption("80", "Above 80%", null), SettingOption("90", "Above 90%", null)),
+            options =
+                persistentListOf(
+                    SettingOption("20", "Above 20%", null),
+                    SettingOption("30", "Above 30%", null),
+                    SettingOption("40", "Above 40%", null),
+                    SettingOption("50", "Above 50%", null),
+                    SettingOption("60", "Above 60%", null),
+                    SettingOption("70", "Above 70%", null),
+                    SettingOption("80", "Above 80%", null),
+                    SettingOption("90", "Above 90%", null),
+                ),
             synonyms = persistentListOf("battery", "threshold", "drain", "percent", "power"),
-            deepLinkedFrom = persistentListOf("Search > coverage > Paused", "Indexing notification"),
+            deepLinkedFrom =
+                persistentListOf("Search > coverage > Paused", "Indexing notification"),
             why = null,
             link = null,
             linkTarget = null,
@@ -1354,7 +1824,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("device", "Same as your phone", "English and Hindi"), SettingOption("latin", "Latin scripts only", "Smaller and faster")),
+            options =
+                persistentListOf(
+                    SettingOption("device", "Same as your phone", "English and Hindi"),
+                    SettingOption("latin", "Latin scripts only", "Smaller and faster"),
+                ),
             synonyms = persistentListOf("ocr language", "hindi", "devanagari", "script"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -1398,7 +1872,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             dynamicSubtitle = true,
             options = persistentListOf(),
             synonyms = persistentListOf("faces", "face recognition", "people groups"),
-            deepLinkedFrom = persistentListOf("People (first open)", "Wardrobe setup", "Reference picker"),
+            deepLinkedFrom =
+                persistentListOf("People (first open)", "Wardrobe setup", "Reference picker"),
             why = null,
             link = "ai.people",
             linkTarget = null,
@@ -1419,7 +1894,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             dynamicSubtitle = false,
             options = persistentListOf(),
             synonyms = persistentListOf("face recognition", "biometric", "consent"),
-            deepLinkedFrom = persistentListOf("People (first open)", "Reference picker > suggestions"),
+            deepLinkedFrom =
+                persistentListOf("People (first open)", "Reference picker > suggestions"),
             why = null,
             link = null,
             linkTarget = null,
@@ -1504,7 +1980,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             options = persistentListOf(),
             synonyms = persistentListOf("predictive", "preload", "speed", "faster", "warm"),
             deepLinkedFrom = persistentListOf(),
-            why = "When your finger touches Search, Gallery starts loading what search needs, so results appear sooner. It uses a little battery, and turns itself off when its guesses are often wrong.",
+            why =
+                "When your finger touches Search, Gallery starts loading what search needs, so results appear sooner. It uses a little battery, and turns itself off when its guesses are often wrong.",
             link = null,
             linkTarget = null,
             unavailable = null,
@@ -1523,7 +2000,15 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             subtitle = null,
             dynamicSubtitle = true,
             options = persistentListOf(),
-            synonyms = persistentListOf("ai generated", "content credentials", "c2pa", "synthid", "provenance", "fake"),
+            synonyms =
+                persistentListOf(
+                    "ai generated",
+                    "content credentials",
+                    "c2pa",
+                    "synthid",
+                    "provenance",
+                    "fake",
+                ),
             deepLinkedFrom = persistentListOf("Viewer > Details > AI info"),
             why = null,
             link = "ai.provenance",
@@ -1543,7 +2028,20 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("verified", "When it's certain", "Images made in Gallery, and images with valid Content Credentials"), SettingOption("labelled", "Also when labelled", "Includes unsigned labels, which anyone can edit"), SettingOption("never", "Never", "Details still shows AI info")),
+            options =
+                persistentListOf(
+                    SettingOption(
+                        "verified",
+                        "When it's certain",
+                        "Images made in Gallery, and images with valid Content Credentials",
+                    ),
+                    SettingOption(
+                        "labelled",
+                        "Also when labelled",
+                        "Includes unsigned labels, which anyone can edit",
+                    ),
+                    SettingOption("never", "Never", "Details still shows AI info"),
+                ),
             synonyms = persistentListOf("badge", "glyph", "ai marker"),
             deepLinkedFrom = persistentListOf("Viewer > Details > AI info"),
             why = null,
@@ -1606,7 +2104,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("wifi", "Wi-Fi only", null), SettingOption("any", "Any network", null)),
+            options =
+                persistentListOf(
+                    SettingOption("wifi", "Wi-Fi only", null),
+                    SettingOption("any", "Any network", null),
+                ),
             synonyms = persistentListOf("mobile data", "cellular", "download"),
             deepLinkedFrom = persistentListOf("Model download prompt > Change"),
             why = null,
@@ -1670,7 +2172,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             subtitle = null,
             dynamicSubtitle = true,
             options = persistentListOf(),
-            synonyms = persistentListOf("ai preview", "generate", "openrouter", "openai", "gemini", "api"),
+            synonyms =
+                persistentListOf("ai preview", "generate", "openrouter", "openai", "gemini", "api"),
             deepLinkedFrom = persistentListOf("Generation choice (screen 19)"),
             why = null,
             link = "gen",
@@ -1692,7 +2195,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             dynamicSubtitle = true,
             options = persistentListOf(),
             synonyms = persistentListOf("photo of me", "on you", "try on", "selfie"),
-            deepLinkedFrom = persistentListOf("Reference sheet > Manage in settings", "Wardrobe setup > Skip"),
+            deepLinkedFrom =
+                persistentListOf("Reference sheet > Manage in settings", "Wardrobe setup > Skip"),
             why = null,
             link = "reference",
             linkTarget = null,
@@ -1711,7 +2215,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("\u0000", "Not set", null), SettingOption("manual", "Chosen photos only", null)),
+            options =
+                persistentListOf(
+                    SettingOption("\u0000", "Not set", null),
+                    SettingOption("manual", "Chosen photos only", null),
+                ),
             synonyms = persistentListOf("owner"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -1838,7 +2346,16 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             subtitle = null,
             dynamicSubtitle = false,
             options = persistentListOf(),
-            synonyms = persistentListOf("new endpoint", "api key", "openai", "gemini", "self-hosted", "ollama", "comfyui"),
+            synonyms =
+                persistentListOf(
+                    "new endpoint",
+                    "api key",
+                    "openai",
+                    "gemini",
+                    "self-hosted",
+                    "ollama",
+                    "comfyui",
+                ),
             deepLinkedFrom = persistentListOf(),
             why = null,
             link = null,
@@ -1879,7 +2396,13 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = "gen.spend",
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("10", "\$0.10", null), SettingOption("25", "\$0.25", null), SettingOption("50", "\$0.50", null), SettingOption("100", "\$1.00", null)),
+            options =
+                persistentListOf(
+                    SettingOption("10", "\$0.10", null),
+                    SettingOption("25", "\$0.25", null),
+                    SettingOption("50", "\$0.50", null),
+                    SettingOption("100", "\$1.00", null),
+                ),
             synonyms = persistentListOf("cost", "price", "confirm", "budget", "threshold"),
             deepLinkedFrom = persistentListOf("Cost confirm card > Change limit"),
             why = null,
@@ -1900,9 +2423,17 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = "gen.spend",
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("\u0000", "No limit", null), SettingOption("200", "\$2.00", null), SettingOption("500", "\$5.00", null), SettingOption("1000", "\$10.00", null), SettingOption("2000", "\$20.00", null)),
+            options =
+                persistentListOf(
+                    SettingOption("\u0000", "No limit", null),
+                    SettingOption("200", "\$2.00", null),
+                    SettingOption("500", "\$5.00", null),
+                    SettingOption("1000", "\$10.00", null),
+                    SettingOption("2000", "\$20.00", null),
+                ),
             synonyms = persistentListOf("budget", "cap", "spending limit", "money"),
-            deepLinkedFrom = persistentListOf("First-use offer", "Cost confirm card > Change limit"),
+            deepLinkedFrom =
+                persistentListOf("First-use offer", "Cost confirm card > Change limit"),
             why = null,
             link = null,
             linkTarget = null,
@@ -1942,9 +2473,17 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("wifi", "Wi-Fi only", null), SettingOption("any", "Any network", null)),
+            options =
+                persistentListOf(
+                    SettingOption("wifi", "Wi-Fi only", null),
+                    SettingOption("any", "Any network", null),
+                ),
             synonyms = persistentListOf("mobile data", "offline", "queue", "cellular"),
-            deepLinkedFrom = persistentListOf("Queued preview chip > Change", "Queued preview notification > Network settings"),
+            deepLinkedFrom =
+                persistentListOf(
+                    "Queued preview chip > Change",
+                    "Queued preview notification > Network settings",
+                ),
             why = null,
             link = null,
             linkTarget = null,
@@ -2005,7 +2544,15 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("1024", "Standard · 1024 px", null), SettingOption("1536", "Detailed · 1536 px", "Sharper fabric. Some providers charge more.")),
+            options =
+                persistentListOf(
+                    SettingOption("1024", "Standard · 1024 px", null),
+                    SettingOption(
+                        "1536",
+                        "Detailed · 1536 px",
+                        "Sharper fabric. Some providers charge more.",
+                    ),
+                ),
             synonyms = persistentListOf("resolution", "fidelity"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -2133,7 +2680,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             dynamicSubtitle = false,
             options = persistentListOf(),
             synonyms = persistentListOf("token", "key", "secret"),
-            deepLinkedFrom = persistentListOf("Generation choice > Key rejected > Open provider settings"),
+            deepLinkedFrom =
+                persistentListOf("Generation choice > Key rejected > Open provider settings"),
             why = null,
             link = null,
             linkTarget = null,
@@ -2383,7 +2931,13 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("0", "Never", null), SettingOption("6", "6 months", null), SettingOption("12", "12 months", null), SettingOption("24", "24 months", null)),
+            options =
+                persistentListOf(
+                    SettingOption("0", "Never", null),
+                    SettingOption("6", "6 months", null),
+                    SettingOption("12", "12 months", null),
+                    SettingOption("24", "24 months", null),
+                ),
             synonyms = persistentListOf("stale", "old photo", "reminder"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -2488,8 +3042,18 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = true,
-            options = persistentListOf(SettingOption("off", "Off", "Nothing is recorded"), SettingOption("basic", "Basic", "Speed, crashes and errors"), SettingOption("full", "Full", "Everything Basic has, plus detail that finds slow screens")),
-            synonyms = persistentListOf("telemetry", "analytics", "crash reports", "tracking", "metrics"),
+            options =
+                persistentListOf(
+                    SettingOption("off", "Off", "Nothing is recorded"),
+                    SettingOption("basic", "Basic", "Speed, crashes and errors"),
+                    SettingOption(
+                        "full",
+                        "Full",
+                        "Everything Basic has, plus detail that finds slow screens",
+                    ),
+                ),
+            synonyms =
+                persistentListOf("telemetry", "analytics", "crash reports", "tracking", "metrics"),
             deepLinkedFrom = persistentListOf("Diagnostics > Level"),
             why = null,
             link = null,
@@ -2761,7 +3325,11 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = "Every 6 hours, when the battery isn't low",
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("wifi", "Wi-Fi only", null), SettingOption("any", "Any network", null)),
+            options =
+                persistentListOf(
+                    SettingOption("wifi", "Wi-Fi only", null),
+                    SettingOption("any", "Any network", null),
+                ),
             synonyms = persistentListOf(),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -2845,7 +3413,17 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = false,
-            options = persistentListOf(SettingOption("auto", "Automatic", "Grows when there's room, shrinks when space is low"), SettingOption("256", "256 MB", null), SettingOption("512", "512 MB", null), SettingOption("1024", "1 GB", null)),
+            options =
+                persistentListOf(
+                    SettingOption(
+                        "auto",
+                        "Automatic",
+                        "Grows when there's room, shrinks when space is low",
+                    ),
+                    SettingOption("256", "256 MB", null),
+                    SettingOption("512", "512 MB", null),
+                    SettingOption("1024", "1 GB", null),
+                ),
             synonyms = persistentListOf("cache size", "thumbnails"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -2866,7 +3444,12 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             anchor = null,
             subtitle = null,
             dynamicSubtitle = true,
-            options = persistentListOf(SettingOption("250", "250 MB", null), SettingOption("500", "500 MB", null), SettingOption("1000", "1 GB", null)),
+            options =
+                persistentListOf(
+                    SettingOption("250", "250 MB", null),
+                    SettingOption("500", "500 MB", null),
+                    SettingOption("1000", "1 GB", null),
+                ),
             synonyms = persistentListOf("generated cache"),
             deepLinkedFrom = persistentListOf(),
             why = null,
@@ -3014,7 +3597,8 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             subtitle = "Fonts, models and open-source code",
             dynamicSubtitle = false,
             options = persistentListOf(),
-            synonyms = persistentListOf("ofl", "open source", "attribution", "credits", "agpl", "apache"),
+            synonyms =
+                persistentListOf("ofl", "open source", "attribution", "credits", "agpl", "apache"),
             deepLinkedFrom = persistentListOf(),
             why = null,
             link = "about.licenses",

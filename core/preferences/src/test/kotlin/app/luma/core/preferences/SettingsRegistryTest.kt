@@ -58,16 +58,19 @@ class SettingsRegistryTest {
         // Every section key is a descriptor; every page parent exists.
         for (p in SettingsRegistry.pages) {
             p.parent?.let { assertNotNull(SettingsRegistry.page(it)) }
-            p.sections.flatMap { it.keys }.forEach { assertNotNull(it, SettingsRegistry.descriptor(it)) }
+            p.sections
+                .flatMap { it.keys }
+                .forEach { assertNotNull(it, SettingsRegistry.descriptor(it)) }
         }
     }
 
     @Test
     fun personalDataNeverCountsAsChanged() {
         val counted = SettingsRegistry.countedKeys.map { it.id }.toSet()
-        listOf("ai.faces", "library.connected_folders", "gen.providers", "reference.slots").forEach {
-            assertFalse(it, it in counted)
-        }
+        listOf("ai.faces", "library.connected_folders", "gen.providers", "reference.slots")
+            .forEach {
+                assertFalse(it, it in counted)
+            }
         assertTrue("appearance.theme" in counted)
     }
 
