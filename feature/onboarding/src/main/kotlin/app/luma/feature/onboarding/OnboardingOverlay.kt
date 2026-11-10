@@ -43,8 +43,8 @@ import app.luma.feature.onboarding.welcome.WelcomeScreen
  * handful of times in the whole flow. The hang's clock and the wall's fade are read in draw and
  * `graphicsLayer` only; nothing here recomposes per frame.
  *
- * @param hang shared with feature/all (tile ghosts) and the dock ([firstRunDockArrival]); create
- *   it once above both with [androidx.compose.runtime.remember].
+ * @param hang shared with feature/all (tile ghosts) and the dock ([firstRunDockArrival]); create it
+ *   once above both with [androidx.compose.runtime.remember].
  * @param access the current grant, read off the main thread by `:app`, or null until known. The
  *   flow stays on its canvas ([OnboardingStep.Loading]) until it is.
  * @param firstGrid feature/all's side of the hand-off (first-run.md 6.3); null skips the hang.

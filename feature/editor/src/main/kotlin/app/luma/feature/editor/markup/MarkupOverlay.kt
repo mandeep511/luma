@@ -47,7 +47,8 @@ class MarkupOverlay(
             color = 0x66000000
         }
     private val pendingFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x8C5E554C.toInt() }
-    private val solidFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = MarkupRenderer.SOLID_REDACT }
+    private val solidFill =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = MarkupRenderer.SOLID_REDACT }
     private val ext = FloatArray(2)
     private var dashScale = -1f
     private var dash: DashPathEffect? = null
@@ -63,11 +64,20 @@ class MarkupOverlay(
         for (i in nodes.indices) {
             val n = nodes[i]
             if (n is MarkupNode.Redact && n.isPixel && !included.contains(n)) {
-                rect(canvas, n.cx * session.srcW, n.cy * session.srcH, renderer.len(n.w), renderer.len(n.h), n.rotation, pendingFill)
+                rect(
+                    canvas,
+                    n.cx * session.srcW,
+                    n.cy * session.srcH,
+                    renderer.len(n.w),
+                    renderer.len(n.h),
+                    n.rotation,
+                    pendingFill,
+                )
             }
         }
         drawLive(canvas, px)
-        if (selected != null && containsIdentity(nodes, selected)) drawSelection(canvas, selected, px)
+        if (selected != null && containsIdentity(nodes, selected))
+            drawSelection(canvas, selected, px)
     }
 
     private fun drawLive(canvas: Canvas, px: Float) {
@@ -79,7 +89,8 @@ class MarkupOverlay(
                 liveStroke.strokeWidth = live.widthPx
                 if (live.tool == StrokeTool.Highlighter) {
                     liveStroke.strokeCap = Paint.Cap.SQUARE
-                    liveStroke.alpha = (Color.alpha(live.color) * MarkupRenderer.HIGHLIGHTER_ALPHA).toInt()
+                    liveStroke.alpha =
+                        (Color.alpha(live.color) * MarkupRenderer.HIGHLIGHTER_ALPHA).toInt()
                     liveStroke.blendMode = BlendMode.MULTIPLY
                 } else {
                     liveStroke.strokeCap = Paint.Cap.ROUND
@@ -94,9 +105,28 @@ class MarkupOverlay(
                 canvas.drawPath(live.path, liveStroke)
             }
             LiveMarkup.Kind.Rect -> {
-                val fill = if (live.redactStyle == app.luma.feature.editor.recipe.RedactStyle.Solid) solidFill else pendingFill
-                rect(canvas, live.rectCx, live.rectCy, live.rectW, live.rectH, live.rectRotation, fill)
-                outlineRect(canvas, live.rectCx, live.rectCy, live.rectW / 2f, live.rectH / 2f, live.rectRotation, px)
+                val fill =
+                    if (live.redactStyle == app.luma.feature.editor.recipe.RedactStyle.Solid)
+                        solidFill
+                    else pendingFill
+                rect(
+                    canvas,
+                    live.rectCx,
+                    live.rectCy,
+                    live.rectW,
+                    live.rectH,
+                    live.rectRotation,
+                    fill,
+                )
+                outlineRect(
+                    canvas,
+                    live.rectCx,
+                    live.rectCy,
+                    live.rectW / 2f,
+                    live.rectH / 2f,
+                    live.rectRotation,
+                    px,
+                )
             }
         }
     }
@@ -105,10 +135,26 @@ class MarkupOverlay(
         val pad = 6f * density * px
         when (n) {
             is MarkupNode.Redact ->
-                outlineRect(canvas, n.cx * session.srcW, n.cy * session.srcH, renderer.len(n.w) / 2f + pad, renderer.len(n.h) / 2f + pad, n.rotation, px)
+                outlineRect(
+                    canvas,
+                    n.cx * session.srcW,
+                    n.cy * session.srcH,
+                    renderer.len(n.w) / 2f + pad,
+                    renderer.len(n.h) / 2f + pad,
+                    n.rotation,
+                    px,
+                )
             is MarkupNode.Text -> {
                 renderer.textHalfExtents(n, ext)
-                outlineRect(canvas, n.cx * session.srcW, n.cy * session.srcH, ext[0] + pad, ext[1] + pad, n.rotation, px)
+                outlineRect(
+                    canvas,
+                    n.cx * session.srcW,
+                    n.cy * session.srcH,
+                    ext[0] + pad,
+                    ext[1] + pad,
+                    n.rotation,
+                    px,
+                )
             }
             is MarkupNode.Arrow -> {
                 val x0 = renderer.px(n.x0)
@@ -116,7 +162,14 @@ class MarkupOverlay(
                 val x1 = renderer.px(n.x1)
                 val y1 = renderer.py(n.y1)
                 val half = renderer.len(n.width) / 2f + pad
-                outlineBox(canvas, minOf(x0, x1) - half, minOf(y0, y1) - half, maxOf(x0, x1) + half, maxOf(y0, y1) + half, px)
+                outlineBox(
+                    canvas,
+                    minOf(x0, x1) - half,
+                    minOf(y0, y1) - half,
+                    maxOf(x0, x1) + half,
+                    maxOf(y0, y1) + half,
+                    px,
+                )
             }
             is MarkupNode.Stroke -> {
                 val p = n.points
@@ -140,14 +193,30 @@ class MarkupOverlay(
         }
     }
 
-    private fun rect(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, rotation: Float, paint: Paint) {
+    private fun rect(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        w: Float,
+        h: Float,
+        rotation: Float,
+        paint: Paint,
+    ) {
         val save = canvas.save()
         canvas.rotate(rotation, cx, cy)
         canvas.drawRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, paint)
         canvas.restoreToCount(save)
     }
 
-    private fun outlineRect(canvas: Canvas, cx: Float, cy: Float, hw: Float, hh: Float, rotation: Float, px: Float) {
+    private fun outlineRect(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        hw: Float,
+        hh: Float,
+        rotation: Float,
+        px: Float,
+    ) {
         val save = canvas.save()
         canvas.rotate(rotation, cx, cy)
         outlineBox(canvas, cx - hw, cy - hh, cx + hw, cy + hh, px)

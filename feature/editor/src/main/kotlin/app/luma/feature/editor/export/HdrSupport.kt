@@ -16,14 +16,15 @@ import kotlin.math.ceil
  * - **Preserve** when the source has a gain map, the copy is JPEG and the user keeps HDR: the gain
  *   map goes through exactly the same geometry as the base image (same matrices, scaled to the gain
  *   map's resolution). Adjustments apply to the SDR base only; the gain map's ratios then scale the
- *   adjusted base, which keeps highlights bright and stays faithful for tonal edits. Markup and every
- *   redaction clear the gain to its minimum underneath, so marks aren't boosted and no detail
+ *   adjusted base, which keeps highlights bright and stays faithful for tonal edits. Markup and
+ *   every redaction clear the gain to its minimum underneath, so marks aren't boosted and no detail
  *   survives in the gain map under a redaction.
  * - **Flatten** explicitly otherwise (Keep HDR off, PNG or WebP, or API < 34): the copy is the SDR
  *   base alone, and the sheet says so.
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-internal class GainmapBuilder private constructor(
+internal class GainmapBuilder
+private constructor(
     private val source: Gainmap,
     val contents: Bitmap,
     /** Gain map pixels per output pixel. */
@@ -73,15 +74,23 @@ internal class GainmapBuilder private constructor(
          * A builder for an [outW] × [outH] output when [sample] (a decoded region of the source)
          * carries a gain map; null otherwise.
          */
-        fun forOutput(sample: Bitmap, outW: Int, outH: Int, outputPxPerSamplePx: Float): GainmapBuilder? {
+        fun forOutput(
+            sample: Bitmap,
+            outW: Int,
+            outH: Int,
+            outputPxPerSamplePx: Float,
+        ): GainmapBuilder? {
             val gm = sample.gainmap ?: return null
             val g = gm.gainmapContents
             // Gain map pixels per decoded pixel, carried to the output resolution.
             val perSample = g.width.toFloat() / sample.width
-            val gainPerOutput = (perSample / outputPxPerSamplePx.coerceAtLeast(1e-4f)).coerceIn(0.05f, 1f)
+            val gainPerOutput =
+                (perSample / outputPxPerSamplePx.coerceAtLeast(1e-4f)).coerceIn(0.05f, 1f)
             val w = ceil(outW * gainPerOutput).toInt().coerceAtLeast(1)
             val h = ceil(outH * gainPerOutput).toInt().coerceAtLeast(1)
-            val config = if (g.config == Bitmap.Config.ALPHA_8) Bitmap.Config.ALPHA_8 else Bitmap.Config.ARGB_8888
+            val config =
+                if (g.config == Bitmap.Config.ALPHA_8) Bitmap.Config.ALPHA_8
+                else Bitmap.Config.ARGB_8888
             val contents = Bitmap.createBitmap(w, h, config)
             return GainmapBuilder(gm, contents, w.toFloat() / outW)
         }

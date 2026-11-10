@@ -27,6 +27,7 @@ dependencies {
     // the synthetic library.
     testImplementation(projects.core.database)
     testImplementation(projects.core.media)
+    testImplementation(projects.core.preferences)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)

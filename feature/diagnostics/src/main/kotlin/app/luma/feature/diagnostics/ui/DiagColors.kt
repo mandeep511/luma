@@ -11,8 +11,8 @@ import app.luma.designsystem.theme.LumaTheme
  * The diagnostics chart tokens (diagnostics.md section 10): `diagBar`, `diagBarStrong`,
  * `diagTrack`, `diagGrid`, `diagErrTint`, neutral steps `diagN1..N6` (content mixed into the
  * surface at 78, 56, 40, 27, 17 and 10 percent) and the validated class ramp C0 to C4. They are
- * derived from semantic colour roles, never raw hexes, except the class ramp which was validated
- * as an ordinal palette for both surfaces and is specified as hex in section 4.4.
+ * derived from semantic colour roles, never raw hexes, except the class ramp which was validated as
+ * an ordinal palette for both surfaces and is specified as hex in section 4.4.
  */
 @Immutable
 class DiagColors(
@@ -31,10 +31,14 @@ class DiagColors(
     val classInk: List<Color>,
 )
 
-private val ClassLight = listOf(0xFF3F2410, 0xFF66411F, 0xFF8A6030, 0xFFAD7F45, 0xFFC59B63).map { Color(it) }
-private val ClassDark = listOf(0xFFF3D7AE, 0xFFD9AD78, 0xFFB48752, 0xFF8C6A41, 0xFF65503A).map { Color(it) }
-private val InkLight = listOf(0xFFFFFCF6, 0xFFFFFCF6, 0xFFFFFCF6, 0xFF30261B, 0xFF30261B).map { Color(it) }
-private val InkDark = listOf(0xFF30261B, 0xFF30261B, 0xFF1B1815, 0xFFF1E9DD, 0xFFF1E9DD).map { Color(it) }
+private val ClassLight =
+    listOf(0xFF3F2410, 0xFF66411F, 0xFF8A6030, 0xFFAD7F45, 0xFFC59B63).map { Color(it) }
+private val ClassDark =
+    listOf(0xFFF3D7AE, 0xFFD9AD78, 0xFFB48752, 0xFF8C6A41, 0xFF65503A).map { Color(it) }
+private val InkLight =
+    listOf(0xFFFFFCF6, 0xFFFFFCF6, 0xFFFFFCF6, 0xFF30261B, 0xFF30261B).map { Color(it) }
+private val InkDark =
+    listOf(0xFF30261B, 0xFF30261B, 0xFF1B1815, 0xFFF1E9DD, 0xFFF1E9DD).map { Color(it) }
 
 @Composable
 fun rememberDiagColors(): DiagColors {

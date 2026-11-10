@@ -14,15 +14,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.model.ApiFormat
 import app.luma.core.preferences.SecretIds
 import app.luma.core.preferences.SettingDescriptor
@@ -55,19 +58,20 @@ import kotlinx.coroutines.launch
 
 /** Page title of a provider's detail page: its name (the row flow, so a rename shows at once). */
 internal fun providerTitle(c: SettingsController, providerId: String): Flow<String> =
-    c.env.wardrobe.providers.map { l -> l.firstOrNull { it.id == providerId }?.name ?: "Provider" }
+    c.env.wardrobe.providers
+        .map { l -> l.firstOrNull { it.id == providerId }?.name ?: "Provider" }
         .distinctUntilChanged()
 
 @Composable
-private fun providerState(c: SettingsController, id: String?): State<ProviderRow?> =
-    remember(id) {
-        c.env.wardrobe.providers
-            .map { l -> l.firstOrNull { it.id == id } }
-            .distinctUntilChanged()
+private fun providerState(c: SettingsController, id: String?): State<ProviderRow?> {
+    val providers = c.env.wardrobe.providers.collectAsStateWithLifecycle()
+    return remember(providers, id) {
+        derivedStateOf(structuralEqualityPolicy()) { providers.value.firstOrNull { it.id == id } }
     }
-        .collectAsState(c.env.wardrobe.providers.value.firstOrNull { it.id == id })
+}
 
-private fun ProviderRow.isPreset(): Boolean = format != ApiFormat.OpenAiCompatible || address == presetAddress(format)
+private fun ProviderRow.isPreset(): Boolean =
+    format != ApiFormat.OpenAiCompatible || address == presetAddress(format)
 
 /** Own-server settings are shown only for a custom OpenAI-compatible server. */
 private fun ProviderRow.isOwnServer(): Boolean = format == ApiFormat.OpenAiCompatible && !isPreset()
@@ -86,70 +90,81 @@ private fun ProviderGate(
 
 internal val providerRows: Map<String, CustomRow> =
     mapOf<String, CustomRow>(
-        "provider.name" to { d, c, a ->
-            ProviderGate(c, a, show = { !it.isPreset() }) { r ->
-                SettingRow(
-                    d.label,
-                    staticSubtitle = r.name,
-                    onClick = {
-                        c.textSheet("Name", r.name, "Name") { v ->
-                            if (v.isNotEmpty()) c.saveProvider(r.toDraft().copy(name = v))
-                        }
-                    },
-                )
-            }
-        },
+        "provider.name" to
+            { d, c, a ->
+                ProviderGate(c, a, show = { !it.isPreset() }) { r ->
+                    SettingRow(
+                        d.label,
+                        staticSubtitle = r.name,
+                        onClick = {
+                            c.textSheet("Name", r.name, "Name") { v ->
+                                if (v.isNotEmpty()) c.saveProvider(r.toDraft().copy(name = v))
+                            }
+                        },
+                    )
+                }
+            },
         "provider.base_url" to { d, c, a -> ProviderGate(c, a) { r -> AddressRow(d, c, r) } },
-        "provider.cleartext_ok" to { d, c, a ->
-            ProviderGate(c, a, show = { it.lan }) { SwitchSettingRow(d, c, a) }
-        },
-        "provider.trust_ca" to { d, c, a ->
-            ProviderGate(c, a, show = { it.isOwnServer() }) { SwitchSettingRow(d, c, a) }
-        },
+        "provider.cleartext_ok" to
+            { d, c, a ->
+                ProviderGate(c, a, show = { it.lan }) { SwitchSettingRow(d, c, a) }
+            },
+        "provider.trust_ca" to
+            { d, c, a ->
+                ProviderGate(c, a, show = { it.isOwnServer() }) { SwitchSettingRow(d, c, a) }
+            },
         "provider.api_key" to { d, c, a -> ProviderGate(c, a) { r -> ApiKeyRow(d, c, r) } },
         "provider.test" to { d, c, a -> ProviderGate(c, a) { r -> TestRow(d, c, r) } },
         "provider.model" to { d, c, a -> ProviderGate(c, a) { r -> ModelRow(d, c, r) } },
-        "provider.edits" to { d, c, a ->
-            ProviderGate(c, a, show = { it.isOwnServer() }) { SwitchSettingRow(d, c, a) }
-        },
-        "provider.several" to { d, c, a ->
-            ProviderGate(c, a, show = { it.isOwnServer() }) { SwitchSettingRow(d, c, a) }
-        },
+        "provider.edits" to
+            { d, c, a ->
+                ProviderGate(c, a, show = { it.isOwnServer() }) { SwitchSettingRow(d, c, a) }
+            },
+        "provider.several" to
+            { d, c, a ->
+                ProviderGate(c, a, show = { it.isOwnServer() }) { SwitchSettingRow(d, c, a) }
+            },
         "provider.monthly_cap" to { d, c, a -> ProviderGate(c, a) { r -> CapRow(d, c, r) } },
-        "provider.enabled" to { d, c, a ->
-            ProviderGate(c, a) { r ->
-                SettingRow(
-                    d.label,
-                    role = androidx.compose.ui.semantics.Role.Switch,
-                    onClick = { c.saveProvider(r.toDraft().copy(enabled = !r.enabled)) },
-                    trailing = {
-                        LumaSwitch(r.enabled, { c.saveProvider(r.toDraft().copy(enabled = it)) })
-                    },
-                )
-            }
-        },
-        "provider.remove" to { d, c, a ->
-            ProviderGate(c, a) { r ->
-                SettingRow(
-                    d.label,
-                    danger = true,
-                    onClick = {
-                        c.confirm(
-                            title = "Remove ${r.name}?",
-                            body = "Gallery deletes its key from this phone. Previews already made stay.",
-                            confirmLabel = "Remove provider",
-                        ) {
-                            c.scope.launch {
-                                c.env.wardrobe.removeProvider(r.id)
-                                c.env.store.resetProvider(r.id)
-                                c.back()
-                                c.message("${r.name} removed")
+        "provider.enabled" to
+            { d, c, a ->
+                ProviderGate(c, a) { r ->
+                    SettingRow(
+                        d.label,
+                        role = androidx.compose.ui.semantics.Role.Switch,
+                        onClick = { c.saveProvider(r.toDraft().copy(enabled = !r.enabled)) },
+                        trailing = {
+                            LumaSwitch(
+                                r.enabled,
+                                { c.saveProvider(r.toDraft().copy(enabled = it)) },
+                            )
+                        },
+                    )
+                }
+            },
+        "provider.remove" to
+            { d, c, a ->
+                ProviderGate(c, a) { r ->
+                    SettingRow(
+                        d.label,
+                        danger = true,
+                        onClick = {
+                            c.confirm(
+                                title = "Remove ${r.name}?",
+                                body =
+                                    "Gallery deletes its key from this phone. Previews already made stay.",
+                                confirmLabel = "Remove provider",
+                            ) {
+                                c.scope.launch {
+                                    c.env.wardrobe.removeProvider(r.id)
+                                    c.env.store.resetProvider(r.id)
+                                    c.back()
+                                    c.message("${r.name} removed")
+                                }
                             }
-                        }
-                    },
-                )
-            }
-        },
+                        },
+                    )
+                }
+            },
     )
 
 private fun SettingsController.saveProvider(draft: ProviderDraft) {
@@ -194,14 +209,20 @@ private fun AddressRow(d: SettingDescriptor, c: SettingsController, r: ProviderR
                     c.textSheet("Address", r.address, "Address") { v ->
                         val cls = NetworkPolicy.classify(v)
                         val err = NetworkPolicy.error(cls)
-                        if (err != null || cls == AddressClass.Empty) c.message(err ?: "Enter an address")
+                        if (err != null || cls == AddressClass.Empty)
+                            c.message(err ?: "Enter an address")
                         else c.saveProvider(r.toDraft().copy(address = v))
                     }
                 }
             } else null,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LumaIcon(LumaIcons.Lock, null, size = 18.dp, tint = LumaTheme.colors.contentSecondary)
+                LumaIcon(
+                    LumaIcons.Lock,
+                    null,
+                    size = 18.dp,
+                    tint = LumaTheme.colors.contentSecondary,
+                )
                 Spacer(Modifier.width(4.dp))
                 LumaText(
                     if (r.encrypted) "Encrypted" else "Not encrypted",
@@ -215,7 +236,8 @@ private fun AddressRow(d: SettingDescriptor, c: SettingsController, r: ProviderR
 
 @Composable
 private fun ApiKeyRow(d: SettingDescriptor, c: SettingsController, r: ProviderRow) {
-    val hint by remember(r.id) { c.env.secrets.hint(SecretIds.providerApiKey(r.id)) }.collectAsState(null)
+    val hint by
+        remember(r.id) { c.env.secrets.hint(SecretIds.providerApiKey(r.id)) }.collectAsState(null)
     val open = { c.openKeySheet(r) }
     SettingRow(
         d.label,
@@ -274,7 +296,8 @@ private fun SettingsController.openKeySheet(r: ProviderRow) {
 
 @Composable
 private fun TestRow(d: SettingDescriptor, c: SettingsController, r: ProviderRow) {
-    val check = remember(r.id) { CheckSequenceState(listOf("Reach", "Key", "Account", "Capability")) }
+    val check =
+        remember(r.id) { CheckSequenceState(listOf("Reach", "Key", "Account", "Capability")) }
     SettingRow(
         d.label,
         staticSubtitle = (r.checkedLabel?.let { "$it. " } ?: "") + "Never generates an image.",
@@ -309,49 +332,68 @@ private fun ModelRow(d: SettingDescriptor, c: SettingsController, r: ProviderRow
 @OptIn(ExperimentalLayoutApi::class)
 private fun SettingsController.openModelSheet(r: ProviderRow) {
     showSheet("Model") { dismiss ->
-        val models by produceState<List<ModelOption>?>(null, r.id) { value = env.wardrobe.models(r.id) }
+        val models by
+            produceState<List<ModelOption>?>(null, r.id) { value = env.wardrobe.models(r.id) }
         var edits by remember { mutableStateOf(false) }
         var several by remember { mutableStateOf(false) }
         var cheapest by remember { mutableStateOf(false) }
         val list = models
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LumaFilterChip("Edits images", edits, { edits = it })
                 LumaFilterChip("Several images", several, { several = it })
                 LumaFilterChip("Cheapest first", cheapest, { cheapest = it })
             }
             if (list == null) {
-                LumaText("Loading models…", style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+                LumaText(
+                    "Loading models…",
+                    style = LumaTheme.typography.body,
+                    color = LumaTheme.colors.contentSecondary,
+                )
             } else {
                 val shown =
-                    list.filter { (!edits || it.editsImages) && (!several || it.severalImages) }
+                    list
+                        .filter { (!edits || it.editsImages) && (!several || it.severalImages) }
                         .let { l -> if (cheapest) l.sortedBy { it.price ?: "~" } else l }
                 if (shown.isEmpty()) {
-                    LumaText("No model matches.", style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+                    LumaText(
+                        "No model matches.",
+                        style = LumaTheme.typography.body,
+                        color = LumaTheme.colors.contentSecondary,
+                    )
                 }
                 shown.forEach { m ->
                     key(m.id) {
                         val enabled = !m.textOnly
                         Row(
-                            Modifier.fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .lumaClickable(enabled = enabled) {
-                                    saveProvider(r.toDraft().copy(model = m.id))
-                                    dismiss()
-                                },
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp).lumaClickable(
+                                enabled = enabled
+                            ) {
+                                saveProvider(r.toDraft().copy(model = m.id))
+                                dismiss()
+                            },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
                                 LumaText(
                                     m.name,
                                     style = LumaTheme.typography.controlRegular,
-                                    color = if (enabled) LumaTheme.colors.content else LumaTheme.colors.contentSecondary,
+                                    color =
+                                        if (enabled) LumaTheme.colors.content
+                                        else LumaTheme.colors.contentSecondary,
                                 )
                                 val sub =
                                     if (m.textOnly) "Can't use your clothes, only words"
                                     else listOfNotNull(m.price, m.timeLabel).joinToString(" · ")
                                 if (sub.isNotEmpty()) {
-                                    LumaText(sub, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+                                    LumaText(
+                                        sub,
+                                        style = LumaTheme.typography.body,
+                                        color = LumaTheme.colors.contentSecondary,
+                                    )
                                 }
                             }
                             if (m.recommended) LumaLabelChip("Recommended for outfit previews")

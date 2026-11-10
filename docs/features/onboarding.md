@@ -67,7 +67,7 @@ AiAwakeningController: Hidden -> Invitation -> SearchSheet -> FaceSheet -> Hidde
 - `finishHangOnTouch` goes on `:app`'s root Box, not the overlay (a front pointer-input node blocks the grid).
 - Welcome consumes touches except during `Handoff`; `Done` removes it after a short fade.
 - Denied vs Blocked relies on `shouldShowRequestPermissionRationale` after a prior denial; verify on device. `NO_DIALOG_THRESHOLD_MS` is a guess.
-- `ai.understand_enabled` defaults true in settings, conflicting with consent-first; see WIRING section 7.
+- `ai.understand_enabled` defaults false. Unanswered onboarding leaves persisted Settings untouched.
 - TODO: real `IndexEnvironmentSource`, telemetry (§17), morning-note sheet (§9.5), editable battery slider (Settings owns it).
 - Strings use `onb_` prefix; plurals go through `pluralStringResource`.
 
@@ -79,7 +79,22 @@ AiAwakeningController: Hidden -> Invitation -> SearchSheet -> FaceSheet -> Hidde
 | Hang | `HangDecisionTest`, `FrameHangControllerTest`, `FrameHangScreenshotTest` (incl. no per-frame recomposition) |
 | Overlay end to end | `OnboardingOverlayTest` |
 | Limited access | `LimitedAccessPolicyTest`, `LimitedAccessCardScreenshotTest` |
-| AI | `AiRingStateTest`, `InvitePolicyTest`, `IndexingStatusAdapterTest`, `AiAwakeningControllerTest`, `ReadyMomentsTest`, `AiStatusLineRecompositionTest`, `AiSnapshotTest`, `DockRingSnapshotTest` |
+| AI | `AiRingStateTest`, `InvitePolicyTest`, `IndexingStatusAdapterTest`, `AiAwakeningControllerTest`, `AiConsentFeedbackTest`, `ReadyMomentsTest`, `AiStatusLineRecompositionTest`, `AiSnapshotTest`, `DockRingSnapshotTest` |
 | Screens | `WelcomeSnapshotTest`, `PrivacyScreenshotTest` |
 
 Record goldens: `./gradlew :feature:onboarding:recordRoborazziDebug`.
+
+## Integration update (9 October 2026)
+
+App keeps AndroidOnboardingStore and OnboardingController for the process and draws OnboardingOverlay over All. Permission state is read on IO at resume and after grants; grants refresh access/request catalog sync. PrivacyRoute is registered. All exposes `AllFirstGrid`: bounded real layout metadata and memory-LRU pixels, adapted in the app to `FirstGridHost`. The title/date headers are accounted for through TimelineLayout; one grid-root position callback supplies the root offset, with no per-tile position observers. Ghost opacity reads the hang controller only in graphicsLayer; a touch during Handoff finishes the choreography without consuming the gesture. The no-host/slow/reduced-motion fallback remains.
+
+The app owns `SearchSetupCoordinator` and starts its single reconciliation collector after graph initialization in the main process. It waits for Settings load, then uses authoritative `SettingsStore.read` values (cached UI flows are wakeups only). Persisted Search consent and its Wi-Fi/explicit-mobile rule recover after process restart. Default-off and explicit denial never queue work; opening a page does not grant consent.
+
+Search acceptance persists policy before enabled consent, then awaits the actual WorkManager database acknowledgement in application scope. `WorkManagerSearchDownload` uses only `luma-model-search`, keeps active matching work, and cancels/awaits before replacing changed network constraints. Verified pinned SearchPack files skip network. The first-index charger gate stays in indexing, never the download. Indexing wakes separately after acknowledgement; a slow or failed indexing call cannot hold up the download. Revocation persists independently of a suspended older enqueue, then cancels the download and pending indexing wake. Post-enqueue authoritative rechecks settle suspension races on the latest consent/policy; an already in-flight enqueue may commit before cancellation. Three conflicting policy changes in one reconciliation fail safely with cancellation instead of spinning.
+
+`FirstRunOverlay` gives the controller application-owned consent effects and keeps environment sampling screen-owned. Face consent stays independent. Completing the sheets waits for Search acceptance before emitting queued/waiting feedback; failures emit setup-failed instead. The layer collects these events in the existing snackbar host, with no replay after recreation. Restored onboarding requests reconciliation without rewriting Settings consent or its network rule; restoring People consent runs independently of Search acknowledgement/failure. `AndroidIndexEnvironmentSource` samples battery, validated network, whole-MB storage and actual verified/partial model files on IO at 1 Hz. A complete unverified partial never closes the download ring. The All dock ring reads progress in draw/semantics, and the invitation reads idle/viewport signals in its existing polling loop. Foreground composition owns and cancels sampling scopes. Global backup exclusions currently disable preference restoration, including onboarding.
+
+11 October resumed batch: source implemented, independent compilation/tests/device review still required. In particular verify first-run grant-to-grid bounds/ghosts, touch interruption, consent sheets, decline-faces with search enabled, download constraints, dark mode and wide-layout dock behavior. No performance targets are claimed as measured. Model error/retry controls and ring continuity on other roots remain follow-up gaps.
+Validation: source wiring applied; awaiting first full assembleDebug and device checks. No performance targets are claimed as measured.
+
+Search setup regression coverage lives in `:app` (`SearchSetupCoordinatorTest`, `WorkManagerSearchDownloadTest`): suspended/throwing indexing, durable acknowledgement, screen cancellation, restart, delayed/pre-created preference caches, revocation/policy suspension races, real unique WorkManager DB state and actual request constraints. Fixtures never execute model downloads. Bootstrap wiring is source-reviewed; these tests do not qualify device download/inference or performance.

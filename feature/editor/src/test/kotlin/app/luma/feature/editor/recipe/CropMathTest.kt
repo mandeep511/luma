@@ -26,7 +26,14 @@ class CropMathTest {
         assertEquals("h of $actual", expected.h, actual.h, eps)
     }
 
-    private fun assertMaps(m: Affine, x: Float, y: Float, ex: Float, ey: Float, eps: Float = 1e-2f) {
+    private fun assertMaps(
+        m: Affine,
+        x: Float,
+        y: Float,
+        ex: Float,
+        ey: Float,
+        eps: Float = 1e-2f,
+    ) {
         assertEquals("x of ($x,$y)", ex, m.mapX(x, y), eps)
         assertEquals("y of ($x,$y)", ey, m.mapY(x, y), eps)
     }
@@ -71,7 +78,8 @@ class CropMathTest {
                 for ((x, y) in corners) {
                     val (ex, ey) = expectedBase(q, flip, x, y)
                     assertMaps(m, x, y, ex, ey)
-                    mapped += Math.round(m.mapX(x, y)).toFloat() to Math.round(m.mapY(x, y)).toFloat()
+                    mapped +=
+                        Math.round(m.mapX(x, y)).toFloat() to Math.round(m.mapY(x, y)).toFloat()
                 }
                 // The source corners land exactly on the four base corners.
                 assertEquals(
@@ -433,7 +441,13 @@ class CropMathTest {
     // ---- pinch ---------------------------------------------------------------------------------
 
     /** The base point under focal offset (fx, fy) at view scale [k], as in [CropMath.pinch]. */
-    private fun basePoint(box: CropBox, deg: Float, k: Float, fx: Float, fy: Float): Pair<Float, Float> {
+    private fun basePoint(
+        box: CropBox,
+        deg: Float,
+        k: Float,
+        fx: Float,
+        fy: Float,
+    ): Pair<Float, Float> {
         val r = Math.toRadians(deg.toDouble())
         val cs = cos(r).toFloat()
         val sn = sin(r).toFloat()

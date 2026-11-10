@@ -1,5 +1,6 @@
 package app.luma.feature.viewer.details
 
+import app.luma.core.model.AdjustParam
 import app.luma.core.model.AiInfoState
 import app.luma.core.model.CameraDetails
 import app.luma.core.model.DateDetails
@@ -7,7 +8,6 @@ import app.luma.core.model.DetailDateSource
 import app.luma.core.model.DetailsAvailability
 import app.luma.core.model.EditNode
 import app.luma.core.model.EditRecipe
-import app.luma.core.model.AdjustParam
 import app.luma.core.model.Face
 import app.luma.core.model.FaceAssignment
 import app.luma.core.model.FaceGroupingConsent
@@ -15,6 +15,7 @@ import app.luma.core.model.FaceId
 import app.luma.core.model.FileDetails
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.LocationDetails
+import app.luma.core.model.MediaDetails as CatalogDetails
 import app.luma.core.model.MissingReason
 import app.luma.core.model.NormBox
 import app.luma.core.model.Person
@@ -37,7 +38,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import app.luma.core.model.MediaDetails as CatalogDetails
 
 class DetailsMapperTest {
     private val ist = ZoneOffset.ofHoursMinutes(5, 30)
@@ -199,7 +199,16 @@ class DetailsMapperTest {
 
     @Test
     fun groupingOffHidesFaces() {
-        val face = Face(FaceId(7), item.id, NormBox(0.4f, 0.2f, 0.6f, 0.4f), null, null, null, FaceAssignment.Suggested)
+        val face =
+            Face(
+                FaceId(7),
+                item.id,
+                NormBox(0.4f, 0.2f, 0.6f, 0.4f),
+                null,
+                null,
+                null,
+                FaceAssignment.Suggested,
+            )
         val d = map(inputs(consent = FaceGroupingConsent.Declined, faces = listOf(face)))
         assertEquals(PeopleFacts.GroupingOff, d.people)
     }
@@ -209,9 +218,33 @@ class DetailsMapperTest {
         val asha = Person(PersonId(1), "Asha", null, null, false, 412, false, false, 0)
         val faces =
             listOf(
-                Face(FaceId(7), item.id, NormBox(0.4f, 0.2f, 0.6f, 0.4f), null, PersonId(1), null, FaceAssignment.Confirmed),
-                Face(FaceId(8), item.id, NormBox(0.1f, 0.2f, 0.2f, 0.3f), null, null, null, FaceAssignment.None),
-                Face(FaceId(9), item.id, NormBox(0.7f, 0.2f, 0.8f, 0.3f), null, null, null, FaceAssignment.NotAFace),
+                Face(
+                    FaceId(7),
+                    item.id,
+                    NormBox(0.4f, 0.2f, 0.6f, 0.4f),
+                    null,
+                    PersonId(1),
+                    null,
+                    FaceAssignment.Confirmed,
+                ),
+                Face(
+                    FaceId(8),
+                    item.id,
+                    NormBox(0.1f, 0.2f, 0.2f, 0.3f),
+                    null,
+                    null,
+                    null,
+                    FaceAssignment.None,
+                ),
+                Face(
+                    FaceId(9),
+                    item.id,
+                    NormBox(0.7f, 0.2f, 0.8f, 0.3f),
+                    null,
+                    null,
+                    null,
+                    FaceAssignment.NotAFace,
+                ),
             )
         val d = map(inputs(faces = faces, people = mapOf(PersonId(1) to asha)))
         val people = (d.people as PeopleFacts.Found).people
@@ -282,15 +315,35 @@ class DetailsMapperTest {
                     ),
             )
         val version = RecipeVersion(RecipeVersionId(1), item.id, recipe, now.toEpochMilli(), true)
-        val active = map(inputs(recipe = RecipeState(RecipeStatus.Active, 2, now.toEpochMilli()), history = listOf(version)))
+        val active =
+            map(
+                inputs(
+                    recipe = RecipeState(RecipeStatus.Active, 2, now.toEpochMilli()),
+                    history = listOf(version),
+                )
+            )
         assertEquals(listOf("Straighten −1.2°", "Warmth +8"), active.edits.steps.map { it.label })
         assertFalse(active.edits.reverted)
         val reverted =
-            map(inputs(recipe = RecipeState(RecipeStatus.Reverted, 2, now.toEpochMilli()), history = listOf(version.copy(active = false))))
+            map(
+                inputs(
+                    recipe = RecipeState(RecipeStatus.Reverted, 2, now.toEpochMilli()),
+                    history = listOf(version.copy(active = false)),
+                )
+            )
         assertTrue(reverted.edits.reverted)
         assertEquals("Showing the original. Edits kept.", copy.editsSummary(reverted.edits))
-        val changed = map(inputs(recipe = RecipeState(RecipeStatus.SourceChanged, 2, null), history = listOf(version)))
-        assertEquals("The file changed outside Gallery. Edits are paused.", copy.editsSummary(changed.edits))
+        val changed =
+            map(
+                inputs(
+                    recipe = RecipeState(RecipeStatus.SourceChanged, 2, null),
+                    history = listOf(version),
+                )
+            )
+        assertEquals(
+            "The file changed outside Gallery. Edits are paused.",
+            copy.editsSummary(changed.edits),
+        )
     }
 
     @Test
@@ -312,5 +365,4 @@ class DetailsMapperTest {
         assertEquals("Exposure −25", stepLabel(EditNode.Adjust(AdjustParam.Exposure, -0.25f)))
         assertEquals("Crop", stepLabel(EditNode.Crop(app.luma.core.model.NormRect.Full)))
     }
-
 }

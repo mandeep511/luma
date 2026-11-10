@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.model.MediaId
+import app.luma.core.model.ViewerOrigin
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaSnackbarResult
 import app.luma.designsystem.component.LumaSnackbarTone
@@ -31,7 +32,11 @@ import kotlinx.serialization.Serializable
  * Navigation 3 key for this feature. Ids are raw longs so the key stays trivially serializable.
  * [details] opens with the details sheet up (`gallery://viewer/{id}/details`).
  */
-@Serializable data class ViewerRoute(val mediaId: Long, val details: Boolean = false) : NavKey
+@Serializable data class ViewerRoute(
+    val mediaId: Long,
+    val details: Boolean = false,
+    @Serializable(with = ViewerOriginSerializer::class) val origin: ViewerOrigin = ViewerOrigin.All(),
+) : NavKey
 
 /**
  * Full-screen viewer: opens from the grid tile's cached thumbnail, refines progressively, pages
@@ -54,9 +59,10 @@ fun ViewerScreen(
     openDetails: Boolean = false,
     onCurrentChanged: (MediaId) -> Unit = {},
     viewModel: ViewerViewModel = metroViewModel(),
+    origin: ViewerOrigin = ViewerOrigin.All(),
 ) {
     val pager = viewModel.pager
-    LaunchedEffect(mediaId) { pager.start(mediaId) }
+    LaunchedEffect(mediaId, origin) { pager.start(mediaId, origin) }
     val snackbar = remember { LumaSnackbarHostState() }
     val resources = LocalContext.current.resources
     LaunchedEffect(viewModel, resources) {

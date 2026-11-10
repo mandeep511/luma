@@ -43,10 +43,10 @@ import kotlinx.coroutines.launch
  * is true. When a result lands ([glint] bumps) one band of light crosses the glyph, masked to it,
  * once on `drift`.
  *
- * Recomposition: the composable reads `running` through a derived state, so it recomposes only
- * when work starts or stops. The frame clock and the glint position are read in draw only. Petal
- * paths are cached per size; the frame loop allocates nothing. Reduced motion: petals rest at a
- * steady 60% while running and the glint is skipped.
+ * Recomposition: the composable reads `running` through a derived state, so it recomposes only when
+ * work starts or stops. The frame clock and the glint position are read in draw only. Petal paths
+ * are cached per size; the frame loop allocates nothing. Reduced motion: petals rest at a steady
+ * 60% while running and the glint is skipped.
  */
 @Composable
 internal fun ThinkingSparkle(
@@ -176,9 +176,9 @@ private fun petalPaths(size: Size): Array<Path> {
 }
 
 /**
- * Real progress as a 2dp bronze hairline under the field (motion.md §g), `scaleX` on `drift`.
- * The stream has no denominator, so the hairline steps by phase (started, coarse, refined, final)
- * and then completes and fades. Driven from a snapshot flow: no recomposition, draw only.
+ * Real progress as a 2dp bronze hairline under the field (motion.md §g), `scaleX` on `drift`. The
+ * stream has no denominator, so the hairline steps by phase (started, coarse, refined, final) and
+ * then completes and fades. Driven from a snapshot flow: no recomposition, draw only.
  */
 @Composable
 internal fun SearchHairline(controller: SearchController, modifier: Modifier = Modifier) {

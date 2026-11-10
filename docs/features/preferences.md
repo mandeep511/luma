@@ -8,6 +8,7 @@ Files in `core/preferences/src/main/kotlin/app/luma/core/preferences/`.
 | API | Use |
 |---|---|
 | `SettingsStore.observe(key): StateFlow<T>` | One narrow flow per key; read it in the smallest composable. |
+| `SettingsStore.read(key): T` (suspend) | Authoritative current source snapshot, for consent/policy decisions after writes; does not wait for UI caches. |
 | `set / reset / resetAll(keys = countedKeys)` | Writes; `set` of the default stores nothing. |
 | `isChanged(key)`, `changed: StateFlow<Set<id>>` | "Changed from default" dot, count, Reset all. |
 | `SettingKeys.*` | Every stored key, typed (`SettingKey<Boolean/String/Int/Int?/ImmutableList<String>>`). |
@@ -25,6 +26,7 @@ SecretStore <- DataStoreSecretStore(ciphertext b64 + plaintext hint) <- TinkSecr
 ```
 - Values are stored as string tokens; absent means default. `SettingKey.decode` falls back to the default on any bad token.
 - One shared snapshot `StateFlow<Map>`; each `observe(key)` is `map { decode }.distinctUntilChanged().stateIn`, cached per id.
+- `read(key)` decodes the source's first current snapshot, waiting for initial load naturally and preserving cancellation/default decoding. `set` acknowledges persistence; existing per-key UI caches can update later. Multiple reads are not an atomic transaction; callers that suspend external work must recheck consent/policy before acknowledging it.
 - `SettingDescriptor` describes a row (label, type, options, synonyms, page, anchor, `countsAsChanged`); `key` links to the typed key.
 - Secrets are encrypted with the secret id as associated data, so a ciphertext copied under another id fails to decrypt.
 
@@ -65,7 +67,9 @@ SecretStore <- DataStoreSecretStore(ciphertext b64 + plaintext hint) <- TinkSecr
 
 ## 9. Tests
 Run: `./gradlew :core:preferences:testDebugUnitTest`; files in `core/preferences/src/test`.
+- `AuthoritativeSettingsReadTest`: persisted writes are readable before a pre-existing UI flow delivers them.
 - `SettingsRegistryTest`: unique ids, inventory counts, defaults valid, every id resolves to a page, personal data not counted, constraints.
 - `DataStoreSettingsStoreTest` (Robolectric): round trip across instances, changed/reset, narrow per-key flows, invalid values rejected.
 - `SecretStoreTest`: encrypt/decrypt via a fake cipher, hint masking, removal, `resetProvider`.
 
+DataStoreSettingsStore explicitly contributes SettingsStore to the app graph; its SourceSettingsStore superclass is a reusable implementation, not the injection contract.

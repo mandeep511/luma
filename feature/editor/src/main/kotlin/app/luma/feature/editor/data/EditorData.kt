@@ -44,8 +44,8 @@ interface EditorSource {
 
 /**
  * Editor-private persistence, in app storage:
- * - the **draft** (unsaved session with its undo history), written on every commit so edits
- *   survive process death and cleared on Done or Cancel;
+ * - the **draft** (unsaved session with its undo history), written on every commit so edits survive
+ *   process death and cleared on Done or Cancel;
  * - the **markup sidecar**: markup of the saved version, which the shared recipe can't carry yet
  *   (see [app.luma.feature.editor.recipe.CoreRecipeMapping]). It is keyed by the shared recipe's
  *   signature and only returned for that exact recipe.
@@ -59,7 +59,9 @@ interface EditorDraftStore {
 
     suspend fun clearDraft(id: MediaId)
 
-    /** Markup saved with the shared recipe whose signature is [signature]; null when none matches. */
+    /**
+     * Markup saved with the shared recipe whose signature is [signature]; null when none matches.
+     */
     suspend fun loadMarkup(id: MediaId, signature: String): List<MarkupNode>?
 
     /** Saves (or, for an empty list, removes) the markup of the version with [signature]. */

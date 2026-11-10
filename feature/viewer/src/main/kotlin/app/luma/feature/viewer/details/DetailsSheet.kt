@@ -1,5 +1,11 @@
 package app.luma.feature.viewer.details
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -47,6 +53,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -69,18 +76,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
 import app.luma.core.model.MediaItem
 import app.luma.core.model.WatermarkService
-import app.luma.feature.viewer.ViewerDestination
-import app.luma.feature.viewer.zoom.orientedHeight
-import app.luma.feature.viewer.zoom.orientedWidth
 import app.luma.designsystem.component.LumaSkeletonLine
 import app.luma.designsystem.component.LumaSwitch
 import app.luma.designsystem.foundation.LumaIcon
@@ -89,6 +86,9 @@ import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.R
+import app.luma.feature.viewer.ViewerDestination
+import app.luma.feature.viewer.zoom.orientedHeight
+import app.luma.feature.viewer.zoom.orientedWidth
 import java.time.LocalDate
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -290,8 +290,7 @@ internal fun DetailsSheet(
                 }
     LazyColumn(
         state = listState,
-        modifier =
-            sheetModifier.semantics { customActions = a11yActions }.testTag("details-list"),
+        modifier = sheetModifier.semantics { customActions = a11yActions }.testTag("details-list"),
         contentPadding = PaddingValues(top = if (pane) 16.dp else 0.dp, bottom = bottomPad),
     ) {
         items(sections, key = { it.key }, contentType = { it.type }) { section ->
@@ -366,8 +365,7 @@ internal fun DetailsSheet(
                     LivesRow(details!!.storage, copy, state, !hasSimilar, item, onNavigate)
                 Keys.EDITS -> EditsRow(details!!, copy, state, item, actions, onNavigate)
                 Keys.AI -> AiRow(details!!.ai, copy, state, onWatermarkCheck)
-                Keys.FILE ->
-                    FileRow(details!!, state) { copyToClipboard(context, "Details", it) }
+                Keys.FILE -> FileRow(details!!, state) { copyToClipboard(context, "Details", it) }
                 Keys.FOOTER ->
                     LumaText(
                         if (details != null) copy.footer(details)
@@ -1324,11 +1322,11 @@ private fun AiRow(
                 }
                 if (row.checkedLine.isNotEmpty())
                     LumaText(
-                    row.checkedLine,
-                    Modifier.padding(top = 6.dp),
-                    style = styles.caption,
-                    color = colors.contentSecondary,
-                )
+                        row.checkedLine,
+                        Modifier.padding(top = 6.dp),
+                        style = styles.caption,
+                        color = colors.contentSecondary,
+                    )
                 if (row.offersCheck) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

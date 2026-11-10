@@ -45,8 +45,8 @@ public class CoverRefs(private val media: MediaRepository) {
 }
 
 /**
- * Per-card cover state. The painter is created once per card binding. [ref] flips once from null
- * to the resolved value, which recomposes only the card that owns this binding.
+ * Per-card cover state. The painter is created once per card binding. [ref] flips once from null to
+ * the resolved value, which recomposes only the card that owns this binding.
  */
 @Stable
 internal class CoverBinding(initial: CoverRef?) {

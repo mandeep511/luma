@@ -10,7 +10,9 @@ class HandleDragTest {
     private val bw = 4000f
     private val bh = 3000f
 
-    /** A 2000x1500 crop centred in a 4000x3000 photo, fitted into an 800x800 viewport at (500,500). */
+    /**
+     * A 2000x1500 crop centred in a 4000x3000 photo, fitted into an 800x800 viewport at (500,500).
+     */
     private val box = CropBox(2000f, 1500f, 2000f, 1500f)
 
     // k = 0.4; the frame is l,t,r,b = 100,200,900,800; the photo spans -300..1300 x -100..1100.
@@ -187,10 +189,12 @@ class HandleDragTest {
         assertEquals(48f, free.w * view.k, 1e-2f)
         assertEquals(48f, free.h * view.k, 1e-2f)
         // Locked: the short side is the minimum.
-        val locked = drag(Edge.Right or Edge.Bottom, -2000f, -2000f, ratio = 4f / 3f, minFramePx = 48f)
+        val locked =
+            drag(Edge.Right or Edge.Bottom, -2000f, -2000f, ratio = 4f / 3f, minFramePx = 48f)
         assertEquals(48f, locked.h * view.k, 1e-2f)
         assertEquals(4f / 3f, locked.ratio, 1e-3f)
-        val portrait = drag(Edge.Right or Edge.Bottom, -2000f, -2000f, ratio = 3f / 4f, minFramePx = 48f)
+        val portrait =
+            drag(Edge.Right or Edge.Bottom, -2000f, -2000f, ratio = 3f / 4f, minFramePx = 48f)
         assertEquals(48f, portrait.w * view.k, 1e-2f)
         // A tiny screen minimum still respects MinCropPx in source pixels.
         val tiny = drag(Edge.Right or Edge.Bottom, -2000f, -2000f, minFramePx = 1f)

@@ -60,9 +60,9 @@ import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
 
 /**
- * Manual tag for a face the detector missed (research: "the missing person repair"): the photo,
- * a frame the user drags onto the face (corner handle resizes), and who it is. It becomes an
- * "Added by you" observation that clustering never overwrites.
+ * Manual tag for a face the detector missed (research: "the missing person repair"): the photo, a
+ * frame the user drags onto the face (corner handle resizes), and who it is. It becomes an "Added
+ * by you" observation that clustering never overwrites.
  *
  * The frame is three float states read only in the draw block, so dragging redraws one node and
  * never recomposes.
@@ -124,7 +124,13 @@ internal fun TagFaceContent(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 for (p in people) {
-                    PersonAvatar(p, images, selected = chosen == p.key, onClick = { chosen = p.key }, size = 80.dp)
+                    PersonAvatar(
+                        p,
+                        images,
+                        selected = chosen == p.key,
+                        onClick = { chosen = p.key },
+                        size = 80.dp,
+                    )
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -134,10 +140,19 @@ internal fun TagFaceContent(
                 if (name != null) stringResource(R.string.people_tag_confirm, name)
                 else stringResource(R.string.people_tag_confirm_unnamed),
                 onClick = click@{
-                    val img = bitmap ?: return@click
-                    val person = target ?: return@click
-                    onTag(frameBox(cx.floatValue, cy.floatValue, side.floatValue, img.width, img.height), person)
-                },
+                        val img = bitmap ?: return@click
+                        val person = target ?: return@click
+                        onTag(
+                            frameBox(
+                                cx.floatValue,
+                                cy.floatValue,
+                                side.floatValue,
+                                img.width,
+                                img.height,
+                            ),
+                            person,
+                        )
+                    },
                 enabled = target != null && bitmap != null,
                 leadingIcon = LumaIcons.Person,
                 modifier = Modifier.fillMaxWidth(),
@@ -165,18 +180,26 @@ private fun TagStage(
                 var resizing = false
                 detectDragGestures(
                     onDragStart = { start ->
-                        val fit = fitRect(size.width.toFloat(), size.height.toFloat(), img.width, img.height)
+                        val fit =
+                            fitRect(
+                                size.width.toFloat(),
+                                size.height.toFloat(),
+                                img.width,
+                                img.height,
+                            )
                         val s = side.floatValue * fit.w
                         val right = fit.left + cx.floatValue * fit.w + s / 2f
                         val bottom = fit.top + cy.floatValue * fit.h + s / 2f
                         val handle = 36.dp.toPx()
                         resizing = abs(start.x - right) < handle && abs(start.y - bottom) < handle
-                    },
+                    }
                 ) { change, drag ->
                     change.consume()
-                    val fit = fitRect(size.width.toFloat(), size.height.toFloat(), img.width, img.height)
+                    val fit =
+                        fitRect(size.width.toFloat(), size.height.toFloat(), img.width, img.height)
                     if (resizing) {
-                        side.floatValue = (side.floatValue + drag.x * 2f / fit.w).coerceIn(MIN_SIDE, MAX_SIDE)
+                        side.floatValue =
+                            (side.floatValue + drag.x * 2f / fit.w).coerceIn(MIN_SIDE, MAX_SIDE)
                     } else {
                         val halfX = side.floatValue / 2f
                         val halfY = side.floatValue * fit.w / fit.h / 2f
@@ -188,7 +211,10 @@ private fun TagStage(
             .drawWithContent {
                 val img = bitmap
                 if (img == null) {
-                    drawRoundRect(colors.surfacePlaceholder, cornerRadius = CornerRadius(8.dp.toPx()))
+                    drawRoundRect(
+                        colors.surfacePlaceholder,
+                        cornerRadius = CornerRadius(8.dp.toPx()),
+                    )
                     return@drawWithContent
                 }
                 val fit = fitRect(size.width, size.height, img.width, img.height)
@@ -198,7 +224,11 @@ private fun TagStage(
                     dstSize = IntSize(fit.w.roundToInt(), fit.h.roundToInt()),
                 )
                 val s = side.floatValue * fit.w
-                val topLeft = Offset(fit.left + cx.floatValue * fit.w - s / 2f, fit.top + cy.floatValue * fit.h - s / 2f)
+                val topLeft =
+                    Offset(
+                        fit.left + cx.floatValue * fit.w - s / 2f,
+                        fit.top + cy.floatValue * fit.h - s / 2f,
+                    )
                 val stroke = 2.dp.toPx()
                 drawRoundRect(
                     colors.shadow.copy(alpha = 0.35f),

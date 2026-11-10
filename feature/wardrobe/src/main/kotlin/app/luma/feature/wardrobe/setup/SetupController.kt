@@ -86,7 +86,8 @@ class SetupController(private val env: WardrobeEnvironment, private val scope: C
     val findLabel: String
         get() {
             val who = selectedPerson
-            return if (who?.name != null && !who.isMe) "Find ${who.name}'s items" else "Find my items"
+            return if (who?.name != null && !who.isMe) "Find ${who.name}'s items"
+            else "Find my items"
         }
 
     val canStart: Boolean
@@ -103,7 +104,10 @@ class SetupController(private val env: WardrobeEnvironment, private val scope: C
                 val sorted =
                     list
                         .filter { it.name != null }
-                        .sortedWith(compareByDescending<Person> { it.isMe }.thenByDescending { it.photoCount })
+                        .sortedWith(
+                            compareByDescending<Person> { it.isMe }
+                                .thenByDescending { it.photoCount }
+                        )
                         .take(3)
                 people = sorted.toImmutableList()
                 if (!preselected) {
@@ -115,7 +119,8 @@ class SetupController(private val env: WardrobeEnvironment, private val scope: C
         }
         scope.launch {
             env.references.observeReferences().collect { list ->
-                reference = referenceUi(list, env.nowMillis(), env.prefs.referenceUpdateAfterMonths.value)
+                reference =
+                    referenceUi(list, env.nowMillis(), env.prefs.referenceUpdateAfterMonths.value)
             }
         }
         scope.launch { env.prefs.referenceSetupSkipped.collect { referenceSkipped = it } }
@@ -142,15 +147,15 @@ class SetupController(private val env: WardrobeEnvironment, private val scope: C
         examplesJob?.cancel()
         val p = photos
         val who = person
-        examplesJob =
-            scope.launch {
-                examples =
-                    when {
-                        p != null -> p.take(EXAMPLES).toImmutableList()
-                        who != null -> env.people.mediaPage(who, null, EXAMPLES).map { it.id }.toImmutableList()
-                        else -> persistentListOf()
-                    }
-            }
+        examplesJob = scope.launch {
+            examples =
+                when {
+                    p != null -> p.take(EXAMPLES).toImmutableList()
+                    who != null ->
+                        env.people.mediaPage(who, null, EXAMPLES).map { it.id }.toImmutableList()
+                    else -> persistentListOf()
+                }
+        }
     }
 
     fun skipReference() {
@@ -172,12 +177,15 @@ class SetupController(private val env: WardrobeEnvironment, private val scope: C
             } else {
                 env.prefs.setWardrobePerson(null)
             }
-            val scanScope = photos?.let { WardrobeScope.Photos(it) } ?: who?.let { WardrobeScope.PersonGroup(it) }
+            val scanScope =
+                photos?.let { WardrobeScope.Photos(it) }
+                    ?: who?.let { WardrobeScope.PersonGroup(it) }
             val result = scanScope?.let { env.wardrobe.scan(it) }
             starting = false
             when (result) {
                 is Outcome.Success -> onStarted()
-                is Outcome.Failure -> messages.post("Couldn't start. Your photos are untouched; try again.")
+                is Outcome.Failure ->
+                    messages.post("Couldn't start. Your photos are untouched; try again.")
                 null -> Unit
             }
         }

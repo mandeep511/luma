@@ -72,11 +72,15 @@ object WardrobeFormat {
 
     /** "~20 s", "about 3 min". */
     fun duration(minSeconds: Int?, maxSeconds: Int?): String? {
-        val s = listOfNotNull(minSeconds, maxSeconds).takeIf { it.isNotEmpty() }?.average() ?: return null
-        return if (s < 90) "~${(s / 5).toInt().coerceAtLeast(1) * 5} s" else "about ${(s / 60).toInt()} min"
+        val s =
+            listOfNotNull(minSeconds, maxSeconds).takeIf { it.isNotEmpty() }?.average()
+                ?: return null
+        return if (s < 90) "~${(s / 5).toInt().coerceAtLeast(1) * 5} s"
+        else "about ${(s / 60).toInt()} min"
     }
 
-    fun count(n: Int, one: String, many: String = one + "s"): String = "$n ${if (n == 1) one else many}"
+    fun count(n: Int, one: String, many: String = one + "s"): String =
+        "$n ${if (n == 1) one else many}"
 
     private fun String.cap() = replaceFirstChar { it.uppercase() }
 }

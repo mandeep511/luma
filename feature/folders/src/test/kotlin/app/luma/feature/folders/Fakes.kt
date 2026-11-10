@@ -57,8 +57,14 @@ import kotlinx.coroutines.flow.update
 // the ViewModels asked the repositories to do without a database.
 
 internal val ALL_CAPS: Capabilities =
-    Capabilities.Read + Capabilities.Thumbnail + Capabilities.Export + Capabilities.Write +
-        Capabilities.Rename + Capabilities.Move + Capabilities.Trash + Capabilities.Delete
+    Capabilities.Read +
+        Capabilities.Thumbnail +
+        Capabilities.Export +
+        Capabilities.Write +
+        Capabilities.Rename +
+        Capabilities.Move +
+        Capabilities.Trash +
+        Capabilities.Delete
 
 internal fun folderSummary(
     id: Long,
@@ -180,6 +186,7 @@ internal class FakeFolders(
     fun setMedia(folderId: Long, count: Int) {
         media[folderId] = (1L..count).map { timelineItem(folderId * 10_000 + it) }
     }
+
     val planned = mutableListOf<MovePlan>()
     val executed = mutableListOf<MovePlan>()
 
@@ -190,8 +197,9 @@ internal class FakeFolders(
 
     override fun observeFolders(): Flow<List<FolderSummary>> = all
 
-    override fun observeFolder(id: FolderId): Flow<FolderSummary?> =
-        all.map { list -> list.firstOrNull { it.folder.id == id } }
+    override fun observeFolder(id: FolderId): Flow<FolderSummary?> = all.map { list ->
+        list.firstOrNull { it.folder.id == id }
+    }
 
     override suspend fun mediaPage(
         id: FolderId,
@@ -209,9 +217,11 @@ internal class FakeFolders(
         return Outcome.Success(Unit)
     }
 
-    override suspend fun setPinned(id: FolderId, pinned: Boolean) = mutate(id) { it.copy(pinned = pinned) }
+    override suspend fun setPinned(id: FolderId, pinned: Boolean) =
+        mutate(id) { it.copy(pinned = pinned) }
 
-    override suspend fun reorderPinned(ordered: List<FolderId>): Outcome<Unit> = Outcome.Success(Unit)
+    override suspend fun reorderPinned(ordered: List<FolderId>): Outcome<Unit> =
+        Outcome.Success(Unit)
 
     override suspend fun setExcluded(id: FolderId, excluded: Boolean) =
         mutate(id) { it.copy(excluded = excluded) }
@@ -225,7 +235,9 @@ internal class FakeFolders(
         destinationRelativePath: String,
         copy: Boolean,
     ): Outcome<MovePlan> {
-        planFailure?.let { return Outcome.Failure(it) }
+        planFailure?.let {
+            return Outcome.Failure(it)
+        }
         val p =
             plan(items, copy)
                 .copy(
@@ -245,7 +257,8 @@ internal class FakeFolders(
     }
 }
 
-internal class FakeCollections(initial: List<MediaCollection> = emptyList()) : CollectionsRepository {
+internal class FakeCollections(initial: List<MediaCollection> = emptyList()) :
+    CollectionsRepository {
     val all = MutableStateFlow(initial)
     val added = mutableListOf<Pair<CollectionId, List<MediaId>>>()
     val undone = mutableListOf<UndoToken>()
@@ -254,8 +267,9 @@ internal class FakeCollections(initial: List<MediaCollection> = emptyList()) : C
 
     override fun observeCollections(): Flow<List<MediaCollection>> = all
 
-    override fun observeCollection(id: CollectionId): Flow<MediaCollection?> =
-        all.map { list -> list.firstOrNull { it.id == id } }
+    override fun observeCollection(id: CollectionId): Flow<MediaCollection?> = all.map { list ->
+        list.firstOrNull { it.id == id }
+    }
 
     override fun observeCollectionsOf(mediaId: MediaId): Flow<List<CollectionId>> =
         MutableStateFlow(emptyList())
@@ -329,8 +343,7 @@ internal class FakeTrash(private val context: Context) : TrashRepository {
     var emptied = false
 
     private fun consent(): WriteAttempt.NeedsConsent {
-        val pending =
-            PendingIntent.getActivity(context, 0, Intent(), PendingIntent.FLAG_IMMUTABLE)
+        val pending = PendingIntent.getActivity(context, 0, Intent(), PendingIntent.FLAG_IMMUTABLE)
         return WriteAttempt.NeedsConsent(pending.intentSender, ticket = 9L)
     }
 
@@ -369,7 +382,8 @@ internal class FakeTrash(private val context: Context) : TrashRepository {
     override suspend fun onConsentResult(ticket: Long, granted: Boolean): WriteAttempt<UndoToken?> {
         consentResults += ticket to granted
         needsConsent = false
-        return if (granted) WriteAttempt.Completed(UndoToken(3)) else WriteAttempt.Failed(LumaError.AccessRevoked)
+        return if (granted) WriteAttempt.Completed(UndoToken(3))
+        else WriteAttempt.Failed(LumaError.AccessRevoked)
     }
 
     override suspend fun undo(token: UndoToken): Outcome<Unit> = Outcome.Success(Unit)
@@ -400,8 +414,9 @@ internal class FakeMedia : MediaRepository {
             revision = 1L,
         )
 
-    override suspend fun uris(ids: Collection<MediaId>): List<String> =
-        ids.map { "content://media/external/images/media/${it.value}" }
+    override suspend fun uris(ids: Collection<MediaId>): List<String> = ids.map {
+        "content://media/external/images/media/${it.value}"
+    }
 }
 
 internal class FakeSync(

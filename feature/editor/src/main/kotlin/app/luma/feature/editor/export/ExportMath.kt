@@ -9,7 +9,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** An encoder the platform has on every supported API level. */
-enum class ResolvedFormat(val mimeType: String, val extension: String, val lossy: Boolean, val carriesHdr: Boolean) {
+enum class ResolvedFormat(
+    val mimeType: String,
+    val extension: String,
+    val lossy: Boolean,
+    val carriesHdr: Boolean,
+) {
     Jpeg("image/jpeg", "jpg", lossy = true, carriesHdr = true),
     Png("image/png", "png", lossy = false, carriesHdr = false),
     Webp("image/webp", "webp", lossy = true, carriesHdr = false),
@@ -59,8 +64,14 @@ object ExportMath {
     }
 
     /** Requested -> long-edge cap -> memory cap. */
-    fun outputSize(g: Geometry, srcW: Int, srcH: Int, maxLongEdge: Int?, budgetBytes: Long, hdr: Boolean): IntSize2 =
-        capForMemory(capLongEdge(requested(g, srcW, srcH), maxLongEdge), budgetBytes, hdr)
+    fun outputSize(
+        g: Geometry,
+        srcW: Int,
+        srcH: Int,
+        maxLongEdge: Int?,
+        budgetBytes: Long,
+        hdr: Boolean,
+    ): IntSize2 = capForMemory(capLongEdge(requested(g, srcW, srcH), maxLongEdge), budgetBytes, hdr)
 
     /**
      * The encoder for a request. Original keeps the source format when the platform can write it

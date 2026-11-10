@@ -23,13 +23,21 @@ class OnboardingControllerTest {
         c.send(OnboardingEvent.ChooseAccess)
         assertEquals(1, launches)
         c.onPermissionResult(
-            classifyPermissionResult(MediaAccessLevel.None, c.priorDenials(), shouldShowRationale = true)
+            classifyPermissionResult(
+                MediaAccessLevel.None,
+                c.priorDenials(),
+                shouldShowRationale = true,
+            )
         )
         assertEquals(OnboardingStep.Done(AccessOutcome.Denied), c.step)
 
         // All's denied panel asks again; second denial with no rationale is blocked.
         val second =
-            classifyPermissionResult(MediaAccessLevel.None, c.priorDenials(), shouldShowRationale = false)
+            classifyPermissionResult(
+                MediaAccessLevel.None,
+                c.priorDenials(),
+                shouldShowRationale = false,
+            )
         assertEquals(AccessOutcome.Blocked, second)
         c.onPermissionResult(second)
         val prefs = store.prefs.value!!

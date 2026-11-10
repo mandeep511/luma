@@ -81,7 +81,8 @@ internal object SampleLibrary {
             val scene = scenes[(i * 7) % scenes.size]
             val people =
                 when {
-                    "document" in scene || "receipt" in scene || "screenshot" in scene -> emptyList()
+                    "document" in scene || "receipt" in scene || "screenshot" in scene ->
+                        emptyList()
                     i % 3 == 0 -> listOf(ASHA)
                     i % 5 == 0 -> listOf(ASHA, ROHAN)
                     i % 7 == 0 -> listOf(MEERA)
@@ -101,8 +102,9 @@ internal object SampleLibrary {
                     takenMillis = AUG_2026 + 20 * DAY - i * (DAY / 3),
                     tags = scene,
                     people = people,
-                    place = if (scene.contains("beach") || scene.contains("boat")) "Goa"
-                            else places[i % places.size],
+                    place =
+                        if (scene.contains("beach") || scene.contains("boat")) "Goa"
+                        else places[i % places.size],
                     ocr = ocr,
                     favorite = i % 9 == 0,
                     ai = if (i % 37 == 5) AiInfoState.AI_TAGGED else AiInfoState.NO_SIGNALS,
@@ -149,30 +151,29 @@ internal class FakeSearchRepository(
     /** Every query the repository was asked to run, in order. */
     val started: MutableList<SearchQuery> = java.util.Collections.synchronizedList(ArrayList())
 
-    override fun search(query: SearchQuery): Flow<SearchResult> =
-        flow {
-                started += query
-                activeSearches++
-                try {
-                    val cov = coverage.value
-                    // Scope-only queries are metadata searches (see SearchController.isBlank).
-                    if (query.isEmpty && query.scope == SearchScope()) {
-                        emit(SearchResult(query, SearchPhase.Final, emptyList(), cov, false, null))
-                        return@flow
-                    }
-                    val partial = cov.visualIndexed < cov.total
-                    if (timing.coarseMillis > 0) delay(timing.coarseMillis)
-                    emit(result(query, SearchPhase.Coarse, rank(query, exactOnly = true), partial))
-                    if (timing.refineMillis > 0) delay(timing.refineMillis)
-                    val refined = rank(query, exactOnly = false)
-                    emit(result(query, SearchPhase.Refined, refined, partial))
-                    if (timing.finalMillis > 0) delay(timing.finalMillis)
-                    emit(result(query, SearchPhase.Final, refined, partial))
-                } finally {
-                    activeSearches--
-                }
+    override fun search(query: SearchQuery): Flow<SearchResult> = flow {
+        started += query
+        activeSearches++
+        try {
+            val cov = coverage.value
+            // Scope-only queries are metadata searches (see SearchController.isBlank).
+            if (query.isEmpty && query.scope == SearchScope()) {
+                emit(SearchResult(query, SearchPhase.Final, emptyList(), cov, false, null))
+                return@flow
             }
-            .flowOn(cpu)
+            val partial = cov.visualIndexed < cov.total
+            if (timing.coarseMillis > 0) delay(timing.coarseMillis)
+            emit(result(query, SearchPhase.Coarse, rank(query, exactOnly = true), partial))
+            if (timing.refineMillis > 0) delay(timing.refineMillis)
+            val refined = rank(query, exactOnly = false)
+            emit(result(query, SearchPhase.Refined, refined, partial))
+            if (timing.finalMillis > 0) delay(timing.finalMillis)
+            emit(result(query, SearchPhase.Final, refined, partial))
+        } finally {
+            activeSearches--
+        }
+    }
+        .flowOn(cpu)
 
     private fun result(
         query: SearchQuery,
@@ -183,11 +184,7 @@ internal class FakeSearchRepository(
 
     private fun rank(query: SearchQuery, exactOnly: Boolean): List<SearchHit> {
         val terms =
-            query.text
-                ?.lowercase()
-                ?.split(' ')
-                ?.filter { it.length > 1 && it !in STOP }
-                .orEmpty()
+            query.text?.lowercase()?.split(' ')?.filter { it.length > 1 && it !in STOP }.orEmpty()
         val source = query.image?.let { SampleLibrary.item(it.mediaId.value) }
         val less = query.lessLike.map { it.value }.toSet()
         val more = query.moreLike.mapNotNull { SampleLibrary.item(it.value) }
@@ -236,11 +233,15 @@ internal class FakeSearchRepository(
             AiFilter.MadeWithAi -> if (item.ai != AiInfoState.AI_VERIFIED) return false
             AiFilter.EditedWithAi -> if (item.ai != AiInfoState.AI_EDITED) return false
             AiFilter.HasContentCredentials ->
-                if (item.ai != AiInfoState.AI_VERIFIED && item.ai != AiInfoState.CAMERA_CREDENTIALED)
+                if (
+                    item.ai != AiInfoState.AI_VERIFIED && item.ai != AiInfoState.CAMERA_CREDENTIALED
+                )
                     return false
             AiFilter.AnyAi ->
-                if (!item.ai.matchesAiFilter &&
-                        !(scope.includeAiEstimates && item.ai == AiInfoState.LIKELY_AI_CLASSIFIER))
+                if (
+                    !item.ai.matchesAiFilter &&
+                        !(scope.includeAiEstimates && item.ai == AiInfoState.LIKELY_AI_CLASSIFIER)
+                )
                     return false
         }
         return true
@@ -300,7 +301,8 @@ internal class FakeSearchRepository(
                     )
         }
         if ("goa".startsWith(last))
-            out += SearchSuggestion(SuggestionKind.Place, "Goa", SearchQuery(text = join(head, "Goa")))
+            out +=
+                SearchSuggestion(SuggestionKind.Place, "Goa", SearchQuery(text = join(head, "Goa")))
         if ("august".startsWith(last) || "aug".startsWith(last))
             out +=
                 SearchSuggestion(
@@ -322,15 +324,16 @@ internal class FakeSearchRepository(
         return flowOf(out.take(5)).flowOn(cpu)
     }
 
-    private fun join(head: String?, word: String): String = if (head == null) word else "$head $word"
-
+    private fun join(head: String?, word: String): String =
+        if (head == null) word else "$head $word"
 
     override fun observeCoverage(): Flow<SearchCoverage> = coverage
 
     override fun observeRecent(): Flow<List<SearchQuery>> = recent
 
     override suspend fun recordRecent(query: SearchQuery): Outcome<Unit> {
-        if (!query.isEmpty) recent.value = (listOf(query) + recent.value.filter { it != query }).take(8)
+        if (!query.isEmpty)
+            recent.value = (listOf(query) + recent.value.filter { it != query }).take(8)
         return Outcome.Success(Unit)
     }
 
@@ -345,7 +348,14 @@ internal class FakeSearchRepository(
         val STOP = setOf("in", "a", "an", "the", "at", "on", "of", "with", "and", "my")
         val THINGS =
             listOf(
-                "beach", "sunset", "food", "document", "receipt", "screenshot", "mountain", "boat",
+                "beach",
+                "sunset",
+                "food",
+                "document",
+                "receipt",
+                "screenshot",
+                "mountain",
+                "boat",
                 "party",
             )
     }
@@ -356,7 +366,12 @@ internal class FakeSearchPeopleDirectory : SearchPeopleDirectory {
     private val people =
         SampleLibrary.names.map { (id, name) ->
             val photos = SampleLibrary.items.filter { id in it.people }
-            PersonLabel(PersonId(id), name, photos.size, photos.firstOrNull()?.let { MediaId(it.id) })
+            PersonLabel(
+                PersonId(id),
+                name,
+                photos.size,
+                photos.firstOrNull()?.let { MediaId(it.id) },
+            )
         }
 
     override fun observePeople(): Flow<List<PersonLabel>> = flowOf(people)

@@ -20,8 +20,8 @@ data class PersonLabel(
 )
 
 /**
- * The narrow slice of People that Search needs (scope chip names, Explore preview). A port so
- * the feature compiles and runs before `PeopleRepository` has a binding; see WIRING.md.
+ * The narrow slice of People that Search needs (scope chip names, Explore preview). A port so the
+ * feature compiles and runs before `PeopleRepository` has a binding; see WIRING.md.
  */
 fun interface SearchPeopleDirectory {
     /** Visible (non-hidden) people; cold, distinct, main-safe. */
@@ -33,7 +33,9 @@ class PeopleRepositoryDirectory(private val people: PeopleRepository) : SearchPe
     override fun observePeople(): Flow<List<PersonLabel>> =
         people
             .observePeople(includeHidden = false)
-            .map { list -> list.map { PersonLabel(it.id, it.name, it.photoCount, it.coverMediaId) } }
+            .map { list ->
+                list.map { PersonLabel(it.id, it.name, it.photoCount, it.coverMediaId) }
+            }
             .distinctUntilChanged()
 }
 

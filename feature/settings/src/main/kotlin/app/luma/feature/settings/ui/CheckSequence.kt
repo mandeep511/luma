@@ -78,8 +78,8 @@ class CheckSequenceState(labels: List<String>) {
 }
 
 /**
- * `LumaCheckSequence` (TODO-move): 22dp status circle + body text + optional caption per step.
- * Rows exist from the start; icons swap by state in draw, text updates in place.
+ * `LumaCheckSequence` (TODO-move): 22dp status circle + body text + optional caption per step. Rows
+ * exist from the start; icons swap by state in draw, text updates in place.
  */
 @Composable
 fun CheckSequence(state: CheckSequenceState, modifier: Modifier = Modifier) {
@@ -101,7 +101,9 @@ private fun CheckStepRow(step: CheckStepState) {
             LumaText(
                 step.text,
                 style = LumaTheme.typography.body,
-                color = if (step.status == CheckStatus.Pending) colors.contentSecondary else colors.content,
+                color =
+                    if (step.status == CheckStatus.Pending) colors.contentSecondary
+                    else colors.content,
             )
             step.detail?.let {
                 LumaText(it, style = LumaTheme.typography.caption, color = colors.contentSecondary)
@@ -121,7 +123,12 @@ private fun StatusGlyph(step: CheckStepState) {
     val spin =
         if (running && !reduced) {
             rememberInfiniteTransition("check")
-                .animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), "spin")
+                .animateFloat(
+                    0f,
+                    360f,
+                    infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                    "spin",
+                )
         } else null
     Box(
         Modifier.padding(top = 1.dp).size(22.dp).drawBehind {
@@ -130,7 +137,12 @@ private fun StatusGlyph(step: CheckStepState) {
             when (step.status) {
                 CheckStatus.Pending -> drawCircle(colors.divider, r, style = Stroke(stroke))
                 CheckStatus.Running -> {
-                    drawCircle(colors.divider, r, style = Stroke(stroke), alpha = if (reduced) 0.5f else 1f)
+                    drawCircle(
+                        colors.divider,
+                        r,
+                        style = Stroke(stroke),
+                        alpha = if (reduced) 0.5f else 1f,
+                    )
                     if (spin != null) {
                         rotate(spin.value) {
                             drawArc(
@@ -160,7 +172,13 @@ private fun StatusGlyph(step: CheckStepState) {
                     val tint = if (step.status == CheckStatus.Fail) colors.error else colors.accent
                     drawCircle(tint, size.minDimension / 2)
                     val x = size.width / 2
-                    drawLine(colors.surface, Offset(x, size.height * 0.26f), Offset(x, size.height * 0.58f), stroke, StrokeCap.Round)
+                    drawLine(
+                        colors.surface,
+                        Offset(x, size.height * 0.26f),
+                        Offset(x, size.height * 0.58f),
+                        stroke,
+                        StrokeCap.Round,
+                    )
                     drawCircle(colors.surface, stroke * 0.7f, Offset(x, size.height * 0.74f))
                 }
             }

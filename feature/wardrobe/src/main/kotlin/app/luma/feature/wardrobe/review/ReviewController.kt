@@ -84,7 +84,9 @@ class ReviewController(private val env: WardrobeEnvironment, private val scope: 
             }
         }
         scope.launch {
-            env.wardrobe.observeItems(WardrobeFilter(ownership = emptySet())).collect { items = it.toImmutableList() }
+            env.wardrobe.observeItems(WardrobeFilter(ownership = emptySet())).collect {
+                items = it.toImmutableList()
+            }
         }
     }
 
@@ -144,7 +146,8 @@ class ReviewController(private val env: WardrobeEnvironment, private val scope: 
                             text = done,
                             actionLabel = "Undo",
                             undo = {
-                                if (env.wardrobe.undo(r.value) is Outcome.Success) decided = (decided - 1).coerceAtLeast(0)
+                                if (env.wardrobe.undo(r.value) is Outcome.Success)
+                                    decided = (decided - 1).coerceAtLeast(0)
                             },
                         )
                     )

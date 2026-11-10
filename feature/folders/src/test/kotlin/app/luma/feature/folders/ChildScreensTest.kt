@@ -257,7 +257,9 @@ class RecentlyDeletedScreenTest {
     fun emptyTrashIsInkWithTheThirtyDayPromiseAndSdCaveat() {
         show(items = 0)
         rule.onNodeWithText("Trash is empty").assertIsDisplayed()
-        rule.onNodeWithText("Photos you trash stay here for 30 days", substring = true).assertIsDisplayed()
+        rule
+            .onNodeWithText("Photos you trash stay here for 30 days", substring = true)
+            .assertIsDisplayed()
     }
 
     @Test

@@ -220,7 +220,9 @@ public fun SourcesScreen(
                     item(key = "activity-title", contentType = 4) {
                         SectionLabel(stringResource(R.string.folders_recent_activity))
                     }
-                    item(key = "activity", contentType = 5) { ActivityList(vm.activity, vm::finishActivity) }
+                    item(key = "activity", contentType = 5) {
+                        ActivityList(vm.activity, vm::finishActivity)
+                    }
                     item(key = "trash-title", contentType = 4) {
                         SectionLabel(stringResource(R.string.folders_recently_deleted))
                     }
@@ -293,7 +295,8 @@ private fun SourceStatusRow(row: SourceRow) {
             status = status,
             icon =
                 when {
-                    row.kind == SourceKind.SafTree || row.kind == SourceKind.Picked -> LumaIcons.Folder
+                    row.kind == SourceKind.SafTree || row.kind == SourceKind.Picked ->
+                        LumaIcons.Folder
                     row.available -> LumaIcons.Phone
                     else -> LumaIcons.SdCard
                 },
@@ -344,7 +347,11 @@ private fun IndexingRow(source: StateFlow<IndexingStatus>, onResume: () -> Unit)
     val headline = stringResource(indexingHeadline(s))
     val counts =
         if (s.total > 0)
-            stringResource(R.string.folders_indexing_counts, fmt.format(s.understood), fmt.format(s.total))
+            stringResource(
+                R.string.folders_indexing_counts,
+                fmt.format(s.understood),
+                fmt.format(s.total),
+            )
         else null
     val paused = s.phase == IndexingPhase.Paused || s.phase == IndexingPhase.Waiting
     Column(Modifier.padding(horizontal = 16.dp)) {
@@ -445,7 +452,11 @@ private fun ActivityRow(a: FileActivity, onFinish: (Long) -> Unit) {
         trailing = {
             if (a.interrupted) {
                 LumaButton(
-                    text = stringResource(R.string.folders_activity_finish, fmt.format(a.total - a.done)),
+                    text =
+                        stringResource(
+                            R.string.folders_activity_finish,
+                            fmt.format(a.total - a.done),
+                        ),
                     onClick = { onFinish(a.id) },
                     style = LumaButtonStyle.Secondary,
                     size = LumaButtonSize.Compact,

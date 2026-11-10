@@ -30,9 +30,9 @@ import app.luma.feature.diagnostics.model.StorageView
 import app.luma.feature.diagnostics.model.TableData
 import app.luma.feature.diagnostics.model.TableSlot
 import app.luma.feature.diagnostics.model.ThermalData
+import app.luma.feature.diagnostics.model.TiersData
 import app.luma.feature.diagnostics.model.TileData
 import app.luma.feature.diagnostics.model.TileGridData
-import app.luma.feature.diagnostics.model.TiersData
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -46,11 +46,13 @@ class RibbonState {
     private var front = LongArray(FrameRing.CAPACITY)
     private var back = LongArray(FrameRing.CAPACITY)
 
-    @Volatile var count: Int = 0
+    @Volatile
+    var count: Int = 0
         private set
 
     /** Total frames ever written when this copy was taken; lets the controller skip no-op ticks. */
-    @Volatile var written: Long = -1L
+    @Volatile
+    var written: Long = -1L
         private set
 
     var version by mutableIntStateOf(0)
@@ -85,18 +87,22 @@ class RibbonState {
 @Stable
 class LaneState {
     /** Triples `(startNanos, w1, jobId)` of the records inside the window, oldest first. */
-    @Volatile var words: LongArray = LongArray(0)
+    @Volatile
+    var words: LongArray = LongArray(0)
         private set
 
-    @Volatile var count: Int = 0
+    @Volatile
+    var count: Int = 0
         private set
 
     /** `System.nanoTime()` at the right edge of the chart. */
-    @Volatile var nowNanos: Long = 0L
+    @Volatile
+    var nowNanos: Long = 0L
         private set
 
     /** False when `:ml` is unreachable: the timeline greys (section 8). */
-    @Volatile var alive: Boolean = true
+    @Volatile
+    var alive: Boolean = true
         private set
 
     var version by mutableIntStateOf(0)

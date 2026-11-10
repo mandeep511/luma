@@ -96,6 +96,13 @@ Wrap with `motion.spatial(spec)` (snap when reduced) or `motion.opacity(spec)` (
 - `screenshot/*`: catalog, component states, overlays, settings/charts/rail goldens.
 - Run: `./gradlew :core:designsystem:testDebugUnitTest`; goldens: `verifyRoborazziDebug` / `recordRoborazziDebug`.
 
+## Integration update (9 October 2026)
+
+The first assembleDebug exposed receiver shadowing in LumaPhotoGridCells: Density.density (Float) hid the grid's LumaGridDensity property inside the measure extension. The call now explicitly selects this@LumaPhotoGridCells.density; column math and hot-path work are unchanged.
+
+Segmented controls wrap their segment content with a 40dp minimum rather than filling their parent's height. This keeps a switch in a Column from consuming the whole viewport and starving the folder grid of height; folder visibility and recomposition tests exercise that regression.
+
+
 ## Segmented-control layout correction (11 October 2026)
 
 Segments retain a 40dp minimum and wrap their content instead of filling their parent height. This prevents a switch from consuming the Folders viewport. Build 23 passed all 69 Folders tests; build 21 on API 36 displays the GalleryTest card and opens its seven-photo detail grid.

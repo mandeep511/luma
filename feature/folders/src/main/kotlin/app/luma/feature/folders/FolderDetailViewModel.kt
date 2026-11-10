@@ -22,6 +22,7 @@ import app.luma.core.model.TimelineItem
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
@@ -72,7 +73,8 @@ public class GridItems(
     public val loading: Boolean,
 ) {
     public companion object {
-        public val Empty: GridItems = GridItems(persistentListOf(), endReached = false, loading = false)
+        public val Empty: GridItems =
+            GridItems(persistentListOf(), endReached = false, loading = false)
     }
 }
 
@@ -86,7 +88,7 @@ public class GridItems(
 @OptIn(ExperimentalCoroutinesApi::class)
 @Inject
 @ViewModelKey
-@ContributesIntoMap(AppScope::class)
+@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 public class FolderDetailViewModel(
     private val folders: FoldersRepository,
     private val collections: CollectionsRepository,
@@ -116,7 +118,9 @@ public class FolderDetailViewModel(
     /** System consent dialogs to launch. Collected by the screen; one at a time. */
     public val consentRequests: Flow<PendingConsent> = consentChannel.receiveAsFlow()
 
-    /** Set when a retry or an interrupted undo wants a subset kept selected. Consumed by the screen. */
+    /**
+     * Set when a retry or an interrupted undo wants a subset kept selected. Consumed by the screen.
+     */
     public var restoreSelection: LongArray? by mutableStateOf(null)
         private set
 
@@ -158,7 +162,8 @@ public class FolderDetailViewModel(
                             }
                         is GridSource.OfCollection ->
                             collections.observeCollection(src.id).map { c ->
-                                if (c == null) DetailHeader.Missing else DetailHeader.OfCollection(c)
+                                if (c == null) DetailHeader.Missing
+                                else DetailHeader.OfCollection(c)
                             }
                     }
                 }
@@ -182,7 +187,7 @@ public class FolderDetailViewModel(
         loadMore()
     }
 
-    public fun setSort(next: MediaSort) {
+    public fun updateSort(next: MediaSort) {
         if (next == sort) return
         sort = next
         loadJob?.cancel()
@@ -196,14 +201,13 @@ public class FolderDetailViewModel(
         val src = source.value ?: return
         val current = items
         if (current.endReached || loadJob?.isActive == true) return
-        loadJob =
-            viewModelScope.launch {
-                items = GridItems(current.items, current.endReached, loading = true)
-                val limit = if (current.items.isEmpty()) FIRST_PAGE else PAGE
-                val page = fetch(src, current.items.lastOrNull(), limit)
-                val latest = items
-                items = GridItems(latest.items.addAll(page), page.size < limit, loading = false)
-            }
+        loadJob = viewModelScope.launch {
+            items = GridItems(current.items, current.endReached, loading = true)
+            val limit = if (current.items.isEmpty()) FIRST_PAGE else PAGE
+            val page = fetch(src, current.items.lastOrNull(), limit)
+            val latest = items
+            items = GridItems(latest.items.addAll(page), page.size < limit, loading = false)
+        }
     }
 
     /** Re-reads what is loaded after the catalog changed, swapping once so nothing flickers. */
@@ -211,24 +215,27 @@ public class FolderDetailViewModel(
         val src = source.value ?: return
         loadJob?.cancel()
         reloadJob?.cancel()
-        reloadJob =
-            viewModelScope.launch {
-                val want = maxOf(items.items.size, FIRST_PAGE)
-                val out = persistentListOf<TimelineItem>().builder()
-                var after: TimelineItem? = null
-                var end = false
-                while (out.size < want && !end) {
-                    val limit = minOf(PAGE, want - out.size)
-                    val page = fetch(src, after, limit)
-                    out.addAll(page)
-                    after = page.lastOrNull()
-                    end = page.size < limit
-                }
-                items = GridItems(out.build(), end, loading = false)
+        reloadJob = viewModelScope.launch {
+            val want = maxOf(items.items.size, FIRST_PAGE)
+            val out = persistentListOf<TimelineItem>().builder()
+            var after: TimelineItem? = null
+            var end = false
+            while (out.size < want && !end) {
+                val limit = minOf(PAGE, want - out.size)
+                val page = fetch(src, after, limit)
+                out.addAll(page)
+                after = page.lastOrNull()
+                end = page.size < limit
             }
+            items = GridItems(out.build(), end, loading = false)
+        }
     }
 
-    private suspend fun fetch(src: GridSource, after: TimelineItem?, limit: Int): List<TimelineItem> =
+    private suspend fun fetch(
+        src: GridSource,
+        after: TimelineItem?,
+        limit: Int,
+    ): List<TimelineItem> =
         when (src) {
             is GridSource.OfFolder -> folders.mediaPage(src.id, sort, after, limit)
             is GridSource.OfCollection -> collections.mediaPage(src.id, after, limit)

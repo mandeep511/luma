@@ -97,8 +97,8 @@ enum class MessageKind {
 }
 
 /**
- * One snackbar. [name] and [count] fill the message; [undo] adds the Undo action. Every
- * reversible correction posts one of these (spec: "Operations are reversible").
+ * One snackbar. [name] and [count] fill the message; [undo] adds the Undo action. Every reversible
+ * correction posts one of these (spec: "Operations are reversible").
  */
 @Immutable
 data class PeopleMessage(

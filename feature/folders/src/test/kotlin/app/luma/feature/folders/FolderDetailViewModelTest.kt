@@ -81,7 +81,7 @@ class FolderDetailViewModelTest {
     @Test
     fun switchingSortResetsPaging() {
         vm.loadMore()
-        vm.setSort(app.luma.core.model.MediaSort.Added)
+        vm.updateSort(app.luma.core.model.MediaSort.Added)
         assertEquals(120, vm.items.items.size)
     }
 
@@ -112,7 +112,8 @@ class FolderDetailViewModelTest {
 
     @Test
     fun invertedSelectAllResolvesTheWholeFolderMinusExclusions() = runTest {
-        val ids = vm.resolve(SelectionSnapshot(allSelected = true, ids = longArrayOf(3, 4), count = 298))
+        val ids =
+            vm.resolve(SelectionSnapshot(allSelected = true, ids = longArrayOf(3, 4), count = 298))
         assertEquals(298, ids.size)
         assertTrue(ids.none { it.value == 3L || it.value == 4L })
     }
@@ -233,7 +234,10 @@ class FolderDetailViewModelTest {
         reviewMove(copy = true)
         vm.organize.confirm()
         assertTrue(vm.items.items.any { it.id.value == 1L })
-        assertEquals(FolderMessage.Moved(3, "Goa", copy = true, undoable = false), vm.messages.first())
+        assertEquals(
+            FolderMessage.Moved(3, "Goa", copy = true, undoable = false),
+            vm.messages.first(),
+        )
     }
 
     @Test

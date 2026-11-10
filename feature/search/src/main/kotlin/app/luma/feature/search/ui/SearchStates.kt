@@ -152,19 +152,20 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
     val off = stringResource(R.string.search_coverage_off)
     val similarTitle = stringResource(R.string.search_similar_none_title)
     val similarBody = stringResource(R.string.search_similar_none_body)
-    val copy by remember(controller, formatter, titleFormat, bodyFormat, generic, off, similarTitle) {
-        derivedStateOf {
-            val c = controller.coverage
-            val similar = controller.image != null && controller.text.isBlank()
-            when {
-                similar -> similarTitle to similarBody
-                controller.unavailable != null || c.total <= 0 -> generic to off
-                else ->
-                    titleFormat.format(formatter.format(c.visualIndexed)) to
-                        bodyFormat.format(formatter.format(c.total))
+    val copy by
+        remember(controller, formatter, titleFormat, bodyFormat, generic, off, similarTitle) {
+            derivedStateOf {
+                val c = controller.coverage
+                val similar = controller.image != null && controller.text.isBlank()
+                when {
+                    similar -> similarTitle to similarBody
+                    controller.unavailable != null || c.total <= 0 -> generic to off
+                    else ->
+                        titleFormat.format(formatter.format(c.visualIndexed)) to
+                            bodyFormat.format(formatter.format(c.total))
+                }
             }
         }
-    }
     LumaStatePanel(
         kind = LumaStateKind.Partial,
         title = copy.first,
@@ -182,9 +183,9 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
 }
 
 /**
- * Complete index, nothing above the floor (empty-edge-states.md `search_no_results`): the
- * headline names the query, then reformulation chips with counts (tap applies, Back restores the
- * original), then Closest matches at 72% (still openable).
+ * Complete index, nothing above the floor (empty-edge-states.md `search_no_results`): the headline
+ * names the query, then reformulation chips with counts (tap applies, Back restores the original),
+ * then Closest matches at 72% (still openable).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

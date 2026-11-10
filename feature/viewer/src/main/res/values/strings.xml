@@ -37,10 +37,10 @@
     <string name="viewer_notice_moved">Moved to %1$s. Other photos update in the background.</string>
     <string name="viewer_notice_moved_unnamed">Moved. Other photos update in the background.</string>
     <string name="viewer_notice_removed">%1$s removed from this face. Other photos update in the background.</string>
-    <string name="viewer_notice_stranger">Gallery won't ask about this face again.</string>
+    <string name="viewer_notice_stranger">Gallery won\'t ask about this face again.</string>
     <string name="viewer_notice_not_face">Marked as not a face.</string>
     <string name="viewer_notice_named">Named %1$s.</string>
     <string name="viewer_notice_watermark">Saved what you found.</string>
     <string name="viewer_notice_removed_elsewhere">Moved to Trash by another app.</string>
-    <string name="viewer_notice_failed">Couldn't do that. Nothing was changed.</string>
+    <string name="viewer_notice_failed">Couldn\'t do that. Nothing was changed.</string>
 </resources>

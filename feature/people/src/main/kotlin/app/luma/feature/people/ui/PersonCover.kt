@@ -2,14 +2,14 @@ package app.luma.feature.people.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -167,7 +167,9 @@ internal fun PersonCoverCell(
         ) {
             LumaImage(
                 painter,
-                Modifier.fillMaxWidth().aspectRatio(1f).faceCrop(images, painter, card.cover, coverPx),
+                Modifier.fillMaxWidth()
+                    .aspectRatio(1f)
+                    .faceCrop(images, painter, card.cover, coverPx),
                 shape = shape,
             )
             if (selectionMode) {
@@ -214,7 +216,12 @@ internal fun YouBadge(modifier: Modifier = Modifier) {
  * from below, on `lock`). Only this leaf reads the count; tabular figures keep the width steady.
  */
 @Composable
-internal fun PhotoCount(count: Int, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
+internal fun PhotoCount(
+    count: Int,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    align: TextAlign = TextAlign.Start,
+) {
     val colors = LumaTheme.colors
     val reduced = LumaTheme.motion.reduced
     val format = remember { NumberFormat.getIntegerInstance() }
@@ -226,10 +233,13 @@ internal fun PhotoCount(count: Int, style: TextStyle, modifier: Modifier = Modif
                 fadeIn(CountFade) togetherWith fadeOut(CountFade)
             } else {
                 val dir = if (targetState > initialState) 1 else -1
-                (slideInVertically(LumaSprings.lock(IntOffset.VisibilityThreshold)) { h -> h * dir } +
-                    fadeIn(CountFade)) togetherWith
-                    (slideOutVertically(LumaSprings.lock(IntOffset.VisibilityThreshold)) { h -> -h * dir } +
-                        fadeOut(CountFade)) using SizeTransform(clip = true)
+                (slideInVertically(LumaSprings.lock(IntOffset.VisibilityThreshold)) { h ->
+                    h * dir
+                } + fadeIn(CountFade)) togetherWith
+                    (slideOutVertically(LumaSprings.lock(IntOffset.VisibilityThreshold)) { h ->
+                        -h * dir
+                    } + fadeOut(CountFade)) using
+                    SizeTransform(clip = true)
             }
         },
         label = "photoCount",
@@ -270,13 +280,22 @@ internal fun PersonAvatar(
 
 /** "Create person" target beside the avatars. */
 @Composable
-internal fun CreatePersonAvatar(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 96.dp) {
+internal fun CreatePersonAvatar(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 96.dp,
+) {
     LumaCreateAvatar(stringResource(R.string.people_create_person), onClick, modifier, size)
 }
 
 /** Small round face for inline evidence (suggestion cards, merge rows). */
 @Composable
-internal fun FaceDot(card: PersonCard, images: FaceImageLoader, modifier: Modifier = Modifier, size: Dp = 48.dp) {
+internal fun FaceDot(
+    card: PersonCard,
+    images: FaceImageLoader,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+) {
     val painter = remember { FaceCropPainter() }
     val px = with(LocalDensity.current) { size.roundToPx() }
     LumaImage(

@@ -186,7 +186,13 @@ internal class OrganizeController(
         if (failed.isEmpty()) return
         stage = OrganizeStage.Working
         scope.launch {
-            plan(failed, s.plan.destinationSourceId, s.plan.destinationRelativePath, s.plan.copy, s.destinationLabel)
+            plan(
+                failed,
+                s.plan.destinationSourceId,
+                s.plan.destinationRelativePath,
+                s.plan.copy,
+                s.destinationLabel,
+            )
         }
     }
 
@@ -194,18 +200,17 @@ internal class OrganizeController(
         stage = OrganizeStage.Running(plan, label)
         progressDone = 0L
         progressTotal = plan.movableCount.toLong()
-        job =
-            scope.launch {
-                folders.executeMove(plan).collect { event ->
-                    when (event) {
-                        is MoveEvent.Running -> {
-                            progressDone = event.progress.done
-                            event.progress.total?.let { progressTotal = it }
-                        }
-                        is MoveEvent.Done -> finish(event, plan, label)
+        job = scope.launch {
+            folders.executeMove(plan).collect { event ->
+                when (event) {
+                    is MoveEvent.Running -> {
+                        progressDone = event.progress.done
+                        event.progress.total?.let { progressTotal = it }
                     }
+                    is MoveEvent.Done -> finish(event, plan, label)
                 }
             }
+        }
     }
 
     /**
@@ -223,7 +228,8 @@ internal class OrganizeController(
         if (!plan.copy && done.moved.isNotEmpty()) onMoved(done.moved)
         val from = origin()
         lastMove =
-            if (!plan.copy && done.undo != null && from != null) LastMove(done.moved, from) else null
+            if (!plan.copy && done.undo != null && from != null) LastMove(done.moved, from)
+            else null
         if (done.failed.isEmpty()) {
             stage = OrganizeStage.Idle
             emit(
@@ -264,7 +270,15 @@ internal class OrganizeController(
         val last = lastMove ?: return
         lastMove = null
         scope.launch {
-            when (val out = folders.planMove(last.moved, last.origin.sourceId, last.origin.relativePath, false)) {
+            when (
+                val out =
+                    folders.planMove(
+                        last.moved,
+                        last.origin.sourceId,
+                        last.origin.relativePath,
+                        false,
+                    )
+            ) {
                 is Outcome.Failure -> emit(FolderMessage.Failed(out.error))
                 is Outcome.Success -> {
                     if (out.value.blockedReason != null) return@launch

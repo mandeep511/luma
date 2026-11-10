@@ -172,7 +172,6 @@ class SyntheticEditorSource(private val cpu: CoroutineDispatcher = Dispatchers.D
     }
 }
 
-
 /**
  * File-backed draft and markup sidecar store in app-private storage (`files/editor/`). Writes are
  * atomic (temp file + rename) so a crash mid-write never leaves a torn draft. Encoding and decoding
@@ -211,7 +210,8 @@ class FileEditorDraftStore(
     override suspend fun saveMarkup(id: MediaId, signature: String, markup: List<MarkupNode>) {
         withContext(io) {
             val f = markupFile(id)
-            if (markup.isEmpty()) f.delete() else write(f, DraftCodec.encodeSidecar(signature, markup))
+            if (markup.isEmpty()) f.delete()
+            else write(f, DraftCodec.encodeSidecar(signature, markup))
         }
     }
 
@@ -264,14 +264,14 @@ class InMemoryEditRepository(private val fingerprint: String = "synthetic:1") : 
 
     override fun observeActiveRecipe(id: MediaId): Flow<CoreRecipe?> = active.map { it[id.value] }
 
-    override fun observeState(id: MediaId): Flow<RecipeState> =
-        active.map { m ->
-            val r = m[id.value]
-            if (r == null) RecipeState.None else RecipeState(RecipeStatus.Active, r.nodes.size, 0L)
-        }
+    override fun observeState(id: MediaId): Flow<RecipeState> = active.map { m ->
+        val r = m[id.value]
+        if (r == null) RecipeState.None else RecipeState(RecipeStatus.Active, r.nodes.size, 0L)
+    }
 
-    override fun observeHistory(id: MediaId): Flow<List<RecipeVersion>> =
-        versions.map { it[id.value].orEmpty() }
+    override fun observeHistory(id: MediaId): Flow<List<RecipeVersion>> = versions.map {
+        it[id.value].orEmpty()
+    }
 
     override suspend fun save(id: MediaId, recipe: CoreRecipe): Outcome<RecipeVersionId> {
         if (recipe.isIdentity) {
@@ -303,6 +303,5 @@ class InMemoryEditRepository(private val fingerprint: String = "synthetic:1") : 
     override suspend fun sourceFingerprint(id: MediaId): Outcome<String> =
         Outcome.Success(fingerprint)
 
-    override suspend fun undo(token: UndoToken): Outcome<Unit> =
-        Outcome.Failure(LumaError.NotFound)
+    override suspend fun undo(token: UndoToken): Outcome<Unit> = Outcome.Failure(LumaError.NotFound)
 }

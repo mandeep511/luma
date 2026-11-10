@@ -1,6 +1,7 @@
 package app.luma.feature.viewer.pager
 
 import app.luma.core.model.MediaId
+import app.luma.core.model.ViewerOrigin
 import app.luma.feature.viewer.NoticeKind
 import app.luma.feature.viewer.ViewerNotice
 import app.luma.feature.viewer.ViewerPagerController
@@ -52,6 +53,15 @@ class ViewerPagerControllerTest {
         assertEquals(50L - ViewerWindow.PAGE_SIZE, ids.first())
         assertEquals(50L + ViewerWindow.PAGE_SIZE, ids.last())
         assertEquals(MediaId(50), c.currentId)
+    }
+
+    @Test fun taskWithoutDurableOrderDoesNotFallBackToTheLibrary() = runTest {
+        val c = controller()
+        c.start(MediaId(50), ViewerOrigin.Single)
+        advanceUntilIdle()
+        assertEquals(listOf(MediaId(50)), c.window.items.map { it.id })
+        assertFalse(c.window.moreBefore)
+        assertFalse(c.window.moreAfter)
     }
 
     @Test

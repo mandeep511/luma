@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -46,7 +47,8 @@ class FoldersScreenTest {
 
     private val compositions = ConcurrentHashMap<Long, AtomicInteger>()
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         FolderProbe.onCardComposed = null
     }
 
@@ -87,12 +89,13 @@ class FoldersScreenTest {
         return Triple(vm, repo, cols)
     }
 
-    private fun show(dark: Boolean, vm: FoldersViewModel) {
+    private fun show(dark: Boolean, vm: FoldersViewModel, onSettings: (() -> Unit)? = null) {
         rule.setContent {
             Themed(dark) {
                 FoldersScreen(
                     onOpenFolder = {},
                     onOpenMedia = {},
+                    onOpenAppSettings = onSettings,
                     viewModel = vm,
                 )
             }
@@ -104,6 +107,14 @@ class FoldersScreenTest {
 
     private fun shot(name: String) {
         rule.onRoot().captureRoboImage("src/test/snapshots/$name.png")
+    }
+
+    @Test
+    fun rootSettingsOpensFromFoldersWithoutEnteringAnAndroidPermissionAction() {
+        var opened = 0
+        show(false, viewModel().first, onSettings = { opened++ })
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.runOnIdle { assertEquals(1, opened) }
     }
 
     @Test
@@ -134,7 +145,9 @@ class FoldersScreenTest {
 
     @Test
     fun pinningOneFolderDoesNotRecomposeTheOthers() {
-        FolderProbe.onCardComposed = { id -> compositions.getOrPut(id) { AtomicInteger() }.incrementAndGet() }
+        FolderProbe.onCardComposed = { id ->
+            compositions.getOrPut(id) { AtomicInteger() }.incrementAndGet()
+        }
         val (vm, _, _) = viewModel()
         show(false, vm)
         val before = compositions.mapValues { it.value.get() }
@@ -172,8 +185,7 @@ class FoldersScreenTest {
 
     @Test
     fun everythingExcludedExplainsAndOffersToShowThem() {
-        val (vm, _, _) =
-            viewModel(folders = listOf(folderSummary(1, "Camera", excluded = true)))
+        val (vm, _, _) = viewModel(folders = listOf(folderSummary(1, "Camera", excluded = true)))
         show(false, vm)
         rule.onNodeWithText("All your folders are hidden").assertIsDisplayed()
         rule.onNodeWithText("Show hidden folders").assertIsDisplayed()

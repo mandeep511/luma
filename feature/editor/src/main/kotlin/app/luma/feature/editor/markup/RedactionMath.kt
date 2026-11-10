@@ -46,8 +46,8 @@ class IntArraySampler(
 /**
  * Pixel redactions, resolution independent. Both the preview (from the screen-sized bitmap) and the
  * export (from a region decode of the original) compute a small *patch* for each
- * [app.luma.feature.editor.recipe.RedactStyle.Pixelate] / `Blur` node with these functions and
- * draw it over the node's rectangle, so the two agree up to sampling noise:
+ * [app.luma.feature.editor.recipe.RedactStyle.Pixelate] / `Blur` node with these functions and draw
+ * it over the node's rectangle, so the two agree up to sampling noise:
  * - **Pixelate**: one colour per block. Blocks are at least [PIXEL_BLOCK_OF_LONG_EDGE] of the long
  *   edge (so a thin line of text never keeps a readable row of blocks) and at most an eighth of the
  *   short side. The patch is exactly blocksX × blocksY pixels, drawn without filtering.
@@ -72,11 +72,13 @@ object RedactionMath {
         return node.w * l to node.h * l
     }
 
-    /** Local rectangle pixels (origin at the rectangle's top-left, axes along its sides) -> oriented. */
+    /**
+     * Local rectangle pixels (origin at the rectangle's top-left, axes along its sides) ->
+     * oriented.
+     */
     fun localToOriented(node: MarkupNode.Redact, srcW: Int, srcH: Int, out: Affine): Affine {
         val (w, h) = sidesPx(node, srcW, srcH)
-        return out
-            .reset()
+        return out.reset()
             .postTranslate(-w / 2f, -h / 2f)
             .postRotate(node.rotation)
             .postTranslate(node.cx * srcW, node.cy * srcH)
@@ -109,7 +111,10 @@ object RedactionMath {
 
     fun blockPx(node: MarkupNode.Redact, srcW: Int, srcH: Int): Float {
         val (w, h) = sidesPx(node, srcW, srcH)
-        return max(longEdge(srcW, srcH) * PIXEL_BLOCK_OF_LONG_EDGE, min(w, h) / PIXEL_BLOCKS_ON_SHORT_SIDE)
+        return max(
+                longEdge(srcW, srcH) * PIXEL_BLOCK_OF_LONG_EDGE,
+                min(w, h) / PIXEL_BLOCKS_ON_SHORT_SIDE,
+            )
             .coerceAtLeast(1e-3f)
     }
 
@@ -167,7 +172,10 @@ object RedactionMath {
                 }
                 val n = SUB * SUB
                 out[j * grid.width + i] =
-                    (0xFF shl 24) or ((r + n / 2) / n shl 16) or ((g + n / 2) / n shl 8) or ((b + n / 2) / n)
+                    (0xFF shl 24) or
+                        ((r + n / 2) / n shl 16) or
+                        ((g + n / 2) / n shl 8) or
+                        ((b + n / 2) / n)
             }
         }
         return out
@@ -218,7 +226,10 @@ object RedactionMath {
             for (k in 0 until len) {
                 val idx = if (horizontal) line * w + k else k * w + line
                 dst[idx] =
-                    (0xFF shl 24) or ((sr + n / 2) / n shl 16) or ((sg + n / 2) / n shl 8) or ((sb + n / 2) / n)
+                    (0xFF shl 24) or
+                        ((sr + n / 2) / n shl 16) or
+                        ((sg + n / 2) / n shl 8) or
+                        ((sb + n / 2) / n)
                 val add = at(k + r + 1)
                 val sub = at(k - r)
                 sr += ((add shr 16) and 0xFF) - ((sub shr 16) and 0xFF)

@@ -48,7 +48,9 @@ class OnboardingController(
         store.prefs.first { it != null }
     }
 
-    /** Call once prefs are loaded and the current grant is known (both read off the main thread). */
+    /**
+     * Call once prefs are loaded and the current grant is known (both read off the main thread).
+     */
     fun start(access: MediaAccessLevel) {
         if (step != OnboardingStep.Loading) return
         val prefs = store.prefs.value ?: return
@@ -109,8 +111,12 @@ class OnboardingController(
             it.copy(
                 everGranted = true,
                 lastOutcome =
-                    if (it.lastOutcome == AccessOutcome.Denied || it.lastOutcome == AccessOutcome.Blocked)
-                        if (access == MediaAccessLevel.Full) AccessOutcome.Full else AccessOutcome.Partial
+                    if (
+                        it.lastOutcome == AccessOutcome.Denied ||
+                            it.lastOutcome == AccessOutcome.Blocked
+                    )
+                        if (access == MediaAccessLevel.Full) AccessOutcome.Full
+                        else AccessOutcome.Partial
                     else it.lastOutcome,
             )
         }
@@ -120,7 +126,8 @@ class OnboardingController(
     fun isBlocked(): Boolean = store.prefs.value?.lastOutcome == AccessOutcome.Blocked
 
     /** What the limited-access card remembers (read once, when the card enters composition). */
-    fun limitedCardMemory(): LimitedCardMemory = store.prefs.value?.limitedCard ?: LimitedCardMemory()
+    fun limitedCardMemory(): LimitedCardMemory =
+        store.prefs.value?.limitedCard ?: LimitedCardMemory()
 
     /** The limited-access card's Not now (or Keep current selection). */
     fun dismissLimitedCard(todayEpochDay: Long) {
@@ -135,7 +142,9 @@ class OnboardingController(
             OnboardingEffect.MarkCompleted ->
                 store.update { it.copy(completed = true, installMarkerPresent = true) }
             OnboardingEffect.ClearRestoredConsents ->
-                store.update { it.copy(searchConsent = null, faceConsent = null, completed = false) }
+                store.update {
+                    it.copy(searchConsent = null, faceConsent = null, completed = false)
+                }
         }
     }
 }

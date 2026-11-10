@@ -1,6 +1,7 @@
 package app.luma.feature.people.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,10 +17,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -124,7 +123,8 @@ internal fun PeopleRootContent(
     var showHidden by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var selection by rememberSaveable(stateSaver = SelectionSaver) { mutableStateOf(persistentSetOf<Long>()) }
+    var selection by
+        rememberSaveable(stateSaver = SelectionSaver) { mutableStateOf(persistentSetOf<Long>()) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var mergeOpen by rememberSaveable { mutableStateOf(false) }
     var confirmOff by rememberSaveable { mutableStateOf(false) }
@@ -163,7 +163,12 @@ internal fun PeopleRootContent(
             when {
                 selectionMode ->
                     LumaSelectionTopBar(
-                        title = pluralStringResource(R.plurals.people_selected, selection.size, selection.size),
+                        title =
+                            pluralStringResource(
+                                R.plurals.people_selected,
+                                selection.size,
+                                selection.size,
+                            ),
                         onClose = { selection = persistentSetOf() },
                         closeContentDescription = stringResource(R.string.people_cancel_selection),
                     ) {
@@ -207,17 +212,28 @@ internal fun PeopleRootContent(
                 else ->
                     LumaTopAppBar(
                         title =
-                            stringResource(if (showHidden) R.string.people_hidden_title else R.string.people_title),
+                            stringResource(
+                                if (showHidden) R.string.people_hidden_title
+                                else R.string.people_title
+                            ),
                         onBack = if (showHidden) ({ showHidden = false }) else actions.onBack,
                         backContentDescription = stringResource(R.string.people_back),
                     ) {
                         if (consent == FaceGroupingConsent.Granted) {
-                            LumaIconButton(LumaIcons.Search, stringResource(R.string.people_search), onClick = {
-                                searching = true
-                            })
-                            LumaIconButton(LumaIcons.MoreVert, stringResource(R.string.people_more), onClick = {
-                                menuOpen = true
-                            })
+                            LumaIconButton(
+                                LumaIcons.Search,
+                                stringResource(R.string.people_search),
+                                onClick = {
+                                    searching = true
+                                },
+                            )
+                            LumaIconButton(
+                                LumaIcons.MoreVert,
+                                stringResource(R.string.people_more),
+                                onClick = {
+                                    menuOpen = true
+                                },
+                            )
                         }
                     }
             }
@@ -249,7 +265,8 @@ internal fun PeopleRootContent(
                                 } else actions.onOpenPerson(card)
                             },
                             onLongPress = { card ->
-                                if (!selectionMode) haptics.perform(view, LumaHapticEvent.SelectionStart)
+                                if (!selectionMode)
+                                    haptics.perform(view, LumaHapticEvent.SelectionStart)
                                 selection = selection.add(card.key)
                             },
                             onReview = actions.onReview,
@@ -260,22 +277,35 @@ internal fun PeopleRootContent(
                                     searching && query.isNotBlank() ->
                                         LumaStatePanel(
                                             kind = LumaStateKind.Empty,
-                                            title = stringResource(R.string.people_search_empty, query.trim()),
-                                            body = stringResource(R.string.people_search_empty_body),
+                                            title =
+                                                stringResource(
+                                                    R.string.people_search_empty,
+                                                    query.trim(),
+                                                ),
+                                            body =
+                                                stringResource(R.string.people_search_empty_body),
                                             icon = LumaIcons.Search,
                                         )
                                     showHidden ->
                                         LumaStatePanel(
                                             kind = LumaStateKind.Empty,
-                                            title = stringResource(R.string.people_hidden_empty_title),
-                                            body = stringResource(R.string.people_hidden_empty_body),
+                                            title =
+                                                stringResource(R.string.people_hidden_empty_title),
+                                            body =
+                                                stringResource(R.string.people_hidden_empty_body),
                                             icon = LumaIcons.People,
                                         )
                                     clustering ->
                                         LumaStatePanel(
                                             kind = LumaStateKind.Partial,
-                                            title = stringResource(R.string.people_clustering_first_title),
-                                            body = stringResource(R.string.people_clustering_first_body),
+                                            title =
+                                                stringResource(
+                                                    R.string.people_clustering_first_title
+                                                ),
+                                            body =
+                                                stringResource(
+                                                    R.string.people_clustering_first_body
+                                                ),
                                             material = CoverFrames,
                                             placement = LumaStatePlacement.LowerStart,
                                             modifier = Modifier.fillMaxSize(),
@@ -315,9 +345,13 @@ internal fun PeopleRootContent(
                         material = CoverFrames,
                         placement = LumaStatePlacement.LowerStart,
                         modifier =
-                            Modifier.fillMaxSize().padding(WindowInsets.navigationBars.asPaddingValues()),
+                            Modifier.fillMaxSize()
+                                .padding(WindowInsets.navigationBars.asPaddingValues()),
                         action = {
-                            LumaButton(stringResource(R.string.people_faces_off_primary), onClick = actions.onTurnOn)
+                            LumaButton(
+                                stringResource(R.string.people_faces_off_primary),
+                                onClick = actions.onTurnOn,
+                            )
                         },
                         secondaryAction =
                             if (consent == FaceGroupingConsent.NotAsked) {
@@ -358,7 +392,9 @@ internal fun PeopleRootContent(
             if (clustering) {
                 val paused = progress.value.paused
                 SheetRow(
-                    stringResource(if (paused) R.string.people_menu_resume else R.string.people_menu_pause),
+                    stringResource(
+                        if (paused) R.string.people_menu_resume else R.string.people_menu_pause
+                    ),
                     onClick = {
                         menuOpen = false
                         if (paused) actions.onResume() else actions.onPause()
@@ -385,7 +421,8 @@ internal fun PeopleRootContent(
             )
         }
 
-        val chosen = remember(selection, source) { source.filter { it.key in selection }.toImmutableList() }
+        val chosen =
+            remember(selection, source) { source.filter { it.key in selection }.toImmutableList() }
         MergeSheet(
             visible = mergeOpen,
             people = chosen,
@@ -476,24 +513,44 @@ private fun PeopleGrid(
             state = grid,
             modifier =
                 Modifier.fillMaxSize().onSizeChanged { size ->
-                    val inner = size.width - with(density) { (spec.outerInset * 2 + spec.gutter).roundToPx() }
+                    val inner =
+                        size.width -
+                            with(density) { (spec.outerInset * 2 + spec.gutter).roundToPx() }
                     val px = (inner / spec.columns).coerceAtLeast(0)
                     if (px != coverPx) coverPx = px
                 },
             contentPadding =
-                PaddingValues(start = spec.outerInset, end = spec.outerInset, top = 4.dp, bottom = bottom + 96.dp),
+                PaddingValues(
+                    start = spec.outerInset,
+                    end = spec.outerInset,
+                    top = 4.dp,
+                    bottom = bottom + 96.dp,
+                ),
             horizontalArrangement = Arrangement.spacedBy(spec.gutter),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (showStatus) {
-                item(key = KEY_STATUS, span = { GridItemSpan(maxLineSpan) }, contentType = TYPE_STATUS) {
+                item(
+                    key = KEY_STATUS,
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = TYPE_STATUS,
+                ) {
                     ClusteringLine(progress, onPause, onResume, Modifier.animateItem())
                 }
             }
             if (showReview) {
-                item(key = KEY_REVIEW, span = { GridItemSpan(maxLineSpan) }, contentType = TYPE_REVIEW) {
+                item(
+                    key = KEY_REVIEW,
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = TYPE_REVIEW,
+                ) {
                     LumaBanner(
-                        text = pluralStringResource(R.plurals.people_review_matches, reviewCount, reviewCount),
+                        text =
+                            pluralStringResource(
+                                R.plurals.people_review_matches,
+                                reviewCount,
+                                reviewCount,
+                            ),
                         icon = LumaIcons.People,
                         onClick = onReview,
                         modifier = Modifier.animateItem(),
@@ -521,7 +578,11 @@ private fun PeopleGrid(
             }
         }
         if (shown.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(top = if (showStatus || showReview) 72.dp else 0.dp)) { empty() }
+            Box(
+                Modifier.fillMaxSize().padding(top = if (showStatus || showReview) 72.dp else 0.dp)
+            ) {
+                empty()
+            }
         }
     }
 }
@@ -566,7 +627,10 @@ internal fun ClusteringLine(
                 }
             }
         }
-    val lead = remember(progress) { LumaStatusLead.Progress({ progress.value.fraction }, LumaProgressTone.Learning) }
+    val lead =
+        remember(progress) {
+            LumaStatusLead.Progress({ progress.value.fraction }, LumaProgressTone.Learning)
+        }
     val paused by remember(progress) { derivedStateOf { progress.value.paused } }
     LumaStatusLine(
         text = { text.value },
@@ -581,12 +645,14 @@ internal fun ClusteringLine(
     )
 }
 
-private fun PersistentSet<Long>.toggle(id: Long): PersistentSet<Long> = if (id in this) remove(id) else add(id)
+private fun PersistentSet<Long>.toggle(id: Long): PersistentSet<Long> =
+    if (id in this) remove(id) else add(id)
 
 private val SelectionSaver: Saver<PersistentSet<Long>, LongArray> =
     Saver(save = { it.toLongArray() }, restore = { it.toList().toPersistentSet() })
 
-internal val CoverFrames = LumaStateMaterial.Frames(cells = 4, columns = 2, shape = FrameShape.Cover)
+internal val CoverFrames =
+    LumaStateMaterial.Frames(cells = 4, columns = 2, shape = FrameShape.Cover)
 
 internal const val NO_ID = Long.MIN_VALUE
 private const val MERGE_GLIDE_MS = 300L

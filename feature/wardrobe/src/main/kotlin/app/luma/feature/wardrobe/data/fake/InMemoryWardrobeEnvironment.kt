@@ -19,7 +19,6 @@ import app.luma.feature.wardrobe.data.WardrobeMediaLookup
 import app.luma.feature.wardrobe.data.WardrobePickers
 import app.luma.feature.wardrobe.data.WardrobePrefs
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.util.concurrent.atomic.AtomicLong
@@ -31,14 +30,11 @@ import kotlinx.coroutines.flow.update
 
 /**
  * The whole wardrobe world in memory: sample items and outfits, a reference store, two online
- * providers and the on-device row. Bound in the app graph until :core:data implements the
- * contracts (WIRING.md); also the test and screenshot environment.
+ * providers and the on-device row. Bound in the app graph until :core:data implements the contracts
+ * (WIRING.md); also the test and screenshot environment.
  */
 @SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class)
-class InMemoryWardrobeEnvironment
-@Inject
-constructor() : WardrobeEnvironment {
+class InMemoryWardrobeEnvironment @Inject constructor() : WardrobeEnvironment {
     override val prefs: FakeWardrobePrefs = FakeWardrobePrefs()
     override val media: WardrobeMediaLookup = SampleMediaLookup
     override val queue: FakePreviewQueue = FakePreviewQueue(prefs.queueOnWifiOnly)
@@ -120,10 +116,21 @@ class FakePreviewQueue(private val wifiOnly: StateFlow<Boolean>) : PreviewQueue 
 
     override fun observe(): Flow<List<QueuedPreview>> = items.asStateFlow()
 
-    override suspend fun enqueue(title: String, plan: GenPlan, candidate: GenCandidate): Outcome<String> {
+    override suspend fun enqueue(
+        title: String,
+        plan: GenPlan,
+        candidate: GenCandidate,
+    ): Outcome<String> {
         val id = "queued-${ids.incrementAndGet()}"
         items.update {
-            it + QueuedPreview(id, plan.request.outfitId, title, candidate.providerName, wifiOnly.value)
+            it +
+                QueuedPreview(
+                    id,
+                    plan.request.outfitId,
+                    title,
+                    candidate.providerName,
+                    wifiOnly.value,
+                )
         }
         return Outcome.Success(id)
     }

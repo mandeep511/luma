@@ -45,7 +45,10 @@ internal fun LazyListScope.errorsTab(state: DiagnosticsState, controller: Diagno
 @Composable
 private fun ProcessChips(state: DiagnosticsState, controller: DiagnosticsController) {
     val p = state.errorProcess
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         listOf("App and ML", "App", "ML process").forEachIndexed { i, l ->
             LumaFilterChip(l, p == i, { controller.setErrorProcess(i) })
         }
@@ -56,15 +59,32 @@ private fun ProcessChips(state: DiagnosticsState, controller: DiagnosticsControl
 private fun ExitsSlot(state: DiagnosticsState) {
     val v = state.exits
     if (v.gate != Gate.Open) {
-        LumaText(v.emptyText.ifEmpty { DiagCopy.NO_DATA }, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+        LumaText(
+            v.emptyText.ifEmpty { DiagCopy.NO_DATA },
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+        )
         return
     }
     Column {
         v.rows.forEach { r ->
-            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                LumaText(r.label, style = LumaTheme.typography.body, modifier = Modifier.weight(1f), maxLines = 1)
+            Row(
+                Modifier.fillMaxWidth().height(40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LumaText(
+                    r.label,
+                    style = LumaTheme.typography.body,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
                 MiniBars(r.series, r.unexpected)
-                LumaText(r.total, style = LumaTheme.typography.bodyNumeric, modifier = Modifier.padding(start = 12.dp), maxLines = 1)
+                LumaText(
+                    r.total,
+                    style = LumaTheme.typography.bodyNumeric,
+                    modifier = Modifier.padding(start = 12.dp),
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -74,7 +94,11 @@ private fun ExitsSlot(state: DiagnosticsState) {
 private fun CrashesSlot(state: DiagnosticsState, controller: DiagnosticsController) {
     val v = state.crashes
     if (v.gate != Gate.Open) {
-        LumaText("Nothing crashed in this range", style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+        LumaText(
+            "Nothing crashed in this range",
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+        )
         return
     }
     Column {
@@ -121,12 +145,22 @@ internal fun LazyListScope.storageTab(
 private fun DiskSlot(state: DiagnosticsState) {
     val s = state.storage
     Column {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             HeroNumber(s.usedText)
             CaptionLeaf(s.capText)
         }
-        MeterRow(MeterData("Used", s.usedText, s.ratio, tick = s.tick, note = "Cleanup starts at 7 MiB"))
-        if (s.pausedNotice.isNotEmpty()) LumaText(s.pausedNotice, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+        MeterRow(
+            MeterData("Used", s.usedText, s.ratio, tick = s.tick, note = "Cleanup starts at 7 MiB")
+        )
+        if (s.pausedNotice.isNotEmpty())
+            LumaText(
+                s.pausedNotice,
+                style = LumaTheme.typography.body,
+                color = LumaTheme.colors.contentSecondary,
+            )
         Spacer(Modifier.height(8.dp))
         DataTable(s.tiers)
         if (state.deleted) CaptionLeaf("Telemetry was deleted")
@@ -148,7 +182,10 @@ private fun LevelSlot(state: DiagnosticsState, controller: DiagnosticsController
                 title = Level.name(l),
                 selected = level == l,
                 onClick = { if (l == Level.OFF) confirmOff = true else controller.setLevel(l) },
-                supporting = if (l == Level.DEBUG && state.storage.debugCountdown.isNotEmpty()) "$desc ${state.storage.debugCountdown}" else desc,
+                supporting =
+                    if (l == Level.DEBUG && state.storage.debugCountdown.isNotEmpty())
+                        "$desc ${state.storage.debugCountdown}"
+                    else desc,
             )
         }
     }
@@ -187,7 +224,8 @@ private fun CaptureSlot(state: DiagnosticsState, controller: DiagnosticsControll
     val text =
         when (c) {
             CaptureUi.Unsupported -> "Needs Android 15 or newer."
-            CaptureUi.Idle -> "Records a system trace for about 10 seconds. Use the app while it runs."
+            CaptureUi.Idle ->
+                "Records a system trace for about 10 seconds. Use the app while it runs."
             CaptureUi.Busy -> "Capturing. Use the app now."
             CaptureUi.Done -> "Saved. ${state.captureCount} of 2 captures stored."
             CaptureUi.Failed -> "The capture failed. Try again."
@@ -201,20 +239,31 @@ private fun CaptureSlot(state: DiagnosticsState, controller: DiagnosticsControll
             enabled = c == CaptureUi.Idle || c == CaptureUi.Done || c == CaptureUi.Failed,
             loading = c == CaptureUi.Busy,
         )
-        LumaText(text, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary, modifier = Modifier.padding(top = 4.dp))
+        LumaText(
+            text,
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
 @Composable
 private fun DeleteSlot(state: DiagnosticsState, controller: DiagnosticsController) {
     var confirm by remember { mutableStateOf(false) }
-    LumaButton("Delete telemetry", { confirm = true }, style = LumaButtonStyle.Secondary, size = LumaButtonSize.Compact)
+    LumaButton(
+        "Delete telemetry",
+        { confirm = true },
+        style = LumaButtonStyle.Secondary,
+        size = LumaButtonSize.Compact,
+    )
     if (confirm) {
         LumaDialog(
             title = "Delete telemetry?",
             confirmLabel = "Delete",
             destructive = true,
-            body = "This removes ${state.storage.usedText} of recorded history. Recording continues afterwards, and this cannot be undone.",
+            body =
+                "This removes ${state.storage.usedText} of recorded history. Recording continues afterwards, and this cannot be undone.",
             onConfirm = {
                 controller.deleteTelemetry()
                 confirm = false

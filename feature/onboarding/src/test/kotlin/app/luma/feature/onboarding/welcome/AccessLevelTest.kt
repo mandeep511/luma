@@ -34,8 +34,14 @@ class AccessLevelTest {
 
     @Test
     fun api33_needsImagesAndVideo() {
-        assertEquals(MediaAccessLevel.Full, accessLevelFrom(mapOf(images to true, video to true), 33))
-        assertEquals(MediaAccessLevel.None, accessLevelFrom(mapOf(images to false, video to false), 33))
+        assertEquals(
+            MediaAccessLevel.Full,
+            accessLevelFrom(mapOf(images to true, video to true), 33),
+        )
+        assertEquals(
+            MediaAccessLevel.None,
+            accessLevelFrom(mapOf(images to false, video to false), 33),
+        )
         // USER_SELECTED doesn't exist below 34.
         assertEquals(MediaAccessLevel.None, accessLevelFrom(mapOf(selected to true), 33))
     }
@@ -44,7 +50,10 @@ class AccessLevelTest {
     fun api32_readsExternalStorage() {
         val storage = Manifest.permission.READ_EXTERNAL_STORAGE
         assertEquals(MediaAccessLevel.Full, accessLevelFrom(mapOf(storage to true), 32))
-        assertEquals(MediaAccessLevel.None, accessLevelFrom(mapOf(storage to false, location to true), 32))
+        assertEquals(
+            MediaAccessLevel.None,
+            accessLevelFrom(mapOf(storage to false, location to true), 32),
+        )
     }
 
     @Test

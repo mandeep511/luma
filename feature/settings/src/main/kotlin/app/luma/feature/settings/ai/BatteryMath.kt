@@ -19,8 +19,7 @@ object BatteryMath {
     fun detentOf(fraction: Float): Int = snap(fraction * 100f)
 
     /** Nearest detent for a percent value. */
-    fun snap(percent: Float): Int =
-        ((percent / STEP).roundToInt() * STEP).coerceIn(MIN, MAX)
+    fun snap(percent: Float): Int = ((percent / STEP).roundToInt() * STEP).coerceIn(MIN, MAX)
 
     fun fractionOf(percent: Int): Float = percent.coerceIn(0, 100) / 100f
 
@@ -46,7 +45,9 @@ object BatteryMath {
         }
     }
 
-    /** Splits a sentence into its content part and its secondary rest ("…50%" / ", then waits…"). */
+    /**
+     * Splits a sentence into its content part and its secondary rest ("…50%" / ", then waits…").
+     */
     fun splitSentence(s: String): Pair<String, String> {
         val comma = s.indexOf(", ")
         val dot = s.indexOf(". ")

@@ -44,7 +44,8 @@ class Series(val values: FloatArray) {
     val isEmpty: Boolean
         get() = values.isEmpty()
 
-    override fun equals(other: Any?): Boolean = other is Series && values.contentEquals(other.values)
+    override fun equals(other: Any?): Boolean =
+        other is Series && values.contentEquals(other.values)
 
     override fun hashCode(): Int = values.contentHashCode()
 
@@ -80,7 +81,13 @@ data class RangeBarData(
     val status: Status = Status.None,
 )
 
-@Immutable data class Seg(val label: String, val valueText: String, val fraction: Float, val emphasis: Boolean = false)
+@Immutable
+data class Seg(
+    val label: String,
+    val valueText: String,
+    val fraction: Float,
+    val emphasis: Boolean = false,
+)
 
 @Immutable
 data class TableData(
@@ -151,7 +158,11 @@ data class IndexingData(
 )
 
 @Immutable
-data class FooterData(val levelText: String = "", val bytesText: String = "", val levelOff: Boolean = false)
+data class FooterData(
+    val levelText: String = "",
+    val bytesText: String = "",
+    val levelOff: Boolean = false,
+)
 
 // ---- Frames ------------------------------------------------------------------------------------
 
@@ -174,7 +185,12 @@ data class HistogramView(
 )
 
 @Immutable
-data class MultipleData(val label: String, val series: Series, val valueText: String, val deadline: Float)
+data class MultipleData(
+    val label: String,
+    val series: Series,
+    val valueText: String,
+    val deadline: Float,
+)
 
 @Immutable
 data class PhasesData(
@@ -196,16 +212,28 @@ data class TiersData(
 )
 
 @Immutable
-data class MeterListData(val gate: Gate = Gate.NoData, val meters: ImmutableList<MeterData> = persistentListOf())
+data class MeterListData(
+    val gate: Gate = Gate.NoData,
+    val meters: ImmutableList<MeterData> = persistentListOf(),
+)
 
 @Immutable
-data class BarListData(val gate: Gate = Gate.NoData, val bars: ImmutableList<RangeBarData> = persistentListOf())
+data class BarListData(
+    val gate: Gate = Gate.NoData,
+    val bars: ImmutableList<RangeBarData> = persistentListOf(),
+)
 
 @Immutable
-data class TileGridData(val gate: Gate = Gate.NoData, val tiles: ImmutableList<TileData> = persistentListOf())
+data class TileGridData(
+    val gate: Gate = Gate.NoData,
+    val tiles: ImmutableList<TileData> = persistentListOf(),
+)
 
 @Immutable
-data class TableSlot(val gate: Gate = Gate.NoData, val table: TableData = TableData(persistentListOf(), persistentListOf()))
+data class TableSlot(
+    val gate: Gate = Gate.NoData,
+    val table: TableData = TableData(persistentListOf(), persistentListOf()),
+)
 
 // ---- ML ----------------------------------------------------------------------------------------
 
@@ -213,13 +241,25 @@ data class TableSlot(val gate: Gate = Gate.NoData, val table: TableData = TableD
 data class ResidencyRow(val name: String, val notches: Int, val state: String, val mib: String)
 
 @Immutable
-data class ResidencyData(val gate: Gate = Gate.NoData, val rows: ImmutableList<ResidencyRow> = persistentListOf())
+data class ResidencyData(
+    val gate: Gate = Gate.NoData,
+    val rows: ImmutableList<ResidencyRow> = persistentListOf(),
+)
 
 @Immutable
-data class QueueRow(val cls: Int, val name: String, val count: String, val fraction: Float, val note: String)
+data class QueueRow(
+    val cls: Int,
+    val name: String,
+    val count: String,
+    val fraction: Float,
+    val note: String,
+)
 
 @Immutable
-data class QueueData(val gate: Gate = Gate.NoData, val rows: ImmutableList<QueueRow> = persistentListOf())
+data class QueueData(
+    val gate: Gate = Gate.NoData,
+    val rows: ImmutableList<QueueRow> = persistentListOf(),
+)
 
 // ---- Errors ------------------------------------------------------------------------------------
 
@@ -249,7 +289,10 @@ data class CrashRowData(
 )
 
 @Immutable
-data class CrashesView(val gate: Gate = Gate.NoData, val rows: ImmutableList<CrashRowData> = persistentListOf())
+data class CrashesView(
+    val gate: Gate = Gate.NoData,
+    val rows: ImmutableList<CrashRowData> = persistentListOf(),
+)
 
 @Immutable data class CrashDetail(val title: String, val meta: String, val text: String)
 

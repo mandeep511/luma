@@ -70,7 +70,8 @@ fun SetupContent(c: SetupController, nav: WardrobeNavigator, modifier: Modifier 
             LumaText(
                 "Whose clothes?",
                 style = LumaTheme.typography.display,
-                modifier = Modifier.padding(horizontal = margin, vertical = 8.dp).semantics { heading() },
+                modifier =
+                    Modifier.padding(horizontal = margin, vertical = 8.dp).semantics { heading() },
             )
             WhoRow(c)
             if (c.consent != FaceGroupingConsent.Granted) {
@@ -104,8 +105,14 @@ private fun Section(text: String) {
     LumaText(
         text,
         style = LumaTheme.typography.section,
-        modifier = Modifier.padding(start = LumaTheme.spacing.screenMargin, end = LumaTheme.spacing.screenMargin, top = 20.dp, bottom = 8.dp)
-            .semantics { heading() },
+        modifier =
+            Modifier.padding(
+                    start = LumaTheme.spacing.screenMargin,
+                    end = LumaTheme.spacing.screenMargin,
+                    top = 20.dp,
+                    bottom = 8.dp,
+                )
+                .semantics { heading() },
     )
 }
 
@@ -117,7 +124,12 @@ private fun WhoRow(c: SetupController) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (p in c.people) {
-            PersonChoice(p, selected = p.id == c.person, onClick = { c.choosePerson(p.id) }, modifier = Modifier.weight(1f))
+            PersonChoice(
+                p,
+                selected = p.id == c.person,
+                onClick = { c.choosePerson(p.id) },
+                modifier = Modifier.weight(1f),
+            )
         }
         ManualChoice(
             selected = c.manual,
@@ -132,7 +144,12 @@ private fun WhoRow(c: SetupController) {
 }
 
 @Composable
-private fun ChoiceCard(selected: Boolean, onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+private fun ChoiceCard(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
     val colors = LumaTheme.colors
     val shape = LumaTheme.shapes.card
     Box(
@@ -146,7 +163,10 @@ private fun ChoiceCard(selected: Boolean, onClick: () -> Unit, modifier: Modifie
         content()
         if (selected) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).background(colors.surface, LumaTheme.shapes.circle),
+                Modifier.align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(26.dp)
+                    .background(colors.surface, LumaTheme.shapes.circle),
                 contentAlignment = Alignment.Center,
             ) {
                 LumaIcon(LumaIcons.Check, "Selected", tint = colors.content, size = 16.dp)
@@ -178,7 +198,11 @@ private fun ManualChoice(selected: Boolean, onClick: () -> Unit, modifier: Modif
         ) {
             LumaIcon(LumaIcons.PersonAdd, null, size = 30.dp)
             Spacer(Modifier.height(10.dp))
-            LumaText("Choose manually", style = LumaTheme.typography.controlRegular, textAlign = TextAlign.Center)
+            LumaText(
+                "Choose manually",
+                style = LumaTheme.typography.controlRegular,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -190,10 +214,18 @@ private fun ScopeRow(c: SetupController) {
         title = c.scopeTitle,
         supporting = if (c.photos == null && c.person != null) "Any photo they appear in" else null,
         leading = {
-            LumaImage(images.source(c.examples.firstOrNull()), Modifier.size(width = 72.dp, height = 56.dp))
+            LumaImage(
+                images.source(c.examples.firstOrNull()),
+                Modifier.size(width = 72.dp, height = 56.dp),
+            )
         },
         trailing = {
-            LumaButton("Change", onClick = c::choosePhotos, style = LumaButtonStyle.Secondary, size = LumaButtonSize.Compact)
+            LumaButton(
+                "Change",
+                onClick = c::choosePhotos,
+                style = LumaButtonStyle.Secondary,
+                size = LumaButtonSize.Compact,
+            )
         },
     )
 }
@@ -203,11 +235,18 @@ private fun Examples(c: SetupController) {
     val images = LocalWardrobeImages.current
     val margin = LumaTheme.spacing.screenMargin
     val gutter = LumaTheme.layout.evidenceStrip.gutter
-    Column(Modifier.padding(horizontal = margin), verticalArrangement = Arrangement.spacedBy(gutter)) {
+    Column(
+        Modifier.padding(horizontal = margin),
+        verticalArrangement = Arrangement.spacedBy(gutter),
+    ) {
         c.examples.chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(gutter)) {
                 row.forEach { id ->
-                    LumaImage(images.source(id), Modifier.weight(1f).aspectRatio(0.78f), shape = LumaTheme.shapes.gridTile)
+                    LumaImage(
+                        images.source(id),
+                        Modifier.weight(1f).aspectRatio(0.78f),
+                        shape = LumaTheme.shapes.gridTile,
+                    )
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }

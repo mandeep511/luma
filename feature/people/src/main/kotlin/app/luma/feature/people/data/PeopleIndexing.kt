@@ -20,8 +20,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * Face pass progress for the `people_clustering` status line. Coarse by contract (whole photos,
- * at most about 4 Hz), so a leaf can read it directly.
+ * Face pass progress for the `people_clustering` status line. Coarse by contract (whole photos, at
+ * most about 4 Hz), so a leaf can read it directly.
  */
 @Immutable
 data class FaceIndexProgress(
@@ -52,13 +52,16 @@ interface PeopleIndexing {
 }
 
 /**
- * The real adapter over `:core:data`'s indexing contracts. Not contributed yet because nothing binds
- * [IndexingStatusSource] / [IndexingControl] today; see WIRING.md for the one-line swap.
+ * The real adapter over `:core:data`'s indexing contracts. Not contributed yet because nothing
+ * binds [IndexingStatusSource] / [IndexingControl] today; see WIRING.md for the one-line swap.
  */
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
 class StatusPeopleIndexing(
     status: IndexingStatusSource,
     private val control: IndexingControl,
-    scope: CoroutineScope,
+    @app.luma.core.common.ApplicationScope scope: CoroutineScope,
 ) : PeopleIndexing {
     override val faces: StateFlow<FaceIndexProgress> =
         status.status
@@ -81,14 +84,13 @@ class StatusPeopleIndexing(
 }
 
 /**
- * Stand-in until the indexing runtime is bound: the face pass is complete. Tests drive
- * [progress] directly to exercise `people_clustering`.
+ * Stand-in until the indexing runtime is bound: the face pass is complete. Tests drive [progress]
+ * directly to exercise `people_clustering`.
  *
  * TODO-move: replace with [StatusPeopleIndexing] once `IndexingStatusSource` has a binding.
  */
 @Inject
 @SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class)
 class FakePeopleIndexing : PeopleIndexing {
     val progress = MutableStateFlow(FaceIndexProgress.Complete)
 

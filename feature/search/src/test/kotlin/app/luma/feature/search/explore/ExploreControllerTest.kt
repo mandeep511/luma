@@ -2,6 +2,7 @@ package app.luma.feature.search.explore
 
 import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.SpaceId
+import app.luma.feature.search.controllerScope
 import app.luma.feature.search.data.FakeExploreRepository
 import app.luma.feature.search.data.FakeSearchPeopleDirectory
 import app.luma.feature.search.data.PreviewLookup
@@ -18,6 +19,20 @@ class ExploreControllerTest {
     private val lookup = PreviewLookup { id -> PreviewRef(id, "content://test/${id.value}", 1L, 0) }
 
     @Test
+    fun emptySpaceChoiceOpensSetupWithoutCreatingSyntheticCard() = runTest {
+        val c = ExploreController(FakeExploreRepository(emptyList()), FakeSearchPeopleDirectory(), lookup, controllerScope())
+        c.start()
+        advanceUntilIdle()
+        c.addSheetOpen = true
+        var opened: ExploreSpaceKind? = null
+        c.chooseSpace(ExploreSpaceKind.People) { opened = it }
+        advanceUntilIdle()
+        assertEquals(ExploreSpaceKind.People, opened)
+        assertTrue(!c.addSheetOpen)
+        assertTrue(c.spaces.isEmpty())
+    }
+
+    @Test
     fun rows_pairHalfWidthSpaces_keepOrder() {
         val rows = ExploreRow.of(FakeExploreRepository.defaultSpaces())
         assertEquals(3, rows.size)
@@ -30,7 +45,13 @@ class ExploreControllerTest {
 
     @Test
     fun loads_resolvesPreviews_andOffersOnlyMissingKinds() = runTest {
-        val c = ExploreController(FakeExploreRepository(), FakeSearchPeopleDirectory(), lookup, backgroundScope)
+        val c =
+            ExploreController(
+                FakeExploreRepository(),
+                FakeSearchPeopleDirectory(),
+                lookup,
+                controllerScope(),
+            )
         c.start()
         advanceUntilIdle()
         assertTrue(c.loaded)
@@ -43,7 +64,13 @@ class ExploreControllerTest {
 
     @Test
     fun move_reordersPinned_add_appends_remove_drops() = runTest {
-        val c = ExploreController(FakeExploreRepository(), FakeSearchPeopleDirectory(), lookup, backgroundScope)
+        val c =
+            ExploreController(
+                FakeExploreRepository(),
+                FakeSearchPeopleDirectory(),
+                lookup,
+                controllerScope(),
+            )
         c.start()
         advanceUntilIdle()
         c.move(SpaceId("collections"), -1)

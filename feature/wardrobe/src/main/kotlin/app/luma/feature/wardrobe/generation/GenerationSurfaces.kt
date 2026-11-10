@@ -3,9 +3,9 @@ package app.luma.feature.wardrobe.generation
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -59,9 +59,9 @@ import kotlinx.coroutines.launch
 private const val GLINT_LAP_MILLIS = 1_600
 
 /**
- * The run's quiet surfaces under the canvas: the per-request indicator with progress while
- * running, the recovery panel after a failure, and the queued chip. Reads [GenerationController.run]
- * here, so a phase change recomposes this block only; the progress itself is read in the ring's draw.
+ * The run's quiet surfaces under the canvas: the per-request indicator with progress while running,
+ * the recovery panel after a failure, and the queued chip. Reads [GenerationController.run] here,
+ * so a phase change recomposes this block only; the progress itself is read in the ring's draw.
  */
 @Composable
 fun GenerationStatus(
@@ -71,17 +71,23 @@ fun GenerationStatus(
     modifier: Modifier = Modifier,
 ) {
     when (val r = c.run) {
-        is RunState.Running ->
-            if (c.progressVisible) RunningLine(c, modifier)
-        is RunState.Failed -> FailedPanel(r, onRecovery = { if (!c.perform(it)) onRecovery(it) }, modifier = modifier)
+        is RunState.Running -> if (c.progressVisible) RunningLine(c, modifier)
+        is RunState.Failed ->
+            FailedPanel(r, onRecovery = { if (!c.perform(it)) onRecovery(it) }, modifier = modifier)
         else -> {
             val q = c.queued
             if (q != null) {
                 LumaStatusLine(
-                    text = AnnotatedString(if (q.waitingForWifi) "Preview queued · waits for Wi-Fi" else "Preview queued · sends when you're online"),
+                    text =
+                        AnnotatedString(
+                            if (q.waitingForWifi) "Preview queued · waits for Wi-Fi"
+                            else "Preview queued · sends when you're online"
+                        ),
                     lead = remember { LumaStatusLead.Glyph(LumaIcons.Clock) },
                     modifier = modifier,
-                    action = { LumaLinkButton("Change", onClick = { onOpenSettings("gen.queue_network") }) },
+                    action = {
+                        LumaLinkButton("Change", onClick = { onOpenSettings("gen.queue_network") })
+                    },
                     onDismiss = c::cancelQueued,
                     dismissLabel = "Cancel queued preview",
                 )
@@ -102,7 +108,9 @@ private fun RunningLine(c: GenerationController, modifier: Modifier) {
                 when {
                     r == null -> ""
                     r.slow -> "Still working. This can take a minute."
-                    r.phase == RunPhase.Working -> c.stage?.let { "$it · ${r.providerName}" } ?: "Making your preview · ${r.providerName}"
+                    r.phase == RunPhase.Working ->
+                        c.stage?.let { "$it · ${r.providerName}" }
+                            ?: "Making your preview · ${r.providerName}"
                     else -> r.indicator
                 }
             )
@@ -117,7 +125,11 @@ private fun RunningLine(c: GenerationController, modifier: Modifier) {
 
 @Composable
 private fun FailedPanel(r: RunState.Failed, onRecovery: (Recovery) -> Unit, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp)) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp)
+    ) {
         LumaText(r.message, style = LumaTheme.typography.title)
         LumaText(
             "Your collage is unchanged.",
@@ -133,7 +145,9 @@ private fun FailedPanel(r: RunState.Failed, onRecovery: (Recovery) -> Unit, modi
                 LumaButton(
                     a.label,
                     onClick = { onRecovery(a) },
-                    style = if (i == 0 && a != Recovery.Dismiss) LumaButtonStyle.Secondary else LumaButtonStyle.Text,
+                    style =
+                        if (i == 0 && a != Recovery.Dismiss) LumaButtonStyle.Secondary
+                        else LumaButtonStyle.Text,
                     size = LumaButtonSize.Compact,
                 )
             }
@@ -146,7 +160,12 @@ private fun FailedPanel(r: RunState.Failed, onRecovery: (Recovery) -> Unit, modi
  * and the collage settles from full strength to 35% between 40% and 100% of progress. Both are read
  * in draw/layer lambdas only. Reduced motion: no glint, no fade (the status line carries it).
  */
-fun Modifier.generating(active: Boolean, progress: () -> Float, glint: () -> Float, color: Color): Modifier =
+fun Modifier.generating(
+    active: Boolean,
+    progress: () -> Float,
+    glint: () -> Float,
+    color: Color,
+): Modifier =
     if (!active) this
     else
         this.graphicsLayer {
@@ -155,7 +174,10 @@ fun Modifier.generating(active: Boolean, progress: () -> Float, glint: () -> Flo
             }
             .drawWithCache {
                 val r = 16.dp.toPx()
-                val path = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))) }
+                val path =
+                    Path().apply {
+                        addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
+                    }
                 val measure = PathMeasure().apply { setPath(path, false) }
                 val length = measure.length
                 val radius = 28.dp.toPx()

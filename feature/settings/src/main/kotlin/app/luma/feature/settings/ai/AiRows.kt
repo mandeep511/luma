@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
@@ -36,10 +37,12 @@ import app.luma.feature.settings.ui.SettingRow
 import app.luma.feature.settings.ui.changedState
 import app.luma.feature.settings.ui.state
 import app.luma.feature.settings.ui.subtitleState
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** Custom rows for the AI & search pages, by registry id. */
@@ -49,9 +52,10 @@ internal val aiRows: Map<String, CustomRow> =
         "ai.battery_floor" to { d, c, _ -> BatteryThresholdRow(d.label, c) },
         "ai.finish_now" to { d, c, a -> FinishNowRow(d, c, a) },
         "ai.this_is_me" to { d, c, a -> ThisIsMeRow(d, c, a) },
-        "ai.hidden_people" to { d, c, a ->
-            CommandRow(d, c, a, onClick = { c.env.ai.openHiddenPeople() }, chevron = true)
-        },
+        "ai.hidden_people" to
+            { d, c, a ->
+                CommandRow(d, c, a, onClick = { c.env.ai.openHiddenPeople() }, chevron = true)
+            },
         "ai.delete_faces" to { d, c, a -> DeleteFacesRow(d, c, a) },
         "ai.models_list" to { _, c, _ -> ModelsList(c) },
     )
@@ -66,10 +70,15 @@ internal val aiPageBodies: Map<String, PageBody> = emptyMap()
  * three text leaves read the sampled facts themselves, so nothing above them recomposes.
  */
 @OptIn(FlowPreview::class)
+private fun sampledIndexing(c: SettingsController, periodMillis: Long): StateFlow<IndexingFacts> =
+    c.env.facts.indexing
+        .sample(periodMillis)
+        .distinctUntilChanged()
+        .stateIn(c.scope, SharingStarted.WhileSubscribed(), c.env.facts.indexing.value)
+
 @Composable
 private fun ReadinessHeader(c: SettingsController) {
-    val facts = remember { c.env.facts.indexing.sample(250.milliseconds) }
-        .collectAsState(c.env.facts.indexing.value)
+    val facts = remember(c) { sampledIndexing(c, 250) }.collectAsStateWithLifecycle()
     val enabled = c.state(SettingKeys.AiUnderstandEnabled)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -121,7 +130,11 @@ private fun StateLine(enabled: State<Boolean>, facts: State<IndexingFacts>) {
             f.waitingForCharger -> "${SettingsCopy.count(f.left)} left · waiting for a charger"
             else -> "${SettingsCopy.count(f.left)} left · working when you're not using Gallery"
         }
-    LumaText(text, style = LumaTheme.typography.bodyNumeric, color = LumaTheme.colors.contentSecondary)
+    LumaText(
+        text,
+        style = LumaTheme.typography.bodyNumeric,
+        color = LumaTheme.colors.contentSecondary,
+    )
 }
 
 // ---- Battery ----------------------------------------------------------------------------------
@@ -132,10 +145,7 @@ private fun BatteryThresholdRow(label: String, c: SettingsController) {
     val floor by c.state(SettingKeys.AiBatteryFloor)
     val chargingOnly by c.state(SettingKeys.AiChargingOnly)
     // Sampled at 1 Hz and de-duplicated: the control recomposes on coarse changes only.
-    val facts by remember {
-        c.env.facts.indexing.sample(1_000.milliseconds).distinctUntilChanged()
-    }
-        .collectAsState(c.env.facts.indexing.value)
+    val facts by remember(c) { sampledIndexing(c, 1_000) }.collectAsStateWithLifecycle()
     val state =
         remember(floor, chargingOnly, facts) {
             BatteryState(
@@ -163,7 +173,8 @@ private fun FinishNowRow(
         arg,
         onClick = {
             c.scope.launch {
-                if (!c.env.ai.finishNow()) c.message("Finish now needs a charger. Plug in and try again.")
+                if (!c.env.ai.finishNow())
+                    c.message("Finish now needs a charger. Plug in and try again.")
                 else c.message("Finishing now. Progress shows in your notifications.")
             }
         },
@@ -187,7 +198,7 @@ private fun ThisIsMeRow(
         onClick = {
             val people = c.env.ai.people.value
             c.showSheet(d.label) { dismiss ->
-                val current = c.observe(SettingKeys.AiThisIsMe).value
+                val current by c.state(SettingKeys.AiThisIsMe)
                 PersonChoice("Not chosen", current == null) {
                     c.set(SettingKeys.AiThisIsMe, null)
                     dismiss()
@@ -298,4 +309,3 @@ private fun ModelsList(c: SettingsController) {
         }
     }
 }
-

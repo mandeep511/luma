@@ -82,7 +82,9 @@ class AndroidOnboardingStore(
             everGranted = p.getBoolean(K_EVER_GRANTED, false),
             denialCount = p.getInt(K_DENIALS, 0),
             lastOutcome =
-                p.getString(K_OUTCOME, null)?.let { n -> AccessOutcome.entries.firstOrNull { it.name == n } },
+                p.getString(K_OUTCOME, null)?.let { n ->
+                    AccessOutcome.entries.firstOrNull { it.name == n }
+                },
             limitedCard =
                 LimitedCardMemory(
                     dismissedAtEpochDay = p.getLong(K_CARD_DAY, LimitedCardMemory.NEVER_DISMISSED),
@@ -97,20 +99,26 @@ class AndroidOnboardingStore(
     }
 
     private fun save(v: OnboardingPrefs) {
-        sp().edit().apply {
-            putBoolean(K_COMPLETED, v.completed)
-            putLong(K_VERSION, v.lastVersionCode)
-            putBoolean(K_EVER_GRANTED, v.everGranted)
-            putInt(K_DENIALS, v.denialCount)
-            if (v.lastOutcome == null) remove(K_OUTCOME) else putString(K_OUTCOME, v.lastOutcome.name)
-            putLong(K_CARD_DAY, v.limitedCard.dismissedAtEpochDay)
-            putInt(K_CARD_COUNT, v.limitedCard.dismissCount)
-            putBoolean(K_INVITE_SHOWN, v.aiInviteShown)
-            v.searchConsent.let { if (it == null) remove(K_SEARCH) else putBoolean(K_SEARCH, it) }
-            v.faceConsent.let { if (it == null) remove(K_FACES) else putBoolean(K_FACES, it) }
-            putBoolean(K_READY, v.readyDelivered)
-            putBoolean(K_DONE, v.doneDelivered)
-        }.apply()
+        sp()
+            .edit()
+            .apply {
+                putBoolean(K_COMPLETED, v.completed)
+                putLong(K_VERSION, v.lastVersionCode)
+                putBoolean(K_EVER_GRANTED, v.everGranted)
+                putInt(K_DENIALS, v.denialCount)
+                if (v.lastOutcome == null) remove(K_OUTCOME)
+                else putString(K_OUTCOME, v.lastOutcome.name)
+                putLong(K_CARD_DAY, v.limitedCard.dismissedAtEpochDay)
+                putInt(K_CARD_COUNT, v.limitedCard.dismissCount)
+                putBoolean(K_INVITE_SHOWN, v.aiInviteShown)
+                v.searchConsent.let {
+                    if (it == null) remove(K_SEARCH) else putBoolean(K_SEARCH, it)
+                }
+                v.faceConsent.let { if (it == null) remove(K_FACES) else putBoolean(K_FACES, it) }
+                putBoolean(K_READY, v.readyDelivered)
+                putBoolean(K_DONE, v.doneDelivered)
+            }
+            .apply()
         val m = marker()
         if (v.installMarkerPresent) {
             if (!m.exists()) runCatching { m.createNewFile() }

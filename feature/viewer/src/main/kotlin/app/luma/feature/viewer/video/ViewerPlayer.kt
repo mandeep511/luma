@@ -250,7 +250,7 @@ class ViewerPlayer internal constructor(private val context: Context) : ViewerPl
         resumeAfterScrub = false
     }
 
-    override fun setMuted(muted: Boolean) {
+    override fun updateMuted(muted: Boolean) {
         isMuted = muted
         VideoPreferences.muted = muted
         exo?.let {

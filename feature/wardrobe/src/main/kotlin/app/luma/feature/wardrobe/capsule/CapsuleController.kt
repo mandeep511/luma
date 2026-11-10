@@ -27,25 +27,33 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** One line of the packing list: an item and the chosen outfits that use it. */
-@Immutable
-data class PackLine(val item: WardrobeItem, val outfits: ImmutableList<OutfitId>)
+@Immutable data class PackLine(val item: WardrobeItem, val outfits: ImmutableList<OutfitId>)
 
 /** A group of the packing list ("Tops"). */
-@Immutable
-data class PackGroup(val slot: GarmentSlot, val lines: ImmutableList<PackLine>)
+@Immutable data class PackGroup(val slot: GarmentSlot, val lines: ImmutableList<PackLine>)
 
 /** Pure capsule maths: deduplicated pieces, reuse counts, grouped by slot. Unit-tested. */
 object Capsule {
     fun pack(outfits: List<Outfit>, items: Map<WardrobeItemId, WardrobeItem>): List<PackGroup> {
         val uses = LinkedHashMap<WardrobeItemId, MutableList<OutfitId>>()
-        for (o in outfits) for (p in o.pieces) uses.getOrPut(p.itemId) { ArrayList() }.let { if (o.id !in it) it += o.id }
+        for (o in outfits) for (p in o.pieces) uses
+            .getOrPut(p.itemId) { ArrayList() }
+            .let { if (o.id !in it) it += o.id }
         return uses.entries
             .mapNotNull { (id, os) -> items[id]?.let { PackLine(it, os.toImmutableList()) } }
             .groupBy { it.item.category.slot }
             .entries
             .sortedBy { it.key.ordinal }
             .map { (slot, lines) ->
-                PackGroup(slot, lines.sortedWith(compareByDescending<PackLine> { it.outfits.size }.thenBy { it.item.name }).toImmutableList())
+                PackGroup(
+                    slot,
+                    lines
+                        .sortedWith(
+                            compareByDescending<PackLine> { it.outfits.size }
+                                .thenBy { it.item.name }
+                        )
+                        .toImmutableList(),
+                )
             }
     }
 }
@@ -56,10 +64,14 @@ object Capsule {
  * first; ticking a line marks it packed.
  *
  * TODO(contract): packed ticks live for this screen's lifetime; persisting a capsule needs a
- * `WardrobeRepository` collection type.
+ *   `WardrobeRepository` collection type.
  */
 @Stable
-class CapsuleController(private val env: WardrobeEnvironment, private val scope: CoroutineScope, val ids: List<OutfitId>) {
+class CapsuleController(
+    private val env: WardrobeEnvironment,
+    private val scope: CoroutineScope,
+    val ids: List<OutfitId>,
+) {
     val messages = WardrobeMessages()
 
     var outfits: ImmutableList<Outfit>? by mutableStateOf(null)
@@ -76,7 +88,10 @@ class CapsuleController(private val env: WardrobeEnvironment, private val scope:
 
     init {
         scope.launch {
-            combine(env.wardrobe.observeOutfits(), env.wardrobe.observeItems(WardrobeFilter(ownership = emptySet()))) { o, i ->
+            combine(
+                    env.wardrobe.observeOutfits(),
+                    env.wardrobe.observeItems(WardrobeFilter(ownership = emptySet())),
+                ) { o, i ->
                     o.filter { it.id in ids } to i.associateBy { it.id }
                 }
                 .collect { (o, i) ->

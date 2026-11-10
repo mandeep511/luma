@@ -10,8 +10,16 @@ import org.junit.Test
 class CoreRecipeMappingTest {
     private val recipe =
         EditRecipe(
-            geometry = Geometry(quarterTurns = 1, flipH = true, straighten = 3.5f, crop = NormRect(0.4f, 0.5f, 0.6f, 0.7f)),
-            adjustments = Adjustments.Neutral.with(AdjustParam.Exposure, 0.3f).with(AdjustParam.Vignette, -0.2f),
+            geometry =
+                Geometry(
+                    quarterTurns = 1,
+                    flipH = true,
+                    straighten = 3.5f,
+                    crop = NormRect(0.4f, 0.5f, 0.6f, 0.7f),
+                ),
+            adjustments =
+                Adjustments.Neutral.with(AdjustParam.Exposure, 0.3f)
+                    .with(AdjustParam.Vignette, -0.2f),
             markup = listOf(MarkupNode.Redact(RedactStyle.Solid, 0.5f, 0.5f, 0.1f, 0.1f)),
         )
 
@@ -40,15 +48,29 @@ class CoreRecipeMappingTest {
 
     @Test
     fun unsupportedNodeFailsClosed() {
-        val core = CoreRecipe(sourceFingerprint = "fp", nodes = listOf(CoreNode.Rotate(1), CoreNode.Unsupported("curves")))
-        assertEquals(CoreRecipeMapping.Decoded.Unsupported("curves"), CoreRecipeMapping.fromCore(core))
+        val core =
+            CoreRecipe(
+                sourceFingerprint = "fp",
+                nodes = listOf(CoreNode.Rotate(1), CoreNode.Unsupported("curves")),
+            )
+        assertEquals(
+            CoreRecipeMapping.Decoded.Unsupported("curves"),
+            CoreRecipeMapping.fromCore(core),
+        )
     }
 
     @Test
     fun signatureChangesWithTheNodes() {
         val a = CoreRecipeMapping.toCore(recipe, "fp")
-        val b = CoreRecipeMapping.toCore(recipe.copy(geometry = recipe.geometry.copy(straighten = 1f)), "fp")
+        val b =
+            CoreRecipeMapping.toCore(
+                recipe.copy(geometry = recipe.geometry.copy(straighten = 1f)),
+                "fp",
+            )
         assertTrue(CoreRecipeMapping.signature(a) != CoreRecipeMapping.signature(b))
-        assertEquals(CoreRecipeMapping.signature(a), CoreRecipeMapping.signature(CoreRecipeMapping.toCore(recipe, "other")))
+        assertEquals(
+            CoreRecipeMapping.signature(a),
+            CoreRecipeMapping.signature(CoreRecipeMapping.toCore(recipe, "other")),
+        )
     }
 }

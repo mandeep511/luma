@@ -45,7 +45,16 @@ class BuilderController(
     var outfitId: OutfitId? by mutableStateOf(outfitId)
         private set
 
-    var name: String by mutableStateOf("New outfit")
+    private var outfitName: String by mutableStateOf("New outfit")
+
+    var name: String
+        get() = outfitName
+        set(value) {
+            if (outfitName == value) return
+            outfitName = value
+            dirty = true
+            syncSubject()
+        }
 
     var pieces: ImmutableList<OutfitPiece> by mutableStateOf(persistentListOf())
         private set
@@ -75,7 +84,12 @@ class BuilderController(
     var nameOpen: Boolean by mutableStateOf(false)
 
     val generation: GenerationController =
-        GenerationController(env, scope, GenSubject.Outfit(outfitId, "New outfit", emptyList()), messages)
+        GenerationController(
+            env,
+            scope,
+            GenSubject.Outfit(outfitId, "New outfit", emptyList()),
+            messages,
+        )
 
     private var loaded = false
 
@@ -89,13 +103,16 @@ class BuilderController(
                     if (existing != null) {
                         name = existing.name
                         pieces = existing.pieces.toImmutableList()
+                        dirty = false
                     } else {
-                        pieces = OutfitEdits.addAll(persistentListOf(), seed, ::slotOf).toImmutableList()
+                        pieces =
+                            OutfitEdits.addAll(persistentListOf(), seed, ::slotOf).toImmutableList()
                         dirty = seed.isNotEmpty()
                     }
                 }
                 // Items removed elsewhere leave the canvas.
-                if (pieces.any { it.itemId !in items }) pieces = pieces.filter { it.itemId in items }.toImmutableList()
+                if (pieces.any { it.itemId !in items })
+                    pieces = pieces.filter { it.itemId in items }.toImmutableList()
                 syncSubject()
             }
         }
@@ -145,7 +162,10 @@ class BuilderController(
         edit(OutfitEdits.pinRest(pieces, s))
     }
 
-    /** Candidates for Swap: same slot; tops and bottoms also offer one-pieces (Pin rest alternatives). */
+    /**
+     * Candidates for Swap: same slot; tops and bottoms also offer one-pieces (Pin rest
+     * alternatives).
+     */
     fun swapCandidates(): List<WardrobeItem> {
         val sel = selectedItem ?: return emptyList()
         val inOutfit = pieces.mapTo(HashSet()) { it.itemId }
@@ -163,19 +183,24 @@ class BuilderController(
     /** Save is always available, including while a preview is being made. */
     fun save(onSaved: (OutfitId) -> Unit = {}) {
         if (pieces.isEmpty() || saving) return
+        val savedName = name.trim().ifEmpty { "Outfit" }
+        val savedPieces = pieces
         saving = true
         scope.launch {
-            when (val r = env.wardrobe.saveOutfit(outfitId, name.trim().ifEmpty { "Outfit" }, pieces)) {
-                is Outcome.Success -> {
-                    outfitId = r.value
-                    dirty = false
-                    syncSubject()
-                    messages.post("Saved $name")
-                    onSaved(r.value)
+            try {
+                when (val r = env.wardrobe.saveOutfit(outfitId, savedName, savedPieces)) {
+                    is Outcome.Success -> {
+                        outfitId = r.value
+                        dirty = pieces != savedPieces || name.trim().ifEmpty { "Outfit" } != savedName
+                        syncSubject()
+                        messages.post(if (dirty) "Saved $savedName. Your new edits aren't saved yet." else "Saved $savedName")
+                        if (!dirty) onSaved(r.value)
+                    }
+                    is Outcome.Failure -> messages.post("Couldn't save. Your outfit is still here.")
                 }
-                is Outcome.Failure -> messages.post("Couldn't save. Your outfit is still here.")
+            } finally {
+                saving = false
             }
-            saving = false
         }
     }
 }
@@ -188,19 +213,28 @@ object OutfitEdits {
         slotOf: (WardrobeItemId) -> GarmentSlot?,
     ): List<OutfitPiece> {
         val have = pieces.mapTo(HashSet()) { it.itemId }
-        val added = ids.distinct().filter { it !in have }.map { OutfitPiece(it, NormRect.Full, 0, pinned = false) }
+        val added =
+            ids.distinct()
+                .filter { it !in have }
+                .map { OutfitPiece(it, NormRect.Full, 0, pinned = false) }
         if (added.isEmpty()) return pieces
         return CollageLayout.relayout(pieces + added, slotOf)
     }
 
-    fun remove(pieces: List<OutfitPiece>, id: WardrobeItemId, slotOf: (WardrobeItemId) -> GarmentSlot?): List<OutfitPiece> =
-        CollageLayout.relayout(pieces.filter { it.itemId != id }, slotOf)
+    fun remove(
+        pieces: List<OutfitPiece>,
+        id: WardrobeItemId,
+        slotOf: (WardrobeItemId) -> GarmentSlot?,
+    ): List<OutfitPiece> = CollageLayout.relayout(pieces.filter { it.itemId != id }, slotOf)
 
-    fun togglePin(pieces: List<OutfitPiece>, id: WardrobeItemId): List<OutfitPiece> =
-        pieces.map { if (it.itemId == id) it.copy(pinned = !it.pinned) else it }
+    fun togglePin(pieces: List<OutfitPiece>, id: WardrobeItemId): List<OutfitPiece> = pieces.map {
+        if (it.itemId == id) it.copy(pinned = !it.pinned) else it
+    }
 
     fun pinRest(pieces: List<OutfitPiece>, selected: WardrobeItemId): List<OutfitPiece> =
-        pieces.map { it.copy(pinned = it.itemId != selected) }
+        pieces.map {
+            it.copy(pinned = it.itemId != selected)
+        }
 
     fun swapSlots(slot: GarmentSlot): Set<GarmentSlot> =
         when (slot) {
@@ -221,16 +255,19 @@ object OutfitEdits {
         slotOf: (WardrobeItemId) -> GarmentSlot?,
     ): List<OutfitPiece> {
         val target = slotOf(to)
-        val kept =
-            pieces.filter { p ->
-                if (p.itemId == from) return@filter false
-                if (target == GarmentSlot.OnePiece && !p.pinned) {
-                    val s = slotOf(p.itemId)
-                    s != GarmentSlot.Top && s != GarmentSlot.Bottom && s != GarmentSlot.OnePiece
-                } else true
+        val kept = pieces.filter { p ->
+            if (p.itemId == from) return@filter false
+            if (target == GarmentSlot.OnePiece && !p.pinned) {
+                val s = slotOf(p.itemId)
+                s != GarmentSlot.Top && s != GarmentSlot.Bottom && s != GarmentSlot.OnePiece
+            } else true
+        }
+        val index =
+            pieces.indexOfFirst { it.itemId == from }.coerceAtLeast(0).coerceAtMost(kept.size)
+        val next =
+            kept.toMutableList().apply {
+                add(index, OutfitPiece(to, NormRect.Full, 0, pinned = false))
             }
-        val index = pieces.indexOfFirst { it.itemId == from }.coerceAtLeast(0).coerceAtMost(kept.size)
-        val next = kept.toMutableList().apply { add(index, OutfitPiece(to, NormRect.Full, 0, pinned = false)) }
         return CollageLayout.relayout(next, slotOf)
     }
 }

@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * only. It must not recompose the screen, the grid or any result cell.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = PHONE)
+@Config(sdk = [35], qualifiers = PHONE)
 class SearchRecompositionTest {
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -51,7 +51,12 @@ class SearchRecompositionTest {
             LumaTheme(darkTheme = false, reducedMotion = true) {
                 val scope = rememberCoroutineScope()
                 val controller = remember {
-                    SearchController(repo, FakeSearchPeopleDirectory(), scope, EmptyCoroutineContext)
+                    SearchController(
+                            repo,
+                            FakeSearchPeopleDirectory(),
+                            scope,
+                            EmptyCoroutineContext,
+                        )
                         .apply {
                             start()
                             onTextChange("beach")
@@ -98,7 +103,12 @@ class SearchRecompositionTest {
             LumaTheme(darkTheme = false, reducedMotion = true) {
                 val scope = rememberCoroutineScope()
                 controller = remember {
-                    SearchController(repo, FakeSearchPeopleDirectory(), scope, EmptyCoroutineContext)
+                    SearchController(
+                            repo,
+                            FakeSearchPeopleDirectory(),
+                            scope,
+                            EmptyCoroutineContext,
+                        )
                         .apply {
                             start()
                             onTextChange("beach")

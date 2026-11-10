@@ -152,7 +152,7 @@ ms), `lastTouchAtMs` (any pointer down/up, Initial pass), `scrolling`, `visibleP
 Other entry points call the controller directly:
 
 - Search's coverage line, "Turn on describe to find": `ai.openSearchSheet()`
-- Snackbars: collect `ai.messages` (`AiMessage` to `onb_ai_not_now_snackbar`, `onb_ai_snack_*`)
+- Snackbars: `AiAwakeningLayer` collects acknowledged `ai.messages` once in `AiConsentFeedback` using the existing Luma host; hosts outside the layer must collect their own controller messages.
 - The status sheet and Settings, Photo understanding use `AiStatusLine(phase, { progress.value })`;
   each number is a `LiveCount` leaf in a fixed-width slot.
 
@@ -228,3 +228,7 @@ Compose/Roborazzi: `OnboardingOverlayTest` (hand-off end to end), `WelcomeSnapsh
 `FrameHangScreenshotTest`, `LimitedAccessCardScreenshotTest`, `PrivacyScreenshotTest`,
 `AiSnapshotTest`, `AiStatusLineRecompositionTest`, `DockRingSnapshotTest` (new goldens in
 `src/test/snapshots/ai/dock_ring_*`, record with `:feature:onboarding:recordRoborazziDebug`).
+
+### Application-owned Search setup
+
+The production `FirstRunOverlay` passes `LumaApplication.aiConsentSink` and `onboardingScope` to the controller; its environment sampling remains composition-owned. `LumaApplication.searchSetup.start()` runs after the main-process graph is initialized. Use `setSearchConsent` for a deliberate choice and `reconcile()` to retry/recover existing Settings consent/policy. Never enqueue after `indexing.resume()` or in a screen lifetime. Consent feedback acknowledges durable queue acceptance, not actual worker RUNNING or semantic readiness. Settings' real progress adapter is a separate integration.

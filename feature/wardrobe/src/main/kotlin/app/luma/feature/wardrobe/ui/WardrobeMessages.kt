@@ -22,7 +22,9 @@ class WardrobeMessage(
     val onView: (() -> Unit)? = null,
 )
 
-/** A screen's message outbox. Buffered: messages sent while the screen is away are shown on return. */
+/**
+ * A screen's message outbox. Buffered: messages sent while the screen is away are shown on return.
+ */
 class WardrobeMessages {
     internal val channel = Channel<WardrobeMessage>(Channel.BUFFERED)
 
@@ -50,7 +52,8 @@ fun CollectMessages(
                     m.settingsKey?.let { openSettings.value(it) }
                     m.onView?.invoke()
                 }
-            }.join()
+            }
+                .join()
         }
     }
 }

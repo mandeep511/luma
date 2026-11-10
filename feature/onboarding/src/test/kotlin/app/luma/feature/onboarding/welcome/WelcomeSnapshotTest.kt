@@ -41,9 +41,24 @@ class WelcomeSnapshotTest {
         for ((dark, theme) in Themes) {
             // Long settle: the light sweep (2.6 s after a 420 ms delay) has to finish.
             snap.screen("welcome/welcome_$theme", dark, 4_000, welcome(OnboardingStep.Welcome))
-            snap.screen("welcome/welcome_back_$theme", dark, 4_000, welcome(OnboardingStep.WelcomeBack))
-            snap.screen("welcome/access_api34_$theme", dark, 4_000, welcome(OnboardingStep.Access, 34))
-            snap.screen("welcome/access_api33_$theme", dark, 4_000, welcome(OnboardingStep.Access, 33))
+            snap.screen(
+                "welcome/welcome_back_$theme",
+                dark,
+                4_000,
+                welcome(OnboardingStep.WelcomeBack),
+            )
+            snap.screen(
+                "welcome/access_api34_$theme",
+                dark,
+                4_000,
+                welcome(OnboardingStep.Access, 34),
+            )
+            snap.screen(
+                "welcome/access_api33_$theme",
+                dark,
+                4_000,
+                welcome(OnboardingStep.Access, 33),
+            )
         }
     }
 
@@ -53,7 +68,12 @@ class WelcomeSnapshotTest {
         for ((dark, theme) in Themes) {
             for (kind in AccessPanelKind.entries) {
                 snap.screen("welcome/panel_${kind.name.lowercase()}_$theme", dark) {
-                    AccessRecoveryPanel(kind, onChooseAccess = {}, onOpenSettings = {}, onPickPhotos = {})
+                    AccessRecoveryPanel(
+                        kind,
+                        onChooseAccess = {},
+                        onOpenSettings = {},
+                        onPickPhotos = {},
+                    )
                 }
             }
         }

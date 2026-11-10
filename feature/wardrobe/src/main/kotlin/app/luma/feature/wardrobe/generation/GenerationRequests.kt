@@ -66,7 +66,8 @@ object GenerationRequests {
         includeReference: Boolean,
         seed: Long? = null,
     ): GenerationRequest {
-        val include = includeReference && references.any { it.slot == ReferenceSlot.FullBody && !it.blocked }
+        val include =
+            includeReference && references.any { it.slot == ReferenceSlot.FullBody && !it.blocked }
         val inputs = buildList {
             if (include) {
                 for (slot in listOf(ReferenceSlot.FullBody, ReferenceSlot.Face)) {
@@ -84,7 +85,8 @@ object GenerationRequests {
             feature = feature,
             prompt = prompt(feature, subject.items),
             inputs = inputs,
-            size = if (feature == GenFeature.OutfitOnYou) GenSize(1024, 1280) else GenSize(1024, 1024),
+            size =
+                if (feature == GenFeature.OutfitOnYou) GenSize(1024, 1280) else GenSize(1024, 1024),
             count = 1,
             seed = seed,
             outfitId = (subject as? GenSubject.Outfit)?.id,
@@ -96,7 +98,8 @@ object GenerationRequests {
      * caption, a place or any text from the user's photos.
      */
     fun prompt(feature: GenFeature, items: List<WardrobeItem>): String {
-        val list = items.joinToString("; ") { "${it.name} (${WardrobeFormat.categoryOf(it).lowercase()})" }
+        val list =
+            items.joinToString("; ") { "${it.name} (${WardrobeFormat.categoryOf(it).lowercase()})" }
         return when (feature) {
             GenFeature.OutfitOnYou ->
                 "Dress the person in image 1 in the garments in the following images: $list. Keep " +
@@ -112,7 +115,12 @@ object GenerationRequests {
     }
 
     /** Spec screen 19 upload summary, written from the current choices. */
-    fun uploadSummary(cutouts: Int, includeReference: Boolean, providerName: String?, local: Boolean): String {
+    fun uploadSummary(
+        cutouts: Int,
+        includeReference: Boolean,
+        providerName: String?,
+        local: Boolean,
+    ): String {
         val what = if (cutouts == 1) "This item cutout" else "These $cutouts item cutouts"
         return when {
             local -> "$what stay on this phone. Nothing is uploaded."
@@ -124,14 +132,18 @@ object GenerationRequests {
         }
     }
 
-    /** Per-request indicator (generation-providers.md 4.7): "Sending 3 cutouts and your reference to OpenRouter". */
+    /**
+     * Per-request indicator (generation-providers.md 4.7): "Sending 3 cutouts and your reference to
+     * OpenRouter".
+     */
     fun indicator(cutouts: Int, includeReference: Boolean, providerName: String): String {
         val c = WardrobeFormat.count(cutouts, "cutout")
         return if (includeReference) "Sending $c and your reference to $providerName"
         else "Sending $c to $providerName"
     }
 
-    fun isLocal(c: GenCandidate): Boolean = c.disclosure.host == "localhost" || c.estimate.bytesUploaded == 0L
+    fun isLocal(c: GenCandidate): Boolean =
+        c.disclosure.host == "localhost" || c.estimate.bytesUploaded == 0L
 
     fun isOffline(c: GenCandidate): Boolean = c.health?.state == ProviderHealthState.Offline
 }

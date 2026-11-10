@@ -44,14 +44,14 @@ private const val ROW_DP = 22
 private const val FRAME_ROW_DP = 30
 
 /**
- * The ML lane timeline: one row per lane over the last 10 s (or 2 s, 400 ms), class-coded
- * segments (tone and a letter once a segment is at least 12 dp wide, C2 hatched), and under it the
- * frames row on the same time axis, so rule I1 (ML never costs a frame) is visible.
+ * The ML lane timeline: one row per lane over the last 10 s (or 2 s, 400 ms), class-coded segments
+ * (tone and a letter once a segment is at least 12 dp wide, C2 hatched), and under it the frames
+ * row on the same time axis, so rule I1 (ML never costs a frame) is visible.
  *
  * Redraw is driven by `lanes.version` in the draw lambda at the controller's 4 Hz (the design's
  * between-update easing is intentionally not built: it would need a per-frame invalidation, the
- * thing section 7 rule 7 drops under thermal pressure and reduced motion; the chart steps at
- * 4 Hz). Tap a segment for its details, press and hold to freeze.
+ * thing section 7 rule 7 drops under thermal pressure and reduced motion; the chart steps at 4 Hz).
+ * Tap a segment for its details, press and hold to freeze.
  */
 @Composable
 fun LaneTimeline(
@@ -83,7 +83,12 @@ fun LaneTimeline(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                LumaText("frames", style = LumaTheme.typography.caption, color = colors.secondary, maxLines = 1)
+                LumaText(
+                    "frames",
+                    style = LumaTheme.typography.caption,
+                    color = colors.secondary,
+                    maxLines = 1,
+                )
             }
             Spacer(
                 Modifier.weight(1f)
@@ -92,7 +97,15 @@ fun LaneTimeline(
                     .pointerInput(Unit) {
                         detectTapGestures(
                             onTap = { o ->
-                                detail = describeAt(lanes, o, size.width.toFloat(), size.height.toFloat(), windowMs, density)
+                                detail =
+                                    describeAt(
+                                        lanes,
+                                        o,
+                                        size.width.toFloat(),
+                                        size.height.toFloat(),
+                                        windowMs,
+                                        density,
+                                    )
                             },
                             onLongPress = { onToggleFreeze() },
                         )
@@ -125,7 +138,14 @@ fun LaneTimeline(
                             val tl = Offset(l, lane * rowH + 2.dp.toPx())
                             val sz = Size(width, rowH - 4.dp.toPx())
                             drawRoundRect(colors.classFill[cls], tl, sz, CornerRadius(2.dp.toPx()))
-                            if (cls == 2) hatch(tl, sz, colors.classInk[cls].copy(alpha = 0.45f), 4.dp.toPx(), 1.dp.toPx())
+                            if (cls == 2)
+                                hatch(
+                                    tl,
+                                    sz,
+                                    colors.classInk[cls].copy(alpha = 0.45f),
+                                    4.dp.toPx(),
+                                    1.dp.toPx(),
+                                )
                             if (width >= minLetter) {
                                 drawText(
                                     measurer,
@@ -158,7 +178,12 @@ fun LaneTimeline(
                             drawRect(colors.surface.copy(alpha = 0.6f), Offset.Zero, size)
                         }
                         if (frozen) {
-                            drawRect(colors.content, Offset(0.5f, 0.5f), Size(w - 1f, size.height - 1f), style = Stroke(1.dp.toPx()))
+                            drawRect(
+                                colors.content,
+                                Offset(0.5f, 0.5f),
+                                Size(w - 1f, size.height - 1f),
+                                style = Stroke(1.dp.toPx()),
+                            )
                         }
                     }
             )

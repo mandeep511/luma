@@ -49,79 +49,88 @@ internal val privacyRows: Map<String, CustomRow> =
     mapOf<String, CustomRow>(
         "privacy.promise" to { _, _, _ -> PromiseHeader() },
         "privacy.diagnostics" to { d, c, a -> DiagnosticsLevelRow(d, c, a) },
-        "privacy.export_file" to { d, c, a ->
-            CommandRow(d, c, a, onClick = { c.env.privacy.exportDiagnostics() })
-        },
-        "privacy.delete_diagnostics" to { d, c, a ->
-            CommandRow(
-                d,
-                c,
-                a,
-                onClick = {
-                    c.confirm(
-                        title = "Delete diagnostics data?",
-                        body = "Speed and error numbers recorded on this phone are deleted. Nothing else changes.",
-                        confirmLabel = "Delete diagnostics",
-                    ) {
-                        c.scope.launch {
-                            c.env.privacy.deleteDiagnostics()
-                            c.message("Diagnostics data deleted")
+        "privacy.export_file" to
+            { d, c, a ->
+                CommandRow(d, c, a, onClick = { c.env.privacy.exportDiagnostics() })
+            },
+        "privacy.delete_diagnostics" to
+            { d, c, a ->
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = {
+                        c.confirm(
+                            title = "Delete diagnostics data?",
+                            body =
+                                "Speed and error numbers recorded on this phone are deleted. Nothing else changes.",
+                            confirmLabel = "Delete diagnostics",
+                        ) {
+                            c.scope.launch {
+                                c.env.privacy.deleteDiagnostics()
+                                c.message("Diagnostics data deleted")
+                            }
                         }
-                    }
-                },
-            )
-        },
-        "privacy.clear_searches" to { d, c, a ->
-            CommandRow(
-                d,
-                c,
-                a,
-                onClick = {
-                    c.scope.launch {
-                        c.env.privacy.clearRecentSearches()
-                        c.message("Recent searches cleared")
-                    }
-                },
-            )
-        },
+                    },
+                )
+            },
+        "privacy.clear_searches" to
+            { d, c, a ->
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = {
+                        c.scope.launch {
+                            c.env.privacy.clearRecentSearches()
+                            c.message("Recent searches cleared")
+                        }
+                    },
+                )
+            },
         "privacy.storage" to { _, c, _ -> StorageSummaryRow(c) },
         "collector.endpoint" to { d, c, _ -> CollectorEndpointRow(d, c) },
         "collector.headers" to { d, c, _ -> CollectorHeadersRow(d, c) },
         "collector.test" to { d, c, _ -> CollectorTestRow(d, c) },
-        "collector.reset_id" to { d, c, a ->
-            CommandRow(
-                d,
-                c,
-                a,
-                onClick = {
-                    c.confirm(
-                        title = "Reset install ID?",
-                        body = "Diagnostics from this phone start under a new anonymous ID.",
-                        confirmLabel = "Reset ID",
-                        destructive = false,
-                    ) {
-                        c.scope.launch {
-                            c.env.privacy.resetInstallId()
-                            c.message("Install ID reset")
+        "collector.reset_id" to
+            { d, c, a ->
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = {
+                        c.confirm(
+                            title = "Reset install ID?",
+                            body = "Diagnostics from this phone start under a new anonymous ID.",
+                            confirmLabel = "Reset ID",
+                            destructive = false,
+                        ) {
+                            c.scope.launch {
+                                c.env.privacy.resetInstallId()
+                                c.message("Install ID reset")
+                            }
                         }
-                    }
-                },
-            )
-        },
-        "collector.remove" to { d, c, a ->
-            CommandRow(
-                d,
-                c,
-                a,
-                onClick = {
-                    c.confirm(
-                        title = "Stop sending and remove?",
-                        body = "Gallery stops sending diagnostics and forgets the address and headers.",
-                        confirmLabel = "Stop and remove",
-                    ) { c.removeCollector() }
-                },
-            )
-        },
+                    },
+                )
+            },
+        "collector.remove" to
+            { d, c, a ->
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = {
+                        c.confirm(
+                            title = "Stop sending and remove?",
+                            body =
+                                "Gallery stops sending diagnostics and forgets the address and headers.",
+                            confirmLabel = "Stop and remove",
+                        ) {
+                            c.removeCollector()
+                        }
+                    },
+                )
+            },
     ) + storageRows
 
 /** Custom page bodies, by page id. */
@@ -154,7 +163,11 @@ private fun PromiseHeader() {
 }
 
 @Composable
-private fun PromiseLine(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String) {
+private fun PromiseLine(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    body: String,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -163,7 +176,11 @@ private fun PromiseLine(icon: androidx.compose.ui.graphics.vector.ImageVector, t
         Spacer(Modifier.width(12.dp))
         Column {
             LumaText(title, style = LumaTheme.typography.controlRegular)
-            LumaText(body, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+            LumaText(
+                body,
+                style = LumaTheme.typography.body,
+                color = LumaTheme.colors.contentSecondary,
+            )
         }
     }
 }
@@ -216,7 +233,9 @@ private fun CollectorEndpointRow(d: SettingDescriptor, c: SettingsController) {
                 initial = endpoint,
                 label = "Address",
                 helper = "OTLP over HTTP. Gallery sends to /v1/metrics and /v1/logs.",
-            ) { v -> c.saveCollectorAddress(v) }
+            ) { v ->
+                c.saveCollectorAddress(v)
+            }
         },
     )
 }
@@ -276,7 +295,8 @@ private fun CollectorHeadersRow(d: SettingDescriptor, c: SettingsController) {
                                 value = ""
                                 dismiss()
                                 c.scope.launch {
-                                    if (v.isEmpty()) c.env.secrets.remove(SecretIds.CollectorHeaders)
+                                    if (v.isEmpty())
+                                        c.env.secrets.remove(SecretIds.CollectorHeaders)
                                     else c.env.secrets.put(SecretIds.CollectorHeaders, v)
                                 }
                             },
@@ -291,7 +311,9 @@ private fun CollectorHeadersRow(d: SettingDescriptor, c: SettingsController) {
 @Composable
 private fun CollectorTestRow(d: SettingDescriptor, c: SettingsController) {
     val endpoint by c.state(SettingKeys.CollectorEndpoint)
-    val check = remember { CheckSequenceState(listOf("Reaching the collector", "Sending an empty batch", "Ready")) }
+    val check = remember {
+        CheckSequenceState(listOf("Reaching the collector", "Sending an empty batch", "Ready"))
+    }
     SettingRow(
         d.label,
         staticSubtitle = "Nothing is sent before this passes.",

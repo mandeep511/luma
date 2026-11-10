@@ -53,7 +53,10 @@ class RecipeCodecTest {
         val text = RecipeCodec.encode(everyNode, "fp")
         val root = RecipeCodec.json.parseToJsonElement(text).jsonObject
         val ops = root["nodes"]!!.jsonArray.map { it.jsonObject["op"]!!.jsonPrimitive.content }
-        assertEquals(listOf("rotate", "flip", "straighten", "crop", "adjust", "adjust", "adjust"), ops)
+        assertEquals(
+            listOf("rotate", "flip", "straighten", "crop", "adjust", "adjust", "adjust"),
+            ops,
+        )
     }
 
     @Test
@@ -67,7 +70,8 @@ class RecipeCodecTest {
 
     @Test
     fun newerSchemaDecodesToNull() {
-        val newer = """{"schema":${RecipeDocument.SCHEMA + 1},"sourceFingerprint":"fp","nodes":[]}"""
+        val newer =
+            """{"schema":${RecipeDocument.SCHEMA + 1},"sourceFingerprint":"fp","nodes":[]}"""
         assertNull(RecipeCodec.decode(newer))
         val current = """{"schema":${RecipeDocument.SCHEMA},"sourceFingerprint":"fp","nodes":[]}"""
         assertEquals(EditRecipe.Identity to "fp", RecipeCodec.decode(current))
@@ -82,12 +86,17 @@ class RecipeCodecTest {
         // Missing the required fingerprint.
         assertNull(RecipeCodec.decode("""{"nodes":[]}"""))
         // A wrongly typed field.
-        assertNull(RecipeCodec.decode("""{"sourceFingerprint":"fp","nodes":[{"op":"rotate","quarterTurns":"x"}]}"""))
+        assertNull(
+            RecipeCodec.decode(
+                """{"sourceFingerprint":"fp","nodes":[{"op":"rotate","quarterTurns":"x"}]}"""
+            )
+        )
     }
 
     @Test
     fun unknownNodeTypeFailsClosed() {
-        val text = """{"sourceFingerprint":"fp","nodes":[{"op":"rotate","quarterTurns":1},{"op":"curves","pts":[]}]}"""
+        val text =
+            """{"sourceFingerprint":"fp","nodes":[{"op":"rotate","quarterTurns":1},{"op":"curves","pts":[]}]}"""
         assertNull(RecipeCodec.decode(text))
     }
 
@@ -130,9 +139,18 @@ class RecipeCodecTest {
 
     @Test
     fun editHistoryRoundTripsThroughRecipeJson() {
-        val a = EditStep(everyNode, AspectChoice(RatioPreset.Custom, portrait = true, customW = 7, customH = 5))
-        val b = EditStep(EditRecipe(geometry = Geometry(quarterTurns = 1)), AspectChoice(RatioPreset.Square))
-        val c = EditStep(EditRecipe(adjustments = Adjustments.Neutral.with(AdjustParam.Tint, -0.2f)))
+        val a =
+            EditStep(
+                everyNode,
+                AspectChoice(RatioPreset.Custom, portrait = true, customW = 7, customH = 5),
+            )
+        val b =
+            EditStep(
+                EditRecipe(geometry = Geometry(quarterTurns = 1)),
+                AspectChoice(RatioPreset.Square),
+            )
+        val c =
+            EditStep(EditRecipe(adjustments = Adjustments.Neutral.with(AdjustParam.Tint, -0.2f)))
         val history = EditHistory(limit = 10).push(a).push(b).push(c).undo()
         val text = RecipeCodec.json.encodeToString(EditHistory.serializer(), history)
         val back = RecipeCodec.json.decodeFromString(EditHistory.serializer(), text)

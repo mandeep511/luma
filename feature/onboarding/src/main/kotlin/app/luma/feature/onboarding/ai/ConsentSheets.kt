@@ -87,8 +87,8 @@ private const val STACK_FONT_SCALE = 1.3f
  * Sheet 1 of 2: search consent (first-run.md §8.2). Static composition: nothing in it ticks.
  *
  * Callbacks by [variant]:
- * - [onTurnOn]: "Turn on" (Wi-Fi, offline), "Turn on (waits for Wi-Fi)" (mobile data), "Turn on when
- *   there's room" (low storage).
+ * - [onTurnOn]: "Turn on" (Wi-Fi, offline), "Turn on (waits for Wi-Fi)" (mobile data), "Turn on
+ *   when there's room" (low storage).
  * - [onUseMobileData]: "Turn on and use mobile data" (mobile data only).
  * - [onFreeUpSpace]: "Free up space" (low storage; launch `ACTION_MANAGE_STORAGE`).
  *
@@ -111,7 +111,12 @@ fun SearchConsentSheet(
     initiallyExpanded: Boolean = false,
 ) {
     val headline = stringResource(R.string.onb_ai_search_headline)
-    LumaBottomSheet(visible = visible, onDismissRequest = onDismissRequest, modifier = modifier, title = null) {
+    LumaBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        title = null,
+    ) {
         SheetBody {
             SheetHeader(
                 count = stringResource(R.string.onb_ai_search_count),
@@ -130,7 +135,11 @@ fun SearchConsentSheet(
             if (variant == SearchConsentVariant.LowStorage) {
                 FactRow(
                     icon = LumaIcons.Alert,
-                    title = stringResource(R.string.onb_ai_fact_space_title, mb.format(packMb + IndexProgress.SPACE_MARGIN_MB)),
+                    title =
+                        stringResource(
+                            R.string.onb_ai_fact_space_title,
+                            mb.format(packMb + IndexProgress.SPACE_MARGIN_MB),
+                        ),
                     supporting = stringResource(R.string.onb_ai_fact_space_body, mb.format(freeMb)),
                     error = true,
                 )
@@ -141,8 +150,10 @@ fun SearchConsentSheet(
                     supporting =
                         stringResource(
                             when (variant) {
-                                SearchConsentVariant.MobileData -> R.string.onb_ai_fact_download_mobile
-                                SearchConsentVariant.Offline -> R.string.onb_ai_fact_download_offline
+                                SearchConsentVariant.MobileData ->
+                                    R.string.onb_ai_fact_download_mobile
+                                SearchConsentVariant.Offline ->
+                                    R.string.onb_ai_fact_download_offline
                                 else -> R.string.onb_ai_fact_download_wifi
                             }
                         ),
@@ -151,7 +162,8 @@ fun SearchConsentSheet(
             FactRow(
                 icon = LumaIcons.Clock,
                 title = stringResource(R.string.onb_ai_fact_power_title),
-                supporting = stringResource(R.string.onb_ai_fact_power_body, batteryThresholdPercent),
+                supporting =
+                    stringResource(R.string.onb_ai_fact_power_body, batteryThresholdPercent),
             )
             FactRow(
                 icon = LumaIcons.Lock,
@@ -236,7 +248,11 @@ fun FaceConsentSheet(
 
 @Composable
 private fun EqualChoice(text: String, onClick: () -> Unit, modifier: Modifier) {
-    LumaButton(onClick = onClick, modifier = modifier.heightIn(min = 56.dp), style = LumaButtonStyle.Secondary) {
+    LumaButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 56.dp),
+        style = LumaButtonStyle.Secondary,
+    ) {
         LumaText(text, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
@@ -250,8 +266,8 @@ const val DONE_PILL_MS = 5_000
 /**
  * `LumaReadyPill`: a snackbar variant without Undo (title, caption, one action). Place it above the
  * dock (16dp margins, bottom 104dp at the reference size). A polite live region, announced once.
- * Enters with opacity and scale 0.98 → 1 (240ms). If [onTimeout] is set it fires after
- * [timeoutMs], scaled by the system accessibility timeout.
+ * Enters with opacity and scale 0.98 → 1 (240ms). If [onTimeout] is set it fires after [timeoutMs],
+ * scaled by the system accessibility timeout.
  */
 @Composable
 fun ReadyPill(
@@ -278,8 +294,11 @@ fun ReadyPill(
         LaunchedEffect(timeoutMs) {
             val am = context.getSystemService(AccessibilityManager::class.java)
             val ms =
-                am?.getRecommendedTimeoutMillis(timeoutMs, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
-                    ?: timeoutMs
+                am?.getRecommendedTimeoutMillis(
+                    timeoutMs,
+                    AccessibilityManager.FLAG_CONTENT_TEXT or
+                        AccessibilityManager.FLAG_CONTENT_CONTROLS,
+                ) ?: timeoutMs
             delay(ms.toLong())
             onTimeout()
         }
@@ -306,7 +325,8 @@ fun ReadyPill(
         elevation = LumaElevationLevel.Modal,
     ) {
         Row(
-            Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            Modifier.heightIn(min = 64.dp)
+                .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LumaIcon(LumaIcons.Sparkle, null, tint = colors.accent, size = 20.dp)
@@ -318,7 +338,12 @@ fun ReadyPill(
                     color = colors.content,
                     maxLines = 2,
                 )
-                LumaText(caption, style = LumaTheme.typography.caption, color = colors.contentSecondary, maxLines = 3)
+                LumaText(
+                    caption,
+                    style = LumaTheme.typography.caption,
+                    color = colors.contentSecondary,
+                    maxLines = 3,
+                )
             }
             Spacer(Modifier.width(8.dp))
             Spacer(Modifier.width(1.dp).height(28.dp).background(colors.divider))
@@ -337,7 +362,10 @@ fun SearchReadyPill(
     modifier: Modifier = Modifier,
     onTimeout: (() -> Unit)? = null,
 ) {
-    val n = remember(readyCount) { NumberFormat.getIntegerInstance(Locale.getDefault()).format(readyCount) }
+    val n =
+        remember(readyCount) {
+            NumberFormat.getIntegerInstance(Locale.getDefault()).format(readyCount)
+        }
     ReadyPill(
         title = pluralStringResource(R.plurals.onb_ai_ready_title, readyCount, n),
         caption = stringResource(R.string.onb_ai_ready_caption),
@@ -360,7 +388,8 @@ fun SearchDonePill(
 ) {
     val f = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
     val caption =
-        if (people == null || people <= 0) pluralStringResource(R.plurals.onb_ai_done_caption, total, f.format(total))
+        if (people == null || people <= 0)
+            pluralStringResource(R.plurals.onb_ai_done_caption, total, f.format(total))
         else
             stringResource(
                 R.string.onb_ai_done_caption_people,
@@ -385,7 +414,9 @@ private fun SheetBody(content: @Composable ColumnScope.() -> Unit) {
     // LumaBottomSheet gives 4dp sides and 16dp bottom; this makes the spec's 8/16/40 with rows
     // keeping their own 16dp margin.
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp),
+        Modifier.fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = 8.dp, bottom = 24.dp),
         content = content,
     )
 }
@@ -394,7 +425,12 @@ private fun SheetBody(content: @Composable ColumnScope.() -> Unit) {
 private fun SheetHeader(count: String, headline: String, body: String) {
     val colors = LumaTheme.colors
     val pad = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin)
-    LumaText(count, style = LumaTheme.typography.caption, color = colors.contentSecondary, modifier = pad)
+    LumaText(
+        count,
+        style = LumaTheme.typography.caption,
+        color = colors.contentSecondary,
+        modifier = pad,
+    )
     LumaText(
         headline,
         style = LumaTheme.typography.headline,
@@ -415,7 +451,11 @@ private fun SheetHeader(count: String, headline: String, body: String) {
 private fun ExampleQueries(examples: List<String>) {
     val colors = LumaTheme.colors
     val style =
-        LumaTheme.typography.date.copy(fontStyle = FontStyle.Italic, fontSize = 15.sp, lineHeight = 20.sp)
+        LumaTheme.typography.date.copy(
+            fontStyle = FontStyle.Italic,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        )
     val fill = colors.accentContainer.copy(alpha = 0.6f)
     FlowRow(
         Modifier.padding(horizontal = LumaTheme.spacing.screenMargin).padding(top = 16.dp),
@@ -428,7 +468,9 @@ private fun ExampleQueries(examples: List<String>) {
                 style = style,
                 color = colors.onAccentContainer,
                 maxLines = 1,
-                modifier = Modifier.background(fill, LumaTheme.shapes.pill).padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier =
+                    Modifier.background(fill, LumaTheme.shapes.pill)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
     }
@@ -473,7 +515,10 @@ private fun HowItWorks(threshold: Int, initiallyExpanded: Boolean) {
         )
     val margin = LumaTheme.spacing.screenMargin
     val expandedLabel =
-        stringResource(if (expanded) R.string.onb_ai_disclosure_expanded else R.string.onb_ai_disclosure_collapsed)
+        stringResource(
+            if (expanded) R.string.onb_ai_disclosure_expanded
+            else R.string.onb_ai_disclosure_collapsed
+        )
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -498,23 +543,39 @@ private fun HowItWorks(threshold: Int, initiallyExpanded: Boolean) {
     }
     AnimatedVisibility(
         visible = expanded,
-        enter = if (reduced) fadeIn(tween(LumaDurations.FADE_REDUCED)) else expandVertically() + fadeIn(),
-        exit = if (reduced) fadeOut(tween(LumaDurations.FADE_REDUCED)) else shrinkVertically() + fadeOut(),
+        enter =
+            if (reduced) fadeIn(tween(LumaDurations.FADE_REDUCED))
+            else expandVertically() + fadeIn(),
+        exit =
+            if (reduced) fadeOut(tween(LumaDurations.FADE_REDUCED))
+            else shrinkVertically() + fadeOut(),
     ) {
         Column(
             Modifier.padding(horizontal = margin).padding(bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val body = LumaTheme.typography.body
-            LumaText(stringResource(R.string.onb_ai_how_newest), style = body, color = colors.contentSecondary)
-            LumaText(stringResource(R.string.onb_ai_how_background), style = body, color = colors.contentSecondary)
+            LumaText(
+                stringResource(R.string.onb_ai_how_newest),
+                style = body,
+                color = colors.contentSecondary,
+            )
+            LumaText(
+                stringResource(R.string.onb_ai_how_background),
+                style = body,
+                color = colors.contentSecondary,
+            )
             // The slider lives in Settings; here it's the current value, read-only (§8.2).
             LumaText(
                 stringResource(R.string.onb_ai_how_threshold, threshold),
                 style = body.copy(fontWeight = FontWeight.Medium),
                 color = colors.content,
             )
-            LumaText(stringResource(R.string.onb_ai_how_space), style = body, color = colors.contentSecondary)
+            LumaText(
+                stringResource(R.string.onb_ai_how_space),
+                style = body,
+                color = colors.contentSecondary,
+            )
         }
     }
 }
@@ -551,7 +612,11 @@ private fun SecondaryAction(text: Int, onClick: () -> Unit) {
 
 @Composable
 private fun QuietAction(text: Int, onClick: () -> Unit) {
-    LumaButton(onClick = onClick, style = LumaButtonStyle.Text, modifier = Modifier.fillMaxWidth()) {
+    LumaButton(
+        onClick = onClick,
+        style = LumaButtonStyle.Text,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         LumaText(stringResource(text), color = LumaTheme.colors.contentSecondary)
     }
 }

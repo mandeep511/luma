@@ -101,7 +101,10 @@ private class FaceCropNode(
 
     fun update(loader: FaceImageLoader, painter: FaceCropPainter, ref: FaceRef?, sizePx: Int) {
         val changed =
-            loader !== this.loader || painter !== this.painter || ref != this.ref || sizePx != this.sizePx
+            loader !== this.loader ||
+                painter !== this.painter ||
+                ref != this.ref ||
+                sizePx != this.sizePx
         this.loader = loader
         this.painter = painter
         this.ref = ref

@@ -14,15 +14,15 @@ import app.luma.core.model.ReferencePhoto
 import app.luma.core.model.ReferenceSuggestion
 
 /**
- * Where wardrobe pixels come from. Every function returns a painter remembered per key whose
- * pixels arrive later through snapshot state read only in draw (the `ThumbnailPainter` pattern of
+ * Where wardrobe pixels come from. Every function returns a painter remembered per key whose pixels
+ * arrive later through snapshot state read only in draw (the `ThumbnailPainter` pattern of
  * :core:imageloading), so an arriving bitmap invalidates one tile's draw and recomposes nothing.
  * Null means "placeholder fill" (the design-system image placeholder).
  *
  * TODO(wiring): the app provides a real implementation through [LocalWardrobeImages]: library
- * thumbnails through `ThumbnailPipeline`, and cutouts, renders and reference thumbnails through an
- * app-private decoder in :core:data (cutout and render files are app-private keys, not content
- * URIs; reference thumbnails are decrypted in memory only and never cached on disk).
+ *   thumbnails through `ThumbnailPipeline`, and cutouts, renders and reference thumbnails through
+ *   an app-private decoder in :core:data (cutout and render files are app-private keys, not content
+ *   URIs; reference thumbnails are decrypted in memory only and never cached on disk).
  */
 @Stable
 interface WardrobeImages {

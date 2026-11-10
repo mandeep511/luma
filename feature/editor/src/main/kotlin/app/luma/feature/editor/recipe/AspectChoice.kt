@@ -68,8 +68,8 @@ data class AspectChoice(
 
     companion object {
         /**
-         * The display's shape as a portrait custom lock (phones set wallpapers in portrait; the swap
-         * still turns it for a landscape home screen).
+         * The display's shape as a portrait custom lock (phones set wallpapers in portrait; the
+         * swap still turns it for a landscape home screen).
          */
         fun wallpaper(displayW: Int, displayH: Int): AspectChoice {
             val long = maxOf(displayW, displayH).coerceAtLeast(1)

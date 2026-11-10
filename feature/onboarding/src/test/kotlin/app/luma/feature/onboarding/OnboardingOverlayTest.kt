@@ -27,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The overlay wired to a real controller: first run, hand-off, returning launch. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = PHONE)
+@Config(sdk = [35], qualifiers = PHONE)
 class OnboardingOverlayTest {
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -77,14 +77,21 @@ class OnboardingOverlayTest {
         host(controller, hang, MediaAccessLevel.None, onGranted = { granted = it })
 
         rule.waitUntil(5_000) { controller.step == OnboardingStep.Welcome }
-        rule.runOnUiThread {
+        rule.runOnIdle {
+            // This test supplies the grant directly; launching a platform dialog would
+            // pause the activity and prevent the handoff composition from running.
+            controller.launchPermissionRequest = {}
             controller.send(OnboardingEvent.ShowMyPhotos)
             controller.send(OnboardingEvent.ChooseAccess)
             controller.onPermissionResult(AccessOutcome.Full)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         }
         assertEquals(AccessOutcome.Full, granted)
-        assertTrue(controller.step is OnboardingStep.Handoff || controller.step is OnboardingStep.Done)
+        assertTrue(
+            controller.step is OnboardingStep.Handoff || controller.step is OnboardingStep.Done
+        )
 
+        rule.waitForIdle()
         rule.waitUntil(10_000) { controller.step is OnboardingStep.Done }
         assertTrue(hang.finished)
     }
@@ -95,11 +102,16 @@ class OnboardingOverlayTest {
         val hang = FrameHangController()
         host(controller, hang, MediaAccessLevel.None, withGrid = false)
         rule.waitUntil(5_000) { controller.step == OnboardingStep.Welcome }
-        rule.runOnUiThread {
+        rule.runOnIdle {
+            // This test supplies the grant directly; launching a platform dialog would
+            // pause the activity and prevent the handoff composition from running.
+            controller.launchPermissionRequest = {}
             controller.send(OnboardingEvent.ShowMyPhotos)
             controller.send(OnboardingEvent.ChooseAccess)
             controller.onPermissionResult(AccessOutcome.Partial)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         }
+        rule.waitForIdle()
         rule.waitUntil(5_000) { controller.step is OnboardingStep.Done }
         assertTrue(hang.finished)
     }
@@ -113,6 +125,7 @@ class OnboardingOverlayTest {
         val controller = OnboardingController(store, currentVersionCode = 1)
         val hang = FrameHangController()
         host(controller, hang, MediaAccessLevel.Full)
+        rule.waitForIdle()
         rule.waitUntil(5_000) { controller.step is OnboardingStep.Done }
         rule.waitUntil(5_000) { hang.finished }
         assertEquals(false, hang.isGhost(0))

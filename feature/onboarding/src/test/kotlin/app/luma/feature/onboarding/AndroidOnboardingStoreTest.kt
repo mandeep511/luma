@@ -29,7 +29,11 @@ class AndroidOnboardingStoreTest {
 
     @After
     fun clean() {
-        context.getSharedPreferences("luma_onboarding", Context.MODE_PRIVATE).edit().clear().commit()
+        context
+            .getSharedPreferences("luma_onboarding", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
         File(context.noBackupFilesDir, "luma_onboarding_marker").delete()
     }
 
@@ -75,7 +79,9 @@ class AndroidOnboardingStoreTest {
 
     @Test
     fun restoredBackup_hasPrefsButNoMarker() {
-        store().update { it.copy(completed = true, installMarkerPresent = true, searchConsent = true) }
+        store().update {
+            it.copy(completed = true, installMarkerPresent = true, searchConsent = true)
+        }
         // Auto Backup restores the preferences file, not noBackupFilesDir.
         File(context.noBackupFilesDir, "luma_onboarding_marker").delete()
         val restored = store().prefs.value!!

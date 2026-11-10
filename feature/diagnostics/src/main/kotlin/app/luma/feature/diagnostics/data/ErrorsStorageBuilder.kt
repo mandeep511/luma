@@ -37,23 +37,37 @@ object ErrorsBuilder {
             "Other" to "Other",
         )
 
-    /** [process] is "Ui", "Ml" or null for both; it filters on the second label of `exit.reason`. */
+    /**
+     * [process] is "Ui", "Ml" or null for both; it filters on the second label of `exit.reason`.
+     */
     fun exits(src: MetricSource, short: Boolean, process: String?): ExitsView {
         val reasons = src.seriesOf(M.EXIT_REASON).mapNotNull { it.getOrNull(0) }.distinct()
-        val f: (String) -> LabelFilter = { r -> { l -> l.getOrNull(0) == r && (process == null || l.getOrNull(1) == process) } }
+        val f: (String) -> LabelFilter = { r ->
+            { l -> l.getOrNull(0) == r && (process == null || l.getOrNull(1) == process) }
+        }
         val rows =
             reasons
                 .map { r ->
                     val total = src.counter(M.EXIT_REASON, f(r))
-                    ExitRow(Labels[r] ?: r, total.toString(), Series(src.counterSeries(M.EXIT_REASON, f(r))), r in Unexpected) to total
+                    ExitRow(
+                        Labels[r] ?: r,
+                        total.toString(),
+                        Series(src.counterSeries(M.EXIT_REASON, f(r))),
+                        r in Unexpected,
+                    ) to total
                 }
                 .filter { it.second > 0L }
-                .sortedWith(compareByDescending<Pair<ExitRow, Long>> { it.first.unexpected }.thenByDescending { it.second })
+                .sortedWith(
+                    compareByDescending<Pair<ExitRow, Long>> { it.first.unexpected }
+                        .thenByDescending { it.second }
+                )
                 .map { it.first }
         return ExitsView(
             gate = if (rows.isEmpty()) Gate.NoData else Gate.Open,
             rows = rows.toImmutableList(),
-            emptyText = if (short) "Nothing has stopped in the last hour" else "Nothing has stopped in this range",
+            emptyText =
+                if (short) "Nothing has stopped in the last hour"
+                else "Nothing has stopped in this range",
         )
     }
 
@@ -100,20 +114,20 @@ object ErrorsBuilder {
                 }
                 .sortedByDescending { it.n }
                 .take(12)
-        val cells =
-            rows.map { r ->
-                val domainRaised = src.counter(M.ERR_RAISED, labelAt(0, r.domain))
-                val rec = src.counter(M.ERR_RECOVERED, labelAt(0, r.domain))
-                val p95 = src.histogram(M.ERR_RECOVERY_US, labelAt(0, r.domain))?.percentile(0.95)
-                persistentListOf(
-                        r.domain,
-                        r.code,
-                        r.n.toString(),
-                        if (domainRaised == 0L) "–" else Fmt.pct((rec.toDouble() / domainRaised).coerceAtMost(1.0), 0),
-                        p95?.let { Fmt.ms(it) } ?: "–",
-                    )
-                    .toImmutableList()
-            }
+        val cells = rows.map { r ->
+            val domainRaised = src.counter(M.ERR_RAISED, labelAt(0, r.domain))
+            val rec = src.counter(M.ERR_RECOVERED, labelAt(0, r.domain))
+            val p95 = src.histogram(M.ERR_RECOVERY_US, labelAt(0, r.domain))?.percentile(0.95)
+            persistentListOf(
+                    r.domain,
+                    r.code,
+                    r.n.toString(),
+                    if (domainRaised == 0L) "–"
+                    else Fmt.pct((rec.toDouble() / domainRaised).coerceAtMost(1.0), 0),
+                    p95?.let { Fmt.ms(it) } ?: "–",
+                )
+                .toImmutableList()
+        }
         return TableSlot(
             if (cells.isEmpty()) Gate.NoData else Gate.Open,
             TableData(
@@ -141,10 +155,20 @@ object StorageBuilder {
                     Triple(StoreTier.Debug, "Debug ring", "while in Debug"),
                     Triple(StoreTier.Other, "Dictionary and crash", "last 8 artifacts"),
                 )
-                .map { (t, name, keep) -> persistentListOf(name, Fmt.bytes(usage[t] ?: 0L), keep).toImmutableList() }
+                .map { (t, name, keep) ->
+                    persistentListOf(name, Fmt.bytes(usage[t] ?: 0L), keep).toImmutableList()
+                }
         val others =
-            host.otherStorage().map { persistentListOf(it.label, Fmt.bytes(it.bytes)).toImmutableList() } +
-                listOf(persistentListOf("Free storage", if (free == Long.MAX_VALUE) "unknown" else Fmt.bytes(free)).toImmutableList())
+            host.otherStorage().map {
+                persistentListOf(it.label, Fmt.bytes(it.bytes)).toImmutableList()
+            } +
+                listOf(
+                    persistentListOf(
+                            "Free storage",
+                            if (free == Long.MAX_VALUE) "unknown" else Fmt.bytes(free),
+                        )
+                        .toImmutableList()
+                )
         val debugMs = host.debugRemainingMs()
         return StorageView(
             usedText = Fmt.bytes(used),
@@ -157,7 +181,8 @@ object StorageBuilder {
             debugCountdown = if (debugMs >= 0L) "Returns to Full in ${Fmt.clock(debugMs)}" else "",
             freeText = Fmt.bytes(free),
             pausedNotice =
-                if (free < 200L * 1024 * 1024) "Free storage is under 200 MiB, so minute blocks are paused. Hour and day continue."
+                if (free < 200L * 1024 * 1024)
+                    "Free storage is under 200 MiB, so minute blocks are paused. Hour and day continue."
                 else "",
         )
     }

@@ -56,14 +56,29 @@ private fun HeroSlot(state: DiagnosticsState, onChangeLevel: () -> Unit) {
         return
     }
     Column {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             HeroNumber(d.valueText)
-            Sparkline(d.spark, Modifier.weight(1f), description = "Missed frame trend", height = 36.dp)
+            Sparkline(
+                d.spark,
+                Modifier.weight(1f),
+                description = "Missed frame trend",
+                height = 36.dp,
+            )
         }
-        LumaText(d.caption, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+        LumaText(
+            d.caption,
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+        )
         if (d.partial) CaptionLeaf("Few frames so far, treat as approximate")
         StatusMark(d.status, Modifier.padding(top = 4.dp))
-        MeterBar(MeterData("Missed frames", d.valueText, d.meterRatio, tick = 0.5f, status = d.status), Modifier.padding(top = 8.dp, bottom = 12.dp))
+        MeterBar(
+            MeterData("Missed frames", d.valueText, d.meterRatio, tick = 0.5f, status = d.status),
+            Modifier.padding(top = 8.dp, bottom = 12.dp),
+        )
         TileGrid(d.tiles)
     }
 }
@@ -97,7 +112,10 @@ private fun MemorySlot(state: DiagnosticsState) {
     Column {
         if (d.stack.isNotEmpty()) {
             StackBar(d.stack)
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 d.stack.forEach { CaptionLeaf("${it.label} ${it.valueText}") }
             }
         }
@@ -115,7 +133,10 @@ private fun ThermalSlot(state: DiagnosticsState) {
         return
     }
     Column {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             HeroNumber(d.valueText)
             Column(Modifier.weight(1f)) {
                 CaptionLeaf(d.zoneText)
@@ -136,7 +157,11 @@ private fun IndexingSlot(state: DiagnosticsState) {
     }
     Column {
         d.meters.forEach { MeterRow(it) }
-        LumaText(d.statusLine, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+        LumaText(
+            d.statusLine,
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+        )
     }
 }
 
@@ -158,6 +183,11 @@ private fun FooterSlot(state: DiagnosticsState, onChangeLevel: () -> Unit) {
             CaptionLeaf(f.levelText)
             CaptionLeaf(f.bytesText)
         }
-        LumaButton(DiagCopy.CHANGE, onChangeLevel, style = LumaButtonStyle.Secondary, size = LumaButtonSize.Compact)
+        LumaButton(
+            DiagCopy.CHANGE,
+            onChangeLevel,
+            style = LumaButtonStyle.Secondary,
+            size = LumaButtonSize.Compact,
+        )
     }
 }

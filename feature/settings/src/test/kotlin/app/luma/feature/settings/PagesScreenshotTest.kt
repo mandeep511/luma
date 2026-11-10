@@ -1,10 +1,12 @@
 package app.luma.feature.settings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import app.luma.core.preferences.InternalKeys
 import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.theme.LumaFonts
@@ -33,16 +35,29 @@ private fun page(id: String, arg: String? = null, highlight: String? = null) =
 class PagesScreenshotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun shoot(name: String, dest: SettingsDestination, env: SettingsEnvironment = testEnvironment(), prep: (SettingsController) -> Unit = {}) {
+    private fun shoot(
+        name: String,
+        dest: SettingsDestination,
+        env: SettingsEnvironment = testEnvironment(),
+        prep: (SettingsController) -> Unit = {},
+    ) {
         val shots = SettingsSnapshotter(rule)
         for ((dark, suffix) in Themes) {
             val c = testController(env, dest)
             prep(c)
-            shots.screen("settings_${name}_$suffix", dark, settleMillis = 800) { SettingsContent(c) {} }
+            shots.screen("settings_${name}_$suffix", dark, settleMillis = 800) {
+                SettingsContent(c) {}
+            }
         }
     }
 
-    @Test fun appearance() = shoot("appearance", page("appearance"), testEnvironment(mapOf("appearance.theme" to "dark")))
+    @Test
+    fun appearance() =
+        shoot(
+            "appearance",
+            page("appearance"),
+            testEnvironment(mapOf("appearance.theme" to "dark")),
+        )
 
     @Test fun library() = shoot("library", page("library"))
 
@@ -54,11 +69,21 @@ class PagesScreenshotTest {
 
     @Test fun photoUnderstanding() = shoot("understanding", page("ai.understanding"))
 
-    @Test fun batteryDisabledWhenChargingOnly() =
-        shoot("understanding_charging_only", page("ai.understanding"), testEnvironment(mapOf("ai.charging_only" to "true")))
+    @Test
+    fun batteryDisabledWhenChargingOnly() =
+        shoot(
+            "understanding_charging_only",
+            page("ai.understanding"),
+            testEnvironment(mapOf("ai.charging_only" to "true")),
+        )
 
-    @Test fun batteryHigh() =
-        shoot("understanding_90", page("ai.understanding"), testEnvironment(mapOf("ai.battery_floor" to "90")))
+    @Test
+    fun batteryHigh() =
+        shoot(
+            "understanding_90",
+            page("ai.understanding"),
+            testEnvironment(mapOf("ai.battery_floor" to "90")),
+        )
 
     @Test fun people() = shoot("people", page("ai.people"))
 
@@ -68,11 +93,17 @@ class PagesScreenshotTest {
 
     @Test fun generation() = shoot("generation", page("gen"))
 
-    @Test fun generationOff() =
+    @Test
+    fun generationOff() =
         shoot("generation_off", page("gen"), testEnvironment(mapOf("gen.enabled" to "false")))
 
-    @Test fun generationNoProviders() =
-        shoot("generation_empty", page("gen"), testEnvironment().withWardrobe(FakeWardrobeEnvironment(providers = emptyList())))
+    @Test
+    fun generationNoProviders() =
+        shoot(
+            "generation_empty",
+            page("gen"),
+            testEnvironment().withWardrobe(FakeWardrobeEnvironment(providers = emptyList())),
+        )
 
     @Test fun addProviderSheet() = shoot("add_provider", page("gen")) { it.openAddProvider() }
 
@@ -80,26 +111,43 @@ class PagesScreenshotTest {
 
     @Test fun providerDetail() = shoot("provider", page("provider", "openrouter"))
 
-    @Test fun providerKeyRejected() =
+    @Test
+    fun providerKeyRejected() =
         shoot(
             "provider_key_rejected",
             page("provider", "openrouter", "provider.api_key"),
-            testEnvironment().withWardrobe(
-                FakeWardrobeEnvironment(
-                    providers = listOf(
-                        FakeWardrobeEnvironment.SampleOpenRouter.copy(
-                            keyProblem = "OpenRouter rejected this key at 14:02. Replace it, then test again.",
-                            statusText = "Key rejected · tap to fix",
-                        )
+            testEnvironment()
+                .withWardrobe(
+                    FakeWardrobeEnvironment(
+                        providers =
+                            listOf(
+                                FakeWardrobeEnvironment.SampleOpenRouter.copy(
+                                    keyProblem =
+                                        "OpenRouter rejected this key at 14:02. Replace it, then test again.",
+                                    statusText = "Key rejected · tap to fix",
+                                )
+                            )
                     )
-                )
-            ),
+                ),
         )
 
     @Test fun referencePhoto() = shoot("reference", page("reference"))
 
-    @Test fun referenceEmpty() =
-        shoot("reference_empty", page("reference"), testEnvironment().withWardrobe(FakeWardrobeEnvironment(references = FakeWardrobeEnvironment.SampleReferences.map { it.copy(present = false) })))
+    @Test
+    fun referenceEmpty() =
+        shoot(
+            "reference_empty",
+            page("reference"),
+            testEnvironment()
+                .withWardrobe(
+                    FakeWardrobeEnvironment(
+                        references =
+                            FakeWardrobeEnvironment.SampleReferences.map {
+                                it.copy(present = false)
+                            }
+                    )
+                ),
+        )
 
     @Test fun activity() = shoot("activity", page("gen.activity"))
 
@@ -109,15 +157,25 @@ class PagesScreenshotTest {
 
     @Test fun storage() = shoot("storage", page("storage"))
 
-    @Test fun storageMeasuring() =
-        shoot("storage_measuring", page("storage"), testEnvironment().withPrivacy(FakePrivacyEnvironment(measuring = true)))
+    @Test
+    fun storageMeasuring() =
+        shoot(
+            "storage_measuring",
+            page("storage"),
+            testEnvironment().withPrivacy(FakePrivacyEnvironment(measuring = true)),
+        )
 
     @Test fun about() = shoot("about", page("about"), testEnvironment(mapOf()))
 
     @Test fun licenses() = shoot("licenses", page("about.licenses"))
 
-    @Test fun changed() =
-        shoot("changed", page("changed"), testEnvironment(mapOf("appearance.theme" to "dark", "share.size" to "large")))
+    @Test
+    fun changed() =
+        shoot(
+            "changed",
+            page("changed"),
+            testEnvironment(mapOf("appearance.theme" to "dark", "share.size" to "large")),
+        )
 }
 
 private fun SettingsEnvironment.withWardrobe(w: FakeWardrobeEnvironment) =
@@ -137,7 +195,12 @@ class SettingsBehaviourTest {
     fun tappingASwitchRowWritesOnlyThatKey() {
         val env = testEnvironment()
         val c = testController(env, page("appearance"))
-        rule.setContent { LumaTheme(darkTheme = false, reducedMotion = true, fonts = LumaFonts.System) { SettingsContent(c) {} } }
+        rule.setContent {
+            LumaTheme(darkTheme = false, reducedMotion = true, fonts = LumaFonts.System) {
+                SettingsContent(c) {}
+            }
+        }
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Haptics"))
         rule.onNodeWithText("Haptics").performClick()
         rule.waitForIdle()
         assertEquals(false, env.store.observe(SettingKeys.AppearanceHaptics).value)
@@ -149,7 +212,11 @@ class SettingsBehaviourTest {
     fun sevenTapsOnVersionUnlockLabs() {
         val env = testEnvironment()
         val c = testController(env, page("about"))
-        rule.setContent { LumaTheme(darkTheme = false, reducedMotion = true, fonts = LumaFonts.System) { SettingsContent(c) {} } }
+        rule.setContent {
+            LumaTheme(darkTheme = false, reducedMotion = true, fonts = LumaFonts.System) {
+                SettingsContent(c) {}
+            }
+        }
         repeat(7) { rule.onNodeWithText("Version").performClick() }
         rule.waitForIdle()
         assertTrue(env.store.observe(InternalKeys.LabsEnabled).value)
@@ -160,7 +227,11 @@ class SettingsBehaviourTest {
         val env = testEnvironment()
         val c = testController(env, page("ai.understanding", highlight = "ai.charging_only"))
         c.applyDeepLinkChange("ai.charging_only", "true")
-        rule.setContent { LumaTheme(darkTheme = false, reducedMotion = true, fonts = LumaFonts.System) { SettingsContent(c) {} } }
+        rule.setContent {
+            LumaTheme(darkTheme = false, reducedMotion = true, fonts = LumaFonts.System) {
+                SettingsContent(c) {}
+            }
+        }
         rule.waitForIdle()
         assertEquals(true, env.store.observe(SettingKeys.AiChargingOnly).value)
         rule.onNodeWithText("Now works only while charging").assertExists()

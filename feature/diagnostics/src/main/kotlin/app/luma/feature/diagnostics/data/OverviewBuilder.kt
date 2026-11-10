@@ -74,26 +74,25 @@ object OverviewBuilder {
                 .distinct()
                 .filter { it != "Diagnostics" }
         class Row(val name: String, val missed: Double, val cells: List<String>, val status: Status)
-        val rows =
-            screens.mapNotNull { s ->
-                val f = labelAt(0, s)
-                val total = c.src.counter(M.FRAME_TOTAL, f)
-                if (total <= 0L) return@mapNotNull null
-                val missed = ratio(c.src.counter(M.FRAME_MISSED, f), total)
-                val h = c.src.histogram(M.FRAME_OVERRUN, f)
-                Row(
+        val rows = screens.mapNotNull { s ->
+            val f = labelAt(0, s)
+            val total = c.src.counter(M.FRAME_TOTAL, f)
+            if (total <= 0L) return@mapNotNull null
+            val missed = ratio(c.src.counter(M.FRAME_MISSED, f), total)
+            val h = c.src.histogram(M.FRAME_OVERRUN, f)
+            Row(
+                s,
+                missed,
+                listOf(
                     s,
-                    missed,
-                    listOf(
-                        s,
-                        Fmt.msBare(overrunUs(h.q(0.50))),
-                        Fmt.msBare(overrunUs(h.q(0.95))),
-                        Fmt.msBare(overrunUs(h.q(0.99))),
-                        Fmt.pct(missed, 1),
-                    ),
-                    Targets.missedStatus(missed),
-                )
-            }
+                    Fmt.msBare(overrunUs(h.q(0.50))),
+                    Fmt.msBare(overrunUs(h.q(0.95))),
+                    Fmt.msBare(overrunUs(h.q(0.99))),
+                    Fmt.pct(missed, 1),
+                ),
+                Targets.missedStatus(missed),
+            )
+        }
         val sorted = rows.sortedByDescending { it.missed }.take(8)
         return TableData(
             headers = persistentListOf("Screen", "p50 ms", "p95 ms", "p99 ms", "Missed"),
@@ -111,7 +110,11 @@ object OverviewBuilder {
         val gate = c.gate(cold != null || warm != null || first != null)
         if (gate != Gate.Open) return StartupData(gate = gate)
 
-        fun bar(label: String, h: app.luma.core.telemetry.HistogramData?, target: Double): RangeBarData {
+        fun bar(
+            label: String,
+            h: app.luma.core.telemetry.HistogramData?,
+            target: Double,
+        ): RangeBarData {
             val p95 = h.q(0.95)
             val max = target * 2.0
             return RangeBarData(
@@ -212,8 +215,19 @@ object OverviewBuilder {
             gate = Gate.Open,
             valueText = Fmt.fixed(v / 1000.0, 2),
             zoneText = zone,
-            series = Series(FloatArray(series.size) { Fmt.coarse((series[it] / 1000f).coerceIn(0f, 1.2f) / 1.2f) }),
-            zones = Series(floatArrayOf(Targets.DUTY_STARTS / 1000f / 1.2f, Targets.BULK_OFF / 1000f / 1.2f)),
+            series =
+                Series(
+                    FloatArray(series.size) {
+                        Fmt.coarse((series[it] / 1000f).coerceIn(0f, 1.2f) / 1.2f)
+                    }
+                ),
+            zones =
+                Series(
+                    floatArrayOf(
+                        Targets.DUTY_STARTS / 1000f / 1.2f,
+                        Targets.BULK_OFF / 1000f / 1.2f,
+                    )
+                ),
             tiles =
                 persistentListOf(
                     TileData("Battery", c.src.gauge(M.ML_BATTERY)?.let { "$it%" } ?: "–"),
@@ -263,10 +277,15 @@ object OverviewBuilder {
 
     /** Always a 7 day read, whatever the range chip says ("Exits, 7 days"). */
     fun exits(week: MetricSource): List<TileData> {
-        fun n(vararg reasons: String): Long =
-            reasons.sumOf { r -> week.counter(M.EXIT_REASON, labelAt(0, r)) }
+        fun n(vararg reasons: String): Long = reasons.sumOf { r ->
+            week.counter(M.EXIT_REASON, labelAt(0, r))
+        }
         return listOf(
-            TileData("Crashes", n("Crash", "NativeCrash").toString(), statusOfCount(n("Crash", "NativeCrash"))),
+            TileData(
+                "Crashes",
+                n("Crash", "NativeCrash").toString(),
+                statusOfCount(n("Crash", "NativeCrash")),
+            ),
             TileData("ANRs", n("Anr").toString(), statusOfCount(n("Anr"))),
             TileData("Killed for memory", n("Lmk").toString(), statusOfCount(n("Lmk"))),
             TileData("Background freezes", n("Freezer").toString()),

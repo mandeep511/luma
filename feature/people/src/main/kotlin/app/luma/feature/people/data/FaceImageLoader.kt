@@ -35,8 +35,8 @@ import kotlinx.coroutines.withContext
  * Pixels for People: face crops for covers and avatars, and the whole photo for review.
  *
  * Contract (same as the thumbnail pipeline): [peekFace] is synchronous, allocation-free and
- * main-safe (memory cache only); the suspend functions decode off the main thread and stop when
- * the caller's coroutine is cancelled (between native steps).
+ * main-safe (memory cache only); the suspend functions decode off the main thread and stop when the
+ * caller's coroutine is cancelled (between native steps).
  */
 interface FaceImageLoader {
     fun peekFace(key: FaceCropKey): Bitmap?
@@ -44,11 +44,16 @@ interface FaceImageLoader {
     /** A square crop around [ref]'s face, at least [FaceCropKey.sizePx] on a side when possible. */
     suspend fun face(ref: FaceRef, key: FaceCropKey): Bitmap?
 
-    /** The whole displayed photo, scaled to fit [maxSidePx]. Not cached (one review photo at a time). */
+    /**
+     * The whole displayed photo, scaled to fit [maxSidePx]. Not cached (one review photo at a
+     * time).
+     */
     suspend fun photo(uri: String, maxSidePx: Int): Bitmap?
 
     companion object {
-        /** The cache key for [ref] drawn at [sizePx] (quantized so neighbour sizes share entries). */
+        /**
+         * The cache key for [ref] drawn at [sizePx] (quantized so neighbour sizes share entries).
+         */
         fun keyFor(ref: FaceRef, sizePx: Int): FaceCropKey =
             FaceCropKey(ref.faceId, ref.revision, ThumbnailSizes.bucketFor(sizePx))
     }
@@ -56,10 +61,10 @@ interface FaceImageLoader {
 
 /**
  * Platform implementation. Face crops come from [BitmapRegionDecoder] when the orientation is known
- * (only the face's neighbourhood is decoded, so a 12 MP photo costs a few hundred KB), otherwise from
- * a bounded ImageDecoder pass that applies EXIF orientation itself. At most [DECODE_PERMITS] decodes
- * run at once; finished crops live in a byte-bounded LRU and are uploaded to hardware bitmaps so
- * drawing never uploads a texture mid-scroll.
+ * (only the face's neighbourhood is decoded, so a 12 MP photo costs a few hundred KB), otherwise
+ * from a bounded ImageDecoder pass that applies EXIF orientation itself. At most [DECODE_PERMITS]
+ * decodes run at once; finished crops live in a byte-bounded LRU and are uploaded to hardware
+ * bitmaps so drawing never uploads a texture mid-scroll.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -78,7 +83,9 @@ class PlatformFaceImageLoader(
     override fun peekFace(key: FaceCropKey): Bitmap? = cache.get(key)
 
     override suspend fun face(ref: FaceRef, key: FaceCropKey): Bitmap? {
-        cache.get(key)?.let { return it }
+        cache.get(key)?.let {
+            return it
+        }
         return gate.withPermit {
             withContext(io) {
                 cache.get(key)
@@ -147,7 +154,9 @@ class PlatformFaceImageLoader(
             val decoder =
                 try {
                     if (Build.VERSION.SDK_INT >= 31) BitmapRegionDecoder.newInstance(pfd)
-                    else @Suppress("DEPRECATION") BitmapRegionDecoder.newInstance(pfd.fileDescriptor, false)
+                    else
+                        @Suppress("DEPRECATION")
+                        BitmapRegionDecoder.newInstance(pfd.fileDescriptor, false)
                 } catch (_: Exception) {
                     null
                 } ?: return null
@@ -180,9 +189,10 @@ class PlatformFaceImageLoader(
                     if (degrees == 0) region
                     else {
                         val m = Matrix().apply { postRotate(degrees.toFloat()) }
-                        Bitmap.createBitmap(region, 0, 0, region.width, region.height, m, true).also {
-                            if (it !== region) region.recycle()
-                        }
+                        Bitmap.createBitmap(region, 0, 0, region.width, region.height, m, true)
+                            .also {
+                                if (it !== region) region.recycle()
+                            }
                     }
                 return scaleDown(upright, sizePx)
             } finally {
@@ -220,7 +230,9 @@ class PlatformFaceImageLoader(
         val x = (crop.left * full.width).roundToInt().coerceIn(0, full.width - 1)
         val y = (crop.top * full.height).roundToInt().coerceIn(0, full.height - 1)
         val side =
-            (crop.width * full.width).roundToInt().coerceIn(1, minOf(full.width - x, full.height - y))
+            (crop.width * full.width)
+                .roundToInt()
+                .coerceIn(1, minOf(full.width - x, full.height - y))
         val cut = Bitmap.createBitmap(full, x, y, side, side)
         if (cut !== full) full.recycle()
         return scaleDown(cut, sizePx)
@@ -228,7 +240,13 @@ class PlatformFaceImageLoader(
 
     private fun scaleDown(src: Bitmap, sizePx: Int): Bitmap {
         if (src.width <= sizePx * 3 / 2) return src
-        val out = Bitmap.createScaledBitmap(src, sizePx, (src.height * sizePx / src.width).coerceAtLeast(1), true)
+        val out =
+            Bitmap.createScaledBitmap(
+                src,
+                sizePx,
+                (src.height * sizePx / src.width).coerceAtLeast(1),
+                true,
+            )
         if (out !== src) src.recycle()
         return out
     }

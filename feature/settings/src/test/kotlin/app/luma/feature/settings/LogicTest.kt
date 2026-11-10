@@ -80,7 +80,12 @@ class ConnectionReportsTest {
 
     @Test
     fun stopsAtTheFailingStep() {
-        val r = ConnectionReports.from(h(ProviderHealthState.AuthFailed), "openrouter.ai", ApiFormat.OpenRouter)
+        val r =
+            ConnectionReports.from(
+                h(ProviderHealthState.AuthFailed),
+                "openrouter.ai",
+                ApiFormat.OpenRouter,
+            )
         assertEquals(CheckStatus.Pass, r.steps[0].status)
         assertEquals(CheckStatus.Fail, r.steps[1].status)
         assertEquals(CheckStatus.Pending, r.steps[2].status)
@@ -101,7 +106,12 @@ class ConnectionReportsTest {
 
     @Test
     fun offlineFailsFirstStep() {
-        val r = ConnectionReports.from(h(ProviderHealthState.Offline), "x.local", ApiFormat.OpenAiCompatible)
+        val r =
+            ConnectionReports.from(
+                h(ProviderHealthState.Offline),
+                "x.local",
+                ApiFormat.OpenAiCompatible,
+            )
         assertEquals("Can't reach x.local", r.steps[0].text)
         assertFalse(r.passed)
     }
@@ -131,14 +141,28 @@ class SmallRulesTest {
 
     private fun row(enabled: Boolean) =
         ProviderRow(
-            "a", "OpenRouter", ApiFormat.OpenRouter, "https://x", true, false, null, enabled, null,
-            ProviderStatus.Ready, "Ready", null, null,
+            "a",
+            "OpenRouter",
+            ApiFormat.OpenRouter,
+            "https://x",
+            true,
+            false,
+            null,
+            enabled,
+            null,
+            ProviderStatus.Ready,
+            "Ready",
+            null,
+            null,
         )
 
     @Test
     fun routeCopyCases() {
         assertEquals("This phone first", routeCopy(true, false, emptyList()).first)
-        assertEquals("Online first, with OpenRouter", routeCopy(false, false, listOf(row(true))).first)
+        assertEquals(
+            "Online first, with OpenRouter",
+            routeCopy(false, false, listOf(row(true))).first,
+        )
         assertEquals("No provider is on", routeCopy(false, false, listOf(row(false))).first)
         assertEquals(
             "Add a provider to make previews online.",
@@ -155,7 +179,10 @@ class SmallRulesTest {
             SettingsCopy.statusSentence(true, idx),
         )
         assertEquals("Photo understanding is off.", SettingsCopy.statusSentence(false, idx).first)
-        assertEquals("Every photo is understood.", SettingsCopy.statusSentence(true, idx.copy(done = 48_522)).first)
+        assertEquals(
+            "Every photo is understood.",
+            SettingsCopy.statusSentence(true, idx.copy(done = 48_522)).first,
+        )
         assertEquals("6 minutes", SettingsCopy.duration(6))
         assertEquals("1 hour 5 min", SettingsCopy.duration(65))
         assertEquals("\$0.84", SettingsCopy.money(84))
@@ -164,7 +191,8 @@ class SmallRulesTest {
 
     @Test
     fun indexingStatusMapsToFacts() {
-        val s = IndexingStatus(IndexingPhase.Waiting, 10, 100, emptyList(), WaitReason.Charger, 10, 30)
+        val s =
+            IndexingStatus(IndexingPhase.Waiting, 10, 100, emptyList(), WaitReason.Charger, 10, 30)
         val f = s.toFacts(batteryPercent = 60, charging = false, firstPassDone = false, today = 3)
         assertTrue(f.waitingForCharger)
         assertEquals(90, f.left)
@@ -188,7 +216,11 @@ class SearchIndexTest {
     fun removedSettingIsGoneAndLabsAreHidden() {
         assertTrue(index.rank("search precision").none { it.key == "ai.precision" })
         assertTrue(index.rank("debug diagnostics").none { it.key == "labs.debug_level" })
-        assertTrue(index.rank("debug diagnostics", includeHidden = true).any { it.key == "labs.debug_level" })
+        assertTrue(
+            index.rank("debug diagnostics", includeHidden = true).any {
+                it.key == "labs.debug_level"
+            }
+        )
     }
 
     @Test

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -44,7 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
@@ -58,10 +62,12 @@ import androidx.navigation3.runtime.NavKey
 import app.luma.core.data.TimelineAnchor
 import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
+import app.luma.core.model.MediaKind
 import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaActionBar
+import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.foundation.LumaSurface
@@ -96,6 +102,12 @@ fun AllScreen(
     dock: @Composable () -> Unit = {},
     debugTools: (@Composable ColumnScope.() -> Unit)? = null,
     viewModel: AllViewModel = metroViewModel(),
+    picker: AllPhotoPicker? = null,
+    onOpenMediaWithSort: ((MediaId, MediaSort) -> Unit)? = null,
+    onFirstGrid: ((AllFirstGrid?) -> Unit)? = null,
+    firstGridGhost: (Int) -> Boolean = { false },
+    onOpenSettings: (() -> Unit)? = null,
+    onMoreSettings: (() -> Unit)? = null,
 ) {
     val vm = viewModel
     val window = vm.window
@@ -116,6 +128,18 @@ fun AllScreen(
         onPauseOrDispose {}
     }
     val pipeline = vm.thumbnails
+    val firstGrid = remember(grid, window, pipeline) { AllFirstGridState(grid, window, pipeline) }
+    DisposableEffect(firstGrid, onFirstGrid) {
+        onFirstGrid?.invoke(firstGrid)
+        onDispose { onFirstGrid?.invoke(null) }
+    }
+    LaunchedEffect(firstGrid, onFirstGrid) {
+        if (onFirstGrid == null) return@LaunchedEffect
+        while (true) {
+            firstGrid.sample(android.os.SystemClock.uptimeMillis())
+            delay(200)
+        }
+    }
     LaunchedEffect(grid, pipeline) {
         snapshotFlow { grid.isScrollInProgress }
             .distinctUntilChanged()
@@ -157,14 +181,26 @@ fun AllScreen(
     val photoLabel = stringResource(R.string.all_photo)
     val videoLabel = stringResource(R.string.all_video)
     val currentOpen by rememberUpdatedState(onOpenMedia)
+    val currentSortedOpen by rememberUpdatedState(onOpenMediaWithSort)
+    val currentPicker by rememberUpdatedState(picker)
     val actions =
-        remember(window, selection, pipeline, photoLabel, videoLabel) {
+        remember(window, selection, pipeline, photoLabel, videoLabel, picker != null) {
             CellActions(
                 window = window,
                 selection = selection,
                 pipeline = pipeline,
-                onOpen = { currentOpen(it.id) },
+                onOpen = {
+                    val task = currentPicker
+                    if (task == null) {
+                        val sortedOpen = currentSortedOpen
+                        if (sortedOpen != null) sortedOpen(it.id, vm.sort) else currentOpen(it.id)
+                    } else if (it.kind == MediaKind.Image) {
+                        if (task.multiple) selection.start(it.id.value)
+                        else task.onSelected(listOf(it.id))
+                    }
+                },
                 onToggle = {
+                    if (currentPicker != null && it.kind != MediaKind.Image) return@CellActions
                     val nowSelected = !selection.isSelected(it.id.value)
                     selection.set(it.id.value, nowSelected)
                     haptics.perform(
@@ -176,6 +212,8 @@ fun AllScreen(
                 },
                 photoLabel = photoLabel,
                 videoLabel = videoLabel,
+                // Consume a held press so releasing it cannot accidentally choose a photo.
+                onLongClick = if (picker != null) ({}) else null,
             )
         }
 
@@ -183,7 +221,8 @@ fun AllScreen(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var returnTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
-    BackHandler(enabled = selection.active) { selection.clear() }
+    BackHandler(enabled = selection.active && picker == null) { selection.clear() }
+    BackHandler(enabled = picker != null) { picker?.onCancel?.invoke() }
 
     // Geometry: cell size from the grid width, recomputed only on rotation or density change.
     val density = LocalDensity.current
@@ -223,7 +262,7 @@ fun AllScreen(
     }
     // One modifier chain for the life of the screen: recompositions never rebuild gesture nodes.
     val gridModifier =
-        remember(grid, gestures, pinch) {
+        remember(grid, gestures, pinch, picker != null) {
             Modifier.fillMaxSize()
                 .onSizeChanged { gridWidth = it.width }
                 .graphicsLayer {
@@ -231,7 +270,7 @@ fun AllScreen(
                     scaleY = pinch.scale
                     transformOrigin = pinch.origin
                 }
-                .gridGestures(grid, gestures)
+                .then(if (picker == null) Modifier.gridGestures(grid, gestures) else Modifier)
         }
 
     val mode by
@@ -249,13 +288,26 @@ fun AllScreen(
 
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         when (mode) {
-            ContentMode.Loading -> Unit
+            ContentMode.Loading,
             ContentMode.Permission ->
-                PermissionPanel(
-                    denied = askedPermission,
-                    onAllow = requestAccess,
-                    onSettings = openSettings,
-                )
+                androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                    if (picker == null)
+                        AllTitle(
+                            mediaCount = 0,
+                            access = status.access,
+                            onViewOptions = { showViewOptions = true },
+                            onChooseMore = requestAccess,
+                            onOpenSettings = onOpenSettings.takeUnless { selection.active },
+                        )
+                    if (mode == ContentMode.Permission)
+                        Box(Modifier.weight(1f)) {
+                            PermissionPanel(
+                                denied = askedPermission,
+                                onAllow = requestAccess,
+                                onSettings = openSettings,
+                            )
+                        }
+                }
             else -> {
                 TimelineGrid(
                     layout = layout,
@@ -265,16 +317,44 @@ fun AllScreen(
                     actions = actions,
                     labels = labels,
                     contentPadding = contentPadding,
-                    modifier = gridModifier,
+                    modifier =
+                        gridModifier
+                            .then(
+                                Modifier.onGloballyPositioned {
+                                    firstGrid.rootOffset = it.positionInRoot()
+                                    firstGrid.cellPx = cellPx
+                                }
+                            )
+                            .pointerInput(firstGrid) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(
+                                            androidx.compose.ui.input.pointer.PointerEventPass
+                                                .Initial
+                                        )
+                                        firstGrid.touchTime = android.os.SystemClock.uptimeMillis()
+                                    }
+                                }
+                            },
+                    ghost = firstGridGhost,
                     title = {
-                        TitleBlock(
-                            vm = vm,
-                            layout = layout,
-                            onViewOptions = { showViewOptions = true },
-                            onChooseMore = requestAccess,
-                            columns = columns,
-                            showDiscovery = mode,
-                        )
+                        if (picker != null) {
+                            // Keep the title item and timeline indices stable without root chrome.
+                            Box(
+                                Modifier.statusBarsPadding()
+                                    .height(LumaTheme.layout.childAppBarHeight)
+                            )
+                        } else {
+                            TitleBlock(
+                                vm = vm,
+                                layout = layout,
+                                onViewOptions = { showViewOptions = true },
+                                onChooseMore = requestAccess,
+                                onOpenSettings = onOpenSettings.takeUnless { selection.active },
+                                columns = columns,
+                                showDiscovery = mode,
+                            )
+                        }
                     },
                 )
                 if (mode == ContentMode.Grid) {
@@ -324,7 +404,9 @@ fun AllScreen(
                     .padding(bottom = clearance + 8.dp),
         )
 
-        if (selection.active) {
+        if (picker != null) {
+            PickerChrome(picker, selection)
+        } else if (selection.active) {
             SelectionChrome(
                 selection = selection,
                 onShare = {
@@ -356,6 +438,13 @@ fun AllScreen(
             onSort = vm::selectSort,
             onDismiss = { showViewOptions = false },
             debugTools = debugTools,
+            onMoreSettings =
+                onMoreSettings?.let { navigate ->
+                    {
+                        showViewOptions = false
+                        navigate()
+                    }
+                },
         )
         DatePickerSheet(
             visible = showDatePicker,
@@ -377,6 +466,38 @@ fun AllScreen(
     }
 }
 
+/**
+ * Picker actions read only explicit IDs; the root selection and batch actions are never exposed.
+ */
+@Composable
+private fun PickerChrome(picker: AllPhotoPicker, selection: SelectionState) {
+    Box(Modifier.fillMaxSize()) {
+        LumaSurface(Modifier.align(Alignment.TopCenter), color = LumaTheme.colors.canvas) {
+            LumaSelectionTopBar(
+                title =
+                    if (picker.multiple) selectionTitle(selection)
+                    else stringResource(R.string.all_pick_photo),
+                onClose = picker.onCancel,
+                closeContentDescription = stringResource(R.string.all_cancel_selection),
+            )
+        }
+        if (picker.multiple) {
+            LumaActionBar(
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp)
+            ) {
+                LumaButton(
+                    text = stringResource(R.string.all_use_photos),
+                    onClick = { picker.onSelected(selection.explicitIds().map(::MediaId)) },
+                    enabled = selection.count > 0,
+                )
+            }
+        }
+    }
+}
+
 private enum class ContentMode {
     Loading,
     Permission,
@@ -391,6 +512,7 @@ private fun TitleBlock(
     layout: TimelineLayout,
     onViewOptions: () -> Unit,
     onChooseMore: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
     columns: Int,
     showDiscovery: ContentMode,
 ) {
@@ -401,6 +523,7 @@ private fun TitleBlock(
             access = status.access,
             onViewOptions = onViewOptions,
             onChooseMore = onChooseMore,
+            onOpenSettings = onOpenSettings,
         )
         when (showDiscovery) {
             ContentMode.Discovering -> DiscoveringPlaceholder(columns)

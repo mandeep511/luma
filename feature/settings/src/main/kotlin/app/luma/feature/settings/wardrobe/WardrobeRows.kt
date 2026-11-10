@@ -34,13 +34,15 @@ internal val wardrobeRows: Map<String, CustomRow> =
         "gen.where" to { _, c, _ -> RouteSummary(c) },
         "gen.prefer_remote" to { d, c, a -> PreferRemoteRow(d, c, a) },
         "gen.providers" to { _, c, _ -> ProviderListBlock(c) },
-        "gen.add_provider" to { d, c, _ ->
-            SettingRow(d.label, leadingIcon = LumaIcons.Plus, onClick = { c.openAddProvider() })
-        },
+        "gen.add_provider" to
+            { d, c, _ ->
+                SettingRow(d.label, leadingIcon = LumaIcons.Plus, onClick = { c.openAddProvider() })
+            },
         "gen.spend" to { _, c, _ -> SpendBlock(c) },
-        "gen.disclosure" to { d, c, a ->
-            CommandRow(d, c, a, onClick = { c.openDisclosureSheet() }, chevron = true)
-        },
+        "gen.disclosure" to
+            { d, c, a ->
+                CommandRow(d, c, a, onClick = { c.openDisclosureSheet() }, chevron = true)
+            },
         "gen.activity_list" to { _, c, _ -> ActivityList(c) },
         "wardrobe.person" to { d, c, a -> WhoseWardrobeRow(d, c) },
     ) + providerRows + referenceRows
@@ -118,17 +120,16 @@ private const val PHOTOS_ONLY = "photos"
 @Composable
 private fun WhoseWardrobeRow(d: SettingDescriptor, c: SettingsController) {
     val changed = c.changedState(SettingKeys.WardrobePerson, d)
-    val subtitle =
-        remember {
-            c.observe(SettingKeys.WardrobePerson).map {
-                when (it) {
-                    null -> "Not set"
-                    PHOTOS_ONLY -> "Chosen photos only"
-                    else -> it
-                }
+    val subtitle = remember {
+        c.observe(SettingKeys.WardrobePerson).map {
+            when (it) {
+                null -> "Not set"
+                PHOTOS_ONLY -> "Chosen photos only"
+                else -> it
             }
         }
-            .collectAsState("Not set")
+    }
+        .collectAsState("Not set")
     SettingRow(
         d.label,
         subtitle = subtitle,
@@ -136,7 +137,7 @@ private fun WhoseWardrobeRow(d: SettingDescriptor, c: SettingsController) {
         onClick = {
             val people = c.env.ai.people.value
             c.showSheet(d.label) { dismiss ->
-                val current = c.observe(SettingKeys.WardrobePerson).value
+                val current by c.state(SettingKeys.WardrobePerson)
                 people.forEach { p ->
                     key(p.id) {
                         PickRow(p.name, current == p.name) {

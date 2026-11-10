@@ -71,8 +71,10 @@ import kotlinx.serialization.Serializable
 @Inject
 @ViewModelKey
 @ContributesIntoMap(AppScope::class)
-class DiagnosticsViewModel(host: DiagnosticsHost, @Dispatcher(LumaDispatcher.IO) io: CoroutineDispatcher) :
-    ViewModel() {
+class DiagnosticsViewModel(
+    host: DiagnosticsHost,
+    @Dispatcher(LumaDispatcher.IO) io: CoroutineDispatcher,
+) : ViewModel() {
     val controller = DiagnosticsController(host, viewModelScope, io)
 }
 
@@ -106,9 +108,13 @@ fun DiagnosticsContent(controller: DiagnosticsController, onBack: () -> Unit) {
     }
 
     val export =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri ->
             if (uri != null) {
-                controller.export(uri.lastPathSegment ?: "bundle") { context.contentResolver.openOutputStream(uri) }
+                controller.export(uri.lastPathSegment ?: "bundle") {
+                    context.contentResolver.openOutputStream(uri)
+                }
             }
         }
     val tab = state.tab
@@ -119,7 +125,8 @@ fun DiagnosticsContent(controller: DiagnosticsController, onBack: () -> Unit) {
             LumaTopAppBar(title = "Diagnostics", onBack = onBack, actions = { TopBarStatus(state) })
             DiagnosticsRibbon(state, state.deadlineUs)
             DiagnosticsTabs(tab, controller::selectTab)
-            if (tab != DiagTab.Storage) RangeChips(state.range, controller::selectRange, Modifier.padding(bottom = 4.dp))
+            if (tab != DiagTab.Storage)
+                RangeChips(state.range, controller::selectRange, Modifier.padding(bottom = 4.dp))
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                 when (tab) {
                     DiagTab.Overview -> overviewTab(state, onChangeLevel)
@@ -138,7 +145,9 @@ fun DiagnosticsContent(controller: DiagnosticsController, onBack: () -> Unit) {
         CrashSheet(state, controller) { text ->
             context.startActivity(
                 Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
+                    Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, text),
                     "Share report",
                 )
             )
@@ -156,13 +165,30 @@ private fun TopBarStatus(state: DiagnosticsState) {
 }
 
 @Composable
-private fun CrashSheet(state: DiagnosticsState, controller: DiagnosticsController, onShare: (String) -> Unit) {
+private fun CrashSheet(
+    state: DiagnosticsState,
+    controller: DiagnosticsController,
+    onShare: (String) -> Unit,
+) {
     val d = state.crashDetail
-    LumaBottomSheet(visible = d != null, onDismissRequest = controller::closeCrash, title = d?.title) {
+    LumaBottomSheet(
+        visible = d != null,
+        onDismissRequest = controller::closeCrash,
+        title = d?.title,
+    ) {
         if (d != null) {
             CaptionLeaf(d.meta)
-            LumaText(d.text, style = LumaTheme.typography.caption, modifier = Modifier.padding(vertical = 12.dp))
-            LumaButton("Share report", { onShare(d.title + "\n" + d.meta + "\n" + d.text) }, style = LumaButtonStyle.Secondary, size = LumaButtonSize.Compact)
+            LumaText(
+                d.text,
+                style = LumaTheme.typography.caption,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+            LumaButton(
+                "Share report",
+                { onShare(d.title + "\n" + d.meta + "\n" + d.text) },
+                style = LumaButtonStyle.Secondary,
+                size = LumaButtonSize.Compact,
+            )
         }
     }
 }

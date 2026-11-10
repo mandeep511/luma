@@ -42,7 +42,10 @@ import kotlinx.serialization.Serializable
 data class SettingsRoute(
     val highlightKey: String? = null,
     val from: String? = null,
-    /** `settingId=token` applied before the page opens (section 1.5.6), for example `ai.charging_only=true`. */
+    /**
+     * `settingId=token` applied before the page opens (section 1.5.6), for example
+     * `ai.charging_only=true`.
+     */
     val applyChange: String? = null,
 ) : NavKey
 
@@ -61,7 +64,10 @@ class SettingsViewModel(store: SettingsStore, secrets: SecretStore) : ViewModel(
                     controller = c
                     val change = route.applyChange
                     if (change != null && '=' in change) {
-                        c.applyDeepLinkChange(change.substringBefore('='), change.substringAfter('='))
+                        c.applyDeepLinkChange(
+                            change.substringBefore('='),
+                            change.substringAfter('='),
+                        )
                     }
                 }
 }

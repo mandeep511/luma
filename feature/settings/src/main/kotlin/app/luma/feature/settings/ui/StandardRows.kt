@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.preferences.ProviderKeys
 import app.luma.core.preferences.SettingDescriptor
 import app.luma.core.preferences.SettingKey
@@ -32,12 +34,12 @@ fun <T> SettingDescriptor.keyFor(arg: String?): SettingKey<T>? {
 /** Collects one key as Compose state (the row's only subscription). */
 @Composable
 fun <T> SettingsController.state(key: SettingKey<T>): State<T> =
-    remember(key) { observe(key) }.collectAsState()
+    remember(key) { observe(key) }.collectAsStateWithLifecycle()
 
 @Composable
 fun SettingsController.changedState(key: SettingKey<*>?, d: SettingDescriptor): State<Boolean> {
     if (key == null || !d.countsAsChanged) return NoChange
-    return remember(key) { env.store.isChanged(key) }.collectAsState()
+    return remember(key) { env.store.isChanged(key) }.collectAsStateWithLifecycle()
 }
 
 /** Subtitle state: dynamic flow, else the current option label for sheet rows, else static. */
@@ -61,14 +63,15 @@ fun SettingsController.subtitleState(d: SettingDescriptor, arg: String?): State<
 
 /** Long-press: reset sheet for counted settings (section 3.3). */
 fun <T> SettingsController.resetSheet(d: SettingDescriptor, key: SettingKey<T>) {
-    val now = SettingsCopy.valueLabel(d, key, observe(key).value)
     val def = SettingsCopy.valueLabel(d, key, key.default)
     showSheet(d.label) { dismiss ->
+        val current by state(key)
+        val changed = remember(key) { env.store.isChanged(key) }.collectAsStateWithLifecycle()
         ResetSheetContent(
-            now = now,
+            now = SettingsCopy.valueLabel(d, key, current),
             default = def,
             why = d.why,
-            isDefault = !env.store.isChanged(key).value,
+            isDefault = !changed.value,
             onReset = {
                 dismiss()
                 resetWithUndo(key, d.label, def)

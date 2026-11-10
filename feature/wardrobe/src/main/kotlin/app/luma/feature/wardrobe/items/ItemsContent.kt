@@ -87,7 +87,11 @@ fun ItemsContent(c: ItemsController, nav: WardrobeNavigator, modifier: Modifier 
         onOpenSettings = nav.openSettings,
         modifier = modifier,
         actions = {
-            LumaIconButton(LumaIcons.Search, "Search wardrobe", onClick = { c.openSearch(!c.searchOpen) })
+            LumaIconButton(
+                LumaIcons.Search,
+                "Search wardrobe",
+                onClick = { c.openSearch(!c.searchOpen) },
+            )
             LumaIconButton(LumaIcons.MoreVert, "More options", onClick = { overflow = true })
         },
         bottomBar = { BottomBar(c, nav) },
@@ -101,15 +105,17 @@ fun ItemsContent(c: ItemsController, nav: WardrobeNavigator, modifier: Modifier 
             labels = Tabs,
             selectedIndex = c.tab.ordinal,
             onSelect = { c.selectTab(WardrobeTab.entries[it]) },
-            modifier = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 4.dp),
+            modifier =
+                Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 4.dp),
         )
         if (c.searchOpen) {
             LumaSearchField(
                 value = c.query,
-                onValueChange = c::setQuery,
+                onValueChange = c::updateQuery,
                 placeholder = "Search your wardrobe",
                 onBack = { c.openSearch(false) },
-                modifier = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 4.dp),
+                modifier =
+                    Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 4.dp),
             )
         }
         when (c.tab) {
@@ -142,7 +148,8 @@ private fun ItemsTab(c: ItemsController, nav: WardrobeNavigator, onCategories: (
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LumaText(
-                if (c.slots.size == 1) WardrobeFormat.slot(c.slots.first()) else if (c.slots.isEmpty()) "All items" else "${c.slots.size} groups",
+                if (c.slots.size == 1) WardrobeFormat.slot(c.slots.first())
+                else if (c.slots.isEmpty()) "All items" else "${c.slots.size} groups",
                 style = LumaTheme.typography.controlRegular,
             )
             Spacer(Modifier.width(4.dp))
@@ -157,26 +164,44 @@ private fun ItemsTab(c: ItemsController, nav: WardrobeNavigator, onCategories: (
         )
     }
     when {
-        items == null -> LumaSkeletonGrid(columns = 2, rows = 3, withLabels = true, modifier = Modifier.padding(horizontal = margin))
+        items == null ->
+            LumaSkeletonGrid(
+                columns = 2,
+                rows = 3,
+                withLabels = true,
+                modifier = Modifier.padding(horizontal = margin),
+            )
         items.isEmpty() && c.filtered ->
             LumaStatePanel(
                 kind = LumaStateKind.Empty,
                 title = "Nothing matches",
                 body = "Try fewer filters.",
-                action = { LumaButton("Clear filters", onClick = c::clearFilters, style = LumaButtonStyle.Secondary) },
+                action = {
+                    LumaButton(
+                        "Clear filters",
+                        onClick = c::clearFilters,
+                        style = LumaButtonStyle.Secondary,
+                    )
+                },
             )
         items.isEmpty() ->
             LumaStatePanel(
                 kind = LumaStateKind.Empty,
                 title = "Your wardrobe starts here",
                 body =
-                    if (c.candidateCount > 0) "Some clothes were found in your photos. Review them to add the ones that are yours."
-                    else "Choose yourself or a few photos, and the clothes in them are suggested for review.",
+                    if (c.candidateCount > 0)
+                        "Some clothes were found in your photos. Review them to add the ones that are yours."
+                    else
+                        "Choose yourself or a few photos, and the clothes in them are suggested for review.",
                 material = LumaStateMaterial.Frames(cells = 4, columns = 2, emphasiseFirst = true),
                 action = {
                     if (c.candidateCount > 0)
                         LumaButton("Review items", onClick = { nav.navigate(WardrobeReviewRoute) })
-                    else LumaButton("Set up wardrobe", onClick = { nav.navigate(WardrobeSetupRoute) })
+                    else
+                        LumaButton(
+                            "Set up wardrobe",
+                            onClick = { nav.navigate(WardrobeSetupRoute) },
+                        )
                 },
             )
         else -> ItemGrid(items, c, nav)
@@ -184,14 +209,24 @@ private fun ItemsTab(c: ItemsController, nav: WardrobeNavigator, onCategories: (
 }
 
 @Composable
-private fun ItemGrid(items: ImmutableList<WardrobeItem>, c: ItemsController, nav: WardrobeNavigator) {
+private fun ItemGrid(
+    items: ImmutableList<WardrobeItem>,
+    c: ItemsController,
+    nav: WardrobeNavigator,
+) {
     val spec = LumaTheme.layout.wardrobeGrid
     val images = LocalWardrobeImages.current
     val selection = c.selection
     LazyVerticalGrid(
         columns = GridCells.Fixed(spec.columns),
         state = rememberLazyGridState(),
-        contentPadding = PaddingValues(start = spec.outerInset, end = spec.outerInset, top = 4.dp, bottom = 24.dp),
+        contentPadding =
+            PaddingValues(
+                start = spec.outerInset,
+                end = spec.outerInset,
+                top = 4.dp,
+                bottom = 24.dp,
+            ),
         horizontalArrangement = Arrangement.spacedBy(spec.gutter),
         verticalArrangement = Arrangement.spacedBy(spec.gutter),
         modifier = Modifier.fillMaxSize(),
@@ -204,7 +239,9 @@ private fun ItemGrid(items: ImmutableList<WardrobeItem>, c: ItemsController, nav
                 source = if (selected) images.source(item.cover?.sourceMediaId) else null,
                 selected = selected,
                 onClick = { if (selection != null) c.toggle(item.id) else nav.item(item.id) },
-                onLongClick = { if (selection == null) c.startSelection(item.id) else c.toggle(item.id) },
+                onLongClick = {
+                    if (selection == null) c.startSelection(item.id) else c.toggle(item.id)
+                },
             )
         }
     }
@@ -215,7 +252,13 @@ private fun OutfitsTab(c: ItemsController, nav: WardrobeNavigator) {
     val outfits = c.outfits
     val margin = LumaTheme.spacing.screenMargin
     when {
-        outfits == null -> LumaSkeletonGrid(columns = 2, rows = 2, withLabels = true, modifier = Modifier.padding(horizontal = margin))
+        outfits == null ->
+            LumaSkeletonGrid(
+                columns = 2,
+                rows = 2,
+                withLabels = true,
+                modifier = Modifier.padding(horizontal = margin),
+            )
         outfits.isEmpty() ->
             LumaStatePanel(
                 kind = LumaStateKind.Empty,
@@ -238,7 +281,13 @@ private fun OutfitGrid(
     val selection = c.outfitSelection
     LazyVerticalGrid(
         columns = GridCells.Fixed(spec.columns),
-        contentPadding = PaddingValues(start = spec.outerInset, end = spec.outerInset, top = 8.dp, bottom = 24.dp),
+        contentPadding =
+            PaddingValues(
+                start = spec.outerInset,
+                end = spec.outerInset,
+                top = 8.dp,
+                bottom = 24.dp,
+            ),
         horizontalArrangement = Arrangement.spacedBy(spec.gutter),
         verticalArrangement = Arrangement.spacedBy(spec.gutter),
         modifier = Modifier.fillMaxSize(),
@@ -250,7 +299,9 @@ private fun OutfitGrid(
                 items,
                 selected,
                 onClick = { if (selection != null) c.toggleOutfit(o.id) else nav.outfit(o.id) },
-                onLongClick = { if (selection == null) c.startOutfitSelection(o.id) else c.toggleOutfit(o.id) },
+                onLongClick = {
+                    if (selection == null) c.startOutfitSelection(o.id) else c.toggleOutfit(o.id)
+                },
             )
         }
         if (selection == null && outfits.size > 1) {
@@ -281,7 +332,9 @@ private fun OutfitCard(
         Box(
             Modifier.fillMaxWidth()
                 .background(colors.surfaceTint, shape)
-                .then(if (selected) Modifier.border(2.dp, colors.selectionStroke, shape) else Modifier)
+                .then(
+                    if (selected) Modifier.border(2.dp, colors.selectionStroke, shape) else Modifier
+                )
                 .lumaClickable(shape = shape, onLongClick = onLongClick, onClick = onClick)
                 .padding(8.dp)
         ) {
@@ -297,7 +350,12 @@ private fun OutfitCard(
             }
         }
         Spacer(Modifier.height(8.dp))
-        LumaText(o.name, style = LumaTheme.typography.itemName, maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp))
+        LumaText(
+            o.name,
+            style = LumaTheme.typography.itemName,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
         LumaText(
             WardrobeFormat.count(o.pieces.size, "item"),
             style = LumaTheme.typography.caption,
@@ -330,7 +388,9 @@ private fun BottomBar(c: ItemsController, nav: WardrobeNavigator) {
         WardrobeTab.Outfits -> {
             val selection = c.outfitSelection ?: return
             TrayBar(
-                text = if (selection.isEmpty()) "Choose outfits for the trip" else WardrobeFormat.count(selection.size, "outfit"),
+                text =
+                    if (selection.isEmpty()) "Choose outfits for the trip"
+                    else WardrobeFormat.count(selection.size, "outfit"),
                 primary = "Trip capsule",
                 enabled = selection.isNotEmpty(),
                 onPrimary = {
@@ -345,7 +405,11 @@ private fun BottomBar(c: ItemsController, nav: WardrobeNavigator) {
 
 /** The temporary outfit tray (screen 14): only during selection, never permanent builder chrome. */
 @Composable
-private fun SelectionTray(selection: ImmutableList<WardrobeItemId>, c: ItemsController, nav: WardrobeNavigator) {
+private fun SelectionTray(
+    selection: ImmutableList<WardrobeItemId>,
+    c: ItemsController,
+    nav: WardrobeNavigator,
+) {
     val images = LocalWardrobeImages.current
     val all = c.allItems
     Column {
@@ -359,7 +423,11 @@ private fun SelectionTray(selection: ImmutableList<WardrobeItemId>, c: ItemsCont
                     val item = all[id]
                     LumaImage(
                         images.cutout(item?.cover, item?.colorArgb),
-                        Modifier.size(52.dp).lumaClickable(shape = LumaTheme.shapes.image, onClick = { c.toggle(id) }),
+                        Modifier.size(52.dp)
+                            .lumaClickable(
+                                shape = LumaTheme.shapes.image,
+                                onClick = { c.toggle(id) },
+                            ),
                         contentScale = ContentScale.Fit,
                         placeholder = LumaTheme.colors.surfaceTint,
                     )
@@ -367,7 +435,9 @@ private fun SelectionTray(selection: ImmutableList<WardrobeItemId>, c: ItemsCont
             }
         }
         TrayBar(
-            text = if (selection.isEmpty()) "Tap items to add them" else WardrobeFormat.count(selection.size, "item"),
+            text =
+                if (selection.isEmpty()) "Tap items to add them"
+                else WardrobeFormat.count(selection.size, "item"),
             primary = "Build outfit",
             enabled = selection.isNotEmpty(),
             onPrimary = {
@@ -380,16 +450,30 @@ private fun SelectionTray(selection: ImmutableList<WardrobeItemId>, c: ItemsCont
 }
 
 @Composable
-private fun TrayBar(text: String, primary: String, enabled: Boolean, onPrimary: () -> Unit, onClose: () -> Unit) {
+private fun TrayBar(
+    text: String,
+    primary: String,
+    enabled: Boolean,
+    onPrimary: () -> Unit,
+    onClose: () -> Unit,
+) {
     LumaSurface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = LumaTheme.spacing.screenMargin),
         shape = LumaTheme.shapes.card,
         color = LumaTheme.colors.surfaceRaised,
     ) {
-        Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             LumaIconButton(LumaIcons.Close, "Cancel selection", onClick = onClose)
             LumaText(text, style = LumaTheme.typography.bodyNumeric, modifier = Modifier.weight(1f))
-            LumaButton(primary, onClick = onPrimary, enabled = enabled, size = LumaButtonSize.Compact)
+            LumaButton(
+                primary,
+                onClick = onPrimary,
+                enabled = enabled,
+                size = LumaButtonSize.Compact,
+            )
         }
     }
 }
@@ -397,8 +481,16 @@ private fun TrayBar(text: String, primary: String, enabled: Boolean, onPrimary: 
 @Composable
 private fun FilterSheet(c: ItemsController) {
     val margin = LumaTheme.spacing.screenMargin
-    LumaBottomSheet(visible = c.filtersOpen, onDismissRequest = { c.filtersOpen = false }, title = "Filters") {
-        LumaText("Filters", style = LumaTheme.typography.headline, modifier = Modifier.padding(horizontal = margin, vertical = 8.dp))
+    LumaBottomSheet(
+        visible = c.filtersOpen,
+        onDismissRequest = { c.filtersOpen = false },
+        title = "Filters",
+    ) {
+        LumaText(
+            "Filters",
+            style = LumaTheme.typography.headline,
+            modifier = Modifier.padding(horizontal = margin, vertical = 8.dp),
+        )
         SheetLabel("Category")
         FlowRow(
             Modifier.padding(horizontal = margin),
@@ -406,17 +498,36 @@ private fun FilterSheet(c: ItemsController) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for (slot in ItemsController.FilterSlots) {
-                LumaFilterChip(WardrobeFormat.slot(slot), slot in c.slots, onSelectedChange = { c.toggleSlot(slot) })
+                LumaFilterChip(
+                    WardrobeFormat.slot(slot),
+                    slot in c.slots,
+                    onSelectedChange = { c.toggleSlot(slot) },
+                )
             }
         }
         SheetLabel("Ownership")
-        FlowRow(Modifier.padding(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            Modifier.padding(horizontal = margin),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             for (o in Ownership.entries) {
-                LumaFilterChip(WardrobeFormat.ownership(o), o in c.ownership, onSelectedChange = { c.toggleOwnership(o) })
+                LumaFilterChip(
+                    WardrobeFormat.ownership(o),
+                    o in c.ownership,
+                    onSelectedChange = { c.toggleOwnership(o) },
+                )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = margin, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
-            LumaButton("Clear", onClick = c::clearFilters, style = LumaButtonStyle.Text, enabled = c.filtered)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = margin, vertical = 12.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            LumaButton(
+                "Clear",
+                onClick = c::clearFilters,
+                style = LumaButtonStyle.Text,
+                enabled = c.filtered,
+            )
             Spacer(Modifier.width(8.dp))
             LumaButton("Done", onClick = { c.filtersOpen = false })
         }
@@ -438,7 +549,10 @@ private fun CategorySheet(visible: Boolean, c: ItemsController, onDismiss: () ->
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Show") {
         LumaListRow(
             title = "All items",
-            trailing = { if (c.slots.isEmpty()) LumaIcon(LumaIcons.Check, "Selected", tint = LumaTheme.colors.accent) },
+            trailing = {
+                if (c.slots.isEmpty())
+                    LumaIcon(LumaIcons.Check, "Selected", tint = LumaTheme.colors.accent)
+            },
             onClick = {
                 c.showOnly(null)
                 onDismiss()
@@ -448,7 +562,8 @@ private fun CategorySheet(visible: Boolean, c: ItemsController, onDismiss: () ->
             LumaListRow(
                 title = WardrobeFormat.slot(slot),
                 trailing = {
-                    if (c.slots.size == 1 && slot in c.slots) LumaIcon(LumaIcons.Check, "Selected", tint = LumaTheme.colors.accent)
+                    if (c.slots.size == 1 && slot in c.slots)
+                        LumaIcon(LumaIcons.Check, "Selected", tint = LumaTheme.colors.accent)
                 },
                 onClick = {
                     c.showOnly(slot)
@@ -460,7 +575,12 @@ private fun CategorySheet(visible: Boolean, c: ItemsController, onDismiss: () ->
 }
 
 @Composable
-private fun OverflowSheet(visible: Boolean, candidates: Int, nav: WardrobeNavigator, onDismiss: () -> Unit) {
+private fun OverflowSheet(
+    visible: Boolean,
+    candidates: Int,
+    nav: WardrobeNavigator,
+    onDismiss: () -> Unit,
+) {
     fun go(block: () -> Unit) {
         onDismiss()
         block()
@@ -468,7 +588,9 @@ private fun OverflowSheet(visible: Boolean, candidates: Int, nav: WardrobeNaviga
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Wardrobe") {
         LumaListRow(
             title = "Review possible items",
-            supporting = if (candidates > 0) WardrobeFormat.count(candidates, "item") + " waiting" else "Nothing waiting",
+            supporting =
+                if (candidates > 0) WardrobeFormat.count(candidates, "item") + " waiting"
+                else "Nothing waiting",
             leading = { LumaIconWell(LumaIcons.Hanger, size = 40.dp) },
             enabled = candidates > 0,
             onClick = { go { nav.navigate(WardrobeReviewRoute) } },

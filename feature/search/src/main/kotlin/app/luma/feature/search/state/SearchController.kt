@@ -61,14 +61,16 @@ enum class SearchMode {
     Results,
     /** Complete index, nothing above the relevance floor: reformulations and Closest. */
     NoResults,
-    /** Nothing yet, but the visual index is partial or unavailable: never claims "no such photo". */
+    /**
+     * Nothing yet, but the visual index is partial or unavailable: never claims "no such photo".
+     */
     NotReady,
 }
 
 /**
  * Search state and its streaming pipeline, separate from the ViewModel so tests can drive it with
- * fakes and a test scope. All writes happen on [coroutineScope]'s (main) dispatcher; the
- * repository does its work upstream, and the only CPU work here (the touched merge) runs on [cpu].
+ * fakes and a test scope. All writes happen on [coroutineScope]'s (main) dispatcher; the repository
+ * does its work upstream, and the only CPU work here (the touched merge) runs on [cpu].
  *
  * Supersession, without a debounce: every edit replaces the value of one `MutableStateFlow`
  * (conflated, distinct), collected with `collectLatest`. A new query cancels the collector of the
@@ -265,8 +267,9 @@ internal constructor(
 
     fun setTime(range: TimeRange?) = editScope { it.copy(time = range) }
 
-    fun setKind(kind: MediaKind, on: Boolean) =
-        editScope { it.copy(kinds = if (on) it.kinds + kind else it.kinds - kind) }
+    fun setKind(kind: MediaKind, on: Boolean) = editScope {
+        it.copy(kinds = if (on) it.kinds + kind else it.kinds - kind)
+    }
 
     fun setFavoritesOnly(on: Boolean) = editScope { it.copy(favoritesOnly = on) }
 

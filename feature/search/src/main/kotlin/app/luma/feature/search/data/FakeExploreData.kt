@@ -78,9 +78,12 @@ internal class FakeExploreRepository(initial: List<ExploreSpace> = defaultSpaces
             list.sortedWith(compareBy<ExploreSpace>({ !it.pinned }, { it.order }))
 
         private fun ids(vararg tag: String): List<MediaId> =
-            SampleLibrary.items.filter { item -> tag.any { it in item.tags } }.take(4).map {
-                MediaId(it.id)
-            }
+            SampleLibrary.items
+                .filter { item -> tag.any { it in item.tags } }
+                .take(4)
+                .map {
+                    MediaId(it.id)
+                }
 
         private fun space(
             id: String,
@@ -118,7 +121,13 @@ internal class FakeExploreRepository(initial: List<ExploreSpace> = defaultSpaces
                 space("people", ExploreSpaceKind.People, null, true, 0),
                 space("wardrobe", ExploreSpaceKind.Wardrobe, "Items and outfits", true, 1),
                 space("documents", ExploreSpaceKind.Documents, "Tickets, IDs and more", true, 2),
-                space("collections", ExploreSpaceKind.Collections, "Trips, occasions and more", true, 3),
+                space(
+                    "collections",
+                    ExploreSpaceKind.Collections,
+                    "Trips, occasions and more",
+                    true,
+                    3,
+                ),
             )
     }
 }

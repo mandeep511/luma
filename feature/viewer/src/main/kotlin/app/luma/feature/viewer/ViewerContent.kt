@@ -321,7 +321,8 @@ fun ViewerContent(
                     closingPane -> Unit
                     // The print previews growing back toward fit.
                     closingDetails -> details.snapTo(1f - 0.35f * e.progress)
-                    else -> motion.backProgress(e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT)
+                    else ->
+                        motion.backProgress(e.progress, e.swipeEdge == BackEventCompat.EDGE_LEFT)
                 }
             }
             when {
@@ -347,7 +348,9 @@ fun ViewerContent(
             tween(if (reduced) 0 else PANE_MS, easing = LumaEasing.Standard),
         )
     }
-    val paneComposed by remember { derivedStateOf { paneShift.value > 0f || paneShift.targetValue > 0f } }
+    val paneComposed by remember {
+        derivedStateOf { paneShift.value > 0f || paneShift.targetValue > 0f }
+    }
     val paneWidth = if (viewerLayout == ViewerLayout.Expanded) PANE_EXPANDED else PANE_LANDSCAPE
     val paneWidthPx = with(density) { paneWidth.roundToPx() }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -407,8 +410,7 @@ fun ViewerContent(
                         if (paneOpen && viewerLayout.usesPane)
                             (constraints.maxWidth - paneWidthPx).coerceAtLeast(0)
                         else constraints.maxWidth
-                    val placeable =
-                        measurable.measure(Constraints.fixed(w, constraints.maxHeight))
+                    val placeable = measurable.measure(Constraints.fixed(w, constraints.maxHeight))
                     layout(constraints.maxWidth, constraints.maxHeight) {
                         placeable.placeRelative(0, 0)
                     }
@@ -462,8 +464,11 @@ fun ViewerContent(
             }
 
             if (detailsEngaged && current != null && !viewerLayout.usesPane) {
-                DetailsHost(current, detailsSource, onGone = { scope.launch { details.close() } }) {
-                    loaded ->
+                DetailsHost(
+                    current,
+                    detailsSource,
+                    onGone = { scope.launch { details.close() } },
+                ) { loaded ->
                     ViewerDetailsLayer(
                         item = current,
                         details = loaded,
@@ -591,7 +596,9 @@ fun ViewerContent(
                     snackbar,
                     Modifier.align(Alignment.BottomCenter)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = if (viewerLayout == ViewerLayout.Portrait) 88.dp else 16.dp),
+                        .padding(
+                            bottom = if (viewerLayout == ViewerLayout.Portrait) 88.dp else 16.dp
+                        ),
                 )
             }
         }
@@ -945,8 +952,8 @@ private fun ImmersiveSystemBars(hidden: Boolean) {
  * Plain share of the original file through the system sheet.
  *
  * TODO(private-share): honour the per-photo "Remove location from shared copies" (and the Settings
- *  default) by sharing an ExportService copy with location removed (spec 11); until then the
- *  system share sends the original file.
+ *   default) by sharing an ExportService copy with location removed (spec 11); until then the
+ *   system share sends the original file.
  */
 private fun share(context: android.content.Context, item: MediaItem) {
     val send =

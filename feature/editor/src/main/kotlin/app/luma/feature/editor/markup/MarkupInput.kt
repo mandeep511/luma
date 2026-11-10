@@ -17,8 +17,8 @@ import kotlin.math.hypot
  *
  * - Pen / Highlight draw a stroke, Arrow drags from tail to head, Redact drags a rectangle that is
  *   axis-aligned on screen (stored rotated in the photo so it stays put on the pixels).
- * - A tap (no movement past touch slop) selects the topmost node under the finger, or with the
- *   Text tool places new text / edits the tapped text.
+ * - A tap (no movement past touch slop) selects the topmost node under the finger, or with the Text
+ *   tool places new text / edits the tapped text.
  * - A second finger cancels the shape in progress (no accidental marks while adjusting the grip).
  *
  * Every finished shape is one undo step. Moves write [LiveMarkup] only (no allocation per move,
@@ -65,8 +65,16 @@ internal fun Modifier.markupInput(
                     when (tool) {
                         MarkupTool.Pen,
                         MarkupTool.Highlighter -> {
-                            val st = if (tool == MarkupTool.Pen) StrokeTool.Pen else StrokeTool.Highlighter
-                            live.beginStroke(ox, oy, st, tools.color.argb, tools.strokeWidth(tool) * l)
+                            val st =
+                                if (tool == MarkupTool.Pen) StrokeTool.Pen
+                                else StrokeTool.Highlighter
+                            live.beginStroke(
+                                ox,
+                                oy,
+                                st,
+                                tools.color.argb,
+                                tools.strokeWidth(tool) * l,
+                            )
                         }
                         MarkupTool.Arrow ->
                             live.beginArrow(ox, oy, tools.color.argb, tools.strokeWidth(tool) * l)
@@ -127,7 +135,13 @@ private fun onTap(
     when {
         hit is MarkupNode.Text && tools.tool == MarkupTool.Text ->
             tools.textRequest =
-                TextRequest(hit, hit.cx * session.srcW, hit.cy * session.srcH, hit.rotation, hit.mirror)
+                TextRequest(
+                    hit,
+                    hit.cx * session.srcW,
+                    hit.cy * session.srcH,
+                    hit.rotation,
+                    hit.mirror,
+                )
         hit != null -> tools.selected = if (tools.selected === hit) null else hit
         tools.tool == MarkupTool.Text -> {
             tools.selected = null

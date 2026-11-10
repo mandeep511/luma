@@ -178,7 +178,7 @@ private fun MuteButton(player: ViewerPlaybackState) {
         icon = if (muted) VideoGlyphs.SoundOff else VideoGlyphs.SoundOn,
         contentDescription =
             stringResource(if (muted) R.string.viewer_video_unmute else R.string.viewer_video_mute),
-        onClick = { player.setMuted(!muted) },
+        onClick = { player.updateMuted(!muted) },
         modifier = Modifier.semantics { stateDescription = state },
         tint = if (muted) LumaTheme.colors.contentSecondary else LumaTheme.colors.content,
     )

@@ -21,7 +21,8 @@ import app.luma.core.model.MediaAccessLevel
 import app.luma.feature.onboarding.flow.AccessOutcome
 import app.luma.feature.onboarding.flow.classifyPermissionResult
 
-private const val READ_MEDIA_VISUAL_USER_SELECTED = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+private const val READ_MEDIA_VISUAL_USER_SELECTED =
+    "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
 private const val READ_MEDIA_IMAGES = "android.permission.READ_MEDIA_IMAGES"
 private const val READ_MEDIA_VIDEO = "android.permission.READ_MEDIA_VIDEO"
 
@@ -50,7 +51,8 @@ fun mediaPermissionsFor(sdk: Int): List<String> =
 /**
  * The media level a permission result grants. Full: images and video (or READ_EXTERNAL_STORAGE
  * below API 33). Partial: Android 14+ "Select photos", which grants only
- * `READ_MEDIA_VISUAL_USER_SELECTED`. Otherwise None. `ACCESS_MEDIA_LOCATION` never changes the level.
+ * `READ_MEDIA_VISUAL_USER_SELECTED`. Otherwise None. `ACCESS_MEDIA_LOCATION` never changes the
+ * level.
  */
 fun accessLevelFrom(granted: Map<String, Boolean>, sdk: Int): MediaAccessLevel {
     if (sdk < 33) {
@@ -60,7 +62,8 @@ fun accessLevelFrom(granted: Map<String, Boolean>, sdk: Int): MediaAccessLevel {
     if (granted[READ_MEDIA_IMAGES] == true && granted[READ_MEDIA_VIDEO] == true) {
         return MediaAccessLevel.Full
     }
-    if (sdk >= 34 && granted[READ_MEDIA_VISUAL_USER_SELECTED] == true) return MediaAccessLevel.Partial
+    if (sdk >= 34 && granted[READ_MEDIA_VISUAL_USER_SELECTED] == true)
+        return MediaAccessLevel.Partial
     return MediaAccessLevel.None
 }
 
@@ -95,7 +98,8 @@ fun rememberMediaAccessRequest(
             val level = accessLevelFrom(granted, sdk)
             val gate =
                 if (sdk >= 33) READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
-            val rationale = context.findActivity()?.shouldShowRequestPermissionRationale(gate) ?: false
+            val rationale =
+                context.findActivity()?.shouldShowRequestPermissionRationale(gate) ?: false
             currentOnResult(classifyPermissionResult(level, currentPriorDenials(), rationale))
         }
     return remember(launcher, sdk) { MediaAccessRequest(launcher, mediaPermissionsFor(sdk)) }

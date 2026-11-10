@@ -43,18 +43,17 @@ internal interface TileSource : Closeable {
     fun region(l: Float, t: Float, r: Float, b: Float, density: Float): SourceRegion?
 
     /** Pixel access for redaction patches, through [region]. */
-    fun regions(): RegionSampler =
-        RegionSampler { l, t, r, b, density ->
-            val reg = region(l, t, r, b, density) ?: return@RegionSampler null
-            val bmp = reg.bitmap
-            val px = IntArray(bmp.width * bmp.height)
-            bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-            val toPixel = Affine()
-            if (!reg.toOriented.invertInto(toPixel)) return@RegionSampler null
-            if (reg.owned) bmp.recycle()
-            val sampler: PixelSampler = IntArraySampler(px, bmp.width, bmp.height, toPixel)
-            sampler
-        }
+    fun regions(): RegionSampler = RegionSampler { l, t, r, b, density ->
+        val reg = region(l, t, r, b, density) ?: return@RegionSampler null
+        val bmp = reg.bitmap
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        val toPixel = Affine()
+        if (!reg.toOriented.invertInto(toPixel)) return@RegionSampler null
+        if (reg.owned) bmp.recycle()
+        val sampler: PixelSampler = IntArraySampler(px, bmp.width, bmp.height, toPixel)
+        sampler
+    }
 
     companion object {
         /**
@@ -66,8 +65,11 @@ internal interface TileSource : Closeable {
             val pfd = resolver.openFileDescriptor(uri, "r") ?: throw IOException("Can't open $uri")
             val decoder =
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BitmapRegionDecoder.newInstance(pfd)
-                    else @Suppress("DEPRECATION") BitmapRegionDecoder.newInstance(pfd.fileDescriptor, false)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                        BitmapRegionDecoder.newInstance(pfd)
+                    else
+                        @Suppress("DEPRECATION")
+                        BitmapRegionDecoder.newInstance(pfd.fileDescriptor, false)
                 } catch (e: IOException) {
                     null
                 }
@@ -152,7 +154,11 @@ private constructor(
     override val orientedHeight: Int,
 ) : TileSource {
     private val toOriented =
-        Affine().postScale(orientedWidth.toFloat() / bitmap.width, orientedHeight.toFloat() / bitmap.height)
+        Affine()
+            .postScale(
+                orientedWidth.toFloat() / bitmap.width,
+                orientedHeight.toFloat() / bitmap.height,
+            )
 
     override fun region(l: Float, t: Float, r: Float, b: Float, density: Float): SourceRegion? =
         if (r <= 0f || b <= 0f || l >= orientedWidth || t >= orientedHeight) null
@@ -167,15 +173,21 @@ private constructor(
             var fullW = 0
             var fullH = 0
             val bmp =
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) {
+                    decoder,
+                    info,
+                    _ ->
                     fullW = info.size.width
                     fullH = info.size.height
                     var sample = 1
-                    while (fullW.toLong() / sample * (fullH.toLong() / sample) > maxPixels) sample *= 2
+                    while (
+                        fullW.toLong() / sample * (fullH.toLong() / sample) > maxPixels
+                    ) sample *= 2
                     if (sample > 1) decoder.setTargetSampleSize(sample)
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 }
-            // ImageDecoder applies EXIF orientation; keep the decoded aspect and scale up to the full
+            // ImageDecoder applies EXIF orientation; keep the decoded aspect and scale up to the
+            // full
             // oriented size.
             val swap = (bmp.width > bmp.height) != (fullW > fullH) && fullW != fullH
             val ow = if (swap) fullH else fullW

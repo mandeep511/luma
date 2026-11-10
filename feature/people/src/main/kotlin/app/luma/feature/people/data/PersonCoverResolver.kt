@@ -84,8 +84,9 @@ class CatalogPersonCoverResolver(
         val uri = fake ?: item?.uri ?: return null
         val box: NormBox =
             if (faceId == null) NormBox.Full
-            else people.observeFacesIn(mediaId).first().firstOrNull { it.id == faceId }?.box
-                ?: NormBox.Full
+            else
+                people.observeFacesIn(mediaId).first().firstOrNull { it.id == faceId }?.box
+                    ?: NormBox.Full
         return FaceRef(
             faceId = faceId?.value ?: -key.mediaId,
             mediaId = key.mediaId,

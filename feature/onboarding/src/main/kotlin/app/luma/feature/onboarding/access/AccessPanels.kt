@@ -78,8 +78,8 @@ private fun copyFor(kind: AccessPanelKind): PanelCopy =
  * empty-frame plate, a serif headline, one plain body and one 56dp primary. Start-aligned.
  *
  * Actions: None, Denied and Revoked call [onChooseAccess] (the host falls back to app settings when
- * Android won't ask); Blocked calls [onOpenSettings]; PartialNone calls [onPickPhotos], with a quiet
- * "Allow all photos" that calls [onChooseAccess].
+ * Android won't ask); Blocked calls [onOpenSettings]; PartialNone calls [onPickPhotos], with a
+ * quiet "Allow all photos" that calls [onChooseAccess].
  */
 @Composable
 fun AccessRecoveryPanel(
@@ -161,21 +161,24 @@ private val BlockedSteps =
 private fun FramePlate() {
     val frameColors = rememberEmptyFrameColors()
     Spacer(
-        Modifier.size(width = 280.dp, height = 128.dp).clearAndSetSemantics {}.drawWithCache {
-            val ink = FrameInk(1.dp.toPx())
-            val big = 168.dp.toPx()
-            val small = 96.dp.toPx()
-            val gap = 16.dp.toPx()
-            val h = size.height
-            val rtl = layoutDirection == LayoutDirection.Rtl
-            val first = if (rtl) Rect(size.width - big, 0f, size.width, h) else Rect(0f, 0f, big, h)
-            val second =
-                if (rtl) Rect(size.width - big - gap - small, 0f, size.width - big - gap, h)
-                else Rect(big + gap, 0f, big + gap + small, h)
-            onDrawBehind {
-                drawEmptyFrame(first, frameColors, 1f, ink)
-                drawEmptyFrame(second, frameColors, 1f, ink)
+        Modifier.size(width = 280.dp, height = 128.dp)
+            .clearAndSetSemantics {}
+            .drawWithCache {
+                val ink = FrameInk(1.dp.toPx())
+                val big = 168.dp.toPx()
+                val small = 96.dp.toPx()
+                val gap = 16.dp.toPx()
+                val h = size.height
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                val first =
+                    if (rtl) Rect(size.width - big, 0f, size.width, h) else Rect(0f, 0f, big, h)
+                val second =
+                    if (rtl) Rect(size.width - big - gap - small, 0f, size.width - big - gap, h)
+                    else Rect(big + gap, 0f, big + gap + small, h)
+                onDrawBehind {
+                    drawEmptyFrame(first, frameColors, 1f, ink)
+                    drawEmptyFrame(second, frameColors, 1f, ink)
+                }
             }
-        }
     )
 }

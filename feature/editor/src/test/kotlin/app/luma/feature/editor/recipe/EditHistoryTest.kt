@@ -11,7 +11,9 @@ class EditHistoryTest {
         EditStep(recipe = EditRecipe(geometry = Geometry(quarterTurns = turns)))
 
     private fun adjust(v: Float) =
-        EditStep(recipe = EditRecipe(adjustments = Adjustments.Neutral.with(AdjustParam.Exposure, v)))
+        EditStep(
+            recipe = EditRecipe(adjustments = Adjustments.Neutral.with(AdjustParam.Exposure, v))
+        )
 
     @Test
     fun pushUndoRedoOrder() {
@@ -46,7 +48,13 @@ class EditHistoryTest {
         val h = EditHistory().push(adjust(0.5f))
         assertSame(h, h.push(adjust(0.5f)))
         // Equal by value, not identity.
-        val same = EditStep(EditRecipe(adjustments = Adjustments.of(FloatArray(Adjustments.Count).also { it[0] = 0.5f })))
+        val same =
+            EditStep(
+                EditRecipe(
+                    adjustments =
+                        Adjustments.of(FloatArray(Adjustments.Count).also { it[0] = 0.5f })
+                )
+            )
         assertSame(h, h.push(same))
     }
 

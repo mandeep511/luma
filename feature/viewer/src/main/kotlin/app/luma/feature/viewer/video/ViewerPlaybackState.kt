@@ -71,5 +71,5 @@ interface ViewerPlaybackState {
     /** Drag released: exact seek to [positionMs], playback resumes if it was playing. */
     fun endScrub(positionMs: Long)
 
-    fun setMuted(muted: Boolean)
+    fun updateMuted(muted: Boolean)
 }

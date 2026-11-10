@@ -66,16 +66,29 @@ private class Shots(private val rule: ComposeContentTestRule) {
     private var started = false
     private var n = 0
 
-    fun take(name: String, dark: Boolean = false, settle: Long = 1_500, content: @Composable () -> Unit) {
+    fun take(
+        name: String,
+        dark: Boolean = false,
+        settle: Long = 1_500,
+        content: @Composable () -> Unit,
+    ) {
         if (!started) {
             started = true
             rule.mainClock.autoAdvance = false
             rule.setContent {
                 val s = current.value ?: return@setContent
                 key(s.id) {
-                    LumaTheme(darkTheme = s.dark, reducedMotion = false, fonts = LumaFonts.Bundled) {
-                        CompositionLocalProvider(LocalWardrobeImages provides SwatchWardrobeImages) {
-                            Box(Modifier.fillMaxSize().background(LumaTheme.colors.canvas)) { s.content() }
+                    LumaTheme(
+                        darkTheme = s.dark,
+                        reducedMotion = false,
+                        fonts = LumaFonts.Bundled,
+                    ) {
+                        CompositionLocalProvider(
+                            LocalWardrobeImages provides SwatchWardrobeImages
+                        ) {
+                            Box(Modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+                                s.content()
+                            }
                         }
                     }
                 }
@@ -113,8 +126,12 @@ class WardrobeScreenshotTest {
         outfits.selectTab(WardrobeTab.Outfits)
         shots.take("wardrobe_14_outfits_light") { ItemsContent(outfits, NoNav) }
         val empty = InMemoryWardrobeEnvironment.sample(candidates = false)
-        kotlinx.coroutines.runBlocking { WardrobeSamples.items.forEach { empty.wardrobeFake.delete(it.id) } }
-        shots.take("wardrobe_14_empty_light") { ItemsContent(ItemsController(empty, scope()), NoNav) }
+        kotlinx.coroutines.runBlocking {
+            WardrobeSamples.items.forEach { empty.wardrobeFake.delete(it.id) }
+        }
+        shots.take("wardrobe_14_empty_light") {
+            ItemsContent(ItemsController(empty, scope()), NoNav)
+        }
     }
 
     @Test
@@ -128,7 +145,9 @@ class WardrobeScreenshotTest {
         }
         val manual = InMemoryWardrobeEnvironment.sample(candidates = false, reference = null)
         manual.peopleFake.consentState.value = FaceGroupingConsent.Declined
-        shots.take("wardrobe_12_setup_manual_light") { SetupContent(SetupController(manual, scope()), NoNav) }
+        shots.take("wardrobe_12_setup_manual_light") {
+            SetupContent(SetupController(manual, scope()), NoNav)
+        }
         for ((dark, t) in Themes) {
             val c = ReviewController(InMemoryWardrobeEnvironment.sample(), scope())
             shots.take("wardrobe_13_review_$t", dark) { ReviewContent(c, NoNav) }
@@ -142,10 +161,20 @@ class WardrobeScreenshotTest {
     fun itemDetail() {
         val shots = Shots(rule)
         for ((dark, t) in Themes) {
-            val c = ItemDetailController(InMemoryWardrobeEnvironment.sample(), scope(), WardrobeSamples.LinenShirt)
+            val c =
+                ItemDetailController(
+                    InMemoryWardrobeEnvironment.sample(),
+                    scope(),
+                    WardrobeSamples.LinenShirt,
+                )
             shots.take("wardrobe_15_item_$t", dark) { ItemDetailContent(c, NoNav) }
         }
-        val studio = ItemDetailController(InMemoryWardrobeEnvironment.sample(), scope(), WardrobeSamples.LinenShirt)
+        val studio =
+            ItemDetailController(
+                InMemoryWardrobeEnvironment.sample(),
+                scope(),
+                WardrobeSamples.LinenShirt,
+            )
         studio.show(app.luma.feature.wardrobe.item.Representation.Studio)
         shots.take("wardrobe_15_item_studio_light") { ItemDetailContent(studio, NoNav) }
     }
@@ -153,7 +182,8 @@ class WardrobeScreenshotTest {
     @Test
     fun builder() {
         val shots = Shots(rule)
-        val seed = listOf(WardrobeSamples.LinenShirt, WardrobeSamples.BlueJeans, WardrobeSamples.Sandals)
+        val seed =
+            listOf(WardrobeSamples.LinenShirt, WardrobeSamples.BlueJeans, WardrobeSamples.Sandals)
         for ((dark, t) in Themes) {
             val c = BuilderController(InMemoryWardrobeEnvironment.sample(), scope(), null, seed)
             c.select(WardrobeSamples.BlueJeans)
@@ -173,37 +203,78 @@ class WardrobeScreenshotTest {
     fun savedOutfitAndGeneration() {
         val shots = Shots(rule)
         for ((dark, t) in Themes) {
-            val c = SavedOutfitController(InMemoryWardrobeEnvironment.sample(), scope(), WardrobeSamples.BeachEvening, false)
+            val c =
+                SavedOutfitController(
+                    InMemoryWardrobeEnvironment.sample(),
+                    scope(),
+                    WardrobeSamples.BeachEvening,
+                    false,
+                )
             shots.take("wardrobe_17_outfit_$t", dark) { SavedOutfitContent(c, NoNav) }
         }
         // Screen 19: generation choice, reference included.
         for ((dark, t) in Themes) {
-            val c = SavedOutfitController(InMemoryWardrobeEnvironment.sample(), scope(), WardrobeSamples.BeachEvening, false)
+            val c =
+                SavedOutfitController(
+                    InMemoryWardrobeEnvironment.sample(),
+                    scope(),
+                    WardrobeSamples.BeachEvening,
+                    false,
+                )
             c.generation.openChoice()
             shots.take("wardrobe_19_choice_$t", dark) { SavedOutfitContent(c, NoNav) }
         }
-        val none = SavedOutfitController(InMemoryWardrobeEnvironment.sample(reference = null), scope(), WardrobeSamples.BeachEvening, false)
+        val none =
+            SavedOutfitController(
+                InMemoryWardrobeEnvironment.sample(reference = null),
+                scope(),
+                WardrobeSamples.BeachEvening,
+                false,
+            )
         none.generation.openChoice()
         shots.take("wardrobe_19_choice_no_reference_light") { SavedOutfitContent(none, NoNav) }
         val unsupportedEnv = InMemoryWardrobeEnvironment.sample()
         unsupportedEnv.generationFake.openRouterMaxRefs = 3
-        val unsupported = SavedOutfitController(unsupportedEnv, scope(), WardrobeSamples.BeachEvening, false)
+        val unsupported =
+            SavedOutfitController(unsupportedEnv, scope(), WardrobeSamples.BeachEvening, false)
         unsupported.generation.openChoice()
-        shots.take("wardrobe_19_choice_unsupported_light") { SavedOutfitContent(unsupported, NoNav) }
-        val disclosure = SavedOutfitController(InMemoryWardrobeEnvironment.sample(), scope(), WardrobeSamples.BeachEvening, false)
+        shots.take("wardrobe_19_choice_unsupported_light") {
+            SavedOutfitContent(unsupported, NoNav)
+        }
+        val disclosure =
+            SavedOutfitController(
+                InMemoryWardrobeEnvironment.sample(),
+                scope(),
+                WardrobeSamples.BeachEvening,
+                false,
+            )
         disclosure.generation.openChoice()
         disclosure.generation.proceed()
         shots.take("wardrobe_19_disclosure_light") { SavedOutfitContent(disclosure, NoNav) }
         // Screen 20: the finished preview.
         for ((dark, t) in Themes) {
-            val c = SavedOutfitController(InMemoryWardrobeEnvironment.sample(), scope(), WardrobeSamples.BeachEvening, false)
+            val c =
+                SavedOutfitController(
+                    InMemoryWardrobeEnvironment.sample(),
+                    scope(),
+                    WardrobeSamples.BeachEvening,
+                    false,
+                )
             c.generation.openChoice()
             c.generation.proceed()
             c.generation.proceed()
             c.selectTab(OutfitTab.AiPreview)
-            shots.take("wardrobe_20_preview_$t", dark, settle = 2_000) { SavedOutfitContent(c, NoNav) }
+            shots.take("wardrobe_20_preview_$t", dark, settle = 2_000) {
+                SavedOutfitContent(c, NoNav)
+            }
         }
-        val retry = SavedOutfitController(InMemoryWardrobeEnvironment.sample(), scope(), WardrobeSamples.BeachEvening, false)
+        val retry =
+            SavedOutfitController(
+                InMemoryWardrobeEnvironment.sample(),
+                scope(),
+                WardrobeSamples.BeachEvening,
+                false,
+            )
         retry.generation.openChoice()
         retry.generation.proceed()
         retry.generation.proceed()
@@ -220,23 +291,44 @@ class WardrobeScreenshotTest {
     fun referencePickerAndCapsule() {
         val shots = Shots(rule)
         for ((dark, t) in Themes) {
-            val c = ReferencePickerController(InMemoryWardrobeEnvironment.sample(reference = null), scope(), null)
+            val c =
+                ReferencePickerController(
+                    InMemoryWardrobeEnvironment.sample(reference = null),
+                    scope(),
+                    null,
+                )
             shots.take("wardrobe_22_picker_$t", dark) { ReferencePickerContent(c, NoNav) }
         }
-        val dim = InMemoryWardrobeEnvironment.sample(reference = WardrobeSamples.reference.copy(checks = WardrobeSamples.dimChecks))
+        val dim =
+            InMemoryWardrobeEnvironment.sample(
+                reference = WardrobeSamples.reference.copy(checks = WardrobeSamples.dimChecks)
+            )
         shots.take("wardrobe_22_picker_fix_light") {
-            ReferencePickerContent(ReferencePickerController(dim, scope(), ReferenceSlot.Face), NoNav)
+            ReferencePickerContent(
+                ReferencePickerController(dim, scope(), ReferenceSlot.Face),
+                NoNav,
+            )
         }
         val noConsent = InMemoryWardrobeEnvironment.sample(reference = null)
         noConsent.peopleFake.consentState.value = FaceGroupingConsent.Declined
         shots.take("wardrobe_22_picker_no_consent_light") {
             ReferencePickerContent(ReferencePickerController(noConsent, scope(), null), NoNav)
         }
-        val framing = ReferencePickerController(InMemoryWardrobeEnvironment.sample(reference = null), scope(), null)
+        val framing =
+            ReferencePickerController(
+                InMemoryWardrobeEnvironment.sample(reference = null),
+                scope(),
+                null,
+            )
         framing.openFraming()
         shots.take("wardrobe_22_framing_light") { ReferencePickerContent(framing, NoNav) }
         for ((dark, t) in Themes) {
-            val c = CapsuleController(InMemoryWardrobeEnvironment.sample(), scope(), WardrobeSamples.outfits.map { it.id })
+            val c =
+                CapsuleController(
+                    InMemoryWardrobeEnvironment.sample(),
+                    scope(),
+                    WardrobeSamples.outfits.map { it.id },
+                )
             c.togglePacked(WardrobeItemId(2))
             shots.take("wardrobe_capsule_$t", dark) { TripCapsuleContent(c, NoNav) }
         }

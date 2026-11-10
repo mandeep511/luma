@@ -55,10 +55,10 @@ class PeopleFlowsTest {
         commands = PeopleCommands(repo, scope)
     }
 
-    @After
-    fun tearDown() = scope.cancel()
+    @After fun tearDown() = scope.cancel()
 
-    private suspend fun <T> Flow<T>.await(predicate: (T) -> Boolean): T = withTimeout(5_000) { first(predicate) }
+    private suspend fun <T> Flow<T>.await(predicate: (T) -> Boolean): T =
+        withTimeout(5_000) { first(predicate) }
 
     private suspend fun token(c: PersonCorrection): UndoToken =
         (repo.correct(c) as Outcome.Success).value
@@ -84,7 +84,13 @@ class PeopleFlowsTest {
     @Test
     fun mergeAndUndoRestoreExactly() = runBlocking {
         val before = repo.snapshot
-        val t = token(PersonCorrection.Merge(listOf(PersonId(PeopleFixture.UNNAMED_BEACH)), PersonId(PeopleFixture.MEERA)))
+        val t =
+            token(
+                PersonCorrection.Merge(
+                    listOf(PersonId(PeopleFixture.UNNAMED_BEACH)),
+                    PersonId(PeopleFixture.MEERA),
+                )
+            )
         val meera = repo.observePerson(PersonId(PeopleFixture.MEERA)).first()!!
         assertEquals(189 + 28, meera.photoCount)
         assertNull(repo.observePerson(PersonId(PeopleFixture.UNNAMED_BEACH)).first())
@@ -123,9 +129,10 @@ class PeopleFlowsTest {
         assertEquals("Meera", first.current!!.suggested?.name)
 
         val undo = java.util.concurrent.atomic.AtomicReference<PeopleUndo?>(null)
-        val collector = CoroutineScope(Dispatchers.Unconfined).also { s ->
-            s.launchCollect(commands) { if (it.undo != null) undo.set(it.undo) }
-        }
+        val collector =
+            CoroutineScope(Dispatchers.Unconfined).also { s ->
+                s.launchCollect(commands) { if (it.undo != null) undo.set(it.undo) }
+            }
         model.confirm()
         val second = model.state.await { it.current != null && it.current!!.faceId != id }
         assertEquals(2, second.position)
@@ -151,7 +158,15 @@ class PeopleFlowsTest {
 
     @Test
     fun rootSeparatesHiddenAndCountsReview() = runBlocking {
-        val root = PeopleRootModel(repo, NoCovers, app.luma.feature.people.data.FakePeopleIndexing(), commands, scope, Dispatchers.Unconfined)
+        val root =
+            PeopleRootModel(
+                repo,
+                NoCovers,
+                app.luma.feature.people.data.FakePeopleIndexing(),
+                commands,
+                scope,
+                Dispatchers.Unconfined,
+            )
         val list = root.list.await { it.loaded }
         assertEquals(5, list.people.size)
         assertEquals(listOf("Kabir"), list.hidden.map { it.name })

@@ -7,10 +7,10 @@ import app.luma.feature.editor.recipe.Affine
 import java.io.IOException
 
 /**
- * EXIF orientation as a raw -> oriented pixel transform. Region decoders work in raw (stored) pixels
- * while every recipe coordinate is in oriented pixels, so export maps through this. All eight codes
- * are handled, including the mirrored ones (2, 4, 5, 7) that a degrees-only orientation can't
- * express.
+ * EXIF orientation as a raw -> oriented pixel transform. Region decoders work in raw (stored)
+ * pixels while every recipe coordinate is in oriented pixels, so export maps through this. All
+ * eight codes are handled, including the mirrored ones (2, 4, 5, 7) that a degrees-only orientation
+ * can't express.
  */
 object Orientation {
     fun swapsAxes(code: Int): Boolean =
@@ -84,7 +84,10 @@ object Orientation {
         try {
             resolver.openInputStream(uri)?.use {
                 ExifInterface(it)
-                    .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                    .getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL,
+                    )
             } ?: ExifInterface.ORIENTATION_NORMAL
         } catch (e: IOException) {
             ExifInterface.ORIENTATION_NORMAL

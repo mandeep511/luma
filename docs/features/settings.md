@@ -54,6 +54,7 @@ SettingsRoute -> SettingsViewModel -> SettingsController (stack, sheet, dialog, 
 
 ## 7. Wiring
 Full guide: [feature/settings/WIRING.md](../../feature/settings/WIRING.md) (route registration, environment adapters, contracts the real services must honour, backup rules).
+- Root All/Folders/Explore headers expose the shared 48dp, labeled Settings action; app-owned callbacks push `SettingsRoute(from = caller)` without removing the caller. All hides it during selection/picking and Explore during space editing. View options closes before opening the Appearance row through More in Settings.
 - Route registered in `app/navigation/LumaNavDisplay.kt`; `SettingsViewModel` (Metro `@ContributesIntoMap`) builds `SettingsEnvironment`.
 - `:app` depends on `:core:preferences` directly.
 
@@ -70,3 +71,7 @@ Run: `./gradlew :feature:settings:testDebugUnitTest`; shots `:feature:settings:r
 - `LogicTest.kt`: battery math, address classes, connection reports, Labs tap counter, money steps, route/status copy, search ranking, deep-link destinations.
 - `PagesScreenshotTest.kt`: Roborazzi shots of every page in light and dark (`recordRoborazziDebug`), plus behaviour tests (switch writes one key, Labs unlock, apply-change deep link).
 - `RootScreenshotTest.kt`: root, search, deep link.
+
+## Integration update (10 October 2026)
+
+Choice, person and reset sheets observe their selected values while open. Setting keys and change markers collect with lifecycle awareness in the row/sheet that uses them. Provider and storage projections use structurally equal derived state so unrelated entries do not recompose the current row. Indexing facts retain sampled 4 Hz/1 Hz updates and immediate initial values through subscriber-controlled StateFlows; the root sentence remains its own leaf subscription. These changes address the StateFlow-value composition lint findings; validation is pending the next compile, settings tests and lint pass.

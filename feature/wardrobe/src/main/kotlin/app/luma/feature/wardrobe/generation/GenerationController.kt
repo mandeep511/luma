@@ -39,7 +39,9 @@ import kotlinx.coroutines.launch
 data class MethodOption(
     val candidate: GenCandidate,
     val title: String,
-    /** Status as a second line: "OpenRouter · about $0.04 · ~20 s", "Unavailable on this device". */
+    /**
+     * Status as a second line: "OpenRouter · about $0.04 · ~20 s", "Unavailable on this device".
+     */
     val supporting: String,
     /** Selectable (provider available for this request without the reference question). */
     val enabled: Boolean,
@@ -139,9 +141,9 @@ sealed interface RunState {
  * disclosure, the cost ask, the run and its recovery. One per screen; the include choice is
  * remembered for that outfit's retries.
  *
- * Performance: progress is a float state read in draw only ([progress]); everything else changes
- * a few times per run. The service emits at most 4 Hz and writes below a 1% step are dropped.
- * Nothing here blocks: every service call is main-safe.
+ * Performance: progress is a float state read in draw only ([progress]); everything else changes a
+ * few times per run. The service emits at most 4 Hz and writes below a 1% step are dropped. Nothing
+ * here blocks: every service call is main-safe.
  */
 @Stable
 class GenerationController(
@@ -209,8 +211,7 @@ class GenerationController(
 
     private val referenceDerived = derivedStateOf {
         val r = run
-        val sending =
-            r is RunState.Running && r.sendingReference && r.phase != RunPhase.Working
+        val sending = r is RunState.Running && r.sendingReference && r.phase != RunPhase.Working
         val unsupported = include && selectedOption?.referenceUnsupported == true
         referenceUi(
             references,
@@ -255,7 +256,9 @@ class GenerationController(
             return o.enabled || o.offline
         }
 
-    /** "Queue for when I'm online" replaces "Generate preview" while the chosen provider is offline. */
+    /**
+     * "Queue for when I'm online" replaces "Generate preview" while the chosen provider is offline.
+     */
     val queues: Boolean
         get() = selectedOption?.offline == true
 
@@ -266,7 +269,12 @@ class GenerationController(
                 if (!includeTouched) {
                     include =
                         env.prefs.includeReferenceByDefault.value &&
-                            referenceUi(list, env.nowMillis(), env.prefs.referenceUpdateAfterMonths.value).usable
+                            referenceUi(
+                                    list,
+                                    env.nowMillis(),
+                                    env.prefs.referenceUpdateAfterMonths.value,
+                                )
+                                .usable
                 }
                 if (sheet != SheetStep.Hidden) replan()
             }
@@ -274,11 +282,10 @@ class GenerationController(
         scope.launch {
             env.queue.observe().collect { list ->
                 val s = this@GenerationController.subject
-                queued =
-                    list.firstOrNull {
-                        if (s is GenSubject.Outfit && s.id != null) it.outfitId == s.id
-                        else it.title == s.title
-                    }
+                queued = list.firstOrNull {
+                    if (s is GenSubject.Outfit && s.id != null) it.outfitId == s.id
+                    else it.title == s.title
+                }
             }
         }
     }
@@ -304,7 +311,7 @@ class GenerationController(
         sheet = SheetStep.Hidden
     }
 
-    fun setInclude(value: Boolean) {
+    fun updateInclude(value: Boolean) {
         if (value == include) return
         include = value
         includeTouched = true
@@ -328,35 +335,36 @@ class GenerationController(
     }
 
     /** "Make a flat-lay instead": leaves the reference out of this request, deliberately. */
-    fun makeWithoutReference() = setInclude(false)
+    fun makeWithoutReference() = updateInclude(false)
 
     private fun replan() {
         planJob?.cancel()
-        planJob =
-            scope.launch {
-                planning = true
-                if (formats.isEmpty()) {
-                    formats = env.generation.observeProviders().first().associate { it.id to it.format }
-                }
-                val s = subject
-                val refs = references
-                val without = env.generation.plan(GenerationRequests.build(s, refs, false))
-                val withRef =
-                    if (include && reference.usable)
-                        env.generation.plan(GenerationRequests.build(s, refs, true))
-                    else null
-                lastPlan = withRef ?: without
-                options = buildOptions(without, withRef)
-                noReferenceModel = false
-                val current = selected
-                if (current == null || options.none { it.candidate.provider == current && it.enabled }) {
-                    selected =
-                        (options.firstOrNull { it.enabled } ?: options.firstOrNull { it.offline })
-                            ?.candidate
-                            ?.provider
-                }
-                planning = false
+        planJob = scope.launch {
+            planning = true
+            if (formats.isEmpty()) {
+                formats = env.generation.observeProviders().first().associate { it.id to it.format }
             }
+            val s = subject
+            val refs = references
+            val without = env.generation.plan(GenerationRequests.build(s, refs, false))
+            val withRef =
+                if (include && reference.usable)
+                    env.generation.plan(GenerationRequests.build(s, refs, true))
+                else null
+            lastPlan = withRef ?: without
+            options = buildOptions(without, withRef)
+            noReferenceModel = false
+            val current = selected
+            if (
+                current == null || options.none { it.candidate.provider == current && it.enabled }
+            ) {
+                selected =
+                    (options.firstOrNull { it.enabled } ?: options.firstOrNull { it.offline })
+                        ?.candidate
+                        ?.provider
+            }
+            planning = false
+        }
     }
 
     private fun buildOptions(without: GenPlan, withRef: GenPlan?): ImmutableList<MethodOption> {
@@ -384,9 +392,15 @@ class GenerationController(
                         offline -> "You're offline"
                         base.blockedReason != null -> base.blockedReason!!
                         refUnsupported -> "This model can't use a reference"
-                        local -> listOfNotNull("Free", time?.let { "$it, uses battery" }).joinToString(" · ")
+                        local ->
+                            listOfNotNull("Free", time?.let { "$it, uses battery" })
+                                .joinToString(" · ")
                         else ->
-                            listOfNotNull(c.providerName, WardrobeFormat.estimate(e.costMin, e.costMax), time)
+                            listOfNotNull(
+                                    c.providerName,
+                                    WardrobeFormat.estimate(e.costMin, e.costMax),
+                                    time,
+                                )
                                 .joinToString(" · ")
                     }
                 MethodOption(
@@ -421,7 +435,8 @@ class GenerationController(
                 scope.launch {
                     when (val r = env.generation.confirmDisclosure(c)) {
                         is Outcome.Success ->
-                            if (c.needsCostConfirmation) sheet = SheetStep.Cost else launchOrQueue(c)
+                            if (c.needsCostConfirmation) sheet = SheetStep.Cost
+                            else launchOrQueue(c)
                         is Outcome.Failure -> {
                             sheet = SheetStep.Choice
                             messages.post("Couldn't save your choice. Try again.")
@@ -432,13 +447,20 @@ class GenerationController(
         }
     }
 
-    /** "Same settings (new variation)": a new seed bypasses the cache; asks cost again if billed. */
+    /**
+     * "Same settings (new variation)": a new seed bypasses the cache; asks cost again if billed.
+     */
     fun retrySame() {
         val plan = lastPlan ?: return
         val c = lastCandidate ?: chosen() ?: return
         scope.launch {
             val request =
-                GenerationRequests.build(subject, references, plan.request.includesReference, seed = env.nowMillis())
+                GenerationRequests.build(
+                    subject,
+                    references,
+                    plan.request.includesReference,
+                    seed = env.nowMillis(),
+                )
             val fresh = env.generation.plan(request)
             val next = fresh.candidates.firstOrNull { it.provider == c.provider } ?: return@launch
             lastPlan = fresh
@@ -454,7 +476,9 @@ class GenerationController(
 
     private fun launchOrQueue(c: GenCandidate) {
         val plan = lastPlan ?: return
-        if (GenerationRequests.isOffline(c) || selectedOption?.offline == true && override == null) {
+        if (
+            GenerationRequests.isOffline(c) || selectedOption?.offline == true && override == null
+        ) {
             enqueue(plan, c)
         } else {
             start(plan, c)
@@ -469,7 +493,10 @@ class GenerationController(
                 is Outcome.Success ->
                     messages.post(
                         WardrobeMessage(
-                            text = if (env.prefs.queueOnWifiOnly.value) "Preview queued · waits for Wi-Fi" else "Preview queued · sends when you're online",
+                            text =
+                                if (env.prefs.queueOnWifiOnly.value)
+                                    "Preview queued · waits for Wi-Fi"
+                                else "Preview queued · sends when you're online",
                             actionLabel = "Change",
                             settingsKey = "gen.queue_network",
                         )
@@ -495,7 +522,9 @@ class GenerationController(
         stage = null
         progressVisible = true
         val sendsRef = plan.request.includesReference
-        val cutouts = plan.request.inputs.size - plan.request.inputs.count { it is app.luma.core.model.GenInput.Reference }
+        val cutouts =
+            plan.request.inputs.size -
+                plan.request.inputs.count { it is app.luma.core.model.GenInput.Reference }
         run =
             RunState.Running(
                 providerName = c.providerName,
@@ -507,18 +536,17 @@ class GenerationController(
                 slow = false,
                 partialKey = null,
             )
-        job =
-            scope.launch {
-                val slow = launch {
-                    delay(SLOW_MILLIS)
-                    (run as? RunState.Running)?.let { run = it.copy(slow = true) }
-                }
-                try {
-                    env.generation.generate(plan, c).collect { e -> onEvent(e, plan, c) }
-                } finally {
-                    slow.cancel()
-                }
+        job = scope.launch {
+            val slow = launch {
+                delay(SLOW_MILLIS)
+                (run as? RunState.Running)?.let { run = it.copy(slow = true) }
             }
+            try {
+                env.generation.generate(plan, c).collect { e -> onEvent(e, plan, c) }
+            } finally {
+                slow.cancel()
+            }
+        }
     }
 
     private fun setFraction(f: Float) {
@@ -556,7 +584,15 @@ class GenerationController(
                 if (r.partialKey != e.imageKey) run = r.copy(partialKey = e.imageKey)
             }
             is GenEvent.FallbackSuggested -> {
-                run = RunState.Failed(message(e.error, c), persistentListOf(Recovery.TryProvider(e.next), Recovery.TryAgain, Recovery.Dismiss))
+                run =
+                    RunState.Failed(
+                        message(e.error, c),
+                        persistentListOf(
+                            Recovery.TryProvider(e.next),
+                            Recovery.TryAgain,
+                            Recovery.Dismiss,
+                        ),
+                    )
                 job?.cancel()
             }
             is GenEvent.Done -> {
@@ -570,7 +606,11 @@ class GenerationController(
             is GenEvent.Failed ->
                 run =
                     if (e.error == GenError.Cancelled) RunState.Idle
-                    else RunState.Failed(message(e.error, c), recoveries(e.error, e.retryable, plan, c))
+                    else
+                        RunState.Failed(
+                            message(e.error, c),
+                            recoveries(e.error, e.retryable, plan, c),
+                        )
         }
     }
 
@@ -599,8 +639,12 @@ class GenerationController(
         c: GenCandidate,
     ): ImmutableList<Recovery> {
         val phone = options.firstOrNull { it.local && it.enabled }
-        val next =
-            options.firstOrNull { !it.local && it.enabled && it.candidate.provider != c.provider && !(plan.request.includesReference && it.referenceUnsupported) }
+        val next = options.firstOrNull {
+            !it.local &&
+                it.enabled &&
+                it.candidate.provider != c.provider &&
+                !(plan.request.includesReference && it.referenceUnsupported)
+        }
         val list = buildList {
             when (error) {
                 GenError.Offline -> {
@@ -616,7 +660,8 @@ class GenerationController(
                     if (retryable || error is GenError.Timeout) add(Recovery.TryAgain)
                 }
                 GenError.AuthFailed,
-                is GenError.NeedsVerification -> add(Recovery.OpenSettings("gen.providers", "Open provider settings"))
+                is GenError.NeedsVerification ->
+                    add(Recovery.OpenSettings("gen.providers", "Open provider settings"))
                 is GenError.NoCredit -> {
                     error.topUpUrl?.let { add(Recovery.OpenUrl(it, "Open ${c.providerName}")) }
                     add(Recovery.ChooseAnotherMethod)
@@ -627,7 +672,8 @@ class GenerationController(
                     if (subject is GenSubject.Outfit) add(Recovery.EditSelection)
                 }
                 is GenError.Unsupported -> add(Recovery.ChooseAnotherMethod)
-                GenError.SpendCapReached -> add(Recovery.OpenSettings("gen.monthly_cap", "Change limit"))
+                GenError.SpendCapReached ->
+                    add(Recovery.OpenSettings("gen.monthly_cap", "Change limit"))
                 GenError.Cancelled -> Unit
             }
             add(Recovery.Dismiss)
@@ -635,7 +681,9 @@ class GenerationController(
         return list.toImmutableList()
     }
 
-    /** Runs a recovery the controller owns; screen-owned ones (settings, URL, edit) return false. */
+    /**
+     * Runs a recovery the controller owns; screen-owned ones (settings, URL, edit) return false.
+     */
     fun perform(r: Recovery): Boolean {
         when (r) {
             Recovery.TryAgain -> {
@@ -663,7 +711,7 @@ class GenerationController(
             }
             Recovery.TryWithoutReference -> {
                 run = RunState.Idle
-                setInclude(false)
+                updateInclude(false)
                 sheet = SheetStep.Choice
             }
             Recovery.ChooseAnotherMethod -> {
@@ -685,7 +733,8 @@ class GenerationController(
         job = null
         run = RunState.Idle
         val note =
-            if (c != null && formats[c.provider] == ApiFormat.OpenAiCompatible) "Cancelled. The provider may still charge."
+            if (c != null && formats[c.provider] == ApiFormat.OpenAiCompatible)
+                "Cancelled. The provider may still charge."
             else "Cancelled"
         messages.post(note)
     }

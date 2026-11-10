@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -11,7 +12,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import app.luma.feature.editor.EditorSession
 import app.luma.feature.editor.adjust.AdjustPanel
@@ -36,7 +36,10 @@ internal class PreviewBase(val bitmap: Bitmap, val included: List<MarkupNode.Red
  * placeholder over the new rectangle. [included] reports which redactions the current base has.
  */
 @Composable
-internal fun rememberPreviewBase(preview: Bitmap, session: EditorSession): Pair<State<PreviewBase>, State<List<MarkupNode.Redact>>> {
+internal fun rememberPreviewBase(
+    preview: Bitmap,
+    session: EditorSession,
+): Pair<State<PreviewBase>, State<List<MarkupNode.Redact>>> {
     val base = remember(preview) { mutableStateOf(PreviewBase(preview, emptyList())) }
     val included = remember(base) { derivedStateOf { base.value.included } }
     LaunchedEffect(preview, session) {
@@ -46,9 +49,15 @@ internal fun rememberPreviewBase(preview: Bitmap, session: EditorSession): Pair<
                 if (redactions == current.included) return@collect
                 val bmp =
                     if (redactions.isEmpty()) preview
-                    else withContext(Dispatchers.Default) {
-                        RedactionPatches.composePreview(preview, redactions, session.srcW, session.srcH)
-                    }
+                    else
+                        withContext(Dispatchers.Default) {
+                            RedactionPatches.composePreview(
+                                preview,
+                                redactions,
+                                session.srcW,
+                                session.srcH,
+                            )
+                        }
                 base.value = PreviewBase(bmp, redactions)
             }
     }
@@ -57,8 +66,8 @@ internal fun rememberPreviewBase(preview: Bitmap, session: EditorSession): Pair<
 
 /**
  * The canvas painter: the base bitmap through the adjustment renderer (AGSL on API 33+, CPU
- * fallback below). Parameters are read from the session's live states inside draw, so a slider
- * drag invalidates only the canvas draw.
+ * fallback below). Parameters are read from the session's live states inside draw, so a slider drag
+ * invalidates only the canvas draw.
  */
 @Composable
 internal fun rememberEditorPainter(bitmap: Bitmap, session: EditorSession): PhotoPainter {

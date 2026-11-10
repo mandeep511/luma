@@ -9,6 +9,7 @@ import app.luma.core.model.Face
 import app.luma.core.model.FaceAssignment
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FolderSummary
+import app.luma.core.model.MediaDetails as CatalogDetails
 import app.luma.core.model.MediaItem
 import app.luma.core.model.MissingReason
 import app.luma.core.model.Person
@@ -33,7 +34,6 @@ import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-import app.luma.core.model.MediaDetails as CatalogDetails
 
 /**
  * Everything the story sheet is built from for one item, as the repositories reported it. A plain
@@ -71,14 +71,15 @@ internal fun storyDetails(input: DetailsInputs, zone: ZoneId, now: Instant): Med
     val name = file.displayName
     val copy = DetailsCopy()
     val provenance = input.provenance
-    val generated =
-        provenance?.takeIf { it.state == AiInfoState.AI_LUMA }?.generated
+    val generated = provenance?.takeIf { it.state == AiInfoState.AI_LUMA }?.generated
     val origin =
         when {
             generated != null ->
                 StoryOrigin.Generated(
-                    previewName = name.substringBeforeLast('.').replace('-', ' ').trim()
-                        .replaceFirstChar { it.titlecase(Locale.ROOT) },
+                    previewName =
+                        name.substringBeforeLast('.').replace('-', ' ').trim().replaceFirstChar {
+                            it.titlecase(Locale.ROOT)
+                        },
                     sourceItemCount = generated.sourceItems.size,
                 )
             d.availability == DetailsAvailability.RemotePreview ->
@@ -108,7 +109,8 @@ internal fun storyDetails(input: DetailsInputs, zone: ZoneId, now: Instant): Med
             device =
                 if (generated != null) generated.feature.name.splitCamel()
                 else camera?.let { deviceName(it.make, it.model) },
-            module = if (generated != null) "${generated.providerName} with ${generated.model}"
+            module =
+                if (generated != null) "${generated.providerName} with ${generated.model}"
                 else camera?.module,
             focal35mm = camera?.focalLength35mm,
             aperture = camera?.fNumber?.toDouble(),
@@ -123,7 +125,8 @@ internal fun storyDetails(input: DetailsInputs, zone: ZoneId, now: Instant): Med
                 when {
                     captureKind != CaptureKind.Unknown -> CameraMissing.None
                     messagingApp != null -> CameraMissing.MessagingApp
-                    d.cameraMissing == MissingReason.NeedsOriginal -> CameraMissing.LoadsWithOriginal
+                    d.cameraMissing == MissingReason.NeedsOriginal ->
+                        CameraMissing.LoadsWithOriginal
                     !d.metadataLoaded -> CameraMissing.NotReadYet
                     else -> CameraMissing.None
                 },
@@ -132,22 +135,21 @@ internal fun storyDetails(input: DetailsInputs, zone: ZoneId, now: Instant): Med
         )
 
     val location = d.location
-    val place =
-        location?.let { l ->
-            val parts = l.placeName?.split(',', limit = 2)
-            val placeName = parts?.getOrNull(0)?.trim()?.takeIf { it.isNotEmpty() }
-            PlaceFacts(
-                name = placeName ?: shortCoordinates(l.latitude, l.longitude),
-                region = parts?.getOrNull(1)?.trim().orEmpty(),
-                feature = placeName?.let(::featureOf) ?: PlaceFeature.Other,
-                latitude = l.latitude,
-                longitude = l.longitude,
-                accuracyMeters = l.accuracyMeters?.roundToInt(),
-                fromCamera = !l.userSet,
-                removeFromSharedCopies = l.stripOnShareOverride ?: input.removeLocationDefault,
-                named = placeName != null,
-            )
-        }
+    val place = location?.let { l ->
+        val parts = l.placeName?.split(',', limit = 2)
+        val placeName = parts?.getOrNull(0)?.trim()?.takeIf { it.isNotEmpty() }
+        PlaceFacts(
+            name = placeName ?: shortCoordinates(l.latitude, l.longitude),
+            region = parts?.getOrNull(1)?.trim().orEmpty(),
+            feature = placeName?.let(::featureOf) ?: PlaceFeature.Other,
+            latitude = l.latitude,
+            longitude = l.longitude,
+            accuracyMeters = l.accuracyMeters?.roundToInt(),
+            fromCamera = !l.userSet,
+            removeFromSharedCopies = l.stripOnShareOverride ?: input.removeLocationDefault,
+            named = placeName != null,
+        )
+    }
     val noLocation =
         when {
             place != null || generated != null || !d.metadataLoaded -> NoLocationReason.None
@@ -242,9 +244,17 @@ private fun detailsDate(d: CatalogDetails, zone: ZoneId, copy: DetailsCopy): Det
             else -> "Date"
         }
     val rows = ArrayList<LedgerEntry>(6)
-    rows += LedgerEntry(label, if (date.hasTime) ledgerTime(at, copy) else copy.shortDate(at.toLocalDate()))
-    if (source != DateSourceKind.CameraClock && source != DateSourceKind.FileMetadata &&
-        source != DateSourceKind.ContentCredentials && source != DateSourceKind.GalleryRecord)
+    rows +=
+        LedgerEntry(
+            label,
+            if (date.hasTime) ledgerTime(at, copy) else copy.shortDate(at.toLocalDate()),
+        )
+    if (
+        source != DateSourceKind.CameraClock &&
+            source != DateSourceKind.FileMetadata &&
+            source != DateSourceKind.ContentCredentials &&
+            source != DateSourceKind.GalleryRecord
+    )
         rows += LedgerEntry("Taken", "Not in the file")
     rows += LedgerEntry("Source", sourceLine(source, date.fieldName, date.providerLabel))
     if (source == DateSourceKind.CameraClock)
@@ -260,12 +270,12 @@ private fun detailsDate(d: CatalogDetails, zone: ZoneId, copy: DetailsCopy): Det
         date = at.toLocalDate(),
         time = if (date.hasTime) at.toLocalTime() else null,
         offset = offset,
-        formatName = if (source == DateSourceKind.FileName) d.file.formatLabel.substringBefore(' ') else null,
+        formatName =
+            if (source == DateSourceKind.FileName) d.file.formatLabel.substringBefore(' ')
+            else null,
         provider = date.providerLabel,
-        setOn =
-            date.overriddenAtMillis?.let { wallClock(it, null, zone).toLocalDate() },
-        originalText =
-            date.originalMillis?.let { ledgerTime(wallClock(it, null, zone), copy) },
+        setOn = date.overriddenAtMillis?.let { wallClock(it, null, zone).toLocalDate() },
+        originalText = date.originalMillis?.let { ledgerTime(wallClock(it, null, zone), copy) },
         rows = rows.toImmutableList(),
     )
 }
@@ -378,7 +388,8 @@ private fun aiInfo(p: Provenance?, zone: ZoneId, now: Instant): AiInfo {
         regions = p.signals.count { it.present && it.kind == SignalKind.C2paAction },
         provider = gen?.providerName,
         model = gen?.model,
-        requestAt = gen?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.createdAtMillis), zone) },
+        requestAt =
+            gen?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.createdAtMillis), zone) },
         cutouts = gen?.sourceItems?.size ?: 0,
         providerSignalsFound = gen?.providerSignalsFound == true,
         service =
@@ -389,11 +400,15 @@ private fun aiInfo(p: Provenance?, zone: ZoneId, now: Instant): AiInfo {
                 }
             },
         userCheckedOn =
-            check?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.checkedAtMillis), zone).toLocalDate() },
+            check?.let {
+                LocalDateTime.ofInstant(Instant.ofEpochMilli(it.checkedAtMillis), zone)
+                    .toLocalDate()
+            },
         field = tagged?.field,
         value = tagged?.value,
         device = if (p.state == AiInfoState.CAMERA_CREDENTIALED) c2pa?.issuer else null,
-        checkedOn = LocalDateTime.ofInstant(Instant.ofEpochMilli(p.checkedAtMillis!!), zone).toLocalDate(),
+        checkedOn =
+            LocalDateTime.ofInstant(Instant.ofEpochMilli(p.checkedAtMillis!!), zone).toLocalDate(),
         readerVersion = p.readerVersion.orEmpty(),
         trustList = p.trustListVersion.orEmpty(),
         checked = true,
@@ -414,8 +429,10 @@ private fun editFacts(state: RecipeState, history: List<RecipeVersion>, zone: Zo
         version?.recipe?.nodes.orEmpty().mapNotNull { stepLabel(it) }.map { EditStep(it, at) }
     return EditFacts(
         steps = steps.toImmutableList(),
-        editedOn = state.editedAtMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone).toLocalDate() }
-            ?: at.toLocalDate(),
+        editedOn =
+            state.editedAtMillis?.let {
+                LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone).toLocalDate()
+            } ?: at.toLocalDate(),
         reverted = state.status == RecipeStatus.Reverted,
         sourceChanged = state.status == RecipeStatus.SourceChanged,
     )
@@ -448,28 +465,54 @@ private fun signed1(v: Float): String {
 }
 
 private fun String.splitCamel(): String =
-    replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase(Locale.ROOT)
-        .replaceFirstChar { it.titlecase(Locale.ROOT) }
+    replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase(Locale.ROOT).replaceFirstChar {
+        it.titlecase(Locale.ROOT)
+    }
 
 // ---------------- ledger ----------------
 
-private fun ledger(d: CatalogDetails, path: String, format: FileFormat, copy: DetailsCopy): ImmutableList<LedgerEntry> {
+private fun ledger(
+    d: CatalogDetails,
+    path: String,
+    format: FileFormat,
+    copy: DetailsCopy,
+): ImmutableList<LedgerEntry> {
     val f = d.file
     val c = d.camera
     val rows = ArrayList<LedgerEntry>(16)
     rows += LedgerEntry("Name", f.displayName)
-    rows += LedgerEntry("Format", if (f.ultraHdr) "${f.formatLabel} with Ultra HDR gain map" else f.formatLabel.ifEmpty { format.label })
-    rows += LedgerEntry("Size", "${copy.fileSize(f.sizeBytes)} (${String.format(Locale.UK, "%,d", f.sizeBytes)} bytes)")
-    rows += LedgerEntry("Resolution", "${copy.dimensions(f.widthPx, f.heightPx)} (${copy.megapixels(f.widthPx, f.heightPx)})")
+    rows +=
+        LedgerEntry(
+            "Format",
+            if (f.ultraHdr) "${f.formatLabel} with Ultra HDR gain map"
+            else f.formatLabel.ifEmpty { format.label },
+        )
+    rows +=
+        LedgerEntry(
+            "Size",
+            "${copy.fileSize(f.sizeBytes)} (${String.format(Locale.UK, "%,d", f.sizeBytes)} bytes)",
+        )
+    rows +=
+        LedgerEntry(
+            "Resolution",
+            "${copy.dimensions(f.widthPx, f.heightPx)} (${copy.megapixels(f.widthPx, f.heightPx)})",
+        )
     f.colorSpace?.let { rows += LedgerEntry("Colour", it) }
     if (f.motionPhoto) rows += LedgerEntry("Motion photo", "Yes")
     f.durationMillis?.let { rows += LedgerEntry("Duration", "${it / 1000} s") }
     if (c != null) {
-        deviceName(c.make, c.model)?.let { rows += LedgerEntry("Camera", listOfNotNull(c.make, c.model).distinct().joinToString(" ")) }
-        val lens = listOfNotNull(
-            c.module?.replaceFirstChar { it.titlecase(Locale.ROOT) },
-            c.focalLengthMm?.let { mm -> "${trim1(mm)} mm" + (c.focalLength35mm?.let { " ($it mm equiv.)" } ?: "") },
-        ).joinToString(", ")
+        deviceName(c.make, c.model)?.let {
+            rows +=
+                LedgerEntry("Camera", listOfNotNull(c.make, c.model).distinct().joinToString(" "))
+        }
+        val lens =
+            listOfNotNull(
+                    c.module?.replaceFirstChar { it.titlecase(Locale.ROOT) },
+                    c.focalLengthMm?.let { mm ->
+                        "${trim1(mm)} mm" + (c.focalLength35mm?.let { " ($it mm equiv.)" } ?: "")
+                    },
+                )
+                .joinToString(", ")
         if (lens.isNotEmpty()) rows += LedgerEntry("Lens", c.lens ?: lens)
         c.fNumber?.let { rows += LedgerEntry("Aperture", "ƒ/${trim2(it)}") }
         c.exposureSeconds?.let { rows += LedgerEntry("Shutter", copy.shutter(it)) }
@@ -479,14 +522,22 @@ private fun ledger(d: CatalogDetails, path: String, format: FileFormat, copy: De
         c.whiteBalance?.let { rows += LedgerEntry("White balance", it) }
         c.software?.let { rows += LedgerEntry("Software", it) }
     } else if (d.metadataLoaded) {
-        rows += LedgerEntry("Camera", if (d.cameraMissing == MissingReason.Screenshot) "None (screen capture)" else "Unknown")
+        rows +=
+            LedgerEntry(
+                "Camera",
+                if (d.cameraMissing == MissingReason.Screenshot) "None (screen capture)"
+                else "Unknown",
+            )
     }
-    if (f.orientationDegrees != 0) rows += LedgerEntry("Orientation", "Stored rotated, shown turned ${f.orientationDegrees}°")
+    if (f.orientationDegrees != 0)
+        rows += LedgerEntry("Orientation", "Stored rotated, shown turned ${f.orientationDegrees}°")
     rows += LedgerEntry("Path", path + f.displayName)
     return rows.toImmutableList()
 }
 
-private fun trim1(v: Float): String = if (v == v.roundToInt().toFloat()) v.roundToInt().toString() else String.format(Locale.UK, "%.1f", v)
+private fun trim1(v: Float): String =
+    if (v == v.roundToInt().toFloat()) v.roundToInt().toString()
+    else String.format(Locale.UK, "%.1f", v)
 
 private fun trim2(v: Float): String = String.format(Locale.UK, "%.2f", v).trimEnd('0').trimEnd('.')
 
@@ -517,7 +568,9 @@ private fun daysBetween(millis: Long, now: Instant): Int =
     ChronoUnit.DAYS.between(Instant.ofEpochMilli(millis), now).toInt().coerceAtLeast(0)
 
 private fun screenshotLabel(name: String): String? =
-    name.substringBeforeLast('.').split('_').drop(1).lastOrNull { part -> part.any { it.isLetter() } }
+    name.substringBeforeLast('.').split('_').drop(1).lastOrNull { part ->
+        part.any { it.isLetter() }
+    }
 
 // ---------------- catalog-only fallback ----------------
 
@@ -569,7 +622,8 @@ internal fun catalogDetails(item: MediaItem, zone: ZoneId, today: LocalDate): Me
                 trustList = "",
                 checked = false,
             ),
-        storage = StorageFacts(folder = folder, location = "Internal storage, ${path.trimEnd('/')}"),
+        storage =
+            StorageFacts(folder = folder, location = "Internal storage, ${path.trimEnd('/')}"),
         ledger =
             persistentListOf(
                 LedgerEntry("Name", name),
@@ -598,15 +652,17 @@ internal fun originOf(path: String, name: String): StoryOrigin {
         // Screenshot_20260821-071402_IndiGo.png -> IndiGo
         return StoryOrigin.Screenshot(screenshotLabel(name))
     }
-    MessagingFolders.firstOrNull { path.contains(it.first, ignoreCase = true) }?.let {
-        return StoryOrigin.Messaging(it.second)
-    }
+    MessagingFolders.firstOrNull { path.contains(it.first, ignoreCase = true) }
+        ?.let {
+            return StoryOrigin.Messaging(it.second)
+        }
     if (lowerPath.startsWith("download")) return StoryOrigin.Download
     return StoryOrigin.Camera
 }
 
 internal fun formatOf(mime: String, name: String, label: String? = null): FileFormat {
-    if (label != null && label.startsWith("RAW + JPEG", ignoreCase = true)) return FileFormat.RawJpegPair
+    if (label != null && label.startsWith("RAW + JPEG", ignoreCase = true))
+        return FileFormat.RawJpegPair
     return when (mime.lowercase(Locale.ROOT)) {
         "image/heic",
         "image/heif" -> FileFormat.Heif

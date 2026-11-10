@@ -85,7 +85,9 @@ class MediaStoreEditorSource(
                         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                         decoder.isMutableRequired = false
                     }
-                val hdr = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && bitmap.hasGainmap()
+                val hdr =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        bitmap.hasGainmap()
                 EditorPreview(bitmap, hdr)
             } catch (e: IOException) {
                 null

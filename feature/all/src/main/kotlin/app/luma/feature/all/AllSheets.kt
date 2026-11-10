@@ -38,6 +38,7 @@ internal fun ViewOptionsSheet(
     onSort: (MediaSort) -> Unit,
     onDismiss: () -> Unit,
     debugTools: (@Composable ColumnScope.() -> Unit)?,
+    onMoreSettings: (() -> Unit)? = null,
 ) {
     LumaBottomSheet(
         visible = visible,
@@ -75,6 +76,9 @@ internal fun ViewOptionsSheet(
                 style = LumaTheme.typography.caption,
                 color = LumaTheme.colors.contentSecondary,
             )
+            onMoreSettings?.let { navigate ->
+                LumaListRow(title = stringResource(R.string.all_more_settings), onClick = navigate)
+            }
             debugTools?.invoke(this)
         }
     }

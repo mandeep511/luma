@@ -4,11 +4,11 @@ import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.IndexingStatus
 import app.luma.core.model.SpaceCoverage
+import app.luma.core.model.WaitReason as RuntimeWait
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import app.luma.core.model.WaitReason as RuntimeWait
 
 class IndexingStatusAdapterTest {
     private fun status(
@@ -106,7 +106,10 @@ class IndexingStatusAdapterTest {
     @Test
     fun sheetVariant_followsTheEnvironment() {
         assertEquals(SearchConsentVariant.OnWifi, consentVariantOf(IndexEnvironment()))
-        assertEquals(SearchConsentVariant.Offline, consentVariantOf(IndexEnvironment(online = false)))
+        assertEquals(
+            SearchConsentVariant.Offline,
+            consentVariantOf(IndexEnvironment(online = false)),
+        )
         assertEquals(
             SearchConsentVariant.MobileData,
             consentVariantOf(IndexEnvironment(unmetered = false)),

@@ -5,7 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.luma.feature.onboarding.OnboardingStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -30,8 +33,11 @@ enum class AiMessage {
     /** onb_ai_not_now_snackbar: "Turn it on anytime from Search." */
     TurnOnAnytime,
 
-    /** onb_ai_snack_downloading */
-    Downloading,
+    /** onb_ai_snack_queued */
+    Queued,
+
+    /** Search consent was saved, but durable setup could not be acknowledged. */
+    SetupFailed,
 
     /** onb_ai_snack_wifi */
     WaitsForWifi,
@@ -64,7 +70,7 @@ fun messageAfterConsent(
             AiMessage.WaitsForRoom
         !env.online -> AiMessage.WaitsForOnline
         !env.unmetered && !allowMobileData -> AiMessage.WaitsForWifi
-        else -> AiMessage.Downloading
+        else -> AiMessage.Queued
     }
 
 /**
@@ -94,6 +100,7 @@ class AiAwakeningController(
     /** Collect in the snackbar host. */
     val messages: SharedFlow<AiMessage> = messageFlow.asSharedFlow()
 
+    private var searchAcceptance: Deferred<Result<Unit>>? = null
     private var gaveUp = false
     private var allowMobileData = false
 
@@ -131,6 +138,7 @@ class AiAwakeningController(
     fun openSearchSheet() {
         searchVariant = consentVariantOf(environment())
         allowMobileData = false
+        searchAcceptance = null
         store.update { it.copy(aiInviteShown = true) }
         stage = AiStage.SearchSheet
     }
@@ -152,7 +160,16 @@ class AiAwakeningController(
         if (stage != AiStage.SearchSheet) return
         allowMobileData = useMobileData
         store.update { it.copy(searchConsent = true) }
-        scope.launch { sink.setSearchConsent(enabled = true, allowMobileData = useMobileData) }
+        searchAcceptance = scope.async {
+            try {
+                sink.setSearchConsent(enabled = true, allowMobileData = useMobileData)
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
         stage = AiStage.FaceSheet
     }
 
@@ -173,7 +190,16 @@ class AiAwakeningController(
     private fun finishConsent() {
         stage = AiStage.Hidden
         val whenRoom = searchVariant == SearchConsentVariant.LowStorage
-        messageFlow.tryEmit(messageAfterConsent(environment(), allowMobileData, whenRoom))
+        val acceptance = searchAcceptance
+        val mobile = allowMobileData
+        scope.launch {
+            val accepted = acceptance?.await()
+            messageFlow.emit(
+                if (accepted?.isSuccess == true)
+                    messageAfterConsent(environment(), mobile, whenRoom)
+                else AiMessage.SetupFailed
+            )
+        }
     }
 
     /**
@@ -185,9 +211,15 @@ class AiAwakeningController(
         if (prefs.searchConsent != true) return
         store.update { it.copy(aiInviteShown = true) }
         scope.launch {
-            sink.setSearchConsent(enabled = true, allowMobileData = false)
-            sink.setFaceConsent(prefs.faceConsent == true)
+            try {
+                sink.resumeSearchConsent()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                messageFlow.emit(AiMessage.SetupFailed)
+            }
         }
+        scope.launch { sink.setFaceConsent(prefs.faceConsent == true) }
     }
 
     /** First run ended with no yes; the runtime stays off until asked. */

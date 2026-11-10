@@ -24,7 +24,11 @@ class FakeAboutEnvironment : AboutEnvironment {
             LicenseEntry("Room, Paging, DataStore", "Apache 2.0"),
             LicenseEntry("Tink", "Apache 2.0"),
             LicenseEntry("LiteRT", "Apache 2.0"),
-            LicenseEntry("EmbeddingGemma", "Gemma terms of use", "Model weights keep their own terms."),
+            LicenseEntry(
+                "EmbeddingGemma",
+                "Gemma terms of use",
+                "Model weights keep their own terms.",
+            ),
             LicenseEntry("YOLO detection", "AGPL-3.0", "Model weights keep their own terms."),
         )
     var diagnosticsOpened = 0

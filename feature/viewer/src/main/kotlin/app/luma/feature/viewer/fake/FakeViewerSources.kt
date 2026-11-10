@@ -86,7 +86,7 @@ class FakeFavoritesRepository(
 /** Records every details command, for tests; no side effects. */
 class FakeDetailsActions(
     private val choices: ImmutableList<PersonChoice> =
-        persistentListOf(PersonChoice(1, "Asha", 412), PersonChoice(2, "Kabir", 96)),
+        persistentListOf(PersonChoice(1, "Asha", 412), PersonChoice(2, "Kabir", 96))
 ) : DetailsActions {
     val calls = ArrayList<String>()
     val corrections = ArrayList<PersonCorrection>()

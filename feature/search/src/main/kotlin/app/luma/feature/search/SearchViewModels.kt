@@ -18,8 +18,8 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CoroutineDispatcher
 
 /**
- * AI Search state that survives configuration changes (query, scope, results, scroll anchor via
- * the grid state the screen remembers). All work is in the controller and the repository.
+ * AI Search state that survives configuration changes (query, scope, results, scroll anchor via the
+ * grid state the screen remembers). All work is in the controller and the repository.
  */
 @Inject
 @ViewModelKey

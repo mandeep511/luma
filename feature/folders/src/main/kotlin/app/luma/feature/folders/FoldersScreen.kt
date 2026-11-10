@@ -58,13 +58,13 @@ import app.luma.core.model.MediaId
 import app.luma.designsystem.component.FrameShape
 import app.luma.designsystem.component.LumaAddTile
 import app.luma.designsystem.component.LumaButton
-import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaFolderCard
 import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaRootHeader
 import app.luma.designsystem.component.LumaSegmentedControl
+import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
@@ -108,6 +108,7 @@ public fun FoldersScreen(
     splitAt: Dp? = null,
     viewModel: FoldersViewModel = metroViewModel(),
     detailViewModel: @Composable () -> FolderDetailViewModel = { metroViewModel() },
+    onOpenAppSettings: (() -> Unit)? = null,
 ) {
     val vm = viewModel
     val state by vm.state.collectAsStateWithLifecycle()
@@ -181,6 +182,7 @@ public fun FoldersScreen(
                 onOpenSources = onOpenSources,
                 onOpenMedia = onOpenMedia,
                 onOpenSettings = openSettings,
+                onOpenAppSettings = onOpenAppSettings,
                 detailViewModel = detailViewModel,
             )
         } else {
@@ -196,6 +198,7 @@ public fun FoldersScreen(
                 bottomInset = bottomInset,
                 onOpenRecentlyDeleted = onOpenRecentlyDeleted,
                 onOpenSettings = openSettings,
+                onOpenAppSettings = onOpenAppSettings,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
@@ -246,7 +249,6 @@ internal class FolderOverlays {
     var showExcluded: Boolean by mutableStateOf(false)
     var showNewCollection: Boolean by mutableStateOf(false)
     var showNoMedia: Boolean by mutableStateOf(false)
-
 }
 
 private const val T_SECTION = 2
@@ -269,7 +271,8 @@ private val FolderKey: (FolderSummary) -> Any = { it.idValue }
 private val CollectionKey: (MediaCollection) -> Any = { COLLECTION_KEY_BASE - it.id.value }
 private val FolderType: (FolderSummary) -> Any? = { T_FOLDER }
 private val CollectionType: (MediaCollection) -> Any? = { T_COLLECTION }
-private val FullSpan: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan =
+private val FullSpan:
+    androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan =
     {
         GridItemSpan(maxLineSpan)
     }
@@ -287,6 +290,7 @@ private fun FoldersGrid(
     bottomInset: Dp,
     onOpenRecentlyDeleted: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAppSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val spec = LumaTheme.layout.coverGrid
@@ -313,6 +317,7 @@ private fun FoldersGrid(
             trashCount = state.trashCount,
             onOpenRecentlyDeleted = onOpenRecentlyDeleted,
             onMore = { overlays.showMore = true },
+            onOpenAppSettings = onOpenAppSettings,
         )
         ScopeSwitch(tab, onTab, Modifier.padding(horizontal = spec.outerInset))
         LazyVerticalGrid(
@@ -346,7 +351,8 @@ internal fun ctxOf(
     pipeline: ThumbnailPipeline,
     coverPx: Int,
     actions: FolderGridActions,
-): GridContext = remember(covers, pipeline, coverPx, actions) { GridContext(covers, pipeline, coverPx, actions) }
+): GridContext =
+    remember(covers, pipeline, coverPx, actions) { GridContext(covers, pipeline, coverPx, actions) }
 
 @Composable
 internal fun FoldersHeader(
@@ -354,6 +360,7 @@ internal fun FoldersHeader(
     trashCount: Int,
     onOpenRecentlyDeleted: () -> Unit,
     onMore: () -> Unit,
+    onOpenAppSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val subtitle =
@@ -377,6 +384,7 @@ internal fun FoldersHeader(
         subtitle = subtitle,
         modifier = modifier,
         actions = {
+            onOpenAppSettings?.let { LumaSettingsAction(it) }
             LumaIconButton(LumaIcons.Trash, trashLabel, onClick = onOpenRecentlyDeleted)
             LumaIconButton(
                 LumaIcons.MoreVert,
@@ -602,7 +610,9 @@ internal fun EmptyFolders(
     overlays: FolderOverlays,
     onOpenSettings: () -> Unit,
 ) {
-    val frames = remember { LumaStateMaterial.Frames(cells = 4, columns = 2, shape = FrameShape.Cover) }
+    val frames = remember {
+        LumaStateMaterial.Frames(cells = 4, columns = 2, shape = FrameShape.Cover)
+    }
     val modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
     when {
         library.access == MediaAccessLevel.None ->
@@ -775,7 +785,8 @@ private fun FoldersOverlays(
         onShowAgain = { vm.include(it.idValue) },
         onDismiss = { overlays.showExcluded = false },
     )
-    val collectionTarget = state.collections.firstOrNull { it.id.value == overlays.collectionActionsId }
+    val collectionTarget =
+        state.collections.firstOrNull { it.id.value == overlays.collectionActionsId }
     CollectionActionsSheet(
         visible = overlays.collectionActionsId != 0L,
         collection = collectionTarget,
@@ -802,20 +813,22 @@ private fun FoldersOverlays(
     state.find(overlays.inspectId)?.let { target ->
         InspectFolderDialog(target, onDismiss = { overlays.inspectId = 0L })
     }
-    state.collections.firstOrNull { it.id.value == overlays.deleteCollectionId }?.let { target ->
-        LumaDialog(
-            title = stringResource(R.string.folders_delete_collection_title, target.name),
-            body = stringResource(R.string.folders_delete_collection_body),
-            confirmLabel = stringResource(R.string.folders_delete_collection_confirm),
-            onConfirm = {
-                vm.deleteCollection(target.id, target.name)
-                overlays.deleteCollectionId = 0L
-            },
-            onDismissRequest = { overlays.deleteCollectionId = 0L },
-            destructive = true,
-            dismissLabel = stringResource(R.string.folders_cancel),
-        )
-    }
+    state.collections
+        .firstOrNull { it.id.value == overlays.deleteCollectionId }
+        ?.let { target ->
+            LumaDialog(
+                title = stringResource(R.string.folders_delete_collection_title, target.name),
+                body = stringResource(R.string.folders_delete_collection_body),
+                confirmLabel = stringResource(R.string.folders_delete_collection_confirm),
+                onConfirm = {
+                    vm.deleteCollection(target.id, target.name)
+                    overlays.deleteCollectionId = 0L
+                },
+                onDismissRequest = { overlays.deleteCollectionId = 0L },
+                destructive = true,
+                dismissLabel = stringResource(R.string.folders_cancel),
+            )
+        }
     if (overlays.showNewCollection) {
         CreateCollectionDialog(
             onCreate = {

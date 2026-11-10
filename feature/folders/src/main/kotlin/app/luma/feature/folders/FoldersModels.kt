@@ -4,7 +4,9 @@ import androidx.compose.runtime.Immutable
 import app.luma.core.model.FolderSummary
 import app.luma.core.model.MediaCollection
 
-/** The label a folder shows: the user's display label, else the on-disk name. Never renames files. */
+/**
+ * The label a folder shows: the user's display label, else the on-disk name. Never renames files.
+ */
 internal val FolderSummary.label: String
     get() = customLabel ?: folder.displayName
 
@@ -14,8 +16,8 @@ internal val FolderSummary.idValue: Long
 /**
  * What the Folders root draws, already partitioned so composition never filters or sorts:
  * - [pinned]: pinned folders by pin order (the repository order).
- * - [folders]: every other visible folder in repository order (latest first). Empty and
- *   unavailable folders stay listed.
+ * - [folders]: every other visible folder in repository order (latest first). Empty and unavailable
+ *   folders stay listed.
  * - [excluded]: folders the user excluded from view; never drawn in the grid, listed in one place
  *   (the Excluded sheet) so every exclusion can be inspected and undone.
  * - [ambiguousIds]: folders whose label also belongs to another visible folder; their caption adds
@@ -73,7 +75,9 @@ internal fun buildFoldersState(
     )
 }
 
-/** Display rule for Recently deleted expiry: whole days left, rounded up so "0 days" never shows. */
+/**
+ * Display rule for Recently deleted expiry: whole days left, rounded up so "0 days" never shows.
+ */
 internal fun daysLeft(expiresAtMillis: Long, nowMillis: Long): Int {
     val remaining = expiresAtMillis - nowMillis
     if (remaining <= 0L) return 0

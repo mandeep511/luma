@@ -66,7 +66,11 @@ import app.luma.feature.wardrobe.ui.WardrobeScaffold
 
 /** Outfit builder (screen 16). */
 @Composable
-fun OutfitBuilderContent(c: BuilderController, nav: WardrobeNavigator, modifier: Modifier = Modifier) {
+fun OutfitBuilderContent(
+    c: BuilderController,
+    nav: WardrobeNavigator,
+    modifier: Modifier = Modifier,
+) {
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
     val referenceSheet = rememberReferenceSheetState()
     val leave: () -> Unit = {
@@ -108,7 +112,9 @@ fun OutfitBuilderContent(c: BuilderController, nav: WardrobeNavigator, modifier:
                         c.nameOpen = false
                     },
                     onDismissRequest = { c.nameOpen = false },
-                    details = { LumaTextField(value = draft, onValueChange = { draft = it }, label = "Name") },
+                    details = {
+                        LumaTextField(value = draft, onValueChange = { draft = it }, label = "Name")
+                    },
                 )
             }
             if (confirmLeave) {
@@ -136,21 +142,38 @@ private fun Body(c: BuilderController, nav: WardrobeNavigator, onReference: () -
     val margin = LumaTheme.spacing.screenMargin
     val gen = c.generation
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-        Row(Modifier.padding(start = margin, end = margin - 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(start = margin, end = margin - 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
-                LumaText(WardrobeFormat.count(c.pieces.size, "item"), style = LumaTheme.typography.titleNumeric)
-                LumaText("Exact cutouts", style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+                LumaText(
+                    WardrobeFormat.count(c.pieces.size, "item"),
+                    style = LumaTheme.typography.titleNumeric,
+                )
+                LumaText(
+                    "Exact cutouts",
+                    style = LumaTheme.typography.body,
+                    color = LumaTheme.colors.contentSecondary,
+                )
             }
             LumaLinkButton("Rename", onClick = { c.nameOpen = true }, quiet = true)
         }
         Canvas(c)
         if (c.generationEnabled) {
-            GenerationStatus(gen, onRecovery = { handleRecovery(it, nav) }, onOpenSettings = nav.openSettings)
+            GenerationStatus(
+                gen,
+                onRecovery = { handleRecovery(it, nav) },
+                onOpenSettings = nav.openSettings,
+            )
             if (gen.run !is RunState.Running && c.pieces.isNotEmpty()) AiRow(c, gen, onReference)
         }
         val sel = c.selectedItem
         if (sel != null) {
-            Row(Modifier.padding(horizontal = margin, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.padding(horizontal = margin, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 LumaButton(
                     "Swap ${sel.name.lowercase()}",
                     onClick = { c.swapOpen = true },
@@ -168,8 +191,13 @@ private fun Body(c: BuilderController, nav: WardrobeNavigator, onReference: () -
                 )
             }
             Row(Modifier.padding(horizontal = margin - 8.dp)) {
-                if (c.pieces.size > 2) LumaLinkButton("Pin the rest", onClick = c::pinRest, quiet = true)
-                LumaLinkButton("Remove ${sel.name.lowercase()}", onClick = { c.remove(sel.id) }, quiet = true)
+                if (c.pieces.size > 2)
+                    LumaLinkButton("Pin the rest", onClick = c::pinRest, quiet = true)
+                LumaLinkButton(
+                    "Remove ${sel.name.lowercase()}",
+                    onClick = { c.remove(sel.id) },
+                    quiet = true,
+                )
             }
         }
         Tray(c)
@@ -197,7 +225,12 @@ private fun Canvas(c: BuilderController) {
     val collage: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         OutfitCollage(
             collagePieces,
-            Modifier.generating(run is RunState.Running, gen.progress, glint, LumaTheme.colors.accent),
+            Modifier.generating(
+                run is RunState.Running,
+                gen.progress,
+                glint,
+                LumaTheme.colors.accent,
+            ),
             selected = c.selected,
             onPieceClick = if (run is RunState.Done) null else c::select,
         )
@@ -222,7 +255,10 @@ private fun AiRow(c: BuilderController, gen: GenerationController, onReference: 
     // No reference yet shows the None chip only until the user skipped it once.
     val showChip = !(ref.status == LumaReferenceStatus.None && c.referenceSkipped)
     val images = LocalWardrobeImages.current
-    Row(Modifier.padding(horizontal = margin, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.padding(horizontal = margin, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         LumaAiSuggestion(
             title = "Preview with AI",
             supporting = gen.resultLabel + " · optional",
@@ -234,7 +270,7 @@ private fun AiRow(c: BuilderController, gen: GenerationController, onReference: 
             LumaReferenceChip(
                 status = ref.status,
                 included = gen.include,
-                onIncludedChange = gen::setInclude,
+                onIncludedChange = gen::updateInclude,
                 onClick = onReference,
                 variant = LumaReferenceVariant.Avatar,
                 photo = images.reference(ref.photo),
@@ -248,12 +284,16 @@ private fun AiRow(c: BuilderController, gen: GenerationController, onReference: 
 private fun Tray(c: BuilderController) {
     val images = LocalWardrobeImages.current
     val margin = LumaTheme.spacing.screenMargin
-    val pieceItems = remember(c.pieces, c.items) { c.pieces.mapNotNull { p -> c.items[p.itemId]?.let { it to p.pinned } } }
+    val pieceItems =
+        remember(c.pieces, c.items) {
+            c.pieces.mapNotNull { p -> c.items[p.itemId]?.let { it to p.pinned } }
+        }
     LazyRow(
         contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(pieceItems, key = { it.first.id.value }, contentType = { "piece" }) { (item, pinned) ->
+        items(pieceItems, key = { it.first.id.value }, contentType = { "piece" }) { (item, pinned)
+            ->
             LumaWardrobeItemCard(
                 name = null,
                 cutout = images.cutout(item.cover, item.colorArgb),
@@ -264,18 +304,31 @@ private fun Tray(c: BuilderController) {
             )
         }
         item(key = "add", contentType = "add") {
-            LumaAddTile("Add item", onClick = { c.addOpen = true }, modifier = Modifier.width(84.dp).aspectRatio(0.84f))
+            LumaAddTile(
+                "Add item",
+                onClick = { c.addOpen = true },
+                modifier = Modifier.width(84.dp).aspectRatio(0.84f),
+            )
         }
     }
 }
 
 @Composable
 private fun AddSheet(c: BuilderController) {
-    val list = remember(c.items, c.pieces) {
-        val have = c.pieces.mapTo(HashSet()) { it.itemId }
-        c.items.values.filter { it.id !in have && it.ownership != app.luma.core.model.Ownership.Retired }
-    }
-    PickerSheet("Add item", c.addOpen, list, onDismiss = { c.addOpen = false }, onPick = { c.add(it.id) })
+    val list =
+        remember(c.items, c.pieces) {
+            val have = c.pieces.mapTo(HashSet()) { it.itemId }
+            c.items.values.filter {
+                it.id !in have && it.ownership != app.luma.core.model.Ownership.Retired
+            }
+        }
+    PickerSheet(
+        "Add item",
+        c.addOpen,
+        list,
+        onDismiss = { c.addOpen = false },
+        onPick = { c.add(it.id) },
+    )
 }
 
 @Composable
@@ -303,7 +356,12 @@ private fun PickerSheet(
 ) {
     val images = LocalWardrobeImages.current
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = title) {
-        LumaText(title, style = LumaTheme.typography.headline, modifier = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp))
+        LumaText(
+            title,
+            style = LumaTheme.typography.headline,
+            modifier =
+                Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp),
+        )
         if (items.isEmpty()) {
             LumaText(
                 empty,

@@ -22,7 +22,10 @@ import kotlinx.coroutines.flow.Flow
  * selection (research: no endless dialog retries).
  */
 @Composable
-internal fun ConsentEffect(requests: Flow<PendingConsent>, onResult: (ticket: Long, granted: Boolean) -> Unit) {
+internal fun ConsentEffect(
+    requests: Flow<PendingConsent>,
+    onResult: (ticket: Long, granted: Boolean) -> Unit,
+) {
     var ticket by rememberSaveable { mutableLongStateOf(NO_TICKET) }
     val report by rememberUpdatedState(onResult)
     val launcher =

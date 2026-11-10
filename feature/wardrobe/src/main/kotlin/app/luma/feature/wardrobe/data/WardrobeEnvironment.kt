@@ -24,8 +24,9 @@ import kotlinx.coroutines.flow.StateFlow
  * a caption lookup for evidence lines, a render lookup for preview labels, the offline preview
  * queue and the system pickers.
  *
- * Every suspend member is main-safe and every flow is safe to collect on Main (contract rules).
- * The feature binds [InMemoryWardrobeEnvironment][app.luma.feature.wardrobe.data.fake.InMemoryWardrobeEnvironment]
+ * Every suspend member is main-safe and every flow is safe to collect on Main (contract rules). The
+ * feature binds
+ * [InMemoryWardrobeEnvironment][app.luma.feature.wardrobe.data.fake.InMemoryWardrobeEnvironment]
  * until `:core:data` provides the real contracts.
  */
 interface WardrobeEnvironment {

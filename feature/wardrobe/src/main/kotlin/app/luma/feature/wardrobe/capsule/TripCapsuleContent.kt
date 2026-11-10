@@ -36,7 +36,11 @@ import app.luma.feature.wardrobe.ui.WardrobeScaffold
 
 /** Trip capsule: the chosen outfits, then one deduplicated packing list. */
 @Composable
-fun TripCapsuleContent(c: CapsuleController, nav: WardrobeNavigator, modifier: Modifier = Modifier) {
+fun TripCapsuleContent(
+    c: CapsuleController,
+    nav: WardrobeNavigator,
+    modifier: Modifier = Modifier,
+) {
     val outfits = c.outfits
     WardrobeScaffold(
         title = "Trip capsule",
@@ -50,9 +54,14 @@ fun TripCapsuleContent(c: CapsuleController, nav: WardrobeNavigator, modifier: M
         modifier = modifier,
     ) {
         when {
-            outfits == null -> LumaSkeletonGrid(columns = 2, rows = 2, modifier = Modifier.padding(16.dp))
+            outfits == null ->
+                LumaSkeletonGrid(columns = 2, rows = 2, modifier = Modifier.padding(16.dp))
             outfits.isEmpty() ->
-                LumaStatePanel(kind = LumaStateKind.Empty, title = "No outfits chosen", body = "Pick outfits in Wardrobe › Outfits.")
+                LumaStatePanel(
+                    kind = LumaStateKind.Empty,
+                    title = "No outfits chosen",
+                    body = "Pick outfits in Wardrobe › Outfits.",
+                )
             else -> PackList(c, nav)
         }
     }
@@ -65,15 +74,23 @@ private fun PackList(c: CapsuleController, nav: WardrobeNavigator) {
     val outfits = c.outfits.orEmpty()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "outfits", contentType = "outfits") {
-            LazyRow(contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 items(outfits, key = { it.id.value }, contentType = { "outfit" }) { o ->
                     Column(
                         Modifier.width(120.dp)
                             .background(LumaTheme.colors.surfaceTint, LumaTheme.shapes.image)
-                            .lumaClickable(shape = LumaTheme.shapes.image, onClick = { nav.outfit(o.id) })
+                            .lumaClickable(
+                                shape = LumaTheme.shapes.image,
+                                onClick = { nav.outfit(o.id) },
+                            )
                             .padding(6.dp)
                     ) {
-                        OutfitCollage(remember(o.pieces, c.items) { collagePieces(o.pieces, c.items) })
+                        OutfitCollage(
+                            remember(o.pieces, c.items) { collagePieces(o.pieces, c.items) }
+                        )
                         LumaText(o.name, style = LumaTheme.typography.caption, maxLines = 1)
                     }
                 }
@@ -84,7 +101,9 @@ private fun PackList(c: CapsuleController, nav: WardrobeNavigator) {
                 LumaText(
                     WardrobeFormat.slot(g.slot),
                     style = LumaTheme.typography.section,
-                    modifier = Modifier.padding(start = margin, end = margin, top = 16.dp, bottom = 4.dp).semantics { heading() },
+                    modifier =
+                        Modifier.padding(start = margin, end = margin, top = 16.dp, bottom = 4.dp)
+                            .semantics { heading() },
                 )
             }
             items(g.lines, key = { it.item.id.value }, contentType = { "line" }) { line ->
@@ -92,7 +111,8 @@ private fun PackList(c: CapsuleController, nav: WardrobeNavigator) {
                 LumaListRow(
                     title = line.item.name,
                     supporting =
-                        if (line.outfits.size > 1) "In ${line.outfits.size} outfits" else "In 1 outfit",
+                        if (line.outfits.size > 1) "In ${line.outfits.size} outfits"
+                        else "In 1 outfit",
                     leading = {
                         LumaImage(
                             images.cutout(line.item.cover, line.item.colorArgb),
@@ -101,7 +121,12 @@ private fun PackList(c: CapsuleController, nav: WardrobeNavigator) {
                             placeholder = LumaTheme.colors.surfaceTint,
                         )
                     },
-                    trailing = { LumaCheckbox(checked = packed, onCheckedChange = { c.togglePacked(line.item.id) }) },
+                    trailing = {
+                        LumaCheckbox(
+                            checked = packed,
+                            onCheckedChange = { c.togglePacked(line.item.id) },
+                        )
+                    },
                     onClick = { c.togglePacked(line.item.id) },
                 )
             }

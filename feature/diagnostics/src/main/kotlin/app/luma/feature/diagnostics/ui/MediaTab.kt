@@ -35,15 +35,30 @@ private fun TiersSlot(state: DiagnosticsState) {
         return
     }
     Column {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             HeroNumber(d.heroText)
-            Sparkline(d.spark, Modifier.weight(1f), description = "Served without decoding, trend", height = 36.dp)
+            Sparkline(
+                d.spark,
+                Modifier.weight(1f),
+                description = "Served without decoding, trend",
+                height = 36.dp,
+            )
         }
-        LumaText(d.heroCaption, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+        LumaText(
+            d.heroCaption,
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+        )
         Spacer(Modifier.height(12.dp))
         StackBar(d.segs)
         d.segs.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 row.forEach { CaptionLeaf("${it.label} ${it.valueText}", Modifier.weight(1f)) }
             }
         }
@@ -105,4 +120,3 @@ private fun SyncSlot(state: DiagnosticsState) {
         DataTable(walk.table)
     }
 }
-

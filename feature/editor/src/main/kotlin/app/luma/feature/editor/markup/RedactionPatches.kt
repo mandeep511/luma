@@ -33,7 +33,12 @@ fun interface RegionSampler {
 
 object RedactionPatches {
     /** Computes the patch for a pixel redaction; null when the sampler has nothing there. */
-    fun build(node: MarkupNode.Redact, srcW: Int, srcH: Int, regions: RegionSampler): RedactionPatch? {
+    fun build(
+        node: MarkupNode.Redact,
+        srcW: Int,
+        srcH: Int,
+        regions: RegionSampler,
+    ): RedactionPatch? {
         if (!node.isPixel) return null
         val pixelate = node.style == RedactStyle.Pixelate
         val box = RedactionMath.bounds(node, srcW, srcH, FloatArray(4))
@@ -59,9 +64,9 @@ object RedactionPatches {
     }
 
     /**
-     * Draws [patch] onto [canvas] whose current matrix is identity in target pixels; [orientedToTarget]
-     * maps oriented source pixels to target pixels. [scratch] and [values] are reused (no allocation
-     * when the caller keeps them).
+     * Draws [patch] onto [canvas] whose current matrix is identity in target pixels;
+     * [orientedToTarget] maps oriented source pixels to target pixels. [scratch] and [values] are
+     * reused (no allocation when the caller keeps them).
      */
     fun draw(
         canvas: Canvas,
@@ -94,15 +99,25 @@ object RedactionPatches {
             val h = y1 - y0
             val px = IntArray(w * h)
             preview.getPixels(px, 0, w, x0, y0, w, h)
-            IntArraySampler(px, w, h, Affine().postScale(scale).postTranslate(-x0.toFloat(), -y0.toFloat()))
+            IntArraySampler(
+                px,
+                w,
+                h,
+                Affine().postScale(scale).postTranslate(-x0.toFloat(), -y0.toFloat()),
+            )
         }
 
     /**
      * The preview base with every pixel redaction applied: a copy of [preview] (oriented, [srcW] ×
-     * [srcH] source) with the patches drawn in. Each patch samples the *original* preview, as export
-     * samples the original file. Blocking CPU work: call off the main thread.
+     * [srcH] source) with the patches drawn in. Each patch samples the *original* preview, as
+     * export samples the original file. Blocking CPU work: call off the main thread.
      */
-    fun composePreview(preview: Bitmap, redactions: List<MarkupNode.Redact>, srcW: Int, srcH: Int): Bitmap {
+    fun composePreview(
+        preview: Bitmap,
+        redactions: List<MarkupNode.Redact>,
+        srcW: Int,
+        srcH: Int,
+    ): Bitmap {
         if (redactions.isEmpty()) return preview
         val scale = preview.width.toFloat() / srcW
         val regions = previewRegions(preview, scale)

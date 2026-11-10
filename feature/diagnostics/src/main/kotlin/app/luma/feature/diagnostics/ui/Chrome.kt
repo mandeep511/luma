@@ -94,9 +94,17 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, meta: String = "
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        LumaText(title, style = LumaTheme.typography.title, modifier = Modifier.semantics { heading() })
+        LumaText(
+            title,
+            style = LumaTheme.typography.title,
+            modifier = Modifier.semantics { heading() },
+        )
         if (meta.isNotEmpty()) {
-            LumaText(meta, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary)
+            LumaText(
+                meta,
+                style = LumaTheme.typography.caption,
+                color = LumaTheme.colors.contentSecondary,
+            )
         }
     }
 }
@@ -140,7 +148,12 @@ fun StatusMark(status: Status, modifier: Modifier = Modifier) {
             }
         )
         Spacer(Modifier.width(4.dp))
-        LumaText(status.word, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary, maxLines = 1)
+        LumaText(
+            status.word,
+            style = LumaTheme.typography.caption,
+            color = LumaTheme.colors.contentSecondary,
+            maxLines = 1,
+        )
     }
 }
 
@@ -168,15 +181,24 @@ fun LiveDot(live: Boolean, modifier: Modifier = Modifier) {
                 .value
         } else 1f
     Spacer(
-        modifier.size(8.dp).graphicsLayer { this.alpha = alpha }.drawBehind {
-            drawCircle(if (live) colors.accent else colors.neutral[2])
-        }
+        modifier
+            .size(8.dp)
+            .graphicsLayer { this.alpha = alpha }
+            .drawBehind {
+                drawCircle(if (live) colors.accent else colors.neutral[2])
+            }
     )
 }
 
 @Composable
 fun CaptionLeaf(text: String, modifier: Modifier = Modifier) {
-    LumaText(text, modifier = modifier, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary, maxLines = 1)
+    LumaText(
+        text,
+        modifier = modifier,
+        style = LumaTheme.typography.caption,
+        color = LumaTheme.colors.contentSecondary,
+        maxLines = 1,
+    )
 }
 
 /** Ribbon: 44 dp, caption row 18 dp plus the 26 dp bar canvas, hairlines above and below. */
@@ -209,14 +231,26 @@ fun DiagnosticsTabs(selected: DiagTab, onSelect: (DiagTab) -> Unit, modifier: Mo
     val tabs = remember { DiagTab.entries.toList() }
     if (LocalDensity.current.fontScale > 1.15f) {
         Row(
-            modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            for (t in tabs) LumaFilterChip(t.label, selected == t, { onSelect(t) }, Modifier.widthIn(min = 88.dp))
+            for (t in tabs) LumaFilterChip(
+                t.label,
+                selected == t,
+                { onSelect(t) },
+                Modifier.widthIn(min = 88.dp),
+            )
         }
     } else {
         val labels = remember { tabs.map { it.label } }
-        LumaSegmentedControl(labels, selected.ordinal, { onSelect(tabs[it]) }, modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        LumaSegmentedControl(
+            labels,
+            selected.ordinal,
+            { onSelect(tabs[it]) },
+            modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -240,10 +274,23 @@ fun GateNotice(gate: Gate, modifier: Modifier = Modifier, onChangeLevel: (() -> 
             Gate.NeedsFull -> DiagCopy.NEEDS_FULL
             else -> DiagCopy.NO_DATA
         }
-    Row(modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
-        LumaText(text, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary, modifier = Modifier.weight(1f))
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LumaText(
+            text,
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+            modifier = Modifier.weight(1f),
+        )
         if (onChangeLevel != null && (gate == Gate.LevelOff || gate == Gate.NeedsFull)) {
-            LumaButton(DiagCopy.CHANGE, onChangeLevel, style = LumaButtonStyle.Text, size = LumaButtonSize.Compact)
+            LumaButton(
+                DiagCopy.CHANGE,
+                onChangeLevel,
+                style = LumaButtonStyle.Text,
+                size = LumaButtonSize.Compact,
+            )
         }
     }
 }
@@ -252,9 +299,17 @@ fun GateNotice(gate: Gate, modifier: Modifier = Modifier, onChangeLevel: (() -> 
 @Composable
 fun MeterRow(m: MeterData, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             LumaText(m.label, style = LumaTheme.typography.body)
-            LumaText(m.valueText, style = LumaTheme.typography.bodyNumeric, textAlign = TextAlign.End)
+            LumaText(
+                m.valueText,
+                style = LumaTheme.typography.bodyNumeric,
+                textAlign = TextAlign.End,
+            )
         }
         MeterBar(m)
         if (m.status != Status.None) StatusMark(m.status, Modifier.padding(top = 2.dp))
@@ -267,7 +322,11 @@ fun RangeBarRow(b: RangeBarData, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             LumaText(b.label, style = LumaTheme.typography.body)
-            LumaText(b.valueText, style = LumaTheme.typography.bodyNumeric, textAlign = TextAlign.End)
+            LumaText(
+                b.valueText,
+                style = LumaTheme.typography.bodyNumeric,
+                textAlign = TextAlign.End,
+            )
         }
         RangeBar(b)
         if (b.status != Status.None) StatusMark(b.status)
@@ -291,27 +350,48 @@ fun TileGrid(tiles: ImmutableList<TileData>, modifier: Modifier = Modifier) {
 @Composable
 fun StatTile(t: TileData, modifier: Modifier = Modifier) {
     Column(modifier.heightIn(min = 48.dp)) {
-        LumaText(t.label, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary, maxLines = 2)
+        LumaText(
+            t.label,
+            style = LumaTheme.typography.caption,
+            color = LumaTheme.colors.contentSecondary,
+            maxLines = 2,
+        )
         LumaText(
             t.value,
-            style = LumaTheme.typography.titleNumeric.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
+            style =
+                LumaTheme.typography.titleNumeric.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                ),
             maxLines = 1,
         )
         StatusMark(t.status)
     }
 }
 
-/** Plain table: first column wide, the rest right-aligned tabular; rows 36 dp, 48 dp if tappable. */
+/**
+ * Plain table: first column wide, the rest right-aligned tabular; rows 36 dp, 48 dp if tappable.
+ */
 @Composable
 fun DataTable(table: TableData, modifier: Modifier = Modifier, onRow: ((Int) -> Unit)? = null) {
     val colors = rememberDiagColors()
     if (table.rows.isEmpty()) {
-        LumaText(table.emptyText, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+        LumaText(
+            table.emptyText,
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+        )
         return
     }
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-            table.headers.forEachIndexed { i, h -> TableCell(h, i, header = true, description = null) }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            table.headers.forEachIndexed { i, h ->
+                TableCell(h, i, header = true, description = null)
+            }
         }
         table.rows.forEachIndexed { r, row ->
             val status = table.rowStatus.getOrNull(r) ?: Status.None
@@ -319,14 +399,19 @@ fun DataTable(table: TableData, modifier: Modifier = Modifier, onRow: ((Int) -> 
                 Modifier.fillMaxWidth()
                     .heightIn(min = if (onRow != null) 48.dp else 36.dp)
                     .then(
-                        if (status == Status.Over) Modifier.drawBehind { drawRect(colors.errTint.copy(alpha = 0.5f)) }
+                        if (status == Status.Over)
+                            Modifier.drawBehind { drawRect(colors.errTint.copy(alpha = 0.5f)) }
                         else Modifier
                     )
-                    .then(if (onRow != null) Modifier.lumaClickable(onClick = { onRow(r) }) else Modifier)
+                    .then(
+                        if (onRow != null) Modifier.lumaClickable(onClick = { onRow(r) })
+                        else Modifier
+                    )
             Row(rowMod, verticalAlignment = Alignment.CenterVertically) {
                 row.forEachIndexed { i, cell ->
                     val glyph = if (i == 0) statusGlyph(status) else ""
-                    val desc = if (i == 0 && status != Status.None) "$cell, ${status.word}" else null
+                    val desc =
+                        if (i == 0 && status != Status.None) "$cell, ${status.word}" else null
                     TableCell(glyph + cell, i, header = false, description = desc)
                 }
             }
@@ -350,7 +435,10 @@ private fun RowScope.TableCell(text: String, index: Int, header: Boolean, descri
         modifier =
             Modifier.weight(if (index == 0) 1.7f else 1f)
                 .padding(end = 6.dp)
-                .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+                .then(
+                    if (description != null) Modifier.semantics { contentDescription = description }
+                    else Modifier
+                ),
         style = if (header) type.caption else if (index == 0) type.body else type.bodyNumeric,
         color = if (header) LumaTheme.colors.contentSecondary else LumaTheme.colors.content,
         textAlign = if (index == 0) TextAlign.Start else TextAlign.End,

@@ -22,8 +22,8 @@ enum class RedactStyle {
 }
 
 /**
- * Markup nodes. They are recipe nodes like crop and adjust (they extend [EditNode]), drawn after the
- * adjustments in list order, so a later node covers an earlier one.
+ * Markup nodes. They are recipe nodes like crop and adjust (they extend [EditNode]), drawn after
+ * the adjustments in list order, so a later node covers an earlier one.
  *
  * ## Coordinates (pinned)
  * Markup is attached to the photo's *content*: it lives in **oriented source space** (EXIF applied,
@@ -40,8 +40,8 @@ enum class RedactStyle {
  * ## Order
  * [RedactStyle.Pixelate] and [RedactStyle.Blur] are *pixel* redactions: they replace source pixels
  * before the adjustments run (so the adjusted look stays uniform and no detail survives).
- * Everything else ([Stroke], [Arrow], [Text], [RedactStyle.Solid]) is drawn on top of the
- * adjusted photo, so a solid mask stays solid whatever exposure or vignette does.
+ * Everything else ([Stroke], [Arrow], [Text], [RedactStyle.Solid]) is drawn on top of the adjusted
+ * photo, so a solid mask stays solid whatever exposure or vignette does.
  */
 @Serializable
 sealed interface MarkupNode : EditNode {
@@ -109,8 +109,8 @@ sealed interface MarkupNode : EditNode {
     ) : MarkupNode
 
     /**
-     * Redaction rectangle centred at ([cx], [cy]) with sides [w] × [h] (fractions of the long edge),
-     * rotated by [rotation].
+     * Redaction rectangle centred at ([cx], [cy]) with sides [w] × [h] (fractions of the long
+     * edge), rotated by [rotation].
      */
     @Serializable
     @SerialName("redact")
@@ -150,17 +150,35 @@ object MarkupLimits {
     fun sanitize(node: MarkupNode): MarkupNode? =
         when (node) {
             is MarkupNode.Stroke ->
-                if (node.points.size < 2 || node.points.size % 2 != 0 || !node.width.isFiniteIn(0f, 0.5f)) null
-                else if (node.points.any { !it.isFinite() }) null
-                else node
+                if (
+                    node.points.size < 2 ||
+                        node.points.size % 2 != 0 ||
+                        !node.width.isFiniteIn(0f, 0.5f)
+                )
+                    null
+                else if (node.points.any { !it.isFinite() }) null else node
             is MarkupNode.Arrow ->
-                if (!node.width.isFiniteIn(0f, 0.5f) || !allFinite(node.x0, node.y0, node.x1, node.y1)) null
+                if (
+                    !node.width.isFiniteIn(0f, 0.5f) ||
+                        !allFinite(node.x0, node.y0, node.x1, node.y1)
+                )
+                    null
                 else node
             is MarkupNode.Text ->
-                if (node.text.isBlank() || !node.size.isFiniteIn(0f, 1f) || !allFinite(node.cx, node.cy, node.rotation)) null
+                if (
+                    node.text.isBlank() ||
+                        !node.size.isFiniteIn(0f, 1f) ||
+                        !allFinite(node.cx, node.cy, node.rotation)
+                )
+                    null
                 else node.copy(text = node.text.take(MaxTextLength))
             is MarkupNode.Redact ->
-                if (!node.w.isFiniteIn(0f, 2f) || !node.h.isFiniteIn(0f, 2f) || !allFinite(node.cx, node.cy, node.rotation)) null
+                if (
+                    !node.w.isFiniteIn(0f, 2f) ||
+                        !node.h.isFiniteIn(0f, 2f) ||
+                        !allFinite(node.cx, node.cy, node.rotation)
+                )
+                    null
                 else node
         }
 

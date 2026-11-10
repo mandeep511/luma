@@ -1,19 +1,21 @@
 package app.luma.feature.all
 
 import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room3.Room
@@ -43,11 +45,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -70,23 +75,52 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-port-420dpi")
 class AllScreenTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val mainDispatcher = StandardTestDispatcher()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>(effectContext = mainDispatcher)
+    private val viewModelJobs = mutableListOf<Job>()
 
     private lateinit var db: LumaDatabase
     private lateinit var sync: CatalogLibrarySync
+    private val testScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pipeline = FakePipeline()
     private val compositions = ConcurrentHashMap<Int, AtomicInteger>()
 
     @Before
     fun setUp() {
-        // viewModelScope runs on Dispatchers.Main: bind it to this test's main looper explicitly
-        // (the process-wide Main dispatcher can outlive Robolectric's per-test looper state).
-        Dispatchers.setMain(Handler(Looper.getMainLooper()).asCoroutineDispatcher("test-main"))
+        // Compose's clock and viewModelScope must advance the same scheduler. A Handler-based
+        // Main dispatcher leaves VM continuations queued on a separate Robolectric looper.
+        Dispatchers.setMain(mainDispatcher)
         val context = RuntimeEnvironment.getApplication()
         db =
             LumaDatabase.configure(Room.inMemoryDatabaseBuilder<LumaDatabase>(context))
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
+        val writer = app.luma.core.media.mediastore.MediaStoreWriter(context, Dispatchers.IO)
+        val undo = app.luma.core.data.util.UndoRegistry()
+        val clock = app.luma.core.data.util.Clock(System::currentTimeMillis)
+        val settings =
+            app.luma.core.preferences.SourceSettingsStore(
+                app.luma.core.preferences.InMemorySettingsSource(),
+                testScope,
+            )
+        val ml = app.luma.core.data.ml.UnavailableMlGateway()
+        val people =
+            app.luma.core.data.people.CatalogPeopleRepository(
+                db,
+                ml,
+                undo,
+                clock,
+                Dispatchers.IO,
+                settings,
+            )
+        val index =
+            app.luma.core.data.search.FlatVectorIndex(
+                db,
+                clock,
+                testScope,
+                Dispatchers.IO,
+                Dispatchers.Default,
+            )
         sync =
             CatalogLibrarySync(
                 context = context,
@@ -98,8 +132,37 @@ class AllScreenTest {
                         override val changes = emptyFlow<MediaChange>()
                     },
                 exifReader = ExifDateReader(context),
+                writer = writer,
+                moves =
+                    app.luma.core.data.library.MoveEngine(
+                        db,
+                        writer,
+                        undo,
+                        clock,
+                        testScope,
+                        Dispatchers.IO,
+                    ),
+                trash =
+                    app.luma.core.data.library.CatalogTrashRepository(
+                        db,
+                        writer,
+                        undo,
+                        clock,
+                        Dispatchers.IO,
+                    ),
+                mlResults =
+                    app.luma.core.data.ml.MlResultsBridge(
+                        db,
+                        ml,
+                        index,
+                        people,
+                        clock,
+                        testScope,
+                        Dispatchers.IO,
+                        settings,
+                    ),
                 io = Dispatchers.IO,
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                scope = testScope,
             )
         runBlocking { sync.seedSynthetic(3_000) }
         GridProbe.onCellComposed = {
@@ -110,9 +173,18 @@ class AllScreenTest {
     @After
     fun tearDown() {
         GridProbe.onCellComposed = null
-        store.clear()
-        db.close()
-        Dispatchers.resetMain()
+        try {
+            store.clear()
+            runTest(mainDispatcher) {
+                viewModelJobs.forEach { it.cancelAndJoin() }
+                testScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+        } finally {
+            // Cancellation alone is not a completion barrier: Room may still be in use until
+            // the owned jobs have joined. Keep Main installed while their finalizers run.
+            db.close()
+            Dispatchers.resetMain()
+        }
     }
 
     /** Owned by a store so tearDown can clear it before the database closes. */
@@ -132,6 +204,10 @@ class AllScreenTest {
                     }
                 },
             )[AllViewModel::class]
+            .also { vm ->
+                val job = requireNotNull(vm.viewModelScope.coroutineContext[Job])
+                if (job !in viewModelJobs) viewModelJobs += job
+            }
 
     /** The production pipeline (no disk cache): synthetic URIs are painted procedurally. */
     private fun realPipeline(): ThumbnailPipeline =
@@ -143,24 +219,140 @@ class AllScreenTest {
                 ),
             disk = null,
             budgets = CacheBudgets(32L shl 20, 0, 4),
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            scope = testScope,
             writer = Dispatchers.IO,
         )
 
-    private fun show(dark: Boolean = false, real: Boolean = false): AllViewModel {
+    private fun show(
+        dark: Boolean = false,
+        real: Boolean = false,
+        picker: AllPhotoPicker? = null,
+        firstGrid: ((AllFirstGrid?) -> Unit)? = null,
+        onSettings: (() -> Unit)? = {},
+        onMoreSettings: (() -> Unit)? = null,
+    ): AllViewModel {
         val vm = viewModel(if (real) realPipeline() else pipeline)
         rule.runOnUiThread { vm.onScreenStart(null, null) }
         rule.setContent {
-            LumaTheme(darkTheme = dark) { AllScreen(onOpenMedia = {}, viewModel = vm) }
+            LumaTheme(darkTheme = dark) {
+                AllScreen(
+                    onOpenMedia = {},
+                    viewModel = vm,
+                    picker = picker,
+                    onFirstGrid = firstGrid,
+                    onOpenSettings = onSettings,
+                    onMoreSettings = onMoreSettings,
+                )
+            }
         }
         // Generous: the first test of a JVM pays Robolectric native-graphics and font warmup.
-        rule.waitUntil(WARMUP_TIMEOUT) { vm.ready && vm.window.layout.mediaCount == 3_000 }
+        try {
+            rule.waitUntil(WARMUP_TIMEOUT) { vm.ready && vm.window.layout.mediaCount == 3_000 }
+        } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError(
+                "Catalog readiness timed out: ready=${vm.ready}, count=${vm.window.layout.mediaCount}, status=${vm.status.value}",
+                timeout,
+            )
+        }
         rule.waitUntil(WARMUP_TIMEOUT) { vm.window.peek(0) != null }
         rule.waitForIdle()
         return vm
     }
 
     private fun total() = compositions.values.sumOf { it.get() }
+
+    @Test
+    fun settingsIsHiddenWhileSelectingAndReturnsAfterCancel() {
+        show()
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.onNodeWithContentDescription("Settings").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Cancel selection").performClick()
+        rule.onNodeWithContentDescription("Settings").assertExists()
+    }
+
+    @Test
+    fun moreSettingsDismissesViewOptionsAndInvokesCaller() {
+        var opened = 0
+        show(onMoreSettings = { opened++ })
+        rule.onNodeWithContentDescription("View options").performClick()
+        rule.onNodeWithText("More in Settings").performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("More in Settings").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    fun rootSettingsEntryIsDiscoverable() {
+        var opened = 0
+        show(onSettings = { opened++ })
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    fun firstGridBridgePublishesRealBoundsAndOnlyCachedPixelsWithoutRebindingShell() {
+        var bridge: AllFirstGrid? = null
+        var attached = 0
+        show(
+            real = true,
+            firstGrid = {
+                bridge = it
+                if (it != null) attached++
+            },
+        )
+        rule.waitUntil(WARMUP_TIMEOUT) { bridge?.ready?.value?.let { it > 0 } == true }
+        rule.runOnIdle {
+            val host = requireNotNull(bridge)
+            val rect = requireNotNull(host.bounds(0))
+            assertTrue(rect.width > 0 && rect.height > 0)
+            assertTrue(host.thumbnail(0) != null)
+            assertEquals(null, host.bounds(-1))
+            assertEquals(null, host.thumbnail(8))
+            assertEquals(1, attached)
+        }
+    }
+
+    @Test
+    fun singlePhotoPickerReturnsCatalogIdWithoutOpeningBatchActions() {
+        var picked: List<app.luma.core.model.MediaId>? = null
+        show(picker = AllPhotoPicker(false, { picked = it }, {}))
+        rule.onNodeWithContentDescription("Settings").assertDoesNotExist()
+        rule.onAllNodesWithContentDescription("Photo")[0].performClick()
+        rule.waitForIdle()
+        assertEquals(1, requireNotNull(picked).size)
+        rule.onNodeWithText("Share").assertDoesNotExist()
+        rule.onNodeWithText("Select all").assertDoesNotExist()
+    }
+
+    @Test
+    fun multiPhotoPickerRequiresExplicitSelectionThenReturnsOnlyChosenIds() {
+        var picked: List<app.luma.core.model.MediaId>? = null
+        show(picker = AllPhotoPicker(true, { picked = it }, {}))
+        rule.onNodeWithText("Use photos").assertIsNotEnabled()
+        rule.onAllNodesWithContentDescription("Photo")[0].performClick()
+        rule.onAllNodesWithContentDescription("Photo")[1].performClick()
+        rule.onNodeWithText("Use photos").performClick()
+        rule.waitForIdle()
+        assertEquals(2, requireNotNull(picked).distinct().size)
+        rule.onNodeWithText("Share").assertDoesNotExist()
+        rule.onNodeWithText("Select all").assertDoesNotExist()
+    }
+
+    @Test
+    fun pickerIgnoresVideosAndLongPressAndCancelsWithoutReturningIds() {
+        var picked: List<app.luma.core.model.MediaId>? = null
+        var cancelled = false
+        show(picker = AllPhotoPicker(true, { picked = it }, { cancelled = true }))
+        rule.onAllNodesWithContentDescription("Video")[0].performClick()
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.onNodeWithText("Use photos").assertIsNotEnabled()
+        rule.onNodeWithText("Share").assertDoesNotExist()
+        rule.onNodeWithText("All").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Cancel selection").performClick()
+        rule.waitForIdle()
+        assertTrue(cancelled)
+        assertEquals(null, picked)
+    }
 
     @Test
     fun pixelsArrivingRecomposeNothing() {

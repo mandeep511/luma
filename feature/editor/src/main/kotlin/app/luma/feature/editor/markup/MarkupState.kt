@@ -31,8 +31,7 @@ enum class MarkupWidth(val label: String) {
 }
 
 /** Ink colours with spoken names (colour never carries meaning alone: the name is the label). */
-@Immutable
-data class MarkupColor(val argb: Int, val name: String)
+@Immutable data class MarkupColor(val argb: Int, val name: String)
 
 val MarkupPalette: List<MarkupColor> =
     listOf(
@@ -209,7 +208,8 @@ class LiveMarkup {
             }
             Kind.Arrow ->
                 if (hypot(x1 - x0, y1 - y0) < widthPx * 3f) null
-                else MarkupNode.Arrow(color, widthPx / l, x0 / srcW, y0 / srcH, x1 / srcW, y1 / srcH)
+                else
+                    MarkupNode.Arrow(color, widthPx / l, x0 / srcW, y0 / srcH, x1 / srcW, y1 / srcH)
             Kind.Rect -> {
                 val minSide = MarkupLimits.MinRedactSide * l
                 if (rectW < minSide || rectH < minSide) null

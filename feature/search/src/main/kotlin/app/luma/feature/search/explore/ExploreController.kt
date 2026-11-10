@@ -20,8 +20,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * One Explore row (mock 05): People and Wardrobe span the width; the other spaces pair up two to
- * a row. Rows are keyed by their first space, so pinning or reordering moves rows, never rebuilds
+ * One Explore row (mock 05): People and Wardrobe span the width; the other spaces pair up two to a
+ * row. Rows are keyed by their first space, so pinning or reordering moves rows, never rebuilds
  * them.
  */
 @Immutable
@@ -154,6 +154,18 @@ class ExploreController(
     fun add(kind: ExploreSpaceKind) {
         addSheetOpen = false
         scope.launch { repository.addSpace(kind) }
+    }
+
+    /** Empty spaces lead to their actual setup task; populated kinds are added normally. */
+    fun chooseSpace(kind: ExploreSpaceKind, onSetup: (ExploreSpaceKind) -> Unit) {
+        addSheetOpen = false
+        if (kind in SETUP_KINDS && spaces.none { it.kind == kind }) onSetup(kind)
+        else add(kind)
+    }
+
+    private companion object {
+        val SETUP_KINDS = setOf(ExploreSpaceKind.People, ExploreSpaceKind.Wardrobe,
+            ExploreSpaceKind.Documents, ExploreSpaceKind.Collections)
     }
 
     /** Moves a pinned space one place up or down among the pinned ones. */

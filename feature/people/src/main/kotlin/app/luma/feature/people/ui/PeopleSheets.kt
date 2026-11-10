@@ -45,8 +45,8 @@ import app.luma.feature.people.R
 import app.luma.feature.people.data.FaceImageLoader
 import app.luma.feature.people.model.NameRules
 import app.luma.feature.people.model.PersonCard
-import kotlinx.collections.immutable.ImmutableList
 import java.text.NumberFormat
+import kotlinx.collections.immutable.ImmutableList
 
 /** One row of a menu sheet. */
 @Composable
@@ -66,7 +66,8 @@ internal fun SheetRow(
                     LumaIconWell(
                         it,
                         size = 40.dp,
-                        tint = if (destructive) LumaTheme.colors.error else LumaTheme.colors.content,
+                        tint =
+                            if (destructive) LumaTheme.colors.error else LumaTheme.colors.content,
                     )
                 }
             },
@@ -82,7 +83,12 @@ internal fun MenuSheet(
     title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = title, content = content)
+    LumaBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = title,
+        content = content,
+    )
 }
 
 /**
@@ -106,14 +112,20 @@ internal fun NameSheet(
     ) {
         var text by rememberSaveable(visible, initial) { mutableStateOf(initial.orEmpty()) }
         val duplicate = remember(text, others) { NameRules.duplicateOf(text, others, selfId) }
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             LumaTextField(
                 value = text,
                 onValueChange = { if (NameRules.accepts(it)) text = it },
                 label = stringResource(R.string.people_name_label),
                 helper = stringResource(R.string.people_name_helper),
                 keyboardOptions =
-                    KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done,
+                    ),
                 keyboardActions = KeyboardActions(onDone = { onSave(text) }),
                 notchColor = LumaTheme.colors.surfaceOverlay,
             )
@@ -174,7 +186,9 @@ internal fun PersonPickerSheet(
         var creating by rememberSaveable(visible) { mutableStateOf(false) }
         var newName by rememberSaveable(visible) { mutableStateOf("") }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             for (p in candidates) {
@@ -189,13 +203,18 @@ internal fun PersonPickerSheet(
                 )
             }
             if (onCreate != null) {
-                CreatePersonAvatar(onClick = {
-                    creating = true
-                    chosen = NONE
-                })
+                CreatePersonAvatar(
+                    onClick = {
+                        creating = true
+                        chosen = NONE
+                    }
+                )
             }
         }
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             if (creating && onCreate != null) {
                 LumaTextField(
                     value = newName,
@@ -203,7 +222,10 @@ internal fun PersonPickerSheet(
                     label = stringResource(R.string.people_name_label),
                     helper = stringResource(R.string.people_name_helper),
                     keyboardOptions =
-                        KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Done,
+                        ),
                     keyboardActions = KeyboardActions(onDone = { onCreate(newName) }),
                     notchColor = LumaTheme.colors.surfaceOverlay,
                 )
@@ -257,7 +279,8 @@ internal fun MergeSheet(
         // Default target: a named person (most photos first), else the biggest group.
         val default =
             remember(people) {
-                people.filter { it.named }.maxByOrNull { it.photoCount } ?: people.maxByOrNull { it.photoCount }
+                people.filter { it.named }.maxByOrNull { it.photoCount }
+                    ?: people.maxByOrNull { it.photoCount }
             }
         var into by rememberSaveable(visible, people) { mutableLongStateOf(default?.key ?: NONE) }
         val format = remember { NumberFormat.getIntegerInstance() }
@@ -284,7 +307,11 @@ internal fun MergeSheet(
                             maxLines = 1,
                         )
                         LumaText(
-                            pluralStringResource(R.plurals.people_photo_count, p.photoCount, format.format(p.photoCount)),
+                            pluralStringResource(
+                                R.plurals.people_photo_count,
+                                p.photoCount,
+                                format.format(p.photoCount),
+                            ),
                             style = LumaTheme.typography.bodyNumeric,
                             color = LumaTheme.colors.contentSecondary,
                         )
@@ -326,7 +353,8 @@ internal fun ReviewAnswersSheet(
         SheetRow(stringResource(R.string.people_move_title), onMoveToSomeoneElse, LumaIcons.Person)
         if (onNotThisPerson != null) {
             SheetRow(
-                if (suggestedName != null) stringResource(R.string.people_not_named_leave, suggestedName)
+                if (suggestedName != null)
+                    stringResource(R.string.people_not_named_leave, suggestedName)
                 else stringResource(R.string.people_not_this_person),
                 onNotThisPerson,
                 LumaIcons.Close,

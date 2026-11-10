@@ -32,6 +32,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsPage
 import app.luma.core.preferences.SettingsRegistry
@@ -48,8 +49,28 @@ import app.luma.feature.settings.SettingsCopy
 import app.luma.feature.settings.search.SearchResult
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.flow.stateIn
+
+@OptIn(FlowPreview::class)
+private fun statusSentences(c: SettingsController): StateFlow<Pair<String, String>> =
+    combine(
+            c.observe(SettingKeys.AiUnderstandEnabled),
+            c.env.facts.indexing.sample(250.milliseconds),
+        ) { on, idx ->
+            SettingsCopy.statusSentence(on, idx)
+        }
+        .stateIn(
+            c.scope,
+            SharingStarted.WhileSubscribed(),
+            SettingsCopy.statusSentence(
+                c.observe(SettingKeys.AiUnderstandEnabled).value,
+                c.env.facts.indexing.value,
+            ),
+        )
 
 fun roomIcon(icon: String?): ImageVector =
     when (icon) {
@@ -128,20 +149,7 @@ private fun StatusSentence(c: SettingsController) {
     val content = LumaTheme.colors.content
     val secondary = LumaTheme.colors.contentSecondary
     // 4 Hz is plenty for a sentence; whole-photo counts are already coarse.
-    val sentence by remember {
-        combine(
-            c.observe(SettingKeys.AiUnderstandEnabled),
-            c.env.facts.indexing.sample(250.milliseconds),
-        ) { on, idx ->
-            SettingsCopy.statusSentence(on, idx)
-        }
-    }
-        .collectAsState(
-            SettingsCopy.statusSentence(
-                c.observe(SettingKeys.AiUnderstandEnabled).value,
-                c.env.facts.indexing.value,
-            )
-        )
+    val sentence by remember(c) { statusSentences(c) }.collectAsStateWithLifecycle()
     val text =
         remember(sentence, content) {
             buildAnnotatedString {

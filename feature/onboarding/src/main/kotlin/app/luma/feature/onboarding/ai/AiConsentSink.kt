@@ -18,12 +18,15 @@ interface AiConsentSink {
      */
     suspend fun setSearchConsent(enabled: Boolean, allowMobileData: Boolean)
 
+    /** Recover existing consent/policy without overwriting a newer Settings choice. */
+    suspend fun resumeSearchConsent()
+
     /** Sheet 2 answered with one of the two equal choices. */
     suspend fun setFaceConsent(granted: Boolean)
 
     /**
-     * First run ended without a "yes": keeps the runtime off. `ai.understand_enabled` defaults to
-     * true in Settings (after consent), so this writes false once, only while it's still default.
+     * First run ended without a "yes": default-off keeps the runtime off. Never overwrite an
+     * explicit or restored Settings choice.
      */
     suspend fun keepOffUntilAsked()
 }
@@ -43,6 +46,10 @@ class PreferencesAiConsentSink(
         indexing.resume()
     }
 
+    override suspend fun resumeSearchConsent() {
+        if (settings.read(SettingKeys.AiUnderstandEnabled)) indexing.resume()
+    }
+
     override suspend fun setFaceConsent(granted: Boolean) {
         settings.set(SettingKeys.AiFaces, granted)
         people.setConsent(
@@ -52,9 +59,8 @@ class PreferencesAiConsentSink(
     }
 
     override suspend fun keepOffUntilAsked() {
-        if (!settings.isChanged(SettingKeys.AiUnderstandEnabled).value) {
-            settings.set(SettingKeys.AiUnderstandEnabled, false)
-        }
+        // Default-off already enforces this. Never overwrite a restored or concurrent choice.
+        settings.awaitLoaded()
     }
 }
 
@@ -70,6 +76,8 @@ class FakeAiConsentSink : AiConsentSink {
     override suspend fun setSearchConsent(enabled: Boolean, allowMobileData: Boolean) {
         searchCalls += Search(enabled, allowMobileData)
     }
+
+    override suspend fun resumeSearchConsent() = setSearchConsent(true, false)
 
     override suspend fun setFaceConsent(granted: Boolean) {
         faceCalls += granted

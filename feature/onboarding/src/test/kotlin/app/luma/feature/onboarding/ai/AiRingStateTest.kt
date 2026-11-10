@@ -58,7 +58,10 @@ class AiRingStateTest {
 
     @Test
     fun offTheChargerDuringTheFirstPassIsWaitingForTheCharger() {
-        assertEquals(AiRingPhase.PausedCharger, ringStateOf(understanding.copy(charging = false)).phase)
+        assertEquals(
+            AiRingPhase.PausedCharger,
+            ringStateOf(understanding.copy(charging = false)).phase,
+        )
         val battery = understanding.copy(phase = IndexPhase.Paused(PauseReason.Battery))
         assertEquals(AiRingPhase.PausedCharger, ringStateOf(battery).phase)
         // After the first index, the battery threshold is the honest reason.
@@ -73,8 +76,7 @@ class AiRingStateTest {
 
     @Test
     fun downloadingAndWaiting() {
-        val d =
-            ringStateOf(IndexProgress(IndexPhase.Downloading, downloadedMb = 212, packMb = 388))
+        val d = ringStateOf(IndexProgress(IndexPhase.Downloading, downloadedMb = 212, packMb = 388))
         assertEquals(AiRingPhase.Downloading, d.phase)
         assertEquals(0.545f, d.fraction, 1e-6f)
         assertFalse(d.searchReady)

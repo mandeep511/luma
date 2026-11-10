@@ -75,28 +75,27 @@ object DraftCodec {
     }
 
     /** Null for a corrupt, newer or otherwise unreadable draft (the editor then starts clean). */
-    fun decode(text: String): EditorDraft? =
-        runCatching {
-                val doc = RecipeCodec.json.decodeFromString(Doc.serializer(), text)
-                if (doc.v > VERSION) return null
-                val table = doc.table.map { MarkupLimits.sanitize(it) }
-                fun step(s: Step): EditStep {
-                    val markup = s.markup.mapNotNull { table.getOrNull(it) }
-                    return EditStep(EditRecipe(s.geometry, s.adjustments, markup), s.aspect)
-                }
-                EditorDraft(
-                    fingerprint = doc.fingerprint,
-                    history =
-                        EditHistory(
-                            present = step(doc.present),
-                            past = doc.past.map(::step),
-                            future = doc.future.map(::step),
-                            limit = doc.limit.coerceIn(1, EditHistory.DefaultLimit),
-                        ),
-                    mode = doc.mode,
-                )
-            }
-            .getOrNull()
+    fun decode(text: String): EditorDraft? = runCatching {
+        val doc = RecipeCodec.json.decodeFromString(Doc.serializer(), text)
+        if (doc.v > VERSION) return null
+        val table = doc.table.map { MarkupLimits.sanitize(it) }
+        fun step(s: Step): EditStep {
+            val markup = s.markup.mapNotNull { table.getOrNull(it) }
+            return EditStep(EditRecipe(s.geometry, s.adjustments, markup), s.aspect)
+        }
+        EditorDraft(
+            fingerprint = doc.fingerprint,
+            history =
+                EditHistory(
+                    present = step(doc.present),
+                    past = doc.past.map(::step),
+                    future = doc.future.map(::step),
+                    limit = doc.limit.coerceIn(1, EditHistory.DefaultLimit),
+                ),
+            mode = doc.mode,
+        )
+    }
+        .getOrNull()
 
     @Serializable
     private class Sidecar(val signature: String, val markup: List<MarkupNode> = emptyList())
@@ -106,10 +105,9 @@ object DraftCodec {
         RecipeCodec.json.encodeToString(Sidecar.serializer(), Sidecar(signature, markup))
 
     /** (signature, markup), or null when unreadable. */
-    fun decodeSidecar(text: String): Pair<String, List<MarkupNode>>? =
-        runCatching {
-                val doc = RecipeCodec.json.decodeFromString(Sidecar.serializer(), text)
-                doc.signature to doc.markup.mapNotNull { MarkupLimits.sanitize(it) }
-            }
-            .getOrNull()
+    fun decodeSidecar(text: String): Pair<String, List<MarkupNode>>? = runCatching {
+        val doc = RecipeCodec.json.decodeFromString(Sidecar.serializer(), text)
+        doc.signature to doc.markup.mapNotNull { MarkupLimits.sanitize(it) }
+    }
+        .getOrNull()
 }

@@ -8,6 +8,7 @@ import app.luma.core.model.SearchPhase
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchScope
 import app.luma.feature.search.ScriptedRepository
+import app.luma.feature.search.controllerScope
 import app.luma.feature.search.data.FakeSearchPeopleDirectory
 import app.luma.feature.search.data.FakeSearchRepository
 import app.luma.feature.search.data.FakeTiming
@@ -30,7 +31,7 @@ class SearchControllerTest {
         SearchController(
             repo,
             FakeSearchPeopleDirectory(),
-            backgroundScope,
+            controllerScope(),
             StandardTestDispatcher(testScheduler),
         )
 

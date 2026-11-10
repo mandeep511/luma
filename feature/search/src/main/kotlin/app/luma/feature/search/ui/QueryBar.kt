@@ -106,7 +106,8 @@ internal fun ScopeRow(controller: SearchController, modifier: Modifier = Modifie
     val dateLabel = scope.time?.let { t -> remember(t, locale) { formatRange(t, locale) } }
     LazyRow(
         modifier.fillMaxWidth().heightIn(min = LumaTheme.layout.chipHeight + 12.dp),
-        contentPadding = PaddingValues(horizontal = LumaTheme.spacing.screenMargin, vertical = 6.dp),
+        contentPadding =
+            PaddingValues(horizontal = LumaTheme.spacing.screenMargin, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (image != null)
@@ -231,10 +232,14 @@ internal fun aiFilterLabel(filter: AiFilter): String =
     }
 
 /**
- * Compact chip label for a time range: "Aug 2026" for a calendar month, "3 Aug – 9 Aug 2026"
- * within a year, otherwise "Jun 2025 – Aug 2026". Called once per range (remembered).
+ * Compact chip label for a time range: "Aug 2026" for a calendar month, "3 Aug – 9 Aug 2026" within
+ * a year, otherwise "Jun 2025 – Aug 2026". Called once per range (remembered).
  */
-internal fun formatRange(range: TimeRange, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String {
+internal fun formatRange(
+    range: TimeRange,
+    locale: Locale,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
     val month = DateTimeFormatter.ofPattern("MMM yyyy", locale)
     val day = DateTimeFormatter.ofPattern("d MMM", locale)
     val dayYear = DateTimeFormatter.ofPattern("d MMM yyyy", locale)
@@ -244,8 +249,10 @@ internal fun formatRange(range: TimeRange, locale: Locale, zone: ZoneId = ZoneId
         from == null && to == null -> ""
         from == null -> "… – ${to!!.format(dayYear)}"
         to == null -> "${from.format(dayYear)} – …"
-        from.year == to.year && from.month == to.month &&
-            from.dayOfMonth == 1 && to.dayOfMonth == to.lengthOfMonth() -> from.format(month)
+        from.year == to.year &&
+            from.month == to.month &&
+            from.dayOfMonth == 1 &&
+            to.dayOfMonth == to.lengthOfMonth() -> from.format(month)
         from.year == to.year -> "${from.format(day)} – ${to.format(dayYear)}"
         else -> "${from.format(month)} – ${to.format(month)}"
     }

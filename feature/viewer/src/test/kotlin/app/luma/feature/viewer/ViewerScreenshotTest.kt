@@ -2,10 +2,10 @@ package app.luma.feature.viewer
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
 import app.luma.core.model.MediaId
 import app.luma.feature.viewer.details.FakeViewerDetailsSource
 import app.luma.feature.viewer.fake.SampleMedia

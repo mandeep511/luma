@@ -49,8 +49,8 @@ import kotlinx.coroutines.flow.drop
  * sparkle while a query runs (and for the glint after a result lands), otherwise the coverage line
  * ("Indexed photos · Coverage ›"). One fixed slot, so switching never shifts the grid.
  *
- * Recomposes only when it switches between the two; the numbers are read in leaf texts and the
- * ring fraction in draw.
+ * Recomposes only when it switches between the two; the numbers are read in leaf texts and the ring
+ * fraction in draw.
  */
 @Composable
 internal fun StatusSlot(controller: SearchController, modifier: Modifier = Modifier) {
@@ -86,7 +86,11 @@ private fun ThinkingStatus(controller: SearchController, formatter: NumberFormat
         Modifier.padding(start = LumaTheme.spacing.screenMargin, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ThinkingSparkle(running = { controller.running }, glint = { controller.glint }, size = 18.dp)
+        ThinkingSparkle(
+            running = { controller.running },
+            glint = { controller.glint },
+            size = 18.dp,
+        )
         Spacer(Modifier.width(10.dp))
         LiveText(
             text = {
@@ -101,20 +105,22 @@ private fun ThinkingStatus(controller: SearchController, formatter: NumberFormat
 
 @Composable
 private fun CoverageStatus(controller: SearchController, formatter: NumberFormat) {
-    val line by remember(controller) {
-        derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailable) }
-    }
+    val line by
+        remember(controller) {
+            derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailable) }
+        }
     // The ring's category changes rarely; read it alone so a count tick never recomposes the row.
-    val state by remember(controller) {
-        derivedStateOf {
-            when (line) {
-                is CoverageLine.Done -> LumaIndexingState.Complete
-                is CoverageLine.DescribeUnavailable -> LumaIndexingState.Unavailable
-                CoverageLine.Unknown,
-                is CoverageLine.Learning -> LumaIndexingState.Running
+    val state by
+        remember(controller) {
+            derivedStateOf {
+                when (line) {
+                    is CoverageLine.Done -> LumaIndexingState.Complete
+                    is CoverageLine.DescribeUnavailable -> LumaIndexingState.Unavailable
+                    CoverageLine.Unknown,
+                    is CoverageLine.Learning -> LumaIndexingState.Running
+                }
             }
         }
-    }
     val known by remember(controller) { derivedStateOf { line != CoverageLine.Unknown } }
     if (!known) return
     val learning = stringResource(R.string.search_coverage_learning)
@@ -170,8 +176,8 @@ internal fun rememberCountFormat(): NumberFormat {
 
 /**
  * "Show refined results" (motion.md §g, touched first): fades in on `focus` when a refined order is
- * waiting because the results were touched. Results never move under a finger; this is the only
- * way the refined order is applied after a touch.
+ * waiting because the results were touched. Results never move under a finger; this is the only way
+ * the refined order is applied after a touch.
  */
 @Composable
 internal fun RefinedPill(controller: SearchController, modifier: Modifier = Modifier) {

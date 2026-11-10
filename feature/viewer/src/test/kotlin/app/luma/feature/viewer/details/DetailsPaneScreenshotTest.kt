@@ -10,8 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import app.luma.feature.viewer.fake.FakeDetailsActions
 import app.luma.feature.viewer.testing.Fixtures
 import app.luma.feature.viewer.testing.PHONE

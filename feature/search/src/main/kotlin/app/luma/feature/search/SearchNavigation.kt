@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.model.ExploreSpace
+import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.ImageQuery
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
@@ -22,8 +23,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class SearchQueryRoute(val text: String) : NavKey
 
 /**
- * Find similar (image-to-image) from the viewer. Ids are raw longs and the optional region is
- * four normalized floats (displayed-image coordinates, 0..1), so the key stays serializable.
+ * Find similar (image-to-image) from the viewer. Ids are raw longs and the optional region is four
+ * normalized floats (displayed-image coordinates, 0..1), so the key stays serializable.
  */
 @Serializable
 data class FindSimilarRoute(
@@ -93,6 +94,8 @@ fun ExploreScreen(
     modifier: Modifier = Modifier,
     dock: @Composable () -> Unit = {},
     viewModel: ExploreViewModel = metroViewModel(),
+    onSetupSpace: (ExploreSpaceKind) -> Unit = {},
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     val controller = viewModel.controller
     LaunchedEffect(controller) { controller.start() }
@@ -102,5 +105,7 @@ fun ExploreScreen(
         onOpenSpace = onOpenSpace,
         modifier = modifier,
         dock = dock,
+        onSetupSpace = onSetupSpace,
+        onOpenSettings = onOpenSettings,
     )
 }

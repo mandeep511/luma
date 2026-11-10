@@ -38,7 +38,9 @@ private val LaneWindows = listOf(10_000 to "10 s", 2_000 to "2 s", 400 to "400 m
 /** ML tab (diagnostics.md section 4.4). */
 internal fun LazyListScope.mlTab(state: DiagnosticsState, controller: DiagnosticsController) {
     section("ml.governor", "Governor") { GovernorSlot(state) }
-    section("ml.lanes", "Lane timeline", "ML, frames and time on one axis") { LanesSlot(state, controller) }
+    section("ml.lanes", "Lane timeline", "ML, frames and time on one axis") {
+        LanesSlot(state, controller)
+    }
     section("ml.queue", "Queue depth") { QueueDepthSlot(state) }
     section("ml.residency", "Model residency") { ResidencySlot(state) }
     section("ml.spec", "Speculation and preemption") { SpecSlot(state) }
@@ -73,7 +75,11 @@ private fun LanesSlot(state: DiagnosticsState, controller: DiagnosticsController
             frozen = frozen,
             onToggleFreeze = { controller.freezeLanes(!frozen) },
         )
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             LaneWindows.forEach { (ms, label) ->
                 LumaFilterChip(label, window == ms, { controller.setLaneWindow(ms) })
             }
@@ -97,7 +103,10 @@ private fun LaneCaption(state: DiagnosticsState) {
 
 @Composable
 private fun LaneLegend() {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         for (c in 0..4) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ClassBadge(c)
@@ -119,7 +128,14 @@ fun ClassBadge(cls: Int, modifier: Modifier = Modifier) {
             .semantics { contentDescription = "Class C$c" }
             .drawBehind {
                 drawRoundRect(colors.classFill[c], Offset.Zero, size, CornerRadius(4.dp.toPx()))
-                if (c == 2) hatch(Offset.Zero, size, colors.classInk[c].copy(alpha = 0.45f), 4.dp.toPx(), 1.dp.toPx())
+                if (c == 2)
+                    hatch(
+                        Offset.Zero,
+                        size,
+                        colors.classInk[c].copy(alpha = 0.45f),
+                        4.dp.toPx(),
+                        1.dp.toPx(),
+                    )
             }
     )
 }
@@ -134,18 +150,38 @@ private fun QueueDepthSlot(state: DiagnosticsState) {
     val colors = rememberDiagColors()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         d.rows.forEach { r ->
-            Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().height(28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 ClassBadge(r.cls)
                 Spacer(Modifier.width(8.dp))
-                LumaText(r.name, style = LumaTheme.typography.body, modifier = Modifier.width(112.dp), maxLines = 1)
+                LumaText(
+                    r.name,
+                    style = LumaTheme.typography.body,
+                    modifier = Modifier.width(112.dp),
+                    maxLines = 1,
+                )
                 Spacer(
                     Modifier.weight(1f).height(10.dp).drawBehind {
                         drawRoundRect(colors.track, Offset.Zero, size, CornerRadius(5.dp.toPx()))
                         val w = size.width * r.fraction
-                        if (w > 0f) drawRoundRect(colors.classFill[r.cls.coerceIn(0, 4)], Offset.Zero, Size(w.coerceAtLeast(size.height), size.height), CornerRadius(5.dp.toPx()))
+                        if (w > 0f)
+                            drawRoundRect(
+                                colors.classFill[r.cls.coerceIn(0, 4)],
+                                Offset.Zero,
+                                Size(w.coerceAtLeast(size.height), size.height),
+                                CornerRadius(5.dp.toPx()),
+                            )
                     }
                 )
-                LumaText(r.count, style = LumaTheme.typography.bodyNumeric, modifier = Modifier.width(64.dp), textAlign = TextAlign.End, maxLines = 1)
+                LumaText(
+                    r.count,
+                    style = LumaTheme.typography.bodyNumeric,
+                    modifier = Modifier.width(64.dp),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
             }
             if (r.note.isNotEmpty()) CaptionLeaf(r.note, Modifier.padding(start = 28.dp))
         }
@@ -162,25 +198,52 @@ private fun ResidencySlot(state: DiagnosticsState) {
     val colors = rememberDiagColors()
     Column {
         d.rows.forEach { r ->
-            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                LumaText(r.name, style = LumaTheme.typography.body, modifier = Modifier.weight(1f), maxLines = 1)
+            Row(
+                Modifier.fillMaxWidth().height(40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LumaText(
+                    r.name,
+                    style = LumaTheme.typography.body,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
                 // Five notches: on disk, mapped, prepared, on accelerator, hot. Absent has none.
                 Spacer(
-                    Modifier.width(60.dp).height(8.dp).semantics { contentDescription = "${r.state}, ${r.notches} of 5" }.drawBehind {
-                        val gap = 2.dp.toPx()
-                        val w = (size.width - gap * 4) / 5
-                        for (i in 0 until 5) {
-                            drawRoundRect(
-                                if (i < r.notches) colors.accent else colors.track,
-                                Offset(i * (w + gap), 0f),
-                                Size(w, size.height),
-                                CornerRadius(2.dp.toPx()),
-                            )
+                    Modifier.width(60.dp)
+                        .height(8.dp)
+                        .semantics { contentDescription = "${r.state}, ${r.notches} of 5" }
+                        .drawBehind {
+                            val gap = 2.dp.toPx()
+                            val w = (size.width - gap * 4) / 5
+                            for (i in 0 until 5) {
+                                drawRoundRect(
+                                    if (i < r.notches) colors.accent else colors.track,
+                                    Offset(i * (w + gap), 0f),
+                                    Size(w, size.height),
+                                    CornerRadius(2.dp.toPx()),
+                                )
+                            }
                         }
-                    }
                 )
-                LumaText(r.state, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary, modifier = Modifier.width(96.dp).padding(start = 8.dp), maxLines = 1)
-                LumaText(r.mib, style = LumaTheme.typography.bodyNumeric.copy(fontWeight = FontWeight.Medium, fontSize = 13.sp), modifier = Modifier.width(64.dp), textAlign = TextAlign.End, maxLines = 1)
+                LumaText(
+                    r.state,
+                    style = LumaTheme.typography.caption,
+                    color = LumaTheme.colors.contentSecondary,
+                    modifier = Modifier.width(96.dp).padding(start = 8.dp),
+                    maxLines = 1,
+                )
+                LumaText(
+                    r.mib,
+                    style =
+                        LumaTheme.typography.bodyNumeric.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                        ),
+                    modifier = Modifier.width(64.dp),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
             }
         }
     }

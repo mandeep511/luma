@@ -59,11 +59,11 @@ private class Slot(val value: (IndexProgress) -> Int, val max: Int, val step: In
  * The coverage sentence under the Search field (first-run.md §9.4), for example "2,140 of 8,240
  * photos searchable. Still learning, newest first."
  *
- * Performance (first-run.md §16.1): the sentence composes once per [phase]. [progress] is never read
- * here in composition; numbers are [LiveCount] leaves set in inline slots measured once for their
- * largest value, so a tick recomposes only the leaf whose quantized value changed, and the sentence
- * never reflows. Pass a lambda that reads the sampled (≤ 4 Hz) progress state. The accessibility
- * text is read in the semantics block, so it follows progress without recomposition.
+ * Performance (first-run.md §16.1): the sentence composes once per [phase]. [progress] is never
+ * read here in composition; numbers are [LiveCount] leaves set in inline slots measured once for
+ * their largest value, so a tick recomposes only the leaf whose quantized value changed, and the
+ * sentence never reflows. Pass a lambda that reads the sampled (≤ 4 Hz) progress state. The
+ * accessibility text is read in the semantics block, so it follows progress without recomposition.
  *
  * @param onTurnOn shown as "Turn on describe to find" in the Off state.
  */
@@ -91,7 +91,8 @@ fun AiStatusLine(
                 PauseReason.Thermal -> stringResource(R.string.onb_ai_pause_thermal)
                 PauseReason.Saver -> stringResource(R.string.onb_ai_pause_saver)
                 PauseReason.Charger -> stringResource(R.string.onb_ai_pause_charger)
-                PauseReason.Battery -> stringResource(R.string.onb_ai_pause_battery, batteryThresholdPercent)
+                PauseReason.Battery ->
+                    stringResource(R.string.onb_ai_pause_battery, batteryThresholdPercent)
             }
         }
     val understood = Slot({ it.understood }, total, AI_COUNT_STEP)
@@ -99,17 +100,29 @@ fun AiStatusLine(
     // Template (raw, with %n$s), fixed text for some placeholders, live slots for the others.
     val (template, fixed, slots) =
         when (phase) {
-            IndexPhase.Off -> Triple(stringResource(R.string.onb_ai_status_off), emptyMap(), emptyMap())
+            IndexPhase.Off ->
+                Triple(stringResource(R.string.onb_ai_status_off), emptyMap(), emptyMap())
             is IndexPhase.Waiting ->
                 when (phase.reason) {
                     WaitReason.Wifi ->
-                        Triple(stringResource(R.string.onb_ai_status_waiting_wifi), mapOf(1 to format.format(at.packMb)), emptyMap())
+                        Triple(
+                            stringResource(R.string.onb_ai_status_waiting_wifi),
+                            mapOf(1 to format.format(at.packMb)),
+                            emptyMap(),
+                        )
                     WaitReason.Offline ->
-                        Triple(stringResource(R.string.onb_ai_status_waiting_offline), mapOf(1 to format.format(at.packMb)), emptyMap())
+                        Triple(
+                            stringResource(R.string.onb_ai_status_waiting_offline),
+                            mapOf(1 to format.format(at.packMb)),
+                            emptyMap(),
+                        )
                     WaitReason.Space ->
                         Triple(
                             stringResource(R.string.onb_ai_status_waiting_space),
-                            mapOf(1 to format.format(at.packMb + IndexProgress.SPACE_MARGIN_MB), 2 to format.format(at.freeMb)),
+                            mapOf(
+                                1 to format.format(at.packMb + IndexProgress.SPACE_MARGIN_MB),
+                                2 to format.format(at.freeMb),
+                            ),
                             emptyMap(),
                         )
                 }
@@ -132,9 +145,17 @@ fun AiStatusLine(
                     mapOf(1 to understood, 2 to accessible),
                 )
             IndexPhase.Done ->
-                Triple(pluralStringResource(R.plurals.onb_ai_status_done, total), emptyMap(), mapOf(1 to accessible))
+                Triple(
+                    pluralStringResource(R.plurals.onb_ai_status_done, total),
+                    emptyMap(),
+                    mapOf(1 to accessible),
+                )
             IndexPhase.Upgrade ->
-                Triple(stringResource(R.string.onb_ai_status_upgrade), emptyMap(), mapOf(1 to understood, 2 to accessible))
+                Triple(
+                    stringResource(R.string.onb_ai_status_upgrade),
+                    emptyMap(),
+                    mapOf(1 to understood, 2 to accessible),
+                )
         }
 
     val measurer = rememberTextMeasurer(cacheSize = 4)
@@ -182,7 +203,8 @@ fun AiStatusLine(
                     val p = progress()
                     contentDescription =
                         render(parseTemplate(template)) { arg ->
-                            slots[arg]?.let { s -> format.format(quantize(s.value(p), s.step)) } ?: fixed[arg].orEmpty()
+                            slots[arg]?.let { s -> format.format(quantize(s.value(p), s.step)) }
+                                ?: fixed[arg].orEmpty()
                         }
                 },
         )
@@ -202,7 +224,13 @@ private fun AiCount(value: () -> Int, max: Int, step: Int, style: TextStyle) {
         shown.value
         aiProbe(AiProbe.COUNT)
     }
-    LiveCount(value = value, maxValue = max, step = step, style = style, color = LumaTheme.colors.content)
+    LiveCount(
+        value = value,
+        maxValue = max,
+        step = step,
+        style = style,
+        color = LumaTheme.colors.content,
+    )
 }
 
 private class Part(val text: String, val arg: Int?)
@@ -222,5 +250,6 @@ private fun parseTemplate(template: String): List<Part> {
     return out
 }
 
-private inline fun render(parts: List<Part>, arg: (Int) -> String): String =
-    buildString { for (p in parts) append(if (p.arg == null) p.text else arg(p.arg)) }
+private inline fun render(parts: List<Part>, arg: (Int) -> String): String = buildString {
+    for (p in parts) append(if (p.arg == null) p.text else arg(p.arg))
+}

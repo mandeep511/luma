@@ -12,6 +12,11 @@ Face groups like Google Photos, but conservative: named and unnamed people in a 
 | `PeopleViewModel` (one for all surfaces) | `PeopleViewModel.kt` |
 
 ## How it works
+
+Runtime identity proposals enter through `CatalogPeopleRepository.ingest`. Promotion uses the committed cluster observation count after the batch, then assigns earlier undecided observations as well as the latest one. Replaying a proposal keeps the existing person identity and counts; explicit face decisions and positive/negative constraints stay authoritative. Refresh touches only affected old/new cluster keys: SQL counts and at most eight representative IDs avoid loading an entire cluster's identity vectors. Hidden or inaccessible observations do not count toward promotion or become representatives. The existing three-observation threshold is a visibility gate, not a face similarity threshold. Actual identity matching still belongs to the calibrated face-model runtime; these ingestion fixes do not claim that model pipeline is available.
+
+`PeopleClusterIngestionTest` runs against the real Room catalog and covers promotion of earlier observations, three observations in one photo, replay, negative decisions, stranger decisions and withdrawn consent.
+
 ```
 PeopleRepository (core:data contract) ──flows──▶ models (feature/model) ──StateFlow──▶ stateless UI (feature/ui)
      ▲  correct/undo/rename/...                    PeopleRootModel   list, consent, reviewCount, progress
@@ -64,7 +69,7 @@ PersonCoverResolver: Person ids → FaceRef(uri, revision, orientation, box)    
 - Route-based destinations each get their own ViewModel: a snackbar's Undo is lost if that entry is popped.
 - Cover resolution misses are cached for the process; a photo that becomes available later keeps the placeholder until its cover changes.
 - TODO: "Change cover" picker (contract's `FaceCluster.representatives` has face ids but no media ids); hinge-snapped split (`WindowLayoutInfo`) for list-detail; cluster-level split review; "Hide person" vs "exclude their photos from discovery" distinction; drag-to-folder from the detail pane.
-- TODO: consent is not read from `SettingKeys.AiFaces`; onboarding writes both, People reads the repository only.
+- Face enablement is authoritative in `SettingKeys.AiFaces`. The repository retains the NotAsked/Declined history in `kv_state`, while People commands and Settings update the same enable switch.
 
 ## Tests
 `feature/people/src/test/kotlin/app/luma/feature/people/`
@@ -73,3 +78,10 @@ PersonCoverResolver: Person ids → FaceRef(uri, revision, orientation, box)    
 - `ui/PeopleScreenshotTest` (Roborazzi, phone + 1280dp tablet, light/dark): root, faces_off, clustering, first-groups, people_none, person, unnamed person, review, review + move sheet (mock 08), done, choose me, list-detail.
 - `ui/PeopleRecompositionTest`: progress ticks don't recompose root/covers.
 - Run: `./gradlew :feature:people:testDebugUnitTest`, record `:feature:people:recordRoborazziDebug`. Snapshots in `feature/people/src/test/snapshots` (not recorded yet).
+
+## Integration update (9 October 2026)
+
+The fixture repository and FakePeopleIndexing no longer contribute production bindings. StatusPeopleIndexing is contributed over the real status/control and application scope; People and Person routes have Back callbacks.
+Validation: source wiring applied; awaiting first full assembleDebug and device checks. No performance targets are claimed as measured.
+
+ReviewModel waits for the initial people directory before publishing a candidate. This preserves a known suggested person's identity on the first actionable review emission rather than briefly treating a directory still loading as a new person.

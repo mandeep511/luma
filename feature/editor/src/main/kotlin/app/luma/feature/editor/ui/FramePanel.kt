@@ -44,8 +44,8 @@ internal val RatioCycle =
 
 /**
  * Frame controls (mock 10): ratio tiles with the orientation swap, the straighten ruler with reset
- * and numeric entry, rotate / flip / grid / reset, and Suggest frame. Recomposes only when the ratio
- * lock or a pinned toggle changes; the ruler and canvas read live values in draw.
+ * and numeric entry, rotate / flip / grid / reset, and Suggest frame. Recomposes only when the
+ * ratio lock or a pinned toggle changes; the ruler and canvas read live values in draw.
  *
  * [grid] lays the six tiles out as a 3 × 2 grid (phone landscape end panel, adaptive-layouts.md)
  * and moves Suggest frame into the ratio overflow to save height.
@@ -118,7 +118,8 @@ internal fun FramePanel(
                 modifier =
                     Modifier.semantics {
                         role = Role.Switch
-                        stateDescription = if (pinned) "Thirds grid pinned" else "Thirds grid while editing"
+                        stateDescription =
+                            if (pinned) "Thirds grid pinned" else "Thirds grid while editing"
                     },
             )
             LumaToolbarAction(LumaIcons.Reset, "Reset", onClick = { session.resetGeometry() })

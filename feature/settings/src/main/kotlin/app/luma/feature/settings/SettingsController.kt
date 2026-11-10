@@ -107,7 +107,8 @@ class SettingsController(
         scope.launch {
             env.store.set(key, value)
             val text =
-                if (settingId == "ai.charging_only" && token == "true") "Now works only while charging"
+                if (settingId == "ai.charging_only" && token == "true")
+                    "Now works only while charging"
                 else "${d.label} changed"
             val r = snackbar.show(text, actionLabel = "Undo")
             if (r == LumaSnackbarResult.ActionPerformed) env.store.set(key, before)

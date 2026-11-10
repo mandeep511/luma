@@ -68,9 +68,11 @@ class PeopleViewModel(
 
     /** The review session for [person] (null: everyone). A different scope starts a new session. */
     fun review(person: PersonId?): ReviewModel {
-        review?.takeIf { it.person == person }?.let {
-            return it
-        }
+        review
+            ?.takeIf { it.person == person }
+            ?.let {
+                return it
+            }
         review?.close()
         return ReviewModel(person, repo, covers, commands, viewModelScope, cpu).also { review = it }
     }
@@ -78,11 +80,16 @@ class PeopleViewModel(
     /** The displayable uri of [mediaId], for manual tagging. */
     suspend fun mediaUri(mediaId: MediaId): String? = covers.mediaUri(mediaId)
 
-    /** Manual tag for a face the detector missed ("Added by you"; clustering never overwrites it). */
-    fun tag(mediaId: MediaId, box: NormBox, person: PersonCard) =
-        commands.launch {
-            commands.correct(PersonCorrection.Tag(mediaId, box, person.id), MessageKind.Tagged, person.name)
-        }
+    /**
+     * Manual tag for a face the detector missed ("Added by you"; clustering never overwrites it).
+     */
+    fun tag(mediaId: MediaId, box: NormBox, person: PersonCard) = commands.launch {
+        commands.correct(
+            PersonCorrection.Tag(mediaId, box, person.id),
+            MessageKind.Tagged,
+            person.name,
+        )
+    }
 
     override fun onCleared() {
         details.values.forEach { it.close() }

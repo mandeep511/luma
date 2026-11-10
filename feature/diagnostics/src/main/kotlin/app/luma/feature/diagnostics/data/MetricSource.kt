@@ -14,10 +14,10 @@ val AnyLabels: LabelFilter = { true }
 fun labelAt(index: Int, label: String): LabelFilter = { it.getOrNull(index) == label }
 
 /**
- * One abstraction over "what was recorded in the selected range", so every builder is written
- * once for Live (in-memory deltas) and for history (segment files). Metric names are
- * `group.metric`; series are addressed by their label lists, never by hard-coded enum names, so a
- * module can add a dimension value without touching this screen.
+ * One abstraction over "what was recorded in the selected range", so every builder is written once
+ * for Live (in-memory deltas) and for history (segment files). Metric names are `group.metric`;
+ * series are addressed by their label lists, never by hard-coded enum names, so a module can add a
+ * dimension value without touching this screen.
  *
  * All methods run on an IO thread and may allocate.
  */
@@ -87,8 +87,12 @@ class LiveSource(
 
     override fun counterSeries(name: String, filter: LabelFilter) = FloatArray(0)
 
-    override fun ratioSeries(num: String, numFilter: LabelFilter, den: String, denFilter: LabelFilter) =
-        FloatArray(0)
+    override fun ratioSeries(
+        num: String,
+        numFilter: LabelFilter,
+        den: String,
+        denFilter: LabelFilter,
+    ) = FloatArray(0)
 
     override fun quantileSeries(name: String, p: Double, filter: LabelFilter) = FloatArray(0)
 
@@ -134,7 +138,10 @@ class HistorySource(
         den: String,
         denFilter: LabelFilter,
     ): FloatArray {
-        val n = reader.counterPointsMerged(num, tier, numFilter).associate { it.windowStartMin to it.value }
+        val n =
+            reader.counterPointsMerged(num, tier, numFilter).associate {
+                it.windowStartMin to it.value
+            }
         return reader
             .counterPointsMerged(den, tier, denFilter)
             .filter { it.windowStartMin in fromMin..toMin && it.value > 0L }
@@ -167,7 +174,10 @@ class HistorySource(
 fun key(name: String, vararg labels: String): String =
     if (labels.isEmpty()) name else "$name{${labels.joinToString(",")}}"
 
-/** Names the screen reads (telemetry.md section 1). Metrics that do not exist yet show "No data yet". */
+/**
+ * Names the screen reads (telemetry.md section 1). Metrics that do not exist yet show "No data
+ * yet".
+ */
 object M {
     // frames
     const val FRAME_TOTAL = "frame.total"

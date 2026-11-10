@@ -10,7 +10,9 @@ import app.luma.feature.wardrobe.reference.ReferenceSheetHost
 
 /** Whether the reference sheet is open; one per screen that generates. */
 @Composable
-fun rememberReferenceSheetState(): MutableState<Boolean> = rememberSaveable { mutableStateOf(false) }
+fun rememberReferenceSheetState(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
 
 /**
  * Opens the reference sheet for a usable or stale reference, the picker otherwise (the chip table:
@@ -28,7 +30,11 @@ fun openReference(gen: GenerationController, sheet: MutableState<Boolean>, nav: 
  * and selected method live in [gen]).
  */
 @Composable
-fun GenerationOverlays(gen: GenerationController, nav: WardrobeNavigator, referenceSheet: MutableState<Boolean>) {
+fun GenerationOverlays(
+    gen: GenerationController,
+    nav: WardrobeNavigator,
+    referenceSheet: MutableState<Boolean>,
+) {
     GenerationSheet(
         gen,
         onReference = { openReference(gen, referenceSheet, nav) },
@@ -38,7 +44,7 @@ fun GenerationOverlays(gen: GenerationController, nav: WardrobeNavigator, refere
         visible = referenceSheet.value,
         ui = gen.reference,
         included = gen.include,
-        onIncludedChange = gen::setInclude,
+        onIncludedChange = gen::updateInclude,
         onDismiss = { referenceSheet.value = false },
         onOpenPicker = { slot, camera ->
             referenceSheet.value = false

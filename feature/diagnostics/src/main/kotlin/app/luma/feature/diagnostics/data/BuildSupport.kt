@@ -55,8 +55,7 @@ internal fun ratio(n: Long, d: Long): Double = if (d <= 0L) Double.NaN else n.to
 internal fun clamp01(v: Double): Float = if (v.isNaN()) 0f else v.coerceIn(0.0, 1.0).toFloat()
 
 /** Log scale 0..1 for counts spanning orders of magnitude (queue depth bars). */
-internal fun logFraction(n: Long, full: Long = 1000L): Float =
-    clamp01(ln(1.0 + n) / ln(1.0 + full))
+internal fun logFraction(n: Long, full: Long = 1000L): Float = clamp01(ln(1.0 + n) / ln(1.0 + full))
 
 internal fun statusOfRatio(v: Double, target: Double): Status =
     when {

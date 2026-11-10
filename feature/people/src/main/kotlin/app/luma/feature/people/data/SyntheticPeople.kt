@@ -30,7 +30,8 @@ object SyntheticPeople {
 
     fun isSynthetic(uri: String): Boolean = uri.startsWith(SCHEME)
 
-    fun seedOf(uri: String): Long = uri.substringAfterLast('/').toLongOrNull() ?: uri.hashCode().toLong()
+    fun seedOf(uri: String): Long =
+        uri.substringAfterLast('/').toLongOrNull() ?: uri.hashCode().toLong()
 
     private val skies =
         intArrayOf(
@@ -107,9 +108,25 @@ object SyntheticPeople {
         p.shader = LinearGradient(0f, 0f, 0f, horizon, sky, lighten(sky), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, fw, horizon, p)
         p.shader =
-            RadialGradient(fw * 0.12f, horizon * 0.7f, fw * 0.12f, 0xDDFFF3E0.toInt(), 0x00FFF3E0, Shader.TileMode.CLAMP)
+            RadialGradient(
+                fw * 0.12f,
+                horizon * 0.7f,
+                fw * 0.12f,
+                0xDDFFF3E0.toInt(),
+                0x00FFF3E0,
+                Shader.TileMode.CLAMP,
+            )
         c.drawCircle(fw * 0.12f, horizon * 0.7f, fw * 0.12f, p)
-        p.shader = LinearGradient(0f, horizon, 0f, fh, 0xFF7C8E96.toInt(), 0xFF4D5E66.toInt(), Shader.TileMode.CLAMP)
+        p.shader =
+            LinearGradient(
+                0f,
+                horizon,
+                0f,
+                fh,
+                0xFF7C8E96.toInt(),
+                0xFF4D5E66.toInt(),
+                Shader.TileMode.CLAMP,
+            )
         c.drawRect(0f, horizon, fw, fh, p)
         p.shader = null
         drawPerson(c, p, h, LEFT_FACE.toRect(fw, fh))
@@ -127,17 +144,44 @@ object SyntheticPeople {
         // Shoulders.
         p.color = shirt
         c.drawOval(
-            RectF(face.left - fw * 0.75f, face.bottom + fh * 0.05f, face.right + fw * 0.75f, face.bottom + fh * 1.6f),
+            RectF(
+                face.left - fw * 0.75f,
+                face.bottom + fh * 0.05f,
+                face.right + fw * 0.75f,
+                face.bottom + fh * 1.6f,
+            ),
             p,
         )
         // Hair (behind the head, a little larger).
         p.color = hair
-        c.drawOval(RectF(face.left - fw * 0.12f, face.top - fh * 0.12f, face.right + fw * 0.12f, face.bottom - fh * 0.15f), p)
+        c.drawOval(
+            RectF(
+                face.left - fw * 0.12f,
+                face.top - fh * 0.12f,
+                face.right + fw * 0.12f,
+                face.bottom - fh * 0.15f,
+            ),
+            p,
+        )
         // Neck and head.
         p.color = darken(skin, 0.12f)
-        c.drawRect(face.centerX() - fw * 0.16f, face.bottom - fh * 0.2f, face.centerX() + fw * 0.16f, face.bottom + fh * 0.15f, p)
+        c.drawRect(
+            face.centerX() - fw * 0.16f,
+            face.bottom - fh * 0.2f,
+            face.centerX() + fw * 0.16f,
+            face.bottom + fh * 0.15f,
+            p,
+        )
         p.color = skin
-        c.drawOval(RectF(face.left + fw * 0.06f, face.top + fh * 0.04f, face.right - fw * 0.06f, face.bottom), p)
+        c.drawOval(
+            RectF(
+                face.left + fw * 0.06f,
+                face.top + fh * 0.04f,
+                face.right - fw * 0.06f,
+                face.bottom,
+            ),
+            p,
+        )
         // Eyes and smile, quietly.
         p.color = 0xFF2A1E18.toInt()
         val eyeY = face.top + fh * 0.45f
@@ -146,7 +190,12 @@ object SyntheticPeople {
         p.style = Paint.Style.STROKE
         p.strokeWidth = fw * 0.03f
         c.drawArc(
-            RectF(face.left + fw * 0.34f, face.top + fh * 0.55f, face.right - fw * 0.34f, face.top + fh * 0.75f),
+            RectF(
+                face.left + fw * 0.34f,
+                face.top + fh * 0.55f,
+                face.right - fw * 0.34f,
+                face.top + fh * 0.75f,
+            ),
             20f,
             140f,
             false,

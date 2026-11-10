@@ -62,7 +62,11 @@ private val Tabs = listOf("Collage", "AI preview")
 
 /** Saved outfit (screen 17) and generated preview (screen 20). */
 @Composable
-fun SavedOutfitContent(c: SavedOutfitController, nav: WardrobeNavigator, modifier: Modifier = Modifier) {
+fun SavedOutfitContent(
+    c: SavedOutfitController,
+    nav: WardrobeNavigator,
+    modifier: Modifier = Modifier,
+) {
     var overflow by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val referenceSheet = rememberReferenceSheetState()
@@ -74,16 +78,40 @@ fun SavedOutfitContent(c: SavedOutfitController, nav: WardrobeNavigator, modifie
         messages = c.messages,
         onOpenSettings = nav.openSettings,
         modifier = modifier,
-        actions = { if (outfit != null) LumaIconButton(LumaIcons.MoreVert, "Outfit options", onClick = { overflow = true }) },
+        actions = {
+            if (outfit != null)
+                LumaIconButton(LumaIcons.MoreVert, "Outfit options", onClick = { overflow = true })
+        },
         overlays = {
             if (c.generationEnabled) GenerationOverlays(c.generation, nav, referenceSheet)
-            LumaBottomSheet(visible = overflow, onDismissRequest = { overflow = false }, title = "Outfit") {
-                LumaListRow(title = "Edit outfit", onClick = { overflow = false; nav.builder(outfit = c.id) })
-                LumaListRow(title = "Trip capsule", supporting = "A packing view from this outfit", onClick = {
-                    overflow = false
-                    nav.navigate(TripCapsuleRoute(listOf(c.id.value)))
-                })
-                LumaListRow(title = "Delete outfit", supporting = "Items and photos stay", onClick = { overflow = false; confirmDelete = true })
+            LumaBottomSheet(
+                visible = overflow,
+                onDismissRequest = { overflow = false },
+                title = "Outfit",
+            ) {
+                LumaListRow(
+                    title = "Edit outfit",
+                    onClick = {
+                        overflow = false
+                        nav.builder(outfit = c.id)
+                    },
+                )
+                LumaListRow(
+                    title = "Trip capsule",
+                    supporting = "A packing view from this outfit",
+                    onClick = {
+                        overflow = false
+                        nav.navigate(TripCapsuleRoute(listOf(c.id.value)))
+                    },
+                )
+                LumaListRow(
+                    title = "Delete outfit",
+                    supporting = "Items and photos stay",
+                    onClick = {
+                        overflow = false
+                        confirmDelete = true
+                    },
+                )
             }
             if (confirmDelete) {
                 LumaDialog(
@@ -91,7 +119,10 @@ fun SavedOutfitContent(c: SavedOutfitController, nav: WardrobeNavigator, modifie
                     body = "Its items, photos and saved previews in your library stay.",
                     confirmLabel = "Delete",
                     destructive = true,
-                    onConfirm = { confirmDelete = false; c.delete() },
+                    onConfirm = {
+                        confirmDelete = false
+                        c.delete()
+                    },
                     onDismissRequest = { confirmDelete = false },
                 )
             }
@@ -104,9 +135,12 @@ fun SavedOutfitContent(c: SavedOutfitController, nav: WardrobeNavigator, modifie
                     title = "Outfit deleted",
                     body = "Its items and photos are untouched.",
                     action = { LumaButton("Undo", onClick = c::undoDelete) },
-                    secondaryAction = { LumaButton("Back", onClick = nav.back, style = LumaButtonStyle.Text) },
+                    secondaryAction = {
+                        LumaButton("Back", onClick = nav.back, style = LumaButtonStyle.Text)
+                    },
                 )
-            !c.loaded -> LumaSkeletonTile(Modifier.fillMaxWidth().aspectRatio(COLLAGE_ASPECT).padding(16.dp))
+            !c.loaded ->
+                LumaSkeletonTile(Modifier.fillMaxWidth().aspectRatio(COLLAGE_ASPECT).padding(16.dp))
             outfit == null ->
                 LumaStatePanel(
                     kind = LumaStateKind.Unavailable,
@@ -126,7 +160,10 @@ private fun Body(c: SavedOutfitController, nav: WardrobeNavigator) {
     val running = gen.run is RunState.Running
     val glint = rememberGlint(running)
     val collage: @Composable BoxScope.() -> Unit = {
-        OutfitCollage(pieces, Modifier.generating(running, gen.progress, glint, LumaTheme.colors.accent))
+        OutfitCollage(
+            pieces,
+            Modifier.generating(running, gen.progress, glint, LumaTheme.colors.accent),
+        )
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         if (c.generationEnabled) {
@@ -146,7 +183,12 @@ private fun Body(c: SavedOutfitController, nav: WardrobeNavigator) {
         val previewTab = c.generationEnabled && c.tab == OutfitTab.AiPreview
         when {
             previewTab && shown != null -> {
-                GeneratedPreviewPane(shown, collage, frame.aspectRatio(COLLAGE_ASPECT), revealed = !c.justMade)
+                GeneratedPreviewPane(
+                    shown,
+                    collage,
+                    frame.aspectRatio(COLLAGE_ASPECT),
+                    revealed = !c.justMade,
+                )
                 PreviewDetails(c, shown)
             }
             previewTab -> {
@@ -163,7 +205,11 @@ private fun Body(c: SavedOutfitController, nav: WardrobeNavigator) {
             else -> Box(frame, content = collage)
         }
         if (c.generationEnabled) {
-            GenerationStatus(gen, onRecovery = { handleRecovery(it, nav) { nav.builder(outfit = c.id) } }, onOpenSettings = nav.openSettings)
+            GenerationStatus(
+                gen,
+                onRecovery = { handleRecovery(it, nav) { nav.builder(outfit = c.id) } },
+                onOpenSettings = nav.openSettings,
+            )
         }
         SourceItems(c.pieceItems, nav)
         if (!previewTab || shown == null) {
@@ -178,7 +224,9 @@ private fun Body(c: SavedOutfitController, nav: WardrobeNavigator) {
                 LumaText(
                     "Create a studio preview",
                     style = LumaTheme.typography.section,
-                    modifier = Modifier.padding(start = margin, end = margin, top = 16.dp, bottom = 4.dp).semantics { heading() },
+                    modifier =
+                        Modifier.padding(start = margin, end = margin, top = 16.dp, bottom = 4.dp)
+                            .semantics { heading() },
                 )
                 LumaAiSuggestion(
                     title = "Choose generation method",
@@ -197,11 +245,24 @@ private fun PreviewDetails(c: SavedOutfitController, r: GenerationResult) {
     val gen = c.generation
     CompareHint(Modifier.padding(horizontal = margin, vertical = 4.dp))
     c.referenceLine(r)?.let {
-        LumaText(it, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary, modifier = Modifier.padding(horizontal = margin))
+        LumaText(
+            it,
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+            modifier = Modifier.padding(horizontal = margin),
+        )
     }
     if (c.earlierReference(r)) {
-        Row(Modifier.padding(start = margin, end = margin - 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LumaText("Made with an earlier reference", style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary, modifier = Modifier.weight(1f))
+        Row(
+            Modifier.padding(start = margin, end = margin - 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LumaText(
+                "Made with an earlier reference",
+                style = LumaTheme.typography.body,
+                color = LumaTheme.colors.contentSecondary,
+                modifier = Modifier.weight(1f),
+            )
             LumaLinkButton("Redo with current", onClick = c::redoWithCurrent)
         }
     }
@@ -217,7 +278,12 @@ private fun PreviewDetails(c: SavedOutfitController, r: GenerationResult) {
         Modifier.fillMaxWidth().padding(horizontal = margin, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LumaButton("Save preview", onClick = { gen.saveToLibrary(r) }, leadingIcon = LumaIcons.Download, modifier = Modifier.weight(1f))
+        LumaButton(
+            "Save preview",
+            onClick = { gen.saveToLibrary(r) },
+            leadingIcon = LumaIcons.Download,
+            modifier = Modifier.weight(1f),
+        )
         LumaButton(
             "Retry",
             onClick = gen::openRetry,
@@ -234,16 +300,32 @@ private fun SourceItems(items: List<WardrobeItem>, nav: WardrobeNavigator) {
     val margin = LumaTheme.spacing.screenMargin
     val images = LocalWardrobeImages.current
     if (items.isEmpty()) return
-    Row(Modifier.fillMaxWidth().padding(start = margin, end = margin - 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        LumaText("Source items", style = LumaTheme.typography.section, modifier = Modifier.weight(1f).semantics { heading() })
+    Row(
+        Modifier.fillMaxWidth().padding(start = margin, end = margin - 8.dp, top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LumaText(
+            "Source items",
+            style = LumaTheme.typography.section,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
         LumaLinkButton("View source items", onClick = { nav.item(items.first().id) }, quiet = true)
     }
     val gutter = LumaTheme.layout.evidenceStrip.gutter
-    Row(Modifier.padding(horizontal = margin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(gutter)) {
+    Row(
+        Modifier.padding(horizontal = margin, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(gutter),
+    ) {
         for (item in items.take(4)) {
             LumaImage(
                 images.cutout(item.cover, item.colorArgb),
-                Modifier.weight(1f).aspectRatio(1f).lumaClickable(shape = LumaTheme.shapes.image, onClickLabel = "Open ${item.name}", onClick = { nav.item(item.id) }),
+                Modifier.weight(1f)
+                    .aspectRatio(1f)
+                    .lumaClickable(
+                        shape = LumaTheme.shapes.image,
+                        onClickLabel = "Open ${item.name}",
+                        onClick = { nav.item(item.id) },
+                    ),
                 contentScale = ContentScale.Fit,
                 placeholder = LumaTheme.colors.surfaceTint,
             )

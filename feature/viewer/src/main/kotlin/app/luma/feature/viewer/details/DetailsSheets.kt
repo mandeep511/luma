@@ -200,7 +200,12 @@ internal fun PeopleCorrectionSheet(
                     if (c.id == p.personId) return@forEach
                     LumaListRow(
                         c.name,
-                        supporting = pluralStringResource(R.plurals.details_photo_count, c.photoCount, c.photoCount),
+                        supporting =
+                            pluralStringResource(
+                                R.plurals.details_photo_count,
+                                c.photoCount,
+                                c.photoCount,
+                            ),
                         leading = { LumaIcon(LumaIcons.Person, null) },
                         onClick = {
                             commit(PersonCorrection.MoveFace(face!!, PersonId(c.id)), c.name)
@@ -250,13 +255,12 @@ internal fun PeopleCorrectionSheet(
 }
 
 /** Two steps: the hand-off explanation, then "What did {service} say?". */
-@Immutable
-internal data class WatermarkCheck(val service: WatermarkService, val asking: Boolean)
+@Immutable internal data class WatermarkCheck(val service: WatermarkService, val asking: Boolean)
 
 /**
- * "Check with Google / OpenAI" (viewer-details.md §6). Gallery never uploads anything: it opens
- * the service in the browser for the user to upload the photo themselves, then records only what
- * the user says they saw.
+ * "Check with Google / OpenAI" (viewer-details.md §6). Gallery never uploads anything: it opens the
+ * service in the browser for the user to upload the photo themselves, then records only what the
+ * user says they saw.
  */
 @Composable
 internal fun WatermarkCheckSheet(

@@ -72,7 +72,10 @@ fun ReferenceSlots(c: SettingsController) {
                     "flat-lays work without it.",
             icon = LumaIcons.Person,
             action = {
-                LumaButton("Add a reference", { c.env.wardrobe.pickReference(ReferenceSlot.FullBody) })
+                LumaButton(
+                    "Add a reference",
+                    { c.env.wardrobe.pickReference(ReferenceSlot.FullBody) },
+                )
             },
         )
         return
@@ -146,9 +149,15 @@ private fun SlotColumn(r: ReferenceSlotRow, c: SettingsController, modifier: Mod
                 LumaImage(r.thumbnail, Modifier.fillMaxWidth().aspectRatio(3f / 4f))
             }
             if (!r.present) {
-                LumaIcon(LumaIcons.Plus, "Add ${slotName(r.slot).lowercase()}", tint = LumaTheme.colors.contentSecondary)
+                LumaIcon(
+                    LumaIcons.Plus,
+                    "Add ${slotName(r.slot).lowercase()}",
+                    tint = LumaTheme.colors.contentSecondary,
+                )
             } else if (r.qualityLabel != null) {
-                Box(Modifier.align(Alignment.BottomStart).padding(6.dp)) { LumaLabelChip(r.qualityLabel) }
+                Box(Modifier.align(Alignment.BottomStart).padding(6.dp)) {
+                    LumaLabelChip(r.qualityLabel)
+                }
             }
         }
         LumaText(
@@ -158,7 +167,8 @@ private fun SlotColumn(r: ReferenceSlotRow, c: SettingsController, modifier: Mod
             maxLines = 2,
         )
         LumaText(
-            if (r.present) (r.dateLabel ?: "") else if (r.slot == ReferenceSlot.SecondAngle) "Optional" else "Not added",
+            if (r.present) (r.dateLabel ?: "")
+            else if (r.slot == ReferenceSlot.SecondAngle) "Optional" else "Not added",
             style = LumaTheme.typography.caption,
             color = LumaTheme.colors.contentSecondary,
         )
@@ -184,16 +194,17 @@ internal val referenceRows: Map<String, app.luma.feature.settings.ui.CustomRow> 
     mapOf<String, app.luma.feature.settings.ui.CustomRow>(
         "reference.slots" to { _, c, _ -> ReferenceSlots(c) },
         "reference.include_default" to { d, c, _ -> IncludeDefaultRow(d, c) },
-        "reference.uploaded" to { d, c, a ->
-            CommandRow(
-                d,
-                c,
-                a,
-                onClick = { c.openDisclosureSheet(referenceOnly = true) },
-                chevron = true,
-                subtitleOverride = "Your reference and the item cutouts, only when included",
-            )
-        },
+        "reference.uploaded" to
+            { d, c, a ->
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = { c.openDisclosureSheet(referenceOnly = true) },
+                    chevron = true,
+                    subtitleOverride = "Your reference and the item cutouts, only when included",
+                )
+            },
         "reference.remove" to { d, c, a -> RemoveReferenceRow(d, c, a) },
     )
 
@@ -205,7 +216,8 @@ private fun IncludeDefaultRow(d: SettingDescriptor, c: SettingsController) {
     SettingRow(
         d.label,
         staticSubtitle =
-            if (hasFull) "You can still switch it off for any preview" else "Add a full-body photo first",
+            if (hasFull) "You can still switch it off for any preview"
+            else "Add a full-body photo first",
         enabled = hasFull,
         role = androidx.compose.ui.semantics.Role.Switch,
         onClick = { c.set(SettingKeys.ReferenceIncludeDefault, !checked.value) },
@@ -239,7 +251,10 @@ private fun RemoveReferenceRow(d: SettingDescriptor, c: SettingsController, arg:
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             LumaCheckbox(v, { v = it })
-                            LumaText("Also delete $n previews made on you", style = LumaTheme.typography.body)
+                            LumaText(
+                                "Also delete $n previews made on you",
+                                style = LumaTheme.typography.body,
+                            )
                         }
                     }
                 } else null
@@ -279,7 +294,8 @@ fun SettingsController.openDisclosureSheet(referenceOnly: Boolean = false) {
             Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!referenceOnly) DisclosureLine("Item cutouts", "Only the clothes you chose, with metadata removed.")
+            if (!referenceOnly)
+                DisclosureLine("Item cutouts", "Only the clothes you chose, with metadata removed.")
             DisclosureLine(
                 "Your reference photo",
                 "Only when you include it for a preview. The chip on each request shows the state.",

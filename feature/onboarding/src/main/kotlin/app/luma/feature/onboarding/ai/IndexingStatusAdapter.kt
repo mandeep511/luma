@@ -5,6 +5,7 @@ import app.luma.core.data.api.IndexingStatusSource
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.IndexingStatus
+import app.luma.core.model.WaitReason as RuntimeWait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -14,7 +15,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import app.luma.core.model.WaitReason as RuntimeWait
 
 /**
  * Device facts the indexing status doesn't carry (first-run.md §8.2 variants, §9.1). The ML runtime
@@ -124,9 +124,9 @@ private fun working(env: IndexEnvironment): IndexPhase =
     if (env.upgrading && env.firstIndexComplete) IndexPhase.Upgrade else IndexPhase.Understanding
 
 /**
- * The UI's progress source over the shared contracts. Both inputs are already coarse and at most
- * ~4 Hz; `distinctUntilChanged` drops equal results (for example a space tick that doesn't move
- * the visual count). Mapping runs on the collector's dispatcher, which should be Default.
+ * The UI's progress source over the shared contracts. Both inputs are already coarse and at most ~4
+ * Hz; `distinctUntilChanged` drops equal results (for example a space tick that doesn't move the
+ * visual count). Mapping runs on the collector's dispatcher, which should be Default.
  */
 class IndexingProgressSource(
     status: IndexingStatusSource,

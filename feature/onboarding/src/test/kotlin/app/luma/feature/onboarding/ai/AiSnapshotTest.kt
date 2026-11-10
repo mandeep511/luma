@@ -43,7 +43,13 @@ class AiSnapshotTest {
     private val shots by lazy { Snapshotter(rule) }
 
     private val understanding =
-        IndexProgress(IndexPhase.Understanding, downloadedMb = 388, understood = 2_140, accessible = 8_240, charging = true)
+        IndexProgress(
+            IndexPhase.Understanding,
+            downloadedMb = 388,
+            understood = 2_140,
+            accessible = 8_240,
+            charging = true,
+        )
 
     @Test
     fun ringPhases() {
@@ -63,7 +69,10 @@ class AiSnapshotTest {
                         onSetUp = {},
                         modifier =
                             Modifier.align(Alignment.BottomEnd)
-                                .padding(end = InvitationCalloutDefaults.EndMargin, bottom = DockTop + InvitationCalloutDefaults.AboveDock),
+                                .padding(
+                                    end = InvitationCalloutDefaults.EndMargin,
+                                    bottom = DockTop + InvitationCalloutDefaults.AboveDock,
+                                ),
                     )
                 }
             }
@@ -74,7 +83,14 @@ class AiSnapshotTest {
     fun searchSheet() {
         Themes.forEach { (dark, theme) ->
             shots.screen("ai/search_sheet_$theme", dark) {
-                MockAll { SearchConsentSheet(visible = true, variant = SearchConsentVariant.OnWifi, onTurnOn = {}, onNotNow = {}) }
+                MockAll {
+                    SearchConsentSheet(
+                        visible = true,
+                        variant = SearchConsentVariant.OnWifi,
+                        onTurnOn = {},
+                        onNotNow = {},
+                    )
+                }
             }
             shots.screen("ai/search_sheet_low_storage_$theme", dark) {
                 MockAll {
@@ -105,7 +121,14 @@ class AiSnapshotTest {
     fun faceSheet() {
         Themes.forEach { (dark, theme) ->
             shots.screen("ai/face_sheet_$theme", dark) {
-                MockAll { FaceConsentSheet(visible = true, onDontUseFaces = {}, onTurnOnFaceGroups = {}, onDismissRequest = {}) }
+                MockAll {
+                    FaceConsentSheet(
+                        visible = true,
+                        onDontUseFaces = {},
+                        onTurnOnFaceGroups = {},
+                        onDismissRequest = {},
+                    )
+                }
             }
         }
     }
@@ -114,7 +137,10 @@ class AiSnapshotTest {
     fun readyPills() {
         Themes.forEach { (dark, theme) ->
             shots.shot("ai/ready_pill_$theme", dark, settleMillis = 600) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
                     SearchReadyPill(readyCount = readyAt(8_240), onTryIt = {})
                     SearchDonePill(total = 8_240, people = 14, onSearch = {})
                     SearchDonePill(total = 8_240, people = null, onSearch = {})
@@ -128,23 +154,41 @@ class AiSnapshotTest {
         val rows =
             listOf(
                 "Understanding" to understanding,
-                "Paused, first pass" to understanding.copy(phase = IndexPhase.Paused(PauseReason.Charger), understood = 4_200, charging = false),
+                "Paused, first pass" to
+                    understanding.copy(
+                        phase = IndexPhase.Paused(PauseReason.Charger),
+                        understood = 4_200,
+                        charging = false,
+                    ),
                 "Downloading" to IndexProgress(IndexPhase.Downloading, downloadedMb = 212),
                 "Waiting for Wi-Fi" to IndexProgress(IndexPhase.Waiting(WaitReason.Wifi)),
-                "Waiting for space" to IndexProgress(IndexPhase.Waiting(WaitReason.Space), freeMb = 260),
-                "Done" to understanding.copy(phase = IndexPhase.Done, understood = 8_240, firstIndexComplete = true),
+                "Waiting for space" to
+                    IndexProgress(IndexPhase.Waiting(WaitReason.Space), freeMb = 260),
+                "Done" to
+                    understanding.copy(
+                        phase = IndexPhase.Done,
+                        understood = 8_240,
+                        firstIndexComplete = true,
+                    ),
                 "Off" to IndexProgress.Off,
             )
         Themes.forEach { (dark, theme) ->
             shots.shot("ai/status_line_$theme", dark) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     rows.forEach { (label, p) ->
                         Column(
                             Modifier.fillMaxWidth()
                                 .background(LumaTheme.colors.surface, LumaTheme.shapes.card)
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
-                            LumaText(label, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary)
+                            LumaText(
+                                label,
+                                style = LumaTheme.typography.caption,
+                                color = LumaTheme.colors.contentSecondary,
+                            )
                             AiStatusLine(phase = p.phase, progress = { p }, onTurnOn = {})
                         }
                     }
@@ -160,11 +204,18 @@ private val DockTop = 80.dp
 @Composable
 private fun MockAll(content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(top = 56.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            Modifier.fillMaxSize().padding(top = 56.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             repeat(9) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     repeat(3) {
-                        Box(Modifier.weight(1f).aspectRatio(1f).background(LumaTheme.colors.surfacePlaceholder))
+                        Box(
+                            Modifier.weight(1f)
+                                .aspectRatio(1f)
+                                .background(LumaTheme.colors.surfacePlaceholder)
+                        )
                     }
                 }
             }
@@ -182,7 +233,13 @@ private fun MockAll(content: @Composable androidx.compose.foundation.layout.BoxS
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RingGallery() {
-    val p = IndexProgress(IndexPhase.Understanding, understood = 2_555, accessible = 8_240, charging = true)
+    val p =
+        IndexProgress(
+            IndexPhase.Understanding,
+            understood = 2_555,
+            accessible = 8_240,
+            charging = true,
+        )
     val states =
         listOf(
             "Off" to AiRingState.Off,
@@ -204,7 +261,11 @@ private fun RingGallery() {
             Column(Modifier.width(88.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AiSearchButtonWithRing(state = { s }, onClick = {})
                 Spacer(Modifier.height(8.dp))
-                LumaText(label, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary)
+                LumaText(
+                    label,
+                    style = LumaTheme.typography.caption,
+                    color = LumaTheme.colors.contentSecondary,
+                )
                 val pct = (s.fraction * 1000).toInt() / 10f
                 LumaText(
                     if (s.phase == AiRingPhase.Off) "–" else "$pct%",

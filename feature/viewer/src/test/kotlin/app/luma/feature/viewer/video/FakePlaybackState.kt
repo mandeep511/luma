@@ -63,7 +63,7 @@ class FakePlaybackState(
 
     override fun endScrub(positionMs: Long) = seekTo(positionMs)
 
-    override fun setMuted(muted: Boolean) {
+    override fun updateMuted(muted: Boolean) {
         isMuted = muted
     }
 }

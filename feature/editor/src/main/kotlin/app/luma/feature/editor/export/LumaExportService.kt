@@ -31,14 +31,22 @@ class LumaExportService(
     private val drafts: EditorDraftStore,
     private val media: MediaRepository,
 ) : ExportService {
-    override fun export(id: MediaId, recipe: CoreRecipe?, options: ExportOptions): Flow<ExportEvent> = flow {
+    override fun export(
+        id: MediaId,
+        recipe: CoreRecipe?,
+        options: ExportOptions,
+    ): Flow<ExportEvent> = flow {
         when (val r = resolve(id, recipe)) {
             is Outcome.Success -> emitAll(exporter.export(id, r.value, options))
             is Outcome.Failure -> emit(ExportEvent.Failed(r.error))
         }
     }
 
-    override suspend fun outputSize(id: MediaId, recipe: CoreRecipe?, options: ExportOptions): Outcome<Pair<Int, Int>> {
+    override suspend fun outputSize(
+        id: MediaId,
+        recipe: CoreRecipe?,
+        options: ExportOptions,
+    ): Outcome<Pair<Int, Int>> {
         val internal =
             when (val r = resolve(id, recipe)) {
                 is Outcome.Success -> r.value
@@ -68,7 +76,9 @@ class LumaExportService(
         return when (val d = CoreRecipeMapping.fromCore(recipe, markup)) {
             is CoreRecipeMapping.Decoded.Ok -> Outcome.Success(d.recipe)
             is CoreRecipeMapping.Decoded.Unsupported ->
-                Outcome.Failure(LumaError.Io("This edit was made by a newer version of Gallery (${d.op})"))
+                Outcome.Failure(
+                    LumaError.Io("This edit was made by a newer version of Gallery (${d.op})")
+                )
         }
     }
 }

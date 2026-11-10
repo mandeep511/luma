@@ -108,7 +108,8 @@ internal fun EditorRoot(
     val density = LocalDensity.current
     // Screen-resolution preview: the long screen edge, never the full source.
     val previewEdge =
-        with(density) { max(config.screenWidthDp, config.screenHeightDp).dp.roundToPx() }.coerceIn(720, 2560)
+        with(density) { max(config.screenWidthDp, config.screenHeightDp).dp.roundToPx() }
+            .coerceIn(720, 2560)
     LaunchedEffect(mediaId) { viewModel.open(mediaId, previewEdge) }
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         when (val ui = viewModel.ui) {
@@ -119,7 +120,9 @@ internal fun EditorRoot(
                     title = "Can't edit this photo",
                     body = ui.message,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                    action = { LumaButton("Close", onClick = onExit, style = LumaButtonStyle.Secondary) },
+                    action = {
+                        LumaButton("Close", onClick = onExit, style = LumaButtonStyle.Secondary)
+                    },
                 )
             is EditorUi.Ready -> EditorContent(ui, viewModel, onExit)
         }
@@ -158,7 +161,10 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
     val live = remember(session) { LiveMarkup() }
     val renderer = remember(session) { MarkupRenderer(session.srcW, session.srcH) }
     val transform = remember(session) { CanvasTransform() }
-    val overlay = remember(session) { MarkupOverlay(session, renderer, live, tools, included, density.density) }
+    val overlay =
+        remember(session) {
+            MarkupOverlay(session, renderer, live, tools, included, density.density)
+        }
     val focus = remember { FocusRequester() }
 
     fun cancel() {
@@ -182,7 +188,8 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
     LaunchedEffect(ui) {
         focus.requestFocus()
         when {
-            ui.sourceChanged -> snackbar.show("The file changed outside Gallery. Your saved edit is paused.")
+            ui.sourceChanged ->
+                snackbar.show("The file changed outside Gallery. Your saved edit is paused.")
             ui.restoredDraft -> snackbar.show("Restored your unsaved edit")
         }
     }
@@ -233,7 +240,8 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                 modifier =
                     when (mode) {
                         EditorMode.Adjust -> Modifier.compareOnHold(session)
-                        EditorMode.Markup -> Modifier.markupInput(session, tools, live, renderer, transform)
+                        EditorMode.Markup ->
+                            Modifier.markupInput(session, tools, live, renderer, transform)
                         EditorMode.Frame -> Modifier
                     },
             )
@@ -289,8 +297,13 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
         if (wide) {
             val panel: Dp = if (maxWidth >= 840.dp) 380.dp else 320.dp
             Row(Modifier.fillMaxSize()) {
-                canvas(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars))
-                LumaSurface(Modifier.width(panel).fillMaxHeight(), color = LumaTheme.colors.surface) {
+                canvas(
+                    Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars)
+                )
+                LumaSurface(
+                    Modifier.width(panel).fillMaxHeight(),
+                    color = LumaTheme.colors.surface,
+                ) {
                     Column(
                         Modifier.fillMaxSize()
                             .windowInsetsPadding(WindowInsets.statusBars)
@@ -298,7 +311,12 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        EditorTopBar(mode, onCancel = ::cancel, onDone = { viewModel.done(onExit) }, insets = false)
+                        EditorTopBar(
+                            mode,
+                            onCancel = ::cancel,
+                            onDone = { viewModel.done(onExit) },
+                            insets = false,
+                        )
                         HistoryStrip(session, onExport = { sheet = EditorSheet.Export })
                         Spacer(Modifier.height(8.dp))
                         modeSwitch()
@@ -309,7 +327,12 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                EditorTopBar(mode, onCancel = ::cancel, onDone = { viewModel.done(onExit) }, insets = true)
+                EditorTopBar(
+                    mode,
+                    onCancel = ::cancel,
+                    onDone = { viewModel.done(onExit) },
+                    insets = true,
+                )
                 canvas(Modifier.weight(1f).fillMaxWidth())
                 HistoryStrip(session, onExport = { sheet = EditorSheet.Export })
                 LumaSurface(
@@ -374,7 +397,10 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
         srcW = ui.info.width,
         srcH = ui.info.height,
         onApply = {
-            session.applyRecipe(session.currentRecipe().copy(geometry = it.geometry), session.aspect)
+            session.applyRecipe(
+                session.currentRecipe().copy(geometry = it.geometry),
+                session.aspect,
+            )
             sheet = EditorSheet.None
         },
         onDismiss = { sheet = EditorSheet.None },
@@ -431,7 +457,8 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
     if (confirmDiscard) {
         LumaDialog(
             title = "Discard this edit?",
-            body = "Your changes since you opened the editor will be lost. The original is unchanged.",
+            body =
+                "Your changes since you opened the editor will be lost. The original is unchanged.",
             confirmLabel = "Discard",
             destructive = true,
             dismissLabel = "Keep editing",
@@ -455,7 +482,12 @@ internal enum class EditorSheet {
 
 /** Cancel / mode title (serif, as mock 10) / Done. */
 @Composable
-private fun EditorTopBar(mode: EditorMode, onCancel: () -> Unit, onDone: () -> Unit, insets: Boolean) {
+private fun EditorTopBar(
+    mode: EditorMode,
+    onCancel: () -> Unit,
+    onDone: () -> Unit,
+    insets: Boolean,
+) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (insets) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier)
@@ -499,9 +531,9 @@ private fun HistoryStrip(session: EditorSession, onExport: () -> Unit) {
 
 /**
  * Real export resolution (spec: "Tight crops expose real export resolution when relevant"). Shown
- * while the frame is being manipulated, and permanently when the crop is small. Text updates at most
- * 4 times a second with tabular figures; visibility is a graphicsLayer alpha so the readout never
- * relayouts the canvas.
+ * while the frame is being manipulated, and permanently when the crop is small. Text updates at
+ * most 4 times a second with tabular figures; visibility is a graphicsLayer alpha so the readout
+ * never relayouts the canvas.
  */
 @Composable
 private fun ExportSizeLabel(
@@ -522,14 +554,19 @@ private fun ExportSizeLabel(
     val tight = min(size.width, size.height) < LowResolutionShortEdge
     val manipulating by remember(session) { derivedStateOf { session.isManipulating } }
     val show = visibleInFrame && (manipulating || tight)
-    val alpha by animateFloatAsState(if (show) 1f else 0f, tween(if (show) 120 else 300), label = "size")
+    val alpha by
+        animateFloatAsState(if (show) 1f else 0f, tween(if (show) 120 else 300), label = "size")
     LumaSurface(
-        modifier = modifier.graphicsLayer { this.alpha = alpha }.semantics { liveRegion = LiveRegionMode.Polite },
+        modifier =
+            modifier
+                .graphicsLayer { this.alpha = alpha }
+                .semantics { liveRegion = LiveRegionMode.Polite },
         shape = LumaTheme.shapes.pill,
         color = if (tight) LumaTheme.colors.errorContainer else LumaTheme.colors.surfaceRaised,
     ) {
         LumaText(
-            (if (tight) "Low resolution · " else "") + "${formatPx(size.width)} × ${formatPx(size.height)}",
+            (if (tight) "Low resolution · " else "") +
+                "${formatPx(size.width)} × ${formatPx(size.height)}",
             style = LumaTheme.typography.bodyNumeric,
             color = if (tight) LumaTheme.colors.error else LumaTheme.colors.content,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

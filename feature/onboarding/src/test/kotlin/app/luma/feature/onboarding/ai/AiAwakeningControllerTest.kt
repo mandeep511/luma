@@ -23,6 +23,72 @@ class AiAwakeningControllerTest {
     private fun controller() = AiAwakeningController(store, sink, scope, { env })
 
     @Test
+    fun restoredPeopleConsentDoesNotWaitForSearchQueueAcknowledgement() = scope.runTest {
+        store.update { OnboardingPrefs(searchConsent = true, faceConsent = true) }
+        val ack = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val delayed =
+            object : AiConsentSink by sink {
+                override suspend fun resumeSearchConsent() {
+                    ack.await()
+                }
+            }
+        val c = AiAwakeningController(store, delayed, scope) { env }
+        c.resumeRestoredConsents()
+        try {
+            assertEquals(listOf(true), sink.faceCalls)
+        } finally {
+            ack.complete(Unit)
+        }
+    }
+
+    @Test
+    fun failedEnqueueReportsFailureRatherThanQueuedAndFacesRemainIndependent() = scope.runTest {
+        val failed =
+            object : AiConsentSink by sink {
+                override suspend fun setSearchConsent(enabled: Boolean, allowMobileData: Boolean) {
+                    throw IllegalStateException("database unavailable")
+                }
+            }
+        val c = AiAwakeningController(store, failed, scope) { env }
+        val got = mutableListOf<AiMessage>()
+        val job =
+            launch(UnconfinedTestDispatcher(testScheduler)) { c.messages.collect { got += it } }
+        c.openSearchSheet()
+        c.searchTurnOn()
+        c.faceAnswer(false)
+        assertEquals(listOf(false), sink.faceCalls)
+        assertEquals(listOf(AiMessage.SetupFailed), got)
+        job.cancel()
+    }
+
+    @Test
+    fun finishingSheetsWaitsForSearchEnqueueAcknowledgementAndKeepsFacesIndependent() =
+        scope.runTest {
+            val accepted = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val delayed =
+                object : AiConsentSink by sink {
+                    override suspend fun setSearchConsent(
+                        enabled: Boolean,
+                        allowMobileData: Boolean,
+                    ) {
+                        accepted.await()
+                    }
+                }
+            val c = AiAwakeningController(store, delayed, scope) { env }
+            val got = mutableListOf<AiMessage>()
+            val job =
+                launch(UnconfinedTestDispatcher(testScheduler)) { c.messages.collect { got += it } }
+            c.openSearchSheet()
+            c.searchTurnOn()
+            c.faceAnswer(false)
+            assertEquals(listOf(false), sink.faceCalls)
+            assertTrue("A queued message requires durable acceptance", got.isEmpty())
+            accepted.complete(Unit)
+            assertEquals(1, got.size)
+            job.cancel()
+        }
+
+    @Test
     fun invitation_showsOncePerInstall() {
         val c = controller()
         assertTrue(c.canInvite)
@@ -37,31 +103,29 @@ class AiAwakeningControllerTest {
     }
 
     @Test
-    fun invitationNotNow_emitsTheSnackbar_andNeverReturns() =
-        scope.runTest {
-            val c = controller()
-            val got = mutableListOf<AiMessage>()
-            val job =
-                launch(UnconfinedTestDispatcher(testScheduler)) { c.messages.collect { got += it } }
-            c.showInvitation()
-            c.invitationNotNow()
-            assertEquals(listOf(AiMessage.TurnOnAnytime), got)
-            assertFalse(c.canInvite)
-            job.cancel()
-        }
+    fun invitationNotNow_emitsTheSnackbar_andNeverReturns() = scope.runTest {
+        val c = controller()
+        val got = mutableListOf<AiMessage>()
+        val job =
+            launch(UnconfinedTestDispatcher(testScheduler)) { c.messages.collect { got += it } }
+        c.showInvitation()
+        c.invitationNotNow()
+        assertEquals(listOf(AiMessage.TurnOnAnytime), got)
+        assertFalse(c.canInvite)
+        job.cancel()
+    }
 
     @Test
-    fun ignoredInvitation_hasNoSnackbar() =
-        scope.runTest {
-            val c = controller()
-            val got = mutableListOf<AiMessage>()
-            val job =
-                launch(UnconfinedTestDispatcher(testScheduler)) { c.messages.collect { got += it } }
-            c.showInvitation()
-            c.invitationIgnored()
-            assertTrue(got.isEmpty())
-            job.cancel()
-        }
+    fun ignoredInvitation_hasNoSnackbar() = scope.runTest {
+        val c = controller()
+        val got = mutableListOf<AiMessage>()
+        val job =
+            launch(UnconfinedTestDispatcher(testScheduler)) { c.messages.collect { got += it } }
+        c.showInvitation()
+        c.invitationIgnored()
+        assertTrue(got.isEmpty())
+        job.cancel()
+    }
 
     @Test
     fun givingUp_blocksTheInvitationThisSession_only() {
@@ -118,26 +182,25 @@ class AiAwakeningControllerTest {
     }
 
     @Test
-    fun mobileDataChoice_isPassedToTheSink_andPicksTheSnackbar() =
-        scope.runTest {
-            env = IndexEnvironment(unmetered = false)
-            val c = controller()
-            val got = mutableListOf<AiMessage>()
-            val job =
-                launch(UnconfinedTestDispatcher(testScheduler)) { c.messages.collect { got += it } }
-            c.openSearchSheet()
-            assertEquals(SearchConsentVariant.MobileData, c.searchVariant)
-            c.searchTurnOn(useMobileData = true)
-            c.faceAnswer(false)
-            assertEquals(true, sink.searchCalls.single().allowMobileData)
-            assertEquals(listOf(AiMessage.Downloading), got)
-            job.cancel()
-        }
+    fun mobileDataChoice_isPassedToTheSink_andPicksTheSnackbar() = scope.runTest {
+        env = IndexEnvironment(unmetered = false)
+        val c = controller()
+        val got = mutableListOf<AiMessage>()
+        val job =
+            launch(UnconfinedTestDispatcher(testScheduler)) { c.messages.collect { got += it } }
+        c.openSearchSheet()
+        assertEquals(SearchConsentVariant.MobileData, c.searchVariant)
+        c.searchTurnOn(useMobileData = true)
+        c.faceAnswer(false)
+        assertEquals(true, sink.searchCalls.single().allowMobileData)
+        assertEquals(listOf(AiMessage.Queued), got)
+        job.cancel()
+    }
 
     @Test
     fun snackbarFollowsTheCondition() {
         val wifi = IndexEnvironment()
-        assertEquals(AiMessage.Downloading, messageAfterConsent(wifi, false, false))
+        assertEquals(AiMessage.Queued, messageAfterConsent(wifi, false, false))
         assertEquals(
             AiMessage.WaitsForWifi,
             messageAfterConsent(wifi.copy(unmetered = false), false, false),

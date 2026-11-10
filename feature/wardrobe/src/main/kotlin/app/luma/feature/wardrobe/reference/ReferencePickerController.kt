@@ -80,7 +80,9 @@ class ReferencePickerController(
             }
         }
         scope.launch {
-            env.references.observeSuggestions(ReferenceSlot.Face).collect { faces = it.take(FACE_SUGGESTIONS).toImmutableList() }
+            env.references.observeSuggestions(ReferenceSlot.Face).collect {
+                faces = it.take(FACE_SUGGESTIONS).toImmutableList()
+            }
         }
         scope.launch {
             env.references.observeReferences().collect { list ->
@@ -91,13 +93,15 @@ class ReferencePickerController(
     }
 
     private fun firstEmpty(list: List<ReferencePhoto>): ReferenceSlot =
-        ReferenceSlot.entries.firstOrNull { s -> list.none { it.slot == s } } ?: ReferenceSlot.FullBody
+        ReferenceSlot.entries.firstOrNull { s -> list.none { it.slot == s } }
+            ?: ReferenceSlot.FullBody
 
     fun photo(slot: ReferenceSlot): ReferencePhoto? = photos.firstOrNull { it.slot == slot }
 
     /** Suggestions need face grouping; without it the screen opens on the gallery browse. */
     val suggestionsAvailable: Boolean
-        get() = consent == FaceGroupingConsent.Granted && (fullBody.isNotEmpty() || faces.isNotEmpty())
+        get() =
+            consent == FaceGroupingConsent.Granted && (fullBody.isNotEmpty() || faces.isNotEmpty())
 
     /** Done is enabled once a usable full-body photo is chosen. */
     val canFinish: Boolean
@@ -113,7 +117,8 @@ class ReferencePickerController(
     fun chooseFromGallery() {
         val slot = target
         scope.launch {
-            val picked = env.pickers.pickPhotos(PickPurpose.Reference)?.firstOrNull() ?: return@launch
+            val picked =
+                env.pickers.pickPhotos(PickPurpose.Reference)?.firstOrNull() ?: return@launch
             import(slot, picked)
         }
     }
@@ -134,6 +139,7 @@ class ReferencePickerController(
 
     /**
      * "Crop to you": re-imports the same library photo cropped to the centre band.
+     *
      * TODO(design): replace with the crop editor once the picker gets one (no mock yet).
      */
     fun cropToYou(slot: ReferenceSlot) {
@@ -153,7 +159,9 @@ class ReferencePickerController(
         framingOpen = true
     }
 
-    /** An app-private capture URI for the system camera, or null (no camera; a message is shown). */
+    /**
+     * An app-private capture URI for the system camera, or null (no camera; a message is shown).
+     */
     suspend fun prepareCapture(): String? {
         val uri = env.pickers.newCaptureUri()
         if (uri == null) {
@@ -171,7 +179,8 @@ class ReferencePickerController(
         if (!success) return
         importing = slot
         scope.launch {
-            if (env.references.importCapture(uri, slot) is Outcome.Failure) messages.post("Couldn't use that photo. Try again.")
+            if (env.references.importCapture(uri, slot) is Outcome.Failure)
+                messages.post("Couldn't use that photo. Try again.")
             importing = null
         }
     }

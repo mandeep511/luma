@@ -91,8 +91,13 @@ fun SecretTextField(
             LumaText(
                 label,
                 style = LumaTheme.typography.caption,
-                color = if (error != null) colors.error else if (focused) colors.accent else colors.contentSecondary,
-                modifier = Modifier.padding(start = 12.dp).background(notchColor).padding(horizontal = 4.dp),
+                color =
+                    if (error != null) colors.error
+                    else if (focused) colors.accent else colors.contentSecondary,
+                modifier =
+                    Modifier.padding(start = 12.dp)
+                        .background(notchColor)
+                        .padding(horizontal = 4.dp),
             )
         }
         val below = error ?: helper

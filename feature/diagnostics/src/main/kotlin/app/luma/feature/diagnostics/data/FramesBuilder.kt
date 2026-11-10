@@ -16,12 +16,28 @@ import kotlinx.collections.immutable.toImmutableList
 /** Frames tab (diagnostics.md section 4.2). */
 object FramesBuilder {
     val Screens =
-        listOf("All", "DateScrub", "Folders", "Explore", "Search", "People", "Viewer", "Editor", "Wardrobe", "Sources", "Other")
+        listOf(
+            "All",
+            "DateScrub",
+            "Folders",
+            "Explore",
+            "Search",
+            "People",
+            "Viewer",
+            "Editor",
+            "Wardrobe",
+            "Sources",
+            "Other",
+        )
     val Modes = listOf("Scroll", "Fling", "Scrub", "Pinch", "Drag")
 
-    /** `screen == null` and `mode == null` mean "all". Diagnostics' own frames are always excluded. */
+    /**
+     * `screen == null` and `mode == null` mean "all". Diagnostics' own frames are always excluded.
+     */
     fun filter(screen: String?, mode: String?): LabelFilter = { l ->
-        Product(l) && (screen == null || l.getOrNull(0) == screen) && (mode == null || l.getOrNull(1) == mode)
+        Product(l) &&
+            (screen == null || l.getOrNull(0) == screen) &&
+            (mode == null || l.getOrNull(1) == mode)
     }
 
     fun distribution(c: BuildCtx, screen: String?, mode: String?): HistogramView {
@@ -37,10 +53,15 @@ object FramesBuilder {
         }
         val labels = ArrayList<String>(scheme.size)
         for (b in 0 until scheme.size) {
-            labels.add("${Fmt.msBare(scheme.lowerBound(b).toDouble())} to ${Fmt.ms(scheme.upperBound(b).toDouble())}")
+            labels.add(
+                "${Fmt.msBare(scheme.lowerBound(b).toDouble())} to ${Fmt.ms(scheme.upperBound(b).toDouble())}"
+            )
         }
         val deadline = c.deadlineUs
-        val over = h.counts.indices.filter { scheme.lowerBound(h.buckets[it]) >= deadline }.sumOf { h.counts[it] }
+        val over =
+            h.counts.indices
+                .filter { scheme.lowerBound(h.buckets[it]) >= deadline }
+                .sumOf { h.counts[it] }
         return HistogramView(
             gate = Gate.Open,
             counts = Series(counts),
@@ -91,16 +112,23 @@ object FramesBuilder {
         val segs =
             names.indices.map { i ->
                 val m = means[i] ?: 0.0
-                Seg(names[i], Fmt.ms(m), Fmt.coarse((m / total).toFloat()), emphasis = m == max && m > 0.0)
+                Seg(
+                    names[i],
+                    Fmt.ms(m),
+                    Fmt.coarse((m / total).toFloat()),
+                    emphasis = m == max && m > 0.0,
+                )
             }
         val jank = c.src.events(M.FRAME_JANK).takeLast(3).reversed()
-        val rows =
-            jank.map { e ->
-                val ctx = e.b.toInt()
-                val screen = Screens.getOrElse(ctx ushr 8) { "Other" }
-                val mode = (listOf("Idle", "Scroll", "Fling", "Scrub", "Pinch", "Drag", "Animating")).getOrElse(ctx and 0xFF) { "Idle" }
-                persistentListOf(Fmt.ago(nowMs, e.tsMs), "$screen, $mode", Fmt.ms(e.a.toDouble())).toImmutableList()
-            }
+        val rows = jank.map { e ->
+            val ctx = e.b.toInt()
+            val screen = Screens.getOrElse(ctx ushr 8) { "Other" }
+            val mode =
+                (listOf("Idle", "Scroll", "Fling", "Scrub", "Pinch", "Drag", "Animating"))
+                    .getOrElse(ctx and 0xFF) { "Idle" }
+            persistentListOf(Fmt.ago(nowMs, e.tsMs), "$screen, $mode", Fmt.ms(e.a.toDouble()))
+                .toImmutableList()
+        }
         return PhasesData(
             gate = Gate.Open,
             segs = segs.toImmutableList(),

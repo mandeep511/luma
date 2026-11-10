@@ -51,11 +51,29 @@ interface AiEnvironment {
 class FakeAiEnvironment(
     models: List<ModelRow> =
         listOf(
-            ModelRow("embed", "Photo understanding", "Finds photos by what they show", 190_000_000, ModelState.Ready),
+            ModelRow(
+                "embed",
+                "Photo understanding",
+                "Finds photos by what they show",
+                190_000_000,
+                ModelState.Ready,
+            ),
             ModelRow("text", "Text reading", "Reads words in photos", 62_000_000, ModelState.Ready),
-            ModelRow("objects", "Objects", "Finds things you touch in the viewer", 48_000_000, ModelState.Ready),
+            ModelRow(
+                "objects",
+                "Objects",
+                "Finds things you touch in the viewer",
+                48_000_000,
+                ModelState.Ready,
+            ),
             ModelRow("faces", "Faces", "Groups the same person", 91_000_000, ModelState.Ready),
-            ModelRow("cutout", "Cutouts", "Lifts clothes out of photos", 40_000_000, ModelState.Ready),
+            ModelRow(
+                "cutout",
+                "Cutouts",
+                "Lifts clothes out of photos",
+                40_000_000,
+                ModelState.Ready,
+            ),
         ),
     people: List<PersonOption> =
         listOf(PersonOption("1", "Asha"), PersonOption("2", "Rohan"), PersonOption("3", "Meera")),

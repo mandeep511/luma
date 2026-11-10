@@ -94,7 +94,14 @@ fun InvitationCallout(
     val colors = LumaTheme.colors
     val reduced = LumaTheme.motion.reduced
     val body = stringResource(R.string.onb_ai_invite_body)
-    val shape = remember(pointerFromEnd) { CalloutShape(InvitationCalloutDefaults.Radius, InvitationCalloutDefaults.Pointer, pointerFromEnd) }
+    val shape =
+        remember(pointerFromEnd) {
+            CalloutShape(
+                InvitationCalloutDefaults.Radius,
+                InvitationCalloutDefaults.Pointer,
+                pointerFromEnd,
+            )
+        }
     val edge = if (colors.isDark) colors.edgeHighlight else colors.divider
     val enter = remember { Animatable(0f) }
     val focus = remember { FocusRequester() }
@@ -120,7 +127,9 @@ fun InvitationCallout(
                 val t = enter.value
                 alpha = t
                 if (!reduced) {
-                    val s = InvitationCalloutDefaults.ENTER_SCALE + (1f - InvitationCalloutDefaults.ENTER_SCALE) * t
+                    val s =
+                        InvitationCalloutDefaults.ENTER_SCALE +
+                            (1f - InvitationCalloutDefaults.ENTER_SCALE) * t
                     scaleX = s
                     scaleY = s
                     transformOrigin = TransformOrigin(originX, 1f)
@@ -139,14 +148,20 @@ fun InvitationCallout(
             body,
             style = LumaTheme.typography.body,
             color = colors.content,
-            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 8.dp),
+            modifier =
+                Modifier.weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(end = 8.dp),
         )
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.End,
         ) {
             LumaButton(onClick = onNotNow, style = LumaButtonStyle.Text) {
-                LumaText(stringResource(R.string.onb_ai_invite_not_now), color = colors.contentSecondary)
+                LumaText(
+                    stringResource(R.string.onb_ai_invite_not_now),
+                    color = colors.contentSecondary,
+                )
             }
             LumaButton(onClick = onSetUp, style = LumaButtonStyle.Text) {
                 LumaText(
@@ -168,14 +183,21 @@ private class CalloutShape(
     private val pointer: Dp,
     private val pointerFromEnd: Dp,
 ) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
         with(density) {
             val r = radius.toPx()
             val half = pointer.toPx() * sqrt(2f) / 2f
             val cx =
                 if (layoutDirection == LayoutDirection.Ltr) size.width - pointerFromEnd.toPx()
                 else pointerFromEnd.toPx()
-            val bodyPath = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))) }
+            val bodyPath =
+                Path().apply {
+                    addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
+                }
             // Diamond centred on the bottom edge, nudged up so the tip sits a pointer-half below.
             val cy = size.height
             val diamond =

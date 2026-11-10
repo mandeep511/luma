@@ -10,16 +10,18 @@ import app.luma.core.model.NormRect as CoreRect
  * `EditRepository` persists) by node and parameter *name*, as docs/architecture/contracts.md asks.
  *
  * Geometry and adjust nodes map one to one. The shared model has no markup nodes yet, so markup
- * travels beside the shared recipe: [toCore] drops it and [fromCore] takes it back from the editor's
- * markup sidecar, keyed by [signature] of the shared nodes so a sidecar can never attach to a
- * different version (see `EditorDraftStore.loadMarkup`). When `:core:model` gains markup nodes, map
- * them here and retire the sidecar.
+ * travels beside the shared recipe: [toCore] drops it and [fromCore] takes it back from the
+ * editor's markup sidecar, keyed by [signature] of the shared nodes so a sidecar can never attach
+ * to a different version (see `EditorDraftStore.loadMarkup`). When `:core:model` gains markup
+ * nodes, map them here and retire the sidecar.
  */
 object CoreRecipeMapping {
     sealed interface Decoded {
         data class Ok(val recipe: EditRecipe) : Decoded
 
-        /** The recipe has a node this build can't apply; it must not be edited or partly applied. */
+        /**
+         * The recipe has a node this build can't apply; it must not be edited or partly applied.
+         */
         data class Unsupported(val op: String) : Decoded
     }
 

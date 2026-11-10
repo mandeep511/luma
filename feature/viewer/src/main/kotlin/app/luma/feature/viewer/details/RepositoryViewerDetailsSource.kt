@@ -13,6 +13,7 @@ import app.luma.core.model.Face
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FolderSummary
 import app.luma.core.model.IndexSpace
+import app.luma.core.model.MediaDetails as CatalogDetails
 import app.luma.core.model.MediaItem
 import app.luma.core.model.Person
 import app.luma.core.model.PersonId
@@ -36,7 +37,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import app.luma.core.model.MediaDetails as CatalogDetails
 
 /**
  * The story sheet over the shared contracts (docs/architecture/contracts.md): catalog + EXIF from
@@ -82,9 +82,10 @@ class RepositoryViewerDetailsSource(
                 if (consent != FaceGroupingConsent.Granted) {
                     flowOf(Faces(consent, emptyList(), emptyMap()))
                 } else {
-                    combine(people.observeFacesIn(id), people.observePeople(includeHidden = true)) {
-                        f,
-                        all ->
+                    combine(
+                        people.observeFacesIn(id),
+                        people.observePeople(includeHidden = true),
+                    ) { f, all ->
                         val wanted = f.mapNotNullTo(HashSet()) { it.personId }
                         Faces(
                             consent,

@@ -37,7 +37,12 @@ internal class MediaStoreWriter(private val context: Context) {
      * Inserts an `IS_PENDING = 1` image row. [relativePath] null or not writable for images (for
      * example another app's folder) falls back to `Pictures/Gallery/`.
      */
-    fun insertPending(displayName: String, mime: String, relativePath: String?, dateTakenMillis: Long?): Uri {
+    fun insertPending(
+        displayName: String,
+        mime: String,
+        relativePath: String?,
+        dateTakenMillis: Long?,
+    ): Uri {
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         fun values(path: String) =
             ContentValues().apply {
@@ -45,17 +50,25 @@ internal class MediaStoreWriter(private val context: Context) {
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, path)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-                if (dateTakenMillis != null) put(MediaStore.Images.ImageColumns.DATE_TAKEN, dateTakenMillis)
+                if (dateTakenMillis != null)
+                    put(MediaStore.Images.ImageColumns.DATE_TAKEN, dateTakenMillis)
             }
-        val preferred = relativePath?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.endsWith('/')) it else "$it/" }
+        val preferred =
+            relativePath
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { if (it.endsWith('/')) it else "$it/" }
         if (preferred != null) {
             try {
-                resolver.insert(collection, values(preferred))?.let { return it }
+                resolver.insert(collection, values(preferred))?.let {
+                    return it
+                }
             } catch (e: IllegalArgumentException) {
                 // Not a valid primary directory for images: fall through to the default.
             }
         }
-        return resolver.insert(collection, values(FALLBACK_PATH)) ?: throw IOException("MediaStore refused the copy")
+        return resolver.insert(collection, values(FALLBACK_PATH))
+            ?: throw IOException("MediaStore refused the copy")
     }
 
     fun write(uri: Uri, bitmap: Bitmap, format: ResolvedFormat, quality: Int) {
@@ -64,11 +77,16 @@ internal class MediaStoreWriter(private val context: Context) {
                 ResolvedFormat.Jpeg -> Bitmap.CompressFormat.JPEG
                 ResolvedFormat.Png -> Bitmap.CompressFormat.PNG
                 ResolvedFormat.Webp ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                        Bitmap.CompressFormat.WEBP_LOSSY
                     else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
             }
-        val stream = resolver.openOutputStream(uri, "w") ?: throw IOException("Can't write the copy")
-        stream.use { if (!bitmap.compress(compress, quality.coerceIn(1, 100), it)) throw IOException("Encoding failed") }
+        val stream =
+            resolver.openOutputStream(uri, "w") ?: throw IOException("Can't write the copy")
+        stream.use {
+            if (!bitmap.compress(compress, quality.coerceIn(1, 100), it))
+                throw IOException("Encoding failed")
+        }
     }
 
     /** Applies [policy] to the written copy, reading facts from [sourceUri]. */
@@ -81,7 +99,10 @@ internal class MediaStoreWriter(private val context: Context) {
             if (!policy.removeLocation) {
                 for (tag in LocationTags) src.getAttribute(tag)?.let { dst.setAttribute(tag, it) }
             }
-            dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+            dst.setAttribute(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL.toString(),
+            )
             dst.setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, width.toString())
             dst.setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, height.toString())
             dst.saveAttributes()
@@ -92,8 +113,10 @@ internal class MediaStoreWriter(private val context: Context) {
         // GPS is redacted from MediaStore reads unless the original is requested, which needs
         // ACCESS_MEDIA_LOCATION. Without it the copy simply has no location.
         val original =
-            if (wantLocation &&
-                context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (
+                wantLocation &&
+                    context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) ==
+                        PackageManager.PERMISSION_GRANTED
             ) {
                 runCatching { MediaStore.setRequireOriginal(uri) }.getOrNull()
             } else {
@@ -101,7 +124,9 @@ internal class MediaStoreWriter(private val context: Context) {
             }
         for (u in listOfNotNull(original, uri)) {
             try {
-                resolver.openInputStream(u)?.use { return ExifInterface(it) }
+                resolver.openInputStream(u)?.use {
+                    return ExifInterface(it)
+                }
             } catch (e: IOException) {
                 // Try the next form.
             } catch (e: SecurityException) {
@@ -117,7 +142,13 @@ internal class MediaStoreWriter(private val context: Context) {
      * Re-opens the copy and checks it decodes with the expected size and type, and (when HDR was
      * kept) that the gain map survived. A crop preview alone doesn't prove the file (spec).
      */
-    fun validate(uri: Uri, width: Int, height: Int, format: ResolvedFormat, expectHdr: Boolean): Boolean {
+    fun validate(
+        uri: Uri,
+        width: Int,
+        height: Int,
+        format: ResolvedFormat,
+        expectHdr: Boolean,
+    ): Boolean {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         val stream = resolver.openInputStream(uri) ?: return false
         stream.use { BitmapFactory.decodeStream(it, null, opts) }
@@ -140,7 +171,8 @@ internal class MediaStoreWriter(private val context: Context) {
     fun publish(uri: Uri): Long {
         val size = resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
         val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-        if (resolver.update(uri, values, null, null) <= 0) throw IOException("Couldn't publish the copy")
+        if (resolver.update(uri, values, null, null) <= 0)
+            throw IOException("Couldn't publish the copy")
         return size
     }
 

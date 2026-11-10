@@ -14,10 +14,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.preferences.SettingDescriptor
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
@@ -42,8 +45,6 @@ import app.luma.feature.settings.SettingsCopy
 import app.luma.feature.settings.ui.CustomRow
 import app.luma.feature.settings.ui.SettingChevron
 import app.luma.feature.settings.ui.SettingRow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -73,9 +74,19 @@ private val Rows =
         "storage.remove_models" to
             Row_(StorageCategory.Models, "Models", "Downloaded again when needed", "Remove"),
         "storage.clear_previews" to
-            Row_(StorageCategory.UnsavedPreviews, "Unsaved previews", "Previews you haven't saved", "Clear"),
+            Row_(
+                StorageCategory.UnsavedPreviews,
+                "Unsaved previews",
+                "Previews you haven't saved",
+                "Clear",
+            ),
         "storage.rebuild_index" to
-            Row_(StorageCategory.Index, "Search and face index", "Rebuilt from your photos", "Rebuild"),
+            Row_(
+                StorageCategory.Index,
+                "Search and face index",
+                "Rebuilt from your photos",
+                "Rebuild",
+            ),
     )
 
 /** Custom rows of Storage & cache, by registry id. */
@@ -84,22 +95,33 @@ internal val storageRows: Map<String, CustomRow> =
         "storage.clear_thumbs" to { d, c, _ -> StorageRow(d, c, Rows.getValue(d.id)) },
         "storage.remove_models" to { d, c, _ -> StorageRow(d, c, Rows.getValue(d.id)) },
         "storage.clear_previews" to { d, c, _ -> StorageRow(d, c, Rows.getValue(d.id)) },
-        "storage.rebuild_index" to { d, c, _ ->
-          Column {
-            StorageRow(d, c, Rows.getValue(d.id))
-            // No registry entries for these two: shown as plain rows after the last action.
-            StorageRow(
-                null,
-                c,
-                Row_(StorageCategory.SavedPreviews, "Saved previews", "Kept until you delete them in Wardrobe", null),
-            )
-            StorageRow(
-                null,
-                c,
-                Row_(StorageCategory.Diagnostics, "Diagnostics", "Never more than 8 MB", null),
-            )
-          }
-        },
+        "storage.rebuild_index" to
+            { d, c, _ ->
+                Column {
+                    StorageRow(d, c, Rows.getValue(d.id))
+                    // No registry entries for these two: shown as plain rows after the last action.
+                    StorageRow(
+                        null,
+                        c,
+                        Row_(
+                            StorageCategory.SavedPreviews,
+                            "Saved previews",
+                            "Kept until you delete them in Wardrobe",
+                            null,
+                        ),
+                    )
+                    StorageRow(
+                        null,
+                        c,
+                        Row_(
+                            StorageCategory.Diagnostics,
+                            "Diagnostics",
+                            "Never more than 8 MB",
+                            null,
+                        ),
+                    )
+                }
+            },
         "storage.empty_trash" to { d, c, _ -> TrashRow(d, c) },
     )
 
@@ -107,11 +129,12 @@ internal val storagePageBodies: Map<String, PageBody> =
     mapOf("storage" to { _, c, _ -> StorageHeader(c) })
 
 @Composable
-private fun sizeState(c: SettingsController, category: StorageCategory): State<Long?> =
-    remember(category) {
-        c.env.privacy.storage.map { it?.get(category) }.distinctUntilChanged()
+private fun sizeState(c: SettingsController, category: StorageCategory): State<Long?> {
+    val sizes = c.env.privacy.storage.collectAsStateWithLifecycle()
+    return remember(sizes, category) {
+        derivedStateOf(structuralEqualityPolicy()) { sizes.value?.get(category) }
     }
-        .collectAsState(c.env.privacy.storage.value?.get(category))
+}
 
 /** Title, the "photos aren't counted" lead and the stacked bar; triggers the measurement. */
 @Composable
@@ -146,7 +169,12 @@ private fun StorageHeader(c: SettingsController) {
                     StorageCategory.entries.forEachIndexed { i, cat ->
                         val w = size.width * (s[cat] / total)
                         if (w > gap) {
-                            drawRoundRect(colors[i], Offset(x, 0f), Size(w - gap, size.height), CornerRadius(2.dp.toPx()))
+                            drawRoundRect(
+                                colors[i],
+                                Offset(x, 0f),
+                                Size(w - gap, size.height),
+                                CornerRadius(2.dp.toPx()),
+                            )
                         }
                         x += w
                     }
@@ -195,7 +223,8 @@ private fun StorageRow(d: SettingDescriptor?, c: SettingsController, row: Row_) 
                                 c.scope.launch {
                                     val freed = c.runStorageAction(row.category)
                                     busy = false
-                                    if (row.category == StorageCategory.Index) c.message("Rebuilding the search index")
+                                    if (row.category == StorageCategory.Index)
+                                        c.message("Rebuilding the search index")
                                     else c.message("Cleared ${SettingsCopy.bytes(freed)}")
                                 }
                                 Unit
@@ -204,20 +233,28 @@ private fun StorageRow(d: SettingDescriptor?, c: SettingsController, row: Row_) 
                                 StorageCategory.Models ->
                                     c.confirm(
                                         title = "Remove downloaded models?",
-                                        body = "Search and faces stop working until the models download again.",
+                                        body =
+                                            "Search and faces stop working until the models download again.",
                                         confirmLabel = "Remove models",
-                                    ) { go() }
+                                    ) {
+                                        go()
+                                    }
                                 StorageCategory.Index ->
                                     c.confirm(
                                         title = "Rebuild the search index?",
-                                        body = "Gallery reads your photos again. This takes a while and waits for a charger.",
+                                        body =
+                                            "Gallery reads your photos again. This takes a while and waits for a charger.",
                                         confirmLabel = "Rebuild",
                                         destructive = false,
-                                    ) { go() }
+                                    ) {
+                                        go()
+                                    }
                                 else -> go()
                             }
                         },
-                        style = if (row.category == StorageCategory.Models) LumaButtonStyle.Destructive else LumaButtonStyle.Text,
+                        style =
+                            if (row.category == StorageCategory.Models) LumaButtonStyle.Destructive
+                            else LumaButtonStyle.Text,
                         size = LumaButtonSize.Compact,
                         enabled = size.value != null && !busy,
                     )
@@ -257,7 +294,8 @@ private fun TrashRow(d: SettingDescriptor, c: SettingsController) {
                         {
                             c.confirm(
                                 title = "Delete ${SettingsCopy.plural(items, "item")} permanently?",
-                                body = "This can't be undone. ${SettingsCopy.bytes(sizes?.trashBytes ?: 0L)} is freed.",
+                                body =
+                                    "This can't be undone. ${SettingsCopy.bytes(sizes?.trashBytes ?: 0L)} is freed.",
                                 confirmLabel = "Delete permanently",
                             ) {
                                 c.scope.launch {
@@ -298,7 +336,11 @@ internal fun StorageSummaryRow(c: SettingsController) {
                         var x = 0f
                         StorageCategory.entries.forEachIndexed { i, cat ->
                             val w = size.width * (s[cat] / total)
-                            drawRect(colors[i], Offset(x, 0f), Size((w - 1.dp.toPx()).coerceAtLeast(0f), size.height))
+                            drawRect(
+                                colors[i],
+                                Offset(x, 0f),
+                                Size((w - 1.dp.toPx()).coerceAtLeast(0f), size.height),
+                            )
                             x += w
                         }
                     }
@@ -307,4 +349,3 @@ internal fun StorageSummaryRow(c: SettingsController) {
         },
     )
 }
-

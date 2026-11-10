@@ -60,7 +60,8 @@ class SavedOutfitController(
     var items: ImmutableMap<WardrobeItemId, WardrobeItem> by mutableStateOf(persistentMapOf())
         private set
 
-    var tab: OutfitTab by mutableStateOf(if (showPreview) OutfitTab.AiPreview else OutfitTab.Collage)
+    var tab: OutfitTab by
+        mutableStateOf(if (showPreview) OutfitTab.AiPreview else OutfitTab.Collage)
         private set
 
     /** Newest linked preview, from the render store. */
@@ -73,7 +74,8 @@ class SavedOutfitController(
     var removed: UndoToken? by mutableStateOf(null)
         private set
 
-    val generation = GenerationController(env, scope, GenSubject.Outfit(id, "", emptyList()), messages)
+    val generation =
+        GenerationController(env, scope, GenSubject.Outfit(id, "", emptyList()), messages)
 
     init {
         scope.launch {
@@ -94,27 +96,35 @@ class SavedOutfitController(
                 .observeOutfit(id)
                 .map { it?.previews?.firstOrNull() }
                 .distinctUntilChanged()
-                .flatMapLatest { key -> if (key == null) flowOf(null) else env.renders.observe(key) }
+                .flatMapLatest { key ->
+                    if (key == null) flowOf(null) else env.renders.observe(key)
+                }
                 .collect { latest = it }
         }
         scope.launch { env.prefs.generationEnabled.collect { generationEnabled = it } }
         // A finished run lands on the AI preview tab once.
         scope.launch {
-            snapshotFlow { generation.run is RunState.Done }.distinctUntilChanged().collect { done ->
-                if (done) tab = OutfitTab.AiPreview
-            }
+            snapshotFlow { generation.run is RunState.Done }
+                .distinctUntilChanged()
+                .collect { done ->
+                    if (done) tab = OutfitTab.AiPreview
+                }
         }
     }
 
     private fun sync() {
         val o = outfit ?: return
-        generation.updateSubject(GenSubject.Outfit(o.id, o.name, o.pieces.mapNotNull { items[it.itemId] }))
+        generation.updateSubject(
+            GenSubject.Outfit(o.id, o.name, o.pieces.mapNotNull { items[it.itemId] })
+        )
     }
 
     val pieceItems: List<WardrobeItem>
         get() = outfit?.pieces?.mapNotNull { items[it.itemId] }.orEmpty()
 
-    /** The preview on screen: a run that just finished (with its reveal), else the newest saved one. */
+    /**
+     * The preview on screen: a run that just finished (with its reveal), else the newest saved one.
+     */
     val shown: GenerationResult?
         get() = (generation.run as? RunState.Done)?.result ?: latest
 
@@ -135,7 +145,8 @@ class SavedOutfitController(
     fun referenceLine(r: GenerationResult): String? {
         val rev = r.record.referenceRevision ?: return null
         val current = generation.references.firstOrNull { it.slot == ReferenceSlot.FullBody }
-        return if (current != null && current.revision == rev) "On you · reference from ${WardrobeFormat.date(current.updatedAtMillis)}"
+        return if (current != null && current.revision == rev)
+            "On you · reference from ${WardrobeFormat.date(current.updatedAtMillis)}"
         else null
     }
 
@@ -147,7 +158,7 @@ class SavedOutfitController(
 
     /** "Redo with current": the choice sheet with the current reference included. */
     fun redoWithCurrent() {
-        generation.setInclude(true)
+        generation.updateInclude(true)
         generation.openChoice()
     }
 

@@ -45,7 +45,9 @@ fun WardrobeScaffold(
             LumaTopAppBar(title = title, onBack = onBack, subtitle = subtitle, actions = actions)
             Column(Modifier.weight(1f).fillMaxWidth(), content = content)
             if (bottomBar != null) {
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) { bottomBar() }
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 8.dp)) {
+                    bottomBar()
+                }
             }
         }
         LumaSnackbarHost(

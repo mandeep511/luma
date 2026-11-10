@@ -1,6 +1,6 @@
 # ML runtime (`:core:ml-scheduler`, `:core:ml`)
 
-Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as §). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Status: written, not yet compiled, run or benchmarked. Every number is a target or a prior.
+Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as §). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Historical wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Runtime modules are integrated and earlier scheduler/host tests passed; current image-result publication awaits independent validation. Real model inference and physical performance remain unqualified. Every performance number is a target or prior.
 
 ## 1. What it does
 It runs every on-device model (EmbeddingGemma 2, YOLO26n, YuNet, ArcFace, EdgeTAM, BiRefNet_lite, MagicTouch) behind one scheduler in a separate `:ml` process. It sits above the kernel and makes sure inference never costs a frame (I1). Interactive work waits at most one bounded quantum (I2). No work is done twice and none is lost (I3). The gallery works with zero models (I5).
@@ -12,6 +12,7 @@ It runs every on-device model (EmbeddingGemma 2, YOLO26n, YuNet, ArcFace, EdgeTA
 | `MlTask`, `MlResult`, `Partial`, `Hint`, `SupersessionKey`, value types | `api/Ml.kt`, `api/Types.kt` |
 | `MlControl`: UI signals, `forget`, `setHidden`, pause, policy, bulk windows | `api/Control.kt` |
 | Runtime (Conductor host, implements both) `MlRuntime` | `ml-scheduler/.../scheduler/MlRuntime.kt` |
+| `Ml.imageVectorPage(cursor)`; bounded committed-vector replay | `api/ImageVectors.kt`, `MlHost`, `MlClient`, `LocalMlConnection` |
 | UI-process client `MlClient`, `MlConnection`, `AssetRefResolver`, DI `MlProviders` | `core/ml/.../client/` |
 | `:ml` service `MlService` + `MlBinder` (AIDL), graph `MlHost` | `core/ml/.../service/`, `src/main/aidl/` |
 | `IndexScheduler`, `IndexWorker`, `ModelDownloadWorker`, `FinishNowService.start` | `core/ml/.../work/`, `service/` |
@@ -42,7 +43,12 @@ IndexWorker / FinishNowService ─── |  bulk streams (one per DAG node) ─�
 
 ## 4. Decisions & why
 
+- **Committed image publication:** the UI pulls up to 32 256-D vectors from completed current-model ledger rows, ordered by `(payload_ref, asset_id)`. WAL append/fsync alone never certifies a result. The index read also caps the newest row at that completion's WAL end; hidden/dead rows remain masked. The cursor advances over masked rows, avoiding an endless retry of invisible media.
+- **Replay:** Binder/local transports share this page contract (wire version 3). Null means temporarily unavailable or consent disabled, not successful completion. CoreMlGateway polls idle pages once per second and uses a rendezvous flow; collection/consent restart replays from zero. A transport handoff is not a catalog acknowledgement, so process death cannot lose a committed page.
+- **Catalog acceptance:** MlResultsBridge rechecks understanding consent, exact current source revision, photo kind and visibility inside its write transaction. A malformed, stale, hidden, deleted or wrong-model result is dropped. Revocation before commit rolls back the page. Identity (`model:revision`) in existing `kv_state` is committed with the vector; identical replay leaves sequence unchanged, while a new revision forces replacement. Deletion cleanup runs from media invalidations with indexed 32-key pages; no full identity list or schema change.
+- **Model gate:** this connects real inference output but does not supply weights. Download/verify the pinned Semantic artifact separately from the unpinned detector dependency, then validate physical inference/search and model quality. No production fake vectors or fallback model are used.
 - **Indexing consent status:** `MlIndexingStatusSource` observes `SettingKeys.AiUnderstandEnabled` through `SettingsStore` independently of People consent. Visual/Text/Provenance coverage requires understanding; Faces coverage requires granted People consent. Status aggregates only enabled spaces: Faces-only indexing remains active when understanding is off, and declined/unanswered Faces cannot turn understanding off. With no enabled spaces the idle fallback waits for consent; otherwise it keeps the charger fallback. Explicit runtime phase/wait reasons win; enabled-space counts and the distinct, 250 ms throttle stay unchanged. This adapter never clears stored analysis or changes scheduler policy.
+- **Image lifecycle:** catalog search eligibility joins the visible photo, stored vector model and exact `model:revision` identity. A changed source is excluded immediately, including example-image lookup, until current inference is published. Legacy identityless vectors fail closed and require reindexing. Ranked candidates are rechecked in bounded database batches to close asynchronous Room invalidation timing. The sequence high water lives in `kv_state` (`ml.image.sequence`) in the vector write transaction; deletion to zero, model replacement and catalog reopen cannot rewind it. Per-media identity pruning never deletes that global key.
 | Decision | Why | Rejected |
 |---|---|---|
 | Separate `:ml` process (D1), in-process switch `MlProcessMode` | A model crash or LMK kill never takes down the UI | Single process by default |
@@ -92,3 +98,15 @@ See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
 | `core/ml/src/test/.../VectorIndexTest.kt`, `models/ModelsTest.kt` | Three-stage recall, exact filters, WAL truncation, masks across restarts; YuNet decode and NMS, Umeyama, pack verification |
 
 Run: `./gradlew :core:ml-scheduler:test :core:ml:testDebugUnitTest`. All tests use the `fake/` harness (`Burner.Delay` for virtual time, `Burner.Spin` for real load on a device) and run without a phone.
+
+## Integration update (9 October 2026)
+
+App includes ml-scheduler; module service/FGS declarations merge into the manifest. LumaApplication returns before UI setup in :ml. CoreMlGateway uses core.ml.api task types, plural detect kinds and Vector.toFloatArray; runtime phases and pause/resume/finish-now controls now map to real APIs. CatalogAssetRefResolver supplies bounded catalog metadata, omitting inaccessible/hidden rows. Enqueue pages 256 IDs at a time and requires AI consent; no unsupported OCR space is falsely queued. Results streaming, region/garment embeddings, scheduler consent policy and model downloads still need end-to-end wiring.
+Consent integration: CoreMlGateway continuously forwards the understanding/face switches and charger/battery/speculation policy. Enabling an analysis space seeds its library work; changing settings cancels that seeding pass. Runtime consent suppresses durable work, cancels revoked stream jobs at their next bounded quantum boundary, and releases leases for later re-consent. Android persists policy before acknowledging changes and loads it before starting recovered work; absent consent fails closed. Wire policy is version 2. Regression tests cover withdrawal with an open window, independent face-stream suppression, and policy round-trip. Device verification remains required.
+
+Validation: source wiring applied; awaiting first full assembleDebug and device checks. No performance targets are claimed as measured.
+
+Compiler fixes: the model catalog KDoc now avoids a nested comment opener; the object-digest sort reads its lambda item; MagicTouch uses MediaPipe 1.1's InteractiveSegmenterLegacy API (the existing model-compatible path, verified against the resolved AAR). Room emitted the ML v1 schema and catalog v2 schema. Vendor-model behavior still requires device verification.
+
+
+Integration validation fixes (10 October 2026): bulk and fingerprint loops retry after the durable lease horizon when no work is immediately claimable, so crash recovery progresses without a new enqueue. Conductor gives resumed producers one control turn before selecting bulk work, preserving weighted fairness after batch-cap replies. Binder and local consent-policy updates await host initialization before applying the new policy, preventing persisted startup policy from overwriting withdrawal. Scheduler simulations cover lease recovery, weighted streams, and separate face withdrawal/re-consent; face fixtures include the face embedding consumer so detection is actually seeded.

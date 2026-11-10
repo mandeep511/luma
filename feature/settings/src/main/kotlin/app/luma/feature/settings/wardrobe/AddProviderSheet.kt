@@ -17,7 +17,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,14 +190,21 @@ suspend fun SettingsController.probe(id: String, check: CheckSequenceState, addr
     check.passed = report.passed
 }
 
-/** Per-provider switches the generation service reads from settings (not part of ProviderConfig). */
+/**
+ * Per-provider switches the generation service reads from settings (not part of ProviderConfig).
+ */
 suspend fun SettingsController.persistFlags(id: String, st: AddProviderState) {
     env.store.set(ProviderKeys.of(id, SettingKeys.ProviderEdits), st.edits)
     env.store.set(ProviderKeys.of(id, SettingKeys.ProviderSeveral), st.several)
-    env.store.set(ProviderKeys.of(id, SettingKeys.ProviderCleartextOk), st.addressClass == AddressClass.Lan && st.lanConfirmed)
+    env.store.set(
+        ProviderKeys.of(id, SettingKeys.ProviderCleartextOk),
+        st.addressClass == AddressClass.Lan && st.lanConfirmed,
+    )
 }
 
-/** Opens the Add provider sheet. A draft made by Test is removed again if the sheet is dismissed. */
+/**
+ * Opens the Add provider sheet. A draft made by Test is removed again if the sheet is dismissed.
+ */
 fun SettingsController.openAddProvider() {
     val st = AddProviderState()
     showSheet("Add provider") { _ ->
@@ -234,7 +240,10 @@ private fun AddProviderContent(st: AddProviderState, c: SettingsController) {
         val note = schemaNote(st.format)
         Column(
             Modifier.fillMaxWidth()
-                .background(colors.accentContainer, androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                .background(
+                    colors.accentContainer,
+                    androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                )
                 .padding(12.dp)
         ) {
             LumaText(note.text, style = LumaTheme.typography.body, color = colors.content)
@@ -242,14 +251,31 @@ private fun AddProviderContent(st: AddProviderState, c: SettingsController) {
         }
         if (st.format == ApiFormat.OpenAiCompatible) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LumaFilterChip("OpenAI", !st.own, { st.own = false; st.invalidate() })
-                LumaFilterChip("My own server", st.own, { st.own = true; st.invalidate() })
+                LumaFilterChip(
+                    "OpenAI",
+                    !st.own,
+                    {
+                        st.own = false
+                        st.invalidate()
+                    },
+                )
+                LumaFilterChip(
+                    "My own server",
+                    st.own,
+                    {
+                        st.own = true
+                        st.invalidate()
+                    },
+                )
             }
         }
         if (!st.isPreset) {
             LumaTextField(
                 st.name,
-                { st.name = it; st.invalidate() },
+                {
+                    st.name = it
+                    st.invalidate()
+                },
                 "Name",
                 Modifier.fillMaxWidth(),
                 notchColor = colors.surfaceOverlay,
@@ -258,7 +284,10 @@ private fun AddProviderContent(st: AddProviderState, c: SettingsController) {
         val cls = st.addressClass
         LumaTextField(
             value = st.effectiveAddress,
-            onValueChange = { st.address = it; st.invalidate() },
+            onValueChange = {
+                st.address = it
+                st.invalidate()
+            },
             label = "Address",
             modifier = Modifier.fillMaxWidth(),
             enabled = !st.isPreset,
@@ -270,7 +299,10 @@ private fun AddProviderContent(st: AddProviderState, c: SettingsController) {
         if (cls == AddressClass.Lan) LanConfirmation(st)
         SecretTextField(
             value = st.key,
-            onValueChange = { st.key = it; st.invalidate() },
+            onValueChange = {
+                st.key = it
+                st.invalidate()
+            },
             label = if (NetworkPolicy.keyOptional(cls)) "API key (optional)" else "API key",
             show = st.showKey,
             onToggleShow = { st.showKey = !st.showKey },
@@ -336,7 +368,10 @@ private fun LanConfirmation(st: AddProviderState) {
     val colors = LumaTheme.colors
     Column(
         Modifier.fillMaxWidth()
-            .background(colors.accentContainer, androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(
+                colors.accentContainer,
+                androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            )
             .padding(12.dp)
     ) {
         LumaText(

@@ -24,37 +24,42 @@ import app.luma.feature.settings.ui.SettingRow
 internal val aboutRows: Map<String, CustomRow> =
     mapOf<String, CustomRow>(
         "about.version" to { d, c, _ -> VersionRow(d.label, c) },
-        "about.labs" to { d, c, _ ->
-            val on by c.labsEnabled.collectAsState()
-            if (on) LinkSettingRow(d, c)
-        },
-        "about.reset_all" to { d, c, a ->
-            CommandRow(
-                d,
-                c,
-                a,
-                subtitleOverride = "Photos, folders, people, providers and your reference stay",
-                onClick = {
-                    val n = c.env.store.changed.value.size
-                    if (n == 0) c.message("Everything is how Gallery set it up.") else confirmResetAll(c, n)
-                },
-            )
-        },
-        "labs.diagnostics" to { d, c, a ->
-            CommandRow(d, c, a, onClick = { c.env.about.openDiagnostics() }, chevron = true)
-        },
-        "labs.hide" to { d, c, a ->
-            CommandRow(
-                d,
-                c,
-                a,
-                onClick = {
-                    c.set(InternalKeys.LabsEnabled, false)
-                    c.back()
-                    c.message("Labs hidden")
-                },
-            )
-        },
+        "about.labs" to
+            { d, c, _ ->
+                val on by c.labsEnabled.collectAsState()
+                if (on) LinkSettingRow(d, c)
+            },
+        "about.reset_all" to
+            { d, c, a ->
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    subtitleOverride = "Photos, folders, people, providers and your reference stay",
+                    onClick = {
+                        val n = c.env.store.changed.value.size
+                        if (n == 0) c.message("Everything is how Gallery set it up.")
+                        else confirmResetAll(c, n)
+                    },
+                )
+            },
+        "labs.diagnostics" to
+            { d, c, a ->
+                CommandRow(d, c, a, onClick = { c.env.about.openDiagnostics() }, chevron = true)
+            },
+        "labs.hide" to
+            { d, c, a ->
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = {
+                        c.set(InternalKeys.LabsEnabled, false)
+                        c.back()
+                        c.message("Labs hidden")
+                    },
+                )
+            },
     )
 
 /** Custom page bodies, by page id. */

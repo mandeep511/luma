@@ -88,3 +88,12 @@ See [WIRING.md](../../feature/folders/WIRING.md): nav entries, required bindings
 | `FoldersScreenTest` | light/dark/expanded snapshots, recomposition scope, empty and unavailable states |
 | `ChildScreensTest` | folder detail (selection, trash, move flow, edge states), Recently deleted, Sources |
 | `Fakes.kt` | in-memory repos, scripted consent, solid-colour thumbnails |
+
+## Integration update (9 October 2026)
+
+App registers folder detail, collections, recently deleted and Sources routes with Back and media callbacks; Folders uses its own dock slot. Expanded roots use the app-owned navigation rail. NoFileActivitySource remains necessary because no public ledger read/resume API exists; there is no duplicate core/data binding to replace yet.
+Validation: source wiring applied; awaiting first full assembleDebug and device checks. No performance targets are claimed as measured.
+
+ViewModels with additional action interfaces declare Metro binding<ViewModel>() explicitly; annotated status text imports its Compose builder extension.
+
+FolderDetailViewModel exposes updateSort as its user command; this avoids the observable sort property setter signature.

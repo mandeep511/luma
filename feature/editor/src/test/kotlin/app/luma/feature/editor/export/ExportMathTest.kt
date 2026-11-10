@@ -25,14 +25,26 @@ class ExportMathTest {
         val s = ExportMath.capForMemory(IntSize2(16000, 12000), budget, hdr = false)
         assertTrue(s.pixels * 4 + ExportMath.OVERHEAD_BYTES <= budget)
         assertEquals(16000f / 12000f, s.width.toFloat() / s.height, 0.01f)
-        assertEquals(IntSize2(1000, 800), ExportMath.capForMemory(IntSize2(1000, 800), budget, hdr = true))
+        assertEquals(
+            IntSize2(1000, 800),
+            ExportMath.capForMemory(IntSize2(1000, 800), budget, hdr = true),
+        )
     }
 
     @Test
     fun formatsResolveToPlatformEncoders() {
-        assertEquals(ResolvedFormat.Jpeg, ExportMath.resolveFormat(ExportFormat.Original, "image/heic"))
-        assertEquals(ResolvedFormat.Png, ExportMath.resolveFormat(ExportFormat.Original, "image/png"))
-        assertEquals(ResolvedFormat.Webp, ExportMath.resolveFormat(ExportFormat.Original, "image/webp"))
+        assertEquals(
+            ResolvedFormat.Jpeg,
+            ExportMath.resolveFormat(ExportFormat.Original, "image/heic"),
+        )
+        assertEquals(
+            ResolvedFormat.Png,
+            ExportMath.resolveFormat(ExportFormat.Original, "image/png"),
+        )
+        assertEquals(
+            ResolvedFormat.Webp,
+            ExportMath.resolveFormat(ExportFormat.Original, "image/webp"),
+        )
         assertEquals(ResolvedFormat.Jpeg, ExportMath.resolveFormat(ExportFormat.Heif, "image/jpeg"))
         assertEquals("IMG_1-edited.png", ExportMath.displayName("IMG_1.jpg", ResolvedFormat.Png))
     }

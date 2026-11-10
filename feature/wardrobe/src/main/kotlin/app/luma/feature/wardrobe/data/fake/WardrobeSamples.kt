@@ -91,7 +91,15 @@ object WardrobeSamples {
             item(5, "Black tee", GarmentCategory.TShirt, 0xFF1E1E1E, 4, 105),
             item(6, "White sneakers", GarmentCategory.Sneakers, 0xFFF2F2F0, 6, 106),
             item(7, "Ivory kurta", GarmentCategory.Kurta, 0xFFEDE4D0, 2, 107),
-            item(8, "Rust dupatta", GarmentCategory.Dupatta, 0xFFB5523B, 1, 108, Ownership.Borrowed),
+            item(
+                8,
+                "Rust dupatta",
+                GarmentCategory.Dupatta,
+                0xFFB5523B,
+                1,
+                108,
+                Ownership.Borrowed,
+            ),
             item(9, "Grey blazer", GarmentCategory.Blazer, 0xFF8C8C88, 1, 109, Ownership.Retired),
         )
 
@@ -118,7 +126,12 @@ object WardrobeSamples {
         }
     }
 
-    private fun candidate(id: Long, media: Long, category: GarmentCategory?, suggested: Long? = null) =
+    private fun candidate(
+        id: Long,
+        media: Long,
+        category: GarmentCategory?,
+        suggested: Long? = null,
+    ) =
         GarmentObservation(
             ObservationId(id),
             MediaId(media),
@@ -203,10 +216,13 @@ object WardrobeSamples {
             updatedAtMillis = REFERENCE_DAY,
         )
 
-    /** Checks for an imported photo that is usable but dim ("Try a brighter photo", "Use anyway"). */
+    /**
+     * Checks for an imported photo that is usable but dim ("Try a brighter photo", "Use anyway").
+     */
     val dimChecks: List<ReferenceCheckResult> =
         ReferenceCheck.entries.map {
-            if (it == ReferenceCheck.Lighting) ReferenceCheckResult(it, false, "Try a brighter photo")
+            if (it == ReferenceCheck.Lighting)
+                ReferenceCheckResult(it, false, "Try a brighter photo")
             else ReferenceCheckResult(it, true, null)
         }
 
@@ -214,18 +230,54 @@ object WardrobeSamples {
         when (slot) {
             ReferenceSlot.FullBody ->
                 listOf(
-                    ReferenceSuggestion(MediaId(301), "content://sample/301", 1, slot, "Full body · facing camera · well lit · Aug 2026"),
-                    ReferenceSuggestion(MediaId(302), "content://sample/302", 1, slot, "Full body · even light · Jul 2026"),
-                    ReferenceSuggestion(MediaId(303), "content://sample/303", 1, slot, "Full body · one person · May 2026"),
+                    ReferenceSuggestion(
+                        MediaId(301),
+                        "content://sample/301",
+                        1,
+                        slot,
+                        "Full body · facing camera · well lit · Aug 2026",
+                    ),
+                    ReferenceSuggestion(
+                        MediaId(302),
+                        "content://sample/302",
+                        1,
+                        slot,
+                        "Full body · even light · Jul 2026",
+                    ),
+                    ReferenceSuggestion(
+                        MediaId(303),
+                        "content://sample/303",
+                        1,
+                        slot,
+                        "Full body · one person · May 2026",
+                    ),
                 )
             ReferenceSlot.Face ->
                 listOf(
-                    ReferenceSuggestion(MediaId(311), "content://sample/311", 1, slot, "Face · sharp · facing camera · Aug 2026"),
-                    ReferenceSuggestion(MediaId(312), "content://sample/312", 1, slot, "Face · window light · Jun 2026"),
+                    ReferenceSuggestion(
+                        MediaId(311),
+                        "content://sample/311",
+                        1,
+                        slot,
+                        "Face · sharp · facing camera · Aug 2026",
+                    ),
+                    ReferenceSuggestion(
+                        MediaId(312),
+                        "content://sample/312",
+                        1,
+                        slot,
+                        "Face · window light · Jun 2026",
+                    ),
                 )
             ReferenceSlot.SecondAngle ->
                 listOf(
-                    ReferenceSuggestion(MediaId(321), "content://sample/321", 1, slot, "Side angle · head to feet · Aug 2026"),
+                    ReferenceSuggestion(
+                        MediaId(321),
+                        "content://sample/321",
+                        1,
+                        slot,
+                        "Side angle · head to feet · Aug 2026",
+                    )
                 )
         }
 

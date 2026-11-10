@@ -110,9 +110,9 @@ object ConnectionReports {
  * [WardrobeEnvironment] over the real contracts. Not Metro-injected (see WIRING.md): `:app` builds
  * it with the injected services and passes it to `SettingsEnvironment`.
  *
- * Source of truth for provider configuration is [GenerationService] (name, address, model,
- * enabled, cap, order). The extra per-provider switches (`provider.<id>.cleartext_ok`, `trust_ca`,
- * `edits`, `several`) are plain settings the service implementation reads from `SettingsStore`.
+ * Source of truth for provider configuration is [GenerationService] (name, address, model, enabled,
+ * cap, order). The extra per-provider switches (`provider.<id>.cleartext_ok`, `trust_ca`, `edits`,
+ * `several`) are plain settings the service implementation reads from `SettingsStore`.
  */
 class GenerationServiceWardrobe(
     private val generation: GenerationService,
@@ -121,7 +121,9 @@ class GenerationServiceWardrobe(
     override val onDeviceEligible: Boolean,
     private val onPickReference: (ReferenceSlot) -> Unit,
     private val onOpenUrl: (String) -> Unit,
-    /** Month activity (rows and "on you" count) comes from the generation log; null until it exists. */
+    /**
+     * Month activity (rows and "on you" count) comes from the generation log; null until it exists.
+     */
     activity: StateFlow<ImmutableList<ActivityRow>>? = null,
     previewsOnYou: StateFlow<Int>? = null,
 ) : WardrobeEnvironment {
@@ -132,10 +134,13 @@ class GenerationServiceWardrobe(
     override val providers: StateFlow<ImmutableList<ProviderRow>> =
         combine(generation.observeProviders(), generation.observeHealth()) { list, health ->
                 configs.clear()
-                list.sortedBy { it.order }.map { cfg ->
-                    configs[cfg.id.value] = cfg
-                    cfg.toRow(health[cfg.id])
-                }.toImmutableList()
+                list
+                    .sortedBy { it.order }
+                    .map { cfg ->
+                        configs[cfg.id.value] = cfg
+                        cfg.toRow(health[cfg.id])
+                    }
+                    .toImmutableList()
             }
             .stateIn(scope, SharingStarted.Eagerly, persistentListOf())
 
@@ -155,7 +160,9 @@ class GenerationServiceWardrobe(
             .stateIn(
                 scope,
                 SharingStarted.Eagerly,
-                ReferenceSlot.entries.map { ReferenceSlotRow(it, false, null, null) }.toImmutableList(),
+                ReferenceSlot.entries
+                    .map { ReferenceSlotRow(it, false, null, null) }
+                    .toImmutableList(),
             )
 
     private fun ReferencePhoto?.toRow(slot: ReferenceSlot): ReferenceSlotRow =
@@ -185,7 +192,8 @@ class GenerationServiceWardrobe(
             when {
                 !enabled -> ProviderStatus.Off to "Off"
                 health == null || health.state == ProviderHealthState.Unverified ->
-                    ProviderStatus.Ready to listOfNotNull(model, "Not tested yet").joinToString(" · ")
+                    ProviderStatus.Ready to
+                        listOfNotNull(model, "Not tested yet").joinToString(" · ")
                 health.state == ProviderHealthState.Ok ->
                     ProviderStatus.Ready to
                         listOfNotNull(model, "Ready", health.detail).joinToString(" · ")
@@ -293,7 +301,10 @@ class GenerationServiceWardrobe(
                     ModelOption(
                         id = m.id.value,
                         name = m.displayName,
-                        price = m.pricePerImage?.let { "$" + "%.2f".format(java.util.Locale.US, it.micros / 1e6) },
+                        price =
+                            m.pricePerImage?.let {
+                                "$" + "%.2f".format(java.util.Locale.US, it.micros / 1e6)
+                            },
                         timeLabel = null,
                         editsImages = m.capabilities.imageEdit,
                         severalImages = m.capabilities.maxReferenceImages > 1,

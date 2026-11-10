@@ -32,7 +32,12 @@ object CustomRows {
         appearanceRows + libraryRows + aiRows + wardrobeRows + privacyRows + aboutRows
 
     val pageBodies: Map<String, PageBody> =
-        libraryPageBodies + aiPageBodies + wardrobePageBodies + privacyPageBodies + aboutPageBodies + changedPageBodies
+        libraryPageBodies +
+            aiPageBodies +
+            wardrobePageBodies +
+            privacyPageBodies +
+            aboutPageBodies +
+            changedPageBodies
 
     fun contentType(d: SettingDescriptor): Any = if (d.id in rows) d.id else d.type
 

@@ -42,7 +42,9 @@ class FakeReferencePhotoStore(
     /** When true, the next import is blocked (no person found). */
     var nextBlocked: Boolean = false
 
-    /** Every `openForGeneration` call, so tests can assert the reference is read only when included. */
+    /**
+     * Every `openForGeneration` call, so tests can assert the reference is read only when included.
+     */
     val opened = ArrayList<ReferencePhotoId>()
 
     /** Replaces the stored photos (tests and screenshots). */
@@ -85,30 +87,42 @@ class FakeReferencePhotoStore(
         crop: NormBox?,
     ): Outcome<ReferencePhotoId> = Outcome.Success(put(slot))
 
-    override suspend fun importCapture(captureUri: String, slot: ReferenceSlot): Outcome<ReferencePhotoId> =
-        Outcome.Success(put(slot))
+    override suspend fun importCapture(
+        captureUri: String,
+        slot: ReferenceSlot,
+    ): Outcome<ReferencePhotoId> = Outcome.Success(put(slot))
 
     override suspend fun recheck(id: ReferencePhotoId): Outcome<Unit> {
         photos.update { list -> list.map { if (it.id == id) it.copy(stale = false) else it } }
         return Outcome.Success(Unit)
     }
 
-    override suspend fun remove(id: ReferencePhotoId, alsoDeletePreviews: Boolean): Outcome<UndoToken> {
-        val photo = photos.value.firstOrNull { it.id == id } ?: return Outcome.Failure(LumaError.NotFound)
+    override suspend fun remove(
+        id: ReferencePhotoId,
+        alsoDeletePreviews: Boolean,
+    ): Outcome<UndoToken> {
+        val photo =
+            photos.value.firstOrNull { it.id == id } ?: return Outcome.Failure(LumaError.NotFound)
         photos.update { list -> list.filter { it.id != id } }
         synchronized(removed) { removed[id.value] = photo }
         return Outcome.Success(UndoToken(id.value))
     }
 
     override suspend fun undoRemove(token: UndoToken): Outcome<Unit> {
-        val photo = synchronized(removed) { removed.remove(token.value) } ?: return Outcome.Failure(LumaError.NotFound)
+        val photo =
+            synchronized(removed) { removed.remove(token.value) }
+                ?: return Outcome.Failure(LumaError.NotFound)
         photos.update { list -> list.filter { it.slot != photo.slot } + photo }
         return Outcome.Success(Unit)
     }
 
-    override suspend fun openForGeneration(id: ReferencePhotoId, revision: Long): Outcome<ByteArray> {
-        val photo = photos.value.firstOrNull { it.id == id && it.revision == revision }
-            ?: return Outcome.Failure(LumaError.NotFound)
+    override suspend fun openForGeneration(
+        id: ReferencePhotoId,
+        revision: Long,
+    ): Outcome<ByteArray> {
+        val photo =
+            photos.value.firstOrNull { it.id == id && it.revision == revision }
+                ?: return Outcome.Failure(LumaError.NotFound)
         opened += photo.id
         return Outcome.Success(ByteArray(0))
     }

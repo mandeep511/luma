@@ -39,7 +39,8 @@ private const val MONTH_MILLIS = 30L * 86_400_000L
  *
  * - No full-body photo: None (the face close-up alone can't make an "on you" preview).
  * - A blocked full-body photo (no person, unusably small): Unavailable, "Add it again".
- * - Stale (store flag, or older than [updateAfterMonths]; 0 = never) or a failed check: NeedsUpdate.
+ * - Stale (store flag, or older than [updateAfterMonths]; 0 = never) or a failed check:
+ *   NeedsUpdate.
  * - [sending] while the request uploads it; [unsupported] when the chosen model can't take it.
  */
 fun referenceUi(

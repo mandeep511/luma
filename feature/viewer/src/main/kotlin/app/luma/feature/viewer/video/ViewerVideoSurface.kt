@@ -88,6 +88,7 @@ fun ViewerVideoSurface(
  * frame. TextureView draws in the view hierarchy and follows every transform; the cost (one extra
  * GPU copy per frame) is fine for a single visible clip.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun ActiveSurface(item: MediaItem, player: ViewerPlaybackState) {
     val exo = (player as? ViewerPlayer)?.surfacePlayer ?: return

@@ -41,10 +41,15 @@ class GenerationControllerTest {
     @After fun tearDown() = scope.cancel()
 
     private fun outfitSubject(env: InMemoryWardrobeEnvironment) =
-        GenSubject.Outfit(WardrobeSamples.BeachEvening, "Beach evening", WardrobeSamples.items.take(3))
+        GenSubject.Outfit(
+            WardrobeSamples.BeachEvening,
+            "Beach evening",
+            WardrobeSamples.items.take(3),
+        )
 
-    private fun controller(env: InMemoryWardrobeEnvironment = InMemoryWardrobeEnvironment.sample()) =
-        env to GenerationController(env, scope, outfitSubject(env))
+    private fun controller(
+        env: InMemoryWardrobeEnvironment = InMemoryWardrobeEnvironment.sample()
+    ) = env to GenerationController(env, scope, outfitSubject(env))
 
     @Test
     fun includesUsableReferenceByDefault() {
@@ -96,7 +101,7 @@ class GenerationControllerTest {
     fun excludingReferenceNeverOpensIt() {
         val (env, c) = controller()
         c.openChoice()
-        c.setInclude(false)
+        c.updateInclude(false)
         c.proceed()
         c.proceed()
         assertTrue(c.run is RunState.Done)
@@ -161,7 +166,9 @@ class GenerationControllerTest {
     @Test
     fun refusalWithReferenceOffersTryWithout() {
         val env = InMemoryWardrobeEnvironment.sample()
-        env.generationFake.script = { _, _ -> flowOf(GenEvent.Failed(GenError.ContentRefused("OpenRouter"), retryable = false)) }
+        env.generationFake.script = { _, _ ->
+            flowOf(GenEvent.Failed(GenError.ContentRefused("OpenRouter"), retryable = false))
+        }
         val c = GenerationController(env, scope, outfitSubject(env))
         c.openChoice()
         c.proceed()
@@ -177,7 +184,12 @@ class GenerationControllerTest {
     @Test
     fun cancelReturnsToIdle() {
         val env = InMemoryWardrobeEnvironment.sample()
-        env.generationFake.script = { _, _ -> kotlinx.coroutines.flow.flow { emit(GenEvent.Queued(null)); kotlinx.coroutines.awaitCancellation() } }
+        env.generationFake.script = { _, _ ->
+            kotlinx.coroutines.flow.flow {
+                emit(GenEvent.Queued(null))
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
         val c = GenerationController(env, scope, outfitSubject(env))
         c.openChoice()
         c.proceed()
@@ -231,7 +243,13 @@ class ScreenControllerTest {
     fun builderSeedsPlacesAndSavesWithoutGeneration() {
         val env = InMemoryWardrobeEnvironment.sample()
         env.prefs.enabled.value = false
-        val c = BuilderController(env, scope, null, listOf(WardrobeSamples.LinenShirt, WardrobeSamples.BlueJeans))
+        val c =
+            BuilderController(
+                env,
+                scope,
+                null,
+                listOf(WardrobeSamples.LinenShirt, WardrobeSamples.BlueJeans),
+            )
         assertEquals(2, c.pieces.size)
         assertTrue(c.dirty)
         c.select(WardrobeSamples.LinenShirt)

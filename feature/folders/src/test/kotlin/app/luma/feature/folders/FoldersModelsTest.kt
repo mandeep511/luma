@@ -35,7 +35,11 @@ class FoldersModelsTest {
     fun excludedFoldersAreNeverInTheGridButStayInspectable() {
         val state =
             buildFoldersState(
-                all = listOf(folderSummary(1, "Camera"), folderSummary(2, "Private", excluded = true)),
+                all =
+                    listOf(
+                        folderSummary(1, "Camera"),
+                        folderSummary(2, "Private", excluded = true),
+                    ),
                 collections = emptyList(),
                 trashCount = 3,
             )
@@ -77,7 +81,13 @@ class FoldersModelsTest {
             buildFoldersState(
                 all =
                     listOf(
-                        folderSummary(1, "Camera", sourceLabel = "SD card", available = false, lastSeen = 5L),
+                        folderSummary(
+                            1,
+                            "Camera",
+                            sourceLabel = "SD card",
+                            available = false,
+                            lastSeen = 5L,
+                        ),
                         folderSummary(2, "Receipts", count = 0),
                     ),
                 collections = emptyList(),

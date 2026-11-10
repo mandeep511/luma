@@ -12,7 +12,9 @@ class RedactionMathTest {
     private val srcH = 3000
 
     /** A sampler whose colour depends on x only: left half black, right half white. */
-    private val halves = PixelSampler { x, _ -> if (x < srcW / 2f) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+    private val halves = PixelSampler { x, _ ->
+        if (x < srcW / 2f) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+    }
 
     @Test
     fun thinRectanglesGetBlocksAtLeastTheMinimumSize() {
@@ -20,7 +22,9 @@ class RedactionMathTest {
         val node = MarkupNode.Redact(RedactStyle.Pixelate, 0.5f, 0.5f, 0.3f, 0.005f)
         val grid = RedactionMath.pixelateGrid(node, srcW, srcH)
         assertEquals(1, grid.height)
-        assertTrue(RedactionMath.blockPx(node, srcW, srcH) >= srcW * RedactionMath.PIXEL_BLOCK_OF_LONG_EDGE)
+        assertTrue(
+            RedactionMath.blockPx(node, srcW, srcH) >= srcW * RedactionMath.PIXEL_BLOCK_OF_LONG_EDGE
+        )
     }
 
     @Test
@@ -53,7 +57,9 @@ class RedactionMathTest {
         for ((u, v) in listOf(0f to 0f, 800f to 0f, 0f to 400f, 800f to 400f)) {
             val x = m.mapX(u, v)
             val y = m.mapY(u, v)
-            assertTrue(x >= b[0] - 0.01f && x <= b[2] + 0.01f && y >= b[1] - 0.01f && y <= b[3] + 0.01f)
+            assertTrue(
+                x >= b[0] - 0.01f && x <= b[2] + 0.01f && y >= b[1] - 0.01f && y <= b[3] + 0.01f
+            )
         }
     }
 

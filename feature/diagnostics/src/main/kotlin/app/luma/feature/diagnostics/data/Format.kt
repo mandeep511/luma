@@ -76,7 +76,9 @@ object Fmt {
     fun coarse(v: Float, steps: Int = 64): Float = Math.round(v * steps) / steps.toFloat()
 }
 
-/** Thresholds from the spec (diagnostics.md section 4). Targets are goals until validated on device. */
+/**
+ * Thresholds from the spec (diagnostics.md section 4). Targets are goals until validated on device.
+ */
 object Targets {
     /** Missed frames: under 0.7 % ok, 0.7 to 1 % near, 1 % and over: over. */
     fun missedStatus(ratio: Double): Status =

@@ -32,7 +32,11 @@ class PeopleCommands(private val repo: PeopleRepository, private val scope: Coro
     fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
 
     /** Applies [correction]; posts [kind] with Undo on success. Returns the token, or null. */
-    suspend fun correct(correction: PersonCorrection, kind: MessageKind, name: String? = null): UndoToken? =
+    suspend fun correct(
+        correction: PersonCorrection,
+        kind: MessageKind,
+        name: String? = null,
+    ): UndoToken? =
         when (val outcome = repo.correct(correction)) {
             is Outcome.Success -> {
                 post(PeopleMessage(kind, name, 1, PeopleUndo.Tokens(listOf(outcome.value))))
@@ -48,7 +52,11 @@ class PeopleCommands(private val repo: PeopleRepository, private val scope: Coro
      * Applies several per-face corrections as one user action (one snackbar, one Undo that reverts
      * all of them). Stops at the first failure and keeps what succeeded undoable.
      */
-    suspend fun correctAll(corrections: List<PersonCorrection>, kind: MessageKind, name: String? = null): Boolean {
+    suspend fun correctAll(
+        corrections: List<PersonCorrection>,
+        kind: MessageKind,
+        name: String? = null,
+    ): Boolean {
         if (corrections.isEmpty()) return false
         val tokens = ArrayList<UndoToken>(corrections.size)
         var failure: LumaError? = null
@@ -61,7 +69,8 @@ class PeopleCommands(private val repo: PeopleRepository, private val scope: Coro
                 }
             }
         }
-        if (tokens.isNotEmpty()) post(PeopleMessage(kind, name, tokens.size, PeopleUndo.Tokens(tokens)))
+        if (tokens.isNotEmpty())
+            post(PeopleMessage(kind, name, tokens.size, PeopleUndo.Tokens(tokens)))
         failure?.let(::fail)
         return failure == null
     }
@@ -99,13 +108,28 @@ class PeopleCommands(private val repo: PeopleRepository, private val scope: Coro
             when (val outcome = repo.setHidden(p.id, true)) {
                 is Outcome.Success -> tokens += outcome.value
                 is Outcome.Failure -> {
-                    if (tokens.isNotEmpty()) post(PeopleMessage(MessageKind.Hidden, null, tokens.size, PeopleUndo.Tokens(tokens)))
+                    if (tokens.isNotEmpty())
+                        post(
+                            PeopleMessage(
+                                MessageKind.Hidden,
+                                null,
+                                tokens.size,
+                                PeopleUndo.Tokens(tokens),
+                            )
+                        )
                     fail(outcome.error)
                     return false
                 }
             }
         }
-        post(PeopleMessage(MessageKind.Hidden, people.singleOrNull()?.name, tokens.size, PeopleUndo.Tokens(tokens)))
+        post(
+            PeopleMessage(
+                MessageKind.Hidden,
+                people.singleOrNull()?.name,
+                tokens.size,
+                PeopleUndo.Tokens(tokens),
+            )
+        )
         return true
     }
 
@@ -136,21 +160,21 @@ class PeopleCommands(private val repo: PeopleRepository, private val scope: Coro
         }
 
     /** Runs an Undo. Silent on success (the snackbar was the feedback); says so when it can't. */
-    fun undo(undo: PeopleUndo): Job =
-        scope.launch {
-            val ok =
-                when (undo) {
-                    is PeopleUndo.Tokens ->
-                        undo.tokens.asReversed().all { repo.undo(it) is Outcome.Success }
-                    is PeopleUndo.RestoreMe -> repo.setMe(undo.previous) is Outcome.Success
-                }
-            if (!ok) post(PeopleMessage(MessageKind.UndoFailed))
-        }
+    fun undo(undo: PeopleUndo): Job = scope.launch {
+        val ok =
+            when (undo) {
+                is PeopleUndo.Tokens ->
+                    undo.tokens.asReversed().all { repo.undo(it) is Outcome.Success }
+                is PeopleUndo.RestoreMe -> repo.setMe(undo.previous) is Outcome.Success
+            }
+        if (!ok) post(PeopleMessage(MessageKind.UndoFailed))
+    }
 
     private fun fail(error: LumaError) {
         post(
             PeopleMessage(
-                if (error == LumaError.AccessRevoked) MessageKind.NeedsConsent else MessageKind.Failed
+                if (error == LumaError.AccessRevoked) MessageKind.NeedsConsent
+                else MessageKind.Failed
             )
         )
     }

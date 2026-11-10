@@ -73,30 +73,31 @@ internal fun ViewerTopBar(
         if (title.isEmpty()) {
             // Landscape: the date moves to the bottom-start caption.
             Spacer(Modifier.weight(1f))
-        } else Column(
-            Modifier.weight(1f)
-                .lumaClickable(
-                    shape = LumaTheme.shapes.control,
-                    enabled = interactive,
-                    role = Role.Button,
-                    onClick = onTitleClick,
-                )
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-                .semantics(mergeDescendants = true) {
-                    heading()
-                    liveRegion = LiveRegionMode.Polite
+        } else
+            Column(
+                Modifier.weight(1f)
+                    .lumaClickable(
+                        shape = LumaTheme.shapes.control,
+                        enabled = interactive,
+                        role = Role.Button,
+                        onClick = onTitleClick,
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .semantics(mergeDescendants = true) {
+                        heading()
+                        liveRegion = LiveRegionMode.Polite
+                    }
+            ) {
+                LumaText(title, style = type.section, color = colors.content, maxLines = 1)
+                if (subtitle != null) {
+                    LumaText(
+                        subtitle,
+                        style = type.caption,
+                        color = colors.contentSecondary,
+                        maxLines = 1,
+                    )
                 }
-        ) {
-            LumaText(title, style = type.section, color = colors.content, maxLines = 1)
-            if (subtitle != null) {
-                LumaText(
-                    subtitle,
-                    style = type.caption,
-                    color = colors.contentSecondary,
-                    maxLines = 1,
-                )
             }
-        }
         if (showMore)
             LumaIconButton(
                 LumaIcons.MoreVert,
@@ -195,7 +196,16 @@ internal fun ViewerActionColumn(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ViewerActions(favourite, interactive, canEdit, onShare, onEdit, onFavourite, onInfo, onMore) {
+        ViewerActions(
+            favourite,
+            interactive,
+            canEdit,
+            onShare,
+            onEdit,
+            onFavourite,
+            onInfo,
+            onMore,
+        ) {
             Box(Modifier.heightIn(min = 62.dp), contentAlignment = Alignment.Center) { it() }
         }
     }

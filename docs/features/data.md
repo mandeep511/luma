@@ -9,6 +9,7 @@ The only layer features talk to. It implements the contracts in `app.luma.core.d
 | API | Implementation (`app.luma.core.data…`) |
 |---|---|
 | `TimelineRepository`, `MediaRepository`, `FolderRepository` (legacy) | `CatalogRepositories.kt` |
+| `ViewerNeighborsRepository` (bounded All/folder/manual-collection bidirectional pages) | `ViewerNeighborsRepository.kt` |
 | `LibrarySync` | `sync/CatalogLibrarySync.kt` + `sync/SourceSyncer.kt` |
 | `FoldersRepository` (+ move/copy) | `library/CatalogFoldersRepository.kt`, `library/MoveEngine.kt` |
 | `CollectionsRepository`, `FavoritesRepository` | `library/CatalogCollectionsRepository.kt`, `library/CatalogFavoritesRepository.kt` |
@@ -107,3 +108,10 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
 | `SourceSyncerTest` | diffing, scope vs deletion, bucket triggers, EXIF backfill |
 | `CatalogV2Test` | folder triggers, exclusion, Trash + undo, cascades, collection counts, folder paging, vector visibility |
 | `CodecsTest` | recipe/query JSON, FTS expression, snippets, date phrases |
+
+## Integration update (9 October 2026)
+
+CoreMlGateway now maps the real ML client API and CatalogAssetRefResolver supplies bounded readable, visible catalog metadata. The compile pass required local snapshots of nullable projection fields in edit state, media details and search evidence: Kotlin cannot smart-cast public properties from a separately compiled database module. Null semantics and user-facing behavior remain the same. Catalog schema v2 was exported by Room.
+
+
+The host migration test reads the committed v1 schema through the Gradle-provided luma.catalogSchemas directory and upgrades a real SQLite library to v2. This avoids Android unit-test classloader filtering of an added schema classpath directory. Migration verification now passes in integration-build-14.log, alongside PeopleConsentIntegrationTest and ReferenceThumbnailTest.

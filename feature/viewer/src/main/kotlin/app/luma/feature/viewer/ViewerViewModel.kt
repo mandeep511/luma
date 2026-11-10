@@ -32,6 +32,7 @@ import app.luma.feature.viewer.pager.ViewerWindow
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -57,7 +58,7 @@ import kotlinx.coroutines.launch
  */
 @Inject
 @ViewModelKey
-@ContributesIntoMap(AppScope::class)
+@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class ViewerViewModel(
     media: ViewerMediaSource,
     favorites: FavoritesRepository,
@@ -147,7 +148,9 @@ class ViewerViewModel(
                 when {
                     personId != null -> people.rename(PersonId(personId), trimmed)
                     faceId != null ->
-                        people.correct(PersonCorrection.MoveFaceToNewPerson(FaceId(faceId), trimmed))
+                        people.correct(
+                            PersonCorrection.MoveFaceToNewPerson(FaceId(faceId), trimmed)
+                        )
                     else -> return@command
                 }
             when (r) {
@@ -233,15 +236,17 @@ class ViewerPagerController(
         private set
 
     private var started = false
+    private var origin: app.luma.core.model.ViewerOrigin = app.luma.core.model.ViewerOrigin.All()
     private var beforeJob: Job? = null
     private var afterJob: Job? = null
     private var favouriteJob: Job? = null
     private var favouriteWrite: Job? = null
 
     /** Idempotent: rotation and returning to the entry keep the window. */
-    fun start(id: MediaId) {
+    fun start(id: MediaId, origin: app.luma.core.model.ViewerOrigin = app.luma.core.model.ViewerOrigin.All()) {
         if (started) return
         started = true
+        this.origin = origin
         currentId = id
         scope.launch {
             val item = media.item(id)
@@ -323,14 +328,14 @@ class ViewerPagerController(
         if (w.needsBefore(index) && beforeJob?.isActive != true) {
             val first = w.items.first().id
             beforeJob = scope.launch {
-                val newer = media.neighbours(first, ViewerDirection.Before, ViewerWindow.PAGE_SIZE)
+                val newer = media.neighbours(origin, first, ViewerDirection.Before, ViewerWindow.PAGE_SIZE)
                 window = window.prepend(newer, ViewerWindow.PAGE_SIZE)
             }
         }
         if (w.needsAfter(index) && afterJob?.isActive != true) {
             val last = w.items.last().id
             afterJob = scope.launch {
-                val older = media.neighbours(last, ViewerDirection.After, ViewerWindow.PAGE_SIZE)
+                val older = media.neighbours(origin, last, ViewerDirection.After, ViewerWindow.PAGE_SIZE)
                 window = window.append(older, ViewerWindow.PAGE_SIZE)
             }
         }

@@ -38,8 +38,8 @@ import app.luma.feature.wardrobe.WardrobeFormat
 import app.luma.feature.wardrobe.ui.LocalWardrobeImages
 
 /**
- * The generation sheet: Choice (screen 19), the one-time Disclosure, the Cost ask and Retry
- * (screen 20), as steps of one [LumaBottomSheet]. Place it last in a full-screen Box.
+ * The generation sheet: Choice (screen 19), the one-time Disclosure, the Cost ask and Retry (screen
+ * 20), as steps of one [LumaBottomSheet]. Place it last in a full-screen Box.
  *
  * [onReference] opens the reference sheet (or the picker for None/Unavailable); [onOpenSettings]
  * deep-links a setting by key ("gen.ask_above", "gen.providers").
@@ -63,7 +63,9 @@ fun GenerationSheet(
         onDismissRequest = controller::dismissSheet,
         title = title,
     ) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState())
+        ) {
             SheetHeading(title)
             when (step) {
                 SheetStep.Choice,
@@ -172,7 +174,7 @@ internal fun ReferenceRow(c: GenerationController, onReference: () -> Unit) {
     LumaReferenceChip(
         status = ref.status,
         included = c.include,
-        onIncludedChange = c::setInclude,
+        onIncludedChange = c::updateInclude,
         onClick = onReference,
         variant = LumaReferenceVariant.Row,
         photo = images.reference(ref.photo),
@@ -188,7 +190,11 @@ private fun ResultLine(label: String) {
     ) {
         LumaIcon(LumaIcons.Sparkle, null, tint = LumaTheme.colors.accent, size = 14.dp)
         Spacer(Modifier.width(6.dp))
-        LumaText(label, style = LumaTheme.typography.controlSmallRegular, color = LumaTheme.colors.contentSecondary)
+        LumaText(
+            label,
+            style = LumaTheme.typography.controlSmallRegular,
+            color = LumaTheme.colors.contentSecondary,
+        )
     }
 }
 
@@ -220,7 +226,8 @@ private fun UnsupportedReference(c: GenerationController, onOpenSettings: (Strin
                 )
             }
             LumaButton(
-                if (c.subject is GenSubject.Item) "Make a ghost mannequin instead" else "Make a flat-lay instead",
+                if (c.subject is GenSubject.Item) "Make a ghost mannequin instead"
+                else "Make a flat-lay instead",
                 onClick = c::makeWithoutReference,
                 style = LumaButtonStyle.Text,
                 size = LumaButtonSize.Compact,
@@ -232,7 +239,8 @@ private fun UnsupportedReference(c: GenerationController, onOpenSettings: (Strin
 @Composable
 private fun UploadSummary(text: String) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 12.dp),
+        Modifier.fillMaxWidth()
+            .padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         LumaIcon(LumaIcons.Lock, null, tint = LumaTheme.colors.contentSecondary, size = 18.dp)
@@ -251,7 +259,8 @@ private fun Actions(
     loading: Boolean = false,
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp),
+        Modifier.fillMaxWidth()
+            .padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         LumaButton(
@@ -276,12 +285,11 @@ private fun DisclosureStep(c: GenerationController) {
     val d = o.candidate.disclosure
     val e = o.candidate.estimate
     val margin = LumaTheme.spacing.screenMargin
-    val what =
-        buildString {
-            append(WardrobeFormat.count(d.cutoutCount, "item cutout"))
-            if (d.includesReference) append(" and your reference photo")
-            if (e.bytesUploaded > 0) append(" · about ${(e.bytesUploaded + 512) / 1024} KB")
-        }
+    val what = buildString {
+        append(WardrobeFormat.count(d.cutoutCount, "item cutout"))
+        if (d.includesReference) append(" and your reference photo")
+        if (e.bytesUploaded > 0) append(" · about ${(e.bytesUploaded + 512) / 1024} KB")
+    }
     CutoutStrip(c.subject.items)
     LumaListRow(
         title = "What",
@@ -290,13 +298,15 @@ private fun DisclosureStep(c: GenerationController) {
     )
     LumaListRow(
         title = "To whom",
-        supporting = "${d.providerName} · ${d.host} · ${o.candidate.model.value}. The provider may keep data according to its policy.",
+        supporting =
+            "${d.providerName} · ${d.host} · ${o.candidate.model.value}. The provider may keep data according to its policy.",
         leading = { LumaIconWell(LumaIcons.Link, size = 40.dp) },
     )
     LumaListRow(
         title = "Why",
         supporting =
-            if (d.includesReference) "Your reference lets the preview show the outfit on you. Without it, only the garments are used."
+            if (d.includesReference)
+                "Your reference lets the preview show the outfit on you. Without it, only the garments are used."
             else "The garments are needed to make the preview. Your reference is not sent.",
         leading = { LumaIconWell(LumaIcons.Info, size = 40.dp) },
     )
@@ -353,10 +363,16 @@ private fun RetryStep(c: GenerationController, onReference: () -> Unit) {
     ReferenceRow(c, onReference)
     ResultLine(c.resultLabel)
     LumaDivider(Modifier.padding(vertical = 8.dp), inset = LumaTheme.spacing.screenMargin)
-    val cost = c.selectedOption?.candidate?.estimate?.let { WardrobeFormat.estimate(it.costMin, it.costMax) }
+    val cost =
+        c.selectedOption?.candidate?.estimate?.let {
+            WardrobeFormat.estimate(it.costMin, it.costMax)
+        }
     LumaListRow(
         title = "Same settings, new variation",
-        supporting = listOfNotNull(cost, "a new attempt").joinToString(" · ").replaceFirstChar { it.uppercase() },
+        supporting =
+            listOfNotNull(cost, "a new attempt").joinToString(" · ").replaceFirstChar {
+                it.uppercase()
+            },
         leading = { LumaIconWell(LumaIcons.Retry, size = 40.dp) },
         onClick = c::retrySame,
     )

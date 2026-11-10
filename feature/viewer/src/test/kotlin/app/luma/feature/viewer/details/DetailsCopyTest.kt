@@ -51,7 +51,10 @@ class DetailsCopyTest {
     fun onForBeachesInForCities() {
         val sat = LocalDate.of(2026, 8, 22)
         val d = DetailsDate(DateSourceKind.CameraClock, sat, LocalTime.of(18, 27))
-        assertEquals("Saturday evening on Baga Beach", copy.headline(StoryOrigin.Camera, d, place(PlaceFeature.Beach)))
+        assertEquals(
+            "Saturday evening on Baga Beach",
+            copy.headline(StoryOrigin.Camera, d, place(PlaceFeature.Beach)),
+        )
         assertEquals(
             "Saturday evening in Bengaluru",
             copy.headline(StoryOrigin.Camera, d, place(PlaceFeature.City, "Bengaluru")),
@@ -62,7 +65,10 @@ class DetailsCopyTest {
     @Test
     fun dateOnlyHeadlineHasNoPartOfDay() {
         val d = DetailsDate(DateSourceKind.FileName, LocalDate.of(2026, 8, 22), null)
-        assertEquals("Saturday, 22 Aug 2026", copy.headline(StoryOrigin.Camera, d, place(PlaceFeature.Beach)))
+        assertEquals(
+            "Saturday, 22 Aug 2026",
+            copy.headline(StoryOrigin.Camera, d, place(PlaceFeature.Beach)),
+        )
     }
 
     @Test
@@ -86,7 +92,8 @@ class DetailsCopyTest {
 
     @Test
     fun secondLinePeople() {
-        fun n(id: String) = DetailsPerson(id, id.replaceFirstChar { it.uppercase() }, PersonKind.Named)
+        fun n(id: String) =
+            DetailsPerson(id, id.replaceFirstChar { it.uppercase() }, PersonKind.Named)
         val u = DetailsPerson("u", null, PersonKind.Unnamed)
         assertEquals("With Asha", copy.withPeople(listOf(n("asha"))).text)
         assertEquals("With Asha and Kabir", copy.withPeople(listOf(n("asha"), n("kabir"))).text)
@@ -94,7 +101,10 @@ class DetailsCopyTest {
             "With Asha and one person you haven't named",
             copy.withPeople(listOf(n("asha"), u)).text,
         )
-        assertEquals("With Asha and 3 others", copy.withPeople(listOf(n("asha"), n("kabir"), u, u)).text)
+        assertEquals(
+            "With Asha and 3 others",
+            copy.withPeople(listOf(n("asha"), n("kabir"), u, u)).text,
+        )
     }
 
     @Test
@@ -110,7 +120,10 @@ class DetailsCopyTest {
     fun secondLineFallbacks() {
         assertEquals("Arrived on Thursday night", copy.secondLine(DetailsSamples.whatsapp)!!.text)
         assertEquals("Added on Monday afternoon", copy.secondLine(DetailsSamples.aiVerified)!!.text)
-        assertEquals("Contains text you can copy or search", copy.secondLine(DetailsSamples.screenshot)!!.text)
+        assertEquals(
+            "Contains text you can copy or search",
+            copy.secondLine(DetailsSamples.screenshot)!!.text,
+        )
         val generated = copy.secondLine(DetailsSamples.generated)!!
         assertEquals("Made from 3 of your wardrobe items. View source items", generated.text)
         assertEquals("View source items", generated.text.substring(generated.links[0].start))
@@ -148,7 +161,9 @@ class DetailsCopyTest {
         )
         assertEquals(
             "Reported by Drive. Gallery will check it against the file.",
-            copy.dateCaption(DetailsDate(DateSourceKind.Provider, sat, LocalTime.NOON, provider = "Drive")),
+            copy.dateCaption(
+                DetailsDate(DateSourceKind.Provider, sat, LocalTime.NOON, provider = "Drive")
+            ),
         )
         assertEquals(
             "When it arrived on this phone, not when it was taken.",
@@ -158,14 +173,24 @@ class DetailsCopyTest {
             "Recorded by Gallery when the preview was saved",
             copy.dateCaption(DetailsSamples.generated.date!!),
         )
-        assertEquals("From the file's metadata", copy.dateCaption(DetailsDate(DateSourceKind.FileMetadata, sat, null)))
+        assertEquals(
+            "From the file's metadata",
+            copy.dateCaption(DetailsDate(DateSourceKind.FileMetadata, sat, null)),
+        )
         assertEquals(
             "From signed Content Credentials",
             copy.dateCaption(DetailsDate(DateSourceKind.ContentCredentials, sat, null)),
         )
         assertEquals(
             "You set this on 1 Oct 2026. Original: none.",
-            copy.dateCaption(DetailsDate(DateSourceKind.UserOverride, sat, null, setOn = LocalDate.of(2026, 10, 1))),
+            copy.dateCaption(
+                DetailsDate(
+                    DateSourceKind.UserOverride,
+                    sat,
+                    null,
+                    setOn = LocalDate.of(2026, 10, 1),
+                )
+            ),
         )
     }
 
@@ -190,7 +215,8 @@ class DetailsCopyTest {
             copy.dateNote(DetailsSamples.whatsapp.date!!, DetailsSamples.whatsapp.origin, today),
         )
         assertNull(copy.dateNote(taken(LocalTime.NOON), StoryOrigin.Camera, today))
-        val future = DetailsDate(DateSourceKind.CameraClock, LocalDate.of(2031, 1, 1), LocalTime.NOON)
+        val future =
+            DetailsDate(DateSourceKind.CameraClock, LocalDate.of(2031, 1, 1), LocalTime.NOON)
         assertEquals(
             "This date looks wrong: the camera's clock may not have been set.",
             copy.dateNote(future, StoryOrigin.Camera, today),
@@ -237,7 +263,11 @@ class DetailsCopyTest {
         assertEquals("Flat-lay preview, OpenRouter with Gemini 3 Pro Image", g.first)
         assertEquals(
             "Camera details load with the original.",
-            copy.spec(DetailsSamples.whatsapp.camera.copy(missing = CameraMissing.LoadsWithOriginal)).first,
+            copy
+                .spec(
+                    DetailsSamples.whatsapp.camera.copy(missing = CameraMissing.LoadsWithOriginal)
+                )
+                .first,
         )
     }
 
@@ -249,14 +279,24 @@ class DetailsCopyTest {
             "15.5553° N, 73.7517° E. Within 12 m, GPS from the camera. The map is drawn on your phone; nothing is looked up online.",
             copy.coordinates(DetailsSamples.hero.place!!),
         )
-        val south = place(PlaceFeature.City).copy(latitude = -33.8688, longitude = -151.2093, accuracyMeters = null)
-        assertTrue(copy.coordinates(south).startsWith("33.8688° S, 151.2093° W. Accuracy not recorded"))
+        val south =
+            place(PlaceFeature.City)
+                .copy(latitude = -33.8688, longitude = -151.2093, accuracyMeters = null)
+        assertTrue(
+            copy.coordinates(south).startsWith("33.8688° S, 151.2093° W. Accuracy not recorded")
+        )
     }
 
     @Test
     fun missingLine() {
-        assertEquals("No location. WhatsApp removes it when sending.", copy.missingLine(DetailsSamples.whatsapp))
-        assertEquals("No location. Screenshots don't record one.", copy.missingLine(DetailsSamples.screenshot))
+        assertEquals(
+            "No location. WhatsApp removes it when sending.",
+            copy.missingLine(DetailsSamples.whatsapp),
+        )
+        assertEquals(
+            "No location. Screenshots don't record one.",
+            copy.missingLine(DetailsSamples.screenshot),
+        )
         assertNull(copy.missingLine(DetailsSamples.hero))
         assertNull(copy.missingLine(DetailsSamples.generated))
     }
@@ -268,8 +308,14 @@ class DetailsCopyTest {
             copy.similarSummary(DetailsSamples.hero.similar!!),
         )
         assertNull(copy.similarSummary(SimilarFacts(0, 0)))
-        assertEquals("Camera, and in 2 collections", copy.storageSummary(DetailsSamples.hero.storage))
-        assertEquals("Edited in Gallery on 25 Aug, 3 changes", copy.editsSummary(DetailsSamples.hero.edits))
+        assertEquals(
+            "Camera, and in 2 collections",
+            copy.storageSummary(DetailsSamples.hero.storage),
+        )
+        assertEquals(
+            "Edited in Gallery on 25 Aug, 3 changes",
+            copy.editsSummary(DetailsSamples.hero.edits),
+        )
         assertEquals("Not edited", copy.editsSummary(EditFacts.None))
         assertEquals(
             "Showing the original. Edits kept.",
@@ -306,14 +352,19 @@ class DetailsCopyTest {
                 AiState.NO_SIGNALS to "No AI information found",
             )
         for ((state, title) in titles) {
-            val row = copy.aiRow(base.copy(state = state, device = "Pixel 10 Pro", issuer = "X", tool = "Y"))
+            val row =
+                copy.aiRow(
+                    base.copy(state = state, device = "Pixel 10 Pro", issuer = "X", tool = "Y")
+                )
             assertEquals(title, row.title)
             assertEquals(2, row.evidence.size)
             assertEquals(state.offersCheck, row.offersCheck)
             // Banned verdict copy (§6).
             val all = row.title + row.body + row.evidence.joinToString { it.label + it.value }
-            for (banned in listOf("Not AI", "Real photo", "Authentic", "Safe", "%"))
-                assertFalse("$state contains $banned", all.contains(banned))
+            for (banned in listOf("Not AI", "Real photo", "Authentic", "Safe", "%")) assertFalse(
+                "$state contains $banned",
+                all.contains(banned),
+            )
         }
     }
 
@@ -322,7 +373,10 @@ class DetailsCopyTest {
         val verified = copy.aiLine(DetailsSamples.aiVerified.ai)!!
         assertEquals("Made with AI", verified.title)
         assertEquals("Content Credentials from OpenAI, signature valid", verified.subtitle)
-        assertEquals("Tool: ChatGPT. Signed 5 Oct 2026, 2:10 pm.", copy.aiRow(DetailsSamples.aiVerified.ai).body)
+        assertEquals(
+            "Tool: ChatGPT. Signed 5 Oct 2026, 2:10 pm.",
+            copy.aiRow(DetailsSamples.aiVerified.ai).body,
+        )
         val tagged = copy.aiRow(DetailsSamples.aiTagged.ai)
         assertEquals(EvidenceTier.Tagged, tagged.evidence[0].tier)
         assertTrue(tagged.body.startsWith("DigitalSourceType says trainedAlgorithmicMedia."))
@@ -341,8 +395,16 @@ class DetailsCopyTest {
         val b = copy.banner(DetailsBanner.SourceNotConnected(2))
         assertEquals("SD card not connected", b.title)
         assertTrue(b.body.contains("2 days ago"))
-        assertEquals(persistentListOf("Download original"), copy.banner(DetailsBanner.RemoteOnly("Drive", 4_404_019)).actions)
-        assertTrue(copy.banner(DetailsBanner.Corrupt(1_153_434, 3_774_873)).body.startsWith("The file ends early: 1.1 MB of the 3.6 MB"))
+        assertEquals(
+            persistentListOf("Download original"),
+            copy.banner(DetailsBanner.RemoteOnly("Drive", 4_404_019)).actions,
+        )
+        assertTrue(
+            copy
+                .banner(DetailsBanner.Corrupt(1_153_434, 3_774_873))
+                .body
+                .startsWith("The file ends early: 1.1 MB of the 3.6 MB")
+        )
     }
 
     @Test

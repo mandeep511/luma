@@ -6,8 +6,8 @@ import app.luma.core.model.SearchUnavailable
 
 /**
  * What the coverage line under the field says (first-run.md §9.4, empty-edge-states.md
- * `search_not_ready` / `model_missing`). Built from coarse coverage (at most ~1 Hz), so building
- * it allocates nothing on a hot path.
+ * `search_not_ready` / `model_missing`). Built from coarse coverage (at most ~1 Hz), so building it
+ * allocates nothing on a hot path.
  */
 @Immutable
 internal sealed interface CoverageLine {
@@ -36,4 +36,3 @@ internal sealed interface CoverageLine {
             }
     }
 }
-

@@ -1,5 +1,6 @@
 package app.luma.feature.settings.wardrobe
 
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,7 +43,6 @@ import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.settings.SettingsController
 import app.luma.feature.settings.ui.SettingRow
 import app.luma.feature.settings.ui.state
-import androidx.compose.foundation.gestures.detectDragGestures
 import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.launch
@@ -95,7 +95,8 @@ fun StatusDot(status: ProviderStatus, modifier: Modifier = Modifier) {
             when (status) {
                 ProviderStatus.Ready -> drawCircle(ok, r)
                 ProviderStatus.Offline -> drawCircle(quiet, r - w / 2, style = Stroke(w))
-                ProviderStatus.Off -> drawCircle(quiet.copy(alpha = 0.5f), r - w / 2, style = Stroke(w))
+                ProviderStatus.Off ->
+                    drawCircle(quiet.copy(alpha = 0.5f), r - w / 2, style = Stroke(w))
                 ProviderStatus.Problem -> diamond(warn)
                 ProviderStatus.Unavailable -> {
                     drawCircle(quiet, r - w / 2, style = Stroke(w))
@@ -148,7 +149,8 @@ private fun LocalRow(number: Int, eligible: Boolean) {
             LumaText(
                 "This phone",
                 style = LumaTheme.typography.controlRegular,
-                color = if (eligible) LumaTheme.colors.content else LumaTheme.colors.contentSecondary,
+                color =
+                    if (eligible) LumaTheme.colors.content else LumaTheme.colors.contentSecondary,
             )
             StatusLine(
                 if (eligible) ProviderStatus.Ready else ProviderStatus.Unavailable,
@@ -162,7 +164,9 @@ private fun LocalRow(number: Int, eligible: Boolean) {
 private fun NumberCircle(n: Int, dim: Boolean = false) {
     val line = LumaTheme.colors.divider
     Box(
-        Modifier.size(28.dp).drawBehind { drawCircle(line, size.minDimension / 2, style = Stroke(1.5.dp.toPx())) },
+        Modifier.size(28.dp).drawBehind {
+            drawCircle(line, size.minDimension / 2, style = Stroke(1.5.dp.toPx()))
+        },
         contentAlignment = Alignment.Center,
     ) {
         LumaText(
@@ -188,7 +192,11 @@ private fun StatusLine(status: ProviderStatus, text: String) {
 }
 
 @Composable
-private fun ProviderReorder(rows: ImmutableList<ProviderRow>, firstNumber: Int, c: SettingsController) {
+private fun ProviderReorder(
+    rows: ImmutableList<ProviderRow>,
+    firstNumber: Int,
+    c: SettingsController,
+) {
     val from = remember { mutableIntStateOf(-1) }
     val target = remember { mutableIntStateOf(-1) }
     val offset = remember { mutableFloatStateOf(0f) }
@@ -225,24 +233,25 @@ private fun ProviderReorder(rows: ImmutableList<ProviderRow>, firstNumber: Int, 
                     onOpen = { c.open("provider", arg = row.id) },
                     onMove = { d -> moveBy(index, d) },
                     modifier =
-                        Modifier.onSizeChanged { rowHeight[0] = it.height.toFloat() }.graphicsLayer {
-                            val f = from.intValue
-                            val t = target.intValue
-                            val h = rowHeight[0]
-                            translationY =
-                                when {
-                                    f < 0 -> 0f
-                                    index == f -> offset.floatValue
-                                    f < t && index in (f + 1)..t -> -h
-                                    f > t && index in t until f -> h
-                                    else -> 0f
+                        Modifier.onSizeChanged { rowHeight[0] = it.height.toFloat() }
+                            .graphicsLayer {
+                                val f = from.intValue
+                                val t = target.intValue
+                                val h = rowHeight[0]
+                                translationY =
+                                    when {
+                                        f < 0 -> 0f
+                                        index == f -> offset.floatValue
+                                        f < t && index in (f + 1)..t -> -h
+                                        f > t && index in t until f -> h
+                                        else -> 0f
+                                    }
+                                if (f == index) {
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                    shadowElevation = 8.dp.toPx()
                                 }
-                            if (f == index) {
-                                scaleX = 1.02f
-                                scaleY = 1.02f
-                                shadowElevation = 8.dp.toPx()
-                            }
-                        },
+                            },
                     handle = {
                         Box(
                             Modifier.size(48.dp)
@@ -332,7 +341,7 @@ private fun ProviderRowItem(
             }
             StatusLine(row.status, row.statusText)
         }
-        if (count > 1) handle() else LumaIcon(LumaIcons.ChevronRight, null, tint = LumaTheme.colors.contentSecondary)
+        if (count > 1) handle()
+        else LumaIcon(LumaIcons.ChevronRight, null, tint = LumaTheme.colors.contentSecondary)
     }
 }
-

@@ -3,9 +3,9 @@ package app.luma.feature.search.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
@@ -47,7 +47,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = PHONE)
+@Config(sdk = [35], qualifiers = PHONE)
 class SearchScreenshotTest {
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -69,10 +69,11 @@ class SearchScreenshotTest {
     ) {
         val scope = rememberCoroutineScope()
         val controller = remember {
-            SearchController(repo, FakeSearchPeopleDirectory(), scope, EmptyCoroutineContext).apply {
-                start()
-                setup()
-            }
+            SearchController(repo, FakeSearchPeopleDirectory(), scope, EmptyCoroutineContext)
+                .apply {
+                    start()
+                    setup()
+                }
         }
         LaunchedEffect(controller) { controller.after() }
         SearchContent(
@@ -105,7 +106,11 @@ class SearchScreenshotTest {
                             scope =
                                 SearchScope(
                                     people = setOf(PersonId(SampleLibrary.ASHA)),
-                                    time = TimeRange(SampleLibrary.AUG_2026, SampleLibrary.AUG_2026_END),
+                                    time =
+                                        TimeRange(
+                                            SampleLibrary.AUG_2026,
+                                            SampleLibrary.AUG_2026_END,
+                                        ),
                                 ),
                         )
                     )
@@ -119,7 +124,9 @@ class SearchScreenshotTest {
         val snap = Snapshotter(rule)
         val repo = ScriptedRepository(emptyMap(), SearchCoverage(8240, 4200, 8240, 6000))
         for ((dark, theme) in Themes) {
-            snap.screen("search/not_ready_$theme", dark) { Search(repo) { onTextChange("red umbrella") } }
+            snap.screen("search/not_ready_$theme", dark) {
+                Search(repo) { onTextChange("red umbrella") }
+            }
         }
     }
 
@@ -128,10 +135,12 @@ class SearchScreenshotTest {
         val snap = Snapshotter(rule)
         val repo =
             ScriptedRepository(
-                mapOf("umbrella" to (1L..8L).map { hit(it) }, "red parasol" to listOf(hit(9))),
+                mapOf("umbrella" to (1L..8L).map { hit(it) }, "red parasol" to listOf(hit(9)))
             )
         for ((dark, theme) in Themes) {
-            snap.screen("search/no_results_$theme", dark) { Search(repo) { onTextChange("red umbrella") } }
+            snap.screen("search/no_results_$theme", dark) {
+                Search(repo) { onTextChange("red umbrella") }
+            }
         }
     }
 
@@ -139,9 +148,14 @@ class SearchScreenshotTest {
     fun describeUnavailable() {
         val snap = Snapshotter(rule)
         val repo =
-            FakeSearchRepository(timing = FakeTiming.Instant, unavailable = SearchUnavailable.ModelMissing)
+            FakeSearchRepository(
+                timing = FakeTiming.Instant,
+                unavailable = SearchUnavailable.ModelMissing,
+            )
         for ((dark, theme) in Themes) {
-            snap.screen("search/model_missing_$theme", dark) { Search(repo) { onTextChange("receipt") } }
+            snap.screen("search/model_missing_$theme", dark) {
+                Search(repo) { onTextChange("receipt") }
+            }
         }
     }
 
@@ -151,7 +165,9 @@ class SearchScreenshotTest {
         for ((dark, theme) in Themes) {
             snap.screen("search/evidence_$theme", dark) {
                 Search(
-                    after = { showEvidence(snapshotFlow { hits }.first { it.isNotEmpty() }.first()) }
+                    after = {
+                        showEvidence(snapshotFlow { hits }.first { it.isNotEmpty() }.first())
+                    }
                 ) {
                     onTextChange("asha beach")
                 }
@@ -189,7 +205,12 @@ class SearchScreenshotTest {
             snap.screen("search/explore_$theme", dark) {
                 val scope = rememberCoroutineScope()
                 val c = remember {
-                    ExploreController(FakeExploreRepository(), FakeSearchPeopleDirectory(), lookup, scope)
+                    ExploreController(
+                            FakeExploreRepository(),
+                            FakeSearchPeopleDirectory(),
+                            lookup,
+                            scope,
+                        )
                         .apply { start() }
                 }
                 ExploreContent(c, pipeline, onOpenSpace = {})
@@ -197,7 +218,12 @@ class SearchScreenshotTest {
             snap.screen("search/explore_edit_$theme", dark) {
                 val scope = rememberCoroutineScope()
                 val c = remember {
-                    ExploreController(FakeExploreRepository(), FakeSearchPeopleDirectory(), lookup, scope)
+                    ExploreController(
+                            FakeExploreRepository(),
+                            FakeSearchPeopleDirectory(),
+                            lookup,
+                            scope,
+                        )
                         .apply {
                             start()
                             toggleEditing()

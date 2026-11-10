@@ -23,27 +23,34 @@ import kotlin.math.sin
  * matrix first). The single definition of how markup looks: the preview overlay and the export
  * renderer both call [draw], so exported pixels match the preview.
  *
- * Geometry (paths, text lines) is built once per node and cached by identity; [draw] itself does not
- * allocate for nodes it has seen. Recipes are immutable and undo steps share node instances, so the
- * cache stays small and hits across undo and redo.
+ * Geometry (paths, text lines) is built once per node and cached by identity; [draw] itself does
+ * not allocate for nodes it has seen. Recipes are immutable and undo steps share node instances, so
+ * the cache stays small and hits across undo and redo.
  *
  * Not thread safe: one instance per drawing thread (the canvas has its own, export makes its own).
  */
 class MarkupRenderer(private val srcW: Int, private val srcH: Int) {
     enum class Mode {
-        /** Normal colours over the adjusted photo. Pixel redactions are skipped (already applied). */
+        /**
+         * Normal colours over the adjusted photo. Pixel redactions are skipped (already applied).
+         */
         Photo,
 
         /**
-         * Ultra HDR gain map: every shape (pixel redactions included) clears the gain to its minimum,
-         * so markup isn't boosted and the gain map keeps no detail under a redaction.
+         * Ultra HDR gain map: every shape (pixel redactions included) clears the gain to its
+         * minimum, so markup isn't boosted and the gain map keeps no detail under a redaction.
          */
         GainMask,
     }
 
     private val longEdge = max(srcW, srcH).toFloat()
 
-    private class TextShape(val lines: List<String>, val lineHeight: Float, val textSize: Float, val width: Float)
+    private class TextShape(
+        val lines: List<String>,
+        val lineHeight: Float,
+        val textSize: Float,
+        val width: Float,
+    )
 
     private val paths = IdentityHashMap<MarkupNode, Path>()
     private val texts = IdentityHashMap<MarkupNode.Text, TextShape>()
@@ -212,19 +219,43 @@ class MarkupRenderer(private val srcW: Int, private val srcH: Int) {
                         var k = 2
                         while (!near && k + 1 < pts.size) {
                             near =
-                                segmentDistance(x, y, px(pts[k - 2]), py(pts[k - 1]), px(pts[k]), py(pts[k + 1])) <= tol
+                                segmentDistance(
+                                    x,
+                                    y,
+                                    px(pts[k - 2]),
+                                    py(pts[k - 1]),
+                                    px(pts[k]),
+                                    py(pts[k + 1]),
+                                ) <= tol
                             k += 2
                         }
                         near
                     }
                     is MarkupNode.Arrow ->
-                        segmentDistance(x, y, px(n.x0), py(n.y0), px(n.x1), py(n.y1)) <= len(n.width) / 2f + slop
+                        segmentDistance(x, y, px(n.x0), py(n.y0), px(n.x1), py(n.y1)) <=
+                            len(n.width) / 2f + slop
                     is MarkupNode.Text -> {
                         textHalfExtents(n, ext)
-                        insideRotated(x, y, px(n.cx), py(n.cy), ext[0] + slop, ext[1] + slop, n.rotation)
+                        insideRotated(
+                            x,
+                            y,
+                            px(n.cx),
+                            py(n.cy),
+                            ext[0] + slop,
+                            ext[1] + slop,
+                            n.rotation,
+                        )
                     }
                     is MarkupNode.Redact ->
-                        insideRotated(x, y, px(n.cx), py(n.cy), len(n.w) / 2f + slop, len(n.h) / 2f + slop, n.rotation)
+                        insideRotated(
+                            x,
+                            y,
+                            px(n.cx),
+                            py(n.cy),
+                            len(n.w) / 2f + slop,
+                            len(n.h) / 2f + slop,
+                            n.rotation,
+                        )
                 }
             if (hit) return n
         }
@@ -259,7 +290,8 @@ class MarkupRenderer(private val srcW: Int, private val srcH: Int) {
         return p
     }
 
-    private fun arrowPath(n: MarkupNode.Arrow): Path = arrowPath(px(n.x0), py(n.y0), px(n.x1), py(n.y1), len(n.width), Path())
+    private fun arrowPath(n: MarkupNode.Arrow): Path =
+        arrowPath(px(n.x0), py(n.y0), px(n.x1), py(n.y1), len(n.width), Path())
 
     private fun textShape(n: MarkupNode.Text): TextShape {
         val lineHeight = len(n.size)
@@ -296,7 +328,10 @@ class MarkupRenderer(private val srcW: Int, private val srcH: Int) {
 
         /** A readable outline for text: dark under light colours, light under dark ones. */
         fun haloFor(color: Int): Int {
-            val l = 0.2126f * Color.red(color) + 0.7152f * Color.green(color) + 0.0722f * Color.blue(color)
+            val l =
+                0.2126f * Color.red(color) +
+                    0.7152f * Color.green(color) +
+                    0.0722f * Color.blue(color)
             return if (l > 140f) 0x8C000000.toInt() else 0x8CFFFFFF.toInt()
         }
 
@@ -309,7 +344,15 @@ class MarkupRenderer(private val srcW: Int, private val srcH: Int) {
         }
 
         /** Whether ([x], [y]) lies in the rectangle centred at ([cx], [cy]) rotated by [deg]. */
-        fun insideRotated(x: Float, y: Float, cx: Float, cy: Float, hw: Float, hh: Float, deg: Float): Boolean {
+        fun insideRotated(
+            x: Float,
+            y: Float,
+            cx: Float,
+            cy: Float,
+            hw: Float,
+            hh: Float,
+            deg: Float,
+        ): Boolean {
             val r = Math.toRadians(-deg.toDouble())
             val c = cos(r).toFloat()
             val s = sin(r).toFloat()

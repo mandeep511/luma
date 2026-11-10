@@ -41,7 +41,12 @@ private class FakeSource(
 
     override fun counterSeries(name: String, filter: LabelFilter) = FloatArray(0)
 
-    override fun ratioSeries(num: String, numFilter: LabelFilter, den: String, denFilter: LabelFilter) = FloatArray(0)
+    override fun ratioSeries(
+        num: String,
+        numFilter: LabelFilter,
+        den: String,
+        denFilter: LabelFilter,
+    ) = FloatArray(0)
 
     override fun quantileSeries(name: String, p: Double, filter: LabelFilter) = FloatArray(0)
 
@@ -70,7 +75,11 @@ class BuildersTest {
 
     @Test
     fun heroShowsRoundedRatioAndStatus() {
-        val src = FakeSource(counters = mapOf(M.FRAME_TOTAL to 1000L, M.FRAME_MISSED to 12L), hists = mapOf(M.FRAME_OVERRUN to hist(250, 250, 250, 4_000)))
+        val src =
+            FakeSource(
+                counters = mapOf(M.FRAME_TOTAL to 1000L, M.FRAME_MISSED to 12L),
+                hists = mapOf(M.FRAME_OVERRUN to hist(250, 250, 250, 4_000)),
+            )
         val h = OverviewBuilder.hero(ctx(src), LongArray(600), 0)
         assertEquals(Gate.Open, h.gate)
         assertEquals("1.20%", h.valueText)
@@ -80,7 +89,11 @@ class BuildersTest {
 
     @Test
     fun equalInputsGiveEqualDataSoSlotsDoNoWork() {
-        val src = FakeSource(counters = mapOf(M.FRAME_TOTAL to 1000L, M.FRAME_MISSED to 3L), hists = mapOf(M.FRAME_OVERRUN to hist(250, 500)))
+        val src =
+            FakeSource(
+                counters = mapOf(M.FRAME_TOTAL to 1000L, M.FRAME_MISSED to 3L),
+                hists = mapOf(M.FRAME_OVERRUN to hist(250, 500)),
+            )
         val a = OverviewBuilder.hero(ctx(src), LongArray(600), 0)
         val b = OverviewBuilder.hero(ctx(src), LongArray(600), 0)
         assertEquals(a, b)

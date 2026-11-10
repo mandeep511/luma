@@ -21,7 +21,6 @@ import app.luma.core.model.UndoToken
 import app.luma.feature.people.data.SyntheticMediaSource
 import app.luma.feature.people.data.SyntheticPeople
 import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.util.concurrent.atomic.AtomicLong
@@ -55,7 +54,9 @@ internal data class PeopleWorld(
 ) {
     companion object {
         const val NEW_PERSON = 0L
-        /** A group appears once someone is in this many photos (empty-edge-states `people_none`). */
+        /**
+         * A group appears once someone is in this many photos (empty-edge-states `people_none`).
+         */
         const val MIN_GROUP_PHOTOS = 3
     }
 }
@@ -72,7 +73,6 @@ internal data class PeopleWorld(
  */
 @Inject
 @SingleIn(AppScope::class)
-@ContributesBinding(AppScope::class)
 class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
     private val lock = Any()
     private val state = MutableStateFlow(PeopleFixture.seed(FaceGroupingConsent.NotAsked))
@@ -123,7 +123,9 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
 
     override fun observePeople(includeHidden: Boolean): Flow<List<Person>> =
         state
-            .map { w -> if (w.granted) w.persons().filter { includeHidden || !it.hidden } else emptyList() }
+            .map { w ->
+                if (w.granted) w.persons().filter { includeHidden || !it.hidden } else emptyList()
+            }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
@@ -145,7 +147,9 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
                 if (!w.granted) emptyList()
                 else
                     w.faces.values
-                        .filter { it.mediaId == mediaId && it.assignment != FaceAssignment.NotAFace }
+                        .filter {
+                            it.mediaId == mediaId && it.assignment != FaceAssignment.NotAFace
+                        }
                         .sortedWith(compareBy({ it.box.left }, { it.box.top }))
             }
             .distinctUntilChanged()
@@ -155,7 +159,10 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
         state
             .map { w ->
                 if (!w.granted) return@map emptyList()
-                val faces = w.faces.values.filter { it.personId == person && it.assigned }.sortedBy { it.id.value }
+                val faces =
+                    w.faces.values
+                        .filter { it.personId == person && it.assigned }
+                        .sortedBy { it.id.value }
                 if (faces.isEmpty()) emptyList()
                 else
                     listOf(
@@ -184,7 +191,8 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
                             mediaUri = SyntheticPeople.uri(face.mediaId.value),
                             mediaRevision = 1L,
                             suggestedPersonId =
-                                if (suggested == PeopleWorld.NEW_PERSON) null else PersonId(suggested),
+                                if (suggested == PeopleWorld.NEW_PERSON) null
+                                else PersonId(suggested),
                         )
                     }
                     .sortedBy { it.face.id.value }
@@ -193,7 +201,11 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
-    override suspend fun mediaPage(person: PersonId, after: TimelineItem?, limit: Int): List<TimelineItem> =
+    override suspend fun mediaPage(
+        person: PersonId,
+        after: TimelineItem?,
+        limit: Int,
+    ): List<TimelineItem> =
         withContext(Dispatchers.Default) {
             val w = state.value
             if (!w.granted) return@withContext emptyList()
@@ -220,41 +232,49 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
                 .toList()
         }
 
-    override suspend fun rename(person: PersonId, name: String?): Outcome<UndoToken> =
-        mutate { w ->
-            val rec = w.people[person.value] ?: return@mutate null
-            val clean = name?.trim()?.takeIf { it.isNotEmpty() }
-            Change(w.copy(people = w.people + (rec.id to rec.copy(name = clean))), people = setOf(rec.id))
-        }
+    override suspend fun rename(person: PersonId, name: String?): Outcome<UndoToken> = mutate { w ->
+        val rec = w.people[person.value] ?: return@mutate null
+        val clean = name?.trim()?.takeIf { it.isNotEmpty() }
+        Change(
+            w.copy(people = w.people + (rec.id to rec.copy(name = clean))),
+            people = setOf(rec.id),
+        )
+    }
 
-    override suspend fun setCover(person: PersonId, face: FaceId?): Outcome<Unit> =
-        mutate { w ->
-            val rec = w.people[person.value] ?: return@mutate null
-            if (face != null && w.faces[face.value]?.personId != person) return@mutate null
-            val next = rec.copy(coverFaceId = face?.value, coverPinned = face != null)
-            Change(w.copy(people = w.people + (rec.id to next)), people = setOf(rec.id))
-        }.toUnit()
+    override suspend fun setCover(person: PersonId, face: FaceId?): Outcome<Unit> = mutate { w ->
+        val rec = w.people[person.value] ?: return@mutate null
+        if (face != null && w.faces[face.value]?.personId != person) return@mutate null
+        val next = rec.copy(coverFaceId = face?.value, coverPinned = face != null)
+        Change(w.copy(people = w.people + (rec.id to next)), people = setOf(rec.id))
+    }
+        .toUnit()
 
     override suspend fun setHidden(person: PersonId, hidden: Boolean): Outcome<UndoToken> =
         mutate { w ->
             val rec = w.people[person.value] ?: return@mutate null
-            Change(w.copy(people = w.people + (rec.id to rec.copy(hidden = hidden))), people = setOf(rec.id))
+            Change(
+                w.copy(people = w.people + (rec.id to rec.copy(hidden = hidden))),
+                people = setOf(rec.id),
+            )
         }
 
-    override suspend fun setMe(person: PersonId?): Outcome<Unit> =
-        mutate { w ->
-            if (person != null && person.value !in w.people) return@mutate null
-            val next = w.people.mapValues { (id, rec) -> rec.copy(isMe = id == person?.value) }
-            Change(w.copy(people = next), people = w.people.keys)
-        }.toUnit()
+    override suspend fun setMe(person: PersonId?): Outcome<Unit> = mutate { w ->
+        if (person != null && person.value !in w.people) return@mutate null
+        val next = w.people.mapValues { (id, rec) -> rec.copy(isMe = id == person?.value) }
+        Change(w.copy(people = next), people = w.people.keys)
+    }
+        .toUnit()
 
-    override suspend fun correct(correction: PersonCorrection): Outcome<UndoToken> =
-        mutate { w -> apply(w, correction) }
+    override suspend fun correct(correction: PersonCorrection): Outcome<UndoToken> = mutate { w ->
+        apply(w, correction)
+    }
 
     override suspend fun undo(token: UndoToken): Outcome<Unit> =
         withContext(Dispatchers.Default) {
             synchronized(lock) {
-                val entry = undoLog.remove(token.value) ?: return@synchronized Outcome.Failure(LumaError.NotFound)
+                val entry =
+                    undoLog.remove(token.value)
+                        ?: return@synchronized Outcome.Failure(LumaError.NotFound)
                 val w = state.value
                 state.value =
                     w.copy(
@@ -287,8 +307,10 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
                 if (face == null) null
                 else {
                     val id = ids.getAndIncrement()
-                    val rec = PersonRec(id, c.name?.trim()?.takeIf { it.isNotEmpty() }, face.id.value)
-                    val moved = face.copy(personId = PersonId(id), assignment = FaceAssignment.Confirmed)
+                    val rec =
+                        PersonRec(id, c.name?.trim()?.takeIf { it.isNotEmpty() }, face.id.value)
+                    val moved =
+                        face.copy(personId = PersonId(id), assignment = FaceAssignment.Confirmed)
                     Change(
                         w.copy(
                             people = w.people + (id to rec),
@@ -307,7 +329,11 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
                 else {
                     val next =
                         if (face.personId == c.person)
-                            face.copy(personId = null, clusterId = null, assignment = FaceAssignment.None)
+                            face.copy(
+                                personId = null,
+                                clusterId = null,
+                                assignment = FaceAssignment.None,
+                            )
                         else face
                     Change(
                         w.copy(
@@ -342,12 +368,20 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
             is PersonCorrection.Split -> split(w, c)
         }
 
-    private fun assign(w: PeopleWorld, faceId: FaceId, person: PersonId, how: FaceAssignment): Change? {
+    private fun assign(
+        w: PeopleWorld,
+        faceId: FaceId,
+        person: PersonId,
+        how: FaceAssignment,
+    ): Change? {
         val face = w.faces[faceId.value] ?: return null
         if (person.value !in w.people) return null
         val next = face.copy(personId = person, assignment = how)
         return Change(
-            w.copy(faces = w.faces + (faceId.value to next), suggestions = w.suggestions - faceId.value),
+            w.copy(
+                faces = w.faces + (faceId.value to next),
+                suggestions = w.suggestions - faceId.value,
+            ),
             faces = setOf(faceId.value),
             suggestions = setOf(faceId.value),
         )
@@ -357,7 +391,10 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
         val face = w.faces[faceId.value] ?: return null
         val next = face.copy(personId = null, clusterId = null, assignment = how)
         return Change(
-            w.copy(faces = w.faces + (faceId.value to next), suggestions = w.suggestions - faceId.value),
+            w.copy(
+                faces = w.faces + (faceId.value to next),
+                suggestions = w.suggestions - faceId.value,
+            ),
             faces = setOf(faceId.value),
             suggestions = setOf(faceId.value),
         )
@@ -400,8 +437,11 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
         if (faces.isEmpty()) return null
         val id = ids.getAndIncrement()
         val person = PersonId(id)
-        val rec = PersonRec(id, c.newName?.trim()?.takeIf { it.isNotEmpty() }, faces.first().id.value)
-        val moved = faces.associate { it.id.value to it.copy(personId = person, assignment = FaceAssignment.Confirmed) }
+        val rec =
+            PersonRec(id, c.newName?.trim()?.takeIf { it.isNotEmpty() }, faces.first().id.value)
+        val moved = faces.associate {
+            it.id.value to it.copy(personId = person, assignment = FaceAssignment.Confirmed)
+        }
         return Change(
             w.copy(people = w.people + (id to rec), faces = w.faces + moved),
             people = setOf(id),
@@ -471,7 +511,8 @@ internal fun PeopleWorld.persons(): List<Person> {
             val count = media[rec.id]?.size ?: 0
             if (rec.name == null && count < PeopleWorld.MIN_GROUP_PHOTOS) return@mapNotNull null
             val coverId =
-                rec.coverFaceId?.takeIf { faces[it]?.personId?.value == rec.id } ?: firstFace[rec.id]
+                rec.coverFaceId?.takeIf { faces[it]?.personId?.value == rec.id }
+                    ?: firstFace[rec.id]
             Person(
                 id = PersonId(rec.id),
                 name = rec.name,
@@ -485,7 +526,12 @@ internal fun PeopleWorld.persons(): List<Person> {
             )
         }
         .sortedWith(
-            compareBy<Person>({ it.name == null }, { it.name?.lowercase() }, { -it.photoCount }, { it.id.value })
+            compareBy<Person>(
+                { it.name == null },
+                { it.name?.lowercase() },
+                { -it.photoCount },
+                { it.id.value },
+            )
         )
 }
 
@@ -534,7 +580,15 @@ internal object PeopleFixture {
         }
         // Solo photos per person. Asha also appears in the four review scenes (482 in total).
         val counts =
-            mapOf(ASHA to 478, ROHAN to 216, MEERA to 189, UNNAMED_BEACH to 27, UNNAMED_SMALL to 9, KABIR_HIDDEN to 40, BELOW_THRESHOLD to 2)
+            mapOf(
+                ASHA to 478,
+                ROHAN to 216,
+                MEERA to 189,
+                UNNAMED_BEACH to 27,
+                UNNAMED_SMALL to 9,
+                KABIR_HIDDEN to 40,
+                BELOW_THRESHOLD to 2,
+            )
         for ((person, n) in counts) {
             for (i in 1..n) {
                 val how = if (i <= 3) FaceAssignment.Confirmed else FaceAssignment.Suggested

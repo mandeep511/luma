@@ -439,11 +439,13 @@ fun CropCanvas(
                                 }
                             }
                             if (session.aspect.wallpaper && session.showSafeRegions) {
-                                // Home-screen clock (upper band) and icon rows with the dock (lower).
+                                // Home-screen clock (upper band) and icon rows with the dock
+                                // (lower).
                                 for (band in 0..1) {
                                     val top = if (band == 0) f[1] + fh * 0.07f else f[3] - fh * 0.2f
                                     val bandH = if (band == 0) fh * 0.13f else fh * 0.15f
-                                    val left = if (band == 0) f[0] + fw * 0.2f else f[0] + fw * 0.08f
+                                    val left =
+                                        if (band == 0) f[0] + fw * 0.2f else f[0] + fw * 0.08f
                                     val bandW = if (band == 0) fw * 0.6f else fw * 0.84f
                                     drawRoundRect(
                                         frameColor,

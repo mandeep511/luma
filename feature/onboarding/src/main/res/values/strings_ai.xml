@@ -63,7 +63,8 @@
     <string name="onb_ai_face_caption">Wardrobe asks on its own, the first time you open it.</string>
 
     <!-- Snackbars after the sheets (§8.3). -->
-    <string name="onb_ai_snack_downloading">Downloading now. Keep browsing; nothing waits for it.</string>
+    <string name="onb_ai_snack_queued">Search setup saved. Keep browsing.</string>
+    <string name="onb_ai_snack_setup_failed">Search setup could not be queued. Try again from Search.</string>
     <string name="onb_ai_snack_wifi">The download starts on Wi-Fi. Browse as usual.</string>
     <string name="onb_ai_snack_offline">The download starts when you\'re back online. Browse as usual.</string>
     <string name="onb_ai_snack_space">The download starts when there\'s room for it.</string>

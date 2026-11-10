@@ -28,7 +28,10 @@ class CatalogDetailsTest {
         assertFalse(d.ai.checked)
         assertNull(copy.aiLine(d.ai))
         assertEquals("Not checked yet", copy.aiRow(d.ai).title)
-        assertEquals("Camera details appear once Gallery reads the file.", copy.spec(d.camera).first)
+        assertEquals(
+            "Camera details appear once Gallery reads the file.",
+            copy.spec(d.camera).first,
+        )
         assertEquals("Camera", d.storage.folder)
     }
 
@@ -37,7 +40,10 @@ class CatalogDetailsTest {
         val d = catalogDetails(DetailsSamples.whatsappItem, ist, today)
         assertEquals(DateSourceKind.Added, d.date!!.source)
         assertEquals("Saved from WhatsApp", copy.headline(d))
-        assertEquals("No camera information. WhatsApp removes it when sending.", copy.spec(d.camera).first)
+        assertEquals(
+            "No camera information. WhatsApp removes it when sending.",
+            copy.spec(d.camera).first,
+        )
     }
 
     @Test
@@ -55,6 +61,10 @@ class CatalogDetailsTest {
         val modified = SampleMedia.hero.copy(dateSource = DateSource.Modified)
         val d = catalogDetails(modified, ist, today).date!!
         assertEquals(DateTag.Modified, copy.tag(d))
-        assertTrue(copy.dateNote(d, StoryOrigin.Camera, today)!!.startsWith("This file has no capture date"))
+        assertTrue(
+            copy
+                .dateNote(d, StoryOrigin.Camera, today)!!
+                .startsWith("This file has no capture date")
+        )
     }
 }

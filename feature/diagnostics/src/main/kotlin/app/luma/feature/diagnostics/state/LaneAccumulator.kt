@@ -5,11 +5,14 @@ import app.luma.core.telemetry.live.LaneRing
 import app.luma.core.telemetry.live.LaneSource
 
 /**
- * Pulls lane records as a delta since the last sequence number (at most 4 Hz, only while the ML
- * tab is visible, diagnostics.md section 7 rule 4) and keeps the last [capacity] quanta. Single
+ * Pulls lane records as a delta since the last sequence number (at most 4 Hz, only while the ML tab
+ * is visible, diagnostics.md section 7 rule 4) and keeps the last [capacity] quanta. Single
  * threaded: owned by the controller's tick.
  */
-class LaneAccumulator(private val source: LaneSource, private val capacity: Int = LaneRing.CAPACITY) {
+class LaneAccumulator(
+    private val source: LaneSource,
+    private val capacity: Int = LaneRing.CAPACITY,
+) {
     private val batch = LaneBatch(capacity)
     private val ring = LongArray(capacity * 3)
     private var head = 0L

@@ -50,16 +50,16 @@
     <string name="details_correct_named_title">Is this %1$s?</string>
     <string name="details_correct_unnamed_title">Who is this?</string>
     <string name="details_correct_subtitle">Corrections stay on this phone and survive model updates.</string>
-    <string name="details_correct_yes">Yes, it's %1$s</string>
+    <string name="details_correct_yes">Yes, it\'s %1$s</string>
     <string name="details_correct_yes_caption">Helps Gallery recognise %1$s more reliably</string>
-    <string name="details_correct_someone_else">It's someone else…</string>
+    <string name="details_correct_someone_else">It\'s someone else…</string>
     <string name="details_correct_someone_else_caption">Choose a name or create a new person</string>
     <string name="details_correct_not">Not %1$s, leave unnamed</string>
-    <string name="details_correct_not_caption">Gallery won't suggest %1$s for this face again</string>
-    <string name="details_correct_open_photos">Open %1$s's photos</string>
+    <string name="details_correct_not_caption">Gallery won\'t suggest %1$s for this face again</string>
+    <string name="details_correct_open_photos">Open %1$s\'s photos</string>
     <string name="details_correct_name">Name this person</string>
-    <string name="details_correct_same_as">Same as someone you've named…</string>
-    <string name="details_correct_stranger">Someone I don't know</string>
+    <string name="details_correct_same_as">Same as someone you\'ve named…</string>
+    <string name="details_correct_stranger">Someone I don\'t know</string>
     <string name="details_correct_stranger_caption">Stop asking about this face</string>
     <string name="details_correct_not_face">Not a face</string>
     <string name="details_correct_not_face_caption">A poster, statue or pattern</string>
@@ -74,16 +74,16 @@
         <item quantity="other">%1$d photos</item>
     </plurals>
     <string name="details_handoff_google_title">Check with Google</string>
-    <string name="details_handoff_google_body">Gallery will open SynthID Detector in your browser. You upload this photo there yourself, so Google receives a copy. Gallery doesn't send anything and can't see the result.</string>
+    <string name="details_handoff_google_body">Gallery will open SynthID Detector in your browser. You upload this photo there yourself, so Google receives a copy. Gallery doesn\'t send anything and can\'t see the result.</string>
     <string name="details_handoff_google_open">Open SynthID Detector</string>
     <string name="details_handoff_google_open_caption">Daily upload limit applies</string>
     <string name="details_handoff_openai_title">Check with OpenAI</string>
-    <string name="details_handoff_openai_body">Gallery will open OpenAI Verify in your browser. You upload this photo there yourself, so OpenAI receives a copy. Gallery doesn't send anything and can't see the result.</string>
+    <string name="details_handoff_openai_body">Gallery will open OpenAI Verify in your browser. You upload this photo there yourself, so OpenAI receives a copy. Gallery doesn\'t send anything and can\'t see the result.</string>
     <string name="details_handoff_openai_open">Open OpenAI Verify</string>
     <string name="details_handoff_openai_open_caption">Research preview, needs an OpenAI account</string>
     <string name="details_result_title">What did %1$s say?</string>
     <string name="details_result_found">Watermark found</string>
     <string name="details_result_not_found">No watermark found</string>
-    <string name="details_result_not_found_caption">Saved as a note. It doesn't prove the photo isn't AI.</string>
-    <string name="details_result_skip">I didn't check</string>
+    <string name="details_result_not_found_caption">Saved as a note. It doesn\'t prove the photo isn\'t AI.</string>
+    <string name="details_result_skip">I didn\'t check</string>
 </resources>

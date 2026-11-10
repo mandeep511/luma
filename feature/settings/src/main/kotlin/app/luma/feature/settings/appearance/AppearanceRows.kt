@@ -51,8 +51,8 @@ private val ThemeTiles = listOf("system" to "Match Android", "light" to "Light",
 
 /**
  * `LumaThemePicker`: three 3:4 preview tiles (diagonal split, light, dark). Selected: 2dp accent
- * ring and a check badge, so colour is never the only cue. Above 1.6x font scale the tiles become
- * a 2 + 1 grid. The row reads only `appearance.theme`.
+ * ring and a check badge, so colour is never the only cue. Above 1.6x font scale the tiles become a
+ * 2 + 1 grid. The row reads only `appearance.theme`.
  */
 @Composable
 private fun ThemePicker(d: SettingDescriptor, c: SettingsController) {
@@ -108,37 +108,34 @@ private fun ThemeTile(
         }
     ) {
         Box(
-            Modifier.fillMaxWidth()
-                .aspectRatio(3f / 4f)
-                .clip(LumaTheme.shapes.control)
-                .drawBehind {
-                    drawTheme(token)
+            Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(LumaTheme.shapes.control).drawBehind {
+                drawTheme(token)
+                drawRoundRect(
+                    outline,
+                    cornerRadius = CornerRadius(12.dp.toPx()),
+                    style = Stroke(1.dp.toPx()),
+                )
+                if (selected) {
+                    val inset = 1.dp.toPx()
                     drawRoundRect(
-                        outline,
-                        cornerRadius = CornerRadius(12.dp.toPx()),
-                        style = Stroke(1.dp.toPx()),
+                        accent,
+                        Offset(inset, inset),
+                        Size(size.width - inset * 2, size.height - inset * 2),
+                        CornerRadius(11.dp.toPx()),
+                        style = Stroke(2.dp.toPx()),
                     )
-                    if (selected) {
-                        val inset = 1.dp.toPx()
-                        drawRoundRect(
-                            accent,
-                            Offset(inset, inset),
-                            Size(size.width - inset * 2, size.height - inset * 2),
-                            CornerRadius(11.dp.toPx()),
-                            style = Stroke(2.dp.toPx()),
-                        )
-                        val r = 10.dp.toPx()
-                        val center = Offset(size.width - r - 8.dp.toPx(), size.height - r - 8.dp.toPx())
-                        drawCircle(accent, r, center)
-                        val tick =
-                            Path().apply {
-                                moveTo(center.x - r * 0.45f, center.y)
-                                lineTo(center.x - r * 0.1f, center.y + r * 0.35f)
-                                lineTo(center.x + r * 0.5f, center.y - r * 0.3f)
-                            }
-                        drawPath(tick, onAccent, style = Stroke(1.8.dp.toPx()))
-                    }
+                    val r = 10.dp.toPx()
+                    val center = Offset(size.width - r - 8.dp.toPx(), size.height - r - 8.dp.toPx())
+                    drawCircle(accent, r, center)
+                    val tick =
+                        Path().apply {
+                            moveTo(center.x - r * 0.45f, center.y)
+                            lineTo(center.x - r * 0.1f, center.y + r * 0.35f)
+                            lineTo(center.x + r * 0.5f, center.y - r * 0.3f)
+                        }
+                    drawPath(tick, onAccent, style = Stroke(1.8.dp.toPx()))
                 }
+            }
         )
         LumaText(
             name,
@@ -239,11 +236,12 @@ private fun GridDensityPicker(d: SettingDescriptor, c: SettingsController, arg: 
                 LumaSegmentedControl(
                     labels = labels,
                     selectedIndex = index.coerceAtLeast(0),
-                    onSelect = { i -> c.set(SettingKeys.AppearanceGridColumns, d.options[i].token.toInt()) },
+                    onSelect = { i ->
+                        c.set(SettingKeys.AppearanceGridColumns, d.options[i].token.toInt())
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
     )
 }
-

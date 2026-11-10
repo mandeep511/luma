@@ -72,11 +72,19 @@ import app.luma.feature.wardrobe.ui.LocalWardrobeImages
 import app.luma.feature.wardrobe.ui.WardrobeScaffold
 
 private val Representations =
-    listOf(LumaSegment("Source"), LumaSegment("Cutout"), LumaSegment("Studio", supporting = "Optional"))
+    listOf(
+        LumaSegment("Source"),
+        LumaSegment("Cutout"),
+        LumaSegment("Studio", supporting = "Optional"),
+    )
 
 /** Item detail (screen 15). */
 @Composable
-fun ItemDetailContent(c: ItemDetailController, nav: WardrobeNavigator, modifier: Modifier = Modifier) {
+fun ItemDetailContent(
+    c: ItemDetailController,
+    nav: WardrobeNavigator,
+    modifier: Modifier = Modifier,
+) {
     var overflow by rememberSaveable { mutableStateOf(false) }
     val referenceSheet = rememberReferenceSheetState()
     val item = c.item
@@ -88,7 +96,8 @@ fun ItemDetailContent(c: ItemDetailController, nav: WardrobeNavigator, modifier:
         onOpenSettings = nav.openSettings,
         modifier = modifier,
         actions = {
-            if (item != null) LumaIconButton(LumaIcons.MoreVert, "Item options", onClick = { overflow = true })
+            if (item != null)
+                LumaIconButton(LumaIcons.MoreVert, "Item options", onClick = { overflow = true })
         },
         overlays = {
             if (item != null) {
@@ -104,9 +113,14 @@ fun ItemDetailContent(c: ItemDetailController, nav: WardrobeNavigator, modifier:
                     title = "Removed from your wardrobe",
                     body = "Its photos are untouched.",
                     action = { LumaButton("Undo", onClick = c::undoRemove) },
-                    secondaryAction = { LumaButton("Back", onClick = nav.back, style = LumaButtonStyle.Text) },
+                    secondaryAction = {
+                        LumaButton("Back", onClick = nav.back, style = LumaButtonStyle.Text)
+                    },
                 )
-            !c.loaded -> LumaSkeletonTile(Modifier.fillMaxWidth().aspectRatio(1f).padding(LumaTheme.spacing.screenMargin))
+            !c.loaded ->
+                LumaSkeletonTile(
+                    Modifier.fillMaxWidth().aspectRatio(1f).padding(LumaTheme.spacing.screenMargin)
+                )
             item == null ->
                 LumaStatePanel(
                     kind = LumaStateKind.Unavailable,
@@ -151,23 +165,32 @@ private fun Detail(
                     val obs = c.observations.getOrNull(c.sourceIndex)
                     LumaImage(
                         images.source(obs?.mediaId ?: item.cover?.sourceMediaId),
-                        Modifier.fillMaxSize().lumaClickable(
-                            shape = LumaTheme.shapes.image,
-                            onClickLabel = "Open photo",
-                            onClick = { (obs?.mediaId ?: item.cover?.sourceMediaId)?.let(nav.openMedia) },
-                        ),
+                        Modifier.fillMaxSize()
+                            .lumaClickable(
+                                shape = LumaTheme.shapes.image,
+                                onClickLabel = "Open photo",
+                                onClick = {
+                                    (obs?.mediaId ?: item.cover?.sourceMediaId)?.let(nav.openMedia)
+                                },
+                            ),
                     )
                 }
                 Representation.Studio -> Studio(c, item, gen)
             }
         }
         if (c.representation == Representation.Studio && gen != null && c.generationEnabled) {
-            GenerationStatus(gen, onRecovery = { handleRecovery(it, nav) }, onOpenSettings = nav.openSettings)
+            GenerationStatus(
+                gen,
+                onRecovery = { handleRecovery(it, nav) },
+                onOpenSettings = nav.openSettings,
+            )
             val r = gen.run
             if (r !is RunState.Running) {
                 if (r is RunState.Done) CompareHint(Modifier.padding(horizontal = margin))
                 LumaAiSuggestion(
-                    title = if (r is RunState.Done) "Make another studio preview" else "Create a studio preview",
+                    title =
+                        if (r is RunState.Done) "Make another studio preview"
+                        else "Create a studio preview",
                     supporting = "Generated image; details may change",
                     onClick = gen::openChoice,
                     dashed = r !is RunState.Done,
@@ -215,7 +238,8 @@ private fun Studio(c: ItemDetailController, item: WardrobeItem, gen: GenerationC
         val glint = rememberGlint(run is RunState.Running)
         LumaImage(
             images.cutout(item.cover, item.colorArgb),
-            Modifier.fillMaxSize().generating(run is RunState.Running, gen.progress, glint, LumaTheme.colors.accent),
+            Modifier.fillMaxSize()
+                .generating(run is RunState.Running, gen.progress, glint, LumaTheme.colors.accent),
             contentScale = ContentScale.Fit,
             placeholder = LumaTheme.colors.surfaceTint,
         )
@@ -232,28 +256,38 @@ private fun Evidence(c: ItemDetailController, item: WardrobeItem, nav: WardrobeN
     val margin = LumaTheme.spacing.screenMargin
     val images = LocalWardrobeImages.current
     val seen = item.seenInPhotos
-    Row(Modifier.fillMaxWidth().padding(start = margin, end = margin - 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = margin, end = margin - 8.dp, top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         LumaText(
-            if (seen == 0) "Not seen in photos yet" else "Seen in ${WardrobeFormat.count(seen, "photo")}",
+            if (seen == 0) "Not seen in photos yet"
+            else "Seen in ${WardrobeFormat.count(seen, "photo")}",
             style = LumaTheme.typography.section,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
-        if (c.observations.isNotEmpty()) LumaLinkButton("View photos", onClick = { c.showSource(0) })
+        if (c.observations.isNotEmpty())
+            LumaLinkButton("View photos", onClick = { c.showSource(0) })
     }
     val strip = c.observations.take(3)
     if (strip.isNotEmpty()) {
         val gutter = LumaTheme.layout.evidenceStrip.gutter
-        Row(Modifier.padding(horizontal = margin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(gutter)) {
+        Row(
+            Modifier.padding(horizontal = margin, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(gutter),
+        ) {
             strip.forEachIndexed { i, obs ->
                 LumaImage(
                     images.source(obs.mediaId),
-                    Modifier.weight(1f).aspectRatio(1f).lumaClickable(
-                        shape = LumaTheme.shapes.image,
-                        onClickLabel = "Show source",
-                        onLongClickLabel = "Open photo",
-                        onLongClick = { nav.openMedia(obs.mediaId) },
-                        onClick = { c.showSource(i) },
-                    ),
+                    Modifier.weight(1f)
+                        .aspectRatio(1f)
+                        .lumaClickable(
+                            shape = LumaTheme.shapes.image,
+                            onClickLabel = "Show source",
+                            onLongClickLabel = "Open photo",
+                            onLongClick = { nav.openMedia(obs.mediaId) },
+                            onClick = { c.showSource(i) },
+                        ),
                 )
             }
             repeat(3 - strip.size) { Spacer(Modifier.weight(1f)) }
@@ -272,7 +306,10 @@ private fun Similar(c: ItemDetailController, nav: WardrobeNavigator) {
         modifier = Modifier.padding(horizontal = margin, vertical = 8.dp),
     )
     if (list.isEmpty()) return
-    LazyRow(contentPadding = PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = margin),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         items(list, key = { it.id.value }, contentType = { "item" }) { s ->
             LumaWardrobeItemCard(
                 name = s.name,
@@ -288,7 +325,11 @@ private fun Similar(c: ItemDetailController, nav: WardrobeNavigator) {
 private fun Details(c: ItemDetailController, item: WardrobeItem) {
     val margin = LumaTheme.spacing.screenMargin
     LumaDivider(Modifier.padding(vertical = 12.dp), inset = margin)
-    LumaText("Item details", style = LumaTheme.typography.section, modifier = Modifier.padding(horizontal = margin).semantics { heading() })
+    LumaText(
+        "Item details",
+        style = LumaTheme.typography.section,
+        modifier = Modifier.padding(horizontal = margin).semantics { heading() },
+    )
     Row(
         Modifier.padding(horizontal = margin, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -298,25 +339,68 @@ private fun Details(c: ItemDetailController, item: WardrobeItem) {
         LumaLabelChip(WardrobeFormat.categoryOf(item))
         item.notes?.let { LumaLabelChip(it) }
     }
-    LumaListRow(title = "Ownership", supporting = WardrobeFormat.ownership(item.ownership), showChevron = true, onClick = { c.ownershipOpen = true })
-    LumaListRow(title = "Category", supporting = WardrobeFormat.categoryOf(item), showChevron = true, onClick = { c.categoryOpen = true })
+    LumaListRow(
+        title = "Ownership",
+        supporting = WardrobeFormat.ownership(item.ownership),
+        showChevron = true,
+        onClick = { c.ownershipOpen = true },
+    )
+    LumaListRow(
+        title = "Category",
+        supporting = WardrobeFormat.categoryOf(item),
+        showChevron = true,
+        onClick = { c.categoryOpen = true },
+    )
 }
 
 @Composable
-private fun ItemSheets(c: ItemDetailController, item: WardrobeItem, overflow: Boolean, onOverflowDismiss: () -> Unit) {
+private fun ItemSheets(
+    c: ItemDetailController,
+    item: WardrobeItem,
+    overflow: Boolean,
+    onOverflowDismiss: () -> Unit,
+) {
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
     LumaBottomSheet(visible = overflow, onDismissRequest = onOverflowDismiss, title = item.name) {
-        LumaListRow(title = "Rename", onClick = { onOverflowDismiss(); c.renaming = true })
-        LumaListRow(title = "Change category", onClick = { onOverflowDismiss(); c.categoryOpen = true })
-        LumaListRow(title = "Owned, borrowed or retired", onClick = { onOverflowDismiss(); c.ownershipOpen = true })
+        LumaListRow(
+            title = "Rename",
+            onClick = {
+                onOverflowDismiss()
+                c.renaming = true
+            },
+        )
+        LumaListRow(
+            title = "Change category",
+            onClick = {
+                onOverflowDismiss()
+                c.categoryOpen = true
+            },
+        )
+        LumaListRow(
+            title = "Owned, borrowed or retired",
+            onClick = {
+                onOverflowDismiss()
+                c.ownershipOpen = true
+            },
+        )
         LumaListRow(
             title = "Remove from wardrobe",
             supporting = "Photos stay in your gallery",
-            onClick = { onOverflowDismiss(); confirmRemove = true },
+            onClick = {
+                onOverflowDismiss()
+                confirmRemove = true
+            },
         )
     }
-    LumaBottomSheet(visible = c.ownershipOpen, onDismissRequest = { c.ownershipOpen = false }, title = "Ownership") {
-        Column(Modifier.padding(horizontal = LumaTheme.spacing.screenMargin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LumaBottomSheet(
+        visible = c.ownershipOpen,
+        onDismissRequest = { c.ownershipOpen = false },
+        title = "Ownership",
+    ) {
+        Column(
+            Modifier.padding(horizontal = LumaTheme.spacing.screenMargin),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             for (o in Ownership.entries) {
                 LumaRadioCard(
                     title = WardrobeFormat.ownership(o),
@@ -333,7 +417,11 @@ private fun ItemSheets(c: ItemDetailController, item: WardrobeItem, overflow: Bo
             Spacer(Modifier.height(8.dp))
         }
     }
-    LumaBottomSheet(visible = c.categoryOpen, onDismissRequest = { c.categoryOpen = false }, title = "Category") {
+    LumaBottomSheet(
+        visible = c.categoryOpen,
+        onDismissRequest = { c.categoryOpen = false },
+        title = "Category",
+    ) {
         Column(Modifier.padding(bottom = 8.dp)) {
             for (slot in ItemsController.FilterSlots) {
                 val list = GarmentCategory.entries.filter { it.slot == slot }
@@ -342,14 +430,22 @@ private fun ItemSheets(c: ItemDetailController, item: WardrobeItem, overflow: Bo
                     WardrobeFormat.slot(slot),
                     style = LumaTheme.typography.controlSmall,
                     color = LumaTheme.colors.contentSecondary,
-                    modifier = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 6.dp),
+                    modifier =
+                        Modifier.padding(
+                            horizontal = LumaTheme.spacing.screenMargin,
+                            vertical = 6.dp,
+                        ),
                 )
                 androidx.compose.foundation.layout.FlowRow(
                     Modifier.padding(horizontal = LumaTheme.spacing.screenMargin),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for (cat in list) LumaFilterChip(WardrobeFormat.category(cat), item.category == cat, onSelectedChange = { c.setCategory(cat) })
+                    for (cat in list) LumaFilterChip(
+                        WardrobeFormat.category(cat),
+                        item.category == cat,
+                        onSelectedChange = { c.setCategory(cat) },
+                    )
                 }
             }
         }
@@ -361,13 +457,16 @@ private fun ItemSheets(c: ItemDetailController, item: WardrobeItem, overflow: Bo
             confirmLabel = "Save",
             onConfirm = { c.rename(draft) },
             onDismissRequest = { c.renaming = false },
-            details = { LumaTextField(value = draft, onValueChange = { draft = it }, label = "Name") },
+            details = {
+                LumaTextField(value = draft, onValueChange = { draft = it }, label = "Name")
+            },
         )
     }
     if (confirmRemove) {
         LumaDialog(
             title = "Remove ${item.name}?",
-            body = "It leaves your wardrobe and outfits. The photos it came from stay in your gallery.",
+            body =
+                "It leaves your wardrobe and outfits. The photos it came from stay in your gallery.",
             confirmLabel = "Remove",
             destructive = true,
             onConfirm = {

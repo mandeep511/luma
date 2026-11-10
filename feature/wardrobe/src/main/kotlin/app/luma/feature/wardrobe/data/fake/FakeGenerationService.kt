@@ -39,8 +39,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /**
- * In-memory [GenerationService] with an on-device row and two online providers. Every knob a
- * screen state depends on is a public var, so tests and screenshots can stage any state of the
+ * In-memory [GenerationService] with an on-device row and two online providers. Every knob a screen
+ * state depends on is a public var, so tests and screenshots can stage any state of the
  * generation-providers.md section 4.2 matrix. Progress is emitted at 4 Hz like the real router.
  */
 class FakeGenerationService(
@@ -55,7 +55,9 @@ class FakeGenerationService(
 
     var onDeviceAvailable = false
     var offline = false
-    /** Images OpenRouter's model accepts; set to 1 to exercise "This model can't use a reference". */
+    /**
+     * Images OpenRouter's model accepts; set to 1 to exercise "This model can't use a reference".
+     */
     var openRouterMaxRefs = 14
     var pricePerImage = Money(40_000)
     var askAbove = Money(250_000)
@@ -72,9 +74,30 @@ class FakeGenerationService(
     private val providers =
         MutableStateFlow(
             listOf(
-                config(onDevice, ApiFormat.OnDevice, "On this phone", "localhost", NetworkClass.Localhost, 0),
-                config(openRouter, ApiFormat.OpenRouter, "OpenRouter", "https://openrouter.ai/api/v1", NetworkClass.PublicHttps, 1),
-                config(openAi, ApiFormat.OpenAiCompatible, "OpenAI", "https://api.openai.com/v1", NetworkClass.PublicHttps, 2),
+                config(
+                    onDevice,
+                    ApiFormat.OnDevice,
+                    "On this phone",
+                    "localhost",
+                    NetworkClass.Localhost,
+                    0,
+                ),
+                config(
+                    openRouter,
+                    ApiFormat.OpenRouter,
+                    "OpenRouter",
+                    "https://openrouter.ai/api/v1",
+                    NetworkClass.PublicHttps,
+                    1,
+                ),
+                config(
+                    openAi,
+                    ApiFormat.OpenAiCompatible,
+                    "OpenAI",
+                    "https://api.openai.com/v1",
+                    NetworkClass.PublicHttps,
+                    2,
+                ),
             )
         )
 
@@ -125,10 +148,22 @@ class FakeGenerationService(
 
     private fun modelFor(id: ProviderId): GenModel =
         when (id) {
-            onDevice -> GenModel(ModelId("on-device"), "On-device", caps(2, DataLocation.OnDevice), null)
+            onDevice ->
+                GenModel(ModelId("on-device"), "On-device", caps(2, DataLocation.OnDevice), null)
             openRouter ->
-                GenModel(ModelId("gemini-3.1-flash-image"), "Gemini 3.1 Flash Image", caps(openRouterMaxRefs, DataLocation.ThirdPartyCloud, watermarks = true), pricePerImage)
-            else -> GenModel(ModelId("gpt-image-1"), "GPT Image 1", caps(4, DataLocation.ThirdPartyCloud), pricePerImage)
+                GenModel(
+                    ModelId("gemini-3.1-flash-image"),
+                    "Gemini 3.1 Flash Image",
+                    caps(openRouterMaxRefs, DataLocation.ThirdPartyCloud, watermarks = true),
+                    pricePerImage,
+                )
+            else ->
+                GenModel(
+                    ModelId("gpt-image-1"),
+                    "GPT Image 1",
+                    caps(4, DataLocation.ThirdPartyCloud),
+                    pricePerImage,
+                )
         }
 
     private fun caps(refs: Int, where: DataLocation, watermarks: Boolean = false) =
@@ -161,8 +196,9 @@ class FakeGenerationService(
             checkedAtMillis = now(),
         )
 
-    override fun observeHealth(): Flow<Map<ProviderId, ProviderHealth>> =
-        providers.map { list -> list.associate { it.id to health(it.id) } }
+    override fun observeHealth(): Flow<Map<ProviderId, ProviderHealth>> = providers.map { list ->
+        list.associate { it.id to health(it.id) }
+    }
 
     override suspend fun plan(request: GenerationRequest): GenPlan {
         val cutouts = request.inputs.count { it is GenInput.GarmentCutout }
@@ -229,7 +265,12 @@ class FakeGenerationService(
             return@flow
         }
         if (candidate.disclosure.needsConfirmation && candidate.disclosure.hash !in confirmed) {
-            emit(GenEvent.Failed(app.luma.core.model.GenError.Unsupported("disclosure"), retryable = false))
+            emit(
+                GenEvent.Failed(
+                    app.luma.core.model.GenError.Unsupported("disclosure"),
+                    retryable = false,
+                )
+            )
             return@flow
         }
         val ref = plan.request.inputs.filterIsInstance<GenInput.Reference>().firstOrNull()
@@ -259,7 +300,10 @@ class FakeGenerationService(
                         model = candidate.model.value,
                         feature = plan.request.feature,
                         createdAtMillis = now(),
-                        sourceItems = plan.request.inputs.filterIsInstance<GenInput.GarmentCutout>().map { it.item },
+                        sourceItems =
+                            plan.request.inputs.filterIsInstance<GenInput.GarmentCutout>().map {
+                                it.item
+                            },
                         referenceRevision = ref?.revision,
                         costMicrosUsd = candidate.estimate.costMax?.micros,
                         providerSignalsFound = candidate.provider == openRouter,
@@ -271,7 +315,8 @@ class FakeGenerationService(
     }
 
     override suspend fun saveToLibrary(render: RenderKey): Outcome<MediaId> =
-        if (results.value.containsKey(render)) Outcome.Success(MediaId(9_000 + ids.incrementAndGet()))
+        if (results.value.containsKey(render))
+            Outcome.Success(MediaId(9_000 + ids.incrementAndGet()))
         else Outcome.Failure(LumaError.NotFound)
 
     override suspend fun deleteRender(render: RenderKey): Outcome<Unit> {

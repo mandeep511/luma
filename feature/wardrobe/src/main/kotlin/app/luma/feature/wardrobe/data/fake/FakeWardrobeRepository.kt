@@ -143,12 +143,16 @@ class FakeWardrobeRepository(
                     s.copy(
                         items =
                             s.items.map {
-                                if (it.id == decision.item) it.copy(seenInPhotos = it.seenInPhotos + 1)
+                                if (it.id == decision.item)
+                                    it.copy(seenInPhotos = it.seenInPhotos + 1)
                                 else it
                             },
                         observations =
                             s.observations.replace(observation) {
-                                it.copy(status = ObservationStatus.Confirmed, itemId = decision.item)
+                                it.copy(
+                                    status = ObservationStatus.Confirmed,
+                                    itemId = decision.item,
+                                )
                             },
                     )
                 CandidateDecision.NotMine ->
@@ -306,7 +310,9 @@ class FakeWardrobeRepository(
                     s.outfits.map { o ->
                         o.copy(
                             pieces =
-                                o.pieces.map { p -> if (p.itemId == from) p.copy(itemId = into) else p }
+                                o.pieces.map { p ->
+                                    if (p.itemId == from) p.copy(itemId = into) else p
+                                }
                         )
                     },
             )
@@ -341,7 +347,9 @@ class FakeWardrobeRepository(
     }
 
     override fun observeOutfits(): Flow<List<Outfit>> =
-        state.map { s -> s.outfits.sortedByDescending { it.updatedAtMillis } }.distinctUntilChanged()
+        state
+            .map { s -> s.outfits.sortedByDescending { it.updatedAtMillis } }
+            .distinctUntilChanged()
 
     override fun observeOutfit(id: OutfitId): Flow<Outfit?> =
         state.map { s -> s.outfits.firstOrNull { it.id == id } }.distinctUntilChanged()

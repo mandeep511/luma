@@ -76,7 +76,9 @@ data class StepResult(
 data class ConnectionReport(val steps: ImmutableList<StepResult>) {
     /** Warnings pass; only a failed step fails the test. */
     val passed: Boolean
-        get() = steps.none { it.status == CheckStatus.Fail } && steps.any { it.status != CheckStatus.Pending }
+        get() =
+            steps.none { it.status == CheckStatus.Fail } &&
+                steps.any { it.status != CheckStatus.Pending }
 }
 
 @Immutable
@@ -175,8 +177,20 @@ class FakeWardrobeEnvironment(
     override val activity =
         MutableStateFlow(
             persistentListOf(
-                ActivityRow("1", "Today 09:12", "OpenRouter", "Outfit preview · 3 cutouts", "$0.06"),
-                ActivityRow("2", "Yesterday", "OpenRouter", "Outfit preview · 4 cutouts · your reference", "$0.09"),
+                ActivityRow(
+                    "1",
+                    "Today 09:12",
+                    "OpenRouter",
+                    "Outfit preview · 3 cutouts",
+                    "$0.06",
+                ),
+                ActivityRow(
+                    "2",
+                    "Yesterday",
+                    "OpenRouter",
+                    "Outfit preview · 4 cutouts · your reference",
+                    "$0.09",
+                ),
             )
         )
     override val references = MutableStateFlow(references.toImmutableList())
@@ -207,7 +221,8 @@ class FakeWardrobeEnvironment(
             )
         rows.update { list ->
             val i = list.indexOfFirst { it.id == id }
-            (if (i >= 0) list.toMutableList().also { it[i] = row } else list + row).toImmutableList()
+            (if (i >= 0) list.toMutableList().also { it[i] = row } else list + row)
+                .toImmutableList()
         }
         return id
     }
@@ -222,14 +237,25 @@ class FakeWardrobeEnvironment(
     }
 
     override suspend fun reorder(ids: List<String>) {
-        rows.update { l -> ids.mapNotNull { id -> l.firstOrNull { it.id == id } }.toImmutableList() }
+        rows.update { l ->
+            ids.mapNotNull { id -> l.firstOrNull { it.id == id } }.toImmutableList()
+        }
     }
 
     override suspend fun test(id: String): ConnectionReport = nextReport
 
     override suspend fun models(id: String): List<ModelOption> =
         listOf(
-            ModelOption("m1", "gemini-3.1-flash-image", "$0.04", "about 20 s", true, true, false, true),
+            ModelOption(
+                "m1",
+                "gemini-3.1-flash-image",
+                "$0.04",
+                "about 20 s",
+                true,
+                true,
+                false,
+                true,
+            ),
             ModelOption("m2", "flux-schnell", "$0.01", "about 8 s", false, false, true, false),
         )
 
@@ -239,7 +265,11 @@ class FakeWardrobeEnvironment(
 
     override suspend fun removeReference(slot: ReferenceSlot, alsoDeletePreviews: Boolean): Long? {
         references.update { l ->
-            l.map { if (it.slot == slot) it.copy(present = false, dateLabel = null, qualityLabel = null) else it }
+            l.map {
+                    if (it.slot == slot)
+                        it.copy(present = false, dateLabel = null, qualityLabel = null)
+                    else it
+                }
                 .toImmutableList()
         }
         return slot.ordinal.toLong()
@@ -248,7 +278,15 @@ class FakeWardrobeEnvironment(
     override suspend fun undoRemoveReference(token: Long) {
         val slot = ReferenceSlot.entries[token.toInt()]
         references.update { l ->
-            l.map { if (it.slot == slot) it.copy(present = true, dateLabel = "12 Mar 2026", qualityLabel = "Restored") else it }
+            l.map {
+                    if (it.slot == slot)
+                        it.copy(
+                            present = true,
+                            dateLabel = "12 Mar 2026",
+                            qualityLabel = "Restored",
+                        )
+                    else it
+                }
                 .toImmutableList()
         }
     }
@@ -288,8 +326,12 @@ class FakeWardrobeEnvironment(
                     StepResult(CheckStatus.Pass, "Reached openrouter.ai"),
                     StepResult(CheckStatus.Pass, "Key accepted"),
                     StepResult(CheckStatus.Pass, "$2.31 remaining"),
-                    StepResult(CheckStatus.Pass, "Ready for outfit previews", "Makes images · Edits images · Several images"),
-                ),
+                    StepResult(
+                        CheckStatus.Pass,
+                        "Ready for outfit previews",
+                        "Makes images · Edits images · Several images",
+                    ),
+                )
             )
     }
 }

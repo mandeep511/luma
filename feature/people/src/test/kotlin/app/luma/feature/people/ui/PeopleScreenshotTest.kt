@@ -63,7 +63,10 @@ internal val NoDetailCommands =
 
 internal val NoReviewCommands = ReviewCommands({}, {}, {}, {}, {}, {}, {}, {})
 
-/** Every People state from the spec and empty-edge-states.md, light and dark. Written, not yet recorded. */
+/**
+ * Every People state from the spec and empty-edge-states.md, light and dark. Written, not yet
+ * recorded.
+ */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE)
@@ -71,7 +74,12 @@ class PeopleScreenshotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val images = FakeFaceImageLoader()
-    private val loaded = PeopleList(MockPeople.toImmutableList(), persistentListOf(card(6, "Kabir", 40, hidden = true)), true)
+    private val loaded =
+        PeopleList(
+            MockPeople.toImmutableList(),
+            persistentListOf(card(6, "Kabir", 40, hidden = true)),
+            true,
+        )
     private val complete = mutableStateOf(FaceIndexProgress.Complete)
 
     @Test
@@ -79,7 +87,14 @@ class PeopleScreenshotTest {
         val shots = PeopleSnapshotter(rule)
         for ((dark, suffix) in Themes) {
             shots.screen("people_root_$suffix", dark) {
-                PeopleRootContent(FaceGroupingConsent.Granted, loaded, 4, complete, images, NoRootActions)
+                PeopleRootContent(
+                    FaceGroupingConsent.Granted,
+                    loaded,
+                    4,
+                    complete,
+                    images,
+                    NoRootActions,
+                )
             }
         }
     }
@@ -87,20 +102,49 @@ class PeopleScreenshotTest {
     @Test
     fun states() {
         val shots = PeopleSnapshotter(rule)
-        val clustering = mutableStateOf(FaceIndexProgress(2_180, 8_240, running = true, paused = false))
+        val clustering =
+            mutableStateOf(FaceIndexProgress(2_180, 8_240, running = true, paused = false))
         val empty = PeopleList(persistentListOf(), persistentListOf(), true)
         for ((dark, suffix) in Themes) {
             shots.screen("people_faces_off_$suffix", dark) {
-                PeopleRootContent(FaceGroupingConsent.NotAsked, empty, 0, complete, images, NoRootActions)
+                PeopleRootContent(
+                    FaceGroupingConsent.NotAsked,
+                    empty,
+                    0,
+                    complete,
+                    images,
+                    NoRootActions,
+                )
             }
             shots.screen("people_clustering_$suffix", dark) {
-                PeopleRootContent(FaceGroupingConsent.Granted, loaded, 4, clustering, images, NoRootActions)
+                PeopleRootContent(
+                    FaceGroupingConsent.Granted,
+                    loaded,
+                    4,
+                    clustering,
+                    images,
+                    NoRootActions,
+                )
             }
             shots.screen("people_clustering_first_$suffix", dark) {
-                PeopleRootContent(FaceGroupingConsent.Granted, empty, 0, clustering, images, NoRootActions)
+                PeopleRootContent(
+                    FaceGroupingConsent.Granted,
+                    empty,
+                    0,
+                    clustering,
+                    images,
+                    NoRootActions,
+                )
             }
             shots.screen("people_none_$suffix", dark) {
-                PeopleRootContent(FaceGroupingConsent.Granted, empty, 0, complete, images, NoRootActions)
+                PeopleRootContent(
+                    FaceGroupingConsent.Granted,
+                    empty,
+                    0,
+                    complete,
+                    images,
+                    NoRootActions,
+                )
             }
         }
     }
@@ -155,7 +199,15 @@ class PeopleScreenshotTest {
                 suggested = MockPeople[2],
                 currentGroup = null,
             )
-        val state = ReviewState(loaded = true, current = item, position = 1, total = 4, skipped = 0, next = null)
+        val state =
+            ReviewState(
+                loaded = true,
+                current = item,
+                position = 1,
+                total = 4,
+                skipped = 0,
+                next = null,
+            )
         val people = MockPeople.toImmutableList()
         for ((dark, suffix) in Themes) {
             shots.screen("people_review_$suffix", dark) {
@@ -163,7 +215,14 @@ class PeopleScreenshotTest {
             }
             // Mock 08: the move sheet open over the candidate, Meera preselected.
             shots.screen("people_review_move_$suffix", dark) {
-                ReviewContent(state, people, images, NoReviewCommands, onBack = {}, initialSheet = ReviewSheet.Picker)
+                ReviewContent(
+                    state,
+                    people,
+                    images,
+                    NoReviewCommands,
+                    onBack = {},
+                    initialSheet = ReviewSheet.Picker,
+                )
             }
             shots.screen("people_review_done_$suffix", dark) {
                 ReviewContent(
@@ -182,7 +241,14 @@ class PeopleScreenshotTest {
         val shots = PeopleSnapshotter(rule)
         for ((dark, suffix) in Themes) {
             shots.screen("people_choose_me_$suffix", dark) {
-                ChooseMeContent(FaceGroupingConsent.Granted, loaded, images, onChoose = {}, onTurnOn = {}, onBack = {})
+                ChooseMeContent(
+                    FaceGroupingConsent.Granted,
+                    loaded,
+                    images,
+                    onChoose = {},
+                    onTurnOn = {},
+                    onBack = {},
+                )
             }
         }
     }

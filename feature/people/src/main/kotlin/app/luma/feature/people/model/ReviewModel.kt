@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -63,8 +64,8 @@ data class ReviewState(
 
 /**
  * Review one ambiguous observation at a time (spec 08). A decision hides its item at once (the
- * repository commits locally and re-emits the queue a moment later); Undo brings the same item
- * back as the current one ("Cancel returns to the same candidate; Undo restores the previous
+ * repository commits locally and re-emits the queue a moment later); Undo brings the same item back
+ * as the current one ("Cancel returns to the same candidate; Undo restores the previous
  * assignment").
  *
  * @param person null reviews everyone's queue (the People root banner); otherwise one person's.
@@ -77,7 +78,8 @@ class ReviewModel(
     parent: CoroutineScope,
     cpu: CoroutineDispatcher,
 ) {
-    private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
+    private val scope =
+        CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
 
     /**
      * Session bookkeeping. [resolved]: decided, still in the repository's last emission.
@@ -97,18 +99,23 @@ class ReviewModel(
         repo.observeReviewQueue(person).stateIn(scope, SharingStarted.Eagerly, null)
 
     /** People to move a face to (named first), excluding hidden ones. */
-    val people: StateFlow<ImmutableList<PersonCard>> =
+    private val directory: StateFlow<ImmutableList<PersonCard>?> =
         peopleCards(repo, covers, includeHidden = false)
             .map { it.toImmutableList() }
             .distinctUntilChanged()
             .flowOn(cpu)
-            .stateIn(scope, SharingStarted.Eagerly, persistentListOf())
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    val people: StateFlow<ImmutableList<PersonCard>> =
+        directory.filterNotNull().stateIn(scope, SharingStarted.Eagerly, persistentListOf())
 
     val consent: StateFlow<FaceGroupingConsent?> =
         repo.consent.stateIn(scope, SharingStarted.Eagerly, null)
 
     val state: StateFlow<ReviewState> =
-        combine(queue, people, session) { q, people, s -> derive(q, people, s) }
+        combine(queue, directory, session) { q, people, s ->
+                if (people == null) ReviewState.Loading else derive(q, people, s)
+            }
             .distinctUntilChanged()
             .flowOn(cpu)
             .stateIn(scope, SharingStarted.Eagerly, ReviewState.Loading)
@@ -135,13 +142,18 @@ class ReviewModel(
         }
     }
 
-    private fun derive(q: List<FaceReviewCandidate>?, people: List<PersonCard>, s: Session): ReviewState {
+    private fun derive(
+        q: List<FaceReviewCandidate>?,
+        people: List<PersonCard>,
+        s: Session,
+    ): ReviewState {
         if (q == null) return ReviewState.Loading
         val byId = people.associateBy { it.key }
         val open = q.filter { it.face.id.value !in s.resolved }
         val waiting = open.filter { it.face.id.value !in s.skipped }
         val current =
-            s.pinned?.let { p -> open.firstOrNull { it.face.id.value == p } } ?: waiting.firstOrNull()
+            s.pinned?.let { p -> open.firstOrNull { it.face.id.value == p } }
+                ?: waiting.firstOrNull()
         val next = waiting.firstOrNull { it !== current }
         return ReviewState(
             loaded = true,
@@ -161,7 +173,8 @@ class ReviewModel(
             revision = mediaRevision,
             box = face.box,
             suggested = suggestedPersonId?.let { byId[it.value] },
-            currentGroup = face.personId?.let { byId[it.value] }?.takeIf { it.id != suggestedPersonId },
+            currentGroup =
+                face.personId?.let { byId[it.value] }?.takeIf { it.id != suggestedPersonId },
         )
 
     private val current: ReviewItem?
@@ -179,14 +192,24 @@ class ReviewModel(
     fun confirm() {
         val item = current ?: return
         val to = item.suggested ?: return
-        decide(item, PersonCorrection.Confirm(FaceId(item.faceId), to.id), MessageKind.Confirmed, to.name)
+        decide(
+            item,
+            PersonCorrection.Confirm(FaceId(item.faceId), to.id),
+            MessageKind.Confirmed,
+            to.name,
+        )
     }
 
     /** "Not {name}, leave unnamed": a cannot-link, the face stays unassigned. */
     fun notThisPerson() {
         val item = current ?: return
         val who = item.suggested ?: return
-        decide(item, PersonCorrection.NotThisPerson(FaceId(item.faceId), who.id), MessageKind.NotThisPerson, who.name)
+        decide(
+            item,
+            PersonCorrection.NotThisPerson(FaceId(item.faceId), who.id),
+            MessageKind.NotThisPerson,
+            who.name,
+        )
     }
 
     fun stranger() {
@@ -202,16 +225,31 @@ class ReviewModel(
     /** Moves this one observation (never the whole group). */
     fun moveTo(person: PersonCard) {
         val item = current ?: return
-        decide(item, PersonCorrection.MoveFace(FaceId(item.faceId), person.id), MessageKind.Moved, person.name)
+        decide(
+            item,
+            PersonCorrection.MoveFace(FaceId(item.faceId), person.id),
+            MessageKind.Moved,
+            person.name,
+        )
     }
 
     fun moveToNewPerson(name: String) {
         val item = current ?: return
         val clean = NameRules.clean(name)
-        decide(item, PersonCorrection.MoveFaceToNewPerson(FaceId(item.faceId), clean), MessageKind.MovedToNew, clean)
+        decide(
+            item,
+            PersonCorrection.MoveFaceToNewPerson(FaceId(item.faceId), clean),
+            MessageKind.MovedToNew,
+            clean,
+        )
     }
 
-    private fun decide(item: ReviewItem, correction: PersonCorrection, kind: MessageKind, name: String?) {
+    private fun decide(
+        item: ReviewItem,
+        correction: PersonCorrection,
+        kind: MessageKind,
+        name: String?,
+    ) {
         val id = item.faceId
         session.update {
             it.copy(
@@ -224,7 +262,11 @@ class ReviewModel(
             if (commands.correct(correction, kind, name) == null) {
                 // Failed: put it back exactly where it was.
                 session.update {
-                    it.copy(resolved = it.resolved - id, reviewed = (it.reviewed - 1).coerceAtLeast(0), pinned = id)
+                    it.copy(
+                        resolved = it.resolved - id,
+                        reviewed = (it.reviewed - 1).coerceAtLeast(0),
+                        pinned = id,
+                    )
                 }
             }
         }

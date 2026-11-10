@@ -47,33 +47,58 @@ class CollageLayoutTest {
 
 class OutfitEditsTest {
     private val slots =
-        mapOf(1L to GarmentSlot.Top, 2L to GarmentSlot.Bottom, 3L to GarmentSlot.Footwear, 10L to GarmentSlot.OnePiece, 11L to GarmentSlot.Top)
+        mapOf(
+            1L to GarmentSlot.Top,
+            2L to GarmentSlot.Bottom,
+            3L to GarmentSlot.Footwear,
+            10L to GarmentSlot.OnePiece,
+            11L to GarmentSlot.Top,
+        )
     private val slotOf: (WardrobeItemId) -> GarmentSlot? = { slots[it.value] }
 
-    private fun outfit(vararg pinned: Pair<Long, Boolean>) =
-        pinned.map { (id, p) -> OutfitPiece(WardrobeItemId(id), NormRect.Full, 0, p) }
+    private fun outfit(vararg pinned: Pair<Long, Boolean>) = pinned.map { (id, p) ->
+        OutfitPiece(WardrobeItemId(id), NormRect.Full, 0, p)
+    }
 
     @Test
     fun addDedupes() {
-        val p = OutfitEdits.addAll(emptyList(), listOf(WardrobeItemId(1), WardrobeItemId(1), WardrobeItemId(2)), slotOf)
+        val p =
+            OutfitEdits.addAll(
+                emptyList(),
+                listOf(WardrobeItemId(1), WardrobeItemId(1), WardrobeItemId(2)),
+                slotOf,
+            )
         assertEquals(listOf(1L, 2L), p.map { it.itemId.value })
     }
 
     @Test
     fun pinRestPinsAllButSelected() {
-        val p = OutfitEdits.pinRest(outfit(1L to false, 2L to false, 3L to false), WardrobeItemId(2))
+        val p =
+            OutfitEdits.pinRest(outfit(1L to false, 2L to false, 3L to false), WardrobeItemId(2))
         assertEquals(listOf(true, false, true), p.map { it.pinned })
     }
 
     @Test
     fun swapToOnePieceReplacesUnpinnedTopAndBottomButKeepsPinned() {
-        val p = OutfitEdits.swap(outfit(1L to false, 2L to false, 3L to true), WardrobeItemId(2), WardrobeItemId(10), slotOf)
+        val p =
+            OutfitEdits.swap(
+                outfit(1L to false, 2L to false, 3L to true),
+                WardrobeItemId(2),
+                WardrobeItemId(10),
+                slotOf,
+            )
         assertEquals(setOf(10L, 3L), p.map { it.itemId.value }.toSet())
     }
 
     @Test
     fun swapSameSlotKeepsOthers() {
-        val p = OutfitEdits.swap(outfit(1L to false, 2L to true), WardrobeItemId(1), WardrobeItemId(11), slotOf)
+        val p =
+            OutfitEdits.swap(
+                outfit(1L to false, 2L to true),
+                WardrobeItemId(1),
+                WardrobeItemId(11),
+                slotOf,
+            )
         assertEquals(listOf(11L, 2L), p.map { it.itemId.value })
         assertTrue(p[1].pinned)
     }
@@ -92,7 +117,10 @@ class ReferenceStateTest {
     @Test
     fun noneWithoutFullBody() {
         assertEquals(LumaReferenceStatus.None, referenceUi(emptyList(), now, 12).status)
-        assertEquals(LumaReferenceStatus.None, referenceUi(listOf(ref.copy(slot = ReferenceSlot.Face)), now, 12).status)
+        assertEquals(
+            LumaReferenceStatus.None,
+            referenceUi(listOf(ref.copy(slot = ReferenceSlot.Face)), now, 12).status,
+        )
     }
 
     @Test
@@ -121,9 +149,18 @@ class ReferenceStateTest {
 
     @Test
     fun blockedIsUnavailable_sendingAndUnsupportedWin() {
-        assertEquals(LumaReferenceStatus.Unavailable, referenceUi(listOf(ref.copy(blocked = true)), now, 12).status)
-        assertEquals(LumaReferenceStatus.Sending, referenceUi(listOf(ref), now, 12, sending = true).status)
-        assertEquals(LumaReferenceStatus.Unsupported, referenceUi(listOf(ref), now, 12, unsupported = true).status)
+        assertEquals(
+            LumaReferenceStatus.Unavailable,
+            referenceUi(listOf(ref.copy(blocked = true)), now, 12).status,
+        )
+        assertEquals(
+            LumaReferenceStatus.Sending,
+            referenceUi(listOf(ref), now, 12, sending = true).status,
+        )
+        assertEquals(
+            LumaReferenceStatus.Unsupported,
+            referenceUi(listOf(ref), now, 12, unsupported = true).status,
+        )
     }
 }
 
@@ -133,7 +170,11 @@ class GenerationRequestsTest {
     private val refs =
         listOf(
             WardrobeSamples.reference,
-            WardrobeSamples.reference.copy(id = ReferencePhotoId(2), slot = ReferenceSlot.Face, revision = 7),
+            WardrobeSamples.reference.copy(
+                id = ReferencePhotoId(2),
+                slot = ReferenceSlot.Face,
+                revision = 7,
+            ),
         )
 
     @Test
@@ -150,20 +191,34 @@ class GenerationRequestsTest {
         val r = GenerationRequests.build(outfit, refs, true)
         assertEquals(ReferencePhotoId(1), (r.inputs[0] as GenInput.Reference).reference)
         assertEquals(7L, (r.inputs[1] as GenInput.Reference).revision)
-        assertEquals(items.map { it.id }, r.inputs.drop(2).map { (it as GenInput.GarmentCutout).item })
+        assertEquals(
+            items.map { it.id },
+            r.inputs.drop(2).map { (it as GenInput.GarmentCutout).item },
+        )
     }
 
     @Test
     fun featureFollowsChoice() {
         assertEquals(GenFeature.OutfitOnYou, GenerationRequests.build(outfit, refs, true).feature)
         assertEquals(GenFeature.FlatLay, GenerationRequests.build(outfit, refs, false).feature)
-        assertEquals(GenFeature.GhostMannequin, GenerationRequests.build(GenSubject.Item(items[0]), refs, false).feature)
-        assertEquals(WardrobeSamples.BeachEvening, GenerationRequests.build(outfit, refs, false).outfitId)
+        assertEquals(
+            GenFeature.GhostMannequin,
+            GenerationRequests.build(GenSubject.Item(items[0]), refs, false).feature,
+        )
+        assertEquals(
+            WardrobeSamples.BeachEvening,
+            GenerationRequests.build(outfit, refs, false).outfitId,
+        )
     }
 
     @Test
     fun blockedReferenceIsNeverSent() {
-        val r = GenerationRequests.build(outfit, listOf(WardrobeSamples.reference.copy(blocked = true)), true)
+        val r =
+            GenerationRequests.build(
+                outfit,
+                listOf(WardrobeSamples.reference.copy(blocked = true)),
+                true,
+            )
         assertFalse(r.includesReference)
         assertEquals(GenFeature.FlatLay, r.feature)
     }
@@ -186,14 +241,18 @@ class GenerationRequestsTest {
             "Only these 3 item cutouts will be uploaded. Your photo library stays on your phone.",
             GenerationRequests.uploadSummary(3, false, "OpenRouter", local = false),
         )
-        assertEquals("Sending 3 cutouts and your reference to OpenRouter", GenerationRequests.indicator(3, true, "OpenRouter"))
+        assertEquals(
+            "Sending 3 cutouts and your reference to OpenRouter",
+            GenerationRequests.indicator(3, true, "OpenRouter"),
+        )
     }
 }
 
 class CapsuleTest {
     @Test
     fun deduplicatesAndRanksByReuse() {
-        val groups = Capsule.pack(WardrobeSamples.outfits, WardrobeSamples.items.associateBy { it.id })
+        val groups =
+            Capsule.pack(WardrobeSamples.outfits, WardrobeSamples.items.associateBy { it.id })
         val lines = groups.flatMap { it.lines }
         assertEquals(lines.size, lines.map { it.item.id }.toSet().size)
         val jeans = lines.first { it.item.id == WardrobeSamples.BlueJeans }
@@ -209,13 +268,19 @@ class FormatTest {
     fun money() {
         assertEquals("$0.04", WardrobeFormat.money(app.luma.core.model.Money(40_000)))
         assertEquals("$0.25", WardrobeFormat.money(app.luma.core.model.Money(250_000)))
-        assertEquals("about $0.04", WardrobeFormat.estimate(app.luma.core.model.Money(40_000), null))
+        assertEquals(
+            "about $0.04",
+            WardrobeFormat.estimate(app.luma.core.model.Money(40_000), null),
+        )
     }
 
     @Test
     fun categories() {
         assertEquals("T-shirt", WardrobeFormat.category(app.luma.core.model.GarmentCategory.TShirt))
-        assertEquals("Nehru jacket", WardrobeFormat.category(app.luma.core.model.GarmentCategory.NehruJacket))
+        assertEquals(
+            "Nehru jacket",
+            WardrobeFormat.category(app.luma.core.model.GarmentCategory.NehruJacket),
+        )
         assertEquals("Kurta", WardrobeFormat.category(app.luma.core.model.GarmentCategory.Kurta))
     }
 }

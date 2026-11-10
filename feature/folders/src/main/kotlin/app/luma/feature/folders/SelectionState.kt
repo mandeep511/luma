@@ -15,9 +15,9 @@ import androidx.compose.runtime.setValue
  * covers the whole folder, unloaded pages included, at zero cost (spec: selection counts include
  * unloaded items).
  *
- * Recomposition: the id set is a plain collection behind one [version] counter. A cell reads its own
- * `derivedStateOf { isSelected(id) }`, so a toggle recomposes only the cells whose answer changed,
- * and the count text reads [count] in its own leaf.
+ * Recomposition: the id set is a plain collection behind one [version] counter. A cell reads its
+ * own `derivedStateOf { isSelected(id) }`, so a toggle recomposes only the cells whose answer
+ * changed, and the count text reads [count] in its own leaf.
  */
 @Stable
 internal class SelectionState {

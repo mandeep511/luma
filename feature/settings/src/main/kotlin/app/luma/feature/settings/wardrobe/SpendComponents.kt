@@ -181,7 +181,8 @@ fun SettingsController.openCapSheet(offer: Boolean = false) {
                 dismiss()
             },
             onCancel = dismiss,
-            primaryLabel = if (offer) "Set ${SettingsCopy.money(SpendPresets.OfferedCap)} limit" else null,
+            primaryLabel =
+                if (offer) "Set ${SettingsCopy.money(SpendPresets.OfferedCap)} limit" else null,
             quietLabel = if (offer) "No limit" else null,
             onQuiet = {
                 set(SettingKeys.GenMonthlyCap, null)
@@ -224,7 +225,9 @@ fun SpendBlock(c: SettingsController) {
                 ValueButton("Set one", "Set a monthly limit") { c.openCapSheet() }
             } else {
                 SentenceText("Stop for the month at")
-                ValueButton(SettingsCopy.money(capValue), "Change the monthly limit") { c.openCapSheet() }
+                ValueButton(SettingsCopy.money(capValue), "Change the monthly limit") {
+                    c.openCapSheet()
+                }
                 SentenceText(".")
             }
         }

@@ -44,8 +44,8 @@ interface EditorExport {
 /**
  * The full-resolution export. Stages (coarse progress, at most ~4 Hz): open and plan, render
  * ([ExportRenderer], tiled), encode into an `IS_PENDING` MediaStore row, write metadata
- * ([MetadataPolicy]), re-open and validate, publish. Any failure or cancellation deletes the pending
- * row; the original is never opened for writing.
+ * ([MetadataPolicy]), re-open and validate, publish. Any failure or cancellation deletes the
+ * pending row; the original is never opened for writing.
  */
 @Inject
 @ContributesBinding(AppScope::class)
@@ -64,10 +64,17 @@ class EditorExporter(
             (avail / 4).coerceIn(MIN_BUDGET, MAX_BUDGET)
         }
 
-    override fun export(id: MediaId, recipe: EditRecipe, options: ExportOptions): Flow<ExportEvent> =
-        channelFlow { exportInto(id, recipe, options) }.buffer(1).flowOn(io)
+    override fun export(
+        id: MediaId,
+        recipe: EditRecipe,
+        options: ExportOptions,
+    ): Flow<ExportEvent> = channelFlow { exportInto(id, recipe, options) }.buffer(1).flowOn(io)
 
-    private suspend fun ProducerScope<ExportEvent>.exportInto(id: MediaId, recipe: EditRecipe, options: ExportOptions) {
+    private suspend fun ProducerScope<ExportEvent>.exportInto(
+        id: MediaId,
+        recipe: EditRecipe,
+        options: ExportOptions,
+    ) {
         var lastSent = 0L
         suspend fun progress(percent: Int, force: Boolean = false) {
             val now = SystemClock.uptimeMillis()
@@ -89,29 +96,36 @@ class EditorExporter(
             val budget = memoryBudgetBytes()
             val format = ExportMath.resolveFormat(options.format, item.mimeType)
             val rendered =
-                TileSource.open(context.contentResolver, sourceUri, maxFullDecodePixels = budget / 8).use { src ->
-                    val wantHdr = options.keepHdr && format.carriesHdr
-                    val size =
-                        ExportMath.outputSize(
-                            recipe.geometry,
-                            src.orientedWidth,
-                            src.orientedHeight,
-                            options.maxLongEdgePx,
-                            budget,
-                            wantHdr,
-                        )
-                    progress(5, force = true)
-                    withContext(cpu) {
-                        ExportRenderer.render(src, recipe, size, wantHdr) { f ->
-                            // Called on the render thread; trySend never blocks it.
-                            val now = SystemClock.uptimeMillis()
-                            if (now - lastSent >= PROGRESS_INTERVAL_MS) {
-                                lastSent = now
-                                trySend(ExportEvent.Running(Progress((5 + f * 75).toLong(), 100)))
+                TileSource.open(
+                        context.contentResolver,
+                        sourceUri,
+                        maxFullDecodePixels = budget / 8,
+                    )
+                    .use { src ->
+                        val wantHdr = options.keepHdr && format.carriesHdr
+                        val size =
+                            ExportMath.outputSize(
+                                recipe.geometry,
+                                src.orientedWidth,
+                                src.orientedHeight,
+                                options.maxLongEdgePx,
+                                budget,
+                                wantHdr,
+                            )
+                        progress(5, force = true)
+                        withContext(cpu) {
+                            ExportRenderer.render(src, recipe, size, wantHdr) { f ->
+                                // Called on the render thread; trySend never blocks it.
+                                val now = SystemClock.uptimeMillis()
+                                if (now - lastSent >= PROGRESS_INTERVAL_MS) {
+                                    lastSent = now
+                                    trySend(
+                                        ExportEvent.Running(Progress((5 + f * 75).toLong(), 100))
+                                    )
+                                }
                             }
                         }
                     }
-                }
             val bmp = rendered.bitmap
             try {
                 progress(80, force = true)

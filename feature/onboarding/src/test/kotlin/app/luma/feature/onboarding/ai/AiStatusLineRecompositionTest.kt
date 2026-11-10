@@ -35,7 +35,14 @@ class AiStatusLineRecompositionTest {
     fun progressRecomposesOnlyTheLeaves() {
         AiProbe.listener = { name -> counts.merge(name, 1, Int::plus) }
         val progress =
-            mutableStateOf(IndexProgress(IndexPhase.Understanding, understood = 0, accessible = 8_240, charging = true))
+            mutableStateOf(
+                IndexProgress(
+                    IndexPhase.Understanding,
+                    understood = 0,
+                    accessible = 8_240,
+                    charging = true,
+                )
+            )
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = false) {
                 AiStatusLine(phase = IndexPhase.Understanding, progress = { progress.value })
@@ -55,9 +62,17 @@ class AiStatusLineRecompositionTest {
 
         assertEquals("sentence container compositions", 1, counts[AiProbe.SENTENCE])
         val leafRecompositions = (counts[AiProbe.COUNT] ?: 0) - initialLeaves
-        assertTrue("leaf recomposed $leafRecompositions times for ${distinct.size} values", leafRecompositions <= distinct.size)
-        assertTrue("leaf must actually update ($leafRecompositions)", leafRecompositions >= distinct.size - 1)
+        assertTrue(
+            "leaf recomposed $leafRecompositions times for ${distinct.size} values",
+            leafRecompositions <= distinct.size,
+        )
+        assertTrue(
+            "leaf must actually update ($leafRecompositions)",
+            leafRecompositions >= distinct.size - 1,
+        )
         // 897 rounds down to 890; accessibility text follows progress without recomposition.
-        rule.onNode(hasContentDescription("890 of 8,240 photos searchable", substring = true)).assertExists()
+        rule
+            .onNode(hasContentDescription("890 of 8,240 photos searchable", substring = true))
+            .assertExists()
     }
 }

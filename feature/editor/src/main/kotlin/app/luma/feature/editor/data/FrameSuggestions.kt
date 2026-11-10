@@ -30,8 +30,7 @@ enum class SubjectKind {
 }
 
 /** A detected subject: a box in the displayed (EXIF-oriented) image, 0..1. */
-@Immutable
-data class FrameSubject(val box: NormBox, val kind: SubjectKind, val confidence: Float)
+@Immutable data class FrameSubject(val box: NormBox, val kind: SubjectKind, val confidence: Float)
 
 /**
  * What the detectors know about a photo, for Suggest frame. [horizonTiltDegrees] is the measured
@@ -64,7 +63,9 @@ interface FrameSubjectSource {
 @ContributesBinding(AppScope::class)
 class PeopleFrameSubjectSource(private val people: PeopleRepository) : FrameSubjectSource {
     override suspend fun analyze(id: MediaId): FrameAnalysis {
-        val faces = withTimeoutOrNull(1_500) { people.observeFacesIn(id).first() } ?: return FrameAnalysis.Empty
+        val faces =
+            withTimeoutOrNull(1_500) { people.observeFacesIn(id).first() }
+                ?: return FrameAnalysis.Empty
         return FrameAnalysis(
             faces.map { f -> FrameSubject(f.box, SubjectKind.Face, f.quality?.score ?: 0.8f) }
         )
@@ -115,7 +116,8 @@ class FrameSuggester(
 ) {
     /**
      * Candidates for the oriented [srcW] × [srcH] photo framed as [current]. [lockedRatio] (w / h,
-     * base space) is honoured when the user has a lock; otherwise the current frame's shape is kept.
+     * base space) is honoured when the user has a lock; otherwise the current frame's shape is
+     * kept.
      */
     suspend fun suggest(
         id: MediaId,
@@ -125,7 +127,9 @@ class FrameSuggester(
         lockedRatio: Float?,
     ): List<FrameSuggestion> {
         val analysis = source.analyze(id)
-        return withContext(cpu) { FrameSuggestionMath.suggest(analysis, srcW, srcH, current, lockedRatio) }
+        return withContext(cpu) {
+            FrameSuggestionMath.suggest(analysis, srcW, srcH, current, lockedRatio)
+        }
     }
 }
 
@@ -153,7 +157,8 @@ object FrameSuggestionMath {
         val bh = CropMath.baseHeight(srcW, srcH, current.quarterTurns).toFloat()
         val now = CropMath.fromNorm(current.crop, bw, bh)
         val ratio = lockedRatio ?: now.ratio
-        val toBase = CropMath.orientedToBase(current.quarterTurns, current.flipH, srcW, srcH, Affine())
+        val toBase =
+            CropMath.orientedToBase(current.quarterTurns, current.flipH, srcW, srcH, Affine())
         val people = subjects.filter { it.kind != SubjectKind.Object }
         val out = ArrayList<FrameSuggestion>(3)
 
@@ -162,7 +167,13 @@ object FrameSuggestionMath {
             if (min(box.w, box.h) < CropMath.MinCropPx) return
             val g = current.copy(straighten = deg, crop = CropMath.toNorm(box, bw, bh))
             if (deg == current.straighten && iou(box, now) >= SameFrameIoU) return
-            if (out.any { it.geometry.straighten == deg && iou(CropMath.fromNorm(it.geometry.crop, bw, bh), box) >= SameFrameIoU }) return
+            if (
+                out.any {
+                    it.geometry.straighten == deg &&
+                        iou(CropMath.fromNorm(it.geometry.crop, bw, bh), box) >= SameFrameIoU
+                }
+            )
+                return
             out += FrameSuggestion(kind, reason, g)
         }
 
@@ -172,25 +183,42 @@ object FrameSuggestionMath {
         val groupSize = if (faces.isNotEmpty()) faces.size else people.size
         if (groupSize >= 2) {
             val ext = localExtents(people, toBase, srcW, srcH, deg, padFaces = true)
-            offer(SuggestionKind.KeepEveryone, "Keeps all $groupSize people in frame", deg, cover(ext, ratio, deg, margin = 0.06f))
+            offer(
+                SuggestionKind.KeepEveryone,
+                "Keeps all $groupSize people in frame",
+                deg,
+                cover(ext, ratio, deg, margin = 0.06f),
+            )
         }
-        // Subject: the most prominent subject, framed with room around it, eyes near the upper third.
+        // Subject: the most prominent subject, framed with room around it, eyes near the upper
+        // third.
         val main = subjects.maxByOrNull { prominence(it) }
         if (main != null) {
-            val ext = localExtents(listOf(main), toBase, srcW, srcH, deg, padFaces = main.kind == SubjectKind.Face)
+            val ext =
+                localExtents(
+                    listOf(main),
+                    toBase,
+                    srcW,
+                    srcH,
+                    deg,
+                    padFaces = main.kind == SubjectKind.Face,
+                )
             val box = cover(ext, ratio, deg, margin = 0.18f)
             // Upper-third placement for faces: shift the frame down so the box centre sits at 1/3.
             if (main.kind == SubjectKind.Face) shiftLocal(box, deg, 0f, box.h / 6f)
             offer(SuggestionKind.Subject, "Frames the ${describe(main)}", deg, box)
         }
-        // Composition: the main subject on the nearest thirds point, a little tighter, level horizon.
+        // Composition: the main subject on the nearest thirds point, a little tighter, level
+        // horizon.
         if (main != null || analysis.horizonTiltDegrees != null) {
             val tilt = analysis.horizonTiltDegrees
-            val level = if (tilt != null && abs(tilt) in 0.3f..CropMath.MaxStraighten) {
-                // The photo turns under the frame by +straighten; a horizon falling to the right by
-                // `tilt` is levelled by turning it back.
-                (-tilt).coerceIn(-CropMath.MaxStraighten, CropMath.MaxStraighten)
-            } else deg
+            val level =
+                if (tilt != null && abs(tilt) in 0.3f..CropMath.MaxStraighten) {
+                    // The photo turns under the frame by +straighten; a horizon falling to the
+                    // right by
+                    // `tilt` is levelled by turning it back.
+                    (-tilt).coerceIn(-CropMath.MaxStraighten, CropMath.MaxStraighten)
+                } else deg
             if (main == null && level == deg) return out
             val box = CropMath.maxCrop(ratio, level, bw, bh)
             box.w *= 0.86f

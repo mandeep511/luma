@@ -13,9 +13,9 @@ import java.time.LocalDate
  * [recovery] (re-request, or app settings when Android won't show a dialog), Not now persisted,
  * Show more photos reopening Android's picker.
  *
- * feature/all places it as ONE full-span item after the last tile (key `"limited-access-card"`,
- * its own contentType), so it is composed only when the person scrolls to the end. It composes
- * nothing when no placard may show (full access, Android 13 and earlier, 0 items chosen).
+ * feature/all places it as ONE full-span item after the last tile (key `"limited-access-card"`, its
+ * own contentType), so it is composed only when the person scrolls to the end. It composes nothing
+ * when no placard may show (full access, Android 13 and earlier, 0 items chosen).
  */
 @Composable
 fun LimitedAccessFooterHost(

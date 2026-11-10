@@ -41,7 +41,10 @@ class FaceFramingTest {
 
     @Test
     fun degenerateBoxYieldsTheCentredSquare() {
-        assertBox(NormBox(0.25f, 0f, 0.75f, 1f), FaceFraming.squareCrop(NormBox(0.5f, 0.5f, 0.5f, 0.5f), 2000, 1000))
+        assertBox(
+            NormBox(0.25f, 0f, 0.75f, 1f),
+            FaceFraming.squareCrop(NormBox(0.5f, 0.5f, 0.5f, 0.5f), 2000, 1000),
+        )
     }
 
     @Test

@@ -8,7 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NameRulesTest {
-    private fun card(id: Long, name: String?) = PersonCard(PersonId(id), name, 10, false, false, 0, false, null)
+    private fun card(id: Long, name: String?) =
+        PersonCard(PersonId(id), name, 10, false, false, 0, false, null)
 
     @Test
     fun cleanTrimsAndCollapses() {

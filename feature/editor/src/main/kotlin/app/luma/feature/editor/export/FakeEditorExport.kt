@@ -20,7 +20,11 @@ class FakeEditorExport(
 ) : EditorExport {
     override suspend fun memoryBudgetBytes(): Long = budgetBytes
 
-    override fun export(id: MediaId, recipe: EditRecipe, options: ExportOptions): Flow<ExportEvent> = flow {
+    override fun export(
+        id: MediaId,
+        recipe: EditRecipe,
+        options: ExportOptions,
+    ): Flow<ExportEvent> = flow {
         for (p in listOf(0L, 5L, 80L, 95L)) {
             emit(ExportEvent.Running(Progress(p, 100)))
             if (stepMillis > 0) delay(stepMillis)

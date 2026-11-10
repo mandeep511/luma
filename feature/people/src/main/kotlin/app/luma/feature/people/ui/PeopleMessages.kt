@@ -39,14 +39,20 @@ internal fun PeopleMessagesEffect(commands: PeopleCommands, host: LumaSnackbarHo
                 val result =
                     host.show(
                         message = message.text(res.value),
-                        actionLabel = if (message.undo != null) res.value.getString(R.string.people_undo) else null,
+                        actionLabel =
+                            if (message.undo != null) res.value.getString(R.string.people_undo)
+                            else null,
                         tone =
-                            if (message.kind == MessageKind.Failed || message.kind == MessageKind.UndoFailed)
+                            if (
+                                message.kind == MessageKind.Failed ||
+                                    message.kind == MessageKind.UndoFailed
+                            )
                                 LumaSnackbarTone.Error
                             else LumaSnackbarTone.Neutral,
                     )
                 val undo = message.undo
-                if (result == LumaSnackbarResult.ActionPerformed && undo != null) commands.undo(undo)
+                if (result == LumaSnackbarResult.ActionPerformed && undo != null)
+                    commands.undo(undo)
             }
         }
     }
@@ -60,14 +66,21 @@ internal fun PeopleMessage.text(r: Resources): String {
         MessageKind.NameCleared -> r.getString(R.string.people_msg_name_cleared)
         MessageKind.Hidden ->
             if (n != null && this.count <= 1) r.getString(R.string.people_msg_hidden_named, n)
-            else r.getQuantityString(R.plurals.people_msg_hidden, this.count.coerceAtLeast(1), countText)
+            else
+                r.getQuantityString(
+                    R.plurals.people_msg_hidden,
+                    this.count.coerceAtLeast(1),
+                    countText,
+                )
         MessageKind.Unhidden ->
             if (n != null) r.getString(R.string.people_msg_unhidden_named, n)
             else r.getString(R.string.people_msg_unhidden)
         MessageKind.Merged ->
-            if (n != null) r.getString(R.string.people_msg_merged_named, n) else r.getString(R.string.people_msg_merged)
+            if (n != null) r.getString(R.string.people_msg_merged_named, n)
+            else r.getString(R.string.people_msg_merged)
         MessageKind.Moved ->
-            if (n != null) r.getString(R.string.people_msg_moved_named, n) else r.getString(R.string.people_msg_moved)
+            if (n != null) r.getString(R.string.people_msg_moved_named, n)
+            else r.getString(R.string.people_msg_moved)
         MessageKind.MovedToNew ->
             if (n != null) r.getString(R.string.people_msg_moved_new_named, n)
             else r.getString(R.string.people_msg_moved_new)
@@ -78,12 +91,18 @@ internal fun PeopleMessage.text(r: Resources): String {
         MessageKind.Stranger -> r.getString(R.string.people_msg_stranger)
         MessageKind.NotAFace -> r.getString(R.string.people_msg_not_face)
         MessageKind.Tagged ->
-            if (n != null) r.getString(R.string.people_msg_tagged_named, n) else r.getString(R.string.people_msg_tagged)
+            if (n != null) r.getString(R.string.people_msg_tagged_named, n)
+            else r.getString(R.string.people_msg_tagged)
         MessageKind.SplitOff -> r.getString(R.string.people_msg_split)
         MessageKind.RemovedFromPerson ->
-            r.getQuantityString(R.plurals.people_msg_removed, this.count.coerceAtLeast(1), countText)
+            r.getQuantityString(
+                R.plurals.people_msg_removed,
+                this.count.coerceAtLeast(1),
+                countText,
+            )
         MessageKind.MeSet ->
-            if (n != null) r.getString(R.string.people_msg_me_set_named, n) else r.getString(R.string.people_msg_me_set)
+            if (n != null) r.getString(R.string.people_msg_me_set_named, n)
+            else r.getString(R.string.people_msg_me_set)
         MessageKind.MeCleared -> r.getString(R.string.people_msg_me_cleared)
         MessageKind.CoverReset -> r.getString(R.string.people_msg_cover_reset)
         MessageKind.UndoFailed -> r.getString(R.string.people_msg_undo_failed)

@@ -30,7 +30,12 @@ class AspectChoiceTest {
             )
         for ((preset, r) in expected) {
             assertEquals("$preset landscape", r, ratio(AspectChoice(preset, portrait = false)), eps)
-            assertEquals("$preset portrait", 1f / r, ratio(AspectChoice(preset, portrait = true)), eps)
+            assertEquals(
+                "$preset portrait",
+                1f / r,
+                ratio(AspectChoice(preset, portrait = true)),
+                eps,
+            )
             // The photo's shape does not matter for fixed presets.
             assertEquals(r, ratio(AspectChoice(preset), 3000f, 4000f), eps)
         }
@@ -65,8 +70,16 @@ class AspectChoiceTest {
         assertEquals(3f / 4f, ratio(port, 3000f, 4000f), eps)
         assertEquals(4f / 3f, ratio(port.swapped(), 3000f, 4000f), eps)
         // The portrait flag is an absolute orientation.
-        assertEquals(3f / 4f, ratio(AspectChoice(RatioPreset.Original, portrait = true), 4000f, 3000f), eps)
-        assertEquals(4f / 3f, ratio(AspectChoice(RatioPreset.Original, portrait = false), 3000f, 4000f), eps)
+        assertEquals(
+            3f / 4f,
+            ratio(AspectChoice(RatioPreset.Original, portrait = true), 4000f, 3000f),
+            eps,
+        )
+        assertEquals(
+            4f / 3f,
+            ratio(AspectChoice(RatioPreset.Original, portrait = false), 3000f, 4000f),
+            eps,
+        )
     }
 
     @Test
@@ -78,7 +91,11 @@ class AspectChoiceTest {
             assertEquals(p, AspectChoice.fresh(p, 1f, 1f).preset)
         }
         assertEquals(3f / 4f, ratio(AspectChoice.fresh(RatioPreset.FourThree, 3000f, 4000f)), eps)
-        assertEquals(16f / 9f, ratio(AspectChoice.fresh(RatioPreset.SixteenNine, 4000f, 3000f)), eps)
+        assertEquals(
+            16f / 9f,
+            ratio(AspectChoice.fresh(RatioPreset.SixteenNine, 4000f, 3000f)),
+            eps,
+        )
     }
 
     @Test

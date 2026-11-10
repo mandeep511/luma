@@ -45,7 +45,9 @@ private const val K_FOOTER = -1L
 private const val PREFETCH_ROWS = 3
 private const val LOAD_AHEAD_ROWS = 6
 
-/** Grid geometry for a width: 3 columns on phones, more on larger windows (adaptive-layouts 4.1). */
+/**
+ * Grid geometry for a width: 3 columns on phones, more on larger windows (adaptive-layouts 4.1).
+ */
 @Stable
 internal class GridGeometry(val columns: Int, val inset: Dp, val gutter: Dp) {
     companion object {
@@ -77,7 +79,9 @@ private class CellBinding(private val actions: CellActions) {
         item?.let { if (actions.selection.active) actions.onToggle(it) else actions.onOpen(it) }
     }
     val onLongClick: () -> Unit = {
-        item?.let { if (actions.selection.active) actions.onToggle(it) else actions.onStartSelect(it) }
+        item?.let {
+            if (actions.selection.active) actions.onToggle(it) else actions.onStartSelect(it)
+        }
     }
 }
 
@@ -90,8 +94,8 @@ private val ItemType: (TimelineItem) -> Any? = { T_MEDIA }
  * leaves without moving its neighbours' identity.
  *
  * Recomposition discipline mirrors All's grid: cell lambdas are per screen, a cell recomposes only
- * when its item changes or its own selection answer flips, and pixels arriving never recompose
- * (the painter is read in draw).
+ * when its item changes or its own selection answer flips, and pixels arriving never recompose (the
+ * painter is read in draw).
  */
 @Composable
 internal fun MediaGrid(

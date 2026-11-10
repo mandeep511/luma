@@ -59,7 +59,12 @@ class FakeThumbnails : ThumbnailPipeline {
 
     override fun prefetch(requests: List<ThumbnailRequest>): PrefetchHandle = PrefetchHandle {}
 
-    override fun reprioritize(key: ThumbnailKey, widthPx: Int, heightPx: Int, priority: LoadPriority) = Unit
+    override fun reprioritize(
+        key: ThumbnailKey,
+        widthPx: Int,
+        heightPx: Int,
+        priority: LoadPriority,
+    ) = Unit
 
     override fun setInteracting(active: Boolean) = Unit
 
@@ -68,8 +73,14 @@ class FakeThumbnails : ThumbnailPipeline {
 
 fun cover(id: Long) = FaceRef(id, id, SyntheticPeople.uri(id), 1L, 0, SyntheticPeople.LEFT_FACE)
 
-fun card(id: Long, name: String?, count: Int, isMe: Boolean = false, hidden: Boolean = false, pending: Int = 0) =
-    PersonCard(PersonId(id), name, count, isMe, hidden, pending, false, cover(id))
+fun card(
+    id: Long,
+    name: String?,
+    count: Int,
+    isMe: Boolean = false,
+    hidden: Boolean = false,
+    pending: Int = 0,
+) = PersonCard(PersonId(id), name, count, isMe, hidden, pending, false, cover(id))
 
 /** Mock 07: Asha, Rohan, Meera, Unnamed. */
 val MockPeople =
@@ -97,15 +108,26 @@ class PeopleSnapshotter(private val rule: ComposeContentTestRule) {
     private var started = false
     private var counter = 0
 
-    fun screen(name: String, dark: Boolean = false, settleMillis: Long = 1_200, content: @Composable () -> Unit) {
+    fun screen(
+        name: String,
+        dark: Boolean = false,
+        settleMillis: Long = 1_200,
+        content: @Composable () -> Unit,
+    ) {
         if (!started) {
             started = true
             rule.mainClock.autoAdvance = false
             rule.setContent {
                 val shot = current.value ?: return@setContent
                 key(shot.id) {
-                    LumaTheme(darkTheme = shot.dark, reducedMotion = false, fonts = LumaFonts.Bundled) {
-                        Box(Modifier.fillMaxSize().background(LumaTheme.colors.canvas)) { shot.content() }
+                    LumaTheme(
+                        darkTheme = shot.dark,
+                        reducedMotion = false,
+                        fonts = LumaFonts.Bundled,
+                    ) {
+                        Box(Modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+                            shot.content()
+                        }
                     }
                 }
             }

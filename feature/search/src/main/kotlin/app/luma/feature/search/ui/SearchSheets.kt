@@ -39,11 +39,11 @@ import java.time.ZoneId
 
 /**
  * Filters (spec screen 06: people, date, source and media type) plus the AI information filter
- * (ai-image-provenance.md §6.3), including "AI-generated". Every change applies at once (the
- * query supersedes in place, results stream behind the scrim); Done just closes.
+ * (ai-image-provenance.md §6.3), including "AI-generated". Every change applies at once (the query
+ * supersedes in place, results stream behind the scrim); Done just closes.
  *
- * TODO(sources): editing sources/folders needs a sources list (FoldersRepository / Sources);
- * today a sources scope set elsewhere shows as a removable chip in the scope row.
+ * TODO(sources): editing sources/folders needs a sources list (FoldersRepository / Sources); today
+ *   a sources scope set elsewhere shows as a removable chip in the scope row.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -151,7 +151,9 @@ internal fun FiltersSheet(controller: SearchController) {
                     LumaFilterChip(
                         label = aiFilterLabel(filter),
                         selected = scope.ai == filter,
-                        onSelectedChange = { on -> controller.setAiFilter(if (on) filter else null) },
+                        onSelectedChange = { on ->
+                            controller.setAiFilter(if (on) filter else null)
+                        },
                         icon =
                             if (filter == AiFilter.HasContentCredentials) LumaIcons.SealCheck
                             else LumaIcons.Sparkle,
@@ -205,9 +207,9 @@ private fun SheetSection(title: String) {
 }
 
 /**
- * Coverage (spec screen 06): separate readiness for visual search, text and people. Counts are
- * read in each card's leaf text and the bars in draw, so a coverage tick (at most ~1 Hz)
- * recomposes three text nodes and nothing else.
+ * Coverage (spec screen 06): separate readiness for visual search, text and people. Counts are read
+ * in each card's leaf text and the bars in draw, so a coverage tick (at most ~1 Hz) recomposes
+ * three text nodes and nothing else.
  */
 @Composable
 internal fun CoverageSheet(controller: SearchController) {

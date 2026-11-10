@@ -37,7 +37,7 @@ import app.luma.feature.settings.SettingsController
 /** Radio sheet for choice rows: option, description, "Default" tag on the default option. */
 fun <T> SettingsController.choiceSheet(d: SettingDescriptor, key: SettingKey<T>) {
     showSheet(d.label) { dismiss ->
-        val current = observe(key).value
+        val current by state(key)
         val currentToken = key.encode(current)
         d.options.forEach { option ->
             val selected = option.token == currentToken

@@ -57,11 +57,17 @@ private val WidthLabels = MarkupWidth.entries.map { it.label }
  * sit below or beside the canvas, never over the drawing area. Recomposes on taps only.
  */
 @Composable
-internal fun MarkupPanel(session: EditorSession, tools: MarkupTools, modifier: Modifier = Modifier) {
+internal fun MarkupPanel(
+    session: EditorSession,
+    tools: MarkupTools,
+    modifier: Modifier = Modifier,
+) {
     val spacing = LumaTheme.spacing
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.m)) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics { selectableGroup() },
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics {
+                selectableGroup()
+            },
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             for (t in MarkupTool.entries) {
@@ -140,7 +146,11 @@ private fun ColorRow(tools: MarkupTools) {
             ) {
                 Box(
                     Modifier.size(if (selected) 34.dp else 28.dp)
-                        .border(if (selected) 2.dp else 1.dp, if (selected) colors.accent else colors.outline, CircleShape)
+                        .border(
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) colors.accent else colors.outline,
+                            CircleShape,
+                        )
                         .padding(if (selected) 4.dp else 1.dp)
                         .background(Color(c.argb), CircleShape)
                 )
@@ -220,7 +230,12 @@ private fun SelectionActions(session: EditorSession, tools: MarkupTools) {
 
 /** Add or edit text. Text stays editable until export (it is stored as text, not pixels). */
 @Composable
-internal fun MarkupTextDialog(request: TextRequest, onApply: (String) -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
+internal fun MarkupTextDialog(
+    request: TextRequest,
+    onApply: (String) -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
     var text by rememberSaveable(request) { mutableStateOf(request.existing?.text.orEmpty()) }
     LumaDialog(
         title = if (request.existing == null) "Add text" else "Edit text",
@@ -233,7 +248,8 @@ internal fun MarkupTextDialog(request: TextRequest, onApply: (String) -> Unit, o
                 onValueChange = { text = it.take(MarkupLimits.MaxTextLength) },
                 label = "Text",
                 singleLine = false,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                keyboardOptions =
+                    KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
             if (onDelete != null) {
                 Spacer(Modifier.height(8.dp))

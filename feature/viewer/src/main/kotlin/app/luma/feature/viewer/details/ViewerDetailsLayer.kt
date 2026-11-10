@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +52,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -66,8 +68,6 @@ import app.luma.feature.viewer.ViewerDestination
 import app.luma.feature.viewer.zoom.fitRect
 import app.luma.feature.viewer.zoom.orientedHeight
 import app.luma.feature.viewer.zoom.orientedWidth
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.runtime.key
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -151,7 +151,11 @@ fun ViewerDetailsPane(
                     .padding(start = 4.dp, end = 16.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
-                LumaIconButton(LumaIcons.Close, stringResource(R.string.details_close), onRequestClose)
+                LumaIconButton(
+                    LumaIcons.Close,
+                    stringResource(R.string.details_close),
+                    onRequestClose,
+                )
                 Spacer(Modifier.width(8.dp))
                 LumaText(
                     stringResource(R.string.viewer_info),

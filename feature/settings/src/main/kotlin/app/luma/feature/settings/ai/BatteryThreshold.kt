@@ -88,13 +88,13 @@ private val KnobSize = 28.dp
 
 /**
  * `LumaBatteryThreshold` (docs/design/settings.md section 2.3): the sentence, a 64dp battery you
- * drag, tick captions, a legend and the estimate. 0 to 20% is the governor's fixed floor and is
- * not selectable; the control snaps to 10% detents between 20 and 90.
+ * drag, tick captions, a legend and the estimate. 0 to 20% is the governor's fixed floor and is not
+ * selectable; the control snaps to 10% detents between 20 and 90.
  *
- * Performance: the drag position is a local `MutableFloatState` read only in pointer callbacks;
- * the composition reads the derived detent, so the sentence, estimate and knob label recompose
- * only when a detent is crossed. The knob and fill read an animated fraction in draw only. The
- * value is committed on drag end, not per move. Haptic: one Detent tick per crossing.
+ * Performance: the drag position is a local `MutableFloatState` read only in pointer callbacks; the
+ * composition reads the derived detent, so the sentence, estimate and knob label recompose only
+ * when a detent is crossed. The knob and fill read an animated fraction in draw only. The value is
+ * committed on drag end, not per move. Haptic: one Detent tick per crossing.
  */
 @Composable
 fun BatteryThreshold(
@@ -112,7 +112,8 @@ fun BatteryThreshold(
     val scope = rememberCoroutineScope()
     val fontScale = LocalDensity.current.fontScale
 
-    val raw = remember(state.committed) { mutableFloatStateOf(BatteryMath.fractionOf(state.committed)) }
+    val raw =
+        remember(state.committed) { mutableFloatStateOf(BatteryMath.fractionOf(state.committed)) }
     val detent by remember { derivedStateOf { BatteryMath.detentOf(raw.floatValue) } }
     val pulse = remember { Animatable(1f) }
     val knob = animateFloatAsState(detent / 100f, tween(if (reduced) 0 else 120), label = "knob")
@@ -154,7 +155,13 @@ fun BatteryThreshold(
             }
         }
     val estimate =
-        remember(detent, state.batteryPercent, state.charging, state.photosLeft, state.minutesLeft) {
+        remember(
+            detent,
+            state.batteryPercent,
+            state.charging,
+            state.photosLeft,
+            state.minutesLeft,
+        ) {
             BatteryMath.estimate(
                 detent,
                 state.batteryPercent,
@@ -167,16 +174,19 @@ fun BatteryThreshold(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val measurer = rememberTextMeasurer()
-    val knobStyle = remember(type) { type.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
-    val knobLabel = remember(detent, knobStyle, colors) {
-        measurer.measure(AnnotatedString("$detent"), knobStyle.copy(color = colors.accent))
-    }
-    val nowLabel = remember(state.batteryPercent, colors) {
-        measurer.measure(
-            AnnotatedString("Now ${state.batteryPercent}%"),
-            type.caption.copy(color = colors.content),
-        )
-    }
+    val knobStyle =
+        remember(type) { type.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+    val knobLabel =
+        remember(detent, knobStyle, colors) {
+            measurer.measure(AnnotatedString("$detent"), knobStyle.copy(color = colors.accent))
+        }
+    val nowLabel =
+        remember(state.batteryPercent, colors) {
+            measurer.measure(
+                AnnotatedString("Now ${state.batteryPercent}%"),
+                type.caption.copy(color = colors.content),
+            )
+        }
     val nubPx = with(LocalDensity.current) { NubWidth.toPx() }
     val showKnobValue = fontScale < 2f
 
@@ -257,7 +267,8 @@ fun BatteryThreshold(
                     val w = size.width - nub
                     val h = size.height
                     val r = 16.dp.toPx()
-                    val body = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r))) }
+                    val body =
+                        Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r))) }
                     val t = knob.value
                     clipPath(body) {
                         drawRect(sand, Offset(t * w, 0f), Size(w - t * w, h))
@@ -267,8 +278,12 @@ fun BatteryThreshold(
                         val bx = BatteryMath.fractionOf(state.batteryPercent) * w
                         drawLine(colors.content, Offset(bx, 0f), Offset(bx, h), 2.dp.toPx())
                         val lx =
-                            if (bx > w * 0.6f) bx - nowLabel.size.width - 6.dp.toPx() else bx + 6.dp.toPx()
-                        drawText(nowLabel, topLeft = Offset(lx, h - nowLabel.size.height - 6.dp.toPx()))
+                            if (bx > w * 0.6f) bx - nowLabel.size.width - 6.dp.toPx()
+                            else bx + 6.dp.toPx()
+                        drawText(
+                            nowLabel,
+                            topLeft = Offset(lx, h - nowLabel.size.height - 6.dp.toPx()),
+                        )
                     }
                     drawPath(body, outline, style = Stroke(1.5.dp.toPx()))
                     drawRoundRect(
@@ -338,7 +353,10 @@ private fun TickCaptions(
     val colors = LumaTheme.colors
     val style = LumaTheme.typography.caption
     val edge = remember(style, colors) { style.copy(color = colors.contentSecondary) }
-    val strong = remember(style, colors) { style.copy(color = colors.accent, fontWeight = FontWeight.SemiBold) }
+    val strong =
+        remember(style, colors) {
+            style.copy(color = colors.accent, fontWeight = FontWeight.SemiBold)
+        }
     val l0 = remember(edge) { measurer.measure(AnnotatedString("0%"), edge) }
     val l20 = remember(edge) { measurer.measure(AnnotatedString("20%"), edge) }
     val l100 = remember(edge) { measurer.measure(AnnotatedString("100%"), edge) }
@@ -360,7 +378,10 @@ private fun TickCaptions(
 
 @Composable
 private fun Legend() {
-    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         LegendItem("Waits for a charger", hatched = true)
         LegendItem("Keeps going", hatched = false)
     }
@@ -377,7 +398,11 @@ private fun LegendItem(text: String, hatched: Boolean) {
             Modifier.size(14.dp).drawBehind {
                 val rr = CornerRadius(3.dp.toPx())
                 if (hatched) {
-                    clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, rr)) }) {
+                    clipPath(
+                        Path().apply {
+                            addRoundRect(RoundRect(0f, 0f, size.width, size.height, rr))
+                        }
+                    ) {
                         hatch(Rect(0f, 0f, size.width, size.height), hatch, 4.dp.toPx())
                     }
                 } else drawRoundRect(sand, cornerRadius = rr)
@@ -388,4 +413,3 @@ private fun LegendItem(text: String, hatched: Boolean) {
         LumaText(text, style = LumaTheme.typography.caption, color = colors.contentSecondary)
     }
 }
-

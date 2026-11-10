@@ -33,8 +33,8 @@ enum class Representation {
 
 /**
  * Item detail (screen 15): the real evidence beside an optional, labelled studio preview. "Seen in
- * N photos" counts confirmed observations, never inferred wears. Removing the item keeps its
- * photos and offers Undo in place.
+ * N photos" counts confirmed observations, never inferred wears. Removing the item keeps its photos
+ * and offers Undo in place.
  */
 @Stable
 class ItemDetailController(
@@ -86,7 +86,9 @@ class ItemDetailController(
                 loaded = true
                 if (value != null) {
                     val g = generation
-                    if (g == null) generation = GenerationController(env, scope, GenSubject.Item(value), messages)
+                    if (g == null)
+                        generation =
+                            GenerationController(env, scope, GenSubject.Item(value), messages)
                     else g.updateSubject(GenSubject.Item(value))
                 }
             }
@@ -131,9 +133,19 @@ class ItemDetailController(
         val i = item ?: return
         val cover = i.cover ?: return
         scope.launch {
-            when (val r = env.wardrobe.findMyVersion(ImageQuery(cover.sourceMediaId, cover.sourceBox), i.category)) {
+            when (
+                val r =
+                    env.wardrobe.findMyVersion(
+                        ImageQuery(cover.sourceMediaId, cover.sourceBox),
+                        i.category,
+                    )
+            ) {
                 is Outcome.Success -> {
-                    val all = env.wardrobe.observeItems(WardrobeFilter(ownership = emptySet())).first().associateBy { it.id }
+                    val all =
+                        env.wardrobe
+                            .observeItems(WardrobeFilter(ownership = emptySet()))
+                            .first()
+                            .associateBy { it.id }
                     similar = r.value.filter { it != id }.mapNotNull { all[it] }.toImmutableList()
                 }
                 is Outcome.Failure -> messages.post("Couldn't look for similar items.")

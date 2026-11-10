@@ -18,14 +18,22 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class DraftCodecTest {
-    private val stroke = MarkupNode.Stroke(StrokeTool.Pen, -1, 0.006f, floatArrayOf(0.1f, 0.1f, 0.2f, 0.3f))
+    private val stroke =
+        MarkupNode.Stroke(StrokeTool.Pen, -1, 0.006f, floatArrayOf(0.1f, 0.1f, 0.2f, 0.3f))
     private val text = MarkupNode.Text("Hi", -1, 0.04f, 0.5f, 0.5f)
     private val redact = MarkupNode.Redact(RedactStyle.Blur, 0.3f, 0.3f, 0.1f, 0.05f, 2f)
 
     private fun history(): EditHistory {
         val a = EditStep(EditRecipe(markup = listOf(stroke)))
-        val b = EditStep(EditRecipe(markup = listOf(stroke, text)), AspectChoice(RatioPreset.Square))
-        val c = EditStep(EditRecipe(geometry = Geometry(quarterTurns = 2), markup = listOf(stroke, text, redact)))
+        val b =
+            EditStep(EditRecipe(markup = listOf(stroke, text)), AspectChoice(RatioPreset.Square))
+        val c =
+            EditStep(
+                EditRecipe(
+                    geometry = Geometry(quarterTurns = 2),
+                    markup = listOf(stroke, text, redact),
+                )
+            )
         return EditHistory().push(a).push(b).push(c).undo()
     }
 

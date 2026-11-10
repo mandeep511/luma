@@ -47,8 +47,9 @@ import app.luma.designsystem.theme.LumaTheme
 import java.text.NumberFormat
 
 /**
- * Expanded width: list pane (default 320dp, or the hinge-snapped [splitAt]), a 1dp divider, then the
- * detail pane (docs/design/adaptive-layouts.md section 5). The first item is selected by default.
+ * Expanded width: list pane (default 320dp, or the hinge-snapped [splitAt]), a 1dp divider, then
+ * the detail pane (docs/design/adaptive-layouts.md section 5). The first item is selected by
+ * default.
  *
  * Selecting only swaps the detail slot (keyed on the id); the list never recomposes for it. The
  * selected-row highlight is a draw-phase read of [selected].
@@ -74,12 +75,14 @@ internal fun FoldersListDetail(
     onOpenMedia: (MediaId) -> Unit,
     onOpenSettings: () -> Unit,
     detailViewModel: @Composable () -> FolderDetailViewModel,
+    onOpenAppSettings: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val rowCoverPx = remember(density) { with(density) { 52.dp.roundToPx() } }
     val ctx = ctxOf(covers, pipeline, rowCoverPx, actions)
     val firstId =
-        if (tab == 0) state.pinned.firstOrNull()?.idValue ?: state.folders.firstOrNull()?.idValue ?: 0L
+        if (tab == 0)
+            state.pinned.firstOrNull()?.idValue ?: state.folders.firstOrNull()?.idValue ?: 0L
         else state.collections.firstOrNull()?.let { -it.id.value } ?: 0L
 
     Row(Modifier.fillMaxSize()) {
@@ -89,6 +92,7 @@ internal fun FoldersListDetail(
                 trashCount = state.trashCount,
                 onOpenRecentlyDeleted = onOpenRecentlyDeleted,
                 onMore = { overlays.showMore = true },
+                onOpenAppSettings = onOpenAppSettings,
             )
             ScopeSwitch(tab, onTab, Modifier.padding(horizontal = 16.dp))
             ListPane(
@@ -191,7 +195,8 @@ private fun ListPane(
                 FolderRow(s, s.idValue in state.ambiguousIds, firstId, selected, ctx)
             }
         } else {
-            items(state.collections, key = { -it.id.value - (1L shl 40) }, contentType = { 3 }) { c ->
+            items(state.collections, key = { -it.id.value - (1L shl 40) }, contentType = { 3 }) { c
+                ->
                 CollectionRow(c, firstId, selected, ctx)
             }
         }
@@ -295,7 +300,8 @@ private fun ListRow(
     ) {
         LumaImage(
             painter = cover.painter,
-            modifier = Modifier.size(52.dp).coverThumbnail(ctx.pipeline, cover, coverId, ctx.coverPx),
+            modifier =
+                Modifier.size(52.dp).coverThumbnail(ctx.pipeline, cover, coverId, ctx.coverPx),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

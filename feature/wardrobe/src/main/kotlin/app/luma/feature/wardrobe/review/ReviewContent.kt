@@ -30,11 +30,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import app.luma.core.model.GarmentCategory
 import app.luma.core.model.GarmentObservation
-import app.luma.feature.wardrobe.WardrobeFormat
-import app.luma.feature.wardrobe.WardrobeNavigator
-import app.luma.feature.wardrobe.items.ItemsController
-import app.luma.feature.wardrobe.ui.LocalWardrobeImages
-import app.luma.feature.wardrobe.ui.WardrobeScaffold
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
@@ -51,6 +46,11 @@ import app.luma.designsystem.component.LumaWardrobeItemCard
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.wardrobe.WardrobeFormat
+import app.luma.feature.wardrobe.WardrobeNavigator
+import app.luma.feature.wardrobe.items.ItemsController
+import app.luma.feature.wardrobe.ui.LocalWardrobeImages
+import app.luma.feature.wardrobe.ui.WardrobeScaffold
 
 /** Wardrobe review (screen 13): source evidence stays reachable at every candidate. */
 @Composable
@@ -65,12 +65,17 @@ fun ReviewContent(c: ReviewController, nav: WardrobeNavigator, modifier: Modifie
         onOpenSettings = nav.openSettings,
         modifier = modifier,
         actions = {
-            if (current != null) LumaIconButton(LumaIcons.MoreVert, "More choices", onClick = { overflow = true })
+            if (current != null)
+                LumaIconButton(LumaIcons.MoreVert, "More choices", onClick = { overflow = true })
         },
         overlays = {
             SameAsSheet(c)
             CategorySheet(c)
-            LumaBottomSheet(visible = overflow, onDismissRequest = { overflow = false }, title = "More choices") {
+            LumaBottomSheet(
+                visible = overflow,
+                onDismissRequest = { overflow = false },
+                title = "More choices",
+            ) {
                 LumaListRow(
                     title = "Not clothing",
                     supporting = "It's not a garment. The photo stays as it is.",
@@ -84,7 +89,9 @@ fun ReviewContent(c: ReviewController, nav: WardrobeNavigator, modifier: Modifie
     ) {
         when {
             c.candidates == null ->
-                LumaSkeletonTile(Modifier.fillMaxWidth().aspectRatio(1f).padding(LumaTheme.spacing.screenMargin))
+                LumaSkeletonTile(
+                    Modifier.fillMaxWidth().aspectRatio(1f).padding(LumaTheme.spacing.screenMargin)
+                )
             current == null ->
                 LumaStatePanel(
                     kind = LumaStateKind.Empty,
@@ -126,12 +133,22 @@ private fun Candidate(obs: GarmentObservation, c: ReviewController, nav: Wardrob
                 modifier = Modifier.fillMaxWidth().padding(horizontal = margin),
             )
         } else {
-            Row(Modifier.padding(start = margin, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                LumaText(c.name.ifEmpty { "Unnamed item" }, style = LumaTheme.typography.headline, modifier = Modifier.weight(1f))
+            Row(
+                Modifier.padding(start = margin, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LumaText(
+                    c.name.ifEmpty { "Unnamed item" },
+                    style = LumaTheme.typography.headline,
+                    modifier = Modifier.weight(1f),
+                )
                 LumaIconButton(LumaIcons.Pencil, "Edit name", onClick = { c.editingName = true })
             }
         }
-        Row(Modifier.padding(horizontal = margin - 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(horizontal = margin - 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             LumaLinkButton(
                 c.category?.let { WardrobeFormat.category(it) } ?: "Choose a category",
                 onClick = { c.categoryOpen = true },
@@ -153,7 +170,10 @@ private fun Candidate(obs: GarmentObservation, c: ReviewController, nav: Wardrob
             modifier = Modifier.fillMaxWidth().padding(horizontal = margin),
         )
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.padding(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.padding(horizontal = margin),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             LumaButton(
                 "Same item",
                 onClick = { c.sameAsOpen = true },
@@ -179,15 +199,24 @@ private fun Candidate(obs: GarmentObservation, c: ReviewController, nav: Wardrob
 private fun SameAsSheet(c: ReviewController) {
     val images = LocalWardrobeImages.current
     val suggested = c.suggested
-    val ordered = remember(c.items, suggested) { listOfNotNull(suggested) + c.items.filter { it.id != suggested?.id } }
-    LumaBottomSheet(visible = c.sameAsOpen, onDismissRequest = { c.sameAsOpen = false }, title = "Same item as") {
+    val ordered =
+        remember(c.items, suggested) {
+            listOfNotNull(suggested) + c.items.filter { it.id != suggested?.id }
+        }
+    LumaBottomSheet(
+        visible = c.sameAsOpen,
+        onDismissRequest = { c.sameAsOpen = false },
+        title = "Same item as",
+    ) {
         LumaText(
             "Same item as…",
             style = LumaTheme.typography.headline,
-            modifier = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp),
+            modifier =
+                Modifier.padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp),
         )
         LumaText(
-            if (suggested != null) "The first one looks like a match. Only link it if it's the same piece."
+            if (suggested != null)
+                "The first one looks like a match. Only link it if it's the same piece."
             else "Only link it if it's the same piece, not just a similar one.",
             style = LumaTheme.typography.body,
             color = LumaTheme.colors.contentSecondary,
@@ -216,7 +245,11 @@ private fun SameAsSheet(c: ReviewController) {
 private fun CategorySheet(c: ReviewController) {
     val margin = LumaTheme.spacing.screenMargin
     val groups = remember { GarmentCategory.entries.groupBy { it.slot } }
-    LumaBottomSheet(visible = c.categoryOpen, onDismissRequest = { c.categoryOpen = false }, title = "Category") {
+    LumaBottomSheet(
+        visible = c.categoryOpen,
+        onDismissRequest = { c.categoryOpen = false },
+        title = "Category",
+    ) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
             for (slot in ItemsController.FilterSlots) {
                 val list = groups[slot] ?: continue
@@ -232,7 +265,11 @@ private fun CategorySheet(c: ReviewController) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     for (cat in list) {
-                        LumaFilterChip(WardrobeFormat.category(cat), cat == c.category, onSelectedChange = { c.chooseCategory(cat) })
+                        LumaFilterChip(
+                            WardrobeFormat.category(cat),
+                            cat == c.category,
+                            onSelectedChange = { c.chooseCategory(cat) },
+                        )
                     }
                 }
             }

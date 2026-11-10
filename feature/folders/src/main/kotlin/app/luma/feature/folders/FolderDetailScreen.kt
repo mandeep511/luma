@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.model.CollectionId
@@ -46,7 +47,6 @@ import app.luma.core.model.MediaCollection
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineItem
-import app.luma.designsystem.component.FrameShape
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
@@ -97,12 +97,16 @@ public fun FolderDetailScreen(
     modifier: Modifier = Modifier,
     onOpenSources: () -> Unit = {},
     onAddPhotosHere: ((FolderId) -> Unit)? = null,
+    onOpenMediaWithSort: ((MediaId, MediaSort) -> Unit)? = null,
     viewModel: FolderDetailViewModel = metroViewModel(),
 ) {
     MediaGridScreen(
         source = GridSource.OfFolder(folderId),
         onBack = onBack,
-        onOpenMedia = onOpenMedia,
+        onOpenMedia = { id ->
+            if (onOpenMediaWithSort != null) onOpenMediaWithSort(id, viewModel.sort)
+            else onOpenMedia(id)
+        },
         onOpenSources = onOpenSources,
         onAddPhotosHere = onAddPhotosHere?.let { add -> { add(folderId) } },
         modifier = modifier,
@@ -182,15 +186,15 @@ private fun MediaGridScreen(
     // Geometry from the width this pane actually has (phone, fold, or list-detail pane).
     val density = LocalDensity.current
     var widthPx by remember { mutableIntStateOf(0) }
-    val geometry =
-        remember(widthPx, density) { GridGeometry.forWidthDp(widthPx / density.density) }
+    val geometry = remember(widthPx, density) { GridGeometry.forWidthDp(widthPx / density.density) }
     val cellPx =
         remember(geometry, widthPx, density) {
             with(density) {
                 if (widthPx == 0) 0
                 else
-                    ((widthPx - 2 * geometry.inset.toPx() - (geometry.columns - 1) * geometry.gutter.toPx()) /
-                            geometry.columns)
+                    ((widthPx -
+                            2 * geometry.inset.toPx() -
+                            (geometry.columns - 1) * geometry.gutter.toPx()) / geometry.columns)
                         .roundToInt()
             }
         }
@@ -208,7 +212,9 @@ private fun MediaGridScreen(
     val photoLabel = stringResource(R.string.folders_photo)
     val videoLabel = stringResource(R.string.folders_video)
     val ghost = (header as? DetailHeader.OfFolder)?.summary?.takeIf { !it.available }
-    val ghostDescription = ghost?.let { stringResource(R.string.folders_tile_unavailable, it.sourceLabel) }
+    val ghostDescription = ghost?.let {
+        stringResource(R.string.folders_tile_unavailable, it.sourceLabel)
+    }
     val tileState =
         remember(ghost != null) {
             if (ghost != null) LumaTileState.sourceUnavailable(LumaTileSource.SdCard)
@@ -329,7 +335,7 @@ private fun MediaGridScreen(
             sort = vm.sort,
             onDismiss = { showMore = false },
             onSort = {
-                vm.setSort(it)
+                vm.updateSort(it)
                 showMore = false
             },
             onSelect = {
@@ -438,7 +444,9 @@ private fun DetailTopBar(header: DetailHeader, onBack: (() -> Unit)?, onMore: ()
     )
 }
 
-/** "3 selected" in its own leaf: only this reads the count, so a toggle never recomposes the grid. */
+/**
+ * "3 selected" in its own leaf: only this reads the count, so a toggle never recomposes the grid.
+ */
 @Composable
 private fun SelectionBar(selection: SelectionState) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
@@ -453,7 +461,10 @@ private fun SelectionBar(selection: SelectionState) {
         modifier = Modifier.background(LumaTheme.colors.canvas),
         actions = {
             Box(Modifier.padding(end = 8.dp)) {
-                LumaLinkButton(stringResource(R.string.folders_select_all), onClick = selection::selectAll)
+                LumaLinkButton(
+                    stringResource(R.string.folders_select_all),
+                    onClick = selection::selectAll,
+                )
             }
         },
     )
@@ -515,7 +526,7 @@ private fun UnavailableLine(folder: FolderSummary, total: Int, onOpenSources: ()
     val text =
         remember(head, tail, emphasis) {
             androidx.compose.ui.text.buildAnnotatedString {
-                androidx.compose.ui.text.withStyle(emphasis) { append(head) }
+                withStyle(emphasis) { append(head) }
                 append(" · ")
                 append(tail)
             }
@@ -524,7 +535,9 @@ private fun UnavailableLine(folder: FolderSummary, total: Int, onOpenSources: ()
         text = text,
         lead = remember { LumaStatusLead.Glyph(LumaIcons.CloudOff) },
         modifier = Modifier.fillMaxWidth(),
-        action = { LumaLinkButton(stringResource(R.string.folders_sources_link), onClick = onOpenSources) },
+        action = {
+            LumaLinkButton(stringResource(R.string.folders_sources_link), onClick = onOpenSources)
+        },
     )
 }
 
@@ -585,7 +598,11 @@ private fun DetailContent(
                 !f.available ->
                     LumaStatePanel(
                         kind = LumaStateKind.Unavailable,
-                        title = stringResource(R.string.folders_detail_unavailable_title, f.sourceLabel),
+                        title =
+                            stringResource(
+                                R.string.folders_detail_unavailable_title,
+                                f.sourceLabel,
+                            ),
                         body = stringResource(R.string.folders_detail_unavailable_body),
                         modifier = centered,
                         action = {
@@ -626,7 +643,11 @@ private fun DetailContent(
                     LumaStatePanel(
                         kind = LumaStateKind.Empty,
                         title = stringResource(R.string.folders_empty_folder_title, f.label),
-                        body = stringResource(R.string.folders_empty_folder_body, f.folder.relativePath),
+                        body =
+                            stringResource(
+                                R.string.folders_empty_folder_body,
+                                f.folder.relativePath,
+                            ),
                         modifier = centered,
                         material = frames,
                         action =
@@ -670,7 +691,10 @@ private fun DetailMoreSheet(
     onDelete: () -> Unit,
 ) {
     val held = remember { Retained<DetailHeader>() }
-    val shown = held.update(header.takeIf { it is DetailHeader.OfFolder || it is DetailHeader.OfCollection })
+    val shown =
+        held.update(
+            header.takeIf { it is DetailHeader.OfFolder || it is DetailHeader.OfCollection }
+        )
     LumaBottomSheet(visible = visible && shown != null, onDismissRequest = onDismiss) {
         SheetRow(
             icon = LumaIcons.Check,
@@ -690,7 +714,11 @@ private fun DetailMoreSheet(
                 val f = shown.summary
                 SheetRow(
                     icon = LumaIcons.Pin,
-                    title = stringResource(if (f.pinned) R.string.folders_action_unpin else R.string.folders_action_pin),
+                    title =
+                        stringResource(
+                            if (f.pinned) R.string.folders_action_unpin
+                            else R.string.folders_action_pin
+                        ),
                     supporting = null,
                     onClick = { onTogglePin(!f.pinned) },
                 )
@@ -711,7 +739,11 @@ private fun DetailMoreSheet(
                 val c: MediaCollection = shown.collection
                 SheetRow(
                     icon = LumaIcons.Pin,
-                    title = stringResource(if (c.pinned) R.string.folders_action_unpin else R.string.folders_action_pin),
+                    title =
+                        stringResource(
+                            if (c.pinned) R.string.folders_action_unpin
+                            else R.string.folders_action_pin
+                        ),
                     supporting = null,
                     onClick = { onTogglePin(!c.pinned) },
                 )

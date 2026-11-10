@@ -92,9 +92,9 @@ internal class ReviewCommands(
 
 /**
  * Review matches (mock 08, spec 08): one ambiguous observation at a time, with the actual photo and
- * the actual face outlined, an enlarged crop of that face beside the suggested person's cover,
- * then Yes / No / Not sure. No opens every honest answer (move to someone else, not this person,
- * someone I don't know, not a face). Cancel on any sheet returns to the same candidate.
+ * the actual face outlined, an enlarged crop of that face beside the suggested person's cover, then
+ * Yes / No / Not sure. No opens every honest answer (move to someone else, not this person, someone
+ * I don't know, not a face). Cancel on any sheet returns to the same candidate.
  */
 @Composable
 internal fun ReviewContent(
@@ -126,14 +126,21 @@ internal fun ReviewContent(
                 title = stringResource(R.string.people_review_title),
                 subtitle =
                     if (item != null && state.total > 1)
-                        stringResource(R.string.people_review_progress, format.format(state.position), format.format(state.total))
+                        stringResource(
+                            R.string.people_review_progress,
+                            format.format(state.position),
+                            format.format(state.total),
+                        )
                     else null,
                 onBack = onBack,
                 backContentDescription = stringResource(R.string.people_back),
             ) {
                 if (item != null) {
                     LumaButton(onClick = commands.skip, style = LumaButtonStyle.Text) {
-                        LumaText(stringResource(R.string.people_skip), color = LumaTheme.colors.accent)
+                        LumaText(
+                            stringResource(R.string.people_skip),
+                            color = LumaTheme.colors.accent,
+                        )
                     }
                 }
             }
@@ -159,7 +166,11 @@ internal fun ReviewContent(
                                 }
                             } else null,
                         secondaryAction = {
-                            LumaButton(stringResource(R.string.people_back), onClick = onBack, style = LumaButtonStyle.Text)
+                            LumaButton(
+                                stringResource(R.string.people_back),
+                                onClick = onBack,
+                                style = LumaButtonStyle.Text,
+                            )
                         },
                     )
                 else ->
@@ -263,7 +274,10 @@ private fun ReviewStage(
             Column(Modifier.weight(1f)) {
                 LumaText(
                     if (suggested != null)
-                        stringResource(R.string.people_is_this, suggested.name ?: stringResource(R.string.people_unnamed))
+                        stringResource(
+                            R.string.people_is_this,
+                            suggested.name ?: stringResource(R.string.people_unnamed),
+                        )
                     else stringResource(R.string.people_new_person_question),
                     style = LumaTheme.typography.headline,
                 )
@@ -274,7 +288,11 @@ private fun ReviewStage(
                         else -> null
                     }
                 if (context != null) {
-                    LumaText(context, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary)
+                    LumaText(
+                        context,
+                        style = LumaTheme.typography.body,
+                        color = LumaTheme.colors.contentSecondary,
+                    )
                 }
             }
         }
@@ -287,7 +305,11 @@ private fun ReviewStage(
                     style = LumaButtonStyle.Secondary,
                     modifier = Modifier.weight(1f),
                 )
-                LumaButton(stringResource(R.string.people_yes), onClick = onYes, modifier = Modifier.weight(1f))
+                LumaButton(
+                    stringResource(R.string.people_yes),
+                    onClick = onYes,
+                    modifier = Modifier.weight(1f),
+                )
             }
         } else {
             LumaButton(
@@ -306,7 +328,9 @@ private fun ReviewStage(
         }
         Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
             LumaButton(
-                stringResource(if (suggested != null) R.string.people_not_sure else R.string.people_no),
+                stringResource(
+                    if (suggested != null) R.string.people_not_sure else R.string.people_no
+                ),
                 onClick = if (suggested != null) onNotSure else onNo,
                 style = LumaButtonStyle.Text,
             )
@@ -321,7 +345,12 @@ private fun ReviewStage(
  * cached draw node.
  */
 @Composable
-private fun EvidencePhoto(bitmap: ImageBitmap?, item: ReviewItem, failed: Boolean, modifier: Modifier = Modifier) {
+private fun EvidencePhoto(
+    bitmap: ImageBitmap?,
+    item: ReviewItem,
+    failed: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val colors = LumaTheme.colors
     val radius = LumaTheme.shapes.imageRadius
     val faceRadius = LumaTheme.shapes.faceBoxRadius
@@ -351,7 +380,10 @@ private fun EvidencePhoto(bitmap: ImageBitmap?, item: ReviewItem, failed: Boolea
                     val h = img.height * scale
                     val left = (size.width - w) / 2f
                     val top = (size.height - h) / 2f
-                    val clip = Path().apply { addRoundRect(RoundRect(left, top, left + w, top + h, CornerRadius(r))) }
+                    val clip =
+                        Path().apply {
+                            addRoundRect(RoundRect(left, top, left + w, top + h, CornerRadius(r)))
+                        }
                     val box = item.box
                     val faceTopLeft = Offset(left + box.left * w, top + box.top * h)
                     val faceSize = Size(box.width * w, box.height * h)
@@ -396,8 +428,18 @@ private fun FaceEvidence(bitmap: ImageBitmap?, item: ReviewItem, modifier: Modif
                 if (img == null) {
                     onDrawBehind { drawCircle(colors.surfacePlaceholder) }
                 } else {
-                    val crop = FaceFraming.squareCrop(item.box, img.width, img.height, FaceFraming.EVIDENCE_SCALE)
-                    val srcOffset = IntOffset((crop.left * img.width).roundToInt(), (crop.top * img.height).roundToInt())
+                    val crop =
+                        FaceFraming.squareCrop(
+                            item.box,
+                            img.width,
+                            img.height,
+                            FaceFraming.EVIDENCE_SCALE,
+                        )
+                    val srcOffset =
+                        IntOffset(
+                            (crop.left * img.width).roundToInt(),
+                            (crop.top * img.height).roundToInt(),
+                        )
                     val side = (crop.width * img.width).roundToInt().coerceAtLeast(1)
                     val srcSize =
                         IntSize(
@@ -407,9 +449,18 @@ private fun FaceEvidence(bitmap: ImageBitmap?, item: ReviewItem, modifier: Modif
                     val dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
                     onDrawBehind {
                         clipPath(circle) {
-                            drawImage(img, srcOffset = srcOffset, srcSize = srcSize, dstSize = dstSize)
+                            drawImage(
+                                img,
+                                srcOffset = srcOffset,
+                                srcSize = srcSize,
+                                dstSize = dstSize,
+                            )
                         }
-                        drawCircle(colors.selectionStroke, style = Stroke(2.dp.toPx()), radius = size.minDimension / 2f - 1.dp.toPx())
+                        drawCircle(
+                            colors.selectionStroke,
+                            style = Stroke(2.dp.toPx()),
+                            radius = size.minDimension / 2f - 1.dp.toPx(),
+                        )
                     }
                 }
             }
@@ -417,8 +468,8 @@ private fun FaceEvidence(bitmap: ImageBitmap?, item: ReviewItem, modifier: Modif
 }
 
 /**
- * The current and next review photos (at most [CAPACITY]), so a decision shows the next photo
- * at once. Plain holder: never snapshot state; the stage keeps its own state for the one it shows.
+ * The current and next review photos (at most [CAPACITY]), so a decision shows the next photo at
+ * once. Plain holder: never snapshot state; the stage keeps its own state for the one it shows.
  */
 @Stable
 internal class ReviewPhotos(private val loader: FaceImageLoader) {

@@ -37,7 +37,10 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** The person page header. [loaded] with a null [card] means the person is gone (merged, hidden elsewhere, consent off). */
+/**
+ * The person page header. [loaded] with a null [card] means the person is gone (merged, hidden
+ * elsewhere, consent off).
+ */
 @Immutable
 data class PersonHeader(val card: PersonCard?, val loaded: Boolean) {
     val gone: Boolean
@@ -61,10 +64,12 @@ class PersonDetailModel(
     parent: CoroutineScope,
     cpu: CoroutineDispatcher,
 ) {
-    private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
+    private val scope =
+        CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
 
     val header: StateFlow<PersonHeader> =
-        repo.observePerson(id)
+        repo
+            .observePerson(id)
             .transformLatest { p ->
                 if (p == null) {
                     emit(PersonHeader(null, loaded = true))
@@ -118,53 +123,68 @@ class PersonDetailModel(
     init {
         // Corrections change membership: reload what is loaded (stable keys keep the scroll).
         scope.launch {
-            repo.observePerson(id).map { it?.photoCount }.distinctUntilChanged().drop(1).collect {
-                photos.refresh()
-            }
+            repo
+                .observePerson(id)
+                .map { it?.photoCount }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    photos.refresh()
+                }
         }
     }
 
     private val name: String?
         get() = header.value.card?.name
 
-    fun rename(input: String) =
-        commands.launch {
-            val clean = NameRules.clean(input)
-            if (clean == name) return@launch
-            commands.rename(id, clean)
-        }
+    fun rename(input: String) = commands.launch {
+        val clean = NameRules.clean(input)
+        if (clean == name) return@launch
+        commands.rename(id, clean)
+    }
 
     fun setHidden(hidden: Boolean) = commands.launch { commands.setHidden(id, hidden, name) }
 
-    fun setMe(me: Boolean) =
-        commands.launch {
-            val previous = repo.observeMe().first()?.id
-            val next = if (me) id else null
-            if (previous == next) return@launch
-            commands.setMe(next, previous, name)
-        }
+    fun setMe(me: Boolean) = commands.launch {
+        val previous = repo.observeMe().first()?.id
+        val next = if (me) id else null
+        if (previous == next) return@launch
+        commands.setMe(next, previous, name)
+    }
 
     fun resetCover() = commands.launch { commands.resetCover(id) }
 
     /** Fold [others] into this person. */
-    fun mergeIn(others: List<PersonCard>) =
-        commands.launch {
-            val from = others.map { it.id }.filter { it != id }
-            if (from.isEmpty()) return@launch
-            commands.correct(PersonCorrection.Merge(from, id), MessageKind.Merged, name ?: others.firstNotNullOfOrNull { it.name })
-        }
+    fun mergeIn(others: List<PersonCard>) = commands.launch {
+        val from = others.map { it.id }.filter { it != id }
+        if (from.isEmpty()) return@launch
+        commands.correct(
+            PersonCorrection.Merge(from, id),
+            MessageKind.Merged,
+            name ?: others.firstNotNullOfOrNull { it.name },
+        )
+    }
 
     /** Fold this person into [target] (this page then reports gone). */
-    fun mergeInto(target: PersonCard) =
-        commands.launch {
-            if (target.id == id) return@launch
-            commands.correct(PersonCorrection.Merge(listOf(id), target.id), MessageKind.Merged, target.name ?: name)
-        }
+    fun mergeInto(target: PersonCard) = commands.launch {
+        if (target.id == id) return@launch
+        commands.correct(
+            PersonCorrection.Merge(listOf(id), target.id),
+            MessageKind.Merged,
+            target.name ?: name,
+        )
+    }
 
     fun acceptSuggestion(s: MergeSuggestion) {
         dismissed.update { it + s.key }
         commands.launch {
-            if (commands.correct(PersonCorrection.Merge(listOf(s.other.id), id), MessageKind.Merged, name) == null) {
+            if (
+                commands.correct(
+                    PersonCorrection.Merge(listOf(s.other.id), id),
+                    MessageKind.Merged,
+                    name,
+                ) == null
+            ) {
                 dismissed.update { it - s.key }
             }
         }
@@ -174,37 +194,49 @@ class PersonDetailModel(
     fun rejectSuggestion(s: MergeSuggestion) {
         dismissed.update { it + s.key }
         commands.launch {
-            commands.correct(PersonCorrection.NotThisPerson(FaceId(s.faceId), id), MessageKind.NotThisPerson, name)
+            commands.correct(
+                PersonCorrection.NotThisPerson(FaceId(s.faceId), id),
+                MessageKind.NotThisPerson,
+                name,
+            )
         }
     }
 
     /** Selected photos leave this person as one new (unnamed) person: one Split, one Undo. */
-    fun splitOff(mediaIds: Collection<Long>) =
-        commands.launch {
-            val faces = facesOf(mediaIds)
-            if (faces.isEmpty()) return@launch
-            commands.correct(PersonCorrection.Split(id, faces, newName = null), MessageKind.SplitOff, null)
-        }
+    fun splitOff(mediaIds: Collection<Long>) = commands.launch {
+        val faces = facesOf(mediaIds)
+        if (faces.isEmpty()) return@launch
+        commands.correct(
+            PersonCorrection.Split(id, faces, newName = null),
+            MessageKind.SplitOff,
+            null,
+        )
+    }
 
     /** "Not {name}" on selected photos: per-face cannot-link, one snackbar, one Undo. */
-    fun removeFrom(mediaIds: Collection<Long>) =
-        commands.launch {
-            val faces = facesOf(mediaIds)
-            commands.correctAll(faces.map { PersonCorrection.NotThisPerson(it, id) }, MessageKind.RemovedFromPerson, name)
-        }
+    fun removeFrom(mediaIds: Collection<Long>) = commands.launch {
+        val faces = facesOf(mediaIds)
+        commands.correctAll(
+            faces.map { PersonCorrection.NotThisPerson(it, id) },
+            MessageKind.RemovedFromPerson,
+            name,
+        )
+    }
 
     /** Moves the selected photos' faces of this person to [to] (never merges identities). */
-    fun moveTo(mediaIds: Collection<Long>, to: PersonCard) =
-        commands.launch {
-            val faces = facesOf(mediaIds)
-            commands.correctAll(faces.map { PersonCorrection.MoveFace(it, to.id) }, MessageKind.Moved, to.name)
-        }
+    fun moveTo(mediaIds: Collection<Long>, to: PersonCard) = commands.launch {
+        val faces = facesOf(mediaIds)
+        commands.correctAll(
+            faces.map { PersonCorrection.MoveFace(it, to.id) },
+            MessageKind.Moved,
+            to.name,
+        )
+    }
 
     /** This person's faces in [mediaIds] (only theirs: other people in a group photo stay put). */
-    private suspend fun facesOf(mediaIds: Collection<Long>): List<FaceId> =
-        mediaIds.flatMap { m ->
-            repo.observeFacesIn(MediaId(m)).first().filter { it.personId == id }.map { it.id }
-        }
+    private suspend fun facesOf(mediaIds: Collection<Long>): List<FaceId> = mediaIds.flatMap { m ->
+        repo.observeFacesIn(MediaId(m)).first().filter { it.personId == id }.map { it.id }
+    }
 
     fun close() = scope.cancel()
 
@@ -255,18 +287,17 @@ class PersonPhotos(
     private fun load(after: TimelineItem?, limit: Int, replace: Boolean) {
         val gen = generation
         loading = true
-        job =
-            scope.launch {
-                try {
-                    val page = repo.mediaPage(person, after, limit)
-                    if (gen != generation) return@launch
-                    items = if (replace) page.toPersistentList() else items.addAll(page)
-                    endReached = page.size < limit
-                    started = true
-                } finally {
-                    if (gen == generation) loading = false
-                }
+        job = scope.launch {
+            try {
+                val page = repo.mediaPage(person, after, limit)
+                if (gen != generation) return@launch
+                items = if (replace) page.toPersistentList() else items.addAll(page)
+                endReached = page.size < limit
+                started = true
+            } finally {
+                if (gen == generation) loading = false
             }
+        }
     }
 
     companion object {

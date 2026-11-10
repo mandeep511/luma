@@ -54,7 +54,8 @@ import kotlinx.serialization.Serializable
 
 /** Outfit builder (screen 16): a new outfit seeded with [itemIds], or editing [outfitId]. */
 @Serializable
-data class OutfitBuilderRoute(val outfitId: Long? = null, val itemIds: List<Long> = emptyList()) : NavKey
+data class OutfitBuilderRoute(val outfitId: Long? = null, val itemIds: List<Long> = emptyList()) :
+    NavKey
 
 /** Saved outfit (screen 17) and its AI preview (screen 20) when [showPreview]. */
 @Serializable data class OutfitRoute(val outfitId: Long, val showPreview: Boolean = false) : NavKey
@@ -63,7 +64,8 @@ data class OutfitBuilderRoute(val outfitId: Long? = null, val itemIds: List<Long
  * Reference picker (screen 22). [slot] is a [ReferenceSlot] name to fill first (null = the first
  * empty slot); [camera] opens the framing card straight away (Retake).
  */
-@Serializable data class ReferencePickerRoute(val slot: String? = null, val camera: Boolean = false) : NavKey
+@Serializable
+data class ReferencePickerRoute(val slot: String? = null, val camera: Boolean = false) : NavKey
 
 /** Trip capsule and packing view over chosen outfits. */
 @Serializable data class TripCapsuleRoute(val outfitIds: List<Long>) : NavKey
@@ -153,7 +155,9 @@ fun WardrobeItemScreen(
     nav: WardrobeNavigator,
     viewModel: WardrobeViewModel = metroViewModel(),
 ) {
-    val c = viewModel.holder { env, scope -> ItemDetailController(env, scope, WardrobeItemId(route.itemId)) }
+    val c = viewModel.holder { env, scope ->
+        ItemDetailController(env, scope, WardrobeItemId(route.itemId))
+    }
     ItemDetailContent(c, nav)
 }
 
@@ -163,16 +167,26 @@ fun OutfitBuilderScreen(
     nav: WardrobeNavigator,
     viewModel: WardrobeViewModel = metroViewModel(),
 ) {
-    val c =
-        viewModel.holder { env, scope ->
-            BuilderController(env, scope, route.outfitId?.let(::OutfitId), route.itemIds.map(::WardrobeItemId))
-        }
+    val c = viewModel.holder { env, scope ->
+        BuilderController(
+            env,
+            scope,
+            route.outfitId?.let(::OutfitId),
+            route.itemIds.map(::WardrobeItemId),
+        )
+    }
     OutfitBuilderContent(c, nav)
 }
 
 @Composable
-fun OutfitScreen(route: OutfitRoute, nav: WardrobeNavigator, viewModel: WardrobeViewModel = metroViewModel()) {
-    val c = viewModel.holder { env, scope -> SavedOutfitController(env, scope, OutfitId(route.outfitId), route.showPreview) }
+fun OutfitScreen(
+    route: OutfitRoute,
+    nav: WardrobeNavigator,
+    viewModel: WardrobeViewModel = metroViewModel(),
+) {
+    val c = viewModel.holder { env, scope ->
+        SavedOutfitController(env, scope, OutfitId(route.outfitId), route.showPreview)
+    }
     SavedOutfitContent(c, nav)
 }
 
@@ -182,10 +196,13 @@ fun ReferencePickerScreen(
     nav: WardrobeNavigator,
     viewModel: WardrobeViewModel = metroViewModel(),
 ) {
-    val c =
-        viewModel.holder { env, scope ->
-            ReferencePickerController(env, scope, route.slot?.let { s -> ReferenceSlot.entries.firstOrNull { it.name == s } })
-        }
+    val c = viewModel.holder { env, scope ->
+        ReferencePickerController(
+            env,
+            scope,
+            route.slot?.let { s -> ReferenceSlot.entries.firstOrNull { it.name == s } },
+        )
+    }
     ReferencePickerContent(c, nav, openCameraFirst = route.camera)
 }
 
@@ -195,6 +212,8 @@ fun TripCapsuleScreen(
     nav: WardrobeNavigator,
     viewModel: WardrobeViewModel = metroViewModel(),
 ) {
-    val c = viewModel.holder { env, scope -> CapsuleController(env, scope, route.outfitIds.map(::OutfitId)) }
+    val c = viewModel.holder { env, scope ->
+        CapsuleController(env, scope, route.outfitIds.map(::OutfitId))
+    }
     TripCapsuleContent(c, nav)
 }

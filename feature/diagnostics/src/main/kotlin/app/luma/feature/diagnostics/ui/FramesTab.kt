@@ -37,10 +37,16 @@ import kotlinx.collections.immutable.toImmutableList
 private const val SLOT_DIST = "fr.dist"
 
 /** Frames tab (diagnostics.md section 4.2). */
-internal fun LazyListScope.framesTab(state: DiagnosticsState, controller: DiagnosticsController, onChangeLevel: () -> Unit) {
+internal fun LazyListScope.framesTab(
+    state: DiagnosticsState,
+    controller: DiagnosticsController,
+    onChangeLevel: () -> Unit,
+) {
     item(key = "fr.filters", contentType = "filters") { FilterRows(state, controller) }
     section("fr.strip", "Frame strip", "last 600 frames") { StripSlot(state, controller) }
-    section("fr.dist", "Frame time", "bars are frames, right of the line missed") { DistributionSlot(state, controller, onChangeLevel) }
+    section("fr.dist", "Frame time", "bars are frames, right of the line missed") {
+        DistributionSlot(state, controller, onChangeLevel)
+    }
     section("fr.multiples", "p95 by interaction", "same scale, 2 to 14 ms") { MultiplesSlot(state) }
     section("fr.phases", "Janky frame phases") { PhasesSlot(state, onChangeLevel) }
 }
@@ -56,7 +62,11 @@ private fun FilterRows(state: DiagnosticsState, controller: DiagnosticsControlle
         ) {
             LumaFilterChip("All screens", screen == null, { controller.setFrameFilter(null, mode) })
             for (s in FramesBuilder.Screens) {
-                LumaFilterChip(s, screen == s, { controller.setFrameFilter(if (screen == s) null else s, mode) })
+                LumaFilterChip(
+                    s,
+                    screen == s,
+                    { controller.setFrameFilter(if (screen == s) null else s, mode) },
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -66,7 +76,11 @@ private fun FilterRows(state: DiagnosticsState, controller: DiagnosticsControlle
         ) {
             LumaFilterChip("Any motion", mode == null, { controller.setFrameFilter(screen, null) })
             for (m in FramesBuilder.Modes) {
-                LumaFilterChip(m, mode == m, { controller.setFrameFilter(screen, if (mode == m) null else m) })
+                LumaFilterChip(
+                    m,
+                    mode == m,
+                    { controller.setFrameFilter(screen, if (mode == m) null else m) },
+                )
             }
         }
     }
@@ -81,7 +95,13 @@ private fun StripSlot(state: DiagnosticsState, controller: DiagnosticsController
                 style = LumaTheme.typography.body,
                 color = LumaTheme.colors.contentSecondary,
             )
-            LumaButton("Go to Live", { controller.selectRange(RangeId.Live) }, Modifier.padding(top = 8.dp), style = LumaButtonStyle.Secondary, size = LumaButtonSize.Compact)
+            LumaButton(
+                "Go to Live",
+                { controller.selectRange(RangeId.Live) },
+                Modifier.padding(top = 8.dp),
+                style = LumaButtonStyle.Secondary,
+                size = LumaButtonSize.Compact,
+            )
         }
         return
     }
@@ -89,7 +109,11 @@ private fun StripSlot(state: DiagnosticsState, controller: DiagnosticsController
 }
 
 @Composable
-private fun DistributionSlot(state: DiagnosticsState, controller: DiagnosticsController, onChangeLevel: () -> Unit) {
+private fun DistributionSlot(
+    state: DiagnosticsState,
+    controller: DiagnosticsController,
+    onChangeLevel: () -> Unit,
+) {
     val v = state.distribution
     if (v.gate != Gate.Open) {
         GateNotice(v.gate, onChangeLevel = onChangeLevel)
@@ -117,9 +141,16 @@ private fun DistributionSlot(state: DiagnosticsState, controller: DiagnosticsCon
         }
         if (selected in v.bucketLabels.indices) {
             val c = v.counts.values.getOrNull(selected)?.toLong() ?: 0L
-            CaptionLeaf("${v.bucketLabels[selected]}: $c frames, ${Fmt.pct(c.toDouble() / v.total.coerceAtLeast(1), 1)}")
+            CaptionLeaf(
+                "${v.bucketLabels[selected]}: $c frames, ${Fmt.pct(c.toDouble() / v.total.coerceAtLeast(1), 1)}"
+            )
         }
-        LumaText(v.summary, style = LumaTheme.typography.body, color = LumaTheme.colors.contentSecondary, modifier = Modifier.padding(top = 8.dp))
+        LumaText(
+            v.summary,
+            style = LumaTheme.typography.body,
+            color = LumaTheme.colors.contentSecondary,
+            modifier = Modifier.padding(top = 8.dp),
+        )
         if (v.sampleCaveat.isNotEmpty()) CaptionLeaf(v.sampleCaveat)
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LumaFilterChip("Use linear", !state.histogramLog, { state.histogramLog = !it })
@@ -155,11 +186,22 @@ private fun MultiplesSlot(state: DiagnosticsState) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 pair.forEach { d ->
                     Column(Modifier.weight(1f)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            LumaText(d.label, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            LumaText(
+                                d.label,
+                                style = LumaTheme.typography.caption,
+                                color = LumaTheme.colors.contentSecondary,
+                            )
                             LumaText(d.valueText, style = LumaTheme.typography.bodyNumeric)
                         }
-                        Sparkline(d.series, description = "${d.label} p95 ${d.valueText}", height = 44.dp)
+                        Sparkline(
+                            d.series,
+                            description = "${d.label} p95 ${d.valueText}",
+                            height = 44.dp,
+                        )
                     }
                 }
             }
@@ -177,7 +219,10 @@ private fun PhasesSlot(state: DiagnosticsState, onChangeLevel: () -> Unit) {
     Column {
         StackBar(p.segs, height = 22.dp)
         p.segs.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 row.forEach { CaptionLeaf("${it.label} ${it.valueText}", Modifier.weight(1f)) }
             }
         }

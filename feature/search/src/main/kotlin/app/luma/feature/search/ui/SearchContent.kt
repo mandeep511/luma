@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -76,14 +77,14 @@ private class MorphGeometry {
 }
 
 /**
- * AI Search (spec screen 06, motion.md §e and §g): the open query field, editable scope chips,
- * the status slot (thinking / coverage), and the body for the current [SearchMode].
+ * AI Search (spec screen 06, motion.md §e and §g): the open query field, editable scope chips, the
+ * status slot (thinking / coverage), and the body for the current [SearchMode].
  *
- * Arrival is a container transform from the dock's circle ([origin]) on `glide`: the morph pill
- * and the travelling glass are drawn behind the content in draw only; the field content and the
- * rest come into focus (opacity, 1.015 → 1) from 55% progress. The field is focused at once; the
- * keyboard follows the IME animation, the field never waits for it. Close reverses on `glide`
- * after Back has unwound any reformulation/find-similar history.
+ * Arrival is a container transform from the dock's circle ([origin]) on `glide`: the morph pill and
+ * the travelling glass are drawn behind the content in draw only; the field content and the rest
+ * come into focus (opacity, 1.015 → 1) from 55% progress. The field is focused at once; the
+ * keyboard follows the IME animation, the field never waits for it. Close reverses on `glide` after
+ * Back has unwound any reformulation/find-similar history.
  *
  * The screen composable reads only `mode`; every changing value is read by its own leaf.
  */
@@ -130,19 +131,20 @@ internal fun SearchContent(
         snapshotFlow { controller.epoch }.drop(1).collect { gridState.scrollToItem(0) }
     }
 
-    val close: () -> Unit = remember(controller, morphs) {
-        {
-            if (!controller.back()) {
-                keyboard?.hide()
-                val done = currentClose
-                if (done != null)
-                    scope.launch {
-                        if (morphs) arrival.animateTo(0f, LumaSprings.glide)
-                        done()
-                    }
+    val close: () -> Unit =
+        remember(controller, morphs) {
+            {
+                if (!controller.back()) {
+                    keyboard?.hide()
+                    val done = currentClose
+                    if (done != null)
+                        scope.launch {
+                            if (morphs) arrival.animateTo(0f, LumaSprings.glide)
+                            done()
+                        }
+                }
             }
         }
-    }
     BackHandler(enabled = onClose != null || controller.canGoBack, onBack = close)
 
     val glass = rememberVectorPainter(LumaIcons.SearchSparkle)
@@ -165,7 +167,14 @@ internal fun SearchContent(
     val evidenceLabel = stringResource(R.string.search_tile_evidence)
     val actions =
         remember(controller, thumbnails, onOpenMedia, photoLabel, videoLabel, evidenceLabel) {
-            ResultActions(controller, thumbnails, onOpenMedia, photoLabel, videoLabel, evidenceLabel)
+            ResultActions(
+                controller,
+                thumbnails,
+                onOpenMedia,
+                photoLabel,
+                videoLabel,
+                evidenceLabel,
+            )
         }
 
     Box(
@@ -184,7 +193,8 @@ internal fun SearchContent(
                 val l = lerp(origin.left - geometry.rootX, geometry.fieldLeft - geometry.rootX, p)
                 val t = lerp(origin.top - geometry.rootY, geometry.fieldTop - geometry.rootY, p)
                 val r = lerp(origin.right - geometry.rootX, geometry.fieldRight - geometry.rootX, p)
-                val b = lerp(origin.bottom - geometry.rootY, geometry.fieldBottom - geometry.rootY, p)
+                val b =
+                    lerp(origin.bottom - geometry.rootY, geometry.fieldBottom - geometry.rootY, p)
                 val h = b - t
                 drawRoundRect(
                     colors.surfaceRaised,

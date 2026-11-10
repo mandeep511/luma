@@ -18,9 +18,9 @@ import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.ThumbnailRequest
 import app.luma.core.imageloading.ThumbnailResult
+import app.luma.core.model.MatchStrength
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
-import app.luma.core.model.MatchStrength
 import app.luma.core.model.SearchCoverage
 import app.luma.core.model.SearchEvidence
 import app.luma.core.model.SearchHit
@@ -31,10 +31,24 @@ import app.luma.core.model.SearchSuggestion
 import app.luma.designsystem.theme.LumaTheme
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+
+/**
+ * Long-lived collectors are cleaned up with the test, but queued work is drained by
+ * advanceUntilIdle.
+ */
+fun TestScope.controllerScope(): CoroutineScope =
+    CoroutineScope(
+        StandardTestDispatcher(testScheduler) + SupervisorJob(backgroundScope.coroutineContext[Job])
+    )
 
 /** Pixel 9 class phone: 412 x 915dp at 2.625 (420dpi). */
 const val PHONE = "w412dp-h915dp-port-420dpi"
@@ -113,8 +127,12 @@ class FakePipeline : ThumbnailPipeline {
 
     override fun prefetch(requests: List<ThumbnailRequest>): PrefetchHandle = PrefetchHandle {}
 
-    override fun reprioritize(key: ThumbnailKey, widthPx: Int, heightPx: Int, priority: LoadPriority) =
-        Unit
+    override fun reprioritize(
+        key: ThumbnailKey,
+        widthPx: Int,
+        heightPx: Int,
+        priority: LoadPriority,
+    ) = Unit
 
     override fun setInteracting(active: Boolean) = Unit
 
@@ -149,7 +167,9 @@ class ScriptedRepository(
         val hits = answers[query.text].orEmpty()
         val cov = coverageFlow.value
         val partial = cov.visualIndexed < cov.total
-        for (phase in SearchPhase.entries) emit(SearchResult(query, phase, hits, cov, partial, null))
+        for (phase in SearchPhase.entries) emit(
+            SearchResult(query, phase, hits, cov, partial, null)
+        )
     }
 
     override fun suggestions(prefix: String): Flow<List<SearchSuggestion>> = flowOf(emptyList())

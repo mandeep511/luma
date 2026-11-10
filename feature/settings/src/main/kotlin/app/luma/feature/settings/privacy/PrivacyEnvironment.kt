@@ -90,7 +90,11 @@ class FakePrivacyEnvironment(
             persistentListOf(
                 StepResult(CheckStatus.Pass, "Reached otel.home.arpa"),
                 StepResult(CheckStatus.Pass, "Sent an empty batch"),
-                StepResult(CheckStatus.Pass, "Ready", "The first batch sends on Wi-Fi within 6 hours."),
+                StepResult(
+                    CheckStatus.Pass,
+                    "Ready",
+                    "The first batch sends on Wi-Fi within 6 hours.",
+                ),
             )
         ),
 ) : PrivacyEnvironment {

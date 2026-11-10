@@ -93,16 +93,21 @@ internal fun ResultsGrid(
     SearchProbe.onGridComposed?.invoke()
     val grid = LumaTheme.layout.photoGrid
     val motion = LumaTheme.motion
-    val specs = remember(motion) {
-        if (motion.reduced) {
-            ItemSpecs(tween(LumaDurations.FADE_REDUCED), null, tween(LumaDurations.FADE_REDUCED))
-        } else
-            ItemSpecs(
-                fadeIn = LumaSprings.focus,
-                placement = spring(LumaSprings.DAMPING, LumaSprings.DRIFT, IntOffset(1, 1)),
-                fadeOut = LumaSprings.lock,
-            )
-    }
+    val specs =
+        remember(motion) {
+            if (motion.reduced) {
+                ItemSpecs(
+                    tween(LumaDurations.FADE_REDUCED),
+                    null,
+                    tween(LumaDurations.FADE_REDUCED),
+                )
+            } else
+                ItemSpecs(
+                    fadeIn = LumaSprings.focus,
+                    placement = spring(LumaSprings.DAMPING, LumaSprings.DRIFT, IntOffset(1, 1)),
+                    fadeOut = LumaSprings.lock,
+                )
+        }
     val hits = controller.hits
     LazyVerticalGrid(
         columns = GridCells.Fixed(grid.columns),

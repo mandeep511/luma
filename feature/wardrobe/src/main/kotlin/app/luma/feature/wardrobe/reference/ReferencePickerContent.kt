@@ -49,7 +49,9 @@ import app.luma.feature.wardrobe.ui.LocalWardrobeImages
 import app.luma.feature.wardrobe.ui.WardrobeScaffold
 import kotlinx.coroutines.launch
 
-/** Reference picker (screen 22). Returns to the caller (setup, the sheet, Settings) on Done or Back. */
+/**
+ * Reference picker (screen 22). Returns to the caller (setup, the sheet, Settings) on Done or Back.
+ */
 @Composable
 fun ReferencePickerContent(
     c: ReferencePickerController,
@@ -58,7 +60,10 @@ fun ReferencePickerContent(
     openCameraFirst: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> c.onCaptured(ok) }
+    val camera =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+            c.onCaptured(ok)
+        }
     LaunchedEffect(openCameraFirst) { if (openCameraFirst) c.openFraming() }
     val margin = LumaTheme.spacing.screenMargin
     WardrobeScaffold(
@@ -92,7 +97,9 @@ fun ReferencePickerContent(
             )
         },
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
+        ) {
             LumaText(
                 "Used only when you choose to see an outfit on you.",
                 style = LumaTheme.typography.body,
@@ -142,8 +149,14 @@ private fun Section(text: String) {
     LumaText(
         text,
         style = LumaTheme.typography.section,
-        modifier = Modifier.padding(start = LumaTheme.spacing.screenMargin, end = LumaTheme.spacing.screenMargin, top = 20.dp, bottom = 6.dp)
-            .semantics { heading() },
+        modifier =
+            Modifier.padding(
+                    start = LumaTheme.spacing.screenMargin,
+                    end = LumaTheme.spacing.screenMargin,
+                    top = 20.dp,
+                    bottom = 6.dp,
+                )
+                .semantics { heading() },
     )
 }
 
@@ -159,13 +172,17 @@ private fun SlotRow(c: ReferencePickerController, slot: ReferenceSlot) {
             supporting = statusLine(photo, photo != null && photo.id in c.accepted),
             leading = {
                 if (c.importing == slot) LumaProgressRing(progress = null, size = 40.dp)
-                else LumaImage(images.reference(photo), Modifier.size(width = 42.dp, height = 56.dp))
+                else
+                    LumaImage(images.reference(photo), Modifier.size(width = 42.dp, height = 56.dp))
             },
             trailing = {
                 if (photo == null) {
                     LumaButton(
                         "Add",
-                        onClick = { c.chooseSlot(slot); c.chooseFromGallery() },
+                        onClick = {
+                            c.chooseSlot(slot)
+                            c.chooseFromGallery()
+                        },
                         style = LumaButtonStyle.Secondary,
                         size = LumaButtonSize.Compact,
                     )
@@ -174,19 +191,29 @@ private fun SlotRow(c: ReferencePickerController, slot: ReferenceSlot) {
             onClick = { c.chooseSlot(slot) },
         )
         if (photo != null) {
-            val fixes = if (photo.id in c.accepted) emptyList() else photo.checks.filter { !it.passed }
+            val fixes =
+                if (photo.id in c.accepted) emptyList() else photo.checks.filter { !it.passed }
             FlowRow(
                 Modifier.padding(start = margin + 58.dp, end = margin),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 for (f in fixes) {
                     when (f.fix) {
-                        "Crop to you" -> LumaLinkButton("Crop to you", onClick = { c.cropToYou(slot) })
+                        "Crop to you" ->
+                            LumaLinkButton("Crop to you", onClick = { c.cropToYou(slot) })
                         else -> LumaLinkButton("Retake", onClick = { c.openFraming(slot) })
                     }
                 }
-                if (fixes.isNotEmpty() && !photo.blocked) LumaLinkButton("Use anyway", onClick = { c.useAnyway(photo) }, quiet = true)
-                LumaLinkButton("Replace", onClick = { c.chooseSlot(slot); c.chooseFromGallery() }, quiet = true)
+                if (fixes.isNotEmpty() && !photo.blocked)
+                    LumaLinkButton("Use anyway", onClick = { c.useAnyway(photo) }, quiet = true)
+                LumaLinkButton(
+                    "Replace",
+                    onClick = {
+                        c.chooseSlot(slot)
+                        c.chooseFromGallery()
+                    },
+                    quiet = true,
+                )
                 LumaLinkButton("Remove", onClick = { c.remove(photo) }, quiet = true)
             }
         }
@@ -206,7 +233,11 @@ private fun statusLine(photo: ReferencePhoto?, accepted: Boolean): String {
 }
 
 @Composable
-private fun SuggestionGroup(title: String, list: List<ReferenceSuggestion>, c: ReferencePickerController) {
+private fun SuggestionGroup(
+    title: String,
+    list: List<ReferenceSuggestion>,
+    c: ReferencePickerController,
+) {
     val images = LocalWardrobeImages.current
     val margin = LumaTheme.spacing.screenMargin
     LumaText(
@@ -215,20 +246,29 @@ private fun SuggestionGroup(title: String, list: List<ReferenceSuggestion>, c: R
         color = LumaTheme.colors.contentSecondary,
         modifier = Modifier.padding(horizontal = margin, vertical = 6.dp),
     )
-    LazyRow(contentPadding = PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = margin),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         items(list, key = { it.mediaId.value }, contentType = { "suggestion" }) { s ->
             Column(
-                Modifier.width(132.dp).lumaClickable(
-                    shape = LumaTheme.shapes.image,
-                    onClickLabel = "Use for ${slotLabel(s.slot).lowercase()}",
-                    onClick = { c.useSuggestion(s) },
-                )
+                Modifier.width(132.dp)
+                    .lumaClickable(
+                        shape = LumaTheme.shapes.image,
+                        onClickLabel = "Use for ${slotLabel(s.slot).lowercase()}",
+                        onClick = { c.useSuggestion(s) },
+                    )
             ) {
                 LumaImage(images.suggestion(s), Modifier.fillMaxWidth().aspectRatio(0.75f))
                 Spacer(Modifier.height(6.dp))
                 LumaLabelChip("Good match", icon = LumaIcons.Check)
                 Spacer(Modifier.height(4.dp))
-                LumaText(s.reason, style = LumaTheme.typography.caption, color = LumaTheme.colors.contentSecondary, maxLines = 3)
+                LumaText(
+                    s.reason,
+                    style = LumaTheme.typography.caption,
+                    color = LumaTheme.colors.contentSecondary,
+                    maxLines = 3,
+                )
             }
         }
     }
@@ -239,7 +279,11 @@ private fun SuggestionGroup(title: String, list: List<ReferenceSuggestion>, c: R
 private fun FramingSheet(visible: Boolean, onDismiss: () -> Unit, onOpenCamera: () -> Unit) {
     val margin = LumaTheme.spacing.screenMargin
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Before you take it") {
-        LumaText("Before you take it", style = LumaTheme.typography.headline, modifier = Modifier.padding(horizontal = margin, vertical = 8.dp))
+        LumaText(
+            "Before you take it",
+            style = LumaTheme.typography.headline,
+            modifier = Modifier.padding(horizontal = margin, vertical = 8.dp),
+        )
         for ((icon, line) in
             listOf(
                 LumaIcons.Person to "Stand about two metres back, head to toe in frame",
@@ -247,13 +291,19 @@ private fun FramingSheet(visible: Boolean, onDismiss: () -> Unit, onOpenCamera: 
                 LumaIcons.People to "Just you, in a relaxed pose",
                 LumaIcons.Lock to "Saved privately in Gallery, never in your photos",
             )) {
-            Row(Modifier.padding(horizontal = margin, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.padding(horizontal = margin, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 LumaIconWell(icon, size = 36.dp)
                 Spacer(Modifier.width(12.dp))
                 LumaText(line, style = LumaTheme.typography.body)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = margin, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = margin, vertical = 12.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
             LumaButton("Cancel", onClick = onDismiss, style = LumaButtonStyle.Text)
             Spacer(Modifier.width(8.dp))
             LumaButton("Open camera", onClick = onOpenCamera, leadingIcon = LumaIcons.Camera)

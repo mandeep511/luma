@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -23,8 +22,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Details direction A at p = 1 (and one mid-gesture frame). Record with
- * `./gradlew :feature:viewer:recordRoborazziDebug --tests "*Details*"`.
+ * Details direction A at p = 1 (and one mid-gesture frame). Record with `./gradlew
+ * :feature:viewer:recordRoborazziDebug --tests "*Details*"`.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -93,14 +92,20 @@ class ViewerDetailsScreenshotTest {
     @Test
     fun whatsapp() {
         snap.shot("details_whatsapp_light") {
-            Layer(DetailsSamples.whatsappItem.copy(widthPx = 3072, heightPx = 4096), DetailsSamples.whatsapp)
+            Layer(
+                DetailsSamples.whatsappItem.copy(widthPx = 3072, heightPx = 4096),
+                DetailsSamples.whatsapp,
+            )
         }
     }
 
     @Test
     fun generated() {
         snap.shot("details_generated_dark", dark = true) {
-            Layer(DetailsSamples.generatedItem.copy(widthPx = 3072, heightPx = 4096), DetailsSamples.generated)
+            Layer(
+                DetailsSamples.generatedItem.copy(widthPx = 3072, heightPx = 4096),
+                DetailsSamples.generated,
+            )
         }
     }
 }

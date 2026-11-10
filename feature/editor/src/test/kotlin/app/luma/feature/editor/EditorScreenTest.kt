@@ -32,8 +32,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Light and dark renders of Frame (mock 10 state: 4:3 active), Adjust and Markup over the
- * synthetic photo, a landscape render (tools at the end), and the Done round trip.
+ * Light and dark renders of Frame (mock 10 state: 4:3 active), Adjust and Markup over the synthetic
+ * photo, a landscape render (tools at the end), and the Done round trip.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

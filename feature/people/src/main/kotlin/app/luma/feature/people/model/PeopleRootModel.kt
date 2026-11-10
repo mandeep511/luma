@@ -55,7 +55,8 @@ class PeopleRootModel(
 
     /** "Review 4 matches". */
     val reviewCount: StateFlow<Int> =
-        repo.observeReviewQueue(null)
+        repo
+            .observeReviewQueue(null)
             .map { it.size }
             .distinctUntilChanged()
             .flowOn(cpu)
@@ -70,36 +71,37 @@ class PeopleRootModel(
     fun notNow() = commands.launch { repo.setConsent(FaceGroupingConsent.Declined) }
 
     /** Off keeps groups and names; [deleteData] also purges vectors, clusters and names. */
-    fun turnOff(deleteData: Boolean) =
-        commands.launch { repo.setConsent(FaceGroupingConsent.Declined, purge = deleteData) }
+    fun turnOff(deleteData: Boolean) = commands.launch {
+        repo.setConsent(FaceGroupingConsent.Declined, purge = deleteData)
+    }
 
     fun pauseGrouping() = commands.launch { indexing.pause() }
 
     fun resumeGrouping() = commands.launch { indexing.resume() }
 
     /** Whole-group merge: [from] fold into [into]. Posts "Merged into {name}" with Undo. */
-    fun merge(from: List<PersonCard>, into: PersonCard) =
-        commands.launch {
-            val donors = from.filter { it.id != into.id }
-            if (donors.isEmpty()) return@launch
-            commands.correct(
-                PersonCorrection.Merge(donors.map { it.id }, into.id),
-                MessageKind.Merged,
-                into.name ?: donors.firstNotNullOfOrNull { it.name },
-            )
-        }
+    fun merge(from: List<PersonCard>, into: PersonCard) = commands.launch {
+        val donors = from.filter { it.id != into.id }
+        if (donors.isEmpty()) return@launch
+        commands.correct(
+            PersonCorrection.Merge(donors.map { it.id }, into.id),
+            MessageKind.Merged,
+            into.name ?: donors.firstNotNullOfOrNull { it.name },
+        )
+    }
 
     fun hide(people: List<PersonCard>) = commands.launch { commands.hideAll(people) }
 
-    fun unhide(person: PersonCard) = commands.launch { commands.setHidden(person.id, false, person.name) }
+    fun unhide(person: PersonCard) = commands.launch {
+        commands.setHidden(person.id, false, person.name)
+    }
 
     /** "This is me" from the chooser; null clears it. */
-    fun chooseMe(person: PersonCard?) =
-        commands.launch {
-            val previous = repo.observeMe().first()?.id
-            if (previous == person?.id) return@launch
-            commands.setMe(person?.id, previous, person?.name)
-        }
+    fun chooseMe(person: PersonCard?) = commands.launch {
+        val previous = repo.observeMe().first()?.id
+        if (previous == person?.id) return@launch
+        commands.setMe(person?.id, previous, person?.name)
+    }
 
     private companion object {
         const val STOP_MS = 5_000L
@@ -126,5 +128,6 @@ internal fun peopleCards(
         }
     }
 
-internal fun List<Person>.toCards(covers: PersonCoverResolver): List<PersonCard> =
-    map { PersonCard.of(it, covers.peek(it)) }
+internal fun List<Person>.toCards(covers: PersonCoverResolver): List<PersonCard> = map {
+    PersonCard.of(it, covers.peek(it))
+}

@@ -15,9 +15,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.luma.designsystem.component.LumaSnackbarHost
+import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.component.LumaSnackbarTone
 import app.luma.feature.onboarding.OnboardingStore
+import app.luma.feature.onboarding.R
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.sample
 
@@ -43,7 +48,12 @@ fun rememberAiRingState(source: IndexProgressSource): () -> AiRingState {
 }
 
 @Immutable
-private data class PillState(val moment: Moment, val readyCount: Int, val total: Int, val people: Int?)
+private data class PillState(
+    val moment: Moment,
+    val readyCount: Int,
+    val total: Int,
+    val people: Int?,
+)
 
 /**
  * The AI awakening's overlay on All (first-run.md 8, 9.3, 9.5): the invitation callout, the two
@@ -59,8 +69,8 @@ private data class PillState(val moment: Moment, val readyCount: Int, val total:
  *   [SystemClock.uptimeMillis] for every time in it.
  * @param inviteEnabled true once All shows the first grid with access (not on the welcome, not on
  *   an access panel). Flipping it off cancels a pending invitation.
- * @param calloutBottom distance from the screen bottom to the callout body's bottom edge: dock
- *   top plus 24dp (104dp at the 412 x 915dp reference).
+ * @param calloutBottom distance from the screen bottom to the callout body's bottom edge: dock top
+ *   plus 24dp (104dp at the 412 x 915dp reference).
  * @param pillBottom distance from the screen bottom to the pills (same 104dp).
  * @param peopleCount the people found so far, for the Done pill; read once, at that moment.
  * @param onOpenSearch the pills' action (open the Search root and focus the field).
@@ -191,5 +201,36 @@ fun AiAwakeningLayer(
                 Moment.None -> Unit
             }
         }
+        AiConsentFeedback(
+            controller,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = pillBottom),
+        )
     }
+}
+
+/** Consumes each acknowledged event once; screen recreation never replays a past snackbar. */
+@Composable
+internal fun AiConsentFeedback(controller: AiAwakeningController, modifier: Modifier = Modifier) {
+    val host = remember { LumaSnackbarHostState() }
+    val context = LocalContext.current
+    LaunchedEffect(controller, context) {
+        controller.messages.collect { message ->
+            val text =
+                when (message) {
+                    AiMessage.TurnOnAnytime -> R.string.onb_ai_not_now_snackbar
+                    AiMessage.Queued -> R.string.onb_ai_snack_queued
+                    AiMessage.SetupFailed -> R.string.onb_ai_snack_setup_failed
+                    AiMessage.WaitsForWifi -> R.string.onb_ai_snack_wifi
+                    AiMessage.WaitsForOnline -> R.string.onb_ai_snack_offline
+                    AiMessage.WaitsForRoom -> R.string.onb_ai_snack_space
+                }
+            host.show(
+                context.getString(text),
+                tone =
+                    if (message == AiMessage.SetupFailed) LumaSnackbarTone.Error
+                    else LumaSnackbarTone.Neutral,
+            )
+        }
+    }
+    LumaSnackbarHost(host, modifier)
 }

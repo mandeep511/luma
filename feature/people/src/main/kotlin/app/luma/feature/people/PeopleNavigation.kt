@@ -149,11 +149,21 @@ fun PeopleScreen(
                 }
             }
             val openReview: (Long) -> Unit = { id ->
-                if (onOpenReview != null) onOpenReview(if (id == PeopleReviewRoute.ALL_PEOPLE) null else PersonId(id))
+                if (onOpenReview != null)
+                    onOpenReview(if (id == PeopleReviewRoute.ALL_PEOPLE) null else PersonId(id))
                 else push(Page.Review(id))
             }
             val rootActions =
-                remember(vm, onBack, onOpenPerson, onOpenReview, onChooseMe, onNameAFace, onOpenSettings, listDetail) {
+                remember(
+                    vm,
+                    onBack,
+                    onOpenPerson,
+                    onOpenReview,
+                    onChooseMe,
+                    onNameAFace,
+                    onOpenSettings,
+                    listDetail,
+                ) {
                     RootActions(
                         onBack = onBack,
                         onOpenPerson = { openPerson(it.key) },
@@ -192,13 +202,23 @@ fun PeopleScreen(
                 null ->
                     if (listDetail) {
                         val list by vm.root.list.collectAsStateWithLifecycle()
-                        // Default selection: the first person; a vanished one falls back the same way.
+                        // Default selection: the first person; a vanished one falls back the same
+                        // way.
                         val fallback = list.people.firstOrNull()?.key ?: NO_SELECTION
                         val shown =
                             if (list.people.any { it.key == selectedId }) selectedId else fallback
                         Row(Modifier.fillMaxSize()) {
-                            RootPane(vm, rootActions, Modifier.width(listWidth).fillMaxHeight(), selectedId = shown)
-                            Box(Modifier.width(1.dp).fillMaxHeight().background(LumaTheme.colors.divider))
+                            RootPane(
+                                vm,
+                                rootActions,
+                                Modifier.width(listWidth).fillMaxHeight(),
+                                selectedId = shown,
+                            )
+                            Box(
+                                Modifier.width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(LumaTheme.colors.divider)
+                            )
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 if (shown != NO_SELECTION) {
                                     PersonPane(
@@ -267,7 +287,11 @@ fun PeopleReviewScreen(
 
 /** "Which one is you?" ([PeopleChooseMeRoute]). [onDone] after a choice or back. */
 @Composable
-fun ChooseMeScreen(onDone: () -> Unit, modifier: Modifier = Modifier, viewModel: PeopleViewModel = metroViewModel()) {
+fun ChooseMeScreen(
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: PeopleViewModel = metroViewModel(),
+) {
     PeopleHost(viewModel, modifier) { ChooseMePane(viewModel, onDone) }
 }
 
@@ -305,7 +329,11 @@ fun TagFaceScreen(
 
 /** Canvas, content, and the snackbar host (the content never reads the current message). */
 @Composable
-private fun PeopleHost(vm: PeopleViewModel, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+private fun PeopleHost(
+    vm: PeopleViewModel,
+    modifier: Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
     val host = remember { LumaSnackbarHostState() }
     PeopleMessagesEffect(vm.commands, host)
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
@@ -315,7 +343,12 @@ private fun PeopleHost(vm: PeopleViewModel, modifier: Modifier, content: @Compos
 }
 
 @Composable
-private fun RootPane(vm: PeopleViewModel, actions: RootActions, modifier: Modifier, selectedId: Long?) {
+private fun RootPane(
+    vm: PeopleViewModel,
+    actions: RootActions,
+    modifier: Modifier,
+    selectedId: Long?,
+) {
     val consent by vm.root.consent.collectAsStateWithLifecycle()
     val list by vm.root.list.collectAsStateWithLifecycle()
     val reviewCount by vm.root.reviewCount.collectAsStateWithLifecycle()
@@ -342,7 +375,9 @@ private fun PersonPane(vm: PeopleViewModel, id: Long, actions: DetailActions) {
 @Composable
 private fun ReviewPane(vm: PeopleViewModel, personId: Long, onBack: () -> Unit) {
     val model =
-        remember(vm, personId) { vm.review(if (personId == PeopleReviewRoute.ALL_PEOPLE) null else PersonId(personId)) }
+        remember(vm, personId) {
+            vm.review(if (personId == PeopleReviewRoute.ALL_PEOPLE) null else PersonId(personId))
+        }
     val state by model.state.collectAsStateWithLifecycle()
     val people by model.people.collectAsStateWithLifecycle()
     val commands =

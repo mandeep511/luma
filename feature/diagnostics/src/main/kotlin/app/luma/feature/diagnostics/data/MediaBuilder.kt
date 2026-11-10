@@ -10,9 +10,9 @@ import app.luma.feature.diagnostics.model.Series
 import app.luma.feature.diagnostics.model.Status
 import app.luma.feature.diagnostics.model.TableData
 import app.luma.feature.diagnostics.model.TableSlot
+import app.luma.feature.diagnostics.model.TiersData
 import app.luma.feature.diagnostics.model.TileData
 import app.luma.feature.diagnostics.model.TileGridData
-import app.luma.feature.diagnostics.model.TiersData
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
@@ -56,11 +56,10 @@ object MediaBuilder {
 
     fun decode(c: BuildCtx): BarListData {
         val formats = c.src.seriesOf(M.THUMB_DECODE).mapNotNull { it.getOrNull(0) }.distinct()
-        val rows =
-            formats.mapNotNull { f ->
-                val h = c.src.histogram(M.THUMB_DECODE, labelAt(0, f)) ?: return@mapNotNull null
-                Triple(f, h.q(0.95), h.q(0.5))
-            }
+        val rows = formats.mapNotNull { f ->
+            val h = c.src.histogram(M.THUMB_DECODE, labelAt(0, f)) ?: return@mapNotNull null
+            Triple(f, h.q(0.95), h.q(0.5))
+        }
         val gate = c.gate(rows.isNotEmpty())
         if (gate != Gate.Open) return BarListData(gate = gate)
         val max = rows.maxOf { it.second }.coerceAtLeast(1.0)
@@ -83,12 +82,11 @@ object MediaBuilder {
 
     fun queue(c: BuildCtx): TableSlot {
         val prios = c.src.seriesOf(M.THUMB_QUEUE).mapNotNull { it.getOrNull(0) }.distinct()
-        val rows =
-            prios.mapNotNull { p ->
-                val h = c.src.histogram(M.THUMB_QUEUE, labelAt(0, p)) ?: return@mapNotNull null
-                val inflight = c.src.gauge(key(M.THUMB_INFLIGHT, p))
-                persistentListOf(p, inflight?.toString() ?: "–", Fmt.ms(h.q(0.95))).toImmutableList()
-            }
+        val rows = prios.mapNotNull { p ->
+            val h = c.src.histogram(M.THUMB_QUEUE, labelAt(0, p)) ?: return@mapNotNull null
+            val inflight = c.src.gauge(key(M.THUMB_INFLIGHT, p))
+            persistentListOf(p, inflight?.toString() ?: "–", Fmt.ms(h.q(0.95))).toImmutableList()
+        }
         val gate = c.gate(rows.isNotEmpty())
         return TableSlot(
             gate,
@@ -121,7 +119,11 @@ object MediaBuilder {
         val stmts = c.src.seriesOf(M.DB_STEP).mapNotNull { it.getOrNull(0) }.distinct()
         val ranked =
             stmts
-                .mapNotNull { s -> c.src.histogram(M.DB_STEP, labelAt(0, s))?.let { Triple(s, it.q(0.95), it.q(0.5)) } }
+                .mapNotNull { s ->
+                    c.src.histogram(M.DB_STEP, labelAt(0, s))?.let {
+                        Triple(s, it.q(0.95), it.q(0.5))
+                    }
+                }
                 .sortedByDescending { it.second }
                 .take(5)
         val main = c.src.counter(M.DB_MAIN)
@@ -135,14 +137,23 @@ object MediaBuilder {
             Gate.Open,
             ranked
                 .map { (s, p95, p50) ->
-                    RangeBarData(s, "p95 ${Fmt.ms(p95)}", Fmt.coarse(clamp01(p95 / max)), Fmt.coarse(clamp01(p50 / max)))
+                    RangeBarData(
+                        s,
+                        "p95 ${Fmt.ms(p95)}",
+                        Fmt.coarse(clamp01(p95 / max)),
+                        Fmt.coarse(clamp01(p50 / max)),
+                    )
                 }
                 .toImmutableList(),
         ) to
             TileGridData(
                 Gate.Open,
                 persistentListOf(
-                    TileData("Main-thread queries", main.toString(), if (main == 0L) Status.Ok else Status.Over),
+                    TileData(
+                        "Main-thread queries",
+                        main.toString(),
+                        if (main == 0L) Status.Ok else Status.Over,
+                    ),
                     TileData("WAL", wal?.let { Fmt.kib(it) } ?: "–"),
                     TileData("Database", size?.let { Fmt.kib(it) } ?: "–"),
                     TileData("Checkpoint p95", Fmt.ms(ckpt.q(0.95))),
@@ -156,12 +167,11 @@ object MediaBuilder {
         val obs = c.src.histogram(M.SYNC_OBSERVER)
         val lag = c.src.gauge(M.SYNC_LAG)
         val providers = c.src.seriesOf(M.SYNC_WALK).mapNotNull { it.getOrNull(0) }.distinct()
-        val walk =
-            providers.mapNotNull { p ->
-                c.src.histogram(M.SYNC_WALK, labelAt(0, p))?.let {
-                    persistentListOf(p, Fmt.ms(it.q(0.5)), Fmt.ms(it.q(0.95))).toImmutableList()
-                }
+        val walk = providers.mapNotNull { p ->
+            c.src.histogram(M.SYNC_WALK, labelAt(0, p))?.let {
+                persistentListOf(p, Fmt.ms(it.q(0.5)), Fmt.ms(it.q(0.95))).toImmutableList()
             }
+        }
         val gate = c.gate(inc + full > 0L || obs != null || lag != null)
         if (gate != Gate.Open) return TileGridData(gate = gate) to TableSlot(gate)
         return TileGridData(

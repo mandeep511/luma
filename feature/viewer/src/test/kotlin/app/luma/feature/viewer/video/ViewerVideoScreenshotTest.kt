@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -51,10 +52,11 @@ class ViewerVideoScreenshotTest {
     @Test
     fun pausedClipWithControls() {
         for ((dark, theme) in Themes) {
-            val state =
-                FakePlaybackState(bound = clip.id, position = 24_000L, duration = 72_000L)
+            val state = FakePlaybackState(bound = clip.id, position = 24_000L, duration = 72_000L)
             snap.show(dark) { Scene(state, active = true) }
-            rule.onNodeWithTag(CONTROLS).captureRoboImage("$SNAPSHOT_DIR/video_controls_paused_$theme.png")
+            rule
+                .onNodeWithTag(CONTROLS)
+                .captureRoboImage("$SNAPSHOT_DIR/video_controls_paused_$theme.png")
             snap.capture("video_page_paused_$theme")
         }
         // Semantics: the rail is an adjustable progress control at a third.
@@ -81,7 +83,9 @@ class ViewerVideoScreenshotTest {
                 muted = true,
             )
         snap.show(dark = false) { Scene(state, active = true) }
-        rule.onNodeWithTag(CONTROLS).captureRoboImage("$SNAPSHOT_DIR/video_controls_muted_long_light.png")
+        rule
+            .onNodeWithTag(CONTROLS)
+            .captureRoboImage("$SNAPSHOT_DIR/video_controls_muted_long_light.png")
         rule.onNodeWithContentDescription("Pause").assertExists()
         rule.onNodeWithContentDescription("Unmute").assertExists()
     }
@@ -103,8 +107,7 @@ class ViewerVideoScreenshotTest {
                 player = state,
                 loader = loader,
                 active = active,
-                modifier =
-                    Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f),
+                modifier = Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f),
             )
             Column(
                 Modifier.align(Alignment.BottomCenter)

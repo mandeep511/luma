@@ -41,7 +41,14 @@ class PeopleRecompositionTest {
         val list = PeopleList(MockPeople.toImmutableList(), persistentListOf(), loaded = true)
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
-                PeopleRootContent(FaceGroupingConsent.Granted, list, 4, progress, FakeFaceImageLoader(), NoRootActions)
+                PeopleRootContent(
+                    FaceGroupingConsent.Granted,
+                    list,
+                    4,
+                    progress,
+                    FakeFaceImageLoader(),
+                    NoRootActions,
+                )
             }
         }
         rule.waitForIdle()
@@ -54,6 +61,10 @@ class PeopleRecompositionTest {
         }
         assertEquals("root recompositions", root, counts[PeopleProbe.ROOT] ?: 0)
         assertEquals("cover recompositions", covers, counts[PeopleProbe.COVER] ?: 0)
-        assertEquals("status line container recompositions", status, counts[PeopleProbe.STATUS] ?: 0)
+        assertEquals(
+            "status line container recompositions",
+            status,
+            counts[PeopleProbe.STATUS] ?: 0,
+        )
     }
 }

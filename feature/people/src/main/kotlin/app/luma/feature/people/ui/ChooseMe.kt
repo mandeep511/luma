@@ -81,7 +81,12 @@ internal fun ChooseMeContent(
                         material = CoverFrames,
                         placement = LumaStatePlacement.LowerStart,
                         modifier = Modifier.fillMaxSize(),
-                        action = { LumaButton(stringResource(R.string.people_faces_off_primary), onClick = onTurnOn) },
+                        action = {
+                            LumaButton(
+                                stringResource(R.string.people_faces_off_primary),
+                                onClick = onTurnOn,
+                            )
+                        },
                     )
                 list.people.isEmpty() ->
                     LumaStatePanel(
@@ -97,11 +102,20 @@ internal fun ChooseMeContent(
                         columns = GridCells.Fixed(spec.columns),
                         modifier =
                             Modifier.fillMaxSize().onSizeChanged { size ->
-                                val inner = size.width - with(density) { (spec.outerInset * 2 + spec.gutter).roundToPx() }
+                                val inner =
+                                    size.width -
+                                        with(density) {
+                                            (spec.outerInset * 2 + spec.gutter).roundToPx()
+                                        }
                                 val px = (inner / spec.columns).coerceAtLeast(0)
                                 if (px != coverPx) coverPx = px
                             },
-                        contentPadding = PaddingValues(start = spec.outerInset, end = spec.outerInset, bottom = 160.dp),
+                        contentPadding =
+                            PaddingValues(
+                                start = spec.outerInset,
+                                end = spec.outerInset,
+                                bottom = 160.dp,
+                            ),
                         horizontalArrangement = Arrangement.spacedBy(spec.gutter),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {

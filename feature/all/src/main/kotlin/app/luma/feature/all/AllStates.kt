@@ -31,6 +31,7 @@ import app.luma.designsystem.component.LumaIconButtonStyle
 import app.luma.designsystem.component.LumaLabelChip
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaRootHeader
+import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
@@ -52,6 +53,7 @@ internal fun AllTitle(
     access: MediaAccessLevel,
     onViewOptions: () -> Unit,
     onChooseMore: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     Column(Modifier.fillMaxWidth().lumaHeaderLight()) {
@@ -66,6 +68,7 @@ internal fun AllTitle(
                     )
                 else null,
             actions = {
+                onOpenSettings?.let { LumaSettingsAction(it) }
                 LumaIconButton(
                     icon = LumaIcons.Grid,
                     contentDescription = stringResource(R.string.all_view_options),

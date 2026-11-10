@@ -83,7 +83,9 @@ class FakePeopleRepository(
         if (consentState.value == FaceGroupingConsent.Granted) null else LumaError.AccessRevoked
 
     override suspend fun rename(person: PersonId, name: String?): Outcome<UndoToken> {
-        granted()?.let { return Outcome.Failure(it) }
+        granted()?.let {
+            return Outcome.Failure(it)
+        }
         all.update { list -> list.map { if (it.id == person) it.copy(name = name) else it } }
         return Outcome.Success(UndoToken(0))
     }
@@ -97,7 +99,9 @@ class FakePeopleRepository(
     }
 
     override suspend fun setMe(person: PersonId?): Outcome<Unit> {
-        granted()?.let { return Outcome.Failure(it) }
+        granted()?.let {
+            return Outcome.Failure(it)
+        }
         all.update { list -> list.map { it.copy(isMe = it.id == person) } }
         return Outcome.Success(Unit)
     }

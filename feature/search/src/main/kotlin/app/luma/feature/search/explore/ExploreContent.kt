@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +46,7 @@ import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaPersonAvatar
 import app.luma.designsystem.component.LumaRootHeader
+import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSpaceCard
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStateMaterial
@@ -78,6 +79,8 @@ internal fun ExploreContent(
     onOpenSpace: (ExploreSpace) -> Unit,
     modifier: Modifier = Modifier,
     dock: @Composable () -> Unit = {},
+    onSetupSpace: (ExploreSpaceKind) -> Unit = {},
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     val dockSpec = LumaTheme.layout.dock
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -93,7 +96,7 @@ internal fun ExploreContent(
     Box(modifier.fillMaxSize()) {
         if (controller.loaded && rows.isEmpty()) {
             Column(Modifier.fillMaxSize()) {
-                ExploreHeader(controller, editing)
+                ExploreHeader(controller, editing, onOpenSettings)
                 LumaStatePanel(
                     kind = LumaStateKind.Empty,
                     title = stringResource(R.string.explore_empty_title),
@@ -119,7 +122,7 @@ internal fun ExploreContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = HEADER_KEY, contentType = ExploreRow.TYPE_HEADER) {
-                    ExploreHeader(controller, editing)
+                    ExploreHeader(controller, editing, onOpenSettings)
                 }
                 items(rows, key = { it.key }, contentType = { rowType(it) }) { row ->
                     when (row) {
@@ -171,7 +174,7 @@ internal fun ExploreContent(
         ) {
             dock()
         }
-        AddSpaceSheet(controller)
+        AddSpaceSheet(controller, onSetupSpace)
     }
 }
 
@@ -179,10 +182,15 @@ private fun rowType(row: ExploreRow): Int =
     if (row is ExploreRow.Full) ExploreRow.TYPE_FULL else ExploreRow.TYPE_TWIN
 
 @Composable
-private fun ExploreHeader(controller: ExploreController, editing: Boolean) {
+private fun ExploreHeader(
+    controller: ExploreController,
+    editing: Boolean,
+    onOpenSettings: (() -> Unit)?,
+) {
     LumaRootHeader(
         title = stringResource(R.string.explore_title),
         actions = {
+            if (!editing) onOpenSettings?.let { LumaSettingsAction(it) }
             LumaLinkButton(
                 stringResource(if (editing) R.string.explore_done else R.string.explore_edit),
                 onClick = controller::toggleEditing,
@@ -192,8 +200,8 @@ private fun ExploreHeader(controller: ExploreController, editing: Boolean) {
 }
 
 /**
- * One space. People and Wardrobe show their own previews (avatars, item row); the rest show a
- * 2 × 2 preview. In edit mode the card gains pin, move and remove controls and stops opening.
+ * One space. People and Wardrobe show their own previews (avatars, item row); the rest show a 2 × 2
+ * preview. In edit mode the card gains pin, move and remove controls and stops opening.
  */
 @Composable
 private fun SpaceCard(
@@ -411,7 +419,7 @@ private fun AddSpaceRow(modifier: Modifier, onClick: () -> Unit) {
 
 /** "Add a space": every available kind not yet added (Documents, Things, Cleanup, ...). */
 @Composable
-private fun AddSpaceSheet(controller: ExploreController) {
+private fun AddSpaceSheet(controller: ExploreController, onSetupSpace: (ExploreSpaceKind) -> Unit) {
     LumaBottomSheet(
         visible = controller.addSheetOpen,
         onDismissRequest = { controller.addSheetOpen = false },
@@ -432,7 +440,7 @@ private fun AddSpaceSheet(controller: ExploreController) {
                     title = kindTitle(kind),
                     supporting = kindSupporting(kind),
                     leading = { LumaIconWell(kindIcon(kind), size = 44.dp) },
-                    onClick = { controller.add(kind) },
+                    onClick = { controller.chooseSpace(kind, onSetupSpace) },
                 )
             }
         }

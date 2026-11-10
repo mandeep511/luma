@@ -65,8 +65,7 @@ internal fun OrganizeHost(vm: FolderDetailViewModel) {
                     LumaProgressRing(progress = null, size = 28.dp)
                 }
             }
-        is OrganizeStage.ChooseCollection ->
-            CollectionChooserSheet(stage.ids.size, vm, controller)
+        is OrganizeStage.ChooseCollection -> CollectionChooserSheet(stage.ids.size, vm, controller)
         is OrganizeStage.ChooseDestination ->
             DestinationSheet(stage.ids.size, stage.copy, vm, controller)
         is OrganizeStage.Review -> MoveReviewSheet(stage, controller)
@@ -217,7 +216,11 @@ private fun DestinationSheet(
             LazyColumn(Modifier.heightIn(max = 360.dp).navigationBarsPadding()) {
                 items(choices, key = { it.idValue }, contentType = { 0 }) { f ->
                     DestinationRow(f) {
-                        controller.pickDestination(f.folder.sourceId, f.folder.relativePath, f.label)
+                        controller.pickDestination(
+                            f.folder.sourceId,
+                            f.folder.relativePath,
+                            f.label,
+                        )
                     }
                 }
             }
@@ -290,7 +293,8 @@ private fun MoveReviewSheet(stage: OrganizeStage.Review, controller: OrganizeCon
     val movable = plan.movableCount
     val title =
         pluralStringResource(
-            if (plan.copy) R.plurals.folders_review_copy_title else R.plurals.folders_review_move_title,
+            if (plan.copy) R.plurals.folders_review_copy_title
+            else R.plurals.folders_review_move_title,
             movable,
             fmt.format(movable),
             stage.destinationLabel,
@@ -336,7 +340,9 @@ private fun MoveReviewSheet(stage: OrganizeStage.Review, controller: OrganizeCon
         }
         plan.blockedReason?.let { ReviewLine(icon = LumaIcons.Alert, text = it, error = true) }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
+            Modifier.fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -424,7 +430,8 @@ internal fun MoveProgressLine(
         text = {
             AnnotatedString(
                 res.getString(
-                    if (copy) R.string.folders_progress_copying else R.string.folders_progress_moving,
+                    if (copy) R.string.folders_progress_copying
+                    else R.string.folders_progress_moving,
                     fmt.format(controller.progressDone),
                     fmt.format(controller.progressTotal),
                     label,

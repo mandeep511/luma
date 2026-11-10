@@ -36,7 +36,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 |---|---|---|
 | No debounce: `MutableStateFlow` plus `collectLatest` | Conflation plus cancellation means one query owns delivery, and coarse results show on the first frame they exist | A 150–250ms debounce, which adds latency to every query |
 | Old results stay until the new query's first snapshot | Typing never flashes an empty grid | Clearing on every keystroke |
-| Scope-only queries (a person chip, Favourites) run | A person chip alone is a valid search | Following `SearchQuery.isEmpty`, which ignores the scope (contract TODO) |
+| Scope-only queries (a person chip, Favourites) run | A person chip alone is a valid search; dropping its only scope never submits a blank fallback query | Following `SearchQuery.isEmpty`, which ignores the scope (contract TODO) |
 | Cells take primitives and look hits up by id on click | Refinements change score and evidence; cells still skip | Passing `SearchHit` (every refine would recompose every cell) |
 | Thumbnail key uses rotation 0 | Shares the All grid's cache entries, so a result is often a memory hit | `orientationDegrees`, which caches a second copy |
 | Thinking lives in the coverage slot | Fixed 48dp slot, so the grid never shifts | A separate row or spinner |
@@ -82,6 +82,18 @@ See [feature/search/WIRING.md](../../feature/search/WIRING.md): routes, the `onO
 | `ui/SearchRecompositionTest` | a coverage tick and a keystroke recompose no screen, grid or cell |
 | `ui/SearchScreenshotTest` | idle, scoped results, not ready, no results, model missing, evidence, filters, similar, Explore (plus edit), light and dark |
 
+## Integration update (9 October 2026)
+
+App registers Explore, text-query and find-similar routes and connects root tab 2. Production DI uses core/data Search/Explore repositories, PeopleRepositoryDirectory and CatalogPreviewLookup. Image-query picking and circle-origin transform are still unwired.
+Validation: source wiring applied; awaiting first full assembleDebug and device checks. No performance targets are claimed as measured.
+
+Search close callbacks read rememberUpdatedState through the Compose getValue delegate.
+
+
 ## Blank reformulation correction (11 October 2026)
 
 Reformulation candidates with no text and the default scope are discarded. A person-only scope remains a valid query; dropping its only person cannot become an unfiltered library search. Build 23 passed all 35 Search tests, including the direct regression.
+
+## Empty Explore setup (11 October 2026, awaiting verification)
+
+An empty fresh catalog still omits data-free dashboard cards. Add a space now offers People, Wardrobe, Documents and Collections even when their hidden default configuration rows were already seeded. Choosing an empty kind closes the sheet and opens its owning setup/consent task (People, Wardrobe setup, Folders collections, or Photo understanding settings for Documents); it does not fabricate a card or count. Populated kinds remain added normally. Things/Cleanup remain unavailable until their result sources exist. Regression tests: `ExploreSetupTest` over the real catalog and `ExploreControllerTest.emptySpaceChoiceOpensSetupWithoutCreatingSyntheticCard`.

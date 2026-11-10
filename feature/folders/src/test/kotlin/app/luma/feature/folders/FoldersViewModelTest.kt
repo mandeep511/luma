@@ -80,9 +80,15 @@ class FoldersViewModelTest {
     fun blankLabelRestoresTheOnDiskName() = runTest {
         val vm = vm()
         vm.setLabel(2, "Summer in Goa")
-        assertEquals("Summer in Goa", vm.state.first { it.find(2)?.customLabel != null }.find(2)?.label)
+        assertEquals(
+            "Summer in Goa",
+            vm.state.first { it.find(2)?.customLabel != null }.find(2)?.label,
+        )
         vm.setLabel(2, "   ")
-        assertEquals("Goa", vm.state.first { it.loaded && it.find(2)?.customLabel == null }.find(2)?.label)
+        assertEquals(
+            "Goa",
+            vm.state.first { it.loaded && it.find(2)?.customLabel == null }.find(2)?.label,
+        )
     }
 
     @Test
@@ -91,7 +97,10 @@ class FoldersViewModelTest {
         vm.createCollection("   ")
         assertTrue(collections.created.isEmpty())
         vm.createCollection(" Trip ")
-        assertEquals(listOf("Trip" to emptyList<app.luma.core.model.MediaId>()), collections.created)
+        assertEquals(
+            listOf("Trip" to emptyList<app.luma.core.model.MediaId>()),
+            collections.created,
+        )
         assertEquals(FolderMessage.CollectionCreated("Trip"), vm.messages.first())
     }
 

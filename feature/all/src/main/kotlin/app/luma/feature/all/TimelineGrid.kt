@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.LoadPriority
@@ -50,6 +51,8 @@ internal class CellActions(
     val onToggle: (TimelineItem) -> Unit,
     val photoLabel: String,
     val videoLabel: String,
+    val onLongClick: (() -> Unit)? = null,
+    var ghost: (Int) -> Boolean = { false },
 )
 
 /**
@@ -87,7 +90,9 @@ internal fun TimelineGrid(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     title: @Composable () -> Unit,
+    ghost: (Int) -> Boolean = { false },
 ) {
+    actions.ghost = ghost
     val key = remember(layout) { timelineKey(layout) }
     val span: LazyGridItemSpanScope.(Int) -> GridItemSpan =
         remember(layout) {
@@ -168,8 +173,9 @@ private fun MediaCell(ordinal: Int, cellPx: Int, actions: CellActions) {
     LumaMediaTile(
         painter = binding.painter,
         onClick = binding.onClick,
+        onLongClick = actions.onLongClick,
         modifier =
-            Modifier.thumbnail(
+            Modifier.graphicsLayer { alpha = if (actions.ghost(ordinal)) 0f else 1f }.thumbnail(
                 pipeline = actions.pipeline,
                 painter = binding.painter,
                 mediaId = id,

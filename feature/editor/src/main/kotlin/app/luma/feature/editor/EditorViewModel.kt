@@ -153,9 +153,11 @@ class EditorViewModel(
                             EditHistory()
                         }
                         else -> {
-                            val markup = drafts.loadMarkup(id, CoreRecipeMapping.signature(active)).orEmpty()
+                            val markup =
+                                drafts.loadMarkup(id, CoreRecipeMapping.signature(active)).orEmpty()
                             when (val d = CoreRecipeMapping.fromCore(active, markup)) {
-                                is CoreRecipeMapping.Decoded.Ok -> EditHistory.startingAt(EditStep(d.recipe))
+                                is CoreRecipeMapping.Decoded.Ok ->
+                                    EditHistory.startingAt(EditStep(d.recipe))
                                 is CoreRecipeMapping.Decoded.Unsupported -> {
                                     ui =
                                         EditorUi.Failed(
@@ -168,7 +170,9 @@ class EditorViewModel(
                         }
                     }
                 }
-            draft?.let { d -> EditorMode.entries.firstOrNull { it.name == d.mode }?.let { mode = it } }
+            draft?.let { d ->
+                EditorMode.entries.firstOrNull { it.name == d.mode }?.let { mode = it }
+            }
             val session =
                 EditorSession(info.width, info.height, history) { h ->
                     draftQueue.trySend(EditorDraft(info.fingerprint, h, mode.name))
@@ -250,7 +254,8 @@ class EditorViewModel(
         suggestions = null
         val s = ready.session
         viewModelScope.launch {
-            suggestions = suggester.suggest(id, s.srcW, s.srcH, s.currentRecipe().geometry, s.lockedRatio())
+            suggestions =
+                suggester.suggest(id, s.srcW, s.srcH, s.currentRecipe().geometry, s.lockedRatio())
         }
     }
 
@@ -264,20 +269,19 @@ class EditorViewModel(
         if (export is ExportUi.Running) return
         val recipe = ready.session.currentRecipe()
         export = ExportUi.Running("Preparing", 0f)
-        exportJob =
-            viewModelScope.launch {
-                exporter.export(id, recipe, options).collect { e ->
-                    export =
-                        when (e) {
-                            is ExportEvent.Running -> {
-                                val f = e.progress.fraction ?: 0f
-                                ExportUi.Running(stageFor(f), f)
-                            }
-                            is ExportEvent.Done -> ExportUi.Done(e.copy.displayName)
-                            is ExportEvent.Failed -> ExportUi.Failed(describe(e.error))
+        exportJob = viewModelScope.launch {
+            exporter.export(id, recipe, options).collect { e ->
+                export =
+                    when (e) {
+                        is ExportEvent.Running -> {
+                            val f = e.progress.fraction ?: 0f
+                            ExportUi.Running(stageFor(f), f)
                         }
-                }
+                        is ExportEvent.Done -> ExportUi.Done(e.copy.displayName)
+                        is ExportEvent.Failed -> ExportUi.Failed(describe(e.error))
+                    }
             }
+        }
     }
 
     fun cancelExport() {

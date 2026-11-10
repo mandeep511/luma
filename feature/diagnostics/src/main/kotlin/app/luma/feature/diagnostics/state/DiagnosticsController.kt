@@ -41,8 +41,8 @@ import kotlinx.coroutines.launch
  * - While the list scrolls ([scrolling]) ticks coalesce and one catch-up runs on settle.
  * - While a finger is on a chart ([hold]) that chart skips updates, and for 1.5 s after release.
  * - Everything runs on [io]; state is written as immutable values (equal values are no-ops).
- * - It reads, it never records into a series it displays: the live window only subtracts
- *   snapshots of cumulative cells.
+ * - It reads, it never records into a series it displays: the live window only subtracts snapshots
+ *   of cumulative cells.
  */
 class DiagnosticsController(
     private val host: DiagnosticsHost,
@@ -53,7 +53,8 @@ class DiagnosticsController(
 ) {
     val state = DiagnosticsState()
 
-    @Volatile var scrolling: Boolean = false
+    @Volatile
+    var scrolling: Boolean = false
         set(value) {
             val settled = field && !value
             field = value
@@ -66,7 +67,12 @@ class DiagnosticsController(
     private var tick = 0L
     private var stillTicks = 0
 
-    private class Slot(val id: String, val tab: DiagTab?, val every: Int, val run: (BuildCtx) -> Unit)
+    private class Slot(
+        val id: String,
+        val tab: DiagTab?,
+        val every: Int,
+        val run: (BuildCtx) -> Unit,
+    )
 
     private val holds = ConcurrentHashMap<String, Long>()
 
@@ -92,17 +98,26 @@ class DiagnosticsController(
             Slot("ov.startup", DiagTab.Overview, 8) { state.startup = OverviewBuilder.startup(it) },
             Slot("ov.memory", DiagTab.Overview, 4) { state.memory = OverviewBuilder.memory(it) },
             Slot("ov.thermal", DiagTab.Overview, 4) { state.thermal = OverviewBuilder.thermal(it) },
-            Slot("ov.indexing", DiagTab.Overview, 4) { state.indexing = OverviewBuilder.indexing(it) },
-            Slot("ov.exits", DiagTab.Overview, 16) { state.exitTiles = OverviewBuilder.exits(weekSource(it)).toImmutableList() },
+            Slot("ov.indexing", DiagTab.Overview, 4) {
+                state.indexing = OverviewBuilder.indexing(it)
+            },
+            Slot("ov.exits", DiagTab.Overview, 16) {
+                state.exitTiles = OverviewBuilder.exits(weekSource(it)).toImmutableList()
+            },
             Slot("ov.footer", DiagTab.Overview, 8) {
                 state.footer = OverviewBuilder.footer(host.level, host.usage().values.sum())
             },
             // Frames
             Slot("fr.dist", DiagTab.Frames, 4) {
-                state.distribution = FramesBuilder.distribution(it, state.frameScreen, state.frameMode)
+                state.distribution =
+                    FramesBuilder.distribution(it, state.frameScreen, state.frameMode)
             },
-            Slot("fr.multiples", DiagTab.Frames, 8) { state.multiples = FramesBuilder.multiples(it).toImmutableList() },
-            Slot("fr.phases", DiagTab.Frames, 8) { state.phases = FramesBuilder.phases(it, wallMs()) },
+            Slot("fr.multiples", DiagTab.Frames, 8) {
+                state.multiples = FramesBuilder.multiples(it).toImmutableList()
+            },
+            Slot("fr.phases", DiagTab.Frames, 8) {
+                state.phases = FramesBuilder.phases(it, wallMs())
+            },
             // Media
             Slot("md.tiers", DiagTab.Media, 8) { state.tiers = MediaBuilder.tiers(it) },
             Slot("md.decode", DiagTab.Media, 16) { state.decode = MediaBuilder.decode(it) },
@@ -136,10 +151,17 @@ class DiagnosticsController(
             Slot("ml.jobs", DiagTab.Ml, 6) { state.jobs = MlBuilder.recentJobs(it) },
             // Errors: always history, even in Live.
             Slot("er.exits", DiagTab.Errors, 16) {
-                state.exits = ErrorsBuilder.exits(errorSource(it), it.src.isLive || state.range == RangeId.Hour, processName())
+                state.exits =
+                    ErrorsBuilder.exits(
+                        errorSource(it),
+                        it.src.isLive || state.range == RangeId.Hour,
+                        processName(),
+                    )
             },
             Slot("er.crashes", DiagTab.Errors, 16) { loadCrashes() },
-            Slot("er.table", DiagTab.Errors, 16) { state.errors = ErrorsBuilder.errors(errorSource(it)) },
+            Slot("er.table", DiagTab.Errors, 16) {
+                state.errors = ErrorsBuilder.errors(errorSource(it))
+            },
             // Storage
             Slot("st.view", DiagTab.Storage, 8) {
                 state.storage = StorageBuilder.view(host)
@@ -290,18 +312,21 @@ class DiagnosticsController(
                 2 -> ProcessFilter.MlOnly
                 else -> ProcessFilter.Both
             }
-        return host.openReader(if (state.tab == DiagTab.Errors) filter else ProcessFilter.Both).also {
-            reader = it
-            readerAt = now
-            readerRange = range
-        }
+        return host
+            .openReader(if (state.tab == DiagTab.Errors) filter else ProcessFilter.Both)
+            .also {
+                reader = it
+                readerAt = now
+                readerRange = range
+            }
     }
 
     /** 7 day exits regardless of the chip, a separate decode kept for the slow slot. */
     private fun weekSource(c: BuildCtx): MetricSource = historySource(RangeId.Week)
 
     /** The Errors tab reads history even in Live (nothing persists below a minute anyway). */
-    private fun errorSource(c: BuildCtx): MetricSource = if (c.src.isLive) historySource(RangeId.Hour) else c.src
+    private fun errorSource(c: BuildCtx): MetricSource =
+        if (c.src.isLive) historySource(RangeId.Hour) else c.src
 
     private fun processName(): String? =
         when (state.errorProcess) {
@@ -335,7 +360,11 @@ class DiagnosticsController(
         val hz = host.refreshHz
         val ctx = app.luma.core.telemetry.UiContext.mode
         val mode =
-            listOf("Idle", "Scroll", "Fling", "Scrub", "Pinch", "Drag", "Animating").getOrElse(ctx) { "Idle" }
+            listOf("Idle", "Scroll", "Fling", "Scrub", "Pinch", "Drag", "Animating").getOrElse(
+                ctx
+            ) {
+                "Idle"
+            }
         return if (hz > 1f) "$mode, ${Math.round(hz)} Hz" else mode
     }
 
@@ -352,7 +381,9 @@ class DiagnosticsController(
         } else if (!acc.alive) {
             state.lanes.publish(LongArray(0), 0, before, false)
         }
-        state.laneCaption = if (!acc.alive) "ML process restarting" else if (state.laneFrozen) "Frozen" else "Live, last ${state.laneWindowMs / 1000.0} s"
+        state.laneCaption =
+            if (!acc.alive) "ML process restarting"
+            else if (state.laneFrozen) "Frozen" else "Live, last ${state.laneWindowMs / 1000.0} s"
     }
 
     // ---- storage actions --------------------------------------------------------------------
@@ -369,13 +400,13 @@ class DiagnosticsController(
     fun export(name: String, open: () -> OutputStream?) {
         state.export = ExportUi.Busy
         scope.launch(io) {
-            val ok =
-                runCatching {
-                        open()?.use { host.exportBundle(it) } ?: error("no stream")
-                    }
-                    .isSuccess
+            val ok = runCatching {
+                open()?.use { host.exportBundle(it) } ?: error("no stream")
+            }
+                .isSuccess
             state.export = if (ok) ExportUi.Done else ExportUi.Failed
-            state.exportMessage = if (ok) "Saved $name" else "Could not save the file. Try another location."
+            state.exportMessage =
+                if (ok) "Saved $name" else "Could not save the file. Try another location."
         }
     }
 

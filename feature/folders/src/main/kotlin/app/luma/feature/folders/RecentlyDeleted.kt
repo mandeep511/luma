@@ -66,6 +66,7 @@ import app.luma.designsystem.theme.LumaTheme
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import java.text.NumberFormat
@@ -118,12 +119,12 @@ internal fun buildTrashState(items: List<TrashItem>, nowMillis: Long): TrashUiSt
 }
 
 /**
- * Recently deleted: restore or delete for good, with the consent flow for MediaStore trash.
- * Nothing here is permanent until the user confirms Delete forever or Empty.
+ * Recently deleted: restore or delete for good, with the consent flow for MediaStore trash. Nothing
+ * here is permanent until the user confirms Delete forever or Empty.
  */
 @Inject
 @ViewModelKey
-@ContributesIntoMap(AppScope::class)
+@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 public class RecentlyDeletedViewModel(
     trash: TrashRepository,
     public val thumbnails: ThumbnailPipeline,
@@ -205,7 +206,8 @@ public fun RecentlyDeletedScreen(
             with(density) {
                 if (widthPx == 0) 0
                 else
-                    ((widthPx - 2 * geometry.inset.toPx() -
+                    ((widthPx -
+                            2 * geometry.inset.toPx() -
                             (geometry.columns - 1) * geometry.gutter.toPx()) / geometry.columns)
                         .roundToInt()
             }
@@ -270,7 +272,9 @@ public fun RecentlyDeletedScreen(
                                     if (rows[index] is TrashRow.Header) GridItemSpan(maxLineSpan)
                                     else GridItemSpan(1)
                                 },
-                                contentType = { index -> if (rows[index] is TrashRow.Header) 0 else 1 },
+                                contentType = { index ->
+                                    if (rows[index] is TrashRow.Header) 0 else 1
+                                },
                             ) { index ->
                                 when (val row = rows[index]) {
                                     is TrashRow.Header -> ExpiryHeader(row.daysLeft)
@@ -294,7 +298,9 @@ public fun RecentlyDeletedScreen(
         if (selection.active) {
             LumaActionBar(
                 modifier =
-                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
+                    Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp)
             ) {
                 val canAct = selection.count > 0
                 LumaToolbarAction(
@@ -386,7 +392,10 @@ private fun TrashTopBar(count: Int, onBack: () -> Unit, onEmpty: () -> Unit) {
         actions = {
             if (count > 0) {
                 Box(Modifier.padding(end = 8.dp)) {
-                    LumaLinkButton(stringResource(R.string.folders_empty_trash_action), onClick = onEmpty)
+                    LumaLinkButton(
+                        stringResource(R.string.folders_empty_trash_action),
+                        onClick = onEmpty,
+                    )
                 }
             }
         },
@@ -398,12 +407,16 @@ private fun TrashSelectionBar(selection: SelectionState) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val count = selection.count
     LumaSelectionTopBar(
-        title = pluralStringResource(R.plurals.folders_selected_count, count, numbers.format(count)),
+        title =
+            pluralStringResource(R.plurals.folders_selected_count, count, numbers.format(count)),
         onClose = selection::clear,
         closeContentDescription = stringResource(R.string.folders_cancel_selection),
         actions = {
             Box(Modifier.padding(end = 8.dp)) {
-                LumaLinkButton(stringResource(R.string.folders_select_all), onClick = selection::selectAll)
+                LumaLinkButton(
+                    stringResource(R.string.folders_select_all),
+                    onClick = selection::selectAll,
+                )
             }
         },
     )

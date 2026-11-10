@@ -91,7 +91,9 @@ class ItemsController(private val env: WardrobeEnvironment, private val scope: C
 
     init {
         scope.launch {
-            filter.flatMapLatest { env.wardrobe.observeItems(it) }.collect { items = it.toImmutableList() }
+            filter
+                .flatMapLatest { env.wardrobe.observeItems(it) }
+                .collect { items = it.toImmutableList() }
         }
         scope.launch {
             env.wardrobe.observeItems(WardrobeFilter(ownership = emptySet())).collect { list ->
@@ -107,7 +109,11 @@ class ItemsController(private val env: WardrobeEnvironment, private val scope: C
             if (slots.isEmpty()) emptySet()
             else GarmentCategory.entries.filterTo(HashSet()) { it.slot in slots }
         filter.value =
-            WardrobeFilter(categories = categories, ownership = ownership, text = query.takeIf { it.isNotBlank() })
+            WardrobeFilter(
+                categories = categories,
+                ownership = ownership,
+                text = query.takeIf { it.isNotBlank() },
+            )
     }
 
     fun selectTab(t: WardrobeTab) {
@@ -149,7 +155,7 @@ class ItemsController(private val env: WardrobeEnvironment, private val scope: C
         }
     }
 
-    fun setQuery(q: String) {
+    fun updateQuery(q: String) {
         query = q
         refilter()
     }
@@ -182,7 +188,8 @@ class ItemsController(private val env: WardrobeEnvironment, private val scope: C
     }
 
     companion object {
-        val DefaultOwnership: ImmutableSet<Ownership> = persistentSetOf(Ownership.Owned, Ownership.Borrowed)
+        val DefaultOwnership: ImmutableSet<Ownership> =
+            persistentSetOf(Ownership.Owned, Ownership.Borrowed)
 
         /** Groups offered by the category filter, in wardrobe order. */
         val FilterSlots: ImmutableList<GarmentSlot> =
