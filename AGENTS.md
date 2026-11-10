@@ -4,7 +4,13 @@
 
 For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). Read [docs/start-here.md](docs/start-here.md), [project state](docs/project-state.md), [roadmap](docs/roadmap.md), [workflow](docs/development/workflow.md) and the quality standard below before work. The repo must be sufficient to continue without chat or ignored runtime files.
 
-**App implementation remains PAUSED after the 26 October 2026 APK delivery. The 10 November requests authorize documentation consolidation and cleanup of stale logs/checkpoints; the original transfer ZIP is protected.** Execute only actions actually authorized by the latest user instructions; historical resume/agent rosters are not permission. No fresh app build/test/runtime claim follows from this documentation pass. Current status is evidence-based in project state and the verification ledger, not inferred from the product spec or superseded checkpoint text.
+**App implementation is ACTIVE again as of 11 November 2026.** The user resumed feature work on a
+Pixel 11 Pro; the first device-qualified pass is recorded in
+[docs/development/session-2026-11-11.md](docs/development/session-2026-11-11.md). Current source is
+`HEAD 9c92389` plus a large in-progress session change set; freeze, compile, review and commit before
+starting new features. The baseline and bounded features are committed through `9c92389`; full tests,
+lint, the complete index, result relevance, GPU/AI Core, progress UX and model management remain open.
+The 10 November documentation pause and its stale-log cleanup are historical.
 
 ## Required craftsmanship standard
 
@@ -24,7 +30,11 @@ Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded ima
 
 Product name: Gallery. Internal codename/package prefix: Luma (app.luma.*); applicationId app.luma.gallery.
 
-Status: integration is unfinished and implementation is paused. Native implementations exist, but important tested integration remains in the dirty working tree and is absent from the pre-consolidation source baseline `591490c`; a fresh clone does not recreate the delivered APK. Read [project state](docs/project-state.md), [verification ledger](docs/development/verification-ledger.md) and [roadmap](docs/roadmap.md) for verified scope, remaining work and the next handoff. Windows setup: [docs/development/windows.md](docs/development/windows.md).
+Status: integration is active again after the 10 November pause. The saved integration baseline and
+bounded features are committed through `9c92389`; the 11 November session added a large uncommitted
+set. Read [project state](docs/project-state.md), [session record](docs/development/session-2026-11-11.md),
+[verification ledger](docs/development/verification-ledger.md) and [roadmap](docs/roadmap.md) for
+verified scope, remaining work and the next handoff. Windows setup: [docs/development/windows.md](docs/development/windows.md).
 
 ## Source of truth (highest first)
 

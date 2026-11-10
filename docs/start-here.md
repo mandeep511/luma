@@ -1,13 +1,19 @@
 # Start here: continue Gallery without chat
 
-**Documentation consolidation and stale-file cleanup are active; app implementation is paused.** The last app checkpoint is the 26 October 2026 APK delivery. The 10 November documentation pass records that evidence and the user's latest instructions; it introduces no fresh app build, test, runtime or performance claim.
+**Implementation is active again (11 November 2026).** The 10 November documentation pause ended
+when the user resumed feature work; the first device-qualified integration pass is recorded in the
+[session record](development/session-2026-11-11.md). The current checkpoint is the 11 November
+on-device pass: Settings AI/readiness, Explore→Collections, Viewer understanding, central insets,
+natural Back, truthful Coverage, and a working CPU search index (42+ images embedded). Full tests,
+lint, the full 13.7k index, result relevance, GPU/AI Core, progress UX and model management remain
+open. See [project state](project-state.md) for exact limits.
 
 For the short copy-ready continuation brief, use [HANDOFF.md](../HANDOFF.md).
 
 ## First five minutes
 
 1. Read [project state](project-state.md): what is committed, what is only in the saved working tree, what the delivered APK contains and what remains unverified.
-2. Read the [roadmap](roadmap.md): the next bounded task and the ordered open work. The next implementation handoff is [the Settings AI adapter](development/handoffs/settings-ai-adapter.md), to use when implementation is explicitly resumed.
+2. Read the [roadmap](roadmap.md): the next bounded task and the ordered open work. The accelerator probe and indexing/progress work are the current lanes.
 3. Read [AGENTS.md](../AGENTS.md), the [workflow](development/workflow.md) and [craftsmanship standard](quality-standard.md) before changing anything. Check current Git state and preserve other people's work.
 
 The tested working tree contains substantial integration absent from the pre-consolidation source baseline `591490c`. A clean clone of that baseline does not reproduce the latest APK. Do not discard the dirty baseline or stage it wholesale; use the [curation and verification rules](development/workflow.md).

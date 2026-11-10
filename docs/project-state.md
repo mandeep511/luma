@@ -2,6 +2,34 @@
 
 Reconciled 10 November 2026 from saved source, Git history, all 36 exported chat user messages and archived verification reports. This is documentation reconciliation; last actual build/test work recorded here is 26 October. No application build, test, device, model or performance qualification was run on 10 November. U33 paused feature work; U34 requests documentation and U35 requests a next-agent handoff with dependency-aware parallel feature builders. U36 requests cleanup of stale logs/checkpoints while preserving the original transfer ZIP. This pass makes no feature-code changes. [User messages](history/chat-user-messages-2026-11-10.json) preserve chronological U01–U36 provenance.
 
+## 11 November 2026 — device integration pass
+
+Implementation resumed on a **Pixel 11 Pro (Android API 37, arm64-v8a)** with the 13,779-photo
+library. Source `HEAD 9c92389` plus a large uncommitted session set; the saved integration baseline
+is committed through `1a1d500` (groups `0933246`, `05d6755`, `5560e37`, `f5a760e`, `1a1d500`) and
+bounded features through `48349ce` (Settings AI), `7817241` (Collections), `beab4ed` (People Undo)
+and `9c92389` (Viewer understanding). Full narrative, mistakes and next steps:
+[session record](development/session-2026-11-11.md).
+
+**Verified on device:** Settings AI/readiness consumes real Visual coverage, verified disk evidence
+and honest absent-pack states; Explore → Collections opens the Collections scope and Back returns;
+Viewer "Understand this photo now" enqueues whole-image Visual work and routes consent/model gaps to
+Settings over the Viewer entry; Coverage shows differentiated per-space states and collapses the
+keyboard; the Changed-settings title no longer clips (central `LumaScaffold`); Back slides instead of
+shrinking to the centre.
+
+**Real indexing now works:** after fixing the foreground-service type, start order, DAG availability,
+model-load admission, lane bans and duty budget, the pinned EmbeddingGemma pack loaded on CPU and
+**42+ images were embedded (`dims=768`) and committed** in one run, continuing. This is a scoped
+proof, not a full-index or search-quality claim; GPU/AI Core acceleration, the full 13.7k index,
+result relevance, background notification/in-app progress, model management, full tests/lint and
+benchmarks remain open.
+
+**Known truth gaps at the end of the pass:** Objects is correctly "Unavailable" because
+`yolo26n_float16.tflite` is unpinned/unhosted; People needs its pack; background indexing has no
+visible notification yet; model management is read-only; the full suite/lint was not rerun after
+the session changes.
+
 ## Start here
 
 Read [original brief](brief.md) unchanged, [spec](spec.md), [craftsmanship standard](quality-standard.md), [roadmap](roadmap.md), [verification ledger](development/verification-ledger.md) and affected feature/screen contracts. Spec wins over historical proposals. Approved research/mocks are implementation inputs; do not restart discovery instead of finishing native flows. The next feature is [real Settings AI adapter](development/handoffs/settings-ai-adapter.md), after reconciling saved integration prerequisites.

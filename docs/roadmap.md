@@ -20,6 +20,12 @@ Stable task IDs define reviewable work, not a requirement to serialize unrelated
 
 ### INT-01 — Protect and reconcile saved integration (shared prerequisite)
 
+**Status 11 Nov: done.** The saved tree was protected, compiled and curated into dependency-ordered
+commits (`0933246`, `05d6755`, `5560e37`, `f5a760e`, `1a1d500`); the tree is clean at `1a1d500`
+plus the session set. Evidence: `:app:compileDebugKotlin` green; baseline unit run 670 tests /
+1 failure / 1 skip (People Undo, fixed in `beab4ed`; People screenshot suite hangs in this
+environment). The original patch/untracked copies are under `validation/wip-baseline-2026-11-10/`.
+
 Depends: implementation resumption. Own dependency inventory/scoped patches and explicitly assigned integration source groups. `app/.../navigation/LumaNavDisplay.kt` is shared: one declared owner. Consume HEAD `591490c` and saved tree. Produce portable baseline including needed picker/Explore/root host, ML vector/lifecycle and AI/preference/startup/test-resource prerequisites without folding unrelated work into Settings.
 
 - [ ] Inventory missing-HEAD APIs/files; separate behavior/formatting; retain before/final hashes. Identify APIs immediately usable in saved tree versus prerequisites requiring curation for a portable commit.
@@ -27,6 +33,12 @@ Depends: implementation resumption. Own dependency inventory/scoped patches and 
 - [ ] Done when curated groups have exact dependency boundary/diff/evidence, no absent-HEAD prerequisites; remaining work explicitly parked. Never assume isolated HEAD equals saved integration or redo closed fixes.
 
 ### AI-01 — Real Settings AI adapter (NEXT feature lane)
+
+**Status 11 Nov: done (bounded).** `SettingsEnvironmentFactory` is injected; `:app` contributes
+`AppSettingsEnvironmentFactory` with real Visual coverage, verified disk, unique WorkManager state,
+Ml residency and the durable coordinator. Enable/mobile await acknowledgement; Finish now checks
+consent/connection/charger; fake people/models removed. Device-verified readiness copy. Other
+Settings domains remain fake. Commit `48349ce`; focused tests 0 failures.
 
 Depends: relevant INT-01 API/dependency freeze. Consumes existing coordinator, authoritative read, WorkInfo, pack snapshot, shared ML state, Visual coverage. Own feature Settings factory/controller/copy/AI leaves and new app/settings backend/tests; prior coordinator/download files outside ownership. Complete [portable task brief](development/handoffs/settings-ai-adapter.md).
 
@@ -36,6 +48,12 @@ Depends: relevant INT-01 API/dependency freeze. Consumes existing coordinator, a
 
 ### AI-02 — Viewer Understand whole image
 
+**Status 11 Nov: wired and compiling; device action not yet exercised end-to-end.** `MlGateway`
+gains `understandImage`/`observeImageIndexed`; Viewer queues one Visual viewport item, shows
+queued/working/done/failed, and routes consent/model gaps to Settings over the Viewer entry. Commit
+`9c92389`; full `core:data` and `feature:viewer` suites 0 failures. Remaining: confirm a real
+inference result from the action and the exact-photo return on device.
+
 Depends: integrated shared setup/runtime image-task contract; coordinate AI-01 ownership. People identity not a prerequisite. Own Viewer command/ViewModel, app setup-return routing and necessary whole-image adapter seam.
 
 - [ ] RED: action invokes whole-image at interactive priority under understanding consent independently of faces; missing pack routes correct setup and returns exact photo; cancel/revoke stops work.
@@ -44,11 +62,47 @@ Depends: integrated shared setup/runtime image-task contract; coordinate AI-01 o
 
 ### AI-03 — Real pinned download/load/retrieval qualification
 
+**Status 11 Nov: in progress, major blockers cleared.** The pinned EmbeddingGemma pack is verified
+on disk; after fixing the FGS type, start order, DAG availability, load admission, lane bans and
+duty budget, CPU inference produced **42+ embedded/committed images** in one run. Remaining: full
+13.7k index, real text-search result/source evidence, GPU/AI Core probe and speed, notification +
+in-app progress, model management, full device matrix and performance. Do not claim qualification
+from 42 of 13,779.
+
 Depends: AI-01 and integrated runtime/vector pipeline; AI-02 supplies per-image entry. Own qualification fixtures/reports and separately declared bounded pack/runtime/catalog/search fixes.
 
 - [ ] Preserve [exact pin](development/handoffs/settings-ai-adapter.md); exercise consent→durable queue→network/progress/retry→verified disk→cold load→image embedding→catalog publication→text/image retrieval on supported device.
 - [ ] Check low storage, offline/metered, restart/revocation, corrupt partial, model identity/revision and representative good/failed queries; UI responds while bulk work yields.
 - [ ] Done with actual artifact/device/OS/build, result evidence, latency/memory/failure limits. Four-ABI package insufficient; unsupported runtime stays unavailable. No fake published YOLO/research reset.
+
+### POLISH-01 — Central screen insets and chrome
+
+**Status 11 Nov: mechanism done; adoption ongoing.** `LumaScaffold`/`LumaChildScaffold` and
+`LumaRootScaffold` own bar/content/dock/inset geometry; Settings child pages, Wardrobe, All and
+Folders migrated. Remaining: migrate the remaining root/child screens (Explore/Search, People
+detail, onboarding) and remove any residual magic padding; verify cutouts, gesture nav, landscape
+and large text.
+
+### POLISH-02 — Natural navigation transitions
+
+**Status 11 Nov: implemented, device felt pending.** `NavDisplay` now has explicit push/back
+slide+parallax, `sizeTransform = null`, RTL mirroring and a reduced-motion cross-fade; the
+centre-shrink default is gone. Unit tests cover the contract. Verify on device with system and
+predictive Back, then tune the 300 ms glide/25 % parallax if needed.
+
+### POLISH-03 — Visible indexing progress (notification + in-app)
+
+**Status 11 Nov: requested, not built.** Background indexing has no visible indicator; the
+foreground service posts one. Add a low-importance ongoing notification with determinate progress
+and Stop/Open, plus a leaf-only in-app progress bar (≤4 Hz) on All and Settings. Keep real
+done/total/wait reasons; no fake completion.
+
+### MODELS-01 — Model management and accelerator choice
+
+**Status 11 Nov: accelerator probe in progress; management UI read-only.** Add real
+download/remove/update/reinstall, a reachable "Models on this phone" entry, and a GPU/AI Core probe
+with CPU fallback and a logged reason. Objects remains unavailable until YOLO is pinned/hosted and
+requalified; People stays pending until its pack is downloaded.
 
 ### SET-02 — Settings Library and About adapters
 
@@ -65,6 +119,12 @@ Depends: SET-02 adapter pattern; respective provider/reference backend. Own one 
 - [ ] Done per domain after real command/result/cleanup/privacy gates; keep unsupported commands pending. No destructive deletion/paid upload smoke tests.
 
 ### NAV-01 — Retained roots and Collections intent (candidate parallel lane)
+
+**Status 11 Nov: done (bounded).** `FoldersRoute` carries a serializable `FoldersScope`; Explore's
+Collections card opens the Collections scope without rewriting the physical Folders entry; root
+switching reuses existing entries and avoids duplicates. Commit `7817241`; `FoldersScreenTest` and
+`RootNavigationTest` green. Known limit: selecting All still retires Folders/Explore entries (their
+local tab is remembered, scroll is not).
 
 Depends: INT-01 host ownership freeze. Own root-selection/route models, Folders/Explore local-entry intent/tests. Can proceed beside AI-01 only with disjoint declared source/host ownership.
 

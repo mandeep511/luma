@@ -1,6 +1,9 @@
 # Windows build and validation guide
 
-This is a portable setup guide with a clearly labeled historical host inventory. **Implementation remains paused; the 10 November 2026 documentation pass ran no Gradle, SDK install/update, emulator or device checks.** Start at [project state](../project-state.md), [workflow](workflow.md) and the [roadmap](../roadmap.md). Use commands below only for authorized work.
+This is a portable setup guide with a clearly labeled historical host inventory. **Implementation is
+active again as of 11 November 2026; the first device-qualified pass ran on a Pixel 11 Pro (API 37)
+and is recorded in [the session record](session-2026-11-11.md).** Use the commands below for the
+current bounded task, one Gradle invocation at a time.
 
 ## Checkout and environment
 
