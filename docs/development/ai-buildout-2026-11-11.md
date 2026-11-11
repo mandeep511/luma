@@ -153,6 +153,77 @@ Recommended order:
 - Memory/thermal: log the chosen backend and reason; CPU fallback is honest, not "AI ready".
 - UI: both themes, large text, empty/unavailable/partial states, Back/scroll continuity.
 
+## Implementation outcome (11 November 2026)
+
+Base commit `7985298` (background understanding + notification + CPU-default accelerator probe).
+The first AI build-out wave landed in this pass with disjoint ownership, then was integrated and
+qualified on the Pixel 11 Pro. What is now real:
+
+- **Text (OCR)**: PP-OCRv6 Small pack (`detector.ocr`, `recognizer.ocr`, vocabulary), DB
+  segmentation + perspective crops + greedy CTC, `BulkOcrExecutor` for `ocr.latin`,
+  `MlTask.Ocr`, a durable `ml_ocr_result` table (ledger v2), and a paged `ocrPage` transport
+  (AIDL + `Wire` v7). The catalog writes `media_text` + `media_fts`; Documents and text search
+  consume it. Producer version `ocr.ppocrv6s@3e5c5c6`.
+- **Objects**: RF-DETR Nano LiteRT (split graph A/B, 384 square/ImageNet preprocessing, host
+  top-k/NMS, COCO-91→80), a multi-tensor runner, a new `objects` pack, `RfDetrObjectsExecutor`,
+  and a paged `objectPage`. The catalog persists `media_objects` (schema v3), object search returns
+  real labels with `Thing` evidence, Things is a real Explore space, and Viewer shows objects.
+  Producer version `objects.coco80@1`.
+- **People**: the People pack installs; `detect.face`/`face.embed` write revision-safe
+  `face.result` payloads; `facePage` pages committed records; the runtime-to-catalog float32
+  identities are converted to int8 **little-endian**; `CatalogPeopleRepository.ingest` clusters a
+  whole delivery against shared seeds (threshold 0.57, ambiguity 0.04, band 0.06), honors
+  must-link/cannot-link, preserves runtime-supplied keys, and promotes a cluster to an unnamed
+  person at 3 faces. Pack/consent/download now work end to end.
+- **Model management**: every catalog pack is a row derived from `ModelCatalog.packs`, with real
+  states (not downloaded, queued, downloading, verifying, downloaded, loaded, update available,
+  failed, unavailable) and download/retry/cancel/remove/verify/reinstall/update actions, shadow
+  promotion, and per-pack unique work. The readiness card links to it; the hard-coded model count
+  is gone.
+- **Runtime**: `MlRuntime` rebuilds its DAG when packs change; `refreshModels()` always reconciles
+  missing dependent rows (bounded, idempotent); background indexing and the `understanding`
+  progress notification are device-verified.
+
+### Device evidence (Pixel 11 Pro, API 37, 13,779 photos)
+
+- Packs verified on device: search, objects (two graphs), people (YuNet + ArcFace), text (det/rec/
+  vocab).
+- Catalog after the qualification run: `media_vectors` 1,831; `media_text` 49; `media_objects`
+  1,099 rows over 726 photos (top labels: person 2,455 instances, chair 146, dining table 54,
+  cell phone 52, bottle 38); `faces` 212; `persons` 10; `face_clusters` 135.
+- Ledger (same snapshot): `embed.image` 1,828 done; `detect.obj` 726 done; `detect.face` 454 done;
+  `face.embed` 58 done; `ocr.latin` 110 done. Skips are recorded separately (`no_faces`,
+  `not_texty`), never as results.
+- Face identity check: before the endianness fix the catalog vectors were garbage (max cosine
+  0.16); after it, max cosine 0.785 and median 0.569, and the shipped catalog grouped 212 faces
+  into 10 unnamed people. No identity/naming claim is made.
+
+### Learnings to keep
+
+1. **Byte order is transport.** `FaceResults` writes little-endian float32; reading with the
+   `ByteBuffer` default silently produced near-orthogonal “identities”. A regression test now
+   pins the contract.
+2. **Cluster a whole delivery, not each photo.** Per-photo clustering created one cluster per
+   face; a shared batch against bounded seeds is what lets a person form. Preserve supplied keys.
+3. **Backfill must be explicit.** Newly enabled nodes have no rows for assets whose upstream node
+   already completed. `seedMissingDependents` is required, and it must run even when the node set
+   did not change (purge, restore, model-version change).
+4. **A cold quantum can poison the cost model.** The 15 s background bulk cap is what keeps one
+   slow first invoke from vetoing the rest of the index.
+5. **The runtime must be told the app is hidden.** Without `AppVisible`/`ScreenOn`, `Still` caps
+   C3 at 30 ms and background work looks “Running” while doing nothing.
+
+### Not yet verified (do not claim)
+
+- Full 13.7k visual/object/text/face index; current numbers are a live partial index.
+- UI walking on the device (Things/Documents/People screens) — the device stayed locked, so UI
+  behaviour is covered by unit/Compose tests and DB evidence, not by taps.
+- Identity correctness, naming, merge/split on real people; the threshold was chosen from this
+  library's similarity distribution, not a labelled evaluation set.
+- RF-DETR/PP-OCRv6 GPU/NPU parity and latency on PowerVR; both run on CPU.
+- A real notification-permission dialog tap (permission was granted via adb for qualification).
+- Full test/lint on every module and benchmarks.
+
 ## Known risks
 
 - The missing `litert-gpu` artifact may be the root cause of the earlier GPU stall; add it before

@@ -79,7 +79,11 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
   to the cascade trigger.
 - **New search filter:** add it to `SearchScope` (model), then `ScopeSql.build` and `SearchQueryCodec`.
 - **New ML result kind:** add a flow to `MlGateway`, map it in `CoreMlGateway`, commit it in
-  `MlResultsBridge`.
+  `MlResultsBridge`. Paged transports go through `AnalysisPaging` (bounded cursor, null page = "no
+  news", no advance = stop the cycle); the commit re-checks visibility, revision and consent inside
+  the write transaction, and a replay must be idempotent.
+  OCR and object labels are the two delivered examples: `writeOcr` (empty read clears older text)
+  and `writeObjects` (a record replaces the photo's whole label set).
 
 ## 7. Wiring
 - All bindings are `@ContributesBinding(AppScope::class)`. `:core:data`, `:core:database` and `:core:media` are direct `:app` deps.
@@ -92,7 +96,15 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
 
 ## 8. Gotchas & TODOs
 - The open contract gaps are in `core/data/IMPLEMENTATION_NOTES.md`: consent for trash undo and
-  moves, date overrides not re-sorting, region/garment embeddings, ML results streams.
+  moves, date overrides not re-sorting, region/garment embeddings, object page production in `:ml`.
+- OCR ingestion obeys `AiUnderstandEnabled` and `AiReadText`. The library plan also names
+  `IndexSpace.Text` only while `AiReadText` is on, because the runtime seeds DAG roots per space;
+  turning the setting off stops new plans and ingestion immediately. Already-queued OCR ledger work
+  is not cancelled by the data layer (that needs a text flag on `IndexPolicy`, runtime-owned).
+  `AiTextLanguages` has no script mapping in the page contract yet (TODO in `CoreMlGateway`), so it
+  is not applied.
+- Object labels are stored lowercase so `media_objects.label` is an index probe; the UI sentence-
+  cases them for display.
 - Trash consent tickets live in memory. An unconfirmed mirror row older than 10 min is treated as
   restored when MediaStore still reports the item.
 - Live collections cache their evaluation per catalog stamp; the first page after a change re-runs the query.

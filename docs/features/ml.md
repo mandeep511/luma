@@ -86,10 +86,10 @@ See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
 
 ## 8. Gotchas & TODOs
 - Vendor API names to verify on the first compile: the LiteRT-LM `EmbeddingEngine`, LiteRT `CompiledModel`, ONNX Runtime `OnnxTensor` fp16, and MediaPipe `InteractiveSegmenter`. The EdgeTAM decoder I/O is matched by name (`*point*`, `*label*`, `*mask*`, `*iou*`); verify it against the export. The polarity of the MagicTouch category mask is unverified.
-- `ObjectDetector` (YOLO26n tflite) and `MagicTouch` are not pinned yet (`PackFile.UNPINNED`), so they stay Absent. `ocr.*` and `Generate` return `NotSupported`.
+- `ObjectDetector` is now RF-DETR Nano LiteRT (pinned, split graph); `MagicTouch` remains unpinned. OCR is implemented with PP-OCRv6 Small. `Generate` still returns `NotSupported`.
 - The fingerprint uses truncated SHA-256 over the §3.3 samples instead of xxh3_128. Switch before the first release, because every fingerprint changes.
 - Segmentation and matte inputs are a stretched square resize, not an aspect-preserving letterbox. Masks are normalized to the full image (1024² final, 256² low-res partial).
-- Not built yet: the NPU lane and calibration/parity (§4.6, so `CostModel` uses priors), `ExitHistory`-driven delegate disabling, face clustering, shadow-index migration, the query-vector disk cache (it is in RAM only), materialized chips, Compose signal modifiers, the dev overlay, and a UIDT download notification.
+- Not built yet: the NPU lane and calibration/parity (§4.6, so `CostModel` uses priors), `ExitHistory`-driven delegate disabling, shadow-index migration, the query-vector disk cache (it is in RAM only), materialized chips, Compose signal modifiers, the dev overlay, and a UIDT download notification. Face clustering now exists catalog-side (`OnlineFaceClusterer`), not a full C4 re-cluster.
 - `FinishNowService` hard-codes the 50% threshold text and uses the launch intent instead of `gallery://settings/understanding`.
 - `bindService(BIND_NOT_FOREGROUND)` must be checked against B11 so that the LMK kills `:ml` first and the freezer doesn't freeze it.
 
@@ -137,3 +137,23 @@ sample cannot veto the rest of the index. `IndexWorker` posts a low-importance, 
 FGS, and is removed on return/pause/end. Device evidence: `EmbedImage done 819..837` while hidden,
 notification `829 of 13,779 · Continues while you're away.` The accelerator resolver is present but
 the persisted default is CPU because GPU text declared support without real progress.
+
+## AI results on device (late 11 November 2026)
+
+The runtime half of OCR, objects, people and model management is committed (`e1ad1f2`) and the
+catalog/UI half in `d1bf179` / `6d1a227`. All four packs were downloaded and verified on the Pixel;
+RF-DETR opened its documented split tensors (`A [1,3,384,384] → [1,576,91]/[1,576,4]/[1,576,256]`,
+`B [1,576,256]+[1,300,4] → [1,300,4]/[1,300,91]`). Same-session catalog evidence:
+
+- `media_vectors` 1,831 · `media_text` 49 · `media_objects` 1,099 rows over 726 photos ·
+  `faces` 212 · `persons` 10 · `face_clusters` 135.
+- Ledger: `embed.image` 1,828 done, `detect.obj` 726, `detect.face` 454, `face.embed` 58,
+  `ocr.latin` 110. Skips (`no_faces`, `not_texty`) are separate and never results.
+- Face identities: a catalog transport bug decoded little-endian float32 as big-endian, so every
+  identity was near-orthogonal (max cosine 0.16). After the explicit little-endian read, max cosine
+  is 0.785 and median 0.569; the shipped clustering produced 10 unnamed people.
+
+`refreshModels()` now rebuilds the DAG and always reconciles missing dependent rows, and face
+clustering is catalog-side with a stable 0.57 cosine threshold. Still unqualified: the full 13.7k
+index, labelled identity/relevance quality, GPU/NPU parity and speed (CPU only), an unlocked UI walk,
+and full tests/lint/benchmarks.

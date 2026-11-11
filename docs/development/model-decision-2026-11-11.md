@@ -96,10 +96,22 @@ Use the immutable versioned path, not `/latest/`:
    - Record `Build.SOC_MODEL`; Tensor SDK also targets G6, so key any NPU artifact on the reported
      SoC rather than the marketing name.
 
+## Verified on device (11 November 2026)
+
+- All four packs (search, objects, people, text) downloaded, SHA-verified and `.ok`-marked on the
+  Pixel 11 Pro.
+- RF-DETR opened with the documented split tensors and produced real labels; PP-OCRv6 produced
+  searchable text; YuNet+ArcFace produced real face observations and people. The catalog ended the
+  partial run with 1,099 object rows over 726 photos, 49 text rows, 212 faces and 10 people.
+- Corpus limitation discovered: buffalo_s identities had to be read little-endian across the
+  process boundary; before that fix the catalog saw near-orthogonal vectors.
+
 ## Not yet verified
 
 - Real latency and delegate placement on **this** Pixel 11 Pro for RF-DETR and PP-OCRv6.
 - PowerVR parity for RF-DETR fp16 and PP-OCRv6 FP32.
 - Whether the September 2025 Pixel OpenCL cold-init regression is gone on this OS build.
+- Full-library accuracy/relevance and labelled identity quality; all results above are a partial
+  index.
 - Google Tensor NPU is AOT-only (Tensor SDK beta); do not plan around a JIT NPU path. CPU/GPU with
   an honest degraded state is the supported story.

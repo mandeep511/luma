@@ -27,6 +27,10 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - `ViewerWindow` is an immutable, bounded slice of the collection: at most 240 items, loaded 24 at a time, keyed by media id.
 - `ViewerMotion` holds the open/close progress, dismiss drag, predictive back and chrome alpha. `ViewerZoomState` is per page. `ViewerDetailsProgress` is the sheet's `p`.
 - `details/DetailsMapper.kt` is a pure mapping from repository facts to the sheet model, and `DetailsCopy` writes every sentence.
+- **Things and text** come from the catalog, not fixtures: `CatalogMediaDetailsRepository` joins
+  `media_objects` and `media_text` on the media row's current revision, so the sheet only shows
+  labels and OCR the photo really has right now. `OcrEvidence` marks card/email/phone-like
+  substrings for the cautious note; nothing is redacted or hidden automatically.
 - **Understand this photo now** (`DetailsActions.understandNow`) is whole-image understanding, not face analysis. `ViewerViewModel` owns `PhotoUnderstandingController`, which asks `MlGateway.understandImage` for one `IndexSpace.Visual` item at the supported viewport (C1) priority. It never reads the People/faces switch: understanding works with face grouping off. The sheet renders `Idle / Queued / Working / Done / Failed(reason) / NeedsConsent / NeedsModel`. Queueing is never "understood"; `Done` appears only when `MlGateway.observeImageIndexed` sees the committed `model:revision` identity in the catalog.
 - The settled-photo callback cancels the previous photo's observation. Swiping, leaving the viewer or revoking understanding consent stops observation; a durable plan already in the ledger is not deleted, and its eventual completion can only appear when that photo is observed again.
 - `NeedsConsent` / `NeedsModel` show a snackbar with **Open AI settings** and an inline chip in the People panel. `:app` pushes `SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")` over the Viewer entry; Back restores the same entry and the settled photo (`pager.currentId`), not the route's opening id.

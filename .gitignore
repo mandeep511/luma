@@ -56,3 +56,6 @@ ml/.venv/
 ml/models/
 ml/out/
 ml/data/
+
+# Host-local device evidence (DB pulls, dumps); durable facts live in docs
+/validation/

@@ -62,12 +62,13 @@ Depends: integrated shared setup/runtime image-task contract; coordinate AI-01 o
 
 ### AI-03 — Real pinned download/load/retrieval qualification
 
-**Status 11 Nov: in progress, major blockers cleared.** The pinned EmbeddingGemma pack is verified
-on disk; after fixing the FGS type, start order, DAG availability, load admission, lane bans and
-duty budget, CPU inference produced **42+ embedded/committed images** in one run. Remaining: full
-13.7k index, real text-search result/source evidence, GPU/AI Core probe and speed, notification +
-in-app progress, model management, full device matrix and performance. Do not claim qualification
-from 42 of 13,779.
+**Status 11 Nov: object/text/people retrieval is real on a partial index; full-library qualification
+pending.** All packs verified on device. Same-session evidence: 1,831 visual vectors; 1,099 object
+rows over 726 photos; 49 OCR text rows (110 `ocr.latin` pages); 212 faces and 10 people. Objects now
+return real labels with Thing evidence, Documents has a real has-text scope, and People groups across
+photos. Remaining: the full 13.7k index, labelled identity/relevance quality, GPU/AI Core parity and
+speed, in-app progress, the full device matrix and performance. Numbers are partial; do not claim
+full-library qualification.
 
 Depends: AI-01 and integrated runtime/vector pipeline; AI-02 supplies per-image entry. Own qualification fixtures/reports and separately declared bounded pack/runtime/catalog/search fixes.
 
@@ -102,13 +103,16 @@ completion.
 
 ### MODELS-01 — Model management and accelerator choice
 
-**Status 11 Nov: accelerator probe built; CPU default; management UI still read-only.**
+**Status 11 Nov: implemented and device-verified; CPU default remains.** Every catalog pack
+(search, objects, people, text, editing) is a real row with NotDownloaded/Queued/Downloading/
+Verifying/Downloaded/Loaded/UpdateAvailable/Failed/Unavailable, bytes and progress, plus download,
+retry, cancel, remove, verify/repair, reinstall and shadow update. All four shipped packs were
+downloaded and verified on the Pixel; the readiness card links to Models on this phone. The
 `EmbeddingBackendResolver` reads the `.litertlm` header and GPU/NPU support, maps lanes and retries
-CPU on init/invoke failure. The pinned model declares GPU text support but real image work made no
+CPU on init/invoke failure; the pinned model declares GPU text support but real image work made no
 progress on GPU, so the persisted default is CPU and Auto/GPU/NPU remain explicit experiments.
-`litert-gpu` is still missing from the module. Add real download/remove/update/reinstall for every
-pack and a reachable "Models on this phone" entry. Objects/Text/People packs are chosen and pinned
-in [the model decision](development/model-decision-2026-11-11.md); build-out slices are in
+`litert-gpu` is still missing from the module. Pins are in
+[the model decision](development/model-decision-2026-11-11.md); results are in
 [ai-buildout-2026-11-11.md](development/ai-buildout-2026-11-11.md).
 
 ### SET-02 — Settings Library and About adapters

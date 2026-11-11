@@ -26,23 +26,23 @@ Walk the person's actual task before coding: what are they trying to do, where w
 
 - Checkout: `C:/Projects/android-stuff/gallery-app/app`. Device: **Pixel 11 Pro, Android API 37,
   arm64-v8a**, 13,779-photo library, package `app.luma.gallery.debug`.
-- Source: `HEAD d8c3b28` plus the late-11-November working set (background understanding,
-  visibility/screen signals, accelerator probe with CPU default, notification/permission, debug
-  triggers). The saved integration baseline is committed through `1a1d500`; feature groups
-  `48349ce`, `7817241`, `beab4ed`, `9c92389`; docs `7b20d22`, `2c660f0`, `d8c3b28`.
-- **Working on device now:** Settings AI/readiness (real), Explore→Collections (correct tab), Viewer
-  "Understand this photo now" (wired), Changed-settings layout (no clipping), Coverage sheet
-  (differentiated + keyboard collapses), Back transition (slide, no centre shrink).
-- **Background understanding works:** the runtime now receives `AppVisible`/`ScreenOn`, so a
-  WorkManager/ScreenOff window leaves `Still`; background C3 gets the 15 s bulk cap. Device evidence:
-  `EmbedImage done 819..837` while hidden, and the notification showed `829 of 13,779 · Continues
-  while you're away.` with `android.progress=829/13779`.
-- **Indexing:** the pinned EmbeddingGemma pack loads on CPU and commits vectors; Visual done is
-  rising. CPU is the default because the declared GPU text path made no real progress.
-- **Not done:** full 13.7k index; object/text/people end-to-end (models chosen, slices in
-  [ai-buildout](docs/development/ai-buildout-2026-11-11.md)); text-search result qualification;
-  model management; in-app progress bar; permission dialog exercised by a real tap; full test/lint;
-  benchmarks.
+- Source: `HEAD 6d1a227` (docs commit follows) on top of `7985298`; the AI wave is committed in
+  `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI) and `6d1a227` (model management). The
+  saved integration baseline is committed through `1a1d500`; feature groups `48349ce`, `7817241`,
+  `beab4ed`, `9c92389`; notification `50dfdab`; docs `7b20d22`, `2c660f0`, `d8c3b28`, `7985298`.
+- **Working on device now:** Settings AI/readiness and real model management, Explore→Collections,
+  Things and Documents, Viewer "Understand this photo now", OCR text, object chips, People grouping,
+  background progress notification, Changed-settings layout, Coverage sheet, Back transition.
+- **Background understanding works:** the runtime receives `AppVisible`/`ScreenOn`, background C3
+  gets the 15 s bulk cap, and the `understanding` notification updates while Gallery is hidden.
+- **AI results are real (partial index):** all four packs verified; `media_vectors` 1,831,
+  `media_objects` 1,099 rows over 726 photos, `media_text` 49, `faces` 212, `persons` 10. RF-DETR
+  opened its split tensors; PP-OCRv6 produced searchable text; face identities cluster after the
+  little-endian transport fix (max cosine 0.785).
+- **Not done:** full 13.7k index; object/text/people relevance and identity quality (no labelled
+  set); in-app progress bar; GPU/NPU (`litert-gpu` still missing); a real permission-dialog tap; an
+  unlocked UI walk of Things/Documents/People; full suite/lint; benchmarks. Four known
+  `ConductorSimulationTest` failures remain.
 
 ## What was fixed (do not regress)
 
@@ -64,23 +64,30 @@ Walk the person's actual task before coding: what are they trying to do, where w
     cold first sample must not veto the rest of the index.
 13. Background indexing posts a normal ongoing notification (not an FGS) only while the app is not
     visible, and never if the user declined notification permission.
+14. Face identity floats cross the process boundary as float32 **little-endian**; read them with an
+    explicit `ByteOrder.LITTLE_ENDIAN`. The default big-endian read silently made every identity
+    near-orthogonal.
+15. Cluster a whole delivered face batch against bounded seeds; per-photo clustering creates one
+    cluster per face. Preserve runtime-supplied cluster keys and honor must/cannot-link constraints.
+16. `refreshModels()` must reconcile missing dependent rows even when the node set did not change
+    (purge, restore, model-version change), and the DAG must rebuild when a pack arrives or leaves.
+17. Never record a skip as a result. Coverage, search and People read committed rows only.
 
 ## Work next, in parallel where independent
 
-1. **Build the AI slices** in [ai-buildout](docs/development/ai-buildout-2026-11-11.md): OCR first
-   (Documents + snippets), then RF-DETR objects (Things + evidence), then People (pack, face
-   transport/clustering), with the pinned models in
-   [model-decision](docs/development/model-decision-2026-11-11.md).
-2. **Model management**: download/remove/update/reinstall for search/people/text/editing packs with
-   real states, progress and a reachable entry. Nothing is "Unavailable" merely because it is not
-   installed.
+1. **Drain and qualify the index**: let visual/object/text/face work finish, then search real object,
+   text and people queries; open results; verify evidence and return; record counts and limits.
+2. **People quality**: build a small labelled face set, validate the 0.57 threshold, then exercise
+   naming, review, merge/split, "This is me" and revocation. Never auto-name.
 3. **In-app progress bar** on All/Settings: leaf-only, ≤4 Hz, real done/total/wait reasons. The
-   background notification is done.
-4. **Qualify the journey**: let the index run, search for real object/text/people queries, open
-   results, verify evidence and return; measure time/memory/thermal.
+   background notification and per-pack progress are done.
+4. **Accelerator**: add `litert-gpu`, then measure RF-DETR/PP-OCRv6/EmbeddingGemma GPU vs CPU on
+   PowerVR with a bounded parity gate. CPU stays the default until that passes.
 5. **Tests/lint** on a frozen tree: `assembleDebug testDebugUnitTest :app:lintDebug`; note the four
    known `ConductorSimulationTest` failures and rerun the focused suites after each slice.
-6. **Commit** the slices and update project state, roadmap, ledger and this handoff.
+6. **UI walk on an unlocked device**: Things, Documents, Viewer text/objects, People states, and the
+   real notification-permission dialog.
+7. **Commit** and update project state, roadmap, ledger and this handoff.
 
 ## Device automation
 
@@ -91,12 +98,19 @@ adb -s <serial> shell am broadcast -a app.luma.debug.FINISH_NOW -p app.luma.gall
 adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_STATE -p app.luma.gallery.debug
 adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_BACKGROUND -p app.luma.gallery.debug
 adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_WORKER -p app.luma.gallery.debug
+adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_PLAN -p app.luma.gallery.debug
+adb -s <serial> shell am broadcast -a app.luma.debug.SET_AI -p app.luma.gallery.debug --ez understanding true --ez read_text true --ez faces true
+adb -s <serial> shell am broadcast -a app.luma.debug.DOWNLOAD_PACK -p app.luma.gallery.debug --es pack text
+adb -s <serial> shell am broadcast -a app.luma.debug.RESET_PACK -p app.luma.gallery.debug --es pack people
 adb -s <serial> logcat -s LumaIndex
 ```
 
 `INDEX_BACKGROUND` enqueues a plain one-time `IndexWorker` (the real background path); `INDEX_WORKER`
-uses the expedited helper. Background analysis only proceeds after the app is actually hidden; press
-HOME and wait for `mode=Background|ScreenOff`.
+uses the expedited helper. `SET_AI` writes the three consents and enqueues a library plan; add
+`--ez purge_faces true` to clear face data before a clean re-embed. `DOWNLOAD_PACK`/`RESET_PACK`
+drive the real model-pack path (pack ids: `search`, `objects`, `people`, `text`, `editing`).
+Background analysis only proceeds after the app is actually hidden; press HOME and wait for
+`mode=Background|ScreenOff`.
 
 It is not present in release builds. Navigation 3 restores the last overlay on cold start, so
 coordinate taps are unreliable; reset to a known screen or use the debug hook.

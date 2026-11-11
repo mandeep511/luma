@@ -6,9 +6,9 @@ AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-searc
 ## 2. Entry points
 | API | File |
 |---|---|
-| `SearchRoute`, `SearchQueryRoute(text)`, `FindSimilarRoute(mediaId, l,t,r,b)`, `ExploreRoute` | `SearchNavigation.kt` |
-| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin)`, `ExploreScreen(onOpenSpace, dock)` | `SearchNavigation.kt` |
-| `SearchViewModel`, `ExploreViewModel` | `SearchViewModels.kt` |
+| `SearchRoute`, `SearchQueryRoute(text)`, `DocumentsRoute`, `ThingsRoute`, `FindSimilarRoute(mediaId, l,t,r,b)`, `ExploreRoute` | `SearchNavigation.kt` |
+| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin)`, `DocumentsScreen`, `ThingsScreen`, `ExploreScreen(onOpenSpace, dock)` | `SearchNavigation.kt` |
+| `SearchViewModel`, `ExploreViewModel`, `ThingsViewModel` | `SearchViewModels.kt` |
 | `SearchController`, `SearchEntry`, `SearchMode` (testable state, no Android) | `state/SearchController.kt` |
 | `SearchOrigin` (dock circle bounds), `SearchContent` (stateless, for tests) | `ui/SearchContent.kt` |
 | `ExploreController`, `ExploreContent` | `explore/` |
@@ -44,6 +44,10 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 | Per-space coverage from one repository stream | Visual/Text/People each read their own `SearchSpaceCoverage` (counts, queue depth, model presence, consent) instead of one aggregate repeated three times | Three ad-hoc counts in the sheet |
 | A skip is never a result | `indexed`/`understood` counts committed results only; scheduling completeness may include intentional skips | Counting `Skipped` as done (the 10 November bug) |
 | Explore lives here | contracts.md: "until it gets its own module" | A new module now |
+| Object labels are a literal search path beside FTS | `media_objects` is an indexed table; a query whose text equals a label the photo has returns it immediately with `SearchEvidence.Thing`, and semantic hits still append unchanged | A second FTS column, which would mix "dog" with OCR text and could match labels the photo does not have |
+| Documents is `SearchScope(hasText = true)`, not a query string | The old `SearchQueryRoute("Documents")` searched for the literal word; the scope joins `media_text` for the current revision and ≥40 characters | A hidden text query or a fake collection |
+| Things is a real space | Labels are counted per photo, previewed, and open their photos through a normal object search | A dead card or an "Unavailable" row |
+| A changed revision invalidates text and objects in SQL | `media_analysis_revision` deletes both and clears `media_fts.ocr`, so a changed file never answers with its old contents while re-analysis runs | Waiting for the next result page to overwrite |
 
 ## 5. Performance contracts
 - **Keystroke:** recomposes `QueryField` and, when suggestions change, `ScopeRow`. Never the screen, the grid or cells. Test: `SearchRecompositionTest`.
@@ -56,6 +60,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 ## 6. How to extend
 - **A scope chip (for example Place):** add the field to `SearchScope` (core model), a setter in `SearchController`, an `item(key=…)` in `ScopeRow`, a section in `FiltersSheet`, and handling in `SearchController.merge`.
 - **An evidence kind:** add the `SearchEvidence` subtype (core model), a branch in `EvidenceRow` (`ui/EvidenceSheet.kt`) and a string.
+- **A new literal catalog path:** add a narrow DAO query next to `ObjectDao.hits`, a `SearchEngine` method that builds scope SQL with `ScopeSql.build`, and merge it into the `Coarse` phase in `CatalogSearchRepository.search` so it lands with the other catalog facts.
 - **A reformulation rule:** add a `ReformulationKind` and its logic in `Reformulator.candidates`, a label in `reformulationLabel`, then extend `ReformulatorTest`.
 - **An Explore space kind:** add it to `ExploreSpaceKind`, then update `kindTitle`, `kindSupporting`, `kindIcon` and the preview branch in `SpaceCard`, `ExploreRow.isFullWidth` if it's wide, and the `onOpenSpace` mapping in `:app`. Collections (and its empty-space setup) maps to `FoldersRoute(FoldersScope.Collections)` pushed above Explore, never to the physical Folders tab.
 - **A status line state (Paused, Downloading):** add a `CoverageLine` case, map it in `CoverageStatus`, and add the [first-run.md §9.4](../design/first-run.md) copy.

@@ -23,7 +23,7 @@ Tables by area (entities in `model/`):
 | Catalog | `media`, `sources`, `date_buckets`, `folders`, `folder_prefs`, `media_fts` (FTS5) |
 | Library | `collections`, `collection_members`, `favorites`, `trash`, `move_ops`, `move_items` |
 | Details | `media_metadata` (EXIF cache per revision), `media_overrides`, `edit_recipes`, `ai_provenance`, `generated_renders` |
-| Search | `media_text` (OCR), `media_vectors`, `vector_spaces`, `search_recent`, `explore_spaces`, `kv_state` |
+| Search | `media_text` (OCR, stamped with the source revision), `media_objects` (COCO labels per revision), `media_vectors`, `vector_spaces`, `search_recent`, `explore_spaces`, `kv_state` |
 | People | `persons`, `faces`, `face_clusters`, `face_constraints` |
 | Wardrobe | `cutouts`, `wardrobe_items`, `wardrobe_views`, `garment_observations`, `wardrobe_scans`, `outfits`, `outfit_pieces`, `outfit_previews`, `reference_photos` |
 
@@ -72,7 +72,9 @@ collection_members INSERT/DELETE ─▶ collections.item_count
   Build to export `schemas/.../<n+1>.json` and commit it.
 - **Change a trigger:** edit `CatalogTriggers.statements`, keep the name in `names`, and drop it
   in the next migration (`CatalogTriggers.dropAll`), because `IF NOT EXISTS` keeps the old body.
-- **New side table keyed by media:** add a `DELETE` to `media_cascade_delete`.
+- **New side table keyed by media:** add a `DELETE` to `media_cascade_delete`. If the row is
+  derived from the file's contents, also delete it from `media_analysis_revision` (a revision change
+  invalidates it in the same transaction) and stamp the row with the revision it describes.
 - **New page query:** row-value keyset over an index whose prefix matches the filter. Assert the
   plan in a test (`TimelineQueriesTest.queryPlan`).
 
@@ -81,8 +83,10 @@ collection_members INSERT/DELETE ─▶ collections.item_count
 Convention plugin `luma.android.room` (KSP Room compiler, schema dir `core/database/schemas`).
 
 ## 8. Gotchas & TODOs
-- `2.json` is generated on the next build (not committed yet). The 1→2 migration DDL was written
-  by hand: verify it against `2.json` and add a `MigrationTestHelper` test.
+- `1.json` and `2.json` were exported by the Room compiler. `3.json` (object labels, OCR revision)
+  was written by hand because the runtime change landed without a build: its entity/index DDL is
+  authoritative and matches `Migrations.MIGRATION_2_3`; the compiler rewrites the file (including
+  the identity hash) on the next build. Run `CatalogMigrationTest` against it before shipping.
 - Room `@Update` rewrites every column. That fires `UPDATE OF` triggers, so every trigger has
   a `WHEN` that tests real changes.
 - `kv_state.key` and `cutouts.key` are keywords; quote them with backticks in SQL.

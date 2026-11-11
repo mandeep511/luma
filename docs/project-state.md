@@ -37,10 +37,24 @@ probe defaults to CPU because GPU text declared support but made no real progres
 opt-in. A model decision (RF-DETR Nano for objects, PP-OCRv6 Small for text, keep YuNet/ArcFace) and
 the [AI build-out contract](development/ai-buildout-2026-11-11.md) are recorded for the next slices.
 
-**Known truth gaps at the end of the pass:** Objects is correctly "Unavailable" because
-`yolo26n_float16.tflite` is unpinned/unhosted; People needs its pack; background indexing has no
-visible notification yet; model management is read-only; the full suite/lint was not rerun after
-the session changes.
+**AI build-out (late 11 November):** OCR, objects, People and model management are now real on
+device, not contracts. All four packs (search, objects, people, text) were downloaded and verified
+on the Pixel 11 Pro; RF-DETR opened with the expected split tensors and wrote object labels;
+PP-OCRv6 wrote searchable text; face results flow to the catalog and cluster. Same-session catalog
+evidence: **1,831 `media_vectors`; 1,099 `media_objects` rows over 726 photos; 49 `media_text` rows;
+212 `faces`; 10 `persons`; 135 `face_clusters`**, with the index still partial and running. A real
+bug was found and fixed: the runtime's little-endian float identities were decoded big-endian by
+the catalog, which made every face near-orthogonal (max cosine 0.16); after the fix max cosine is
+0.785 and the shipped clustering produced 10 unnamed people. Model management now lists every pack
+with real download/cancel/remove/verify/reinstall/update and shadow promotion.
+
+**Known truth gaps at the end of the pass:** the index is partial (about 1.8k of 13.8k visual; 726
+photos with objects; 110 OCR pages; 58 face pages), so full-library search/object/text/people
+quality is not qualified; People identity/naming/merge/split was not verified visually; RF-DETR and
+PP-OCRv6 run on CPU with no GPU/NPU or PowerVR parity claim; the device stayed locked, so the new
+Things/Documents/People screens are covered by tests and DB evidence rather than taps; the
+notification permission dialog was granted via adb rather than tapped; full tests/lint and
+benchmarks remain open.
 
 ## Start here
 
