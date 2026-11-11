@@ -351,7 +351,7 @@
     { k: "ai.model_downloads", l: "Download models", t: "seg", d: "wifi",
       o: [["wifi", "Wi-Fi only"], ["any", "Any network"]], syn: ["mobile data", "cellular", "download"],
       from: ["Model download prompt > Change"] },
-    { k: "ai.models", l: "Models on this phone", t: "link", link: "ai.models", sub: "5 models · 431 MB", syn: ["embeddinggemma", "yolo", "ocr model"] },
+    { k: "ai.models", l: "Models on this phone", t: "link", link: "ai.models", syn: ["embeddinggemma", "yolo", "ocr model", "rfdetr", "pp-ocr"] },
     { k: "ai.models_list", l: "Models", t: "block" },
 
     /* Wardrobe */

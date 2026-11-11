@@ -5,7 +5,10 @@ import app.luma.app.ai.SearchSetupCoordinator
 import app.luma.core.data.api.IndexingControl
 import app.luma.core.data.api.IndexingStatusSource
 import app.luma.core.data.api.PeopleRepository
-import app.luma.core.ml.api.Ml
+import app.luma.core.ml.client.MlClient
+import app.luma.core.ml.client.MlConnection
+import app.luma.core.ml.client.MlProcessMode
+import app.luma.core.ml.service.MlHost
 import app.luma.core.preferences.SecretStore
 import app.luma.core.preferences.SettingsStore
 import app.luma.feature.settings.SettingsEnvironment
@@ -22,8 +25,8 @@ import kotlinx.coroutines.CoroutineScope
  * until those adapters are owned separately.
  *
  * `SettingsViewModel` receives this through [SettingsEnvironmentFactory]; the feature never depends
- * on `:app`. The monitor reads disk, WorkManager and the ML runtime; it never downloads, hashes,
- * loads or warms a model.
+ * on `:app`. The monitor reads disk, WorkManager and the ML runtime; it hashes only for an explicit
+ * Check action and never warms or auto-downloads a model.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -35,13 +38,27 @@ class AppSettingsEnvironmentFactory(
     private val indexing: IndexingStatusSource,
     private val control: IndexingControl,
     private val people: PeopleRepository,
-    private val ml: Ml,
+    private val ml: MlConnection,
     private val coordinator: SearchSetupCoordinator,
 ) : SettingsEnvironmentFactory {
     private val appContext = context.applicationContext
 
     override fun create(scope: CoroutineScope): SettingsEnvironment {
-        val models = SearchPackMonitor(appContext, ml, scope)
+        val models =
+            ModelPackMonitor(
+                appContext,
+                ml,
+                scope,
+                refreshRuntime = {
+                    val client = ml as? MlClient
+                    if (client != null) client.refreshModels()
+                    else if (MlProcessMode.inProcess(appContext)) {
+                        // Single-process debug fallback: refresh the host directly. The normal
+                        // AIDL client path above is the production behaviour.
+                        MlHost.get(appContext).refreshModels()
+                    }
+                },
+            )
         return SettingsEnvironment(
             store = settings,
             secrets = secrets,

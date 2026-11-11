@@ -27,6 +27,7 @@ import app.luma.core.ml.client.AssetRefResolver
 import app.luma.core.ml.client.MlClient
 import app.luma.core.ml.models.DownloadResult
 import app.luma.core.ml.models.ModelCatalog
+import app.luma.core.ml.models.ModelPack
 import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.service.MlNotifications
 import app.luma.core.model.WaitReason
@@ -222,6 +223,9 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 /**
  * Model pack download (section 9): unmetered by default, resumable, SHA-256 verified, atomic.
  *
+ * Updates (`KEY_SHADOW`) download into a shadow directory and only replace the live pack after
+ * every pinned file verifies, so a working model is never lost mid-update.
+ *
  * TODO(notifications.md 5.2): run as a user-initiated data transfer job with the download
  *   notification; plain WorkManager has no UIDT support yet.
  */
@@ -230,11 +234,24 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
     override suspend fun doWork(): Result {
         val packId = inputData.getString(KEY_PACK) ?: return Result.failure()
         val pack = ModelCatalog.packs.firstOrNull { it.id == packId } ?: return Result.failure()
-        val manager = ModelPackManager(File(applicationContext.filesDir, "models"))
-        val r =
+        val shadow = inputData.getBoolean(KEY_SHADOW, false)
+        val liveRoot = File(applicationContext.filesDir, MODELS_DIR)
+        val root = if (shadow) File(applicationContext.filesDir, SHADOW_DIR) else liveRoot
+        val manager = ModelPackManager(root)
+        var r: DownloadResult =
             manager.download(pack) { done, total ->
                 setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to total))
             }
+        if (r == DownloadResult.Done && shadow) {
+            // The shadow pack verified; publish it over the live copy. Until this line the old
+            // model stays loadable, and a failed download never touches it.
+            val live = ModelPackManager(liveRoot)
+            if (promoteVerifiedPack(manager, live, pack)) {
+                manager.delete(pack)
+            } else {
+                r = DownloadResult.Network(0, "update could not replace the old files")
+            }
+        }
         val client = MlClient(applicationContext, AssetRefResolver.None)
         client.connect()
         try {
@@ -260,28 +277,88 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
         const val KEY_TOTAL = "total"
         const val KEY_NEEDED = "needed"
         const val KEY_AVAILABLE = "available"
+        const val KEY_SHADOW = "shadow"
 
-        fun request(packId: String, allowMetered: Boolean = false): OneTimeWorkRequest =
-            OneTimeWorkRequestBuilder<ModelDownloadWorker>()
-                .setInputData(Data.Builder().putString(KEY_PACK, packId).build())
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiredNetworkType(
-                            if (allowMetered) NetworkType.CONNECTED else NetworkType.UNMETERED
-                        )
-                        .setRequiresStorageNotLow(true)
-                        .build()
-                )
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                .build()
+        /** Tag on shadow-update work so a network-policy change keeps the update semantics. */
+        const val TAG_SHADOW = "model-shadow"
+
+        /** Live packs. `models-next` is the update shadow, never read by the runtime. */
+        const val MODELS_DIR = "models"
+        const val SHADOW_DIR = "models-next"
+
+        /** One unique work name per pack: progress and cancellation cannot cross packs. */
+        fun uniqueWork(packId: String): String = "luma-model-$packId"
+
+        fun request(
+            packId: String,
+            allowMetered: Boolean = false,
+            shadow: Boolean = false,
+        ): OneTimeWorkRequest {
+            val builder =
+                OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+                    .setInputData(
+                        Data.Builder()
+                            .putString(KEY_PACK, packId)
+                            .putBoolean(KEY_SHADOW, shadow)
+                            .build()
+                    )
+                    .setConstraints(
+                        Constraints.Builder()
+                            .setRequiredNetworkType(
+                                if (allowMetered) NetworkType.CONNECTED else NetworkType.UNMETERED
+                            )
+                            .setRequiresStorageNotLow(true)
+                            .build()
+                    )
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            if (shadow) builder.addTag(TAG_SHADOW)
+            return builder.build()
+        }
 
         /** The Operation acknowledges the WorkManager database commit, not a coroutine launch. */
         fun enqueue(context: Context, packId: String, allowMetered: Boolean = false): Operation =
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(
-                    "luma-model-$packId",
+                    uniqueWork(packId),
                     ExistingWorkPolicy.KEEP,
                     request(packId, allowMetered),
                 )
     }
+}
+
+/**
+ * Moves every pinned file from a verified shadow pack into the live pack. Called only after
+ * `shadow.isVerified(pack)`, so the previous working model is untouched while bytes download.
+ * Marker writes are repaired from the already-verified hash. Returns whether the live pack verifies.
+ */
+internal fun promoteVerifiedPack(
+    shadow: ModelPackManager,
+    live: ModelPackManager,
+    pack: ModelPack,
+): Boolean {
+    val pinned = pack.files.filter { it.pinned }
+    if (pinned.isEmpty() || !shadow.isVerified(pack)) return false
+    for (artifact in pinned) {
+        val src = shadow.fileFor(artifact)
+        val dst = live.fileFor(artifact)
+        val srcMarker = File(src.parentFile, src.name + ".ok")
+        val dstMarker = File(dst.parentFile, dst.name + ".ok")
+        dst.parentFile?.mkdirs()
+        if (dst.exists() && !dst.delete()) return false
+        if (!src.renameTo(dst)) return false
+        if (dstMarker.exists()) dstMarker.delete()
+        if (!srcMarker.renameTo(dstMarker)) {
+            // A rename can fail across a stale marker; the hash was just verified, so rewrite it.
+            if (dstMarker.parentFile?.let { !it.exists() && !it.mkdirs() } == true) return false
+            if (runCatching { dstMarker.writeText(artifact.sha256) }.isFailure) return false
+            srcMarker.delete()
+        }
+    }
+    // Remove old artifacts and resumable parts from the previous revision.
+    val dir = live.fileFor(pinned.first()).parentFile
+    val expected = pinned.flatMap { listOf(it.name, it.name + ".ok") }.toSet()
+    dir?.listFiles()?.forEach { stale ->
+        if (stale.name !in expected) stale.delete()
+    }
+    return live.isVerified(pack)
 }

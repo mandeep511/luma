@@ -1,10 +1,10 @@
 package app.luma.feature.settings.ai
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -24,6 +24,7 @@ import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
 import app.luma.designsystem.component.LumaButtonStyle
+import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaProgressRing
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaTheme
@@ -110,7 +111,8 @@ fun readinessProgress(enabled: Boolean, f: IndexingFacts): Float =
 
 /**
  * `LumaReadinessHeader`: 56dp ring plus a state sentence. The ring reads progress in draw only; the
- * three text leaves read the sampled facts themselves, so nothing above them recomposes.
+ * three text leaves read the sampled facts themselves, so nothing above them recomposes. The link
+ * makes model management reachable from the exact card that reports a missing model.
  */
 @OptIn(FlowPreview::class)
 private fun sampledIndexing(c: SettingsController, periodMillis: Long): StateFlow<IndexingFacts> =
@@ -124,8 +126,8 @@ private fun ReadinessHeader(c: SettingsController) {
     val facts = remember(c) { sampledIndexing(c, 250) }.collectAsStateWithLifecycle()
     val enabled = c.state(SettingKeys.AiUnderstandEnabled)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         LumaProgressRing(
             progress = { readinessProgress(enabled.value, facts.value) },
@@ -137,6 +139,11 @@ private fun ReadinessHeader(c: SettingsController) {
             ReadyTitle(enabled, facts)
             DoneCount(enabled, facts)
             StateLine(enabled, facts)
+            LumaLinkButton(
+                "Models on this phone",
+                onClick = { c.open("ai.models") },
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }
@@ -338,57 +345,98 @@ private fun DeleteFacesRow(
 
 // ---- Models -----------------------------------------------------------------------------------
 
+@OptIn(FlowPreview::class)
+private fun sampledModels(c: SettingsController) =
+    c.env.ai.models.sample(250).distinctUntilChanged()
+
 @Composable
 private fun ModelsList(c: SettingsController) {
-    val models by c.env.ai.models.collectAsStateWithLifecycle()
+    val models by
+        remember(c) { sampledModels(c) }.collectAsStateWithLifecycle(c.env.ai.models.value)
     Column {
         models.forEach { m ->
             key(m.id) {
-                val detail = m.detail
-                val belowContent: (@Composable () -> Unit)? =
-                    if (detail == null) null
-                    else {
-                        { SettingsFootnote(detail, error = m.state == ModelState.Failed) }
-                    }
-                SettingRow(
-                    m.name,
-                    staticSubtitle = m.role,
-                    role = null,
-                    trailing = { ModelTrailing(m) },
-                    below = belowContent,
+                ModelItem(m, c)
+            }
+        }
+        SettingsFootnote(
+            "Downloads use Wi-Fi unless you allow mobile data. Search downloads its own pack " +
+                "when understanding is on.",
+            Modifier.padding(top = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun ModelItem(m: ModelRow, c: SettingsController) {
+    val detail = m.detail
+    SettingRow(
+        m.name,
+        staticSubtitle = m.role,
+        role = null,
+        trailing = { ModelTrailing(m) },
+        below = {
+            Column {
+                if (detail != null) {
+                    SettingsFootnote(detail, error = m.state == ModelState.Failed)
+                }
+                SettingsFootnote(modelBytesLine(m))
+                if (m.actions.isNotEmpty()) ModelActionRow(m, c)
+            }
+        },
+    )
+}
+
+@Composable
+private fun ModelActionRow(m: ModelRow, c: SettingsController) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        m.actions.forEach { action ->
+            key(action) {
+                LumaButton(
+                    actionLabel(action),
+                    onClick = { requestAction(m, action, c) },
+                    style = LumaButtonStyle.Text,
+                    size = LumaButtonSize.Compact,
                 )
             }
         }
-        val retryable =
-            models.any {
-                it.state == ModelState.NotDownloaded || it.state == ModelState.Failed
+    }
+}
+
+private fun requestAction(m: ModelRow, action: ModelAction, c: SettingsController) {
+    when (action) {
+        ModelAction.Remove ->
+            c.confirm(
+                title = "Remove ${m.name}?",
+                body =
+                    "Its files are deleted from this phone. Features that need it pause until it " +
+                        "is downloaded again.",
+                confirmLabel = "Remove",
+            ) {
+                runAction(m, action, c)
             }
-        if (retryable) {
-            Spacer(Modifier.height(8.dp))
-            LumaButton(
-                "Download missing models",
-                onClick = {
-                    c.scope.launch {
-                        val text =
-                            when (val r = c.env.ai.downloadMissingModels()) {
-                                ModelDownloadResult.Started ->
-                                    "Download started. It continues in the background."
-                                ModelDownloadResult.AlreadyComplete ->
-                                    "The search model is already on this phone."
-                                ModelDownloadResult.ConsentOff ->
-                                    "Turn on Understand my photos first. Downloads follow it."
-                                is ModelDownloadResult.Failed ->
-                                    "Couldn't start the download." +
-                                        (r.reason?.let { " $it" } ?: "")
-                            }
-                        c.message(text)
-                    }
-                },
-                style = LumaButtonStyle.Secondary,
-                size = LumaButtonSize.Compact,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
+        ModelAction.Reinstall ->
+            c.confirm(
+                title = "Reinstall ${m.name}?",
+                body =
+                    "The current files are deleted, then downloaded again. " +
+                        "This also clears a damaged copy.",
+                confirmLabel = "Reinstall",
+            ) {
+                runAction(m, action, c)
+            }
+        else -> runAction(m, action, c)
+    }
+}
+
+private fun runAction(m: ModelRow, action: ModelAction, c: SettingsController) {
+    c.scope.launch {
+        val result = c.env.ai.modelAction(m.id, action)
+        c.message(actionMessage(m, action, result))
     }
 }
 
@@ -406,6 +454,12 @@ private fun ModelTrailing(m: ModelRow) {
                     color = secondary,
                 )
             }
+        ModelState.Verifying ->
+            LumaText(
+                "Checking…",
+                style = LumaTheme.typography.caption,
+                color = secondary,
+            )
         ModelState.Failed ->
             LumaText("Failed", style = LumaTheme.typography.caption, color = LumaTheme.colors.error)
         else ->
@@ -414,7 +468,8 @@ private fun ModelTrailing(m: ModelRow) {
                     ModelState.Downloaded -> "On this phone"
                     ModelState.Loaded -> "In memory"
                     ModelState.Queued -> "Queued"
-                    ModelState.Retrying -> "Retrying"
+                    ModelState.Retrying -> "Trying again"
+                    ModelState.UpdateAvailable -> "Update ready"
                     ModelState.Unavailable -> "Unavailable"
                     else -> "Not downloaded"
                 },

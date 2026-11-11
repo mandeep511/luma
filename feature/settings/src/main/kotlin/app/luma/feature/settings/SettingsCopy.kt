@@ -245,9 +245,12 @@ object SettingsCopy {
                 }
             "ai.models" ->
                 c.env.ai.models.map { ms ->
-                    val downloadable = ms.filter { it.state != ModelState.Unavailable }
-                    "${plural(downloadable.size, "model")} · " +
-                        bytes(downloadable.sumOf { it.sizeBytes })
+                    val available = ms.filter { it.state != ModelState.Unavailable }
+                    if (ms.isEmpty()) "No models in this build"
+                    else
+                        "${plural(ms.size, "pack")} · " +
+                            "${bytes(available.sumOf { it.downloadedBytes })} of " +
+                            bytes(available.sumOf { it.totalBytes })
                 }
             "gen.activity" ->
                 combine(c.env.wardrobe.activity, f.spentCents) { rows, spent ->

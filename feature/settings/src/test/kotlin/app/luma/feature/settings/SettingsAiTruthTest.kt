@@ -10,15 +10,21 @@ import app.luma.core.preferences.InMemorySettingsSource
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
 import app.luma.core.preferences.SourceSettingsStore
+import app.luma.feature.settings.ai.ModelAction
+import app.luma.feature.settings.ai.ModelActionResult
+import app.luma.feature.settings.ai.ModelPackSpec
 import app.luma.feature.settings.ai.ModelState
-import app.luma.feature.settings.ai.SearchModelDisk
+import app.luma.feature.settings.ai.PackDisk
 import app.luma.feature.settings.ai.SearchWorkPhase
 import app.luma.feature.settings.ai.SearchWorkState
+import app.luma.feature.settings.ai.actionMessage
+import app.luma.feature.settings.ai.modelActions
+import app.luma.feature.settings.ai.modelBytesLine
+import app.luma.feature.settings.ai.modelPackRow
 import app.luma.feature.settings.ai.readinessCount
 import app.luma.feature.settings.ai.readinessProgress
 import app.luma.feature.settings.ai.readinessStateLine
 import app.luma.feature.settings.ai.readinessTitle
-import app.luma.feature.settings.ai.searchModelRows
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -148,68 +154,177 @@ class SettingsAiTruthTest {
         assertEquals(0f, readinessProgress(false, f))
     }
 
+    private val pack =
+        ModelPackSpec(
+            id = "test.pack",
+            name = "Test pack",
+            role = "Finds test things",
+            license = "MIT",
+            totalBytes = 1_000,
+            published = true,
+        )
+
+    private fun row(
+        disk: PackDisk = PackDisk(totalBytes = pack.totalBytes),
+        work: SearchWorkState = SearchWorkState(),
+        resident: Boolean = false,
+        verifying: Boolean = false,
+        spec: ModelPackSpec = pack,
+    ) = modelPackRow(spec, disk, work, resident, verifying)
+
     @Test
     fun verifiedDiskIsColdUntilResident() {
-        val disk = SearchModelDisk(verified = true, downloadedBytes = 387_710_976, totalBytes = 387_710_976)
-        val cold = searchModelRows(387_710_976, 5_500_000, disk, SearchWorkState(), resident = false)
-        assertEquals(ModelState.Downloaded, cold[0].state)
-        assertTrue(cold[0].detail!!.contains("Loads"))
-        val warm = searchModelRows(387_710_976, 5_500_000, disk, SearchWorkState(), resident = true)
-        assertEquals(ModelState.Loaded, warm[0].state)
+        val disk = PackDisk(verified = true, downloadedBytes = 1_000, totalBytes = 1_000)
+        val cold = row(disk)
+        assertEquals(ModelState.Downloaded, cold.state)
+        assertTrue(cold.detail!!.contains("Loads"))
+        val warm = row(disk, resident = true)
+        assertEquals(ModelState.Loaded, warm.state)
+        assertTrue(warm.detail!!.contains("memory"))
     }
 
     @Test
-    fun workStatesMapHonestly() {
-        fun row(work: SearchWorkState, disk: SearchModelDisk = SearchModelDisk()) =
-            searchModelRows(387_710_976, 5_500_000, disk, work, resident = false)[0]
+    fun queuedPartialAndRunningAreNeverDownloaded() {
+        assertEquals(ModelState.NotDownloaded, row().state)
 
-        assertEquals(ModelState.Queued, row(SearchWorkState(SearchWorkPhase.Enqueued)).state)
+        val queued = row(work = SearchWorkState(SearchWorkPhase.Enqueued))
+        assertEquals(ModelState.Queued, queued.state)
+        assertEquals("Waiting to start.", queued.detail)
+        // A queued row shows bytes already on disk, never completion.
+        assertTrue(modelBytesLine(queued).startsWith("0 B of 1 KB"))
+
+        val partial =
+            row(
+                disk = PackDisk(downloadedBytes = 400, totalBytes = 1_000),
+                work = SearchWorkState(SearchWorkPhase.Enqueued, unmetered = true),
+            )
+        assertEquals(ModelState.Queued, partial.state)
+        assertTrue(modelBytesLine(partial).startsWith("400 B of 1 KB"))
+
+        val running =
+            row(
+                work =
+                    SearchWorkState(
+                        SearchWorkPhase.Running,
+                        doneBytes = 500,
+                        totalBytes = 1_000,
+                        unmetered = true,
+                    )
+            )
+        assertEquals(ModelState.Downloading, running.state)
+        assertEquals(0.5f, running.progress)
+        assertEquals("Downloading on Wi-Fi.", running.detail)
+    }
+
+    @Test
+    fun blockedRetryVerifyingAndFailureKeepTheirReason() {
         assertEquals(
             // ENQUEUED alone never proves the Wi-Fi constraint is what is blocking.
-            "Waiting to start",
-            row(SearchWorkState(SearchWorkPhase.Enqueued, unmetered = true)).detail,
+            "Waiting to start.",
+            row(work = SearchWorkState(SearchWorkPhase.Enqueued, unmetered = true)).detail,
         )
         assertEquals(
-            ModelState.Queued,
-            row(SearchWorkState(SearchWorkPhase.Blocked, unmetered = true)).state,
-        )
-        assertEquals(
-            "Waiting for Wi-Fi",
-            row(SearchWorkState(SearchWorkPhase.Blocked, unmetered = true)).detail,
+            "Waiting for Wi-Fi.",
+            row(work = SearchWorkState(SearchWorkPhase.Blocked, unmetered = true)).detail,
         )
         assertEquals(
             ModelState.Retrying,
-            row(SearchWorkState(SearchWorkPhase.Retrying, attempt = 2)).state,
+            row(work = SearchWorkState(SearchWorkPhase.Retrying, attempt = 2)).state,
         )
-        val running =
-            row(SearchWorkState(SearchWorkPhase.Running, doneBytes = 50, totalBytes = 100))
-        assertEquals(ModelState.Downloading, running.state)
-        assertEquals(0.5f, running.progress)
+        assertEquals(ModelState.Verifying, row(verifying = true).state)
         val failed =
-            row(SearchWorkState(SearchWorkPhase.Failed, failure = "Needs 400 MB; 120 MB free."))
+            row(work = SearchWorkState(SearchWorkPhase.Failed, failure = "Needs 400 MB; 120 MB free."))
         assertEquals(ModelState.Failed, failed.state)
         assertEquals("Needs 400 MB; 120 MB free.", failed.detail)
-        val cancelled = row(SearchWorkState(SearchWorkPhase.Cancelled))
-        assertEquals(ModelState.NotDownloaded, cancelled.state)
-        assertEquals("Download cancelled", cancelled.detail)
-        val succeededUnverified = row(SearchWorkState(SearchWorkPhase.Succeeded))
-        assertEquals(ModelState.Failed, succeededUnverified.state)
-        assertEquals(ModelState.NotDownloaded, row(SearchWorkState()).state)
+        assertEquals(
+            "The download finished but didn't verify. Try again.",
+            row(work = SearchWorkState(SearchWorkPhase.Succeeded)).detail,
+        )
     }
 
     @Test
-    fun objectDetectorIsAlwaysUnavailable() {
-        val rows =
-            searchModelRows(
-                387_710_976,
-                5_500_000,
-                SearchModelDisk(verified = true),
-                SearchWorkState(),
-                resident = true,
+    fun cancelledIsNotDownloadedAndCanBeRetried() {
+        val cancelled = row(work = SearchWorkState(SearchWorkPhase.Cancelled))
+        assertEquals(ModelState.NotDownloaded, cancelled.state)
+        assertEquals("Download cancelled.", cancelled.detail)
+        assertEquals(setOf(ModelAction.Download), cancelled.actions)
+    }
+
+    @Test
+    fun changedPinIsUpdateAvailableAndKeepsTheOldModelWorking() {
+        val update =
+            row(disk = PackDisk(totalBytes = 1_000, updatePending = true))
+        assertEquals(ModelState.UpdateAvailable, update.state)
+        assertTrue(update.detail!!.contains("keeps working"))
+        assertEquals(setOf(ModelAction.Update, ModelAction.Remove), update.actions)
+
+        val cancelled =
+            row(
+                disk = PackDisk(totalBytes = 1_000, updatePending = true),
+                work = SearchWorkState(SearchWorkPhase.Cancelled),
             )
-        assertEquals(2, rows.size)
-        assertEquals(ModelState.Unavailable, rows[1].state)
-        assertTrue(rows[1].detail!!.contains("Not published"))
+        assertEquals(ModelState.UpdateAvailable, cancelled.state)
+        assertTrue(cancelled.detail!!.contains("still works"))
+    }
+
+    @Test
+    fun unpinnedPackIsUnavailableWithCatalogNote() {
+        val unpinned =
+            pack.copy(
+                published = false,
+                unavailableNote = "Not published yet: The object detector.",
+            )
+        val unavailable = row(spec = unpinned)
+        assertEquals(ModelState.Unavailable, unavailable.state)
+        assertEquals("Not published yet: The object detector.", unavailable.detail)
+        assertTrue(unavailable.actions.isEmpty())
+    }
+
+    @Test
+    fun onlyGenuinelyUnavailablePacksLoseTheirActions() {
+        assertEquals(setOf(ModelAction.Download), modelActions(ModelState.NotDownloaded))
+        assertEquals(setOf(ModelAction.Cancel), modelActions(ModelState.Queued))
+        assertEquals(setOf(ModelAction.Cancel), modelActions(ModelState.Downloading))
+        assertEquals(emptySet<ModelAction>(), modelActions(ModelState.Verifying))
+        assertEquals(
+            setOf(ModelAction.Verify, ModelAction.Reinstall, ModelAction.Remove),
+            modelActions(ModelState.Downloaded),
+        )
+        assertEquals(
+            setOf(ModelAction.Verify, ModelAction.Reinstall, ModelAction.Remove),
+            modelActions(ModelState.Loaded),
+        )
+        assertEquals(
+            setOf(ModelAction.Update, ModelAction.Remove),
+            modelActions(ModelState.UpdateAvailable),
+        )
+        assertEquals(
+            setOf(ModelAction.Retry, ModelAction.Verify, ModelAction.Reinstall),
+            modelActions(ModelState.Failed),
+        )
+        assertEquals(emptySet<ModelAction>(), modelActions(ModelState.Unavailable))
+    }
+
+    @Test
+    fun removalDoesNotClaimAFreshDownloadOrVerification() {
+        val downloaded =
+            row(disk = PackDisk(verified = true, downloadedBytes = 1_000, totalBytes = 1_000))
+        assertEquals(
+            "Removed Test pack from this phone.",
+            actionMessage(downloaded, ModelAction.Remove, ModelActionResult.Removed),
+        )
+        assertEquals(
+            "Download cancelled. You can resume any time.",
+            actionMessage(downloaded, ModelAction.Cancel, ModelActionResult.Cancelled),
+        )
+        assertEquals(
+            "Files check out. Test pack is verified on this phone.",
+            actionMessage(downloaded, ModelAction.Verify, ModelActionResult.Verified(true)),
+        )
+        assertEquals(
+            "Some files didn't check out. Reinstall to download them again.",
+            actionMessage(downloaded, ModelAction.Verify, ModelActionResult.Verified(false)),
+        )
     }
 }
 

@@ -6,7 +6,6 @@ import java.io.File
 import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,9 +26,11 @@ class ModelDiskTruthTest {
             "92dcbea108899e5d6e30d919b0744f90d9967e80c67a4ab5503ac16d54f62eb0",
             ModelCatalog.Semantic.sha256,
         )
-        assertEquals(387_710_976L, ModelCatalog.SearchPack.totalBytes)
-        assertFalse(ModelCatalog.ObjectDetector.pinned)
-        assertNull(ModelCatalog.ObjectDetector.url)
+        assertTrue(
+            ModelCatalog.SearchPack.files.any { it.name == ModelCatalog.Semantic.name }
+        )
+        // Any object detector is catalog-owned: it may be pinned later, so Settings must derive
+        // its note from `PackFile.pinned` rather than assert a permanent "unavailable" here.
     }
 
     @Test

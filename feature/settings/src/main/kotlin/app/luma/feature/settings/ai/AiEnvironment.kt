@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * What the app actually knows about one model file. Disk verification, a queued download and a
+ * What the app actually knows about one model pack. Disk verification, a queued download and a
  * loaded session are separate facts; a downloaded pack is still cold until the runtime maps it.
  */
 enum class ModelState {
@@ -18,28 +18,118 @@ enum class ModelState {
     /** Unique work exists and is waiting for constraints or a worker slot. */
     Queued,
     Downloading,
+    /** Local re-hash/verification is running; nothing is downloaded again. */
+    Verifying,
     /** A previous attempt is waiting for its backoff, then will run again. */
     Retrying,
+    /** A different pinned revision is on this phone and the new one is not verified yet. */
+    UpdateAvailable,
     Failed,
     /** The artifact is not published/pinned, so it can never be downloaded. */
     Unavailable,
     NotDownloaded,
 }
 
-/** One model on this phone (AI & search > Fine-tuning > Models on this phone). */
+/** One action a row can actually perform right now. */
+enum class ModelAction {
+    Download,
+    Retry,
+    Update,
+    Verify,
+    Reinstall,
+    Cancel,
+    Remove,
+}
+
+/** Honest outcome of a model action; dispatch is never reported as completion. */
+sealed interface ModelActionResult {
+    data object Started : ModelActionResult
+
+    data object Cancelled : ModelActionResult
+
+    /** Returned only after the pack files are gone from this phone. */
+    data object Removed : ModelActionResult
+
+    data object AlreadyComplete : ModelActionResult
+
+    /** Search downloads follow photo-understanding consent. */
+    data object ConsentOff : ModelActionResult
+
+    /** No pinned artifact exists in the catalog, so there is nothing to fetch. */
+    data object Unavailable : ModelActionResult
+
+    /** Re-hash result. [valid] false means at least one file is corrupt or missing. */
+    data class Verified(val valid: Boolean) : ModelActionResult
+
+    data class Failed(val reason: String? = null) : ModelActionResult
+}
+
+/**
+ * One pack as the catalog describes it. The feature never reads `ModelCatalog`; `:app` maps the
+ * packed artifacts to this small, stable shape.
+ */
+@Immutable
+data class ModelPackSpec(
+    val id: String,
+    val name: String,
+    /** What it does, in plain words ("Finds photos by what they show"). */
+    val role: String,
+    val license: String,
+    /** Bytes that can actually be downloaded (unpublished artifacts excluded). */
+    val totalBytes: Long,
+    /** False only when the catalog has no pinned file for this pack. */
+    val published: Boolean,
+    /** Honest note derived from unpinned catalog files, never a literal "not published" row. */
+    val unavailableNote: String? = null,
+)
+
+/** Verified disk evidence for one pack; a complete `.part` is never verified. */
+@Immutable
+data class PackDisk(
+    val verified: Boolean = false,
+    /** Verified bytes plus the resumable `.part` bytes, never a queued download. */
+    val downloadedBytes: Long = 0,
+    val totalBytes: Long = 0,
+    /** A different pinned revision has an `.ok` marker on this phone. */
+    val updatePending: Boolean = false,
+    /** Files that exist but do not verify, so "Reinstall" has something to explain. */
+    val unverifiedFiles: List<String> = emptyList(),
+    /** Pinned files whose `.ok` marker currently matches; cheap, never hashed here. */
+    val verifiedFiles: List<String> = emptyList(),
+)
+
+/** One model pack on this phone (AI & search > Fine-tuning > Models on this phone). */
 @Immutable
 data class ModelRow(
     val id: String,
     val name: String,
-    /** What it does, in plain words ("Understands what a photo shows"). */
     val role: String,
-    val sizeBytes: Long,
+    val license: String,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
     val state: ModelState,
     /** 0..1 while [state] is [ModelState.Downloading]. */
     val progress: Float = 0f,
     /** Honest, specific state text (failure reason, waiting condition), else null. */
     val detail: String? = null,
+    /** Actions the row can perform; derived once from the observed state, never in draw. */
+    val actions: Set<ModelAction> = modelActions(state),
 )
+
+/** Which actions are truthful for [state]. Pure, so the UI and tests share one rule. */
+fun modelActions(state: ModelState): Set<ModelAction> =
+    when (state) {
+        ModelState.NotDownloaded -> setOf(ModelAction.Download)
+        ModelState.Queued,
+        ModelState.Downloading,
+        ModelState.Retrying -> setOf(ModelAction.Cancel)
+        ModelState.Verifying -> emptySet()
+        ModelState.Downloaded,
+        ModelState.Loaded -> setOf(ModelAction.Verify, ModelAction.Reinstall, ModelAction.Remove)
+        ModelState.UpdateAvailable -> setOf(ModelAction.Update, ModelAction.Remove)
+        ModelState.Failed -> setOf(ModelAction.Retry, ModelAction.Verify, ModelAction.Reinstall)
+        ModelState.Unavailable -> emptySet()
+    }
 
 @Immutable data class PersonOption(val id: String, val name: String)
 
@@ -61,17 +151,6 @@ sealed interface DeleteFaceDataResult {
     data class Failed(val reason: String?) : DeleteFaceDataResult
 }
 
-/** Result of asking the download owner to fetch missing search models. */
-sealed interface ModelDownloadResult {
-    data object Started : ModelDownloadResult
-
-    data object AlreadyComplete : ModelDownloadResult
-
-    data object ConsentOff : ModelDownloadResult
-
-    data class Failed(val reason: String?) : ModelDownloadResult
-}
-
 /** Hidden people need a real People route; until one is wired, explain that instead of faking it. */
 sealed interface HiddenPeopleResult {
     data object Opened : HiddenPeopleResult
@@ -79,7 +158,7 @@ sealed interface HiddenPeopleResult {
     data class Unavailable(val reason: String) : HiddenPeopleResult
 }
 
-/** One honest view of the unique model-download work, without WorkManager types in the feature. */
+/** One honest view of a pack's unique model-download work, without WorkManager types here. */
 enum class SearchWorkPhase {
     /** No work record exists. */
     Missing,
@@ -107,84 +186,134 @@ data class SearchWorkState(
     val unmetered: Boolean = false,
 )
 
-/** Verified disk evidence for the search pack; a complete `.part` is never verified. */
-@Immutable
-data class SearchModelDisk(
-    val verified: Boolean = false,
-    val downloadedBytes: Long = 0,
-    val totalBytes: Long = 0,
-)
-
 /**
- * Builds the two models-on-this-phone rows from real evidence:
- * - EmbeddingGemma comes from the pinned search pack on disk plus the unique download work.
- * - YOLO26 is unpinned and unhosted in the catalog, so it is always [ModelState.Unavailable].
- *
- * A verified file is [ModelState.Downloaded] (cold) unless the runtime has it resident, in which
- * case it is [ModelState.Loaded]. Cancellation is never reported as a finished download.
+ * Maps catalog facts, disk evidence, unique work and runtime residency to one row. A verified file
+ * is [ModelState.Downloaded] (cold) unless the runtime has it resident. A queued download is never
+ * "downloaded", and cancellation is never reported as a finished download.
  */
-fun searchModelRows(
-    semanticBytes: Long,
-    objectDetectorBytes: Long,
-    disk: SearchModelDisk,
+fun modelPackRow(
+    spec: ModelPackSpec,
+    disk: PackDisk,
     work: SearchWorkState,
     resident: Boolean,
-): ImmutableList<ModelRow> {
-    val semantic =
-        ModelRow(
-            id = "search.semantic",
-            name = "Photo understanding",
-            role = "Finds photos by what they show",
-            sizeBytes = semanticBytes,
-            state =
-                when {
-                    disk.verified ->
-                        if (resident) ModelState.Loaded else ModelState.Downloaded
-                    work.phase == SearchWorkPhase.Running -> ModelState.Downloading
-                    work.phase == SearchWorkPhase.Retrying -> ModelState.Retrying
-                    work.phase == SearchWorkPhase.Enqueued -> ModelState.Queued
-                    work.phase == SearchWorkPhase.Blocked -> ModelState.Queued
-                    work.phase == SearchWorkPhase.Failed -> ModelState.Failed
-                    work.phase == SearchWorkPhase.Cancelled -> ModelState.NotDownloaded
-                    work.phase == SearchWorkPhase.Succeeded -> ModelState.Failed
-                    else -> ModelState.NotDownloaded
-                },
-            progress =
-                if (work.phase == SearchWorkPhase.Running && work.totalBytes > 0)
-                    (work.doneBytes.toFloat() / work.totalBytes).coerceIn(0f, 1f)
-                else 0f,
-            detail =
-                when {
-                    disk.verified ->
-                        if (resident) "In memory. Available right now."
-                        else "On this phone. Loads when search first needs it."
-                    work.phase == SearchWorkPhase.Retrying -> "Trying again"
-                    work.phase == SearchWorkPhase.Blocked ->
-                        if (work.unmetered) "Waiting for Wi-Fi" else "Waiting to start"
-                    work.phase == SearchWorkPhase.Enqueued -> "Waiting to start"
-                    work.phase == SearchWorkPhase.Failed ->
-                        work.failure ?: "The download did not finish."
-                    work.phase == SearchWorkPhase.Cancelled -> "Download cancelled"
-                    work.phase == SearchWorkPhase.Succeeded ->
-                        "The downloaded file did not verify. Try again."
-                    else -> null
-                },
-        )
-    val objects =
-        ModelRow(
-            id = "search.objects",
-            name = "Objects",
-            role = "Finds things you touch in the viewer",
-            sizeBytes = objectDetectorBytes,
+    verifying: Boolean = false,
+): ModelRow {
+    val total = if (spec.totalBytes > 0) spec.totalBytes else disk.totalBytes
+    val workDone =
+        if (work.phase == SearchWorkPhase.Running && work.totalBytes > 0) work.doneBytes else 0L
+    val downloaded = maxOf(disk.downloadedBytes, workDone).coerceIn(0L, total)
+    val progress =
+        when {
+            work.phase == SearchWorkPhase.Running && work.totalBytes > 0 ->
+                (work.doneBytes.toFloat() / work.totalBytes).coerceIn(0f, 1f)
+            total > 0 -> (downloaded.toFloat() / total).coerceIn(0f, 1f)
+            else -> 0f
+        }
+
+        fun row(state: ModelState, detail: String?, progress: Float): ModelRow =
+            ModelRow(
+                id = spec.id,
+                name = spec.name,
+                role = spec.role,
+                license = spec.license,
+                downloadedBytes = downloaded,
+                totalBytes = total,
+                state = state,
+                progress = progress,
+                detail = detailWithNote(detail, spec.unavailableNote),
+            )
+
+        fun row(state: ModelState, detail: String?): ModelRow = row(state, detail, 0f)
+
+        fun row(state: ModelState): ModelRow = row(state, null, 0f)
+
+    if (!spec.published) {
+        return ModelRow(
+            id = spec.id,
+            name = spec.name,
+            role = spec.role,
+            license = spec.license,
+            downloadedBytes = downloaded,
+            totalBytes = total,
             state = ModelState.Unavailable,
-            detail = "Not published for download yet",
+            detail = spec.unavailableNote ?: "No published file yet.",
         )
-    return listOf(semantic, objects).toImmutableList()
+    }
+    if (verifying) {
+        return row(
+            ModelState.Verifying,
+            "Checking the files on this phone. Nothing is downloaded again.",
+        )
+    }
+    if (disk.verified) {
+        return if (resident) row(ModelState.Loaded, "In memory. Available right now.")
+        else row(ModelState.Downloaded, "On this phone. Loads when it's first needed.")
+    }
+    return when (work.phase) {
+        SearchWorkPhase.Running ->
+            row(
+                ModelState.Downloading,
+                if (work.unmetered) "Downloading on Wi-Fi." else "Downloading.",
+                progress,
+            )
+        SearchWorkPhase.Enqueued -> row(ModelState.Queued, "Waiting to start.")
+        SearchWorkPhase.Retrying -> row(ModelState.Retrying, "Trying again.")
+        SearchWorkPhase.Blocked ->
+            row(ModelState.Queued, if (work.unmetered) "Waiting for Wi-Fi." else "Waiting to start.")
+        SearchWorkPhase.Failed ->
+            row(
+                ModelState.Failed,
+                work.failure
+                    ?: if (disk.updatePending)
+                        "The update didn't finish. The version on this phone still works."
+                    else "The download did not finish.",
+            )
+        SearchWorkPhase.Cancelled ->
+            if (disk.updatePending)
+                row(
+                    ModelState.UpdateAvailable,
+                    "Update cancelled. The version on this phone still works.",
+                )
+            else row(ModelState.NotDownloaded, "Download cancelled.")
+        SearchWorkPhase.Succeeded ->
+            if (disk.updatePending)
+                row(
+                    ModelState.UpdateAvailable,
+                    "The new version didn't verify. The version on this phone still works.",
+                )
+            else row(ModelState.Failed, "The download finished but didn't verify. Try again.")
+        SearchWorkPhase.Missing ->
+            when {
+                disk.updatePending ->
+                    row(
+                        ModelState.UpdateAvailable,
+                        "A newer version is ready. The current one keeps working until the new " +
+                            "one verifies.",
+                    )
+                disk.unverifiedFiles.isNotEmpty() ->
+                    row(
+                        ModelState.Failed,
+                        "A downloaded file didn't verify. Reinstall it.",
+                    )
+                else ->
+                    row(
+                        ModelState.NotDownloaded,
+                        if (downloaded > 0) "Partly downloaded. It resumes on Wi-Fi." else null,
+                    )
+            }
+    }
 }
+
+private fun detailWithNote(detail: String?, note: String?): String? =
+    when {
+        note == null -> detail
+        detail == null -> note
+        else -> "$detail $note"
+    }
 
 /** What the AI pages ask of the app. Every call is main-safe. */
 interface AiEnvironment {
-    /** Models on the phone, in display order. Changes only on coarse steps. */
+    /** Every catalog pack, in display order. Changes only on coarse steps. */
     val models: StateFlow<ImmutableList<ModelRow>>
 
     /** Named people for "This is me" (excludes hidden people). Empty is an honest state. */
@@ -199,38 +328,20 @@ interface AiEnvironment {
     /** Opens the hidden-people list (managed in People). */
     fun openHiddenPeople(): HiddenPeopleResult
 
-    /** Asks the download owner for missing search models (Wi-Fi rule applies). */
-    suspend fun downloadMissingModels(): ModelDownloadResult
+    /** One real download/remove/verify/update action for [id]. */
+    suspend fun modelAction(id: String, action: ModelAction): ModelActionResult
 }
 
 class FakeAiEnvironment(
-    models: List<ModelRow> =
-        listOf(
-            ModelRow(
-                "search.semantic",
-                "Photo understanding",
-                "Finds photos by what they show",
-                387_710_976,
-                ModelState.Downloaded,
-                detail = "On this phone. Loads when search first needs it.",
-            ),
-            ModelRow(
-                "search.objects",
-                "Objects",
-                "Finds things you touch in the viewer",
-                5_500_000,
-                ModelState.Unavailable,
-                detail = "Not published for download yet",
-            ),
-        ),
+    models: List<ModelRow> = defaultModelRows(),
     people: List<PersonOption> = emptyList(),
 ) : AiEnvironment {
     override val models = MutableStateFlow(models.toImmutableList())
     override val people = MutableStateFlow(people.toImmutableList())
     var finished = 0
     var facesDeleted = false
-    var downloads = 0
     var hiddenOpened = 0
+    val actions = mutableListOf<Pair<String, ModelAction>>()
 
     override suspend fun finishNow(): FinishNowResult {
         finished++
@@ -247,8 +358,72 @@ class FakeAiEnvironment(
         return HiddenPeopleResult.Opened
     }
 
-    override suspend fun downloadMissingModels(): ModelDownloadResult {
-        downloads++
-        return ModelDownloadResult.Started
+    override suspend fun modelAction(id: String, action: ModelAction): ModelActionResult {
+        actions += id to action
+        return when (action) {
+            ModelAction.Remove -> ModelActionResult.Removed
+            ModelAction.Cancel -> ModelActionResult.Cancelled
+            ModelAction.Verify -> ModelActionResult.Verified(true)
+            ModelAction.Download,
+            ModelAction.Retry,
+            ModelAction.Update,
+            ModelAction.Reinstall -> ModelActionResult.Started
+        }
     }
+}
+
+/** Preview/screenshot inventory only; production rows come from `ModelCatalog.packs` in `:app`. */
+private fun defaultModelRows(): List<ModelRow> {
+    val search =
+        ModelPackSpec(
+            id = "search",
+            name = "Search and objects",
+            role = "Finds photos by what they show, and things in them",
+            license = "Apache-2.0 (Gemma 2 embedding); AGPL-3.0 (YOLO26)",
+            totalBytes = 387_710_976,
+            published = true,
+        )
+    val people =
+        ModelPackSpec(
+            id = "people",
+            name = "People and faces",
+            role = "Groups faces and recognises people you name",
+            license = "MIT (YuNet); InsightFace non-commercial",
+            totalBytes = 13_848_688,
+            published = true,
+        )
+    val editing =
+        ModelPackSpec(
+            id = "editing",
+            name = "Editing",
+            role = "Cutouts and subject masks for editing",
+            license = "Apache-2.0 (EdgeTAM); MIT (BiRefNet)",
+            totalBytes = 155_434_344,
+            published = true,
+            unavailableNote = "Not published yet: The low-end cutout model.",
+        )
+    val text =
+        ModelPackSpec(
+            id = "text",
+            name = "Text in photos",
+            role = "Finds photos by the words in them",
+            license = "Apache-2.0 (PP-OCRv6 Small)",
+            totalBytes = 34_026_242,
+            published = true,
+        )
+    return listOf(
+        modelPackRow(
+            search,
+            PackDisk(
+                verified = true,
+                downloadedBytes = search.totalBytes,
+                totalBytes = search.totalBytes,
+            ),
+            SearchWorkState(),
+            resident = false,
+        ),
+        modelPackRow(people, PackDisk(totalBytes = people.totalBytes), SearchWorkState(), false),
+        modelPackRow(text, PackDisk(totalBytes = text.totalBytes), SearchWorkState(), false),
+        modelPackRow(editing, PackDisk(totalBytes = editing.totalBytes), SearchWorkState(), false),
+    )
 }

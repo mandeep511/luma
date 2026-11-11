@@ -108,4 +108,21 @@ class SearchWorkMappingTest {
                 .requiredNetworkType,
         )
     }
+
+    @Test
+    fun everyPackHasItsOwnUniqueWorkAndUpdateFlag() {
+        assertEquals("luma-model-search", ModelDownloadWorker.uniqueWork("search"))
+        assertEquals("luma-model-people", ModelDownloadWorker.uniqueWork("people"))
+        assertFalse(ModelDownloadWorker.request("people").workSpec.input.getBoolean("shadow", false))
+        assertTrue(
+            ModelDownloadWorker.request("people", shadow = true).workSpec.input.getBoolean("shadow", false)
+        )
+        assertTrue(
+            ModelDownloadWorker.TAG_SHADOW in
+                ModelDownloadWorker.request("people", shadow = true).tags
+        )
+        assertFalse(
+            ModelDownloadWorker.TAG_SHADOW in ModelDownloadWorker.request("people").tags
+        )
+    }
 }

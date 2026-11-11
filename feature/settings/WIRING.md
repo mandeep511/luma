@@ -27,13 +27,14 @@ Production binding (new, app-owned):
 - `app/src/main/kotlin/app/luma/app/settings/AppSettingsBindings.kt`
   `@BindingContainer @ContributesTo(AppScope::class)` provides `LumaApplication.searchSetup`
   (`SearchSetupCoordinator`) to the graph; lazy, no startup work.
-- `AppSettingsFacts`, `AppAiEnvironment` and `SearchPackMonitor` are plain app classes created per
-  Settings ViewModel scope.
+- `AppSettingsFacts`, `AppAiEnvironment` and `ModelPackMonitor` are plain app classes created per
+  Settings ViewModel scope. `ModelPackMonitor` replaces the old search-only monitor and reads every
+  `ModelCatalog.packs` entry.
 
 Dependencies used: `SettingsStore`, `SecretStore`, `IndexingStatusSource`, `IndexingControl`,
-`PeopleRepository`, `app.luma.core.ml.api.Ml`, `SearchSetupCoordinator`, and
-`ModelPackManager(File(context.filesDir, "models"))`. No new `MlClient`, no model warming, hashing
-or loading.
+`PeopleRepository`, `app.luma.core.ml.client.MlConnection`, `SearchSetupCoordinator`, and
+`ModelPackManager(File(context.filesDir, "models"))`. No new `MlClient` binding, no model warming or
+eager hashing.
 
 `SettingsEnvironment` keeps constructor defaults (`facts/ai/...` fakes and `StoreSearchConsent`), so
 screenshots and logic tests keep constructing it directly.
@@ -58,44 +59,56 @@ snapshot's stand-in 100%. `today` stays `null` (no invented daily count). ETA pa
 
 Consent alone is never readiness; downloaded+cold is not completion.
 
-### Models (`SearchPackMonitor` + `searchModelRows`)
+### Models (`ModelPackMonitor` + `modelPackRow`)
 
-Rows come from the unchanged `ModelCatalog.SearchPack`:
+Rows are the full `ModelCatalog.packs` inventory (search/objects, people, text when added, editing,
+and any future pack), not a hand-written pair. `:app` maps each pack to `ModelPackSpec` (friendly
+name/role, catalog license, pinned bytes, published flag, note derived from unpinned files). An
+unpublished object entry therefore stops saying "not published" as soon as the catalog pins it.
 
-- EmbeddingGemma `Semantic`: pinned, 387,710,976 bytes.
-- YOLO26 `ObjectDetector`: unpinned/unhosted → always `Unavailable`, never downloadable/ready.
-
-Disk verification is `ModelPackManager.snapshot` on IO and trusts only the `.ok` marker. A complete
-`.part` is never verified. The unique work `WorkManagerSearchDownload.UNIQUE_WORK`
-("luma-model-search") maps as:
+Disk evidence is `DiskModelPackFiles.probe` on IO and trusts only the `.ok` marker. A complete
+`.part` is bytes, never verification. A different `.ok` hash for an existing file is
+`UpdateAvailable` (the old model still works), not a fresh download. Each pack has one unique work
+name, `luma-model-<pack>`:
 
 | Work evidence | Row state |
 |---|---|
-| Verified `.ok` + semantic resident | `Loaded` ("In memory") |
+| Verified `.ok` + pack resident | `Loaded` ("In memory") |
 | Verified `.ok`, not resident | `Downloaded` ("On this phone", loads when needed) |
 | `ENQUEUED`, attempt 0 | `Queued` ("Waiting to start"; never infers Wi-Fi from ENQUEUED alone) |
 | `ENQUEUED`, attempt > 0 | `Retrying` |
 | `BLOCKED` | `Queued`; "Waiting for Wi-Fi" only when the work itself is unmetered-constrained |
 | `RUNNING` | `Downloading` with `KEY_DONE/KEY_TOTAL` bytes |
 | `FAILED` | `Failed`, with `KEY_NEEDED/KEY_AVAILABLE` storage text when present |
-| `CANCELLED` | `NotDownloaded`, detail "Download cancelled" |
+| `CANCELLED` | `NotDownloaded` (or `UpdateAvailable`), never "downloaded" |
 | `SUCCEEDED` but not verified | `Failed` ("did not verify") |
+| No work, no `.ok`, old revision marker | `UpdateAvailable` |
+| No work, complete/unmarked live file | `Failed`; Check files can repair a good hash |
 | No work, no `.ok` | `NotDownloaded` |
+| No pinned catalog file | `Unavailable` only |
 
-`Ml.state` only distinguishes cold from resident and supplies runtime battery/charge; disconnected
-is not a failure.
+`Ml.state` residency is deduplicated so battery ticks do not rebuild rows. Disconnected is not a
+failure.
 
-### Actions (`AppAiEnvironment`)
+### Actions (`AppAiEnvironment` / `PackActionRunner`)
 
+- **Download / Retry / Reinstall**: unique work is committed before the action returns. Retry keeps
+  verified files and deletes only `.part` bytes; Reinstall deletes live + shadow packs first.
+- **Cancel**: cancels the unique work and reports `Cancelled`; it never reports a finished download.
+- **Update**: downloads into `models-next` with `KEY_SHADOW`; `promoteVerifiedPack` replaces the live
+  pack only after every pinned file verifies, so a working model is never lost to a failed update.
+- **Remove**: cancels, calls `ModelPackManager.delete`, deletes the shadow copy, refreshes the ML
+  runtime, and returns `Removed` only when the directories are gone.
+- **Check files**: re-hashes on IO, repairs a missing/stale marker only after a full SHA-256 match,
+  and reports corruption honestly.
+- **Consent**: only the search pack's download actions require `AiUnderstandEnabled` (its setup
+  coordinator owns that queue). Other packs download only after an explicit tap; nothing warms or
+  downloads in the background from this page.
 - **Finish now**: checks authoritative `AiUnderstandEnabled`, then `Ml.state.connected && charging`,
   then verified search pack; maps `IndexingControl.finishNow()` to
-  `Started / NeedsCharger / ConsentOff / Failed(reason)`. Dispatch is not completion; the snackbar
-  says it keeps going while plugged in.
+  `Started / NeedsCharger / ConsentOff / Failed(reason)`. Dispatch is not completion.
 - **Delete face data**: `PeopleRepository.setConsent(FaceGroupingConsent.Declined, purge = true)`.
-  "Face data deleted" is shown only on `Outcome.Success`; failure shows the error and leaves photos
-  untouched.
-- **Download missing models**: requires understanding consent, then `searchSetup.reconcile()` and
-  awaits the durable acknowledgement; consent-off is explained instead of silently enqueueing.
+  "Face data deleted" is shown only on `Outcome.Success`; failure shows the error.
 - **Hidden people**: no safe route from Settings yet, so the real adapter returns an explanation
   instead of a fake counter.
 - **People** (`This is me`): `PeopleRepository.observePeople()` named people; empty is honest.

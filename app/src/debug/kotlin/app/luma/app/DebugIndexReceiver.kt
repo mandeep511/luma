@@ -7,8 +7,16 @@ import android.util.Log
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import app.luma.core.ml.client.AssetRefResolver
+import app.luma.core.ml.client.MlClient
+import app.luma.core.ml.models.ModelCatalog
+import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.work.IndexScheduler
 import app.luma.core.ml.work.IndexWorker
+import app.luma.core.ml.work.ModelDownloadWorker
+import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.preferences.SettingKeys
+import java.io.File
 import kotlinx.coroutines.launch
 
 /**
@@ -53,6 +61,83 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     )
                 Log.i("LumaIndex", "debug background index enqueued")
             }
+            ACTION_DOWNLOAD -> {
+                val pack = intent.getStringExtra("pack") ?: return
+                ModelDownloadWorker.enqueue(context, pack, allowMetered = true)
+                Log.i("LumaIndex", "debug download pack=$pack")
+            }
+            ACTION_SET_AI -> {
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        val store = app.graph.settingsStore
+                        if (intent.getBooleanExtra("purge_faces", false)) {
+                            app.graph.peopleRepository.setConsent(
+                                FaceGroupingConsent.Declined,
+                                purge = true,
+                            )
+                        }
+                        if (intent.hasExtra("understanding"))
+                            store.set(
+                                SettingKeys.AiUnderstandEnabled,
+                                intent.getBooleanExtra("understanding", false),
+                            )
+                        if (intent.hasExtra("read_text"))
+                            store.set(
+                                SettingKeys.AiReadText,
+                                intent.getBooleanExtra("read_text", false),
+                            )
+                        if (intent.hasExtra("faces")) {
+                            val on = intent.getBooleanExtra("faces", false)
+                            store.set(SettingKeys.AiFaces, on)
+                            app.graph.peopleRepository.setConsent(
+                                if (on) FaceGroupingConsent.Granted
+                                else FaceGroupingConsent.Declined
+                            )
+                        }
+                        app.graph.mlGateway.enqueueLibraryIndex()
+                        Log.i("LumaIndex", "debug ai settings applied + plan enqueued")
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            ACTION_PLAN -> {
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        app.graph.mlGateway.enqueueLibraryIndex()
+                        Log.i("LumaIndex", "debug library plan enqueued")
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            ACTION_RESET_PACK -> {
+                val packId = intent.getStringExtra("pack") ?: return
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        val pack = ModelCatalog.packs.firstOrNull { it.id == packId }
+                        if (pack == null) {
+                            Log.w("LumaIndex", "debug reset pack unknown=$packId")
+                            return@launch
+                        }
+                        val deleted =
+                            ModelPackManager(File(context.filesDir, "models")).delete(pack)
+                        val client = MlClient(context, AssetRefResolver.None)
+                        client.connect()
+                        try {
+                            client.refreshModels()
+                        } finally {
+                            client.disconnect()
+                        }
+                        Log.i("LumaIndex", "debug reset pack=$packId deleted=$deleted refreshed")
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
         }
     }
 
@@ -61,5 +146,9 @@ class DebugIndexReceiver : BroadcastReceiver() {
         const val ACTION_STATE = "app.luma.debug.INDEX_STATE"
         const val ACTION_WORKER = "app.luma.debug.INDEX_WORKER"
         const val ACTION_BACKGROUND = "app.luma.debug.INDEX_BACKGROUND"
+        const val ACTION_DOWNLOAD = "app.luma.debug.DOWNLOAD_PACK"
+        const val ACTION_SET_AI = "app.luma.debug.SET_AI"
+        const val ACTION_PLAN = "app.luma.debug.INDEX_PLAN"
+        const val ACTION_RESET_PACK = "app.luma.debug.RESET_PACK"
     }
 }
