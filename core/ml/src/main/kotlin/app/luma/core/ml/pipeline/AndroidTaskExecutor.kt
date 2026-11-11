@@ -22,9 +22,12 @@ import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.EmbeddingModel
 import app.luma.core.ml.models.FaceDetector
 import app.luma.core.ml.models.ObjectDetector
+import app.luma.core.ml.models.OcrTextDetector
+import app.luma.core.ml.models.OcrTextRecognizer
 import app.luma.core.ml.models.ResolvedBackend
 import app.luma.core.ml.models.Segmenter
 import app.luma.core.ml.models.SlotIds
+import app.luma.core.ml.models.RfDetrNanoDetector
 import app.luma.core.ml.models.SubjectMatte
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.HintPlan
@@ -42,6 +45,8 @@ import app.luma.core.ml.scheduler.TrimLevel
 import app.luma.core.ml.vector.VectorIndex
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormRect
+import app.luma.core.ml.api.TextBlock
+import app.luma.core.ml.api.TextLayout
 import java.nio.ByteBuffer
 
 /** Calibration priors (ns) until the device profile has measurements (section 4.6). */
@@ -65,6 +70,16 @@ internal object Priors {
     const val SEG_ENCODE = 450 * MS
     const val SEG_DECODE = 30 * MS
     const val MATTE = 1_500 * MS
+
+    /**
+     * PP-OCRv6 Small on CPU. The model card measured 61.6 ms (det 640) and 4.7 ms (rec 320) medians
+     * on a Samsung S26; these priors are deliberately larger and are not a claim for this device.
+     */
+    const val OCR_PRE = 30 * MS
+    const val OCR_DET = 90 * MS
+    const val OCR_POST = 25 * MS
+    const val OCR_CROP = 3 * MS
+    const val OCR_REC = 10 * MS
 }
 
 /**
@@ -158,7 +173,7 @@ internal constructor(
             is MlTask.SegmentPoint ->
                 segmentPoint(scope, task, emit as suspend (Mask, Int) -> Unit) as MlResult<R>
             is MlTask.SubjectMatte -> matte(scope, task) as MlResult<R>
-            is MlTask.Ocr,
+            is MlTask.Ocr -> ocr(scope, task.asset) as MlResult<R>
             is MlTask.Generate -> MlResult.Unavailable(UnavailableReason.NotSupported)
         }
 
@@ -356,9 +371,10 @@ internal constructor(
                     slot<ObjectDetector>(SlotIds.Objects)
                         ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
                 val size = det.inputSize
+                val rfDetr = det is RfDetrNanoDetector
                 val input = FloatPool.take(size * size * 3)
                 try {
-                    val box =
+                    val letterbox =
                         scope.quantum(
                             QuantumSpec.single(
                                 QuantumKind.Decode,
@@ -369,7 +385,10 @@ internal constructor(
                         ) {
                             val bmp = images.decode(ref, size)
                             try {
-                                Tensors.letterboxRgb01(bmp, size, input)
+                                if (rfDetr) {
+                                    (det as RfDetrNanoDetector).preprocess(bmp, input)
+                                    null
+                                } else Tensors.letterboxRgb01(bmp, size, input)
                             } finally {
                                 bmp.recycle()
                             }
@@ -397,17 +416,22 @@ internal constructor(
                         }
                     MlResult.Ok(
                         raw.map {
-                            Detection(
-                                NormBox(
-                                    box.normX(it.x1),
-                                    box.normY(it.y1),
-                                    box.normX(it.x2),
-                                    box.normY(it.y2),
-                                ),
-                                CocoLabels.of(it.classId),
-                                it.classId,
-                                it.score,
-                            )
+                            val b =
+                                if (rfDetr)
+                                    NormBox(
+                                        it.x1 / size,
+                                        it.y1 / size,
+                                        it.x2 / size,
+                                        it.y2 / size,
+                                    )
+                                else
+                                    NormBox(
+                                        letterbox!!.normX(it.x1),
+                                        letterbox.normY(it.y1),
+                                        letterbox.normX(it.x2),
+                                        letterbox.normY(it.y2),
+                                    )
+                            Detection(b, CocoLabels.of(it.classId), it.classId, it.score)
                         }
                     )
                 } finally {
@@ -702,6 +726,66 @@ internal constructor(
         return MlResult.Ok(Mask(size, size, buf, 1f, lowRes = false))
     }
 
+    // ------------------------------------------------------------------ text in photos
+
+    /**
+     * One-photo OCR for the Viewer: the same pipeline as the bulk `ocr.latin` node, returned as
+     * [TextLayout] blocks (decoded text, normalized axis-aligned box, mean CTC confidence).
+     *
+     * `NotSupported` only when a slot is not registered on this build; a registered slot whose
+     * weights are not on disk is `ModelAbsent`. The scripts set is ignored on purpose: PP-OCRv6 is
+     * one multi-script vocabulary, so asking for a subset cannot narrow the model.
+     */
+    private suspend fun ocr(scope: QuantumScope, asset: AssetId): MlResult<TextLayout> {
+        val ref = refs.get(asset) ?: return MlResult.Unavailable(UnavailableReason.OutOfScope)
+        val detector =
+            slot<OcrTextDetector>(SlotIds.OcrDet)
+                ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
+        val recognizer =
+            slot<OcrTextRecognizer>(SlotIds.OcrRec)
+                ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
+        val detectorLease =
+            scope.acquire(SlotIds.OcrDet)
+                ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+        try {
+            val recognizerLease =
+                scope.acquire(SlotIds.OcrRec)
+                    ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+            try {
+                val bitmap =
+                    scope.quantum(
+                        QuantumSpec.single(
+                            QuantumKind.Decode,
+                            Lane.Decode,
+                            Priors.DECODE * 2,
+                            "decode.ocr",
+                        )
+                    ) {
+                        images.decode(ref, OCR_MAX_SIDE)
+                    }
+                val result =
+                    try {
+                        OcrEngine(detector, recognizer).run(scope, bitmap)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                return MlResult.Ok(
+                    TextLayout(
+                        blocks =
+                            result.lines.map { line ->
+                                TextBlock(line.text, line.box(), line.confidence)
+                            },
+                        complete = true,
+                    )
+                )
+            } finally {
+                recognizerLease.close()
+            }
+        } finally {
+            detectorLease.close()
+        }
+    }
+
     companion object {
         /** Face-index row key: asset id in the high bits, face index in the low 8 bits. */
         fun faceKey(asset: Long, index: Int): Long = (asset shl 8) or (index.toLong() and 0xff)
@@ -709,6 +793,9 @@ internal constructor(
         fun faceKeysOf(asset: Long): List<Long> = List(MAX_FACES) { faceKey(asset, it) }
 
         const val MAX_FACES = 32
+
+        /** Interactive OCR decode cap: enough for screenshot text, bounded for the heap. */
+        const val OCR_MAX_SIDE = 1280
     }
 }
 

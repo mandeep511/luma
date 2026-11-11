@@ -60,6 +60,41 @@ interface FaceEmbedder : ModelSlot {
     fun embed(rgb: FloatArray): FloatArray
 }
 
+/**
+ * detector.ocr: PP-OCRv6 Small DB text detection. [nchw] is `3 * inputSize^2` floats, BGR NCHW,
+ * already normalized and letterboxed to a square; the result is the `inputSize^2` probability map.
+ * The model post-process and crop geometry live in `models/ocr`, not in the backend.
+ */
+interface OcrTextDetector : ModelSlot {
+    val inputSize: Int
+
+    fun detect(nchw: FloatArray): FloatArray
+}
+
+/**
+ * recognizer.ocr: PP-OCRv6 Small CTC recognition. [nchw] is `3 * inputHeight * inputWidth` floats,
+ * BGR NCHW with `(v - 127.5) / 127.5` normalization. Output probabilities are already softmaxed
+ * (`steps x classes`, step-major), classes map 1:1 onto [vocabulary].
+ */
+interface OcrTextRecognizer : ModelSlot {
+    val inputHeight: Int
+    val inputWidth: Int
+    val classes: Int
+
+    /** CTC vocabulary: index 0 is the blank, the last token is a space. */
+    val vocabulary: List<String>
+
+    fun recognize(nchw: FloatArray): OcrRecognition
+}
+
+/** Raw recognition output; [probabilities] has `steps * classes` finite values. */
+class OcrRecognition(val probabilities: FloatArray, val steps: Int, val classes: Int) {
+    init {
+        require(steps > 0 && classes > 0) { "empty recognition output" }
+        require(probabilities.size == steps * classes) { "recognition output shape" }
+    }
+}
+
 /** segmenter.encoder/decoder: SAM-2 contract (encoder once per image, decoder per prompt). */
 interface Segmenter : ModelSlot {
     val inputSize: Int

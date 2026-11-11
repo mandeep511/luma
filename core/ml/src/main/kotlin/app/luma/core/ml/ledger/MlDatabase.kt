@@ -6,29 +6,37 @@ import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Entity
 import androidx.room3.Index
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 
 /**
  * The `:ml` process's own database (never opened by the UI process, so there is no multi-process
- * Room). Holds the work ledger (ml-runtime.md section 1.6) and the assets it was asked to analyse.
- * Derived data only: excluded from backup with the rest of the app data.
+ * Room). Holds the work ledger (ml-runtime.md section 1.6), the assets it was asked to analyse and
+ * the durable per-node results that cannot live in the vector WAL (OCR text). Derived data only:
+ * excluded from backup with the rest of the app data.
  *
  * Version 1 is pre-release; from the first release every change bumps the version and ships a
  * migration (schemas committed under core/ml/schemas).
  */
 @Database(
-    entities = [MlAssetEntity::class, WorkItemEntity::class],
-    version = 1,
+    entities = [MlAssetEntity::class, WorkItemEntity::class, OcrResultEntity::class],
+    version = 2,
     exportSchema = true,
 )
 abstract class MlDatabase : RoomDatabase() {
     abstract fun ledgerDao(): LedgerDao
+
+    abstract fun ocrResultDao(): OcrResultDao
 
     companion object {
         const val NAME = "luma-ml.db"
@@ -37,8 +45,53 @@ abstract class MlDatabase : RoomDatabase() {
             Room.databaseBuilder<MlDatabase>(context, NAME)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
+                .addMigrations(*MlMigrations.ALL)
                 .build()
     }
+}
+
+/** Schema changes for the `:ml` database; every step is additive and derived data only. */
+object MlMigrations {
+    /**
+     * v1 -> v2: `ml_ocr_result` adds durable OCR output (combined text plus per-line boxes and
+     * confidences) keyed by `(asset_id, revision, node, version)`. The table starts empty and is
+     * filled by the `ocr.latin` executor; a stale row is never exposed unless it still joins a
+     * committed ledger row.
+     */
+    val MIGRATION_1_2: Migration =
+        object : Migration(1, 2) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ml_ocr_result` (" +
+                        "`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`asset_id` INTEGER NOT NULL, " +
+                        "`revision` INTEGER NOT NULL, " +
+                        "`asset_fp` TEXT NOT NULL, " +
+                        "`node` TEXT NOT NULL, " +
+                        "`node_key` TEXT NOT NULL, " +
+                        "`version` TEXT NOT NULL, " +
+                        "`text` TEXT NOT NULL, " +
+                        "`lines` BLOB NOT NULL, " +
+                        "`line_count` INTEGER NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL)"
+                )
+                connection.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                        "`index_ml_ocr_result_asset_id_revision_node_version` ON `ml_ocr_result` " +
+                        "(`asset_id`, `revision`, `node`, `version`)"
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ml_ocr_result_asset_fp_node_key` " +
+                        "ON `ml_ocr_result` (`asset_fp`, `node_key`)"
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ml_ocr_result_node_seq` " +
+                        "ON `ml_ocr_result` (`node`, `seq`)"
+                )
+            }
+        }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
 }
 
 /** One asset the ledger knows, with what the `:ml` process needs to read it itself. */
@@ -91,6 +144,75 @@ data class CommittedImageRow(
     @ColumnInfo(name = "payload_ref") val sequence: Long,
 )
 
+/** Committed `detect.obj` row: the object blob is content-addressed by [assetFp]. */
+data class CommittedObjectRow(
+    @ColumnInfo(name = "asset_id") val assetId: Long,
+    val revision: Long,
+    @ColumnInfo(name = "asset_fp") val assetFp: String,
+)
+
+/** Committed `face.embed` row; face payloads are content-addressed by [assetFp]. */
+data class CommittedFaceRow(
+    @ColumnInfo(name = "asset_id") val assetId: Long,
+    val revision: Long,
+    @ColumnInfo(name = "asset_fp") val assetFp: String,
+)
+
+/**
+ * `ml_ocr_result`: durable OCR output for one `(asset_id, revision, node, version)`.
+ *
+ * Written by `ocr.latin` inside the executor's run, before the runtime commits the ledger row, so a
+ * crash leaves rows that join nothing and are never exposed. Re-analysing the same asset/revision
+ * with the same producer version replaces the row (a new [seq]); a newer version inserts a
+ * different row and the join on `node_key` keeps the old one hidden.
+ */
+@Entity(
+    tableName = "ml_ocr_result",
+    indices = [
+        Index(value = ["asset_id", "revision", "node", "version"], unique = true),
+        Index(value = ["asset_fp", "node_key"]),
+        Index(value = ["node", "seq"]),
+    ],
+)
+class OcrResultEntity(
+    @PrimaryKey(autoGenerate = true) val seq: Long = 0,
+    @ColumnInfo(name = "asset_id") val assetId: Long,
+    val revision: Long,
+    @ColumnInfo(name = "asset_fp") val assetFp: String,
+    val node: String,
+    @ColumnInfo(name = "node_key") val nodeKey: String,
+    val version: String,
+    /** One searchable string: every decoded line, joined by newlines without trimming. */
+    val text: String,
+    /** Serialized lines (text, normalized quad, confidence): see `OcrResultLines`. */
+    val lines: ByteArray,
+    @ColumnInfo(name = "line_count") val lineCount: Int,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/** One exposed OCR row: already joined against a committed ledger row by [OcrResultDao]. */
+data class CommittedOcrRow(
+    val seq: Long,
+    @ColumnInfo(name = "asset_id") val assetId: Long,
+    val revision: Long,
+    val version: String,
+    val text: String,
+    val lines: ByteArray,
+    @ColumnInfo(name = "line_count") val lineCount: Int,
+)
+
+data class AssetRevisionRow(
+    @ColumnInfo(name = "asset_id") val assetId: Long,
+    val revision: Long,
+)
+
+/** One completed upstream row with no dependent row yet; used to backfill a newly armed node. */
+data class DependentSourceRow(
+    @ColumnInfo(name = "asset_fp") val assetFp: String,
+    @ColumnInfo(name = "out_digest") val outDigest: String?,
+    val rank: Int,
+)
+
 /** One skip reason and how many assets still carry it for a node. */
 data class SkipReasonRow(val reason: String, val n: Int)
 
@@ -105,6 +227,48 @@ interface LedgerDao {
         ORDER BY w.payload_ref, a.asset_id LIMIT :limit
     """)
     suspend fun committedImagePage(nodeKey: String, afterSeq: Long, afterAsset: Long, limit: Int): List<CommittedImageRow>
+
+    /**
+     * Committed object rows for [nodeKey]. Object blobs have no payload ref, so this pages by
+     * asset id; a cursor sequence of 0 is the object page convention.
+     */
+    @Query(
+        """
+        SELECT a.asset_id, a.revision, w.asset_fp
+        FROM ml_work_item w
+        JOIN ml_asset a ON a.fp = w.asset_fp
+        WHERE w.node = 'detect.obj' AND w.state = 2 AND w.node_key = :nodeKey
+          AND a.asset_id > :afterAsset
+        ORDER BY a.asset_id
+        LIMIT :limit
+        """
+    )
+    suspend fun committedObjectPage(
+        nodeKey: String,
+        afterAsset: Long,
+        limit: Int,
+    ): List<CommittedObjectRow>
+
+    /** The committed object node key, independent of DAG reconstruction. */
+    @Query("SELECT node_key FROM ml_work_item WHERE node = 'detect.obj' AND state = 2 LIMIT 1")
+    suspend fun committedObjectNodeKey(): String?
+
+    /** Committed `face.embed` rows, paged by asset id like objects. */
+    @Query(
+        """
+        SELECT a.asset_id, a.revision, w.asset_fp
+        FROM ml_work_item w
+        JOIN ml_asset a ON a.fp = w.asset_fp
+        WHERE w.node = 'face.embed' AND w.state = 2
+          AND a.asset_id > :afterAsset
+        ORDER BY a.asset_id
+        LIMIT :limit
+        """
+    )
+    suspend fun committedFacePage(
+        afterAsset: Long,
+        limit: Int,
+    ): List<CommittedFaceRow>
     @Query("SELECT * FROM ml_asset WHERE asset_id IN (:ids)")
     suspend fun assets(ids: List<Long>): List<MlAssetEntity>
 
@@ -217,6 +381,78 @@ interface LedgerDao {
     suspend fun maxPayloadRef(node: String): Long?
 
     @Query("DELETE FROM ml_work_item WHERE asset_fp = :fp") suspend fun deleteItemsFor(fp: String)
+
+    /**
+     * Upstream rows that are done while the dependent node has no row at all: the exact work a node
+     * enabled after the fact (a pack verified while `:ml` is alive) must still receive. Bounded by
+     * [limit]; the caller pages until empty.
+     */
+    @Query(
+        """
+        SELECT w.asset_fp AS asset_fp, w.out_digest AS out_digest, w.`rank` AS `rank`
+        FROM ml_work_item w
+        WHERE w.node = :inputNode AND w.state = 2
+          AND NOT EXISTS (
+            SELECT 1 FROM ml_work_item x WHERE x.asset_fp = w.asset_fp AND x.node = :node
+          )
+        ORDER BY w.`rank`
+        LIMIT :limit
+        """
+    )
+    suspend fun missingDependents(
+        inputNode: String,
+        node: String,
+        limit: Int,
+    ): List<DependentSourceRow>
+
+    /** Privacy: deleted/revoked assets lose their OCR rows in the same transaction. */
+    @Query("DELETE FROM ml_ocr_result WHERE asset_id IN (:ids)")
+    suspend fun deleteOcrForAssets(ids: List<Long>)
+}
+
+/**
+ * Durable OCR results. Writers insert before the runtime commits the ledger row; readers only ever
+ * see rows that still join a committed (`state = 2`) ledger row for the same node key, so a crash,
+ * a superseded analysis or a deleted pack cannot surface a half-written result.
+ */
+@Dao
+interface OcrResultDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(rows: List<OcrResultEntity>)
+
+    @Query("SELECT asset_id, revision FROM ml_asset WHERE asset_id IN (:ids)")
+    suspend fun assetRevisions(ids: List<Long>): List<AssetRevisionRow>
+
+    /**
+     * Cursor page: `(seq, asset_id)` ascending, bounded by [limit]. The revision join drops a row
+     * whose asset changed since the analysis; the ledger join drops rows whose node key is no
+     * longer committed (model upgrade, superseded work).
+     */
+    @Query(
+        """
+        SELECT r.seq AS seq, r.asset_id AS asset_id, r.revision AS revision, r.version AS version,
+               r.text AS text, r.lines AS lines, r.line_count AS line_count
+        FROM ml_ocr_result r
+        JOIN ml_asset a ON a.asset_id = r.asset_id AND a.revision = r.revision
+        JOIN ml_work_item w ON w.asset_fp = a.fp AND w.node = r.node
+                            AND w.node_key = r.node_key AND w.state = 2
+        WHERE r.node = :node
+          AND (r.seq > :afterSeq OR (r.seq = :afterSeq AND r.asset_id > :afterAsset))
+        ORDER BY r.seq, r.asset_id
+        LIMIT :limit
+        """
+    )
+    suspend fun committedPage(
+        node: String,
+        afterSeq: Long,
+        afterAsset: Long,
+        limit: Int,
+    ): List<CommittedOcrRow>
+
+    @Query("DELETE FROM ml_ocr_result WHERE asset_id IN (:ids)")
+    suspend fun deleteForAssets(ids: List<Long>)
+
+    @Query("DELETE FROM ml_ocr_result WHERE asset_fp = :fp") suspend fun deleteForFingerprint(fp: String)
 }
 
 

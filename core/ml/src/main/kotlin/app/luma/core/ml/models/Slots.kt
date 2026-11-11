@@ -29,6 +29,20 @@ object SlotIds {
     val SegDecoder = ModelId("segmenter.decoder")
     val SegLowEnd = ModelId("segmenter.lowend")
     val Matte = ModelId("subject.matte")
+
+    /**
+     * Text-pack admission slot. `AnalysisDag.OCR_LATIN` declares the model id `ocr.latin`, and the
+     * runtime enables a node only when its declared model is on disk, so the whole pack is
+     * represented under that id. It owns no engine and costs no RAM; the two slots below are the
+     * leases that actually load the graphs.
+     */
+    val OcrPack = ModelId("ocr.latin")
+
+    /** PP-OCRv6 Small text detection graph (square 640). */
+    val OcrDet = ModelId("ocr.detector")
+
+    /** PP-OCRv6 Small CTC recognition graph (48 x 320) plus its vocabulary file. */
+    val OcrRec = ModelId("ocr.recognizer")
 }
 
 /**
@@ -255,7 +269,7 @@ class YuNetFaceDetector(packs: ModelPackManager) :
 class ArcFaceEmbedder(packs: ModelPackManager) :
     FileSlot(
         SlotIds.FaceEmbed,
-        "arcface-buffalo_s@0ff17518",
+        "arcface-buffalo_s@0ff17518-bgr",
         listOf(ModelCatalog.FaceEmbedder),
         packs,
         Lane.CpuLittle,
@@ -472,5 +486,148 @@ class MagicTouchSegmenter(private val context: android.content.Context, packs: M
         val logits =
             FloatArray(w * mask.height) { i -> if (bytes.get(i).toInt() != 0) 10f else -10f }
         return SegOutput(logits, w, 0.5f)
+    }
+}
+
+/**
+ * Producer identity recorded with every OCR result and folded into the `ocr.latin` node key: a new
+ * pin, preprocessing or vocabulary changes this string, which invalidates stale rows instead of
+ * silently mixing old and new output.
+ *
+ * Must stay identical to the catalog's producer constant (`app.luma.core.model.AnalysisVersions`,
+ * currently mid-edit on the catalog side). The runtime keeps its own copy so `:core:ml` does not
+ * depend on which catalog file survives that edit; consolidate once it lands.
+ */
+object OcrProducer {
+    const val PP_OCRV6_SMALL: String = "ocr.ppocrv6s@3e5c5c6"
+}
+
+/**
+ * Text-pack presence for the DAG. `AnalysisDag.OCR_LATIN` declares `ocr.latin` as its model, and
+ * the runtime enables a node only when that model is on disk, so the pack is represented under
+ * that id. It opens nothing (the engine slots below own the sessions), so it costs no RAM and
+ * cannot compete for the memory budget; a skipped OCR row is re-armed when all three files verify.
+ */
+class TextPackSlot(packs: ModelPackManager) :
+    FileSlot(
+        SlotIds.OcrPack,
+        OcrProducer.PP_OCRV6_SMALL,
+        listOf(ModelCatalog.OcrDetector, ModelCatalog.OcrRecognizer, ModelCatalog.OcrVocabulary),
+        packs,
+        Lane.CpuLittle,
+        hotBytes = 0L,
+        loadNanos = 0L,
+    ) {
+    override fun open() = Unit
+
+    override fun release() = Unit
+}
+
+/**
+ * PP-OCRv6 Small DB detector: `[1,3,640,640]` BGR NCHW in, `[1,1,640,640]` probability map out.
+ *
+ * CPU on purpose. The model card validates Android GPU only with explicit FP32 GPU options;
+ * [LiteRtRunner] requests the accelerator without them, so a GPU claim here would be false. CPU is
+ * the accepted fallback and the only path this build offers.
+ */
+class PpOcrDetectorSlot(packs: ModelPackManager) :
+    FileSlot(
+        SlotIds.OcrDet,
+        OcrProducer.PP_OCRV6_SMALL,
+        listOf(ModelCatalog.OcrDetector),
+        packs,
+        Lane.CpuBig,
+        hotBytes = 32 * MB,
+        loadNanos = 300 * MS,
+    ),
+    OcrTextDetector {
+    override val inputSize: Int = DET_SIDE
+
+    @Volatile private var runner: LiteRtRunner? = null
+
+    override fun open() {
+        runner = LiteRtRunner(file().absolutePath, gpu = false)
+    }
+
+    override fun release() {
+        runner?.close()
+        runner = null
+    }
+
+    override fun warmUp() {
+        detect(FloatArray(3 * DET_SIDE * DET_SIDE))
+    }
+
+    override fun detect(nchw: FloatArray): FloatArray {
+        require(nchw.size == 3 * DET_SIDE * DET_SIDE) { "detector input must be 1x3x640x640" }
+        return checkNotNull(runner) { "not prepared" }.run(nchw)
+    }
+
+    companion object {
+        const val DET_SIDE: Int = 640
+    }
+}
+
+/**
+ * PP-OCRv6 Small CTC recognizer: `[1,3,48,320]` BGR NCHW in, `[1,40,18710]` probabilities out.
+ * Opens the vocabulary beside the graph so the two can never come from different packs.
+ */
+class PpOcrRecognizerSlot(packs: ModelPackManager) :
+    FileSlot(
+        SlotIds.OcrRec,
+        OcrProducer.PP_OCRV6_SMALL,
+        listOf(ModelCatalog.OcrRecognizer, ModelCatalog.OcrVocabulary),
+        packs,
+        Lane.CpuLittle,
+        hotBytes = 48 * MB,
+        loadNanos = 400 * MS,
+    ),
+    OcrTextRecognizer {
+    override val inputHeight: Int = REC_HEIGHT
+    override val inputWidth: Int = REC_WIDTH
+    override val classes: Int = REC_CLASSES
+
+    @Volatile private var runner: LiteRtRunner? = null
+    @Volatile private var tokens: List<String>? = null
+
+    override val vocabulary: List<String>
+        get() = checkNotNull(tokens) { "not prepared" }
+
+    override fun open() {
+        val parsed = app.luma.core.ml.models.ocr.OcrVocabulary.parse(file(1).readBytes())
+        require(parsed.size == REC_CLASSES) { "unexpected vocabulary: ${parsed.size} tokens" }
+        require(app.luma.core.ml.models.ocr.OcrVocabulary.isValid(parsed)) {
+            "unexpected vocabulary layout (expected blank first, space last)"
+        }
+        tokens = parsed
+        runner = LiteRtRunner(file(0).absolutePath, gpu = false)
+    }
+
+    override fun release() {
+        runner?.close()
+        runner = null
+        tokens = null
+    }
+
+    override fun warmUp() {
+        recognize(FloatArray(3 * REC_HEIGHT * REC_WIDTH))
+    }
+
+    override fun recognize(nchw: FloatArray): OcrRecognition {
+        require(nchw.size == 3 * REC_HEIGHT * REC_WIDTH) {
+            "recognizer input must be 1x3x48x320"
+        }
+        val out = checkNotNull(runner) { "not prepared" }.run(nchw)
+        val steps = out.size / REC_CLASSES
+        require(steps > 0 && steps * REC_CLASSES == out.size) {
+            "unexpected recognizer output: ${out.size} values"
+        }
+        return OcrRecognition(out, steps, REC_CLASSES)
+    }
+
+    companion object {
+        const val REC_HEIGHT: Int = 48
+        const val REC_WIDTH: Int = 320
+        const val REC_CLASSES: Int = 18710
     }
 }

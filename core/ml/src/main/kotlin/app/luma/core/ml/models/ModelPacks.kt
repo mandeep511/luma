@@ -159,12 +159,53 @@ object ModelCatalog {
             bytes = 30_500_000,
         )
 
+    private const val PP_OCRV6_REPO = "litert-community/PP-OCRv6-Small-LiteRT"
+    private const val PP_OCRV6_REV = "3e5c5c6367eca9ec18e5c49e4d6119f96f4b5ed6"
+
+    // PP-OCRv6 Small converted for LiteRT (Apache-2.0), pinned 2026-11-11. The model card publishes
+    // these exact sizes and hashes; `characters.json` is the 18,710-token CTC vocabulary with blank
+    // at index 0 and a space last. Note: the 11 Nov model-decision doc prints that hash with two
+    // characters missing; the value below is the SHA-256 of the pinned bytes.
+    val OcrDetector =
+        PackFile.hf(
+            PP_OCRV6_REPO,
+            PP_OCRV6_REV,
+            "ppocrv6_small_det_640_fp32.tflite",
+            "ec9430b6e592ffb28e83b6bab539262a30d267d2475c136b193926ad83835768",
+            12_380_664,
+        )
+    val OcrRecognizer =
+        PackFile.hf(
+            PP_OCRV6_REPO,
+            PP_OCRV6_REV,
+            "ppocrv6_small_rec_320_fp32.tflite",
+            "569bae77214a57476106ae66996f4ba4ef3ac66f81d150966c44e31a8fb0ae36",
+            21_477_068,
+        )
+    val OcrVocabulary =
+        PackFile.hf(
+            PP_OCRV6_REPO,
+            PP_OCRV6_REV,
+            "characters.json",
+            "9c89db8aa95ad30c83ee305d53d366c6bba3f85ff2eab0375ef345fd50b0674a",
+            168_510,
+        )
+
+    /** Text in photos: detection graph, recognition graph and the CTC vocabulary together. */
+    val TextPack =
+        ModelPack(
+            "text",
+            "text pack",
+            listOf(OcrDetector, OcrRecognizer, OcrVocabulary),
+            "Apache-2.0 (PP-OCRv6 Small)",
+        )
+
     val SearchPack =
         ModelPack(
             "search",
             "search pack",
-            listOf(Semantic, ObjectDetector),
-            "Apache-2.0 (Gemma 2 embedding); AGPL-3.0 (YOLO26)",
+            listOf(Semantic),
+            "Apache-2.0 (Gemma 2 embedding)",
         )
     val PeoplePack =
         ModelPack(
@@ -188,7 +229,8 @@ object ModelCatalog {
             "Apache-2.0 (EdgeTAM); MIT (BiRefNet); MediaPipe model card terms",
         )
 
-    val packs: List<ModelPack> = listOf(SearchPack, PeoplePack, EditingPack)
+    val packs: List<ModelPack> =
+        listOf(SearchPack, RfDetrPins.pack, PeoplePack, EditingPack, TextPack)
 
     fun packOf(file: PackFile): ModelPack = packs.first { file in it.files }
 }

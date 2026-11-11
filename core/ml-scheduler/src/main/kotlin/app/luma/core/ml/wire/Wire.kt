@@ -41,8 +41,18 @@ import app.luma.core.ml.api.UiSignal
 import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.api.Vector
 import app.luma.core.model.IndexSpace
+import app.luma.core.model.AnalysisCursor
+import app.luma.core.model.FaceBox
+import app.luma.core.model.FacePage
+import app.luma.core.model.FaceRecord
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormRect
+import app.luma.core.model.OcrLine
+import app.luma.core.model.OcrPage
+import app.luma.core.model.OcrRecord
+import app.luma.core.model.ObjectLabel
+import app.luma.core.model.ObjectPage
+import app.luma.core.model.ObjectRecord
 import app.luma.core.model.WaitReason
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -57,7 +67,32 @@ import java.nio.ByteOrder
  * stale `:ml` process surviving an update).
  */
 public object Wire {
-    public const val VERSION: Int = 4
+    public const val VERSION: Int = 7
+
+    /** At most this many OCR records per page (the ledger reads the same bound). */
+    public const val MAX_OCR_RECORDS: Int = 32
+
+    /** At most this many object records per page; one photo can carry up to 80 labels. */
+    public const val MAX_OBJECT_RECORDS: Int = 32
+    public const val MAX_OBJECT_LABELS: Int = 80
+
+    /** At most this many face records per page; 32 faces per photo, 512-D identities. */
+    public const val MAX_FACE_RECORDS: Int = 32
+    public const val MAX_FACE_OBSERVATIONS: Int = 32
+
+    /** Defensive bounds for a page from the service: it is the only writer, but a stale or
+     * corrupted `:ml` must never make the UI allocate an attacker-sized result. A page also has to
+     * fit one Binder reply (<1 MB), so the encode side rejects anything near that. */
+    private const val MAX_OCR_TEXT_BYTES = 64 * 1024
+    private const val MAX_OCR_LINE_BYTES = 1024
+    private const val MAX_OCR_LINES = 512
+    private const val MAX_OCR_VERSION_BYTES = 128
+    private const val MAX_OCR_PAGE_BYTES = 900 * 1024
+    private const val MAX_OBJECT_VERSION_BYTES = 128
+    private const val MAX_OBJECT_LABEL_BYTES = 64
+    private const val MAX_OBJECT_PAGE_BYTES = 900 * 1024
+    private const val MAX_FACE_VERSION_BYTES = 128
+    private const val MAX_FACE_PAGE_BYTES = 900 * 1024
 
     public fun encodeImageVectorPage(page: app.luma.core.ml.api.ImageVectorPage): ByteArray =
         WireWriter().apply {
@@ -92,6 +127,240 @@ public object Wire {
             app.luma.core.ml.api.ImageVectorRecord(asset, revision, vector)
         }
         return app.luma.core.ml.api.ImageVectorPage(cursor, model, records)
+    }
+
+    // ------------------------------------------------------------ OCR pages
+
+    /**
+     * One bounded OCR page: cursor `(sequence, assetId)`, then per record the asset/revision,
+     * producer version, combined text and every line (text, normalized box, confidence).
+     * Field order is append-only; decode enforces every size bound before allocating.
+     */
+    public fun encodeOcrPage(page: OcrPage): ByteArray {
+        val encoded =
+            WireWriter(256)
+                .apply {
+                    require(page.records.size <= MAX_OCR_RECORDS) { "ocr page too large" }
+                    long(page.cursor.sequence)
+                    long(page.cursor.assetId)
+                    int(page.records.size)
+                    for (record in page.records) {
+                        long(record.assetId)
+                        long(record.revision)
+                        string(record.version)
+                        string(record.text)
+                        int(record.lines.size)
+                        for (line in record.lines) {
+                            string(line.text)
+                            box(line.box)
+                            float(line.confidence)
+                        }
+                    }
+                }
+                .toByteArray()
+        require(encoded.size <= MAX_OCR_PAGE_BYTES) { "ocr page exceeds one binder reply" }
+        return encoded
+    }
+
+    public fun decodeOcrPage(buf: ByteBuffer): OcrPage {
+        require(buf.remaining() <= MAX_OCR_PAGE_BYTES) { "ocr page too large" }
+        val rd = WireReader(buf)
+        val cursor = AnalysisCursor(rd.long(), rd.long())
+        val count = rd.int()
+        require(count in 0..MAX_OCR_RECORDS) { "bad ocr record count" }
+        val records = List(count) {
+            val asset = rd.long()
+            val revision = rd.long()
+            val version = rd.string(MAX_OCR_VERSION_BYTES)
+            val text = rd.string(MAX_OCR_TEXT_BYTES)
+            val lines = rd.int()
+            require(lines in 0..MAX_OCR_LINES) { "bad ocr line count" }
+            val decoded =
+                List(lines) {
+                    val lineText = rd.string(MAX_OCR_LINE_BYTES)
+                    val box = rd.box()
+                    val confidence = rd.float()
+                    require(
+                        box.left.isFinite() &&
+                            box.top.isFinite() &&
+                            box.right.isFinite() &&
+                            box.bottom.isFinite() &&
+                            confidence.isFinite()
+                    ) { "non-finite ocr line" }
+                    OcrLine(lineText, box, confidence)
+                }
+            OcrRecord(asset, revision, text, decoded, version)
+        }
+        return OcrPage(cursor, records)
+    }
+
+    /**
+     * Compact committed object page. Labels are lowercase for deterministic search; the cursor
+     * sequence is 0 because the object ledger pages by asset id.
+     */
+    public fun encodeObjectPage(page: ObjectPage): ByteArray {
+        val encoded =
+            WireWriter(256)
+                .apply {
+                    require(page.records.size <= MAX_OBJECT_RECORDS) { "object page too large" }
+                    long(page.cursor.sequence)
+                    long(page.cursor.assetId)
+                    int(page.records.size)
+                    for (record in page.records) {
+                        long(record.assetId)
+                        long(record.revision)
+                        string(record.version)
+                        int(record.labels.size)
+                        for (label in record.labels) {
+                            require(label.label.isNotBlank() && label.label.length <= 64) {
+                                "bad object label"
+                            }
+                            require(label.classId in 0 until 80) { "bad object class" }
+                            require(label.count > 0 && label.bestScore.isFinite()) {
+                                "bad object score"
+                            }
+                            string(label.label)
+                            int(label.classId)
+                            int(label.count)
+                            float(label.bestScore)
+                        }
+                    }
+                }
+                .toByteArray()
+        require(encoded.size <= MAX_OBJECT_PAGE_BYTES) { "object page exceeds one binder reply" }
+        return encoded
+    }
+
+    public fun decodeObjectPage(buf: ByteBuffer): ObjectPage {
+        require(buf.remaining() <= MAX_OBJECT_PAGE_BYTES) { "object page too large" }
+        val rd = WireReader(buf)
+        val cursor = AnalysisCursor(rd.long(), rd.long())
+        val count = rd.int()
+        require(count in 0..MAX_OBJECT_RECORDS) { "bad object record count" }
+        val records =
+            List(count) {
+                val asset = rd.long()
+                val revision = rd.long()
+                val version = rd.string(MAX_OBJECT_VERSION_BYTES)
+                val labelCount = rd.int()
+                require(labelCount in 0..MAX_OBJECT_LABELS) { "bad object label count" }
+                val labels =
+                    List(labelCount) {
+                        val label = rd.string(MAX_OBJECT_LABEL_BYTES)
+                        val classId = rd.int()
+                        val n = rd.int()
+                        val score = rd.float()
+                        require(label.isNotBlank() && classId in 0 until 80 && n > 0) {
+                            "bad object label"
+                        }
+                        require(score.isFinite()) { "non-finite object score" }
+                        ObjectLabel(label, classId, n, score)
+                    }
+                ObjectRecord(asset, revision, labels, version)
+            }
+        return ObjectPage(cursor, records)
+    }
+
+    /** Compact committed face page; identities are floats for the catalog clusterer. */
+    public fun encodeFacePage(page: FacePage): ByteArray {
+        val encoded =
+            WireWriter(256)
+                .apply {
+                    require(page.records.size <= MAX_FACE_RECORDS) { "face page too large" }
+                    long(page.cursor.sequence)
+                    long(page.cursor.assetId)
+                    int(page.records.size)
+                    for (record in page.records) {
+                        require(record.clusterKeys.size == record.faces.size) {
+                            "cluster key count"
+                        }
+                        long(record.assetId)
+                        long(record.revision)
+                        string(record.version)
+                        int(record.faces.size)
+                        for ((i, face) in record.faces.withIndex()) {
+                            box(face.box)
+                            int(face.landmarks.size)
+                            for (v in face.landmarks) float(v)
+                            float(face.quality)
+                            int(face.sizePx)
+                            var flags = 0
+                            if (face.frontal) flags = flags or 1
+                            if (face.sharp) flags = flags or 2
+                            if (face.occluded) flags = flags or 4
+                            byte(flags)
+                            val embedding = face.embedding
+                            if (embedding == null) int(-1)
+                            else {
+                                require(embedding.size % 4 == 0) { "embedding alignment" }
+                                val dims = embedding.size / 4
+                                require(dims in 1..512) { "embedding dims" }
+                                int(dims)
+                                val bb = java.nio.ByteBuffer.wrap(embedding)
+                                repeat(dims) { float(bb.float) }
+                            }
+                            val key = record.clusterKeys[i]
+                            bool(key != null)
+                            if (key != null) long(key)
+                        }
+                    }
+                }
+                .toByteArray()
+        require(encoded.size <= MAX_FACE_PAGE_BYTES) { "face page exceeds one binder reply" }
+        return encoded
+    }
+
+    public fun decodeFacePage(buf: ByteBuffer): FacePage {
+        require(buf.remaining() <= MAX_FACE_PAGE_BYTES) { "face page too large" }
+        val rd = WireReader(buf)
+        val cursor = AnalysisCursor(rd.long(), rd.long())
+        val count = rd.int()
+        require(count in 0..MAX_FACE_RECORDS) { "bad face record count" }
+        val records =
+            List(count) {
+                val asset = rd.long()
+                val revision = rd.long()
+                val version = rd.string(MAX_FACE_VERSION_BYTES)
+                val faces = rd.int()
+                require(faces in 0..MAX_FACE_OBSERVATIONS) { "bad face count" }
+                val boxes = ArrayList<FaceBox>(faces)
+                val keys = ArrayList<Long?>(faces)
+                repeat(faces) {
+                    val box = rd.box()
+                    val landmarks = rd.int()
+                    require(landmarks == 0 || landmarks == 10) { "bad landmark count" }
+                    val lm = List(landmarks) { rd.float() }
+                    val quality = rd.float()
+                    val sizePx = rd.int()
+                    val flags = rd.byte().toInt()
+                    val dims = rd.int()
+                    val embedding =
+                        if (dims < 0) null
+                        else {
+                            require(dims in 1..512) { "bad embedding dims" }
+                            val bytes = ByteArray(dims * 4)
+                            val bb = java.nio.ByteBuffer.wrap(bytes)
+                            repeat(dims) { bb.putFloat(rd.float()) }
+                            bytes
+                        }
+                    val hasKey = rd.bool()
+                    val key = if (hasKey) rd.long() else null
+                    boxes +=
+                        FaceBox(
+                            box = box,
+                            landmarks = lm,
+                            quality = quality,
+                            sizePx = sizePx,
+                            frontal = flags and 1 != 0,
+                            sharp = flags and 2 != 0,
+                            occluded = flags and 4 != 0,
+                            embedding = embedding,
+                        )
+                    keys += key
+                }
+                FaceRecord(asset, revision, boxes, keys, version)
+            }
+        return FacePage(cursor, records)
     }
 
     // ------------------------------------------------------------ request envelope

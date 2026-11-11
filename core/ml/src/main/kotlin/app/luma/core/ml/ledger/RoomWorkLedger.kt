@@ -4,11 +4,15 @@ import androidx.room3.withWriteTransaction
 import app.luma.core.ml.api.AssetId
 import app.luma.core.ml.api.AssetRef
 import app.luma.core.ml.api.BulkItem
+import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.ClaimedItem
 import app.luma.core.ml.scheduler.Completion
 import app.luma.core.ml.scheduler.ContentFp
 import app.luma.core.ml.scheduler.CoverageCounts
 import app.luma.core.ml.scheduler.LedgerPolicy
+import app.luma.core.ml.scheduler.ModelId
+import app.luma.core.ml.scheduler.NodeKeys
+import app.luma.core.ml.scheduler.NodeOutput
 import app.luma.core.ml.scheduler.Seed
 import app.luma.core.ml.scheduler.WallClock
 import app.luma.core.ml.scheduler.WorkItem
@@ -221,13 +225,82 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
     override suspend fun maxPayloadRef(node: String): Long = dao.maxPayloadRef(node) ?: -1L
 
     override suspend fun forget(assets: List<AssetId>) {
+        if (assets.isEmpty()) return
+        val ids = assets.map { it.value }
         db.withWriteTransaction {
             for (a in assets) {
                 val fp = dao.fingerprintOf(a.value)
                 dao.deleteAsset(a.value)
                 if (fp != null && dao.assetsFor(fp).isEmpty()) dao.deleteItemsFor(fp)
             }
+            // Derived OCR text is personal data: it leaves with the asset.
+            dao.deleteOcrForAssets(ids)
         }
+    }
+
+    /**
+     * Backfills rows for dependent nodes that became available after their input was analysed. This
+     * is the other half of re-arming: a pack verified while `:ml` is alive rebuilds the graph, but
+     * assets whose upstream node already completed have no row for the new node and would never be
+     * picked up by [requeueSkipped] (that only revives existing skips).
+     *
+     * Keys are computed exactly as `MlRuntime.commit` does (input digest + node identity), and the
+     * node's own gate is applied here too: a non-texty photo gets an intentional `not_texty` skip,
+     * not queued work and not a result. Bounded by [pageSize] per statement.
+     *
+     * @return rows created (queued or intentionally skipped).
+     */
+    suspend fun seedMissingDependents(
+        dag: AnalysisDag,
+        versionOf: (ModelId) -> String?,
+        pageSize: Int = 2_000,
+    ): Int {
+        var created = 0
+        for (node in dag.nodes.values) {
+            // Every shipped dependent has one input; a multi-input node would need a join here.
+            if (node.inputs.size != 1) continue
+            val input = node.inputs[0]
+            while (true) {
+                val rows = dao.missingDependents(input, node.id, pageSize)
+                if (rows.isEmpty()) break
+                val seeds = ArrayList<Seed>(rows.size)
+                val skips = ArrayList<WorkItemEntity>()
+                val now = wall.millis()
+                var handled = 0
+                for (row in rows) {
+                    val digest = NodeOutput.decodeDigest(row.outDigest) ?: continue
+                    handled++
+                    val facts = mapOf(input to NodeOutput.decodeFacts(row.outDigest))
+                    val key = NodeKeys.key(node, node.model?.let(versionOf), listOf(digest))
+                    val reason = node.gate(facts)
+                    if (reason == null) {
+                        seeds += Seed(ContentFp(row.assetFp), node.id, key, row.rank)
+                    } else {
+                        skips +=
+                            WorkItemEntity(
+                                assetFp = row.assetFp,
+                                node = node.id,
+                                nodeKey = key,
+                                state = WorkState.Skipped.code,
+                                skipReason = reason,
+                                attempts = 0,
+                                crashes = 0,
+                                leaseUntil = 0,
+                                payloadRef = null,
+                                outDigest = null,
+                                rank = row.rank,
+                                updatedAt = now,
+                            )
+                    }
+                }
+                if (seeds.isNotEmpty()) seed(seeds)
+                if (skips.isNotEmpty()) db.withWriteTransaction { dao.upsertItems(skips) }
+                created += handled
+                // A done row without a digest cannot be converted; stop instead of spinning.
+                if (handled == 0 || rows.size < pageSize) break
+            }
+        }
+        return created
     }
 
     /** Fallback ref lookup for the `:ml` process (requests normally carry refs). */

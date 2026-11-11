@@ -35,11 +35,27 @@ object Geometry {
                 val cy = (r + bbox[i * 4 + 1]) * s
                 val w = exp(bbox[i * 4 + 2]) * s
                 val h = exp(bbox[i * 4 + 3]) * s
-                val lm = FloatArray(10)
+                val raw = FloatArray(10)
                 for (k in 0 until 5) {
-                    lm[2 * k] = (c + kps[i * 10 + 2 * k]) * s
-                    lm[2 * k + 1] = (r + kps[i * 10 + 2 * k + 1]) * s
+                    raw[2 * k] = (c + kps[i * 10 + 2 * k]) * s
+                    raw[2 * k + 1] = (r + kps[i * 10 + 2 * k + 1]) * s
                 }
+                // YuNet emits (right eye, left eye, nose, right mouth, left mouth); ArcFace's
+                // template is (left eye, right eye, nose, left mouth, right mouth). Mapping the
+                // wrong order mirrors/distorts the crop and produces near-random identities.
+                val lm =
+                    floatArrayOf(
+                        raw[2],
+                        raw[3],
+                        raw[0],
+                        raw[1],
+                        raw[4],
+                        raw[5],
+                        raw[8],
+                        raw[9],
+                        raw[6],
+                        raw[7],
+                    )
                 faces += RawFace(cx - w / 2, cy - h / 2, w, h, score, lm)
             }
         }

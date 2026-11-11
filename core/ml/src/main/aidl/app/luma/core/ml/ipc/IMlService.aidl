@@ -27,6 +27,21 @@ interface IMlService {
     void enqueueBulk(in Bundle plan);
     /** At most 32 committed 256-D vectors; never pixels or unbounded library payloads. */
     byte[] imageVectorPage(long afterSeq, long afterAsset);
+    /**
+     * At most 32 committed OCR records after cursor (afterSeq, afterAsset). Wire-encoded
+     * `app.luma.core.model.OcrPage`; null means "nothing new" or a transient runtime state.
+     */
+    byte[] ocrPage(long afterSeq, long afterAsset);
+    /**
+     * At most 32 committed object records after cursor (afterSeq, afterAsset). Wire-encoded
+     * `app.luma.core.model.ObjectPage`; null means "nothing new" or a transient runtime state.
+     */
+    byte[] objectPage(long afterSeq, long afterAsset);
+    /**
+     * At most 32 committed face records after cursor (afterSeq, afterAsset). Wire-encoded
+     * `app.luma.core.model.FacePage`; null when face grouping is off or nothing is new.
+     */
+    byte[] facePage(long afterSeq, long afterAsset);
     void forget(in long[] assets);
     void setHidden(in long[] assets, boolean hidden);
     void setBulkPaused(boolean paused);

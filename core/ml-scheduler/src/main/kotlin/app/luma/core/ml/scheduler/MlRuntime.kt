@@ -83,7 +83,7 @@ public class MlRuntime(
     private val prefs: RuntimePrefs = RuntimePrefs.InMemory(),
     tracer: MlTracer = MlTracer.None,
     governorConfig: GovernorConfig = GovernorConfig(),
-    versionOf: (ModelId) -> String? = { residency.descriptor(it)?.version },
+    private val versionOf: (ModelId) -> String? = { residency.descriptor(it)?.version },
     /** Spaces seeded when no plan has named any yet (Faces needs consent, so it is not here). */
     defaultSpaces: Set<IndexSpace> = setOf(IndexSpace.Visual, IndexSpace.Objects),
     private val publishIntervalMillis: Long = 250,
@@ -91,24 +91,42 @@ public class MlRuntime(
     private val governor = Governor(clock, governorConfig)
     internal val conductor =
         Conductor(scope, conductorDispatcher, clock, governor, costs, tracer, enabledLanes)
+
+    /** Every registered executor, before the on-disk filter. */
+    private val executorsByNode: Map<String, BulkNodeExecutor> =
+        bulkExecutors.associateBy { it.node }
+
     /**
      * Only nodes whose model is actually on disk. A registered executor is not evidence that its
      * weights exist: scheduling an absent model just spins through skipped rows and starves the
      * spaces that can run (observed on device: detector.face absent, embed.image starved).
      */
-    private val declaredNodes: AnalysisDag =
-        AnalysisDag.standard(bulkExecutors.map { it.node }.toSet(), versionOf)
+    private val declaredNodes: AnalysisDag = AnalysisDag.standard(executorsByNode.keys, versionOf)
 
-    private val availableNodeIds: Set<String> =
-        declaredNodes.nodes.values
-            .filter { node ->
-                node.model == null || residency.levelOf(node.model) != ResidencyLevel.Absent
-            }
-            .map { it.id }
-            .toSet()
+    /**
+     * The live graph and the executors it enables. Replaced by [rebuildDag] when a pack is
+     * verified or removed while `:ml` stays alive; readers always see one consistent snapshot.
+     */
+    private class DagState(
+        val dag: AnalysisDag,
+        val bulk: Map<String, BulkNodeExecutor>,
+    ) {
+        val nodes: Set<String> = bulk.keys
+    }
 
-    public val dag: AnalysisDag = AnalysisDag.standard(availableNodeIds, versionOf)
-    private val bulk = bulkExecutors.filter { it.node in dag.nodes }.associateBy { it.node }
+    @Volatile private var dagState: DagState = buildDagState()
+
+    public val dag: AnalysisDag
+        get() = dagState.dag
+
+    private val bulk: Map<String, BulkNodeExecutor>
+        get() = dagState.bulk
+
+    private fun buildDagState(): DagState {
+        val available = declaredNodes.availableNodeIds { residency.levelOf(it) }
+        val next = AnalysisDag.standard(available, versionOf)
+        return DagState(next, executorsByNode.filterKeys { it in next.nodes })
+    }
 
     private val jobSeq = AtomicLong()
     private val requestSeq = AtomicLong()
@@ -119,6 +137,8 @@ public class MlRuntime(
     private val speculated = SpeculationCache(clock)
     private val windowTokens = ConcurrentHashMap<Long, BulkContext>()
     private val tokenSeq = AtomicLong()
+    /** One running bulk loop per enabled node; maintained by [syncBulkLoops]. */
+    private val bulkLoops = ConcurrentHashMap<String, Job>()
 
     @Volatile private var activeSpaces: Set<IndexSpace> = defaultSpaces
     @Volatile private var policy: IndexPolicy = IndexPolicy()
@@ -154,7 +174,7 @@ public class MlRuntime(
                 for (n in dag.nodes.values) fairness.setWeight(StreamId(n.id), n.streamWeight)
             }
         )
-        for (node in bulk.keys) scope.launch(control) { bulkLoop(node) }
+        syncBulkLoops()
         if (fingerprinter != null) scope.launch(control) { fingerprintLoop() }
         scope.launch(control) { publishLoop() }
         // A pack verified before this process started never got a download callback: re-arm now.
@@ -163,6 +183,66 @@ public class MlRuntime(
 
     public fun close() {
         conductor.close()
+    }
+
+    /**
+     * Rebuilds the graph from the slots' current disk levels. `MlHost.refreshModels()` calls this
+     * after a pack is downloaded, verified or deleted: an executor registered at construction is
+     * not evidence that its weights existed then, so a pack that arrives while `:ml` is alive must
+     * arm its nodes without restarting the process. Nodes whose model is still Absent stay out of
+     * the graph (the on-disk-only rule), so an absent pack never starves the streams that can run.
+     *
+     * Safe under concurrency: the swap is one volatile write of an immutable snapshot, it runs on
+     * the control dispatcher, and loops for removed nodes are cancelled while everyone else keeps
+     * its process-wide executor. Callers re-arm skipped rows separately ([rearmSkippedWork]).
+     *
+     * @return true when the enabled node set changed.
+     */
+    public suspend fun rebuildDag(): Boolean = withContext(control) {
+        val previous = dagState.nodes
+        dagState = buildDagState()
+        val next = dagState
+        syncBulkLoops()
+        conductor.post(
+            ConductorEvent.Exec {
+                for (n in next.dag.nodes.values) fairness.setWeight(StreamId(n.id), n.streamWeight)
+            }
+        )
+        dirty.value++
+        if (previous != next.nodes) {
+            wake.value++
+            true
+        } else {
+            false
+        }
+    }
+
+    /** Starts a loop for every enabled node and stops loops whose node left the graph. */
+    private fun syncBulkLoops() {        // `start()` and `refreshModels()` can race (a pack finishing while the process starts):
+        // serialize so a node never ends up with two loops.
+        synchronized(bulkLoops) {
+            val wanted = dagState.nodes
+            for ((node, loop) in bulkLoops) {
+                if (node in wanted) continue
+                bulkLoops.remove(node)
+                loop.cancel()
+            }
+            for (node in wanted) {
+                if (bulkLoops.containsKey(node)) continue
+                val loop = scope.launch(control) { bulkLoop(node) }
+                bulkLoops[node] = loop
+                loop.invokeOnCompletion { bulkLoops.remove(node, loop) }
+            }
+        }
+    }
+
+    /**
+     * New durable rows exist (a backfill after a pack arrived, or a plan spread over batches): wake
+     * the bulk loops instead of letting them wait for the lease-expiry poll.
+     */
+    public fun notifyWorkQueued() {
+        wake.value++
+        dirty.value++
     }
 
     // ---------------------------------------------------------------- Ml
@@ -625,9 +705,9 @@ public class MlRuntime(
     // ---------------------------------------------------------------- bulk
 
     private suspend fun bulkLoop(node: String) {
-        val exec = bulk.getValue(node)
+        val exec = dagState.bulk[node] ?: return
         val stream = StreamId(node)
-        val def = dag.node(node)
+        val def = dagState.dag.node(node)
         val lane = def.model?.let { residency.descriptor(it)?.lane } ?: Lane.CpuLittle
         while (currentCoroutineContext().isActive) {
             val seen = wake.value

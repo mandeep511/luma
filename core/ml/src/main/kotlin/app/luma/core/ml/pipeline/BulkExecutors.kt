@@ -25,7 +25,7 @@ import app.luma.core.ml.vector.VectorIndex
 import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
 
-private fun digestOf(block: (MessageDigest) -> Unit): String {
+internal fun digestOf(block: (MessageDigest) -> Unit): String {
     val md = MessageDigest.getInstance("SHA-256")
     block(md)
     return NodeKeys.hex(md.digest(), 12)
@@ -35,7 +35,7 @@ private fun digestOf(block: (MessageDigest) -> Unit): String {
  * Per-item failure isolation: one unreadable photo fails alone; cancellation (supersession,
  * checkpoint, process stop) always propagates so the runtime releases the leases.
  */
-private inline fun outcome(item: ClaimedItem, block: () -> BulkOutcome): BulkOutcome =
+internal inline fun outcome(item: ClaimedItem, block: () -> BulkOutcome): BulkOutcome =
     try {
         block()
     } catch (e: CancellationException) {
@@ -358,7 +358,7 @@ class EmbedFacesExecutor(
                     val faces =
                         blobs.read(AnalysisDag.DETECT_FACES, item.fp) { FaceBlobs.read(it) }
                             ?: return@outcome BulkOutcome.Fail(item.fp, false, "faces_missing")
-                    val crops =
+                    val (crops, frameWidth) =
                         scope.quantum(
                             QuantumSpec.single(
                                 QuantumKind.Decode,
@@ -369,6 +369,7 @@ class EmbedFacesExecutor(
                         ) {
                             val bmp: Bitmap = images.decode(item.asset, 1600)
                             try {
+                                val width = bmp.width
                                 faces.map { f ->
                                     val lm =
                                         FloatArray(10) { i ->
@@ -378,13 +379,14 @@ class EmbedFacesExecutor(
                                     FloatArray(3 * 112 * 112).also {
                                         Tensors.alignedFace(bmp, lm, it)
                                     }
-                                }
+                                } to width
                             } finally {
                                 bmp.recycle()
                             }
                         }
                     var last = -1L
                     val md = MessageDigest.getInstance("SHA-256")
+                    val embeddings = ArrayList<ByteArray?>(crops.size)
                     crops.forEachIndexed { i, crop ->
                         val v =
                             scope.quantum(
@@ -398,6 +400,17 @@ class EmbedFacesExecutor(
                             ) {
                                 synchronized(model) { model.embed(crop) }
                             }
+                                .let { values ->
+                                    // A bad crop can produce a non-finite identity. Never index or
+                                    // persist NaN; keep the face with a zero vector so it lands in
+                                    // review instead of poisoning the vector space.
+                                    if (values.all { it.isFinite() }) values
+                                    else
+                                        FloatArray(values.size) {
+                                            if (values[it].isFinite()) values[it] else 0f
+                                        }
+                                }
+                        embeddings += FaceResults.bytesOf(v)
                         for (x in v) md.update((x * 127f).toInt().toByte())
                         last =
                             index.append(
@@ -405,6 +418,37 @@ class EmbedFacesExecutor(
                                 v,
                             )
                     }
+                    val record =
+                        app.luma.core.model.FaceRecord(
+                            assetId = item.asset.id.value,
+                            revision = item.asset.revision,
+                            faces =
+                                faces.mapIndexed { i, f ->
+                                    app.luma.core.model.FaceBox(
+                                        box =
+                                            app.luma.core.model.NormBox(
+                                                f.box[0],
+                                                f.box[1],
+                                                f.box[2],
+                                                f.box[3],
+                                            ),
+                                        landmarks = f.landmarks.toList(),
+                                        quality = f.score,
+                                        sizePx =
+                                            ((f.box[2] - f.box[0]) * frameWidth)
+                                                .toInt()
+                                                .coerceAtLeast(0),
+                                        frontal = true,
+                                        sharp = true,
+                                        occluded = false,
+                                        embedding = embeddings.getOrNull(i),
+                                    )
+                                },
+                            clusterKeys = List(faces.size) { null },
+                            version = app.luma.core.model.AnalysisVersions.FacesYuNetBuffaloS,
+                        )
+                    if (!FaceResults.write(blobs, item.fp, record))
+                        return@outcome BulkOutcome.Fail(item.fp, false, "face_result")
                     BulkOutcome.Done(
                         item.fp,
                         NodeOutput(

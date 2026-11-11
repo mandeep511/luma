@@ -1,7 +1,11 @@
 package app.luma.core.ml.api
 
+import app.luma.core.model.AnalysisCursor
+import app.luma.core.model.FacePage
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.NormRect
+import app.luma.core.model.ObjectPage
+import app.luma.core.model.OcrPage
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +51,20 @@ public interface Ml {
 
     /** Bounded replay of ledger-committed image vectors. Null means temporarily unavailable. */
     public suspend fun imageVectorPage(after: ImageVectorCursor): ImageVectorPage? = null
+
+    /**
+     * Bounded replay of durable OCR results, ordered by `(sequence, assetId)` and capped at
+     * [app.luma.core.ml.wire.Wire.MAX_OCR_RECORDS] records. Only rows that still join a committed
+     * ledger row are exposed; a cursor returned unchanged means "nothing new yet". Null means
+     * temporarily unavailable (runtime restarting, or understanding consent is off).
+     */
+    public suspend fun ocrPage(after: AnalysisCursor): OcrPage? = null
+
+    /** Object results, same cursor contract as [ocrPage]. Not produced on this build. */
+    public suspend fun objectPage(after: AnalysisCursor): ObjectPage? = null
+
+    /** Face results, same cursor contract as [ocrPage]. Not produced on this build. */
+    public suspend fun facePage(after: AnalysisCursor): FacePage? = null
 
     /** Coarse coverage ("Search ready for 8,240 of 12,300"); at most ~4 Hz. */
     public fun coverage(space: IndexSpace): StateFlow<Coverage>

@@ -3,6 +3,7 @@ package app.luma.core.ml.service
 import android.app.ActivityManager
 import android.content.Context
 import app.luma.core.ml.ledger.MlDatabase
+import app.luma.core.ml.ledger.OcrResultStore
 import app.luma.core.ml.ledger.RoomWorkLedger
 import app.luma.core.ml.models.ArcFaceEmbedder
 import app.luma.core.ml.models.BiRefNetMatte
@@ -15,17 +16,23 @@ import app.luma.core.ml.models.MagicTouchSegmenter
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.models.ModelSlot
+import app.luma.core.ml.models.PpOcrDetectorSlot
+import app.luma.core.ml.models.PpOcrRecognizerSlot
+import app.luma.core.ml.models.RfDetrNanoDetector
 import app.luma.core.ml.models.SlotHost
-import app.luma.core.ml.models.Yolo26Detector
+import app.luma.core.ml.models.SlotIds
+import app.luma.core.ml.models.TextPackSlot
 import app.luma.core.ml.models.YuNetFaceDetector
 import app.luma.core.ml.pipeline.AndroidTaskExecutor
 import app.luma.core.ml.pipeline.BlobStore
+import app.luma.core.ml.pipeline.BulkOcrExecutor
+import app.luma.core.ml.pipeline.CocoLabels
 import app.luma.core.ml.pipeline.DetectFacesExecutor
-import app.luma.core.ml.pipeline.DetectObjectsExecutor
 import app.luma.core.ml.pipeline.EmbedFacesExecutor
 import app.luma.core.ml.pipeline.EmbedImageExecutor
 import app.luma.core.ml.pipeline.ImageSource
 import app.luma.core.ml.pipeline.RefCache
+import app.luma.core.ml.pipeline.RfDetrObjectsExecutor
 import app.luma.core.ml.pipeline.SampledFingerprinter
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.ContentFp
@@ -33,6 +40,7 @@ import app.luma.core.ml.scheduler.CostModel
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.MemoryBudget
 import app.luma.core.ml.scheduler.MemoryReading
+import app.luma.core.ml.scheduler.NodeKeys
 import app.luma.core.ml.scheduler.MlRuntime
 import app.luma.core.ml.scheduler.MonoClock
 import app.luma.core.ml.scheduler.ResidencyManager
@@ -66,6 +74,7 @@ class MlHost private constructor(private val context: Context) {
     val semanticIndex = VectorIndex(File(dataDir, "vec/semantic-256"), dims = 256)
     val faceIndex = VectorIndex(File(dataDir, "vec/face-512"), dims = 512)
     private val blobs = BlobStore(File(dataDir, "ml-blobs"))
+    private val ocrResults = OcrResultStore(db)
     val refs = RefCache { ledger.ref(it) }
     private val costs = CostModel()
     private val runtimePrefs = SharedPrefsRuntimePrefs(context)
@@ -78,15 +87,23 @@ class MlHost private constructor(private val context: Context) {
             device = DeviceProfile.current(context),
         )
     private val embedding = EmbeddingGemmaSlot(packs, embeddingBackends)
+    private val textPack = TextPackSlot(packs)
+    private val ocrDetector = PpOcrDetectorSlot(packs)
+    private val ocrRecognizer = PpOcrRecognizerSlot(packs)
     private val slots: List<ModelSlot> =
         listOf(
             embedding,
-            Yolo26Detector(packs),
+            RfDetrNanoDetector(packs),
             YuNetFaceDetector(packs),
             ArcFaceEmbedder(packs),
             EdgeTamSegmenter(packs),
             BiRefNetMatte(packs),
             MagicTouchSegmenter(context, packs),
+            // Text in photos. The pack slot is the DAG's `ocr.latin` admission; the engines are
+            // separate leases so load admission sees the two real graphs.
+            textPack,
+            ocrDetector,
+            ocrRecognizer,
         )
     private val slotMap = slots.associateBy { it.id }
 
@@ -139,9 +156,10 @@ class MlHost private constructor(private val context: Context) {
                         flight,
                         backends = embeddingBackends,
                     ),
-                    DetectObjectsExecutor(
+                    RfDetrObjectsExecutor(
                         ImageSource(context.contentResolver),
-                        slotMap.getValue(app.luma.core.ml.models.SlotIds.Objects) as Yolo26Detector,
+                        slotMap.getValue(app.luma.core.ml.models.SlotIds.Objects)
+                            as RfDetrNanoDetector,
                         blobs,
                         costs,
                     ),
@@ -152,6 +170,13 @@ class MlHost private constructor(private val context: Context) {
                             as ArcFaceEmbedder,
                         blobs,
                         faceIndex,
+                    ),
+                    BulkOcrExecutor(
+                        ImageSource(context.contentResolver),
+                        ocrDetector,
+                        ocrRecognizer,
+                        ocrResults,
+                        costs,
                     ),
                 ),
             fingerprinter = SampledFingerprinter(context.contentResolver),
@@ -220,17 +245,149 @@ class MlHost private constructor(private val context: Context) {
         return app.luma.core.ml.api.ImageVectorPage(cursor, app.luma.core.ml.api.ImageVectorPage.MODEL, records)
     }
 
+    /**
+     * One bounded page of durable OCR results. Consent is re-read here because a page is a derived
+     * personal-data read; a revoked understanding consent stops delivery immediately. Rows only
+     * appear when they still join a committed `ocr.latin` ledger row (see `OcrResultStore`).
+     */
+    suspend fun ocrPage(after: app.luma.core.model.AnalysisCursor): app.luma.core.model.OcrPage? {
+        ready.await()
+        if (!runtimePrefs.indexPolicy.understandingEnabled) return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            ocrResults.page(AnalysisDag.OCR_LATIN, after)
+        }
+    }
+
+    /**
+     * One bounded page of committed object detections. Rows are joined to the current ledger
+     * commit and the content-addressed `detect.obj` blob; a stale revision or missing blob is
+     * dropped, never guessed. Cursor sequence is 0 and pages by asset id.
+     */
+    suspend fun objectPage(after: app.luma.core.model.AnalysisCursor): app.luma.core.model.ObjectPage? {
+        ready.await()
+        if (!runtimePrefs.indexPolicy.understandingEnabled) return null
+        val key = db.ledgerDao().committedObjectNodeKey() ?: return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val rows = db.ledgerDao().committedObjectPage(key, after.assetId, OBJECT_PAGE)
+            val records =
+                rows.mapNotNull { row ->
+                    blobs.read(AnalysisDag.DETECT_OBJECTS, ContentFp(row.assetFp)) { input ->
+                        val count = input.readInt()
+                        if (count !in 0..MAX_OBJECT_BOXES) return@read null
+                        val labels = HashMap<Int, Pair<Int, Float>>(count.coerceAtMost(64))
+                        repeat(count) {
+                            input.readFloat() // x1
+                            input.readFloat() // y1
+                            input.readFloat() // x2
+                            input.readFloat() // y2
+                            val score = input.readFloat()
+                            val classId = input.readInt()
+                            if (
+                                !score.isFinite() ||
+                                    classId !in 0 until app.luma.core.model.AnalysisVersions
+                                        .ObjectClassCount
+                            )
+                                return@read null
+                            val prev = labels[classId]
+                            labels[classId] =
+                                (prev?.first ?: 0) + 1 to
+                                    maxOf(prev?.second ?: 0f, score)
+                        }
+                        app.luma.core.model.ObjectRecord(
+                            assetId = row.assetId,
+                            revision = row.revision,
+                            labels =
+                                labels.entries
+                                    .map { (id, value) ->
+                                        app.luma.core.model.ObjectLabel(
+                                            label =
+                                                app.luma.core.ml.pipeline.CocoLabels.of(id)
+                                                    .lowercase(),
+                                            classId = id,
+                                            count = value.first,
+                                            bestScore = value.second,
+                                        )
+                                    }
+                                    .sortedWith(
+                                        compareByDescending<app.luma.core.model.ObjectLabel> {
+                                                it.count
+                                            }
+                                            .thenByDescending { it.bestScore }
+                                    ),
+                            version = app.luma.core.model.AnalysisVersions.Objects,
+                        )
+                    }
+                }
+            if (!runtimePrefs.indexPolicy.understandingEnabled) return@withContext null
+            val cursor =
+                rows.lastOrNull()?.let {
+                    app.luma.core.model.AnalysisCursor(0, it.assetId)
+                } ?: after
+            app.luma.core.model.ObjectPage(cursor, records)
+        }
+    }
+
+    /** One bounded page of committed face observations for People. */
+    suspend fun facePage(after: app.luma.core.model.AnalysisCursor): app.luma.core.model.FacePage? {
+        ready.await()
+        val policy = runtimePrefs.indexPolicy
+        if (!policy.understandingEnabled || !policy.facesEnabled) return null
+        if (residency.descriptor(app.luma.core.ml.models.SlotIds.FaceEmbed)?.version == null)
+            return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val rows = db.ledgerDao().committedFacePage(after.assetId, FACE_PAGE)
+            val records =
+                rows.mapNotNull { row ->
+                    val record =
+                        app.luma.core.ml.pipeline.FaceResults.read(
+                            blobs,
+                            ContentFp(row.assetFp),
+                        ) ?: return@mapNotNull null
+                    if (
+                        record.version !=
+                            app.luma.core.model.AnalysisVersions.FacesYuNetBuffaloS
+                    )
+                        return@mapNotNull null
+                    // Blobs are content-addressed: one record can serve several catalog ids, and
+                    // the ledger row's revision is the catalog's current revision.
+                    record.copy(assetId = row.assetId, revision = row.revision)
+                }
+            val cursor =
+                rows.lastOrNull()?.let {
+                    app.luma.core.model.AnalysisCursor(0, it.assetId)
+                } ?: after
+            app.luma.core.model.FacePage(cursor, records)
+        }
+    }
+
     /** A model pack changed on disk (downloaded, verified, deleted). */
     fun refreshModels() {
         for (s in slots) residency.refreshDisk(s.id)
         // A newly verified file may declare different backends; re-probe on the next open().
         embeddingBackends.invalidate()
-        // Verified weights must re-arm work that was skipped while the slot was absent.
-        scope.launch(Dispatchers.IO) { runtime.rearmSkippedWork() }
+        scope.launch(Dispatchers.IO) {
+            // Residency levels are now current: rebuild the graph so a pack verified while `:ml`
+            // was alive enables its nodes, then re-arm work skipped while the slot was absent.
+            // Both run on the runtime's control dispatcher; a deleted pack removes its nodes and
+            // stops only their loops.
+            val changed = runtime.rebuildDag()
+            runtime.rearmSkippedWork()
+            // Reconcile even when the node set is unchanged: rows can be missing after a purge,
+            // a partial restore or a model-version change. Backfill is bounded and idempotent.
+            ledger.seedMissingDependents(
+                runtime.dag,
+                versionOf = { runtime.residency.descriptor(it)?.version },
+            )
+            runtime.notifyWorkQueued()
+        }
     }
 
     companion object {
         @Volatile private var instance: MlHost? = null
+
+        private const val OBJECT_PAGE = 32
+        private const val MAX_OBJECT_BOXES = 300
+        private const val FACE_PAGE = 32
 
         fun get(context: Context): MlHost =
             instance

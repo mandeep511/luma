@@ -72,12 +72,12 @@ class ModelPackManagerTest {
         java.io.RandomAccessFile(file, "rw").use { it.setLength(artifact.bytes) }
         File(file.parentFile, artifact.name + ".ok").writeText(artifact.sha256)
         assertTrue(manager.isVerified(ModelCatalog.SearchPack))
-        assertFalse(manager.isVerified(ModelCatalog.ObjectDetector))
+        assertFalse(ModelCatalog.ObjectDetector.pinned)
         val snapshot = manager.snapshot(ModelCatalog.SearchPack)
         assertTrue(snapshot.ready)
         assertEquals(artifact.bytes, snapshot.downloadedBytes)
         assertEquals(artifact.bytes, snapshot.totalBytes)
-        assertEquals(listOf(ModelCatalog.ObjectDetector.name), snapshot.unavailableFiles)
+        assertEquals(emptyList<String>(), snapshot.unavailableFiles)
     }
 
     @Test

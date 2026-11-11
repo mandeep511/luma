@@ -1,5 +1,6 @@
 package app.luma.core.ml.scheduler
 
+import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.model.IndexSpace
 import java.security.MessageDigest
 
@@ -207,6 +208,17 @@ public class AnalysisDag(
         }
     }
 }
+
+/**
+ * Node ids whose declared model has weights on disk. A node with no model runs on code alone.
+ * Pure: the runtime uses it to rebuild its graph when a pack is verified or removed while `:ml`
+ * is alive, and tests can exercise the arithmetic without a runtime.
+ */
+public fun AnalysisDag.availableNodeIds(levelOf: (ModelId) -> ResidencyLevel): Set<String> =
+    nodes.values
+        .filter { node -> node.model == null || levelOf(node.model) != ResidencyLevel.Absent }
+        .map { it.id }
+        .toSet()
 
 /**
  * Decode-once fan-out (section 3.1): a decoded variant lives only until the last consumer scheduled

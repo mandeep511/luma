@@ -31,7 +31,11 @@ import app.luma.core.ml.ipc.IMlStatusListener
 import app.luma.core.ml.ipc.SharedPayload
 import app.luma.core.ml.service.MlService
 import app.luma.core.ml.wire.Wire
+import app.luma.core.model.AnalysisCursor
 import app.luma.core.model.IndexSpace
+import app.luma.core.model.OcrPage
+import app.luma.core.model.ObjectPage
+import app.luma.core.model.FacePage
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -387,6 +391,27 @@ class MlClient(
         call(null) { service ->
             service.imageVectorPage(after.sequence, after.asset)?.let { bytes ->
                 Wire.decodeImageVectorPage(java.nio.ByteBuffer.wrap(bytes))
+            }
+        }
+
+    override suspend fun ocrPage(after: AnalysisCursor): OcrPage? =
+        call(null) { service ->
+            service.ocrPage(after.sequence, after.assetId)?.let { bytes ->
+                Wire.decodeOcrPage(ByteBuffer.wrap(bytes))
+            }
+        }
+
+    override suspend fun objectPage(after: AnalysisCursor): ObjectPage? =
+        call(null) { service ->
+            service.objectPage(after.sequence, after.assetId)?.let { bytes ->
+                Wire.decodeObjectPage(ByteBuffer.wrap(bytes))
+            }
+        }
+
+    override suspend fun facePage(after: AnalysisCursor): FacePage? =
+        call(null) { service ->
+            service.facePage(after.sequence, after.assetId)?.let { bytes ->
+                Wire.decodeFacePage(ByteBuffer.wrap(bytes))
             }
         }
 
