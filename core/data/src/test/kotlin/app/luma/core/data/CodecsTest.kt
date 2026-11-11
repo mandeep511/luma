@@ -76,6 +76,7 @@ class CodecsTest {
                         favoritesOnly = true,
                         ai = AiFilter.AnyAi,
                         includeAiEstimates = true,
+                        hasText = true,
                     ),
                 moreLike = listOf(MediaId(9)),
             )

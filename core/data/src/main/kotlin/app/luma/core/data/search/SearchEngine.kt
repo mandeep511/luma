@@ -28,6 +28,7 @@ import dev.zacsweers.metro.SingleIn
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.BitSet
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +70,7 @@ class SearchEngine(
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
     private val dao = db.searchDao()
+    private val objects = db.objectDao()
     private val stamp = AtomicLong()
 
     init {
@@ -78,6 +80,8 @@ class SearchEngine(
                     "media",
                     "media_fts",
                     "media_vectors",
+                    "media_text",
+                    "media_objects",
                     "faces",
                     "favorites",
                     "ai_provenance",
@@ -226,12 +230,58 @@ class SearchEngine(
         return hits to null
     }
 
+    /**
+     * Literal object-label matches. Only labels the photo really has count: the query text is
+     * compared with `media_objects.label` (case-insensitive, plus a conservative singular form), so
+     * "dog" never matches a photo whose only animal is a "hot dog" detection and a photo without the
+     * label is never borrowed from semantic similarity. Evidence is [SearchEvidence.Thing].
+     */
+    suspend fun objectHits(plan: SearchPlan, limit: Int = OBJECT_LIMIT): List<SearchHit> =
+        withContext(io) {
+            val candidates = objectLabelCandidates(plan.query.text.orEmpty())
+            if (candidates.isEmpty()) return@withContext emptyList()
+            val filter = ScopeSql.build(plan.scope, "m")
+            val marks = candidates.joinToString(", ") { "?" }
+            val sql =
+                "SELECT m.id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees, " +
+                    "o.label, o.best_score " +
+                    "FROM media_objects o " +
+                    "JOIN media m ON m.id = o.media_id AND m.revision = o.revision " +
+                    // Labels are stored lowercase, so this is an index probe on media_objects.label.
+                    "WHERE o.label IN ($marks) AND m.accessible = 1 AND m.hidden = 0 " +
+                    "AND m.kind = 0${filter.sql} " +
+                    "ORDER BY o.best_score DESC, m.sort_taken DESC, m.id DESC LIMIT ?"
+            val rows =
+                objects.hits(
+                    RoomRawQuery(sql) { st ->
+                        var i = 1
+                        for (c in candidates) st.bindText(i++, c)
+                        for (a in filter.args) st.bindLong(i++, a)
+                        st.bindLong(i, limit.toLong())
+                    }
+                )
+            val n = rows.size.coerceAtLeast(1)
+            rows.distinctBy { it.id }.mapIndexed { rank, r ->
+                SearchHit(
+                    mediaId = MediaId(r.id),
+                    uri = r.uri,
+                    kind = MediaKind.Image,
+                    revision = r.revision,
+                    orientationDegrees = r.orientationDegrees,
+                    durationMillis = r.durationMillis ?: 0L,
+                    score = 1f - rank / (n * 2f),
+                    evidence = listOf(SearchEvidence.Thing(r.label, null)),
+                )
+            }
+        }
+
     /** One-shot evaluation for live collections: literal + filter + semantic, de-duplicated. */
     suspend fun evaluateIds(query: SearchQuery): List<Long> {
         if (query.isEmpty && query.scope == SearchScope()) return emptyList()
         val plan = plan(query)
         val out = LinkedHashSet<Long>()
         textHits(plan).forEach { out += it.mediaId.value }
+        objectHits(plan).forEach { out += it.mediaId.value }
         if (plan.filterOnly || query.isEmpty)
             filterHits(plan, LIVE_LIMIT).forEach { out += it.mediaId.value }
         semanticHits(plan, coarse = false).first.forEach { out += it.mediaId.value }
@@ -282,6 +332,7 @@ class SearchEngine(
         when {
             plan.scope.ai != null -> SearchEvidence.Metadata("AI information", plan.scope.ai!!.name)
             plan.scope.favoritesOnly -> SearchEvidence.Metadata("Favorites", "Favorite")
+            plan.scope.hasText -> SearchEvidence.Metadata("Text", "Has recognised text")
             else -> SearchEvidence.Metadata("Filter", "Matches filters")
         }
 
@@ -329,7 +380,25 @@ class SearchEngine(
         private const val TEXT_LIMIT = 300
         private const val FILTER_LIMIT = 2_000
         private const val SEMANTIC_LIMIT = 200
+        private const val OBJECT_LIMIT = 200
         private const val LIVE_LIMIT = 10_000
+        private const val MAX_OBJECT_LABEL_CHARS = 64
+
+        /**
+         * Label candidates for a query. COCO labels are singular (`dog`, `hot dog`), so a plain
+         * prefix/singular fallback covers "dogs" without matching unrelated labels. Multi-word
+         * labels must be typed whole; "dog" must not pull in "hot dog" photos.
+         */
+        fun objectLabelCandidates(text: String): List<String> {
+            val q = text.trim().lowercase(Locale.ROOT).replace(WHITESPACE, " ")
+            if (q.isEmpty() || q.length > MAX_OBJECT_LABEL_CHARS) return emptyList()
+            val out = ArrayList<String>(2)
+            out += q
+            if (q.length > 3 && q.endsWith("s") && !q.endsWith("ss")) out += q.dropLast(1)
+            return out.distinct()
+        }
+
+        private val WHITESPACE = Regex("\\s+")
 
         /** Uncalibrated floor for unit vectors; tune with the eval set (IMPLEMENTATION_NOTES). */
         private const val MIN_SCORE = 0.08f
@@ -395,6 +464,14 @@ internal object ScopeSql {
             inList(sql, args, "$m.folder_id", scope.folders.map { it.value })
         if (scope.kinds.isNotEmpty() && scope.kinds.size < MediaKind.entries.size) {
             inList(sql, args, "$m.kind", scope.kinds.map { if (it == MediaKind.Video) 1L else 0L })
+        }
+        if (scope.hasText) {
+            // Documents: a real OCR read for this revision, long enough to be a document.
+            sql.append(
+                " AND $m.id IN (SELECT t.media_id FROM media_text t" +
+                    " WHERE t.revision = $m.revision AND length(t.ocr_text) >= ?)"
+            )
+            args += SearchScope.MinimumDocumentText.toLong()
         }
         if (scope.favoritesOnly) sql.append(" AND $m.id IN (SELECT media_id FROM favorites)")
         if (scope.people.isNotEmpty()) {

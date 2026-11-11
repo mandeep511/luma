@@ -316,11 +316,33 @@ class CatalogPeopleRepository(
      */
     suspend fun ingest(batch: List<FaceAnalysis>) {
         if (batch.isEmpty() || !granted()) return
+        val seeds = dao.clusterSeeds(512)
+        val reserved = seeds.mapNotNullTo(HashSet()) { it.clusterId }
+        val sameMedia = dao.facesInMedia(batch.map { it.mediaId.value })
+        val existing = (sameMedia + seeds).distinctBy { it.id }
+        val constraints =
+            if (existing.isEmpty()) emptyList()
+            else dao.constraintsFor(existing.map { it.id })
+        val keyless = batch.indices.filter { i -> batch[i].clusterKeys.all { it == null } }
+        val clustered = batch.toMutableList()
+        if (keyless.isNotEmpty()) {
+            // Only photos the runtime did not cluster itself. A supplied key is an explicit
+            // producer decision and is preserved; null keys are clustered as one batch against a
+            // shared seed set so a person can form across the photos in this delivery.
+            val resolved =
+                FaceClusterKeys.forBatch(
+                    batch = keyless.map { batch[it] },
+                    existingFaces = existing,
+                    constraints = constraints,
+                    reservedKeys = reserved,
+                )
+            keyless.forEachIndexed { position, index -> clustered[index] = resolved[position] }
+        }
         val touched = HashSet<Long>()
         val touchedClusters = HashSet<Long>()
         val now = clock.now()
         db.withWriteTransaction {
-            for (analysis in batch) {
+            for (analysis in clustered) {
                 val media = db.mediaDao().byId(analysis.mediaId.value) ?: continue
                 val existing = dao.facesIn(media.id)
                 existing.mapNotNullTo(touchedClusters) { it.clusterId }

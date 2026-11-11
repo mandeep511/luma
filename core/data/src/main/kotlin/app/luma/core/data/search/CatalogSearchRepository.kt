@@ -70,6 +70,7 @@ class CatalogSearchRepository(
 ) : SearchRepository {
     private val dao = db.searchDao()
     private val mediaDao = db.mediaDao()
+    private val objectDao = db.objectDao()
     private val warming = AtomicBoolean(false)
 
     override fun search(query: SearchQuery): Flow<SearchResult> = flow {
@@ -89,7 +90,8 @@ class CatalogSearchRepository(
         val coverage = coverageNow()
         val partial = coverage.visualIndexed < coverage.total
         val plan = engine.plan(query)
-        val literal = engine.textHits(plan)
+        // Literal text and object labels share the fast phase: both are catalog facts.
+        val literal = merge(engine.textHits(plan), engine.objectHits(plan))
         val filtered = if (plan.filterOnly) engine.filterHits(plan) else emptyList()
         val coarseVisual =
             if (query.image != null && query.image!!.region == null)
@@ -146,9 +148,11 @@ class CatalogSearchRepository(
                 total = mediaDao.visibleCount(),
                 vectorRows = dao.observeVectorCount().first(),
                 textRows = dao.observeTextCount().first(),
+                objectRows = objectDao.observeMediaCount().first(),
                 visual = runtime.coverage(IndexSpace.Visual).value,
                 text = runtime.coverage(IndexSpace.Text).value,
                 faces = runtime.coverage(IndexSpace.Faces).value,
+                objects = runtime.coverage(IndexSpace.Objects).value,
                 understanding = settings.observe(SettingKeys.AiUnderstandEnabled).value,
                 facesConsent = settings.observe(SettingKeys.AiFaces).value,
             )
@@ -181,6 +185,13 @@ class CatalogSearchRepository(
         }
         for (row in dao.placesLike(like, 3)) out +=
             SearchSuggestion(SuggestionKind.Place, row.label, SearchQuery(text = row.label))
+        for (row in objectDao.labelsLike(like, 3))
+            out +=
+                SearchSuggestion(
+                    SuggestionKind.Thing,
+                    row.label.replaceFirstChar { it.uppercaseChar() },
+                    SearchQuery(text = row.label),
+                )
         for (row in dao.collectionsLike(like, 2)) {
             out +=
                 SearchSuggestion(
@@ -213,13 +224,15 @@ class CatalogSearchRepository(
                 mediaDao.observeVisibleCount(),
                 dao.observeVectorCount(),
                 dao.observeTextCount(),
-            ) { total, vectors, text -> Triple(total, vectors, text) }
+                objectDao.observeMediaCount(),
+            ) { total, vectors, text, objects -> Counts(total, vectors, text, objects) }
         val spaces =
             combine(
                 runtime.coverage(IndexSpace.Visual),
                 runtime.coverage(IndexSpace.Text),
                 runtime.coverage(IndexSpace.Faces),
-            ) { visual, text, faces -> Triple(visual, text, faces) }
+                runtime.coverage(IndexSpace.Objects),
+            ) { visual, text, faces, objects -> Spaces(visual, text, faces, objects) }
         val consent =
             combine(
                 settings.observe(SettingKeys.AiUnderstandEnabled),
@@ -229,12 +242,14 @@ class CatalogSearchRepository(
             }
         return combine(catalog, spaces, consent) { c, s, consentState ->
                 buildCoverage(
-                    total = c.first,
-                    vectorRows = c.second,
-                    textRows = c.third,
-                    visual = s.first,
-                    text = s.second,
-                    faces = s.third,
+                    total = c.total,
+                    vectorRows = c.vectors,
+                    textRows = c.text,
+                    objectRows = c.objects,
+                    visual = s.visual,
+                    text = s.text,
+                    faces = s.faces,
+                    objects = s.objects,
                     understanding = consentState.first,
                     facesConsent = consentState.second,
                 )
@@ -244,19 +259,31 @@ class CatalogSearchRepository(
             .flowOn(io)
     }
 
+    private class Counts(val total: Int, val vectors: Int, val text: Int, val objects: Int)
+
+    private class Spaces(
+        val visual: Coverage,
+        val text: Coverage,
+        val faces: Coverage,
+        val objects: Coverage,
+    )
+
     private fun buildCoverage(
         total: Int,
         vectorRows: Int,
         textRows: Int,
+        objectRows: Int,
         visual: Coverage,
         text: Coverage,
         faces: Coverage,
+        objects: Coverage,
         understanding: Boolean,
         facesConsent: Boolean,
     ): SearchCoverage {
         val visualIndexed = minOf(vectorRows, total).coerceAtLeast(0)
         val textIndexed = minOf(textRows, total).coerceAtLeast(0)
         val facesIndexed = minOf(faces.done, total).coerceAtLeast(0)
+        val objectsIndexed = minOf(objectRows, total).coerceAtLeast(0)
         val spaces =
             listOf(
                 SearchSpaceCoverage(
@@ -281,8 +308,20 @@ class CatalogSearchRepository(
                     skippedForMissingModel = text.skippedForMissingModel,
                     model = modelOf(text),
                     consented = understanding,
-                    // OCR has no executor on this build, but earlier text rows still count.
+                    // The OCR pack may not be installed yet; committed text still counts.
                     supported = text.supported || textIndexed > 0,
+                ),
+                SearchSpaceCoverage(
+                    space = IndexSpace.Objects,
+                    total = total,
+                    indexed = objectsIndexed,
+                    failed = objects.failed,
+                    skipped = objects.skipped,
+                    queued = objects.pending,
+                    skippedForMissingModel = objects.skippedForMissingModel,
+                    model = modelOf(objects),
+                    consented = understanding,
+                    supported = objects.supported || objectsIndexed > 0,
                 ),
                 SearchSpaceCoverage(
                     space = IndexSpace.Faces,
@@ -302,6 +341,7 @@ class CatalogSearchRepository(
             visualIndexed = visualIndexed,
             textIndexed = textIndexed,
             facesIndexed = facesIndexed,
+            objectsIndexed = objectsIndexed,
             spaces = spaces,
         )
     }

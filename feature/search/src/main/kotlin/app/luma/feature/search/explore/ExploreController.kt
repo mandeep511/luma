@@ -164,8 +164,14 @@ class ExploreController(
     }
 
     private companion object {
-        val SETUP_KINDS = setOf(ExploreSpaceKind.People, ExploreSpaceKind.Wardrobe,
-            ExploreSpaceKind.Documents, ExploreSpaceKind.Collections)
+        val SETUP_KINDS =
+            setOf(
+                ExploreSpaceKind.People,
+                ExploreSpaceKind.Wardrobe,
+                ExploreSpaceKind.Documents,
+                ExploreSpaceKind.Things,
+                ExploreSpaceKind.Collections,
+            )
     }
 
     /** Moves a pinned space one place up or down among the pinned ones. */

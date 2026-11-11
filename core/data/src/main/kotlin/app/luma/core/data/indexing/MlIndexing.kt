@@ -68,12 +68,14 @@ class MlIndexingStatusSource(
                     progress(ml, IndexSpace.Visual),
                     progress(ml, IndexSpace.Text),
                     progress(ml, IndexSpace.Faces),
+                    progress(ml, IndexSpace.Objects),
                     progress(ml, IndexSpace.Provenance),
-                ) { v, t, f, p ->
+                ) { v, t, f, o, p ->
                     listOf(
                         IndexSpace.Visual to v,
                         IndexSpace.Text to t,
                         IndexSpace.Faces to f,
+                        IndexSpace.Objects to o,
                         IndexSpace.Provenance to p,
                     )
                 },

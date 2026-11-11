@@ -12,6 +12,7 @@ import app.luma.core.model.FolderSummary
 import app.luma.core.model.MediaDetails as CatalogDetails
 import app.luma.core.model.MediaItem
 import app.luma.core.model.MissingReason
+import app.luma.core.model.ObjectLabel
 import app.luma.core.model.Person
 import app.luma.core.model.PersonId
 import app.luma.core.model.Provenance
@@ -57,6 +58,12 @@ internal class DetailsInputs(
     val folder: FolderSummary?,
     /** Settings › Sharing › Remove location (default on). */
     val removeLocationDefault: Boolean,
+    /** Committed OCR for the current revision, null when never read or empty. */
+    val ocrText: String? = null,
+    /** Producer version of [ocrText], for an honest "read by" line. */
+    val ocrVersion: String? = null,
+    /** Detected labels for the current revision, best confidence first. */
+    val objects: List<ObjectLabel> = emptyList(),
 )
 
 /**
@@ -207,6 +214,12 @@ internal fun storyDetails(input: DetailsInputs, zone: ZoneId, now: Instant): Med
         place = place,
         noLocation = noLocation,
         people = peopleFacts(input, d),
+        things =
+            input.objects
+                .map { sentenceCase(it.label) }
+                .distinct()
+                .toImmutableList(),
+        text = input.ocrText?.let(::ocrTextFacts),
         camera = spec,
         ai = aiInfo(provenance, zone, now),
         storage = storage,
@@ -462,6 +475,13 @@ private fun signed1(v: Float): String {
     val r = (abs(v) * 10f).roundToInt()
     val text = "${r / 10}.${r % 10}"
     return if (v < 0f) "−$text" else "+$text"
+}
+
+/** COCO labels are lowercase ("traffic light"); the sheet's chips read as sentences. */
+internal fun sentenceCase(label: String): String {
+    val trimmed = label.trim()
+    if (trimmed.isEmpty()) return trimmed
+    return trimmed.replaceFirstChar { it.titlecase(Locale.ROOT) }
 }
 
 private fun String.splitCamel(): String =

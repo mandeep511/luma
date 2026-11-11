@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,6 +65,30 @@ class SearchControllerTest {
         assertFalse(c.running)
         assertTrue(c.hits.isNotEmpty())
         assertEquals(SearchMode.Results, c.mode)
+    }
+
+    @Test
+    fun documentsEntryIsARealTextScopeNotAQueryString() = runTest {
+        val repo = ScriptedRepository(mapOf(null to listOf(hit(7), hit(9))))
+        val c = controller(repo)
+        c.start(SearchEntry.Scope(SearchScope(hasText = true)))
+        advanceUntilIdle()
+
+        assertEquals(SearchScope(hasText = true), c.scope)
+        assertEquals(2, c.hits.size)
+        assertTrue(repo.asked.last().scope.hasText)
+        assertNull(repo.asked.last().text)
+        assertEquals(SearchMode.Results, c.mode)
+
+        // Reset filters stays inside Documents; the chip is the way out.
+        c.resetFilters()
+        advanceUntilIdle()
+        assertTrue(repo.asked.last().scope.hasText)
+        c.setHasText(false)
+        advanceUntilIdle()
+        assertFalse(c.scope.hasText)
+        assertEquals(SearchMode.Idle, c.mode)
+        assertTrue(c.hits.isEmpty())
     }
 
     @Test

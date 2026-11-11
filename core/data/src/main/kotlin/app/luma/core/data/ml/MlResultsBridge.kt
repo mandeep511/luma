@@ -8,7 +8,10 @@ import app.luma.core.data.people.CatalogPeopleRepository
 import app.luma.core.data.search.FlatVectorIndex
 import app.luma.core.data.util.Clock
 import app.luma.core.database.LumaDatabase
+import app.luma.core.database.model.MediaObjectEntity
 import app.luma.core.database.model.MediaTextEntity
+import app.luma.core.model.AnalysisVersions
+import app.luma.core.model.ObjectRecord
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -19,9 +22,14 @@ import kotlinx.coroutines.launch
 
 /**
  * Commits results the ML runtime produces in bulk into the catalog: image vectors into the semantic
- * index, OCR text into `media_text` + `media_fts`, faces into People (consent-gated there). One
- * transaction per delivered batch; started once by library sync. Runs on IO in the application
- * scope; nothing reaches the main thread.
+ * index, OCR text into `media_text` + `media_fts`, object labels into `media_objects`, faces into
+ * People (consent-gated there). One transaction per delivered batch; started once by library sync.
+ * Runs on IO in the application scope; nothing reaches the main thread.
+ *
+ * Every commit re-checks visibility, the source revision and consent *inside* the transaction, so a
+ * result that raced a delete, hide or file change is dropped rather than resurrected. Replays after
+ * a cursor restart are idempotent: an identical row is not rewritten, and an empty OCR read clears
+ * older text instead of storing a placeholder.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -63,13 +71,16 @@ class MlResultsBridge(
                     if (accepted.isNotEmpty()) index.put(app.luma.core.ml.api.ImageVectorPage.MODEL,
                         accepted.map { it.mediaId.value to it.vector }, changed)
                     if (!understandingEnabled()) throw ConsentRevoked()
-                    Unit
                 }
             } catch (_: ConsentRevoked) { return }
         }
     }
 
-    private fun understandingEnabled() = settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value
+    private fun understandingEnabled() =
+        settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value
+
+    private fun readTextEnabled() =
+        settings.observe(app.luma.core.preferences.SettingKeys.AiReadText).value
 
     private class ConsentRevoked : RuntimeException()
 
@@ -92,6 +103,12 @@ class MlResultsBridge(
 
     internal companion object {
         fun identityKey(id: Long) = "ml.image.identity:$id"
+
+        /** Bounded transaction/paging unit for object rows. */
+        const val OBJECT_CHUNK = 64
+
+        /** Stale-row reconciliation page; small enough to stay under a frame's worth of IO. */
+        const val PRUNE_CHUNK = 128
     }
 
     private val started = AtomicBoolean(false)
@@ -99,7 +116,11 @@ class MlResultsBridge(
     fun start() {
         if (!started.compareAndSet(false, true)) return
         scope.launch(io) {
-            db.invalidationTracker.createFlow("media").collect { pruneImageIdentities() }
+            db.invalidationTracker.createFlow("media").collect {
+                pruneImageIdentities()
+                pruneText()
+                pruneObjects()
+            }
         }
         scope.launch(io) {
             ml.imageVectorUpdates().collect { batch ->
@@ -110,20 +131,149 @@ class MlResultsBridge(
                 }
             }
         }
-        scope.launch(io) { ml.ocrUpdates().collect { batch -> writeOcr(batch) } }
-        scope.launch(io) { ml.faceUpdates().collect { batch -> people.ingest(batch) } }
-    }
+        scope.launch(io) {
+            ml.ocrUpdates().collect { batch ->
+                while (true) {
+                    try { writeOcr(batch); break }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { kotlinx.coroutines.delay(1_000) }
+                }
+            }
+        }
+        scope.launch(io) {
+            ml.objectUpdates().collect { batch ->
+                while (true) {
+                    try { writeObjects(batch); break }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { kotlinx.coroutines.delay(1_000) }
+                }
+            }
+        }
+        scope.launch(io) {
+            ml.faceUpdates().collect { batch -> people.ingest(batch) }
+        }    }
 
-    private suspend fun writeOcr(batch: List<OcrUpdate>) {
+    /**
+     * OCR text for the current revision. Requires both the master understanding consent and the
+     * "Read text in photos" setting. A blank read means "analysed, no text": older text for that
+     * photo is removed (and its FTS copy cleared), never replaced by an empty row.
+     */
+    internal suspend fun writeOcr(batch: List<OcrUpdate>) {
         if (batch.isEmpty()) return
-        val dao = db.searchDao()
+        settings.awaitLoaded()
+        if (!understandingEnabled() || !readTextEnabled()) return
         val now = clock.now()
         db.withWriteTransaction {
+            val dao = db.searchDao()
+            val rows = db.mediaDao().visibleRows(batch.map { it.mediaId.value }.distinct())
+                .associateBy { it.id }
             for (u in batch) {
-                dao.upsertText(MediaTextEntity(u.mediaId.value, u.text, u.version, now))
-                dao.setFtsOcr(u.mediaId.value, u.text)
+                val row = rows[u.mediaId.value] ?: continue
+                if (row.kind != 0) continue
+                if (u.revision != null && u.revision != row.revision) continue
+                if (u.version.isBlank() || u.version.length > AnalysisVersions.MaxVersionChars) continue
+                val existing = dao.text(row.id)
+                if (u.text.isBlank()) {
+                    if (existing != null) {
+                        dao.deleteText(row.id)
+                        dao.setFtsOcr(row.id, "")
+                    }
+                    continue
+                }
+                if (
+                    existing != null &&
+                        existing.version == u.version &&
+                        existing.ocrText == u.text &&
+                        existing.revision == row.revision
+                )
+                    continue
+                dao.upsertText(MediaTextEntity(row.id, u.text, u.version, now, row.revision))
+                dao.setFtsOcr(row.id, u.text)
             }
         }
     }
-}
 
+    /**
+     * Object labels for the current revision, one complete replacement per photo. Rows for the
+     * photo are deleted first so a label the detector no longer finds disappears in the same
+     * transaction; a record whose revision is stale is ignored entirely.
+     */
+    internal suspend fun writeObjects(batch: List<ObjectRecord>) {
+        if (batch.isEmpty()) return
+        settings.awaitLoaded()
+        if (!understandingEnabled()) return
+        val now = clock.now()
+        for (portion in batch.chunked(OBJECT_CHUNK)) {
+            try {
+                db.withWriteTransaction<Unit> {
+                    if (!understandingEnabled()) throw ConsentRevoked()
+                    val dao = db.objectDao()
+                    val rows = db.mediaDao().visibleRows(portion.map { it.assetId }.distinct())
+                        .associateBy { it.id }
+                    for (record in portion) {
+                        val row = rows[record.assetId] ?: continue
+                        if (row.kind != 0 || record.revision != row.revision) continue
+                        if (
+                            record.version.isBlank() ||
+                                record.version.length > AnalysisVersions.MaxVersionChars
+                        )
+                            continue
+                        val labels = record.labels.filter(::validLabel).distinctBy { it.label }
+                        dao.deleteForMedia(row.id)
+                        if (labels.isEmpty()) continue
+                        dao.upsert(
+                            labels.map { label ->
+                                MediaObjectEntity(
+                                    mediaId = row.id,
+                                    revision = row.revision,
+                                    label = label.label,
+                                    classId = label.classId,
+                                    count = label.count,
+                                    bestScore = label.bestScore,
+                                    version = record.version,
+                                    updatedAtMillis = now,
+                                )
+                            }
+                        )
+                    }
+                    if (!understandingEnabled()) throw ConsentRevoked()
+                }
+            } catch (_: ConsentRevoked) {
+                return
+            }
+        }
+    }
+
+    private fun validLabel(label: app.luma.core.model.ObjectLabel): Boolean =
+        label.label.isNotBlank() &&
+            label.classId in 0 until AnalysisVersions.ObjectClassCount &&
+            label.count > 0 &&
+            label.bestScore.isFinite() &&
+            label.bestScore in 0f..1f
+
+    /** Removes text (and its FTS copy) whose file revision no longer matches. */
+    internal suspend fun pruneText() {
+        val dao = db.searchDao()
+        while (true) {
+            val ids = dao.staleTextIds(PRUNE_CHUNK)
+            if (ids.isEmpty()) return
+            db.withWriteTransaction {
+                for (id in ids) {
+                    dao.deleteText(id)
+                    dao.setFtsOcr(id, "")
+                }
+            }
+            kotlinx.coroutines.yield()
+        }
+    }
+
+    /** Removes object rows for deleted or re-revisioned photos. */
+    internal suspend fun pruneObjects() {
+        val dao = db.objectDao()
+        while (true) {
+            val deleted = db.withWriteTransaction { dao.pruneStale(PRUNE_CHUNK) }
+            if (deleted < PRUNE_CHUNK) return
+            kotlinx.coroutines.yield()
+        }
+    }
+}

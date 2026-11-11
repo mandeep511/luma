@@ -122,6 +122,9 @@
     <string name="search_filters_date_12">Last 12 months</string>
     <string name="search_filters_type">Media type</string>
     <string name="search_filters_ai">AI information</string>
+    <string name="search_filters_content">Content</string>
+    <string name="search_filters_text">Has recognised text</string>
+    <string name="search_scope_documents">Documents</string>
     <string name="search_filters_reset">Reset</string>
     <string name="search_filters_done">Done</string>
 
@@ -167,4 +170,12 @@
         <item quantity="one">%1$s photo</item>
         <item quantity="other">%1$s photos</item>
     </plurals>
+
+    <!-- Things space: label grid -->
+    <string name="things_title">Things</string>
+    <string name="things_subtitle">What Gallery recognises in your photos</string>
+    <string name="things_empty_title">Nothing recognised yet</string>
+    <string name="things_empty_body">Object labels appear here once Gallery has looked through your photos.</string>
+    <string name="things_back">Back</string>
+    <string name="things_open">Show %1$s photos</string>
 </resources>

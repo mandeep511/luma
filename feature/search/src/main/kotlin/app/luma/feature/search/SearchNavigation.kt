@@ -9,18 +9,29 @@ import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.ImageQuery
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
+import app.luma.core.model.SearchScope
 import app.luma.feature.search.explore.ExploreContent
 import app.luma.feature.search.state.SearchEntry
 import app.luma.feature.search.ui.SearchContent
 import app.luma.feature.search.ui.SearchOrigin
+import app.luma.feature.search.ui.ThingsContent
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.serialization.Serializable
 
 /** AI Search from the dock's circle: empty query, field focused. */
 @Serializable data object SearchRoute : NavKey
 
-/** AI Search with a preset text query (Explore's Documents/Things/Places, "Try it"). */
+/** AI Search with a preset text query (Explore's Places, a Things label, "Try it"). */
 @Serializable data class SearchQueryRoute(val text: String) : NavKey
+
+/**
+ * The Documents space: AI Search scoped to photos with recognised text for the current revision.
+ * Not a text query — `SearchScope(hasText = true)` is a real catalog filter.
+ */
+@Serializable data object DocumentsRoute : NavKey
+
+/** The Things space: detected labels with their photo counts and previews. */
+@Serializable data object ThingsRoute : NavKey
 
 /**
  * Find similar (image-to-image) from the viewer. Ids are raw longs and the optional region is four
@@ -82,11 +93,57 @@ fun SearchScreen(
     )
 }
 
+/** AI Search for documents: every photo with real OCR text for its current revision. */
+@Composable
+fun DocumentsScreen(
+    onOpenMedia: (MediaId) -> Unit,
+    onBack: (() -> Unit)? = null,
+    onImageQuery: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    viewModel: SearchViewModel = metroViewModel(),
+) {
+    val controller = viewModel.controller
+    LaunchedEffect(controller) {
+        controller.start(SearchEntry.Scope(SearchScope(hasText = true)))
+    }
+    SearchContent(
+        controller = controller,
+        thumbnails = viewModel.thumbnails,
+        onOpenMedia = onOpenMedia,
+        onClose = onBack,
+        onImageQuery = onImageQuery,
+        origin = null,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Things space: one card per object label the catalog really holds. [onOpenLabel] opens that
+ * label's photos (a real object search), so no tap here is decorative.
+ */
+@Composable
+fun ThingsScreen(
+    onOpenLabel: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    viewModel: ThingsViewModel = metroViewModel(),
+) {
+    val controller = viewModel.controller
+    LaunchedEffect(controller) { controller.start() }
+    ThingsContent(
+        controller = controller,
+        thumbnails = viewModel.thumbnails,
+        onOpenLabel = onOpenLabel,
+        onBack = onBack,
+        modifier = modifier,
+    )
+}
+
 /**
  * Explore root (spec screen 05): pinned spaces, Edit, Add a space. [onOpenSpace] routes a space
- * (People → People, Wardrobe → Wardrobe, Collections → Folders' Collections, Documents/Things/
- * Places → [SearchQueryRoute], LiveCollection → its collection). [dock] is drawn above the list,
- * like All's.
+ * (People → People, Wardrobe → Wardrobe, Collections → Folders' Collections, Documents →
+ * [DocumentsRoute], Things → [ThingsRoute], Places → [SearchQueryRoute], LiveCollection → its
+ * collection). [dock] is drawn above the list, like All's.
  */
 @Composable
 fun ExploreScreen(

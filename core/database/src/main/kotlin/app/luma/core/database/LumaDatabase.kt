@@ -11,6 +11,7 @@ import app.luma.core.database.dao.DetailsDao
 import app.luma.core.database.dao.FolderDao
 import app.luma.core.database.dao.LibraryDao
 import app.luma.core.database.dao.MediaDao
+import app.luma.core.database.dao.ObjectDao
 import app.luma.core.database.dao.PeopleDao
 import app.luma.core.database.dao.SearchDao
 import app.luma.core.database.dao.SourceDao
@@ -33,6 +34,7 @@ import app.luma.core.database.model.KvEntity
 import app.luma.core.database.model.MediaEntity
 import app.luma.core.database.model.MediaFtsEntity
 import app.luma.core.database.model.MediaMetadataEntity
+import app.luma.core.database.model.MediaObjectEntity
 import app.luma.core.database.model.MediaOverrideEntity
 import app.luma.core.database.model.MediaTextEntity
 import app.luma.core.database.model.MediaVectorEntity
@@ -86,6 +88,7 @@ import kotlinx.coroutines.CoroutineDispatcher
             ProvenanceEntity::class,
             GeneratedRenderEntity::class,
             MediaTextEntity::class,
+            MediaObjectEntity::class,
             MediaVectorEntity::class,
             VectorSpaceEntity::class,
             SearchRecentEntity::class,
@@ -105,7 +108,7 @@ import kotlinx.coroutines.CoroutineDispatcher
             OutfitPreviewEntity::class,
             ReferencePhotoEntity::class,
         ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {
@@ -120,6 +123,8 @@ abstract class LumaDatabase : RoomDatabase() {
     abstract fun detailsDao(): DetailsDao
 
     abstract fun searchDao(): SearchDao
+
+    abstract fun objectDao(): ObjectDao
 
     abstract fun peopleDao(): PeopleDao
 
@@ -164,6 +169,8 @@ object DatabaseProviders {
     @Provides fun provideDetailsDao(db: LumaDatabase): DetailsDao = db.detailsDao()
 
     @Provides fun provideSearchDao(db: LumaDatabase): SearchDao = db.searchDao()
+
+    @Provides fun provideObjectDao(db: LumaDatabase): ObjectDao = db.objectDao()
 
     @Provides fun providePeopleDao(db: LumaDatabase): PeopleDao = db.peopleDao()
 

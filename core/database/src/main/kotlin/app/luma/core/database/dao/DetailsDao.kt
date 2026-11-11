@@ -59,6 +59,20 @@ data class DetailsCatalogRow(
     @ColumnInfo(name = "edit_last_at") val editLastAt: Long?,
 )
 
+/** OCR text committed for the file's current revision (null when never read or stale). */
+data class OcrDetailsRow(
+    @ColumnInfo(name = "ocr_text") val text: String,
+    @ColumnInfo(name = "ocr_version") val version: String,
+)
+
+/** One detected label for the viewer's details. */
+data class ObjectDetailRow(
+    val label: String,
+    @ColumnInfo(name = "class_id") val classId: Int,
+    val count: Int,
+    @ColumnInfo(name = "best_score") val bestScore: Float,
+)
+
 /** Compact edit state for one item. */
 data class EditStateRow(
     @ColumnInfo(name = "active_steps") val activeSteps: Int?,
@@ -108,6 +122,26 @@ interface DetailsDao {
         """
     )
     fun observeCatalog(id: Long): Flow<DetailsCatalogRow?>
+
+    @Query(
+        """
+        SELECT t.ocr_text AS ocr_text, t.version AS ocr_version
+        FROM media m JOIN media_text t ON t.media_id = m.id AND t.revision = m.revision
+        WHERE m.id = :id AND m.accessible = 1 AND m.hidden = 0
+        """
+    )
+    fun observeOcr(id: Long): Flow<OcrDetailsRow?>
+
+    @Query(
+        """
+        SELECT o.label AS label, o.class_id AS class_id, o.count AS count,
+               o.best_score AS best_score FROM media_objects o
+        JOIN media m ON m.id = o.media_id AND m.revision = o.revision
+        WHERE o.media_id = :id AND m.accessible = 1 AND m.hidden = 0
+        ORDER BY o.best_score DESC, o.count DESC, o.label ASC LIMIT 16
+        """
+    )
+    fun observeObjects(id: Long): Flow<List<ObjectDetailRow>>
 
     @Query("SELECT * FROM media_metadata WHERE media_id = :id")
     suspend fun metadata(id: Long): MediaMetadataEntity?

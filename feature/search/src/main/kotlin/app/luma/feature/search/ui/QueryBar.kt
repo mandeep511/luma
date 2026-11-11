@@ -88,6 +88,7 @@ internal fun ScopeRow(controller: SearchController, modifier: Modifier = Modifie
     val photos = stringResource(R.string.search_scope_photos)
     val videos = stringResource(R.string.search_scope_videos)
     val favourites = stringResource(R.string.search_scope_favorites)
+    val documents = stringResource(R.string.search_scope_documents)
     val filter = stringResource(R.string.search_filter)
     val removeFormat = stringResource(R.string.search_remove_scope)
     val aiLabel = scope.ai?.let { aiFilterLabel(it) }
@@ -151,6 +152,16 @@ internal fun ScopeRow(controller: SearchController, modifier: Modifier = Modifie
                 )
             }
         }
+        if (scope.hasText)
+            item(key = "text", contentType = CHIP) {
+                val label = documents
+                LumaScopeChip(
+                    label = label,
+                    onRemove = { controller.setHasText(false) },
+                    leadingIcon = LumaIcons.Pencil,
+                    removeContentDescription = removeFormat.format(label),
+                )
+            }
         if (scope.favoritesOnly)
             item(key = "fav", contentType = CHIP) {
                 LumaScopeChip(

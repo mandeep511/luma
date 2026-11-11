@@ -228,6 +228,7 @@ internal class FakeSearchRepository(
         if (to != null && item.takenMillis > to) return false
         if (scope.kinds.isNotEmpty() && item.kind !in scope.kinds) return false
         if (scope.favoritesOnly && !item.favorite) return false
+        if (scope.hasText && item.ocr.orEmpty().length < SearchScope.MinimumDocumentText) return false
         when (scope.ai) {
             null -> Unit
             AiFilter.MadeWithAi -> if (item.ai != AiInfoState.AI_VERIFIED) return false

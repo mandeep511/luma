@@ -152,6 +152,19 @@ internal fun FiltersSheet(controller: SearchController) {
                 )
             }
 
+            SheetSection(stringResource(R.string.search_filters_content))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LumaFilterChip(
+                    label = stringResource(R.string.search_filters_text),
+                    selected = scope.hasText,
+                    onSelectedChange = controller::setHasText,
+                    icon = LumaIcons.Pencil,
+                )
+            }
+
             SheetSection(stringResource(R.string.search_filters_ai))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

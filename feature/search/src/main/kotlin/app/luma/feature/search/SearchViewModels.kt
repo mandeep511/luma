@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.data.api.ExploreRepository
+import app.luma.core.data.api.ObjectCatalogRepository
 import app.luma.core.data.api.SearchRepository
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.feature.search.data.PreviewLookup
 import app.luma.feature.search.data.SearchPeopleDirectory
 import app.luma.feature.search.explore.ExploreController
 import app.luma.feature.search.state.SearchController
+import app.luma.feature.search.things.ThingsController
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -44,4 +46,16 @@ class ExploreViewModel(
     val thumbnails: ThumbnailPipeline,
 ) : ViewModel() {
     val controller = ExploreController(repository, people, previews, viewModelScope)
+}
+
+/** Things space state: detected labels, their counts and preview thumbnails. */
+@Inject
+@ViewModelKey
+@ContributesIntoMap(AppScope::class)
+class ThingsViewModel(
+    objects: ObjectCatalogRepository,
+    previews: PreviewLookup,
+    val thumbnails: ThumbnailPipeline,
+) : ViewModel() {
+    val controller = ThingsController(objects, previews, viewModelScope)
 }

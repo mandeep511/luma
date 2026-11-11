@@ -146,4 +146,13 @@ public data class MediaDetails(
     val recipeState: RecipeState,
     /** Screenshot source app label from the file name ("IndiGo"), when derivable. */
     val screenshotAppLabel: String?,
+    /**
+     * Recognised text for the current revision, or null when the photo was not read / has none.
+     * Empty analysis is null, never an empty string presented as text.
+     */
+    val ocrText: String? = null,
+    /** Producer version of [ocrText] (see [AnalysisVersions.Ocr]), for honest provenance. */
+    val ocrVersion: String? = null,
+    /** Detected objects for the current revision, best confidence first. */
+    val objects: List<ObjectLabel> = emptyList(),
 )

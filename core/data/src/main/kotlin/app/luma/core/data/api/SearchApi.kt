@@ -3,11 +3,14 @@ package app.luma.core.data.api
 import app.luma.core.common.Outcome
 import app.luma.core.model.ExploreSpace
 import app.luma.core.model.ExploreSpaceKind
+import app.luma.core.model.MediaId
+import app.luma.core.model.ObjectLabel
 import app.luma.core.model.SearchCoverage
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchResult
 import app.luma.core.model.SearchSuggestion
 import app.luma.core.model.SpaceId
+import app.luma.core.model.ThingSummary
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -49,6 +52,23 @@ interface SearchRepository {
      * idempotent, never forces work over the memory budget.
      */
     fun prewarm()
+}
+
+/**
+ * The object-label catalog: what the Things space lists and what the viewer's object chips show.
+ * Implemented in :core:data over `media_objects`; only rows whose revision still matches the file
+ * are returned, so a re-detected or changed photo never claims a label it no longer has.
+ */
+interface ObjectCatalogRepository {
+    /** Labels with their photo counts and preview ids, most photos first. */
+    fun observeTopLabels(limit: Int = DEFAULT_LIMIT): Flow<List<ThingSummary>>
+
+    /** Labels for one photo, best confidence first. */
+    fun observeLabels(mediaId: MediaId): Flow<List<ObjectLabel>>
+
+    companion object {
+        const val DEFAULT_LIMIT: Int = 24
+    }
 }
 
 /** Explore's task spaces. Implemented in :core:data (space prefs + counts from each repository). */

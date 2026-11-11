@@ -94,12 +94,16 @@ import app.luma.feature.people.PeopleRoute
 import app.luma.feature.people.PeopleScreen
 import app.luma.feature.people.PersonRoute
 import app.luma.feature.people.PersonScreen
+import app.luma.feature.search.DocumentsRoute
+import app.luma.feature.search.DocumentsScreen
 import app.luma.feature.search.ExploreRoute
 import app.luma.feature.search.ExploreScreen
 import app.luma.feature.search.FindSimilarRoute
 import app.luma.feature.search.SearchQueryRoute
 import app.luma.feature.search.SearchRoute
 import app.luma.feature.search.SearchScreen
+import app.luma.feature.search.ThingsRoute
+import app.luma.feature.search.ThingsScreen
 import app.luma.feature.search.state.SearchEntry
 import app.luma.feature.settings.SettingsRoute
 import app.luma.feature.settings.SettingsScreen
@@ -443,6 +447,9 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
                                             space.collectionId?.let {
                                                 backStack.add(CollectionRoute(it.value))
                                             }
+                                        ExploreSpaceKind.Documents ->
+                                            backStack.add(DocumentsRoute)
+                                        ExploreSpaceKind.Things -> backStack.add(ThingsRoute)
                                         else -> backStack.add(SearchQueryRoute(space.title))
                                     }
                                 },
@@ -501,6 +508,19 @@ fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null)
                                 entry = it.entry,
                                 onBack = back,
                                 onImageQuery = openImageQuery,
+                            )
+                        }
+                        entry<DocumentsRoute> {
+                            DocumentsScreen(
+                                onOpenMedia = openMedia,
+                                onBack = back,
+                                onImageQuery = openImageQuery,
+                            )
+                        }
+                        entry<ThingsRoute> {
+                            ThingsScreen(
+                                onOpenLabel = { backStack.add(SearchQueryRoute(it)) },
+                                onBack = back,
                             )
                         }
                         entry<PeopleRoute> {

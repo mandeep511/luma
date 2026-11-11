@@ -145,6 +145,32 @@ class CoreMlGatewayUnderstandingTest {
     }
 
     @Test
+    fun libraryPlanSeedsTextOnlyWhileReadingTextIsAllowed() = runBlocking {
+        catalog.seed(1)
+        val onMl = FakeMl()
+        val on = gateway(onMl, understanding = true, packPresent = true, readText = true)
+        // The gateway's startup policy can enqueue once on its own; drop that before the explicit
+        // call so the assertion is about this plan.
+        delay(200)
+        onMl.plans.clear()
+        on.enqueueLibraryIndex()
+
+        assertTrue(
+            "OCR roots are seeded only when the plan names IndexSpace.Text",
+            onMl.plans.any { IndexSpace.Text in it.spaces },
+        )
+
+        val offMl = FakeMl()
+        val off = gateway(offMl, understanding = true, packPresent = true, readText = false)
+        delay(200)
+        offMl.plans.clear()
+        off.enqueueLibraryIndex()
+
+        assertTrue(offMl.plans.isNotEmpty())
+        assertTrue(offMl.plans.none { IndexSpace.Text in it.spaces })
+    }
+
+    @Test
     fun observedIdentityMustMatchTheCurrentRevision() = runBlocking {
         catalog.seed(1)
         val id = onlyPhotoId()
@@ -181,12 +207,13 @@ class CoreMlGatewayUnderstandingTest {
         understanding: Boolean,
         faces: Boolean = false,
         packPresent: Boolean,
+        readText: Boolean = true,
     ): CoreMlGateway {
         val context: Context = RuntimeEnvironment.getApplication()
         val dao = catalog.db.mediaDao()
         val search = catalog.db.searchDao()
         val refs: AssetRefResolver = CatalogAssetRefResolver(dao)
-        val store: SettingsStore = store(understanding, faces)
+        val store: SettingsStore = store(understanding, faces, readText)
         return TestGateway(
             ml,
             ml,
@@ -200,12 +227,17 @@ class CoreMlGatewayUnderstandingTest {
         )
     }
 
-    private fun store(understanding: Boolean, faces: Boolean): SettingsStore {
+    private fun store(
+        understanding: Boolean,
+        faces: Boolean,
+        readText: Boolean = true,
+    ): SettingsStore {
         val source =
             InMemorySettingsSource(
                 mapOf(
                     SettingKeys.AiUnderstandEnabled.id to understanding.toString(),
                     SettingKeys.AiFaces.id to faces.toString(),
+                    SettingKeys.AiReadText.id to readText.toString(),
                 )
             )
         return SourceSettingsStore(source, scope)

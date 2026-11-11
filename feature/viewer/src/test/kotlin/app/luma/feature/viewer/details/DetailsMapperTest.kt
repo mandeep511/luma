@@ -124,6 +124,8 @@ class DetailsMapperTest {
         coverage: SpaceCoverage? = SpaceCoverage(IndexSpace.Faces, 4_200, 8_240),
         recipe: RecipeState = RecipeState.None,
         history: List<RecipeVersion> = emptyList(),
+        objects: List<app.luma.core.model.ObjectLabel> = emptyList(),
+        ocrText: String? = null,
     ) =
         DetailsInputs(
             item = item,
@@ -138,6 +140,8 @@ class DetailsMapperTest {
             collectionNames = listOf("Goa 2026"),
             folder = null,
             removeLocationDefault = true,
+            objects = objects,
+            ocrText = ocrText,
         )
 
     private fun map(i: DetailsInputs = inputs()) = storyDetails(i, ist, now)
@@ -362,7 +366,34 @@ class DetailsMapperTest {
     fun stepLabels() {
         assertEquals("Rotate 90°", stepLabel(EditNode.Rotate(1)))
         assertNull(stepLabel(EditNode.Rotate(0)))
-        assertEquals("Exposure −25", stepLabel(EditNode.Adjust(AdjustParam.Exposure, -0.25f)))
+        assertEquals("Exposure -25", stepLabel(EditNode.Adjust(AdjustParam.Exposure, -0.25f)))
         assertEquals("Crop", stepLabel(EditNode.Crop(app.luma.core.model.NormRect.Full)))
+    }
+
+    @Test
+    fun committedObjectsAndTextFillTheSheet() {
+        val d =
+            map(
+                inputs(
+                    objects =
+                        listOf(
+                            app.luma.core.model.ObjectLabel("dog", 16, 2, 0.91f),
+                            app.luma.core.model.ObjectLabel("traffic light", 9, 1, 0.7f),
+                        ),
+                    ocrText = "Invoice\nCard 4111 1111 1111 1111\nThanks",
+                )
+            )
+
+        assertEquals(listOf("Dog", "Traffic light"), d.things)
+        assertEquals("Invoice\nCard 4111 1111 1111 1111\nThanks", d.text!!.text)
+        assertEquals(SensitiveKind.CardNumber, d.text!!.sensitive)
+        assertEquals(listOf("4111 1111 1111 1111"), d.text!!.marks)
+    }
+
+    @Test
+    fun noCommittedAnalysisLeavesThingsAndTextEmpty() {
+        val d = map()
+        assertTrue(d.things.isEmpty())
+        assertNull(d.text)
     }
 }

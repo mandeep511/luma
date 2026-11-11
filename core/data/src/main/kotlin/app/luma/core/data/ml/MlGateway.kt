@@ -4,6 +4,8 @@ import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
+import app.luma.core.model.ObjectRecord
+import app.luma.core.model.OcrLine
 import app.luma.core.model.SearchUnavailable
 import app.luma.core.model.WaitReason
 import kotlinx.coroutines.flow.Flow
@@ -87,8 +89,19 @@ interface MlGateway {
     /** Image vectors committed by bulk indexing, in commit order. */
     fun imageVectorUpdates(): Flow<List<VectorUpdate>> = emptyFlow()
 
-    /** OCR text committed by bulk indexing. */
+    /**
+     * OCR text committed by bulk indexing, in producer cursor order. Replays are possible (a process
+     * restart restarts the cursor); [MlResultsBridge] makes committing idempotent. A committed empty
+     * read is delivered as an empty [OcrUpdate.text] so stale text can be cleared; skipped work is
+     * never delivered at all.
+     */
     fun ocrUpdates(): Flow<List<OcrUpdate>> = emptyFlow()
+
+    /**
+     * Object labels committed by bulk indexing, in producer cursor order. Each record is a complete
+     * replacement for its media item's label set at [ObjectRecord.revision].
+     */
+    fun objectUpdates(): Flow<List<ObjectRecord>> = emptyFlow()
 
     /**
      * Face observations (with identity vectors and cluster proposals) committed by bulk indexing.
@@ -162,7 +175,18 @@ class GarmentDetection(
 
 class VectorUpdate(val mediaId: MediaId, val model: String, val vector: FloatArray, val revision: Long? = null)
 
-class OcrUpdate(val mediaId: MediaId, val text: String, val version: String)
+/**
+ * One committed OCR read. [revision] is the source revision the runtime analysed (null only for
+ * legacy callers); an empty [text] is a real "no text found" result, not a skip. [lines] keeps the
+ * per-line boxes for the viewer's on-photo text overlay; search only needs [text].
+ */
+class OcrUpdate(
+    val mediaId: MediaId,
+    val text: String,
+    val version: String,
+    val revision: Long? = null,
+    val lines: List<OcrLine> = emptyList(),
+)
 
 class FaceAnalysis(
     val mediaId: MediaId,

@@ -226,6 +226,7 @@ object SearchQueryCodec {
         if (s.favoritesOnly) put("favorites", true)
         s.ai?.let { put("ai", it.name) }
         if (s.includeAiEstimates) put("aiEstimates", true)
+        if (s.hasText) put("hasText", true)
         if (query.moreLike.isNotEmpty()) put("more", longs(query.moreLike.map { it.value }))
         if (query.lessLike.isNotEmpty()) put("less", longs(query.lessLike.map { it.value }))
     }
@@ -264,6 +265,7 @@ object SearchQueryCodec {
                     favoritesOnly = o.bool("favorites") ?: false,
                     ai = ai,
                     includeAiEstimates = o.bool("aiEstimates") ?: false,
+                    hasText = o.bool("hasText") ?: false,
                 ),
             moreLike = o.longs("more").map(::MediaId),
             lessLike = o.longs("less").map(::MediaId),

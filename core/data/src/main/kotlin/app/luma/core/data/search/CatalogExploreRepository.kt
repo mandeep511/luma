@@ -41,8 +41,8 @@ import kotlinx.coroutines.withContext
  * text, no people, no consent) are omitted rather than shown empty. Their setup entry stays in
  * Add a space, even when a hidden default row was already seeded.
  *
- * Things and Cleanup need object detection and duplicate detection results that the catalog does
- * not hold yet; they are never available (see IMPLEMENTATION_NOTES.md).
+ * Things is available once `media_objects` holds current-revision labels (the object index has run).
+ * Cleanup still needs duplicate detection results the catalog does not hold; it is never available.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -64,6 +64,8 @@ class CatalogExploreRepository(
         val wardrobePreview: List<Long>,
         val documents: Int,
         val documentPreview: List<Long>,
+        val things: Int,
+        val thingsPreview: List<Long>,
         val collections: Int,
         val collectionPreview: List<Long>,
         val places: Int,
@@ -163,6 +165,7 @@ class CatalogExploreRepository(
                 "outfits",
                 "collections",
                 "media_text",
+                "media_objects",
                 "media_metadata",
                 "kv_state",
             )
@@ -221,12 +224,30 @@ class CatalogExploreRepository(
                 ),
             documents =
                 count(
-                    "SELECT COUNT(*) FROM media_text t JOIN media m ON m.id = t.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND length(t.ocr_text) >= 40"
+                    "SELECT COUNT(*) FROM media_text t JOIN media m ON m.id = t.media_id " +
+                        "AND m.revision = t.revision WHERE m.accessible = 1 AND m.hidden = 0 " +
+                        "AND length(t.ocr_text) >= $MIN_TEXT"
                 ),
             documentPreview =
                 ids(
-                    "SELECT m.id FROM media_text t JOIN media m ON m.id = t.media_id WHERE m.accessible = 1 AND m.hidden = 0 " +
-                        "AND length(t.ocr_text) >= 40 ORDER BY m.sort_taken DESC LIMIT 4"
+                    "SELECT m.id FROM media_text t JOIN media m ON m.id = t.media_id " +
+                        "AND m.revision = t.revision WHERE m.accessible = 1 AND m.hidden = 0 " +
+                        "AND length(t.ocr_text) >= $MIN_TEXT ORDER BY m.sort_taken DESC, m.id DESC LIMIT 4"
+                ),
+            things =
+                count(
+                    "SELECT COUNT(DISTINCT o.media_id) FROM media_objects o " +
+                        "JOIN media m ON m.id = o.media_id AND m.revision = o.revision " +
+                        "WHERE m.accessible = 1 AND m.hidden = 0"
+                ),
+            thingsPreview =
+                ids(
+                    "SELECT o.media_id FROM media_objects o " +
+                        "JOIN media m ON m.id = o.media_id AND m.revision = o.revision " +
+                        "WHERE m.accessible = 1 AND m.hidden = 0 " +
+                        "GROUP BY o.media_id " +
+                        "ORDER BY MAX(o.best_score) DESC, MAX(m.sort_taken) DESC, " +
+                        "o.media_id DESC LIMIT 4"
                 ),
             collections = count("SELECT COUNT(*) FROM collections"),
             collectionPreview =
@@ -256,7 +277,7 @@ class CatalogExploreRepository(
             ExploreSpaceKind.Collections -> a.collections > 0
             ExploreSpaceKind.Places -> a.places > 0
             ExploreSpaceKind.LiveCollection -> true
-            ExploreSpaceKind.Things,
+            ExploreSpaceKind.Things -> a.things > 0
             ExploreSpaceKind.Cleanup -> false
         }
 
@@ -313,12 +334,13 @@ class CatalogExploreRepository(
                 )
             ExploreSpaceKind.Places ->
                 space("Places", plural(a.places, "place", "places"), a.placePreview, a.places)
+            ExploreSpaceKind.Things ->
+                space("Things", plural(a.things, "photo", "photos"), a.thingsPreview, a.things)
             ExploreSpaceKind.LiveCollection -> {
                 val id = e.collectionId ?: return null
                 val name = collectionNames[id] ?: return null
                 space(name, null, emptyList(), null)
             }
-            ExploreSpaceKind.Things,
             ExploreSpaceKind.Cleanup -> null
         }
     }
@@ -341,6 +363,9 @@ class CatalogExploreRepository(
     private companion object {
         const val SEEDED_KEY = "explore.seeded"
         const val PERIOD_MS = 1_000L
+
+        /** Same threshold search's Documents scope uses. */
+        val MIN_TEXT = app.luma.core.model.SearchScope.MinimumDocumentText
         val DEFAULTS =
             listOf(
                 ExploreSpaceKind.People,

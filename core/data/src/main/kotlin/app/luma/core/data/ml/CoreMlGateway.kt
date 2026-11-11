@@ -14,6 +14,7 @@ import app.luma.core.ml.api.Priority
 import app.luma.core.ml.api.SupersessionKey
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
+import app.luma.core.data.analysis.AnalysisPaging
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
@@ -60,6 +61,7 @@ open class CoreMlGateway(
         scope.launch {
             settings.awaitLoaded()
             var previous: app.luma.core.ml.api.IndexPolicy? = null
+            var previousReadText: Boolean? = null
             val power =
                 combine(
                     settings.observe(app.luma.core.preferences.SettingKeys.AiBatteryFloor),
@@ -72,21 +74,30 @@ open class CoreMlGateway(
                 combine(
                     settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled),
                     settings.observe(app.luma.core.preferences.SettingKeys.AiFaces),
-                ) { understanding, faces ->
-                    understanding to faces
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiReadText),
+                ) { understanding, faces, readText ->
+                    Triple(understanding, faces, readText)
                 }
             combine(power, consent) { policy, enabled ->
-                    policy.copy(understandingEnabled = enabled.first, facesEnabled = enabled.second)
+                    // Read-text is not part of IndexPolicy, but a change must re-open the plan so
+                    // the runtime seeds (or stops seeding) the OCR roots.
+                    policy.copy(
+                        understandingEnabled = enabled.first,
+                        facesEnabled = enabled.second,
+                    ) to enabled.third
                 }
                 .distinctUntilChanged()
-                .collectLatest { policy ->
+                .collectLatest { (policy, readText) ->
                     val prior = previous
+                    val priorReadText = previousReadText
                     previous = policy
+                    previousReadText = readText
                     control.setIndexPolicy(policy)
                     if (policy.understandingEnabled) {
                         if (
                             prior?.understandingEnabled != true ||
-                                (policy.facesEnabled && prior?.facesEnabled != true)
+                                (policy.facesEnabled && prior?.facesEnabled != true) ||
+                                (readText && priorReadText != true)
                         )
                             enqueueLibraryIndex()
                         app.luma.core.ml.work.IndexScheduler.schedule(
@@ -301,6 +312,71 @@ open class CoreMlGateway(
         )
     }.flowOn(kotlinx.coroutines.Dispatchers.IO).buffer(0)
 
+    /**
+     * OCR results the runtime committed. Gated by the same master consent as indexing plus the
+     * "Read text in photos" setting; when either turns off the collector ends and nothing new is
+     * written (existing text is kept, it is the user's own data).
+     *
+     * TODO(policy): `AiTextLanguages` has no script mapping in the page contract yet, so it is not
+     * applied here. Do not pretend partial language support.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun ocrUpdates(): Flow<List<OcrUpdate>> = kotlinx.coroutines.flow.flow {
+        settings.awaitLoaded()
+        emitAll(
+            combine(
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled),
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiReadText),
+                ) { understanding, readText -> understanding && readText }
+                .flatMapLatest { enabled ->
+                    if (!enabled) kotlinx.coroutines.flow.emptyFlow()
+                    else AnalysisPaging.ocr { cursor -> ml.ocrPage(cursor) }
+                }
+        )
+    }.flowOn(kotlinx.coroutines.Dispatchers.IO).buffer(0)
+
+    /**
+     * Object labels the runtime committed. Objects are part of the one understanding consent (there
+     * is no separate object switch); a consent change restarts the cursor, and replay is idempotent.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun objectUpdates(): Flow<List<app.luma.core.model.ObjectRecord>> =
+        kotlinx.coroutines.flow.flow {
+                settings.awaitLoaded()
+                emitAll(
+                    settings
+                        .observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled)
+                        .flatMapLatest { enabled ->
+                            if (!enabled) kotlinx.coroutines.flow.emptyFlow()
+                            else AnalysisPaging.objects { cursor -> ml.objectPage(cursor) }
+                        }
+                )
+            }
+            .flowOn(kotlinx.coroutines.Dispatchers.IO)
+            .buffer(0)
+
+    /**
+     * Face observations the runtime committed. Face grouping has its own consent; the cursor
+     * restarts when either understanding or face grouping changes, and replay is idempotent.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun faceUpdates(): Flow<List<FaceAnalysis>> =
+        kotlinx.coroutines.flow.flow {
+                settings.awaitLoaded()
+                emitAll(
+                    kotlinx.coroutines.flow.combine(
+                        settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled),
+                        settings.observe(app.luma.core.preferences.SettingKeys.AiFaces),
+                    ) { understanding, faces -> understanding && faces }
+                        .flatMapLatest { enabled ->
+                            if (!enabled) kotlinx.coroutines.flow.emptyFlow()
+                            else AnalysisPaging.faces { cursor -> ml.facePage(cursor) }
+                        }
+                )
+            }
+            .flowOn(kotlinx.coroutines.Dispatchers.IO)
+            .buffer(0)
+
     // Coarse phase changes only; numeric coverage is collected by leaf UI.
     override val runtime: Flow<RuntimeSnapshot> =
         ml.state
@@ -350,6 +426,13 @@ open class CoreMlGateway(
                             buildSet {
                                 add(IndexSpace.Visual)
                                 add(IndexSpace.Objects)
+                                // The runtime only seeds DAG roots for spaces named here, so OCR is
+                                // produced only while the user allows reading text in photos.
+                                if (
+                                    settings.observe(app.luma.core.preferences.SettingKeys.AiReadText)
+                                        .value
+                                )
+                                    add(IndexSpace.Text)
                                 if (
                                     settings
                                         .observe(app.luma.core.preferences.SettingKeys.AiFaces)

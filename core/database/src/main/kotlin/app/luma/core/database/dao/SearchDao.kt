@@ -75,7 +75,32 @@ interface SearchDao {
     @Query("UPDATE media_fts SET place = :place WHERE rowid = :mediaId")
     suspend fun setFtsPlace(mediaId: Long, place: String)
 
-    @Query("SELECT COUNT(*) FROM media_text") fun observeTextCount(): Flow<Int>
+    @Query("SELECT * FROM media_text WHERE media_id = :mediaId") suspend fun text(mediaId: Long): MediaTextEntity?
+
+    @Query("DELETE FROM media_text WHERE media_id = :mediaId") suspend fun deleteText(mediaId: Long)
+
+    /** Committed reads for the current revision only: legacy or changed files are not counted. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM media_text t
+        JOIN media m ON m.id = t.media_id AND m.revision = t.revision
+        WHERE m.accessible = 1 AND m.hidden = 0
+        """
+    )
+    fun observeTextCount(): Flow<Int>
+
+    /**
+     * Text rows whose media is gone or has a newer revision. Their FTS copy is cleared by the bridge
+     * in the same transaction, so a changed file never keeps searchable text from its old contents.
+     */
+    @Query(
+        """
+        SELECT t.media_id FROM media_text t LEFT JOIN media m ON m.id = t.media_id
+        WHERE m.id IS NULL OR m.revision != t.revision
+        ORDER BY t.media_id LIMIT :limit
+        """
+    )
+    suspend fun staleTextIds(limit: Int): List<Long>
 
     // ---- vectors ----
 

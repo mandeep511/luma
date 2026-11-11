@@ -23,7 +23,17 @@ public data class SearchScope(
     val ai: AiFilter? = null,
     /** Include LIKELY_AI_CLASSIFIER estimates in [ai] matches. */
     val includeAiEstimates: Boolean = false,
-)
+    /**
+     * Only photos with recognised text (the Documents space). A real OCR read of at least
+     * [MinimumDocumentText] characters for the current file revision; an empty analysis is not text.
+     */
+    val hasText: Boolean = false,
+) {
+    public companion object {
+        /** Short strings ("OK", "IMG_2041") are noise, not a document. */
+        public const val MinimumDocumentText: Int = 40
+    }
+}
 
 /**
  * A search request. At least one of [text] or [image] is set. [text] is the committed text (no IME
@@ -135,6 +145,8 @@ public data class SearchCoverage(
     val visualIndexed: Int,
     val textIndexed: Int,
     val facesIndexed: Int,
+    /** Photos with at least one current object label. */
+    val objectsIndexed: Int = 0,
     /** Per-space truth for the Coverage sheet. Empty only for legacy/simple callers. */
     val spaces: List<SearchSpaceCoverage> = emptyList(),
 ) {
@@ -151,13 +163,17 @@ public data class SearchCoverage(
                 IndexSpace.Visual -> visualIndexed
                 IndexSpace.Text -> textIndexed
                 IndexSpace.Faces -> facesIndexed
+                IndexSpace.Objects -> objectsIndexed
                 else -> 0
             }
         return SearchSpaceCoverage(
             space = space,
             total = total,
             indexed = indexed,
-            supported = space == IndexSpace.Visual || space == IndexSpace.Text,
+            supported =
+                space == IndexSpace.Visual ||
+                    space == IndexSpace.Text ||
+                    space == IndexSpace.Objects,
         )
     }
 
@@ -236,4 +252,16 @@ public data class ExploreSpace(
     val count: Int?,
     /** For [ExploreSpaceKind.LiveCollection]. */
     val collectionId: CollectionId?,
+)
+
+/**
+ * One COCO label in the Things space: how many photos have it and the best-scored previews. Built
+ * from `media_objects` rows whose revision still matches the file, never from a skip.
+ */
+public data class ThingSummary(
+    val label: String,
+    val classId: Int,
+    val photoCount: Int,
+    /** Up to a few photos, best match first, for the label's preview. */
+    val previewMediaIds: List<MediaId> = emptyList(),
 )

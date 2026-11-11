@@ -194,7 +194,14 @@ class CoverageRowTest {
         visual: SearchSpaceCoverage,
         text: SearchSpaceCoverage,
         people: SearchSpaceCoverage,
-    ) = SearchCoverage(100, visual.indexed, text.indexed, people.indexed, listOf(visual, text, people))
+    ) =
+        SearchCoverage(
+            total = 100,
+            visualIndexed = visual.indexed,
+            textIndexed = text.indexed,
+            facesIndexed = people.indexed,
+            spaces = listOf(visual, text, people),
+        )
 
     @Test
     fun aggregateFallbackMapsEachSpace() {

@@ -5,14 +5,20 @@ import androidx.room3.Entity
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
 
-/** OCR text per item (mirrored into `media_fts.ocr`). */
+/**
+ * OCR text per item (mirrored into `media_fts.ocr`). [revision] is the source revision the read ran
+ * against: a row whose revision no longer matches `media.revision` is stale and is pruned (its FTS
+ * copy is cleared), so a changed file never keeps searchable text from its previous contents.
+ */
 @Entity(tableName = "media_text")
 data class MediaTextEntity(
     @PrimaryKey @ColumnInfo(name = "media_id") val mediaId: Long,
     @ColumnInfo(name = "ocr_text") val ocrText: String,
-    /** Producer version (`ocr.latin@2`), for invalidation. */
+    /** Producer version (`ocr.ppocrv6s@3e5c5c6`), for invalidation. */
     val version: String,
     @ColumnInfo(name = "updated_at") val updatedAtMillis: Long,
+    /** Source revision the OCR pass ran against; 0 only for legacy rows. */
+    @ColumnInfo(name = "revision", defaultValue = "0") val revision: Long = 0,
 )
 
 /**

@@ -45,8 +45,14 @@ sealed interface SearchEntry {
     /** From the dock's AI Search circle: empty, field focused. */
     data object Blank : SearchEntry
 
-    /** A preset text query (Explore's Documents/Things/Places, "Try it" from the ready pill). */
+    /** A preset text query (Explore's Places, "Try it" from the ready pill). */
     data class Text(val text: String) : SearchEntry
+
+    /**
+     * A preset scope with no text, e.g. Explore's Documents (`SearchScope(hasText = true)`): the
+     * results are real catalog facts, not a query string that happens to spell "Documents".
+     */
+    data class Scope(val scope: SearchScope) : SearchEntry
 
     /** Find similar: an example image (or a region of it) from the viewer. */
     data class Similar(val image: ImageQuery) : SearchEntry
@@ -207,6 +213,7 @@ internal constructor(
         when (entry) {
             SearchEntry.Blank -> Unit
             is SearchEntry.Text -> text = entry.text
+            is SearchEntry.Scope -> scope = entry.scope
             is SearchEntry.Similar -> image = entry.image
         }
         repository.prewarm()
@@ -277,9 +284,12 @@ internal constructor(
 
     fun setIncludeAiEstimates(on: Boolean) = editScope { it.copy(includeAiEstimates = on) }
 
+    fun setHasText(on: Boolean) = editScope { it.copy(hasText = on) }
+
     fun clearSources() = editScope { it.copy(sources = emptySet(), folders = emptySet()) }
 
-    fun resetFilters() = editScope { SearchScope(people = it.people) }
+    /** Keeps the document scope: "reset filters" inside Documents must still show documents. */
+    fun resetFilters() = editScope { SearchScope(people = it.people, hasText = it.hasText) }
 
     fun clearImage() {
         if (image == null && moreLike.isEmpty() && lessLike.isEmpty()) return
@@ -502,6 +512,7 @@ internal constructor(
                 favoritesOnly = current.favoritesOnly || add.favoritesOnly,
                 ai = add.ai ?: current.ai,
                 includeAiEstimates = current.includeAiEstimates || add.includeAiEstimates,
+                hasText = current.hasText || add.hasText,
             )
     }
 }

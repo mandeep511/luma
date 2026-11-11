@@ -164,6 +164,12 @@ interface PeopleDao {
     )
     fun observeClusters(personId: Long): Flow<List<FaceClusterEntity>>
 
+    @Query("SELECT * FROM faces WHERE cluster_id IS NOT NULL AND embedding IS NOT NULL ORDER BY quality DESC LIMIT :limit")
+    suspend fun clusterSeeds(limit: Int): List<FaceEntity>
+
+    @Query("SELECT * FROM faces WHERE media_id IN (:mediaIds)")
+    suspend fun facesInMedia(mediaIds: List<Long>): List<FaceEntity>
+
     @Query("SELECT * FROM face_clusters WHERE person_id IN (:personIds)")
     suspend fun clustersOf(personIds: List<Long>): List<FaceClusterEntity>
 

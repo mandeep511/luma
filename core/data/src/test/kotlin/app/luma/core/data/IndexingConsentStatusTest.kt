@@ -60,7 +60,13 @@ class IndexingConsentStatusTest {
             val status = source.awaitStatus()
             assertEquals(WaitReason.Charger, status.waitingFor)
             assertEquals(
-                listOf(IndexSpace.Visual, IndexSpace.Text, IndexSpace.Faces, IndexSpace.Provenance),
+                listOf(
+                    IndexSpace.Visual,
+                    IndexSpace.Text,
+                    IndexSpace.Faces,
+                    IndexSpace.Objects,
+                    IndexSpace.Provenance,
+                ),
                 status.spaces.map { it.space },
             )
         }
@@ -97,7 +103,7 @@ class IndexingConsentStatusTest {
             }
         withStatus(true, FaceGroupingConsent.Declined, ml) { source, _, _ ->
             val status = source.awaitStatus {
-                it.spaces.size == 3 && it.spaces.all { row -> row.done == 1 }
+                it.spaces.size == 4 && it.spaces.all { row -> row.done == 1 }
             }
             assertEquals(IndexingPhase.Complete, status.phase)
             assertEquals(null, status.waitingFor)
@@ -166,7 +172,7 @@ class IndexingConsentStatusTest {
             catalog.db
                 .searchDao()
                 .putKv(KvEntity(PeopleConsent.KEY, FaceGroupingConsent.Granted.name))
-            source.awaitStatus { it.spaces.size == 4 }
+            source.awaitStatus { it.spaces.size == 5 }
             settings.set(SettingKeys.AiUnderstandEnabled, false)
             val facesOnly = source.awaitStatus {
                 it.spaces.map { row -> row.space } == listOf(IndexSpace.Faces)
@@ -216,6 +222,7 @@ class IndexingConsentStatusTest {
         }
 
     private companion object {
-        val understandingSpaces = listOf(IndexSpace.Visual, IndexSpace.Text, IndexSpace.Provenance)
+        val understandingSpaces =
+            listOf(IndexSpace.Visual, IndexSpace.Text, IndexSpace.Objects, IndexSpace.Provenance)
     }
 }

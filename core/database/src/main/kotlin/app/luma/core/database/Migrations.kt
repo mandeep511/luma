@@ -10,7 +10,8 @@ import androidx.sqlite.execSQL
  *
  * The CREATE statements mirror what Room generates for the entities (column affinity, nullability,
  * primary keys, defaults and index names are what Room's open-time validation compares). The
- * exported `schemas/.../2.json` is written by the Room compiler on the next build.
+ * exported `schemas/.../3.json` is committed; the Room compiler re-exports it (and its identity
+ * hash) on the next build.
  */
 object Migrations {
     /**
@@ -29,7 +30,21 @@ object Migrations {
             }
         }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * v2 -> v3: object labels (`media_objects`, current-revision reads) and OCR revision tracking
+     * (`media_text.revision`, backfilled from `media`). The trigger set is recreated because the
+     * media cascade now also deletes object rows; existing OCR text keeps its content, and rows are
+     * only hidden from search once their file revision changes (never because of the upgrade).
+     */
+    val MIGRATION_2_3: Migration =
+        object : Migration(2, 3) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                CatalogTriggers.dropAll(connection)
+                V3.forEach { connection.execSQL(it) }
+            }
+        }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"
 
@@ -282,5 +297,23 @@ object Migrations {
                     "`removed_at` INTEGER",
             ),
             index("reference_photos", "slot"),
+        )
+
+    private val V3: List<String> =
+        listOf(
+            // OCR rows remember which source revision they describe.
+            "ALTER TABLE `media_text` ADD COLUMN `revision` INTEGER NOT NULL DEFAULT 0",
+            "UPDATE `media_text` SET `revision` = IFNULL(" +
+                "(SELECT `revision` FROM `media` WHERE `media`.`id` = `media_text`.`media_id`), 0)",
+            // Object labels: COCO class per photo, replaced as a set per revision.
+            table(
+                "media_objects",
+                "`media_id` INTEGER NOT NULL, `revision` INTEGER NOT NULL, `label` TEXT NOT NULL, " +
+                    "`class_id` INTEGER NOT NULL, `count` INTEGER NOT NULL, " +
+                    "`best_score` REAL NOT NULL, `version` TEXT NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`media_id`, `label`)",
+            ),
+            index("media_objects", "media_id"),
+            index("media_objects", "label"),
         )
 }

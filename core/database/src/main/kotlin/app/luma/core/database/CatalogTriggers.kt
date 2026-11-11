@@ -107,6 +107,7 @@ internal object CatalogTriggers {
             "media_collections_visibility",
             "media_sort_key_sync",
             "media_cascade_delete",
+            "media_analysis_revision",
             "collection_member_insert",
             "collection_member_delete",
         )
@@ -197,6 +198,7 @@ internal object CatalogTriggers {
               DELETE FROM media_metadata WHERE media_id = OLD.id;
               DELETE FROM media_overrides WHERE media_id = OLD.id;
               DELETE FROM media_text WHERE media_id = OLD.id;
+              DELETE FROM media_objects WHERE media_id = OLD.id;
               DELETE FROM media_vectors WHERE media_id = OLD.id;
               DELETE FROM ai_provenance WHERE media_id = OLD.id;
               DELETE FROM edit_recipes WHERE media_id = OLD.id;
@@ -205,6 +207,16 @@ internal object CatalogTriggers {
               DELETE FROM face_constraints
                 WHERE face_id IN (SELECT id FROM faces WHERE media_id = OLD.id);
               DELETE FROM faces WHERE media_id = OLD.id;
+            END
+            """,
+            // A changed file invalidates derived text and objects in the same transaction, so an old
+            // revision is never searchable while its replacement is being analysed.
+            """
+            CREATE TRIGGER IF NOT EXISTS media_analysis_revision AFTER UPDATE OF revision ON media
+            WHEN OLD.revision IS NOT NEW.revision BEGIN
+              DELETE FROM media_text WHERE media_id = NEW.id;
+              DELETE FROM media_objects WHERE media_id = NEW.id;
+              UPDATE media_fts SET ocr = '' WHERE rowid = NEW.id;
             END
             """,
             // Members only count while their media is visible. The cascade above deletes members

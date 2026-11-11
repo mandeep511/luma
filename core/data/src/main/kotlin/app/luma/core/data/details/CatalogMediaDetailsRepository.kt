@@ -25,6 +25,7 @@ import app.luma.core.model.LocationDetails
 import app.luma.core.model.MediaDetails
 import app.luma.core.model.MediaId
 import app.luma.core.model.MissingReason
+import app.luma.core.model.ObjectLabel
 import app.luma.core.model.RecipeState
 import app.luma.core.model.RecipeStatus
 import app.luma.core.model.SourceAccess
@@ -39,6 +40,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.transformLatest
@@ -64,6 +66,27 @@ class CatalogMediaDetailsRepository(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeDetails(id: MediaId): Flow<MediaDetails?> =
+        combine(
+                catalogFacts(id),
+                dao.observeOcr(id.value),
+                dao.observeObjects(id.value),
+            ) { base, ocr, objects ->
+                base?.copy(
+                    // Both queries already require the current media revision; never invent text.
+                    ocrText = ocr?.text?.takeIf { it.isNotBlank() },
+                    ocrVersion = ocr?.version?.takeIf { it.isNotBlank() },
+                    objects =
+                        objects.map {
+                            ObjectLabel(it.label, it.classId, it.count, it.bestScore)
+                        },
+                )
+            }
+            .distinctUntilChanged()
+            .flowOn(io)
+
+    /** Catalog row + cached EXIF only; text/objects are joined separately (they change less often). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun catalogFacts(id: MediaId): Flow<MediaDetails?> =
         dao.observeCatalog(id.value)
             .distinctUntilChanged()
             .transformLatest { row ->
@@ -88,8 +111,6 @@ class CatalogMediaDetailsRepository(
                 dao.upsertMetadata(entity)
                 emit(build(row, entity, loaded = true, generatedAt = generatedAt))
             }
-            .distinctUntilChanged()
-            .flowOn(io)
 
     override suspend fun setDateOverride(
         id: MediaId,
