@@ -67,7 +67,8 @@ object IndexScheduler {
                         .setRequiresStorageNotLow(true)
                         .build()
                 )
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                // A transient charger/thermal wait must not grow into a 40-minute indexing stall.
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                 .build()
         wm.enqueueUniqueWork(CHARGING, ExistingWorkPolicy.KEEP, charging)
         if (firstIndexDone && !policy.onlyWhileCharging) {
@@ -101,6 +102,10 @@ object IndexScheduler {
     }
 
     internal const val KEY_EXPEDITED = "expedited"
+
+    /** Notification deep link into Settings → AI & search's live readiness/progress header. */
+    const val EXTRA_DESTINATION = "luma.destination"
+    const val DESTINATION_INDEXING = "indexing"
 }
 
 /**
@@ -310,7 +315,8 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
                             .setRequiresStorageNotLow(true)
                             .build()
                     )
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    // A transient charger/thermal wait must not grow into a 40-minute indexing stall.
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
             if (shadow) builder.addTag(TAG_SHADOW)
             return builder.build()
         }

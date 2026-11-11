@@ -224,15 +224,14 @@ class CatalogExploreRepository(
                 ),
             documents =
                 count(
-                    "SELECT COUNT(*) FROM media_text t JOIN media m ON m.id = t.media_id " +
-                        "AND m.revision = t.revision WHERE m.accessible = 1 AND m.hidden = 0 " +
-                        "AND length(t.ocr_text) >= $MIN_TEXT"
+                    "SELECT COUNT(*) FROM media_documents d JOIN media m ON m.id = d.media_id " +
+                        "AND m.revision = d.revision WHERE m.accessible = 1 AND m.hidden = 0"
                 ),
             documentPreview =
                 ids(
-                    "SELECT m.id FROM media_text t JOIN media m ON m.id = t.media_id " +
-                        "AND m.revision = t.revision WHERE m.accessible = 1 AND m.hidden = 0 " +
-                        "AND length(t.ocr_text) >= $MIN_TEXT ORDER BY m.sort_taken DESC, m.id DESC LIMIT 4"
+                    "SELECT m.id FROM media_documents d JOIN media m ON m.id = d.media_id " +
+                        "AND m.revision = d.revision WHERE m.accessible = 1 AND m.hidden = 0 " +
+                        "ORDER BY m.sort_taken DESC, m.id DESC LIMIT 4"
                 ),
             things =
                 count(
@@ -364,8 +363,6 @@ class CatalogExploreRepository(
         const val SEEDED_KEY = "explore.seeded"
         const val PERIOD_MS = 1_000L
 
-        /** Same threshold search's Documents scope uses. */
-        val MIN_TEXT = app.luma.core.model.SearchScope.MinimumDocumentText
         val DEFAULTS =
             listOf(
                 ExploreSpaceKind.People,

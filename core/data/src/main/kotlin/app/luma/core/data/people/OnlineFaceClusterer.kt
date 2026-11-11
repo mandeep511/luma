@@ -88,6 +88,10 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
             const val DEFAULT_AMBIGUITY_MARGIN: Float = 0.04f
             const val DEFAULT_AMBIGUITY_BAND: Float = 0.06f
 
+            /** Strict nearest-exemplar rescue, separate from the centroid match threshold. */
+            const val STRONG_EXEMPLAR_THRESHOLD: Float = 0.66f
+            const val MAX_EXEMPLARS_PER_CLUSTER: Int = 24
+
             /** Weight for a seed/observation whose quality is absent or non-positive. */
             const val DEFAULT_QUALITY_WEIGHT: Float = 0.5f
         }
@@ -215,6 +219,9 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
             var best: WorkingCluster? = null
             var bestSimilarity = -1f
             var secondSimilarity = -1f
+            var nearest: WorkingCluster? = null
+            var nearestSimilarity = -1f
+            var secondNearestSimilarity = -1f
             for (cluster in joined.active.values) {
                 if (cluster.dimension != embedding.dimension) continue
                 if (cannot.any { it in cluster.personIds }) continue
@@ -230,21 +237,43 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
                 } else if (similarity > secondSimilarity) {
                     secondSimilarity = similarity
                 }
+                val exemplarSimilarity = cluster.nearestExemplarSimilarity(embedding)
+                if (exemplarSimilarity > nearestSimilarity) {
+                    secondNearestSimilarity = nearestSimilarity
+                    nearest = cluster
+                    nearestSimilarity = exemplarSimilarity
+                } else if (exemplarSimilarity > secondNearestSimilarity) {
+                    secondNearestSimilarity = exemplarSimilarity
+                }
             }
 
-            val matched = best
-            if (matched != null && bestSimilarity >= config.matchThreshold) {
+            // Centroid assignment stays at the calibrated threshold. A separate, deliberately
+            // stricter nearest-exemplar rescue handles pose/age/lighting variance that diluted a
+            // centroid without creating evidence for a new person. It still needs clear separation
+            // from the runner-up, and never crosses a cannot-link.
+            val centroidMatch =
+                best?.takeIf { bestSimilarity >= config.matchThreshold }?.let {
+                    Triple(it, bestSimilarity, secondSimilarity)
+                }
+            val exemplarMatch =
+                nearest?.takeIf {
+                    nearestSimilarity >= Config.STRONG_EXEMPLAR_THRESHOLD &&
+                        nearestSimilarity - secondNearestSimilarity >= config.ambiguityMargin
+                }?.let { Triple(it, nearestSimilarity, secondNearestSimilarity) }
+            val matched = centroidMatch ?: exemplarMatch
+            if (matched != null) {
+                val (cluster, score, secondScore) = matched
                 val ambiguous =
-                    (bestSimilarity - secondSimilarity) < config.ambiguityMargin &&
-                        secondSimilarity >= config.matchThreshold - config.ambiguityBand
-                matched.add(embedding, weight)
-                observation.faceId?.let(matched.faceIds::add)
+                    (score - secondScore) < config.ambiguityMargin &&
+                        secondScore >= config.matchThreshold - config.ambiguityBand
+                cluster.add(embedding, weight)
+                observation.faceId?.let(cluster.faceIds::add)
                 results[index] =
                     FaceAssignmentResult(
-                        clusterKey = matched.key,
+                        clusterKey = cluster.key,
                         ambiguous = ambiguous,
-                        bestSimilarity = bestSimilarity,
-                        secondSimilarity = secondSimilarity,
+                        bestSimilarity = score,
+                        secondSimilarity = secondScore,
                         createdCluster = false,
                         constrained = false,
                     )
@@ -446,11 +475,26 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
         val personIds: MutableSet<Long>,
         val faceIds: MutableSet<Long>,
     ) {
+        private val exemplars = ArrayList<FaceEmbedding>(Config.MAX_EXEMPLARS_PER_CLUSTER)
+
         fun add(embedding: FaceEmbedding, weight: Double): WorkingCluster {
             embedding.accumulateInto(sum, weight)
             this.weight += weight
             unit = normalizeSum(sum)
+            rememberExemplar(embedding)
             return this
+        }
+
+        fun nearestExemplarSimilarity(embedding: FaceEmbedding): Float {
+            var best = -1f
+            for (exemplar in exemplars) best = maxOf(best, dot(exemplar, embedding))
+            return best
+        }
+
+        private fun rememberExemplar(embedding: FaceEmbedding) {
+            if (exemplars.size >= Config.MAX_EXEMPLARS_PER_CLUSTER) return
+            if (exemplars.any { it.fingerprint == embedding.fingerprint }) return
+            exemplars += embedding
         }
 
         fun absorb(other: WorkingCluster) {
@@ -460,6 +504,7 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
             unit = normalizeSum(sum)
             personIds += other.personIds
             faceIds += other.faceIds
+            for (embedding in other.exemplars) rememberExemplar(embedding)
         }
 
         companion object {
@@ -832,6 +877,12 @@ private fun normalizeSum(sum: DoubleArray): FloatArray {
     if (sumSquares <= CENTROID_EPSILON) return FloatArray(sum.size)
     val inverse = (1.0 / sqrt(sumSquares)).toFloat()
     return FloatArray(sum.size) { (sum[it] * inverse).toFloat() }
+}
+
+private fun dot(a: FaceEmbedding, b: FaceEmbedding): Float {
+    var sum = 0f
+    for (i in 0 until minOf(a.dimension, b.dimension)) sum += a.component(i) * b.component(i)
+    return sum
 }
 
 private fun dot(unit: FloatArray, embedding: FaceEmbedding): Float {

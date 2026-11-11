@@ -44,7 +44,16 @@ object Migrations {
             }
         }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /** v3 -> v4: revision-safe semantic document labels, separate from OCR evidence. */
+    val MIGRATION_3_4: Migration =
+        object : Migration(3, 4) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                CatalogTriggers.dropAll(connection)
+                V4.forEach { connection.execSQL(it) }
+            }
+        }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"
 
@@ -315,5 +324,17 @@ object Migrations {
             ),
             index("media_objects", "media_id"),
             index("media_objects", "label"),
+        )
+
+    private val V4: List<String> =
+        listOf(
+            table(
+                "media_documents",
+                "`media_id` INTEGER NOT NULL, `revision` INTEGER NOT NULL, " +
+                    "`score` REAL NOT NULL, `margin` REAL NOT NULL, `model` TEXT NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`media_id`)",
+            ),
+            index("media_documents", "media_id"),
+            index("media_documents", "score"),
         )
 }

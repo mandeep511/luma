@@ -55,7 +55,7 @@ open class CoreMlGateway(
     private val search: app.luma.core.database.dao.SearchDao,
     private val refs: app.luma.core.ml.client.AssetRefResolver,
     private val settings: app.luma.core.preferences.SettingsStore,
-    @app.luma.core.common.ApplicationScope scope: kotlinx.coroutines.CoroutineScope,
+    @app.luma.core.common.ApplicationScope private val scope: kotlinx.coroutines.CoroutineScope,
 ) : MlGateway {
     init {
         scope.launch {
@@ -224,6 +224,19 @@ open class CoreMlGateway(
 
     override fun setScreenOn(on: Boolean) {
         control.signal(app.luma.core.ml.api.UiSignal.ScreenOn(on))
+    }
+
+    override fun resumeBackgroundIndexing() {
+        scope.launch {
+            val policy = currentPolicy()
+            if (policy.understandingEnabled) {
+                app.luma.core.ml.work.IndexScheduler.schedule(
+                    context,
+                    ml.state.value.firstIndexDone,
+                    policy,
+                )
+            }
+        }
     }
 
     override suspend fun detectFaces(mediaId: MediaId): List<FaceDetection>? =

@@ -55,6 +55,7 @@ import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import androidx.navigation3.ui.defaultTransitionSpec
 import app.luma.app.LumaApplication
 import app.luma.core.data.LibrarySync
+import app.luma.core.ml.work.IndexScheduler
 import app.luma.core.model.CollectionId
 import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.FolderId
@@ -199,8 +200,22 @@ private fun NavKey.isRootAt(index: Int): Boolean =
  * position survives process death; each entry gets its own saveable state and ViewModelStore.
  */
 @Composable
-fun LumaNavDisplay(modifier: Modifier = Modifier, fixtures: LibrarySync? = null) {
+fun LumaNavDisplay(
+    modifier: Modifier = Modifier,
+    fixtures: LibrarySync? = null,
+    destination: String? = null,
+    onDestinationConsumed: () -> Unit = {},
+) {
     val backStack = rememberNavBackStack(AllRoute)
+    LaunchedEffect(destination) {
+        if (destination == IndexScheduler.DESTINATION_INDEXING) {
+            val top = backStack.lastOrNull()
+            if ((top as? SettingsRoute)?.highlightKey != "ai.status") {
+                backStack.add(SettingsRoute(highlightKey = "ai.status", from = "Notification"))
+            }
+            onDestinationConsumed()
+        }
+    }
     val context = LocalContext.current
     val hang = remember { FrameHangController() }
     var firstGrid by remember { mutableStateOf<AllFirstGrid?>(null) }

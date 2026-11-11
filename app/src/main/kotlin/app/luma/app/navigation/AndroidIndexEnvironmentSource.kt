@@ -1,11 +1,14 @@
 package app.luma.app.navigation
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
+import app.luma.core.ml.service.isChargingBatteryIntent
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
 import app.luma.feature.onboarding.OnboardingStore
@@ -36,12 +39,18 @@ internal class AndroidIndexEnvironmentSource(
             val connectivity = app.getSystemService(ConnectivityManager::class.java)
             val battery = app.getSystemService(BatteryManager::class.java)
             while (true) {
+                // Sticky battery intents can change between samples; do not keep a plugged-in
+                // snapshot after the cable is removed.
+                val batteryIntent =
+                    app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
                 val snapshot = packs.snapshot(ModelCatalog.SearchPack)
                 val totalMb = ((snapshot.totalBytes + MB - 1) / MB).toInt()
                 state.value = IndexEnvironment(
                     consented = store.prefs.value?.searchConsent == true && settings.observe(SettingKeys.AiUnderstandEnabled).value,
-                    charging = battery.isCharging,
+                    charging =
+                        battery.isCharging ||
+                            (batteryIntent?.let(::isChargingBatteryIntent) == true),
                     online = network?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
                     unmetered = network?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true,
                     freeMb = (app.filesDir.usableSpace / MB).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),

@@ -75,6 +75,9 @@ interface PeopleDao {
     @Query("SELECT * FROM persons WHERE id IN (:ids)")
     suspend fun persons(ids: List<Long>): List<PersonEntity>
 
+    @Query("SELECT * FROM persons WHERE hidden = 0 AND photo_count > 0 ORDER BY id")
+    suspend fun peopleWithPhotos(): List<PersonEntity>
+
     @Insert suspend fun insertPerson(row: PersonEntity): Long
 
     @Update suspend fun updatePerson(row: PersonEntity)

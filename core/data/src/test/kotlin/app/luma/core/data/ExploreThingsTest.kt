@@ -60,7 +60,7 @@ class ExploreThingsTest {
     }
 
     @Test
-    fun documentsCardRequiresCurrentRevisionText() = runBlocking {
+    fun documentsCardUsesCurrentSemanticLabels() = runBlocking {
         TestCatalog().use { catalog ->
             val repository =
                 CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO)
@@ -69,13 +69,14 @@ class ExploreThingsTest {
             val dao = catalog.db.searchDao()
             assertTrue(repository.observeSpaces().first().isEmpty())
 
-            val long = "Receipt ".repeat(8)
-            dao.upsertText(
-                MediaTextEntity(1, long, "ocr.test@1", TestCatalog.NOW, rows.getValue(1).revision)
+            dao.upsertDocument(
+                app.luma.core.database.model.MediaDocumentEntity(
+                    1, rows.getValue(1).revision, 0.7f, 0.4f, "documents.test@1", TestCatalog.NOW
+                )
             )
-            // Too short: not a document.
+            // OCR text alone never creates a Documents card.
             dao.upsertText(
-                MediaTextEntity(2, "OK", "ocr.test@1", TestCatalog.NOW, rows.getValue(2).revision)
+                MediaTextEntity(2, "Receipt ".repeat(8), "ocr.test@1", TestCatalog.NOW, rows.getValue(2).revision)
             )
 
             val documents =

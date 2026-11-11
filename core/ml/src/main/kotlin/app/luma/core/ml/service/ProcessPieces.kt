@@ -31,6 +31,22 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
+ * Plugged-in is charging for indexing policy even when Android reports `NOT_CHARGING` at 100%.
+ * `BatteryManager.isCharging` and the status alone both go false in that state, which used to leave
+ * background analysis waiting for a charger that was already connected.
+ */
+fun isChargingBatteryIntent(intent: Intent): Boolean =
+    isChargingBatteryState(
+        status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1),
+        plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
+    )
+
+fun isChargingBatteryState(status: Int, plugged: Int): Boolean =
+    plugged != 0 ||
+        status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL
+
+/**
  * One dedicated thread per lane (section 2.4). Nice values are set on the thread itself, so backend
  * thread pools created there (XNNPACK, ORT intra-op) inherit them: C0/CPU-big at FOREGROUND (never
  * display priority), bulk lanes at BACKGROUND (+10).
@@ -239,10 +255,7 @@ class SystemMonitor(
     }
 
     private fun publishPower(intent: Intent) {
-        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-        val charging =
-            status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
+        val charging = isChargingBatteryIntent(intent)
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 100)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
         onSignal(

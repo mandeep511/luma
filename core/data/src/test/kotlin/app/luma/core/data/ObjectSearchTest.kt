@@ -71,7 +71,7 @@ class ObjectSearchTest {
     }
 
     @Test
-    fun documentsScopeReturnsOnlyLongCurrentRevisionText() = runBlocking {
+    fun documentsScopeUsesOnlyCurrentSemanticLabels() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         TestCatalog().use { c ->
             try {
@@ -84,9 +84,17 @@ class ObjectSearchTest {
                 dao.setFtsOcr(1, long)
                 dao.upsertText(MediaTextEntity(2, "OK", "ocr.test@1", TestCatalog.NOW, rows.getValue(2).revision))
                 dao.setFtsOcr(2, "OK")
+                // OCR is supporting evidence only; Documents uses the semantic label table.
+                dao.upsertDocument(
+                    app.luma.core.database.model.MediaDocumentEntity(
+                        1, rows.getValue(1).revision, 0.7f, 0.4f, "documents.test@1", TestCatalog.NOW
+                    )
+                )
                 // Stale revision: a changed file no longer counts as a document.
-                dao.upsertText(
-                    MediaTextEntity(3, long, "ocr.test@1", TestCatalog.NOW, rows.getValue(3).revision + 1)
+                dao.upsertDocument(
+                    app.luma.core.database.model.MediaDocumentEntity(
+                        3, rows.getValue(3).revision + 1, 0.7f, 0.4f, "documents.test@1", TestCatalog.NOW
+                    )
                 )
                 dao.setFtsOcr(3, long)
 

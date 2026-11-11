@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.luma.core.ml.R
+import app.luma.core.ml.work.IndexScheduler
 import java.text.NumberFormat
 
 /**
@@ -107,6 +108,7 @@ internal object MlNotifications {
 
     fun launchIntent(context: Context): PendingIntent? =
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+            it.putExtra(IndexScheduler.EXTRA_DESTINATION, IndexScheduler.DESTINATION_INDEXING)
             PendingIntent.getActivity(
                 context,
                 0,

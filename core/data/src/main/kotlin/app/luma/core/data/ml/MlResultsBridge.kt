@@ -5,6 +5,7 @@ import app.luma.core.common.ApplicationScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.data.people.CatalogPeopleRepository
+import app.luma.core.data.search.DocumentClassifier
 import app.luma.core.data.search.FlatVectorIndex
 import app.luma.core.data.util.Clock
 import app.luma.core.database.LumaDatabase
@@ -43,6 +44,8 @@ class MlResultsBridge(
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
     private val settings: app.luma.core.preferences.SettingsStore,
 ) {
+    private val documents = DocumentClassifier(db, ml, index)
+
     internal suspend fun writeImages(batch: List<VectorUpdate>) {
         settings.awaitLoaded()
         if (!understandingEnabled()) return
@@ -73,6 +76,9 @@ class MlResultsBridge(
                     if (!understandingEnabled()) throw ConsentRevoked()
                 }
             } catch (_: ConsentRevoked) { return }
+            // Outside the vector transaction: three text probes are computed once, then only cheap
+            // dot products are needed per photo. No extra image decode or inference.
+            documents.label(page.map { it.mediaId.value }, clock.now())
         }
     }
 
@@ -115,6 +121,7 @@ class MlResultsBridge(
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        scope.launch(io) { documents.backfill(clock.now()) }
         scope.launch(io) {
             db.invalidationTracker.createFlow("media").collect {
                 pruneImageIdentities()

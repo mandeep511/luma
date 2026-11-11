@@ -113,6 +113,9 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
 
                     override fun onStop(owner: LifecycleOwner) {
                         graph.mlGateway.setAppVisible(false)
+                        // Opening the notification may finish the foreground bulk window. Re-arm
+                        // durable work on every hide so close-after-open never silently ends it.
+                        graph.mlGateway.resumeBackgroundIndexing()
                         AndroidTelemetry.onBackground(sync = true)
                     }
                 }

@@ -1,0 +1,77 @@
+package app.luma.core.data.people
+
+import app.luma.core.database.model.FaceConstraintEntity
+import app.luma.core.database.model.FaceEntity
+import app.luma.core.database.model.PersonEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DuplicatePersonMergerTest {
+    @Test
+    fun strongCompatibleDuplicatesMergeIntoTheLargerGroup() {
+        val plan =
+            DuplicatePersonMerger.plan(
+                people = listOf(person(1), person(2)),
+                faces =
+                    listOf(
+                        face(1, 1, 1f, 0f, 0f),
+                        face(2, 1, 0f, 1f, 0f),
+                        face(3, 2, 1f, 0f, 0f),
+                    ),
+                constraints = emptyList(),
+            )
+
+        assertEquals(listOf(PersonMerge(from = 2, into = 1, similarity = 1f)), plan)
+    }
+
+    @Test
+    fun cannotLinkAndDistinctUserNamesAlwaysWin() {
+        val people = listOf(person(1), person(2))
+        val faces = listOf(face(1, 1, 1f, 0f), face(2, 2, 1f, 0f))
+        val cannot =
+            listOf(FaceConstraintEntity(1, 1, 2, FaceConstraintEntity.CANNOT_LINK, 0))
+        assertTrue(DuplicatePersonMerger.plan(people, faces, cannot).isEmpty())
+        assertTrue(
+            DuplicatePersonMerger.plan(
+                listOf(person(1, "Alice"), person(2, "Bob")), faces, emptyList()
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun unrelatedOrWeaklySimilarPeopleStaySeparate() {
+        val plan =
+            DuplicatePersonMerger.plan(
+                listOf(person(1), person(2)),
+                listOf(face(1, 1, 1f, 0f), face(2, 2, 0f, 1f)),
+                emptyList(),
+            )
+        assertTrue(plan.isEmpty())
+    }
+
+    private fun person(id: Long, name: String? = null) =
+        PersonEntity(id, name, null, false, 1, false, false, 0, 0, 0)
+
+    private fun face(id: Long, personId: Long, vararg values: Float): FaceEntity =
+        FaceEntity(
+            id = id,
+            mediaId = id,
+            boxLeft = 0f,
+            boxTop = 0f,
+            boxRight = 0.2f,
+            boxBottom = 0.2f,
+            quality = 0.9f,
+            sizePx = 100,
+            frontal = true,
+            sharp = true,
+            occluded = false,
+            personId = personId,
+            clusterId = personId,
+            assignment = 1,
+            ambiguous = false,
+            sortKey = 0,
+            embedding = ByteArray(values.size) { (values[it] * 127).toInt().toByte() },
+            createdAtMillis = 0,
+        )
+}

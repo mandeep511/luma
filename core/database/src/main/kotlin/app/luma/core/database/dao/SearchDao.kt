@@ -9,6 +9,7 @@ import androidx.room3.RoomRawQuery
 import androidx.room3.Upsert
 import app.luma.core.database.model.ExploreSpaceEntity
 import app.luma.core.database.model.KvEntity
+import app.luma.core.database.model.MediaDocumentEntity
 import app.luma.core.database.model.MediaTextEntity
 import app.luma.core.database.model.MediaVectorEntity
 import app.luma.core.database.model.SearchRecentEntity
@@ -68,6 +69,17 @@ interface SearchDao {
     // ---- OCR / place text ----
 
     @Upsert suspend fun upsertText(row: MediaTextEntity)
+
+    @Upsert suspend fun upsertDocument(row: MediaDocumentEntity)
+
+    @Query("DELETE FROM media_documents WHERE media_id = :mediaId")
+    suspend fun deleteDocument(mediaId: Long)
+
+    @Query("DELETE FROM media_documents WHERE model != :model")
+    suspend fun deleteOtherDocumentModels(model: String)
+
+    @Query("SELECT * FROM media_documents WHERE media_id = :mediaId")
+    suspend fun document(mediaId: Long): MediaDocumentEntity?
 
     @Query("UPDATE media_fts SET ocr = :text WHERE rowid = :mediaId")
     suspend fun setFtsOcr(mediaId: Long, text: String)

@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 class DebugIndexReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as LumaApplication
+        Log.i("LumaIndex", "debug receive ${intent.action}")
         when (intent.action) {
             ACTION_FINISH_NOW -> {
                 val pending = goAsync()
@@ -97,6 +98,8 @@ class DebugIndexReceiver : BroadcastReceiver() {
                         }
                         app.graph.mlGateway.enqueueLibraryIndex()
                         Log.i("LumaIndex", "debug ai settings applied + plan enqueued")
+                    } catch (t: Throwable) {
+                        Log.e("LumaIndex", "debug ai settings failed", t)
                     } finally {
                         pending.finish()
                     }
@@ -108,6 +111,8 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     try {
                         app.graph.mlGateway.enqueueLibraryIndex()
                         Log.i("LumaIndex", "debug library plan enqueued")
+                    } catch (t: Throwable) {
+                        Log.e("LumaIndex", "debug library plan failed", t)
                     } finally {
                         pending.finish()
                     }

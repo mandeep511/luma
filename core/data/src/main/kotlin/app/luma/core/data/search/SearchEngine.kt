@@ -332,7 +332,7 @@ class SearchEngine(
         when {
             plan.scope.ai != null -> SearchEvidence.Metadata("AI information", plan.scope.ai!!.name)
             plan.scope.favoritesOnly -> SearchEvidence.Metadata("Favorites", "Favorite")
-            plan.scope.hasText -> SearchEvidence.Metadata("Text", "Has recognised text")
+            plan.scope.hasText -> SearchEvidence.Metadata("Document", "Looks like a document")
             else -> SearchEvidence.Metadata("Filter", "Matches filters")
         }
 
@@ -466,12 +466,11 @@ internal object ScopeSql {
             inList(sql, args, "$m.kind", scope.kinds.map { if (it == MediaKind.Video) 1L else 0L })
         }
         if (scope.hasText) {
-            // Documents: a real OCR read for this revision, long enough to be a document.
+            // Documents are semantic labels from the image embedding, not "any photo with OCR".
             sql.append(
-                " AND $m.id IN (SELECT t.media_id FROM media_text t" +
-                    " WHERE t.revision = $m.revision AND length(t.ocr_text) >= ?)"
+                " AND $m.id IN (SELECT d.media_id FROM media_documents d" +
+                    " WHERE d.revision = $m.revision)"
             )
-            args += SearchScope.MinimumDocumentText.toLong()
         }
         if (scope.favoritesOnly) sql.append(" AND $m.id IN (SELECT media_id FROM favorites)")
         if (scope.people.isNotEmpty()) {

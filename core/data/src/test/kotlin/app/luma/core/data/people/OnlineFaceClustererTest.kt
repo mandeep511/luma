@@ -91,6 +91,23 @@ class OnlineFaceClustererTest {
     }
 
     @Test
+    fun strongNearestExemplarRescuesADilutedCentroid() {
+        val seeds =
+            listOf(
+                seed(key = 10L, faceId = 1L, personId = null, embedding = vec(1f, 0f, 0f, 0f)),
+                seed(key = 10L, faceId = 2L, personId = null, embedding = vec(0f, 1f, 0f, 0f)),
+                seed(key = 10L, faceId = 3L, personId = null, embedding = vec(0f, 0f, 1f, 0f)),
+                seed(key = 10L, faceId = 4L, personId = null, embedding = vec(0f, 0f, 0f, 1f)),
+            )
+        // Centroid cosine is only 0.5, below the 0.57 assignment threshold. The exact matching
+        // exemplar is strong evidence, so this must not create a duplicate person.
+        val result = clusterer.cluster(listOf(observation(vec(1f, 0f, 0f, 0f))), seeds)
+
+        assertEquals(10L, result.assignments.single().clusterKey)
+        assertFalse(result.assignments.single().createdCluster)
+    }
+
+    @Test
     fun closeTopTwoAssignsBestButFlagsReview() {
         val seeds =
             listOf(

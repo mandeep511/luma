@@ -1,0 +1,117 @@
+package app.luma.core.data.people
+
+import app.luma.core.database.model.FaceConstraintEntity
+import app.luma.core.database.model.FaceEntity
+import app.luma.core.database.model.PersonEntity
+import kotlin.math.sqrt
+
+/** One automatic, evidence-backed merge of an existing duplicate person. */
+data class PersonMerge(val from: Long, val into: Long, val similarity: Float)
+
+/**
+ * Reconciles duplicate people that an online clusterer can leave behind after a cluster is
+ * promoted. This is deliberately more conservative than assignment: both a strong exemplar match
+ * and a compatible centroid are required. Cannot-link decisions and distinct user names always win.
+ */
+object DuplicatePersonMerger {
+    const val MIN_NEAREST = 0.66f
+    const val MIN_CENTROID = 0.58f
+    private const val EXEMPLARS = 8
+
+    fun plan(
+        people: List<PersonEntity>,
+        faces: List<FaceEntity>,
+        constraints: List<FaceConstraintEntity>,
+    ): List<PersonMerge> {
+        val byPerson = faces.filter { it.personId != null && it.embedding != null }.groupBy { it.personId!! }
+        val candidates = ArrayList<PersonMerge>()
+        for (i in people.indices) {
+            val a = people[i]
+            val aFaces = byPerson[a.id].orEmpty()
+            val aEmbeddings = embeddings(aFaces)
+            if (aEmbeddings.isEmpty()) continue
+            for (j in i + 1 until people.size) {
+                val b = people[j]
+                if (!compatibleNames(a, b)) continue
+                val bFaces = byPerson[b.id].orEmpty()
+                val bEmbeddings = embeddings(bFaces)
+                if (bEmbeddings.isEmpty()) continue
+                if (cannotLinked(a.id, b.id, aFaces, bFaces, constraints)) continue
+                val nearest = nearest(aEmbeddings, bEmbeddings)
+                if (nearest < MIN_NEAREST) continue
+                val centroid = cosine(centroid(aEmbeddings), centroid(bEmbeddings))
+                if (centroid < MIN_CENTROID) continue
+                val target = if (aFaces.size >= bFaces.size) a.id else b.id
+                val source = if (target == a.id) b.id else a.id
+                candidates += PersonMerge(source, target, nearest)
+            }
+        }
+        // Deterministic strongest-first pass; never merge the same person twice in one pass.
+        val used = HashSet<Long>()
+        return candidates
+            .sortedWith(compareByDescending<PersonMerge> { it.similarity }.thenBy { it.into }.thenBy { it.from })
+            .filter { it.from !in used && it.into !in used }
+            .onEach {
+                used += it.from
+                used += it.into
+            }
+    }
+
+    private fun compatibleNames(a: PersonEntity, b: PersonEntity): Boolean {
+        val an = a.name?.trim()?.lowercase().orEmpty()
+        val bn = b.name?.trim()?.lowercase().orEmpty()
+        // Never collapse two identities the user deliberately named differently.
+        return (an.isEmpty() && bn.isEmpty()) || an == bn
+    }
+
+    private fun cannotLinked(
+        a: Long,
+        b: Long,
+        aFaces: List<FaceEntity>,
+        bFaces: List<FaceEntity>,
+        constraints: List<FaceConstraintEntity>,
+    ): Boolean {
+        val aIds = aFaces.mapTo(HashSet()) { it.id }
+        val bIds = bFaces.mapTo(HashSet()) { it.id }
+        return constraints.any {
+            it.kind == FaceConstraintEntity.CANNOT_LINK &&
+                ((it.faceId in aIds && it.personId == b) || (it.faceId in bIds && it.personId == a))
+        }
+    }
+
+    private fun embeddings(faces: List<FaceEntity>): List<FaceEmbedding> =
+        faces
+            .sortedWith(compareByDescending<FaceEntity> { it.quality ?: 0f }.thenBy { it.id })
+            .mapNotNull { it.embedding?.let(FaceEmbedding::ofInt8) }
+            .take(EXEMPLARS)
+
+    private fun nearest(a: List<FaceEmbedding>, b: List<FaceEmbedding>): Float {
+        var best = -1f
+        for (left in a) for (right in b) best = maxOf(best, cosine(left, right))
+        return best
+    }
+
+    private fun centroid(embeddings: List<FaceEmbedding>): FloatArray {
+        val out = FloatArray(embeddings.first().dimension)
+        for (embedding in embeddings) {
+            for (i in out.indices) out[i] += embedding.component(i)
+        }
+        var norm = 0f
+        for (v in out) norm += v * v
+        val inverse = if (norm > 0f) 1f / sqrt(norm) else 0f
+        for (i in out.indices) out[i] *= inverse
+        return out
+    }
+
+    private fun cosine(a: FaceEmbedding, b: FaceEmbedding): Float {
+        var sum = 0f
+        for (i in 0 until minOf(a.dimension, b.dimension)) sum += a.component(i) * b.component(i)
+        return sum
+    }
+
+    private fun cosine(a: FloatArray, b: FloatArray): Float {
+        var sum = 0f
+        for (i in 0 until minOf(a.size, b.size)) sum += a[i] * b[i]
+        return sum
+    }
+}

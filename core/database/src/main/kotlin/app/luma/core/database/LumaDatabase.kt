@@ -31,6 +31,7 @@ import app.luma.core.database.model.FolderPrefsEntity
 import app.luma.core.database.model.GarmentObservationEntity
 import app.luma.core.database.model.GeneratedRenderEntity
 import app.luma.core.database.model.KvEntity
+import app.luma.core.database.model.MediaDocumentEntity
 import app.luma.core.database.model.MediaEntity
 import app.luma.core.database.model.MediaFtsEntity
 import app.luma.core.database.model.MediaMetadataEntity
@@ -89,6 +90,7 @@ import kotlinx.coroutines.CoroutineDispatcher
             GeneratedRenderEntity::class,
             MediaTextEntity::class,
             MediaObjectEntity::class,
+            MediaDocumentEntity::class,
             MediaVectorEntity::class,
             VectorSpaceEntity::class,
             SearchRecentEntity::class,
@@ -108,7 +110,7 @@ import kotlinx.coroutines.CoroutineDispatcher
             OutfitPreviewEntity::class,
             ReferencePhotoEntity::class,
         ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {

@@ -411,9 +411,30 @@ class CatalogPeopleRepository(
                 }
             }
             refreshClusters(touchedClusters, touched, now)
+            reconcileDuplicatePeople(now, touched)
             if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), now)
         }
     }
+
+    /**
+     * A promoted cluster can duplicate an existing person when pose/age/lighting diluted its
+     * centroid. Reconcile only strong, independently compatible matches; user names and cannot-link
+     * decisions remain authoritative. Throttled because this is a catalog-wide comparison.
+     */
+    private suspend fun reconcileDuplicatePeople(now: Long, touched: MutableSet<Long>) {
+        if (now - lastDuplicateReconcile < DUPLICATE_RECONCILE_MS) return
+        lastDuplicateReconcile = now
+        val people = dao.peopleWithPhotos()
+        if (people.size < 2) return
+        val ids = people.map { it.id }
+        val plan = DuplicatePersonMerger.plan(people, dao.facesOf(ids), dao.constraintsOf(ids))
+        if (plan.isEmpty()) return
+        val tx = Tx()
+        for (merge in plan) tx.merge(listOf(merge.from), merge.into)
+        touched += tx.touched
+    }
+
+    private var lastDuplicateReconcile = 0L
 
     private suspend fun ensureCluster(key: Long, now: Long): FaceClusterEntity {
         val found = clusterById(key)
@@ -686,5 +707,6 @@ class CatalogPeopleRepository(
         const val OWNER = "people"
         const val REVIEW_LIMIT = 50
         const val MIN_CLUSTER_FACES = 3
+        const val DUPLICATE_RECONCILE_MS = 30_000L
     }
 }

@@ -102,13 +102,13 @@ internal object PageSql {
 
     fun person(personId: Long, after: TimelineItem?, limit: Int): RoomRawQuery =
         if (after == null) {
-            RoomRawQuery("$PERSON ORDER BY sort_key DESC, id DESC LIMIT ?") {
+            RoomRawQuery("$PERSON ORDER BY f.sort_key DESC, m.id DESC LIMIT ?") {
                 it.bindLong(1, personId)
                 it.bindLong(2, limit.toLong())
             }
         } else {
             RoomRawQuery(
-                "$PERSON AND (f.sort_key, f.media_id) < (?, ?) ORDER BY sort_key DESC, id DESC LIMIT ?"
+                "$PERSON AND (f.sort_key, f.media_id) < (?, ?) ORDER BY f.sort_key DESC, m.id DESC LIMIT ?"
             ) {
                 it.bindLong(1, personId)
                 it.bindLong(2, after.sortKey)

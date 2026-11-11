@@ -76,6 +76,9 @@ interface MlGateway {
     /** Screen interactive state; Background and ScreenOff have different bulk caps. */
     fun setScreenOn(on: Boolean) {}
 
+    /** Re-arm durable indexing when the app is hidden; a completed foreground window is not done. */
+    fun resumeBackgroundIndexing() {}
+
     /** Durable library indexing for every enabled space. Idempotent. */
     suspend fun enqueueLibraryIndex()
 
