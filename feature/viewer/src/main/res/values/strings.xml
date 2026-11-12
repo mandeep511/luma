@@ -2,6 +2,10 @@
 <resources>
     <string name="viewer_back">Back</string>
     <string name="viewer_more_options">More options</string>
+    <string name="viewer_selection_select">Select</string>
+    <string name="viewer_selection_deselect">Deselect</string>
+    <string name="viewer_selection_state_on">Selected</string>
+    <string name="viewer_selection_state_off">Not selected</string>
     <string name="viewer_share">Share</string>
     <string name="viewer_edit">Edit</string>
     <string name="viewer_favourite">Favorite</string>

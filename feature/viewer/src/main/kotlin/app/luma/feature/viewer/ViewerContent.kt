@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -95,6 +96,7 @@ import app.luma.feature.viewer.chrome.ViewerActionColumn
 import app.luma.feature.viewer.chrome.ViewerBottomBar
 import app.luma.feature.viewer.chrome.ViewerCornerCaption
 import app.luma.feature.viewer.chrome.ViewerFloatingActions
+import app.luma.feature.viewer.chrome.ViewerSelectionPill
 import app.luma.feature.viewer.chrome.ViewerTopBar
 import app.luma.feature.viewer.details.DetailsActions
 import app.luma.feature.viewer.details.MediaDetails
@@ -105,6 +107,7 @@ import app.luma.feature.viewer.details.ViewerDetailsSource
 import app.luma.feature.viewer.image.ViewerImageLoader
 import app.luma.feature.viewer.image.ViewerPhoto
 import app.luma.feature.viewer.pager.ViewerPageGestureHandler
+import app.luma.feature.viewer.pager.ViewerPagerAnchor
 import app.luma.feature.viewer.pager.ViewerWindow
 import app.luma.feature.viewer.pager.viewerPageGestures
 import app.luma.feature.viewer.transition.ViewerMotion
@@ -182,6 +185,8 @@ fun ViewerContent(
     onOpenAiSetup: () -> Unit = {},
     snackbar: LumaSnackbarHostState = remember { LumaSnackbarHostState() },
     layoutOverride: ViewerLayout? = null,
+    selecting: Boolean = false,
+    selection: ViewerSelection? = null,
 ) {
     val density = LocalDensity.current
     val reduced = LumaTheme.motion.reduced
@@ -203,6 +208,10 @@ fun ViewerContent(
     var paneOpen by remember { mutableStateOf(false) }
     val currentBack by rememberUpdatedState(onBack)
     val currentSettled by rememberUpdatedState(onPageSettled)
+    val currentWindow by rememberUpdatedState(window)
+    // True while the pager is being moved by us. Plain field on purpose: it is read and written on
+    // the main thread only, and it must not recompose anything.
+    val reanchoring = remember { booleanArrayOf(false) }
     val player = rememberViewerPlayer()
 
     // Layout class from the window: derived, so a resize inside one class emits nothing.
@@ -219,7 +228,7 @@ fun ViewerContent(
 
     val current: MediaItem? =
         window.items.getOrNull(window.indexOf(currentId))
-            ?: window.items.getOrNull(pagerState.settledPage.coerceAtMost(window.size - 1))
+            ?: ViewerPagerAnchor.replacement(window, pagerState.currentPage)
 
     motion.onClosed = {
         returnTarget?.setHidden(null)
@@ -238,29 +247,65 @@ fun ViewerContent(
         else scope.launch { if (details.isOpen) details.close() else details.open() }
     }
 
-    // Keep the pager on the current photo when the window grows in front of it or is trimmed;
-    // when the current photo left (deleted elsewhere), adopt the neighbour that took its place.
-    LaunchedEffect(window) {
-        val i = window.indexOf(currentId)
-        if (i < 0) {
-            val next = window.items.getOrNull(pagerState.currentPage.coerceAtMost(window.size - 1))
-            if (next != null) {
-                currentId = next.id
-                currentSettled(next.id)
-                returnTarget?.setHidden(next.id.value)
-            }
-        } else if (i != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            pagerState.scrollToPage(i)
-        }
-    }
+    /**
+     * Keep the pager on the anchored media id.
+     *
+     * The window is not static: it starts as the opened item and grows in front of it (newer items
+     * are prepended) and is trimmed behind it, which moves the anchor's *index* without moving the
+     * pager. So a window change re-anchors by id before anything can be adopted; a page the user
+     * settled on adopts a new anchor. Those two rules, and nothing else, decide what is on screen.
+     */
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
-            .collect { page ->
-                val item = window.items.getOrNull(page) ?: return@collect
-                if (item.id != currentId) {
+        var lastWindow: ViewerWindow? = null
+        var first = true
+        snapshotFlow {
+            Triple(currentWindow, pagerState.settledPage, pagerState.isScrollInProgress)
+        }
+            .collect { (window, page, scrolling) ->
+                // A drag owns the page until it settles; re-anchoring under the finger would fight
+                // it.
+                if (scrolling) return@collect
+                val windowChanged = window !== lastWindow
+                lastWindow = window
+                val anchored = window.indexOf(currentId)
+                if (anchored < 0) {
+                    // The anchor left the collection (deleted, access revoked): adopt the neighbour
+                    // that took its place and let the host follow it.
+                    val next = ViewerPagerAnchor.replacement(window, page) ?: return@collect
+                    first = false
+                    if (next.id == currentId) return@collect
                     zooms[currentId.value]?.reset(null, animated = false)
-                    currentId = item.id
+                    currentId = next.id
+                    currentSettled(next.id)
+                    returnTarget?.setHidden(next.id.value)
+                    return@collect
                 }
+                if (windowChanged) {
+                    val target =
+                        ViewerPagerAnchor.pageFor(window, currentId, pagerState.currentPage)
+                    if (target != null) {
+                        reanchoring[0] = true
+                        try {
+                            pagerState.scrollToPage(target)
+                        } finally {
+                            reanchoring[0] = false
+                        }
+                        first = false
+                        return@collect
+                    }
+                }
+                val adopt =
+                    ViewerPagerAnchor.mayAdopt(
+                        settledPage = page,
+                        anchoredPage = anchored,
+                        reanchoring = reanchoring[0],
+                        firstObservation = first,
+                    )
+                first = false
+                if (!adopt) return@collect
+                val item = window.items.getOrNull(page) ?: return@collect
+                zooms[currentId.value]?.reset(null, animated = false)
+                currentId = item.id
                 currentSettled(item.id)
                 returnTarget?.ensureVisible(item.id.value)
                 returnTarget?.setHidden(item.id.value)
@@ -497,14 +542,19 @@ fun ViewerContent(
                 val context = LocalContext.current
                 val title = remember(current.id, current.sortTimeMillis) { formatTitle(current) }
                 // Images open the recipe editor; videos open the trim/mute/export editor.
-                val canEdit =
-                    current.kind == MediaKind.Image || current.kind == MediaKind.Video
-                val onShare = { share(context, current) }
+                val canEdit = current.kind == MediaKind.Image || current.kind == MediaKind.Video
+                // Actions resolve the photo at the moment they run, from the same id the pager is
+                // anchored to. Sharing or editing after a swipe must never use the photo that was
+                // on screen when the bar was composed.
+                val currentItem by rememberUpdatedState(current)
+                val onShare = {
+                    share(context, currentItem)
+                    Unit
+                }
                 val onEdit = {
-                    when (current.kind) {
-                        MediaKind.Video ->
-                            onNavigate(ViewerDestination.VideoEditor(current.id))
-                        else -> onNavigate(ViewerDestination.Editor(current.id))
+                    when (currentItem.kind) {
+                        MediaKind.Video -> onNavigate(ViewerDestination.VideoEditor(currentItem.id))
+                        else -> onNavigate(ViewerDestination.Editor(currentItem.id))
                     }
                 }
                 val onFavourite = {
@@ -617,6 +667,26 @@ fun ViewerContent(
                         )
                     }
                 }
+            }
+
+            // Selection context (opened from a selected tile's expand affordance): the control
+            // follows the current photo and never depends on the selection being non-empty.
+            if (selecting && selection != null && current != null) {
+                val item = current
+                ViewerSelectionPill(
+                    selected = selection.isSelected(item.id.value),
+                    onToggle = {
+                        val now = selection.toggle(item.id.value)
+                        haptics.perform(
+                            view,
+                            if (now) LumaHapticEvent.ToggleOn else LumaHapticEvent.ToggleOff,
+                        )
+                    },
+                    modifier =
+                        Modifier.align(Alignment.TopStart)
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(start = 12.dp, top = 72.dp),
+                )
             }
         }
 
@@ -977,13 +1047,15 @@ private fun ViewerSystemBars(hidden: Boolean) {
     val controller =
         remember(window, view) { window?.let { WindowCompat.getInsetsController(it, view) } }
     // Captured once, before the viewer changes anything, so exit restores the app's own appearance.
-    val previous = remember(controller) {
-        controller?.let { it.isAppearanceLightStatusBars to it.isAppearanceLightNavigationBars }
-    }
+    val previous =
+        remember(controller) {
+            controller?.let { it.isAppearanceLightStatusBars to it.isAppearanceLightNavigationBars }
+        }
     val resumed =
-        LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(
-            Lifecycle.State.RESUMED
-        )
+        LocalLifecycleOwner.current.lifecycle
+            .currentStateAsState()
+            .value
+            .isAtLeast(Lifecycle.State.RESUMED)
     // SideEffect re-applies when the viewer theme or lifecycle changes.
     SideEffect {
         val c = controller ?: return@SideEffect
@@ -1010,7 +1082,8 @@ private fun ViewerSystemBars(hidden: Boolean) {
     DisposableEffect(hidden, controller, resumed) {
         val c = controller
         if (c != null && resumed) {
-            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (hidden) c.hide(WindowInsetsCompat.Type.systemBars())
             else c.show(WindowInsetsCompat.Type.systemBars())
         }

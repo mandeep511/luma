@@ -55,7 +55,8 @@ class ViewerPagerControllerTest {
         assertEquals(MediaId(50), c.currentId)
     }
 
-    @Test fun taskWithoutDurableOrderDoesNotFallBackToTheLibrary() = runTest {
+    @Test
+    fun taskWithoutDurableOrderDoesNotFallBackToTheLibrary() = runTest {
         val c = controller()
         c.start(MediaId(50), ViewerOrigin.Single)
         advanceUntilIdle()
@@ -144,6 +145,19 @@ class ViewerPagerControllerTest {
         assertEquals(MediaId(51), c.currentId)
         assertEquals(-1, c.window.indexOf(MediaId(50)))
         assertEquals(NoticeKind.RemovedElsewhere, notices.single().kind)
+    }
+
+    @Test
+    fun aDeletedPhotoIsReportedSoASelectionCannotOutliveIt() = runTest {
+        val media = FakeViewerMediaSource(library)
+        val c = controller(media = media)
+        val gone = ArrayList<MediaId>()
+        c.onItemGone = { gone += it }
+        c.start(MediaId(50))
+        advanceUntilIdle()
+        media.remove(MediaId(50))
+        advanceUntilIdle()
+        assertEquals(listOf(MediaId(50)), gone)
     }
 
     @Test

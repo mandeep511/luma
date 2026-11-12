@@ -254,6 +254,12 @@ class ViewerPagerController(
     var missing: Boolean by mutableStateOf(false)
         private set
 
+    /**
+     * Reports an item that left the collection while the viewer was open. The host prunes it from a
+     * selection so the grid's count cannot outlive the photo it counted.
+     */
+    var onItemGone: ((MediaId) -> Unit)? = null
+
     private var started = false
     private var origin: app.luma.core.model.ViewerOrigin = app.luma.core.model.ViewerOrigin.All()
     private var beforeJob: Job? = null
@@ -262,7 +268,10 @@ class ViewerPagerController(
     private var favouriteWrite: Job? = null
 
     /** Idempotent: rotation and returning to the entry keep the window. */
-    fun start(id: MediaId, origin: app.luma.core.model.ViewerOrigin = app.luma.core.model.ViewerOrigin.All()) {
+    fun start(
+        id: MediaId,
+        origin: app.luma.core.model.ViewerOrigin = app.luma.core.model.ViewerOrigin.All(),
+    ) {
         if (started) return
         started = true
         this.origin = origin
@@ -320,6 +329,7 @@ class ViewerPagerController(
                 observeFavourite(neighbour)
             } else missing = true
         }
+        onItemGone?.invoke(id)
         return neighbour
     }
 
@@ -352,14 +362,16 @@ class ViewerPagerController(
         if (w.needsBefore(index) && beforeJob?.isActive != true) {
             val first = w.items.first().id
             beforeJob = scope.launch {
-                val newer = media.neighbours(origin, first, ViewerDirection.Before, ViewerWindow.PAGE_SIZE)
+                val newer =
+                    media.neighbours(origin, first, ViewerDirection.Before, ViewerWindow.PAGE_SIZE)
                 window = window.prepend(newer, ViewerWindow.PAGE_SIZE)
             }
         }
         if (w.needsAfter(index) && afterJob?.isActive != true) {
             val last = w.items.last().id
             afterJob = scope.launch {
-                val older = media.neighbours(origin, last, ViewerDirection.After, ViewerWindow.PAGE_SIZE)
+                val older =
+                    media.neighbours(origin, last, ViewerDirection.After, ViewerWindow.PAGE_SIZE)
                 window = window.append(older, ViewerWindow.PAGE_SIZE)
             }
         }

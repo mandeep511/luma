@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,10 +33,18 @@ import kotlinx.serialization.Serializable
  * Navigation 3 key for this feature. Ids are raw longs so the key stays trivially serializable.
  * [details] opens with the details sheet up (`gallery://viewer/{id}/details`).
  */
-@Serializable data class ViewerRoute(
+@Serializable
+data class ViewerRoute(
     val mediaId: Long,
     val details: Boolean = false,
-    @Serializable(with = ViewerOriginSerializer::class) val origin: ViewerOrigin = ViewerOrigin.All(),
+    @Serializable(with = ViewerOriginSerializer::class)
+    val origin: ViewerOrigin = ViewerOrigin.All(),
+    /**
+     * Opened from a selected tile's expand affordance: the viewer keeps the selection control for
+     * its whole life, even when nothing is selected, and Back returns to the grid still in
+     * selection mode.
+     */
+    val selecting: Boolean = false,
 ) : NavKey
 
 /**
@@ -62,9 +71,22 @@ fun ViewerScreen(
     onOpenAiSetup: () -> Unit = {},
     viewModel: ViewerViewModel = metroViewModel(),
     origin: ViewerOrigin = ViewerOrigin.All(),
+    /** Opened from the grid's expand affordance: show the Select / Deselect control. */
+    selecting: Boolean = false,
+    /** The host's selection, wired to [selecting]; null hides the control (e.g. picker tasks). */
+    selection: ViewerSelection? = null,
+    /**
+     * The current photo left the collection while the viewer was open (prune it from selection).
+     */
+    onMediaGone: (MediaId) -> Unit = {},
 ) {
     val pager = viewModel.pager
     LaunchedEffect(mediaId, origin) { pager.start(mediaId, origin) }
+    val gone by rememberUpdatedState(onMediaGone)
+    DisposableEffect(pager) {
+        pager.onItemGone = { gone(it) }
+        onDispose { pager.onItemGone = null }
+    }
     val snackbar = remember { LumaSnackbarHostState() }
     val resources = LocalContext.current.resources
     val openAiSetup by rememberUpdatedState(onOpenAiSetup)
@@ -78,8 +100,7 @@ fun ViewerScreen(
                     actionLabel =
                         when {
                             notice.undo != null -> resources.getString(R.string.viewer_undo)
-                            needsSetup ->
-                                resources.getString(R.string.viewer_open_ai_settings)
+                            needsSetup -> resources.getString(R.string.viewer_open_ai_settings)
                             else -> null
                         },
                     tone =
@@ -134,6 +155,8 @@ fun ViewerScreen(
                     startWithDetails = openDetails,
                     detailsActions = viewModel,
                     snackbar = snackbar,
+                    selecting = selecting,
+                    selection = selection,
                 )
         }
     }
