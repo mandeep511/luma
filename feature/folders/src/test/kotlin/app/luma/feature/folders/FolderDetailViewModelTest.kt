@@ -93,6 +93,19 @@ class FolderDetailViewModelTest {
     }
 
     @Test
+    fun collectionSortReachesTheRepository() {
+        collections.all.value = listOf(mediaCollection(7, "Trip"))
+        collections.members = mapOf(7L to (1L..5L).map { timelineItem(it) })
+        vm.load(GridSource.OfCollection(app.luma.core.model.CollectionId(7)))
+        assertEquals(app.luma.core.model.MediaSort.Taken, collections.lastSort)
+        assertEquals(5, vm.items.items.size)
+
+        vm.updateSort(app.luma.core.model.MediaSort.Added)
+        assertEquals(app.luma.core.model.MediaSort.Added, collections.lastSort)
+        assertEquals(5, vm.items.items.size)
+    }
+
+    @Test
     fun headerTracksTheFolderAndReportsAMissingOne() = runTest {
         assertTrue(vm.header.first { it is DetailHeader.OfFolder } is DetailHeader.OfFolder)
         folders.all.value = emptyList()

@@ -128,15 +128,14 @@ public fun FoldersScreen(
     val selected = rememberSaveable { mutableLongStateOf(0L) }
     val overlays = remember { FolderOverlays() }
     val currentOnScopeChange by rememberUpdatedState(onScopeChange)
-    val onTab: (Int) -> Unit =
-        remember {
-            { index ->
-                if (index != tab) {
-                    tab = index
-                    currentOnScopeChange(FoldersScope.ofTab(index))
-                }
+    val onTab: (Int) -> Unit = remember {
+        { index ->
+            if (index != tab) {
+                tab = index
+                currentOnScopeChange(FoldersScope.ofTab(index))
             }
         }
+    }
 
     val currentOpenFolder by rememberUpdatedState(onOpenFolder)
     val currentOpenCollection by rememberUpdatedState(onOpenCollection)
@@ -320,7 +319,11 @@ private fun FoldersGrid(
                 bottom = bottomInset,
             )
         }
-    val lazy = rememberLazyGridState()
+    // One scroll state per tab: switching Folders ⇄ Collections must not land at the other
+    // tab's row. Both are saveable and composed unconditionally, so each keeps its own position.
+    val foldersGrid = rememberLazyGridState()
+    val collectionsGrid = rememberLazyGridState()
+    val lazy = if (tab == 0) foldersGrid else collectionsGrid
     Column(modifier) {
         FoldersHeader(
             visibleCount = state.visibleCount,

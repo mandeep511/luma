@@ -154,7 +154,7 @@ class CatalogV2Test {
         assertEquals(10, collections.observeCollection(id).first()!!.itemCount)
         trash.trash(listOf(MediaId(1), MediaId(2), MediaId(3)))
         assertEquals(7, collections.observeCollection(id).first()!!.itemCount)
-        assertEquals(7, collections.mediaPage(id, null, 100).size)
+        assertEquals(7, collections.mediaPage(id, MediaSort.Taken, null, 100).size)
         val removed = (collections.remove(id, listOf(MediaId(4))) as Outcome.Success).value
         assertEquals(6, collections.observeCollection(id).first()!!.itemCount)
         collections.undo(removed)
@@ -186,7 +186,10 @@ class CatalogV2Test {
         index.put("test", listOf(1L to axis(0), 2L to axis(1), 3L to axis(2)))
         for (id in 1L..3L) {
             val revision = db.mediaDao().byId(id)!!.revision
-            db.searchDao().putKv(app.luma.core.database.model.KvEntity("ml.image.identity:$id", "test:$revision"))
+            db.searchDao()
+                .putKv(
+                    app.luma.core.database.model.KvEntity("ml.image.identity:$id", "test:$revision")
+                )
         }
         val hits = index.search(FlatVectorIndex.normalized(axis(1)), allowed = null, k = 3)
         assertEquals(2L, hits.first().mediaId)

@@ -22,6 +22,7 @@ import app.luma.core.model.CollectionId
 import app.luma.core.model.CollectionKind
 import app.luma.core.model.MediaCollection
 import app.luma.core.model.MediaId
+import app.luma.core.model.MediaSort
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.UndoToken
@@ -60,7 +61,12 @@ class CatalogCollectionsRepository(
     private val dao = db.libraryDao()
     private val mediaDao = db.mediaDao()
 
-    private class LiveCache(val queryJson: String, val stamp: Long, val rows: List<TimelineRow>)
+    private class LiveCache(
+        val queryJson: String,
+        val stamp: Long,
+        val sort: MediaSort,
+        val rows: List<TimelineRow>,
+    )
 
     private val liveLock = Mutex()
     private val live = HashMap<Long, LiveCache>()
@@ -81,25 +87,27 @@ class CatalogCollectionsRepository(
 
     override suspend fun mediaPage(
         id: CollectionId,
+        sort: MediaSort,
         after: TimelineItem?,
         limit: Int,
     ): List<TimelineItem> =
         withContext(io) {
             val c = dao.collection(id.value) ?: return@withContext emptyList()
             if (c.kind == CollectionKind.Live.ordinal) {
-                livePage(c, after, limit)
+                livePage(c, sort, after, limit)
             } else {
-                dao.page(PageSql.members(id.value, after, limit)).map(TimelineRow::toItem)
+                dao.page(PageSql.members(id.value, sort, after, limit)).map(TimelineRow::toItem)
             }
         }
 
     private suspend fun livePage(
         c: CollectionEntity,
+        sort: MediaSort,
         after: TimelineItem?,
         limit: Int,
     ): List<TimelineItem> {
         val json = c.queryJson ?: return emptyList()
-        val rows = liveRows(c.id, json)
+        val rows = liveRows(c.id, json, sort)
         var start = 0
         if (after != null) {
             // Rows are sorted (sort_key desc, id desc): binary search the first row after `after`.
@@ -119,16 +127,27 @@ class CatalogCollectionsRepository(
         return if (start >= end) emptyList() else rows.subList(start, end).map(TimelineRow::toItem)
     }
 
-    private suspend fun liveRows(collectionId: Long, json: String): List<TimelineRow> {
+    private suspend fun liveRows(
+        collectionId: Long,
+        json: String,
+        sort: MediaSort,
+    ): List<TimelineRow> {
         val stamp = mediaDao.maxId() xor engine.catalogStamp()
         liveLock.withLock {
             live[collectionId]?.let {
-                if (it.queryJson == json && it.stamp == stamp) return it.rows
+                if (it.queryJson == json && it.stamp == stamp && it.sort == sort) return it.rows
             }
         }
         val query = SearchQueryCodec.decode(json) ?: return emptyList()
         val ids = engine.evaluateIds(query)
-        val rows = ids.bindChunks().flatMap { mediaDao.visibleRows(it) }
+        val rows =
+            ids.bindChunks().flatMap { chunk ->
+                when (sort) {
+                    MediaSort.Taken -> mediaDao.visibleRows(chunk)
+                    MediaSort.Added -> mediaDao.visibleRowsByAdded(chunk)
+                    MediaSort.Modified -> mediaDao.visibleRowsByModified(chunk)
+                }
+            }
         val sorted =
             withContext(compute) {
                 rows.sortedWith(
@@ -136,7 +155,7 @@ class CatalogCollectionsRepository(
                 )
             }
         dao.setLiveSummary(collectionId, sorted.size, sorted.firstOrNull()?.id)
-        liveLock.withLock { live[collectionId] = LiveCache(json, stamp, sorted) }
+        liveLock.withLock { live[collectionId] = LiveCache(json, stamp, sort, sorted) }
         return sorted
     }
 

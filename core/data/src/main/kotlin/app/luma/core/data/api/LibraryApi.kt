@@ -113,8 +113,16 @@ interface CollectionsRepository {
      */
     fun observeCollectionsOf(mediaId: MediaId): Flow<List<CollectionId>>
 
-    /** Keyset page of members, newest first. For live collections this runs the saved query. */
-    suspend fun mediaPage(id: CollectionId, after: TimelineItem?, limit: Int): List<TimelineItem>
+    /**
+     * Keyset page of members under [sort]. Manual collections honour every [MediaSort]; a live
+     * collection re-evaluates its saved query and orders the same way. Default is newest first.
+     */
+    suspend fun mediaPage(
+        id: CollectionId,
+        sort: MediaSort = MediaSort.Taken,
+        after: TimelineItem?,
+        limit: Int,
+    ): List<TimelineItem>
 
     suspend fun createManual(
         name: String,

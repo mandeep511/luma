@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import app.luma.core.model.MediaAccessLevel
 import app.luma.designsystem.theme.LumaColorSchemes
 import app.luma.designsystem.theme.LumaFonts
@@ -250,6 +252,32 @@ class FoldersScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Internal · DCIM").assertIsDisplayed()
         rule.onNodeWithText("Goa trip").assertDoesNotExist()
+    }
+
+    @Test
+    fun switchingTabsKeepsEachGridsScrollPosition() {
+        val manyFolders = (1L..60L).map { folderSummary(it, "Folder $it", count = 10) }
+        val manyCollections = (1L..60L).map { mediaCollection(it, "Album $it") }
+        val (vm, _, _) = viewModel(folders = manyFolders, collections = manyCollections)
+        show(false, vm)
+        // The Folders grid starts at the top.
+        rule.onNodeWithText("Folder 1").assertIsDisplayed()
+
+        rule.onNodeWithText("Collections").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasScrollAction()).performScrollToIndex(50)
+        rule.waitForIdle()
+        rule.onNodeWithText("Album 51").assertExists()
+
+        // Collections' scroll must not carry over to Folders.
+        rule.onNode(hasText("Folders") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Folder 1").assertIsDisplayed()
+
+        // And Folders' own position did not overwrite Collections'.
+        rule.onNodeWithText("Collections").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Album 51").assertExists()
     }
 
     @Test

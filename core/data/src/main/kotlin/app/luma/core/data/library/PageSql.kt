@@ -15,6 +15,9 @@ internal object PageSql {
     private val folderKey = arrayOf("sort_taken", "date_added", "date_modified")
     private val folderDay = arrayOf("day_taken", "day_added", "day_modified")
 
+    private val memberKey = arrayOf("cm.sort_key", "m.date_added", "m.date_modified")
+    private val memberDay = arrayOf("m.day_taken", "m.day_added", "m.day_modified")
+
     private val folderFirst =
         Array(3) {
             "SELECT $CELL, m.${folderKey[it]} AS sort_key, m.${folderDay[it]} AS day FROM media m " +
@@ -53,19 +56,32 @@ internal object PageSql {
     }
 
     private const val MEMBERS =
-        "SELECT $CELL, cm.sort_key AS sort_key, m.day_taken AS day FROM collection_members cm " +
+        "SELECT $CELL, %s AS sort_key, %s AS day FROM collection_members cm " +
             "JOIN media m ON m.id = cm.media_id " +
             "WHERE cm.collection_id = ? AND m.accessible = 1 AND m.hidden = 0"
 
-    fun members(collectionId: Long, after: TimelineItem?, limit: Int): RoomRawQuery =
-        if (after == null) {
-            RoomRawQuery("$MEMBERS ORDER BY cm.sort_key DESC, cm.media_id DESC LIMIT ?") {
+    /**
+     * A manual collection's members under the chosen [MediaSort]. Taken uses the trigger-maintained
+     * `cm.sort_key` (and its index); Added/Modified read the media row, bounded by the collection's
+     * size. The day rail always describes the active key.
+     */
+    fun members(
+        collectionId: Long,
+        sort: MediaSort,
+        after: TimelineItem?,
+        limit: Int,
+    ): RoomRawQuery {
+        val s = sort.ordinal
+        val key = memberKey[s]
+        val sql = MEMBERS.format(key, memberDay[s])
+        return if (after == null) {
+            RoomRawQuery("$sql ORDER BY $key DESC, cm.media_id DESC LIMIT ?") {
                 it.bindLong(1, collectionId)
                 it.bindLong(2, limit.toLong())
             }
         } else {
             RoomRawQuery(
-                "$MEMBERS AND (cm.sort_key, cm.media_id) < (?, ?) ORDER BY cm.sort_key DESC, cm.media_id DESC LIMIT ?"
+                "$sql AND ($key, cm.media_id) < (?, ?) ORDER BY $key DESC, cm.media_id DESC LIMIT ?"
             ) {
                 it.bindLong(1, collectionId)
                 it.bindLong(2, after.sortKey)
@@ -73,6 +89,7 @@ internal object PageSql {
                 it.bindLong(4, limit.toLong())
             }
         }
+    }
 
     private const val FAVORITES =
         "SELECT f.media_id, f.favorited_at FROM favorites f JOIN media m ON m.id = f.media_id " +

@@ -264,6 +264,7 @@ internal class FakeCollections(initial: List<MediaCollection> = emptyList()) :
     val undone = mutableListOf<UndoToken>()
     val created = mutableListOf<Pair<String, List<MediaId>>>()
     var members: Map<Long, List<TimelineItem>> = emptyMap()
+    var lastSort: MediaSort? = null
 
     override fun observeCollections(): Flow<List<MediaCollection>> = all
 
@@ -276,9 +277,11 @@ internal class FakeCollections(initial: List<MediaCollection> = emptyList()) :
 
     override suspend fun mediaPage(
         id: CollectionId,
+        sort: MediaSort,
         after: TimelineItem?,
         limit: Int,
     ): List<TimelineItem> {
+        lastSort = sort
         val list = members[id.value].orEmpty()
         val start = if (after == null) 0 else list.indexOfFirst { it.id == after.id } + 1
         return list.drop(start).take(limit)

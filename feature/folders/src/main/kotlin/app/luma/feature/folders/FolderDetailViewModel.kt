@@ -238,7 +238,7 @@ public class FolderDetailViewModel(
     ): List<TimelineItem> =
         when (src) {
             is GridSource.OfFolder -> folders.mediaPage(src.id, sort, after, limit)
-            is GridSource.OfCollection -> collections.mediaPage(src.id, after, limit)
+            is GridSource.OfCollection -> collections.mediaPage(src.id, sort, after, limit)
         }
 
     private fun removeLocally(ids: List<MediaId>) {

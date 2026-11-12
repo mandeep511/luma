@@ -216,6 +216,24 @@ interface MediaDao {
         """
     )
     suspend fun visibleRows(ids: List<Long>): List<TimelineRow>
+
+    @Query(
+        """
+        SELECT id, uri, kind, duration_ms, revision, orientation_degrees, date_added AS sort_key,
+               day_added AS day
+        FROM media WHERE id IN (:ids) AND accessible = 1 AND hidden = 0
+        """
+    )
+    suspend fun visibleRowsByAdded(ids: List<Long>): List<TimelineRow>
+
+    @Query(
+        """
+        SELECT id, uri, kind, duration_ms, revision, orientation_degrees, date_modified AS sort_key,
+               day_modified AS day
+        FROM media WHERE id IN (:ids) AND accessible = 1 AND hidden = 0
+        """
+    )
+    suspend fun visibleRowsByModified(ids: List<Long>): List<TimelineRow>
 }
 
 data class FolderlessRow(

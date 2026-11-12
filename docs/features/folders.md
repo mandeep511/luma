@@ -162,3 +162,22 @@ Tests (`FoldersModelsTest`, pure JVM): `cardCaptionKeepsTheWholeSourceAtTheDefau
 `reversibleMessagesOfferUndoSoTheFullWindowIsUsable` (which messages carry Undo; the shared host
 owns the 6s window). Emulator re-check: Folders root at font scale 1.0 and 1.3, light and dark, with
 a five-digit count and an ambiguous "Camera" on two sources.
+
+## 13 November 2026 — collection sort and per-tab scroll (audit #6/#7)
+
+**A collection's "sort by" now changes the order.** `CollectionsRepository.mediaPage` takes the
+`MediaSort` again. Manual collections order by `cm.sort_key` (Taken, the trigger-maintained value and
+its index), `m.date_added` (Added) or `m.date_modified` (Modified), with the matching `day_taken` /
+`day_added` / `day_modified` on the date rail (`PageSql.members`). Live collections re-evaluate their
+saved query and fetch the same keys, and the live cache is keyed by (query, catalog stamp, sort). The
+sort rows stay visible for both kinds because the data layer now honours them; nothing in the More
+sheet moves without changing the order.
+
+**Each tab keeps its own scroll.** `FoldersScreen` holds two `rememberLazyGridState`s (Folders and
+Collections) instead of one shared state, so scrolling Collections and switching to Folders lands at
+the Folders top, and switching back returns to the Collections row.
+
+Tests: `FolderDetailViewModelTest.collectionSortReachesTheRepository` (a collection load and a sort
+change both pass the sort through) and `FoldersScreenTest.switchingTabsKeepsEachGridsScrollPosition`
+(scroll Collections to row 50, Folders still starts at Folder 1, Collections returns to row 50).
+
