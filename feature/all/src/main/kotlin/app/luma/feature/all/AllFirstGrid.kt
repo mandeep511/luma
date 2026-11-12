@@ -10,6 +10,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -28,9 +30,10 @@ interface AllFirstGrid {
     fun bounds(position: Int): Rect?
 
     /**
-     * The tile rect of [mediaId] in root (window) px, only when that item is loaded and fully laid
-     * out inside the grid's viewport. Null is an honest "no tile": the viewer then fades instead of
-     * flying to a guessed rect (off-screen, not yet scrolled to, or gone from the layout).
+     * The tile rect of [mediaId] in root (window) px, only when that item is loaded and at least
+     * half of its tile is inside the grid viewport. Null is an honest "no tile": the viewer then
+     * fades instead of flying to a guessed rect (off-screen, not yet scrolled to, or gone from the
+     * layout).
      */
     fun boundsOf(mediaId: Long): Rect?
 
@@ -114,10 +117,21 @@ internal class AllFirstGridState(
             if (ordinal < 0) continue
             val item = window.peek(ordinal) ?: continue
             if (item.id.value != mediaId) continue
-            // Partly visible is not a target: a flight to a clipped rect lands off the photo.
-            if (info.offset.x < 0 || info.offset.y < 0) return null
-            if (info.offset.x + info.size.width > viewport.width) return null
-            if (info.offset.y + info.size.height > viewport.height) return null
+            // The tile must be really on screen: at least half of it inside the grid's viewport.
+            // Less than that is a sliver the user did not aim at; the caller fades instead. The
+            // rect returned is the tile's own, so a flight to a half-clipped tile is clipped by
+            // the window exactly like the tile is.
+            if (
+                !tileIsOnScreen(
+                    info.offset.x,
+                    info.offset.y,
+                    info.size.width,
+                    info.size.height,
+                    viewport.width,
+                    viewport.height,
+                )
+            )
+                return null
             val left = rootOffset.x + info.offset.x
             val top = rootOffset.y + info.offset.y
             return Rect(left, top, left + info.size.width, top + info.size.height)
@@ -164,4 +178,24 @@ internal class AllFirstGridState(
             if (allReady) viewportCompletedAtMs = nowMs
         }
     }
+}
+
+/**
+ * Whether a laid-out tile is really on screen: at least half of its area inside the grid viewport.
+ * Pure, so the flight's "never aim at a sliver" rule is pinned without a composition: a tile the
+ * user can see most of is a legitimate origin/destination even when the viewport clips an edge.
+ */
+internal fun tileIsOnScreen(
+    offsetX: Int,
+    offsetY: Int,
+    width: Int,
+    height: Int,
+    viewportWidth: Int,
+    viewportHeight: Int,
+): Boolean {
+    if (width <= 0 || height <= 0) return false
+    val w = min(offsetX + width, viewportWidth) - max(offsetX, 0)
+    val h = min(offsetY + height, viewportHeight) - max(offsetY, 0)
+    if (w <= 0 || h <= 0) return false
+    return w.toLong() * h * 2 >= width.toLong() * height
 }

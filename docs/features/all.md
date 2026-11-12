@@ -78,8 +78,9 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
   draws as a hole (no image, badges or ring) while its photo is in flight. It is read in the tile's
   own `draw` (`LumaMediaTile.hidden`), so hiding or showing it invalidates draw and never recomposes
   the grid or rebinds a cell. `boundsOf(id)` scans only the composed cells and only cache hits, and
-  returns null unless the item is loaded and fully inside the grid viewport — an honest "no tile",
-  never a guess.
+  returns null unless the item is loaded and at least half of its tile is inside the grid viewport —
+  an honest "no tile", never a guess. A half-clipped tile still flies, because the window clips it
+  exactly as the grid does.
 - **Trash.** The selection bar's Trash asks first ("Move N items to Trash?") and then calls `AllViewModel.trashSelection(SelectionSnapshot)`. The ViewModel resolves the snapshot against the exact timeline layout: explicit ids directly, or a bounded 1,000-row keyset walk for an inverted select-all. `AllTrashController` calls the existing `TrashRepository`; MediaStore sources raise the system consent dialog through `AllConsentEffect`, everything else completes immediately. Nothing is permanently deleted here — the result carries the repository's `UndoToken`. On success the timeline re-snapshots at the current anchor (so rows leave without a jump) and a snackbar says "N items moved to Trash" with **Undo**; Undo restores the same token and re-snapshots. A declined dialog or a failure never claims success; failures use the same plain-language `LumaError` copy as Folders.
 - **Recently deleted entry.** View options offers "Recently deleted", which pushes `RecentlyDeletedRoute` above the All entry. The back stack keeps All's scroll, sort and anchor, so Back returns to exactly the same place. The screen itself (restore, Delete forever, Empty, 30-day groups, empty state, consent) lives in `:feature:folders`; All does not duplicate it.
 - **Restore.** `ScreenMemory`'s saver computes the anchor at save time. `onScreenStart` lands on it after the first layout. In-process returns use the saveable `LazyGridState`.
@@ -141,9 +142,9 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 
 - `TimelineWindow.item()` loads blocks from composition (the same pattern as `LazyPagingItems`). The loads are idempotent.
 - `requestScrollToItem` with a negative offset (pinch) still needs checking on device.
-- `boundsOf(id)` deliberately answers null for a tile that is only partly inside the viewport (the
-  follow always lands a full tile). A viewer close in that state fades instead of flying; that is
-  the designed fallback, not a missing case.
+- `boundsOf(id)` deliberately answers null for a sliver of a tile (less than half inside the
+  viewport). The follow always lands a full tile, so this is the open-from-a-mid-scroll edge; the
+  viewer then fades instead of flying. That is the designed fallback, not a missing case.
 - The selection bar's Open needs a known single id, so an inverted select-all reduced to one photo
   does not show it; that state requires deselecting the rest by hand, and the tile disc (or a
   normal single selection) still reaches the viewer.
