@@ -134,6 +134,15 @@ fun AllScreen(
      * surfaces without a viewer. `:app` supplies it; All only knows the item.
      */
     onPrefetch: ((TimelineItem) -> Unit)? = null,
+    /**
+     * Host-built access recovery panel (the designed `accessPanelFor` + `AccessRecovery` path).
+     * When non-null and no photos are visible, All renders it in the content slot instead of the
+     * legacy permission panel. [onResult] hands the observed level back so the timeline refreshes.
+     */
+    accessPanel:
+        (@Composable
+        (access: MediaAccessLevel, onResult: (MediaAccessLevel) -> Unit) -> Unit)? =
+        null,
 ) {
     val vm = viewModel
     val window = vm.window
@@ -188,10 +197,8 @@ fun AllScreen(
     val layout = window.layout
     SideEffect { selection.total = layout.mediaCount }
 
-    var askedPermission by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            askedPermission = true
             vm.refreshAccess()
         }
     val requestAccess =
@@ -398,9 +405,14 @@ fun AllScreen(
         },
     ) { rootInsets ->
         val contentPadding = remember(rootInsets) { rootInsets.contentPadding(OUTER_INSET) }
-        when (mode) {
-            ContentMode.Loading,
-            ContentMode.Permission ->
+        val hostPanel = accessPanel
+        val showHostPanel =
+            vm.ready &&
+                hostPanel != null &&
+                window.layout.mediaCount == 0 &&
+                status.access != MediaAccessLevel.Full
+        when {
+            showHostPanel ->
                 androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
                     if (picker == null)
                         AllTitle(
@@ -410,126 +422,151 @@ fun AllScreen(
                             onChooseMore = requestAccess,
                             onOpenSettings = onOpenSettings.takeUnless { selection.active },
                         )
-                    if (mode == ContentMode.Permission)
-                        Box(Modifier.weight(1f)) {
-                            PermissionPanel(
-                                denied = askedPermission,
-                                onAllow = requestAccess,
-                                onSettings = openSettings,
-                            )
-                        }
+                    Box(Modifier.weight(1f)) {
+                        hostPanel?.invoke(status.access) { vm.refreshAccess() }
+                    }
                 }
-            else -> {
-                androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
-                    // Child chrome laid out above content, never over it.
-                    if (picker != null) {
-                        LumaSelectionTopBar(
-                            title =
-                                if (picker.multiple) selectionTitle(selection)
-                                else stringResource(R.string.all_pick_photo),
-                            onClose = picker.onCancel,
-                            closeContentDescription = stringResource(R.string.all_cancel_selection),
-                        )
-                    } else if (selection.active) {
-                        LumaSelectionTopBar(
-                            title = selectionTitle(selection),
-                            onClose = selection::clear,
-                            closeContentDescription = stringResource(R.string.all_cancel_selection),
-                            actions = {
-                                Box(Modifier.padding(end = 8.dp)) {
-                                    LumaLinkButton(
-                                        stringResource(
-                                            if (selection.allSelected) R.string.all_deselect_all
-                                            else R.string.all_select_all
-                                        ),
-                                        onClick = {
-                                            if (selection.allSelected) selection.clear()
-                                            else selection.selectAll()
-                                        },
+            else ->
+                when (mode) {
+                    ContentMode.Loading,
+                    ContentMode.Permission ->
+                        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                            if (picker == null)
+                                AllTitle(
+                                    mediaCount = 0,
+                                    access = status.access,
+                                    onViewOptions = { showViewOptions = true },
+                                    onChooseMore = requestAccess,
+                                    onOpenSettings = onOpenSettings.takeUnless { selection.active },
+                                )
+                            if (mode == ContentMode.Permission)
+                                Box(Modifier.weight(1f)) {
+                                    PermissionPanel(
+                                        onAllow = requestAccess,
+                                        onSettings = openSettings,
                                     )
                                 }
-                            },
-                        )
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        TimelineGrid(
-                            layout = layout,
-                            state = grid,
-                            columns = columns,
-                            cellPx = cellPx,
-                            actions = actions,
-                            labels = labels,
-                            contentPadding = contentPadding,
-                            modifier =
-                                gridModifier
-                                    .then(
-                                        Modifier.onGloballyPositioned {
-                                            firstGrid.rootOffset = it.positionInRoot()
-                                            firstGrid.cellPx = cellPx
-                                        }
-                                    )
-                                    .pointerInput(firstGrid) {
-                                        awaitPointerEventScope {
-                                            while (true) {
-                                                awaitPointerEvent(
-                                                    androidx.compose.ui.input.pointer
-                                                        .PointerEventPass
-                                                        .Initial
-                                                )
-                                                firstGrid.touchTime =
-                                                    android.os.SystemClock.uptimeMillis()
-                                            }
+                        }
+                    else -> {
+                        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                            // Child chrome laid out above content, never over it.
+                            if (picker != null) {
+                                LumaSelectionTopBar(
+                                    title =
+                                        if (picker.multiple) selectionTitle(selection)
+                                        else stringResource(R.string.all_pick_photo),
+                                    onClose = picker.onCancel,
+                                    closeContentDescription =
+                                        stringResource(R.string.all_cancel_selection),
+                                )
+                            } else if (selection.active) {
+                                LumaSelectionTopBar(
+                                    title = selectionTitle(selection),
+                                    onClose = selection::clear,
+                                    closeContentDescription =
+                                        stringResource(R.string.all_cancel_selection),
+                                    actions = {
+                                        Box(Modifier.padding(end = 8.dp)) {
+                                            LumaLinkButton(
+                                                stringResource(
+                                                    if (selection.allSelected)
+                                                        R.string.all_deselect_all
+                                                    else R.string.all_select_all
+                                                ),
+                                                onClick = {
+                                                    if (selection.allSelected) selection.clear()
+                                                    else selection.selectAll()
+                                                },
+                                            )
                                         }
                                     },
-                            ghost = firstGridGhost,
-                            // The viewer's hole by media id, read in the tile's draw.
-                            hidden = firstGrid::isHidden,
-                            // The title item stays at index 0 so timeline indices never shift; the
-                            // chrome above already consumes the bar's space.
-                            title = {
-                                if (picker == null && !selection.active) {
-                                    TitleBlock(
-                                        vm = vm,
+                                )
+                            }
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                TimelineGrid(
+                                    layout = layout,
+                                    state = grid,
+                                    columns = columns,
+                                    cellPx = cellPx,
+                                    actions = actions,
+                                    labels = labels,
+                                    contentPadding = contentPadding,
+                                    modifier =
+                                        gridModifier
+                                            .then(
+                                                Modifier.onGloballyPositioned {
+                                                    firstGrid.rootOffset = it.positionInRoot()
+                                                    firstGrid.cellPx = cellPx
+                                                }
+                                            )
+                                            .pointerInput(firstGrid) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        awaitPointerEvent(
+                                                            androidx.compose.ui.input.pointer
+                                                                .PointerEventPass
+                                                                .Initial
+                                                        )
+                                                        firstGrid.touchTime =
+                                                            android.os.SystemClock.uptimeMillis()
+                                                    }
+                                                }
+                                            },
+                                    ghost = firstGridGhost,
+                                    // The viewer's hole by media id, read in the tile's draw.
+                                    hidden = firstGrid::isHidden,
+                                    // The title item stays at index 0 so timeline indices never
+                                    // shift; the
+                                    // chrome above already consumes the bar's space.
+                                    title = {
+                                        if (picker == null && !selection.active) {
+                                            TitleBlock(
+                                                vm = vm,
+                                                layout = layout,
+                                                onViewOptions = { showViewOptions = true },
+                                                onChooseMore = requestAccess,
+                                                onOpenSettings =
+                                                    onOpenSettings.takeUnless { selection.active },
+                                                columns = columns,
+                                                showDiscovery = mode,
+                                            )
+                                        }
+                                    },
+                                )
+                                if (
+                                    mode == ContentMode.Grid && picker == null && !selection.active
+                                ) {
+                                    PrefetchEffect(grid, window, pipeline, columns, cellPx)
+                                    DateRail(
                                         layout = layout,
-                                        onViewOptions = { showViewOptions = true },
-                                        onChooseMore = requestAccess,
-                                        onOpenSettings =
-                                            onOpenSettings.takeUnless { selection.active },
-                                        columns = columns,
-                                        showDiscovery = mode,
+                                        grid = grid,
+                                        labels = labels,
+                                        pipeline = pipeline,
+                                        onDeepJump = { index, offset ->
+                                            returnTarget = index to offset
+                                        },
+                                        onOpenDatePicker = { showDatePicker = true },
+                                        modifier =
+                                            Modifier.statusBarsPadding()
+                                                .padding(
+                                                    top = 96.dp,
+                                                    bottom = rootInsets.contentBottom,
+                                                ),
+                                    )
+                                    FloatingMonth(
+                                        grid = grid,
+                                        layout = layout,
+                                        labels = labels,
+                                        modifier =
+                                            Modifier.align(Alignment.TopStart)
+                                                .statusBarsPadding()
+                                                .padding(start = 16.dp, top = 8.dp),
                                     )
                                 }
-                            },
-                        )
-                        if (mode == ContentMode.Grid && picker == null && !selection.active) {
-                            PrefetchEffect(grid, window, pipeline, columns, cellPx)
-                            DateRail(
-                                layout = layout,
-                                grid = grid,
-                                labels = labels,
-                                pipeline = pipeline,
-                                onDeepJump = { index, offset -> returnTarget = index to offset },
-                                onOpenDatePicker = { showDatePicker = true },
-                                modifier =
-                                    Modifier.statusBarsPadding()
-                                        .padding(
-                                            top = 96.dp,
-                                            bottom = rootInsets.contentBottom,
-                                        ),
-                            )
-                            FloatingMonth(
-                                grid = grid,
-                                layout = layout,
-                                labels = labels,
-                                modifier =
-                                    Modifier.align(Alignment.TopStart)
-                                        .statusBarsPadding()
-                                        .padding(start = 16.dp, top = 8.dp),
-                            )
+                            }
                         }
                     }
                 }
-            }
         }
 
         if (vm.newItemsPending && !selection.active && picker == null) {

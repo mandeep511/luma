@@ -85,9 +85,13 @@ internal fun AllTitle(
     }
 }
 
-/** No grant yet (or denied): explain plainly, one action. Never an "empty library" claim. */
+/**
+ * Fallback for hosts that do not pass the designed access panel (previews and older call sites). It
+ * never decides "denied" from a session flag: both the permission request and Android's app
+ * settings are always reachable, so no tap is a dead end.
+ */
 @Composable
-internal fun PermissionPanel(denied: Boolean, onAllow: () -> Unit, onSettings: () -> Unit) {
+internal fun PermissionPanel(onAllow: () -> Unit, onSettings: () -> Unit) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding(),
         verticalArrangement = Arrangement.Center,
@@ -96,21 +100,17 @@ internal fun PermissionPanel(denied: Boolean, onAllow: () -> Unit, onSettings: (
         LumaStatePanel(
             kind = LumaStateKind.Unavailable,
             title = stringResource(R.string.all_permission_title),
-            body =
-                stringResource(
-                    if (denied) R.string.all_permission_denied_body
-                    else R.string.all_permission_body
-                ),
+            body = stringResource(R.string.all_permission_body),
             icon = LumaIcons.Image,
             action = {
-                if (denied) {
-                    LumaButton(
-                        stringResource(R.string.all_permission_settings),
-                        onClick = onSettings,
-                    )
-                } else {
-                    LumaButton(stringResource(R.string.all_permission_allow), onClick = onAllow)
-                }
+                LumaButton(stringResource(R.string.all_permission_allow), onClick = onAllow)
+            },
+            secondaryAction = {
+                LumaButton(
+                    stringResource(R.string.all_permission_settings),
+                    onClick = onSettings,
+                    style = LumaButtonStyle.Text,
+                )
             },
         )
     }

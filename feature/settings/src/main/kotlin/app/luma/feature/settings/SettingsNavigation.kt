@@ -84,8 +84,15 @@ fun SettingsScreen(
     route: SettingsRoute,
     onBack: () -> Unit,
     viewModel: SettingsViewModel = metroViewModel(),
+    /**
+     * Host-owned Library commands. `:app` passes real navigation and system intents; null keeps the
+     * environment-port fakes for previews and existing callers.
+     */
+    library: SettingsLibraryActions? = null,
 ) {
-    SettingsContent(viewModel.controller(route), onBack)
+    val controller = viewModel.controller(route)
+    if (library != null) controller.library = library
+    SettingsContent(controller, onBack)
 }
 
 /** Stateless entry used by the screen and by screenshot tests. */

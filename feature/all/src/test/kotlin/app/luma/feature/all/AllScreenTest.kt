@@ -40,6 +40,7 @@ import app.luma.core.media.MediaChangeObserver
 import app.luma.core.media.MediaPermissions
 import app.luma.core.media.date.ExifDateReader
 import app.luma.core.media.mediastore.MediaStoreVolumes
+import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
 import app.luma.designsystem.theme.LumaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -274,6 +275,33 @@ class AllScreenTest {
     }
 
     private fun total() = compositions.values.sumOf { it.get() }
+
+    @Test
+    fun hostAccessPanelReplacesTheLegacyPanelWhenNoPhotosAreVisible() {
+        runBlocking { sync.clearSynthetic() }
+        val vm = viewModel()
+        rule.runOnUiThread { vm.onScreenStart(null, null) }
+        var panelLevel: MediaAccessLevel? = null
+        rule.setContent {
+            LumaTheme(darkTheme = false, reducedMotion = true) {
+                AllScreen(
+                    onOpenMedia = {},
+                    viewModel = vm,
+                    accessPanel = { access, _ ->
+                        panelLevel = access
+                        app.luma.designsystem.foundation.LumaText(
+                            "host access panel ${access.name}"
+                        )
+                    },
+                )
+            }
+        }
+        rule.waitUntil(WARMUP_TIMEOUT) { vm.ready && vm.window.layout.mediaCount == 0 }
+        rule.waitForIdle()
+        rule.onNodeWithText("host access panel None").assertIsDisplayed()
+        rule.onNodeWithText("Your photos live here").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(MediaAccessLevel.None, panelLevel) }
+    }
 
     @Test
     fun settingsIsHiddenWhileSelectingAndReturnsAfterCancel() {

@@ -140,6 +140,10 @@ class OnboardingFlowTest {
     fun accessPanels() {
         assertEquals(
             AccessPanelKind.None,
+            accessPanelFor(MediaAccessLevel.None, null, false, 0),
+        )
+        assertEquals(
+            AccessPanelKind.None,
             accessPanelFor(MediaAccessLevel.None, AccessOutcome.NotNow, false, 0),
         )
         assertEquals(

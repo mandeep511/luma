@@ -213,3 +213,21 @@ Tests: `app/src/test/.../ThisIsMeSyncTest` (legacy name migrates to the id, an a
 never guessed, a rename leaves the id intact) and `feature/settings/.../SettingsDirectionTest`
 (back at depth three is backward; opening after Back is forward again).
 
+## 13 November 2026 — Library command rows are wired (audit #2)
+
+`SettingsLibraryActions` is the host contract for the four Library commands; `SettingsController`
+defaults it to the `LibraryEnvironment` fakes and `SettingsScreen(library = …)` installs the real
+actions from `:app`. The rows call that controller action, never a fake port directly.
+
+`:app` binds all four: "Manage access" opens Android's app settings (the honest path when access is
+partial or blocked), "Open Trash" pushes `RecentlyDeletedRoute`, "Sources and recovery" pushes
+`SourcesRoute`, and "Connect a folder" launches `OpenDocumentTree`, persists the read grant and
+records the tree URI in `SettingKeys.LibraryConnectedFolders`. When `LibraryFacts.access` is Full,
+"Photo access" is disabled with the subtitle "Full photo access"; no enabled row is left without a
+command.
+
+Tests: `feature/settings/.../LibraryCommandRowsTest` clicks each of the four rows on the two pages
+and asserts the matching host action; the full-access case asserts the row is disabled and the
+Manage-access link is gone. Device/emulator check still needed for the SAF result and the app
+settings round trip.
+

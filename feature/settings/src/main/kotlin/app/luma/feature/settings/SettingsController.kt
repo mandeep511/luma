@@ -82,6 +82,18 @@ class SettingsController(
     var sheet by mutableStateOf<SheetSpec?>(null)
         private set
 
+    /**
+     * The Library rows' host commands. `:app` installs real navigation/intent actions through
+     * [SettingsScreen]; previews and tests keep the environment port's recording fakes.
+     */
+    var library: SettingsLibraryActions =
+        SettingsLibraryActions(
+            managePhotoAccess = { env.library.openPhotoAccess() },
+            openTrash = { env.library.openTrash() },
+            connectFolder = { env.library.addFolder() },
+            openRecovery = { env.library.openRecovery() },
+        )
+
     var dialog by mutableStateOf<DialogSpec?>(null)
         private set
 

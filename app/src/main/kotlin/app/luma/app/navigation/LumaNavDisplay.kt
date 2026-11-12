@@ -2,6 +2,8 @@ package app.luma.app.navigation
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -57,6 +59,7 @@ import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.ViewerOrigin
+import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDockOrientation
@@ -90,9 +93,13 @@ import app.luma.feature.folders.RecentlyDeletedRoute
 import app.luma.feature.folders.RecentlyDeletedScreen
 import app.luma.feature.folders.SourcesRoute
 import app.luma.feature.folders.SourcesScreen
+import app.luma.feature.onboarding.access.AccessPanelHost
+import app.luma.feature.onboarding.access.openAppSettings
+import app.luma.feature.onboarding.access.rememberAccessRecovery
 import app.luma.feature.onboarding.ai.AiRingState
 import app.luma.feature.onboarding.ai.aiSearchRing
 import app.luma.feature.onboarding.flow.OnboardingStep
+import app.luma.feature.onboarding.flow.accessPanelFor
 import app.luma.feature.onboarding.hang.FrameHangController
 import app.luma.feature.onboarding.hang.finishHangOnTouch
 import app.luma.feature.onboarding.privacy.PrivacyRoute
@@ -114,6 +121,7 @@ import app.luma.feature.search.SearchScreen
 import app.luma.feature.search.ThingsRoute
 import app.luma.feature.search.ThingsScreen
 import app.luma.feature.search.state.SearchEntry
+import app.luma.feature.settings.SettingsLibraryActions
 import app.luma.feature.settings.SettingsRoute
 import app.luma.feature.settings.SettingsScreen
 import app.luma.feature.viewer.ViewerDestination
@@ -139,6 +147,7 @@ import app.luma.feature.wardrobe.WardrobeScreen
 import app.luma.feature.wardrobe.WardrobeSetupRoute
 import app.luma.feature.wardrobe.WardrobeSetupScreen
 import app.luma.feature.wardrobe.ui.LocalWardrobeImages
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 
 @Composable
@@ -466,6 +475,30 @@ fun LumaNavDisplay(
                                             backStack.add(RecentlyDeletedRoute)
                                         }
                                     },
+                                    // The designed access path: the same panel kind and recovery
+                                    // actions as first run, so a blocked tap opens Android settings
+                                    // instead of re-asking into a dead dialog.
+                                    accessPanel = { access, onResult ->
+                                        val app = context.applicationContext as LumaApplication
+                                        val prefs by
+                                            app.onboardingStore.prefs.collectAsStateWithLifecycle()
+                                        val kind =
+                                            accessPanelFor(
+                                                access = access,
+                                                lastOutcome = prefs?.lastOutcome,
+                                                everGranted = prefs?.everGranted == true,
+                                                partialSelectionCount = 0,
+                                            )
+                                        if (kind != null) {
+                                            val recovery =
+                                                rememberAccessRecovery(app.onboardingController) {
+                                                    _,
+                                                    level ->
+                                                    onResult(level)
+                                                }
+                                            AccessPanelHost(kind, recovery)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -779,7 +812,53 @@ fun LumaNavDisplay(
                         entry<ReferencePickerRoute> { ReferencePickerScreen(it, wardrobeNav) }
                         entry<TripCapsuleRoute> { TripCapsuleScreen(it, wardrobeNav) }
                         entry<PrivacyRoute> { PrivacyScreen(onBack = back) }
-                        entry<SettingsRoute> { SettingsScreen(it, back) }
+                        entry<SettingsRoute> { route ->
+                            val app = context.applicationContext as LumaApplication
+                            val folderPicker =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.OpenDocumentTree()
+                                ) { tree ->
+                                    if (tree != null) {
+                                        // Persist the grant before recording it: a URI we cannot
+                                        // reopen is not a connected folder.
+                                        val persisted = runCatching {
+                                            context.contentResolver.takePersistableUriPermission(
+                                                tree,
+                                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                            )
+                                        }
+                                            .isSuccess
+                                        if (persisted) {
+                                            scope.launch {
+                                                val current =
+                                                    app.graph.settingsStore.read(
+                                                        SettingKeys.LibraryConnectedFolders
+                                                    )
+                                                app.graph.settingsStore.set(
+                                                    SettingKeys.LibraryConnectedFolders,
+                                                    (current + tree.toString())
+                                                        .distinct()
+                                                        .toImmutableList(),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            val libraryActions =
+                                remember(backStack, folderPicker, app, context) {
+                                    SettingsLibraryActions(
+                                        managePhotoAccess = { openAppSettings(context) },
+                                        openTrash = { backStack.add(RecentlyDeletedRoute) },
+                                        connectFolder = { folderPicker.launch(null) },
+                                        openRecovery = { backStack.add(SourcesRoute) },
+                                    )
+                                }
+                            SettingsScreen(
+                                route = route,
+                                onBack = back,
+                                library = libraryActions,
+                            )
+                        }
                         entry<DiagnosticsRoute> { DiagnosticsScreen(onBack = back) }
                     },
             )

@@ -211,3 +211,26 @@ Tests: `RecentlyDeletedBadgeTest` pins the no-fake-zero rule; `AllScreenTest.vie
 trashes one item, waits for the repository count and asserts the row reads "1 item". Device walk still
 needed for the system-consent path (MediaStore trash) and for the count after a restore from the
 Recently deleted screen.
+
+## 13 November 2026 — the designed access panel (audit #14)
+
+All no longer decides "denied" from an `askedPermission` session flag. `:app` passes an
+`accessPanel` slot built from `accessPanelFor(access, prefs.lastOutcome, prefs.everGranted, 0)` and
+`rememberAccessRecovery(onboardingController)`, and `AccessPanelHost` renders the designed copy for
+None, Denied, Blocked, Revoked and PartialNone. When the panel is shown, `accessPanelFor` also
+covers partial access with zero selected photos; `AllScreen` renders the slot whenever no photos are
+visible.
+
+The action is honest per state: Blocked (and a blocked Allow-all on the limited card) opens
+Android's app settings via `openAppSettings`; None/Denied/Revoked launch the system permission
+request; PartialNone opens the system photo picker. `onResult` calls `AllViewModel.refreshAccess()`,
+and the existing `LifecycleResumeEffect` re-reads the grant after returning from settings, so a
+grant or revocation updates the panel without a restart. The old fallback panel (only for hosts that
+do not pass the slot, i.e. previews/tests) now always offers both "Allow access" and "Open settings",
+so even it cannot dead-end.
+
+Tests: `feature/onboarding/.../AccessRecoveryTest` pins the blocked/app-settings and
+picker/permission actions; `OnboardingFlowTest.accessPanels` covers never asked, denied once,
+blocked, revoked, partial-none, partial-with-selection and full; `AllScreenTest` composes an empty
+catalog and asserts the host panel replaces the legacy panel. Device walk still needed for the
+real Android 14/15 blocked dialog and the settings round trip.

@@ -1,5 +1,8 @@
 package app.luma.feature.settings.library
 
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.luma.core.model.MediaAccessLevel
 import app.luma.core.preferences.SettingKeys
 import app.luma.feature.settings.PageBody
 import app.luma.feature.settings.ui.CommandRow
@@ -11,25 +14,41 @@ internal val libraryRows: Map<String, CustomRow> =
     mapOf<String, CustomRow>(
         "library.photo_access" to
             { d, c, a ->
+                // "Manage access" is honest when there is nothing to manage: full access means
+                // Android already lets Gallery read every photo, so the row says so and disables.
+                val facts by c.env.facts.library.collectAsStateWithLifecycle()
+                val full = facts.access == MediaAccessLevel.Full
+                val subtitle =
+                    when (facts.access) {
+                        MediaAccessLevel.Full -> "Full photo access"
+                        MediaAccessLevel.Partial ->
+                            facts.photosVisible?.let {
+                                "Selected photos · ${java.text.NumberFormat.getIntegerInstance().format(it)} visible"
+                            } ?: "Selected photos"
+                        MediaAccessLevel.None -> "No photo access"
+                        null -> null
+                    }
                 CommandRow(
                     d,
                     c,
                     a,
-                    onClick = { c.env.library.openPhotoAccess() },
-                    link = "Manage access",
+                    onClick = { c.library.managePhotoAccess() },
+                    link = if (full) null else "Manage access",
+                    enabled = !full,
+                    subtitleOverride = subtitle,
                 )
             },
         "library.trash_open" to
             { d, c, a ->
-                CommandRow(d, c, a, onClick = { c.env.library.openTrash() }, chevron = true)
+                CommandRow(d, c, a, onClick = { c.library.openTrash() }, chevron = true)
             },
         "library.add_folder" to
             { d, c, a ->
-                CommandRow(d, c, a, onClick = { c.env.library.addFolder() })
+                CommandRow(d, c, a, onClick = { c.library.connectFolder() })
             },
         "library.recovery" to
             { d, c, a ->
-                CommandRow(d, c, a, onClick = { c.env.library.openRecovery() }, chevron = true)
+                CommandRow(d, c, a, onClick = { c.library.openRecovery() }, chevron = true)
             },
         "library.connected_folders" to
             { d, c, _ ->
