@@ -228,7 +228,8 @@ internal class FakeSearchRepository(
         if (to != null && item.takenMillis > to) return false
         if (scope.kinds.isNotEmpty() && item.kind !in scope.kinds) return false
         if (scope.favoritesOnly && !item.favorite) return false
-        if (scope.hasText && item.ocr.orEmpty().length < SearchScope.MinimumDocumentText) return false
+        if (scope.hasText && item.ocr.orEmpty().length < SearchScope.MinimumDocumentText)
+            return false
         when (scope.ai) {
             null -> Unit
             AiFilter.MadeWithAi -> if (item.ai != AiInfoState.AI_VERIFIED) return false
@@ -299,11 +300,17 @@ internal class FakeSearchRepository(
                         SuggestionKind.Person,
                         name,
                         SearchQuery(text = head, scope = SearchScope(people = setOf(PersonId(id)))),
+                        id = "person:$id",
                     )
         }
         if ("goa".startsWith(last))
             out +=
-                SearchSuggestion(SuggestionKind.Place, "Goa", SearchQuery(text = join(head, "Goa")))
+                SearchSuggestion(
+                    SuggestionKind.Place,
+                    "Goa",
+                    SearchQuery(text = join(head, "Goa")),
+                    id = "place:goa",
+                )
         if ("august".startsWith(last) || "aug".startsWith(last))
             out +=
                 SearchSuggestion(
@@ -316,11 +323,18 @@ internal class FakeSearchRepository(
                                 time = TimeRange(SampleLibrary.AUG_2026, SampleLibrary.AUG_2026_END)
                             ),
                     ),
+                    id = "date:aug 2026",
                 )
         for (t in THINGS) {
             if (!t.startsWith(last) || t == last) continue
             val label = t.replaceFirstChar { it.uppercase() }
-            out += SearchSuggestion(SuggestionKind.Thing, label, SearchQuery(text = join(head, t)))
+            out +=
+                SearchSuggestion(
+                    SuggestionKind.Thing,
+                    label,
+                    SearchQuery(text = join(head, t)),
+                    id = "thing:$t",
+                )
         }
         return flowOf(out.take(5)).flowOn(cpu)
     }

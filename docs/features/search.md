@@ -288,3 +288,16 @@ Out of scope in this change:
 - **`SearchScreen`'s `onOpenSettings`** is added to the feature API but `:app` does not pass it yet,
   so the Coverage "Open Settings" action appears only on Documents until that wiring lands. The
   "Model not downloaded" copy is fixed either way; only the action needs the wiring.
+
+## 13 November 2026 — suggestion identity (audit #1)
+
+`SearchSuggestion` now carries `id`, the suggestion's own identity: `person:<id>` for a person,
+`recent:<query_key>` for a recent, `place:` / `thing:` / `collection:` + the normalised label for
+the catalog label rows, and `date:` + the typed phrase. `ScopeRow` keys by `s.id`, never by
+`(kind, label)`. Two people named Sam, or two recents with the same text but a different scope, now
+render as two chips instead of throwing a duplicate-key `IllegalArgumentException` at measure time.
+Tapping is unchanged: `applySuggestion` still reads kind, query and label.
+
+Tests: `ui/SuggestionRowTest.sameLabelSuggestionsRenderWithTheirOwnKeys` composes `ScopeRow` with two
+`Person/Sam` suggestions that have different ids and asserts both chips exist.
+

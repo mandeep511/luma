@@ -25,7 +25,8 @@ public data class SearchScope(
     val includeAiEstimates: Boolean = false,
     /**
      * Only photos with recognised text (the Documents space). A real OCR read of at least
-     * [MinimumDocumentText] characters for the current file revision; an empty analysis is not text.
+     * [MinimumDocumentText] characters for the current file revision; an empty analysis is not
+     * text.
      */
     val hasText: Boolean = false,
 ) {
@@ -102,8 +103,8 @@ public enum class SearchPhase {
 }
 
 /**
- * Verified on-disk presence of a search space's model. [Unknown] means the runtime has not
- * reported yet (disconnected); it must never be presented as "missing".
+ * Verified on-disk presence of a search space's model. [Unknown] means the runtime has not reported
+ * yet (disconnected); it must never be presented as "missing".
  */
 public enum class SearchModelState {
     Unknown,
@@ -114,7 +115,8 @@ public enum class SearchModelState {
 /**
  * One search space's real readiness. [indexed] counts committed results only; [skipped] is work a
  * gate resolved without a result and is never "understand" evidence. [queued] is durable work
- * waiting right now, which is how a downloaded model that has not produced vectors yet stays honest.
+ * waiting right now, which is how a downloaded model that has not produced vectors yet stays
+ * honest.
  */
 public data class SearchSpaceCoverage(
     val space: IndexSpace,
@@ -155,9 +157,11 @@ public data class SearchCoverage(
 
     /** The space's real readiness; falls back to the aggregate counts when none was supplied. */
     public fun space(space: IndexSpace): SearchSpaceCoverage {
-        spaces.firstOrNull { it.space == space }?.let {
-            return it
-        }
+        spaces
+            .firstOrNull { it.space == space }
+            ?.let {
+                return it
+            }
         val indexed =
             when (space) {
                 IndexSpace.Visual -> visualIndexed
@@ -213,12 +217,19 @@ public enum class SuggestionKind {
     Collection,
 }
 
-/** Query-field suggestion. Excluded/locked sources never contribute suggestions. */
+/**
+ * Query-field suggestion. Excluded/locked sources never contribute suggestions.
+ *
+ * [id] is the suggestion's own identity, never its display label: two people may share a name and
+ * two recents may share their text with a different scope. Lazy lists key by this value.
+ */
 public data class SearchSuggestion(
     val kind: SuggestionKind,
     val label: String,
     /** The query to run when chosen. */
     val query: SearchQuery,
+    /** Stable identity for list keys. Producers with a real row id must pass it. */
+    val id: String = "${kind.name}:${label.lowercase()}",
 )
 
 @JvmInline public value class SpaceId(public val value: String)

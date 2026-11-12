@@ -173,6 +173,7 @@ class CatalogSearchRepository(
                     SuggestionKind.Person,
                     row.label,
                     SearchQuery(scope = SearchScope(people = setOf(PersonId(id)))),
+                    id = "person:$id",
                 )
         }
         DatePhrases.parse(p)?.let { range ->
@@ -181,23 +182,30 @@ class CatalogSearchRepository(
                     SuggestionKind.Date,
                     p,
                     SearchQuery(scope = SearchScope(time = range)),
+                    id = "date:${p.lowercase()}",
                 )
         }
         for (row in dao.placesLike(like, 3)) out +=
-            SearchSuggestion(SuggestionKind.Place, row.label, SearchQuery(text = row.label))
-        for (row in objectDao.labelsLike(like, 3))
-            out +=
-                SearchSuggestion(
-                    SuggestionKind.Thing,
-                    row.label.replaceFirstChar { it.uppercaseChar() },
-                    SearchQuery(text = row.label),
-                )
+            SearchSuggestion(
+                SuggestionKind.Place,
+                row.label,
+                SearchQuery(text = row.label),
+                id = "place:${row.label.lowercase()}",
+            )
+        for (row in objectDao.labelsLike(like, 3)) out +=
+            SearchSuggestion(
+                SuggestionKind.Thing,
+                row.label.replaceFirstChar { it.uppercaseChar() },
+                SearchQuery(text = row.label),
+                id = "thing:${row.label.lowercase()}",
+            )
         for (row in dao.collectionsLike(like, 2)) {
             out +=
                 SearchSuggestion(
                     SuggestionKind.Collection,
                     row.label,
                     SearchQuery(text = row.label),
+                    id = "collection:${row.label.lowercase()}",
                 )
         }
         val recents = dao.observeRecent(RECENT_KEEP).first()
@@ -206,7 +214,13 @@ class CatalogSearchRepository(
             val q = SearchQueryCodec.decode(r.queryJson) ?: continue
             val text = q.text ?: continue
             if (text.startsWith(p, ignoreCase = true))
-                out += SearchSuggestion(SuggestionKind.Recent, text, q)
+                out +=
+                    SearchSuggestion(
+                        SuggestionKind.Recent,
+                        text,
+                        q,
+                        id = "recent:${r.queryKey}",
+                    )
         }
         emit(out.take(MAX_SUGGESTIONS))
     }
@@ -225,14 +239,18 @@ class CatalogSearchRepository(
                 dao.observeVectorCount(),
                 dao.observeTextCount(),
                 objectDao.observeMediaCount(),
-            ) { total, vectors, text, objects -> Counts(total, vectors, text, objects) }
+            ) { total, vectors, text, objects ->
+                Counts(total, vectors, text, objects)
+            }
         val spaces =
             combine(
                 runtime.coverage(IndexSpace.Visual),
                 runtime.coverage(IndexSpace.Text),
                 runtime.coverage(IndexSpace.Faces),
                 runtime.coverage(IndexSpace.Objects),
-            ) { visual, text, faces, objects -> Spaces(visual, text, faces, objects) }
+            ) { visual, text, faces, objects ->
+                Spaces(visual, text, faces, objects)
+            }
         val consent =
             combine(
                 settings.observe(SettingKeys.AiUnderstandEnabled),

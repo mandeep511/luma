@@ -158,6 +158,7 @@ fun hit(id: Long, score: Float = 1f): SearchHit =
 class ScriptedRepository(
     private val answers: Map<String?, List<SearchHit>>,
     coverage: SearchCoverage = SearchCoverage(100, 100, 100, 100),
+    private val suggestionsFor: (String) -> List<SearchSuggestion> = { emptyList() },
 ) : SearchRepository {
     val coverageFlow = MutableStateFlow(coverage)
     val asked = mutableListOf<SearchQuery>()
@@ -172,7 +173,8 @@ class ScriptedRepository(
         )
     }
 
-    override fun suggestions(prefix: String): Flow<List<SearchSuggestion>> = flowOf(emptyList())
+    override fun suggestions(prefix: String): Flow<List<SearchSuggestion>> =
+        flowOf(suggestionsFor(prefix))
 
     override fun observeCoverage(): Flow<SearchCoverage> = coverageFlow
 

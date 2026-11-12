@@ -49,9 +49,9 @@ internal fun QueryField(
     surface: SearchSurface = SearchSurface.Search,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    // Only a Documents-scope change should re-read this; unrelated scope edits keep the field still.
-    val documentsScope by
-        remember(controller) { derivedStateOf { controller.scope.hasText } }
+    // Only a Documents-scope change should re-read this; unrelated scope edits keep the field
+    // still.
+    val documentsScope by remember(controller) { derivedStateOf { controller.scope.hasText } }
     val placeholder =
         when {
             controller.image != null -> stringResource(R.string.search_placeholder_similar)
@@ -219,7 +219,7 @@ internal fun ScopeRow(controller: SearchController, modifier: Modifier = Modifie
             )
         }
         for (s in suggestions) {
-            item(key = "s:${s.kind.name}:${s.label}", contentType = SUGGESTION) {
+            item(key = "s:${s.id}", contentType = SUGGESTION) {
                 LumaFilterChip(
                     label = s.label,
                     selected = false,
