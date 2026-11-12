@@ -40,6 +40,7 @@ import app.luma.core.media.MediaChangeObserver
 import app.luma.core.media.MediaPermissions
 import app.luma.core.media.date.ExifDateReader
 import app.luma.core.media.mediastore.MediaStoreVolumes
+import app.luma.core.model.MediaId
 import app.luma.designsystem.theme.LumaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.text.NumberFormat
@@ -238,6 +239,8 @@ class AllScreenTest {
         onSettings: (() -> Unit)? = {},
         onMoreSettings: (() -> Unit)? = null,
         onRecentlyDeleted: (() -> Unit)? = null,
+        selection: SelectionState = SelectionState(),
+        onOpenMediaInSelection: ((MediaId) -> Unit)? = null,
     ): AllViewModel {
         val vm = viewModel(if (real) realPipeline() else pipeline)
         rule.runOnUiThread { vm.onScreenStart(null, null) }
@@ -251,6 +254,8 @@ class AllScreenTest {
                     onOpenSettings = onSettings,
                     onMoreSettings = onMoreSettings,
                     onOpenRecentlyDeleted = onRecentlyDeleted,
+                    selection = selection,
+                    onOpenMediaInSelection = onOpenMediaInSelection,
                 )
             }
         }
@@ -277,6 +282,36 @@ class AllScreenTest {
         rule.onNodeWithContentDescription("Settings").assertDoesNotExist()
         rule.onNodeWithContentDescription("Cancel selection").performClick()
         rule.onNodeWithContentDescription("Settings").assertExists()
+    }
+
+    @Test
+    fun aLongPressSelectsExactlyThePressedPhoto() {
+        val selection = SelectionState()
+        show(selection = selection)
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.runOnIdle {
+            assertTrue(selection.active)
+            // The regression: the press alone used to extend the range over the row and the row
+            // below because the edge auto-scroll moved content under a still finger.
+            assertEquals(1, selection.count)
+        }
+        rule.onNodeWithText("1 selected").assertExists()
+    }
+
+    @Test
+    fun aSelectedTileOpensTheViewerInSelectionContext() {
+        val selection = SelectionState()
+        var opened: MediaId? = null
+        show(selection = selection, onOpenMediaInSelection = { opened = it })
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Open in viewer").performClick()
+        rule.runOnIdle {
+            assertTrue("expand opens the pressed photo", opened != null)
+            assertTrue("the grid stays in selection mode for Back", selection.active)
+            assertTrue("and survives an empty selection", selection.sticky)
+        }
     }
 
     @Test

@@ -1,7 +1,10 @@
 package app.luma.feature.all
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
@@ -14,9 +17,12 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.LoadPriority
 import app.luma.core.imageloading.PrefetchHandle
@@ -30,9 +36,13 @@ import app.luma.core.model.MediaKind
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaDateHeader
+import app.luma.designsystem.component.LumaIconButton
+import app.luma.designsystem.component.LumaIconButtonStyle
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
 import app.luma.designsystem.component.LumaTileSelection
+import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaTheme
 
 /** Item kinds, as constants so `contentType` never allocates and cells are recycled per kind. */
 internal object GridContentType {
@@ -52,6 +62,11 @@ internal class CellActions(
     val photoLabel: String,
     val videoLabel: String,
     val onLongClick: (() -> Unit)? = null,
+    /**
+     * Opens a selected photo in the viewer with the selection control. Null hides the expand
+     * affordance (photo-picker tasks, surfaces without a viewer).
+     */
+    val onExpand: ((TimelineItem) -> Unit)? = null,
     var ghost: (Int) -> Boolean = { false },
 )
 
@@ -170,25 +185,80 @@ private fun MediaCell(ordinal: Int, cellPx: Int, actions: CellActions) {
                     failure == ThumbnailResult.Failed.Reason.AccessRevoked ||
                         failure == ThumbnailResult.Failed.Reason.SourceUnavailable,
             )
-    LumaMediaTile(
-        painter = binding.painter,
-        onClick = binding.onClick,
-        onLongClick = actions.onLongClick,
+    val onExpand = actions.onExpand
+    // The expand affordance is a second target inside the cell. It only exists for a selected
+    // tile, and only where a 48dp target cannot swallow the tile itself (dense grids keep the
+    // whole cell as the toggle).
+    val expandable =
+        onExpand != null &&
+            selection.active &&
+            selected &&
+            cellPx >= with(LocalDensity.current) { EXPAND_MIN_CELL.toPx() }
+    Box(Modifier.fillMaxWidth()) {
+        LumaMediaTile(
+            painter = binding.painter,
+            onClick = binding.onClick,
+            onLongClick = actions.onLongClick,
+            modifier =
+                Modifier.graphicsLayer { alpha = if (actions.ghost(ordinal)) 0f else 1f }
+                    .thumbnail(
+                        pipeline = actions.pipeline,
+                        painter = binding.painter,
+                        mediaId = id,
+                        revision = item?.revision ?: 0L,
+                        rotationDegrees = 0,
+                        uri = item?.uri.orEmpty(),
+                        sizePx = cellPx,
+                    ),
+            selection = tileSelection,
+            badges = badges,
+            contentDescription =
+                if (item == null) null
+                else if (item.kind == MediaKind.Video) actions.videoLabel else actions.photoLabel,
+        )
+        if (item != null) {
+            TileExpandButton(
+                visible = expandable,
+                onClick = { onExpand?.invoke(item) },
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
+    }
+}
+
+/**
+ * The quiet "open this photo in the viewer, still selecting" affordance on a selected tile:
+ * bottom-end (the check is top-start, video/burst top-end, source/favourite bottom-start), a 26dp
+ * on-media disc with a 48dp target, arriving on the design system's small-arrival motion.
+ */
+@Composable
+private fun TileExpandButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motion = LumaTheme.motion
+    val appear by
+        animateFloatAsState(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = motion.arrive,
+            label = "tileExpand",
+        )
+    if (appear <= 0.001f) return
+    val pop = if (motion.reduced) 1f else 0.9f + 0.1f * appear
+    LumaIconButton(
+        icon = LumaIcons.FitScreen,
+        contentDescription = stringResource(R.string.all_open_in_viewer),
+        onClick = { if (visible) onClick() },
+        style = LumaIconButtonStyle.OnMedia,
+        visualSize = 26.dp,
+        iconSize = 14.dp,
         modifier =
-            Modifier.graphicsLayer { alpha = if (actions.ghost(ordinal)) 0f else 1f }.thumbnail(
-                pipeline = actions.pipeline,
-                painter = binding.painter,
-                mediaId = id,
-                revision = item?.revision ?: 0L,
-                rotationDegrees = 0,
-                uri = item?.uri.orEmpty(),
-                sizePx = cellPx,
-            ),
-        selection = tileSelection,
-        badges = badges,
-        contentDescription =
-            if (item == null) null
-            else if (item.kind == MediaKind.Video) actions.videoLabel else actions.photoLabel,
+            modifier.graphicsLayer {
+                alpha = appear
+                scaleX = pop
+                scaleY = pop
+            },
     )
 }
 
@@ -208,6 +278,12 @@ private fun timelineKey(layout: TimelineLayout): (Int) -> Any = { index ->
 
 internal val GUTTER = 4.dp
 internal val OUTER_INSET = 8.dp
+
+/**
+ * A cell at least this large can carry the expand affordance: its 48dp target covers under a
+ * quarter of the tile. Denser grids keep the whole cell as the selection toggle.
+ */
+internal val EXPAND_MIN_CELL = 96.dp
 private const val TITLE_KEY = Long.MIN_VALUE
 private const val HEADER_KEY_BASE = Long.MIN_VALUE / 2
 

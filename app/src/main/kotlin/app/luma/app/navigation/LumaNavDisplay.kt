@@ -27,12 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import app.luma.feature.all.AllFirstGrid
-import app.luma.feature.onboarding.hang.FrameHangController
-import app.luma.feature.onboarding.ai.AiRingState
-import app.luma.feature.onboarding.ai.aiSearchRing
-import app.luma.feature.onboarding.hang.finishHangOnTouch
-import app.luma.feature.onboarding.flow.OnboardingStep
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +55,7 @@ import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.FolderId
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
+import app.luma.core.model.ViewerOrigin
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDockOrientation
@@ -71,9 +66,11 @@ import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaSprings
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.all.AllFirstGrid
 import app.luma.feature.all.AllPhotoPicker
 import app.luma.feature.all.AllRoute
 import app.luma.feature.all.AllScreen
+import app.luma.feature.all.SelectionState
 import app.luma.feature.diagnostics.DiagnosticsRoute
 import app.luma.feature.diagnostics.DiagnosticsScreen
 import app.luma.feature.editor.EditorRoute
@@ -91,14 +88,19 @@ import app.luma.feature.folders.RecentlyDeletedRoute
 import app.luma.feature.folders.RecentlyDeletedScreen
 import app.luma.feature.folders.SourcesRoute
 import app.luma.feature.folders.SourcesScreen
+import app.luma.feature.onboarding.ai.AiRingState
+import app.luma.feature.onboarding.ai.aiSearchRing
+import app.luma.feature.onboarding.flow.OnboardingStep
+import app.luma.feature.onboarding.hang.FrameHangController
+import app.luma.feature.onboarding.hang.finishHangOnTouch
 import app.luma.feature.onboarding.privacy.PrivacyRoute
 import app.luma.feature.onboarding.privacy.PrivacyScreen
 import app.luma.feature.people.PeopleRoute
 import app.luma.feature.people.PeopleScreen
 import app.luma.feature.people.PeopleTagRoute
-import app.luma.feature.people.TagFaceScreen
 import app.luma.feature.people.PersonRoute
 import app.luma.feature.people.PersonScreen
+import app.luma.feature.people.TagFaceScreen
 import app.luma.feature.search.DocumentsRoute
 import app.luma.feature.search.DocumentsScreen
 import app.luma.feature.search.ExploreRoute
@@ -114,8 +116,8 @@ import app.luma.feature.settings.SettingsRoute
 import app.luma.feature.settings.SettingsScreen
 import app.luma.feature.viewer.ViewerDestination
 import app.luma.feature.viewer.ViewerRoute
-import app.luma.core.model.ViewerOrigin
 import app.luma.feature.viewer.ViewerScreen
+import app.luma.feature.viewer.ViewerSelection
 import app.luma.feature.wardrobe.OutfitBuilderRoute
 import app.luma.feature.wardrobe.OutfitBuilderScreen
 import app.luma.feature.wardrobe.OutfitRoute
@@ -137,9 +139,18 @@ import app.luma.feature.wardrobe.ui.LocalWardrobeImages
 import kotlinx.coroutines.launch
 
 @Composable
-private fun RootDock(selected: Int, onSelect: (Int) -> Unit, onSearch: () -> Unit, ring: (() -> AiRingState)? = null) {
-    LumaRootDock(selectedIndex = selected, onSelect = onSelect, onSearch = onSearch,
-        searchModifier = if (ring == null) Modifier else Modifier.aiSearchRing(ring, onSearch))
+private fun RootDock(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onSearch: () -> Unit,
+    ring: (() -> AiRingState)? = null,
+) {
+    LumaRootDock(
+        selectedIndex = selected,
+        onSelect = onSelect,
+        onSearch = onSearch,
+        searchModifier = if (ring == null) Modifier else Modifier.aiSearchRing(ring, onSearch),
+    )
 }
 
 /**
@@ -199,6 +210,30 @@ private fun NavKey.isRootAt(index: Int): Boolean =
     }
 
 /**
+ * The collection the viewer pages through, from the entry the user opened it from. A surface with
+ * no durable order (a search result, a wardrobe item) gets [ViewerOrigin.Single]: the pager must
+ * not invent neighbours it cannot page back to.
+ */
+private fun List<NavKey>.viewerOrigin(): ViewerOrigin =
+    when (val entry = lastOrNull()) {
+        is AllRoute -> ViewerOrigin.All()
+        is FolderDetailRoute -> ViewerOrigin.Folder(entry.folderId)
+        is CollectionRoute -> ViewerOrigin.Collection(entry.collectionId)
+        is PersonRoute -> ViewerOrigin.Person(entry.personId)
+        else -> ViewerOrigin.Single
+    }
+
+/**
+ * The All grid's selection seen by the viewer. Kept in `:app`, the only module allowed to know both
+ * features; the viewer only sees [ViewerSelection].
+ */
+private class AllViewerSelection(private val state: SelectionState) : ViewerSelection {
+    override fun isSelected(mediaId: Long): Boolean = state.isSelected(mediaId)
+
+    override fun toggle(mediaId: Long): Boolean = state.toggleInViewer(mediaId)
+}
+
+/**
  * App-owned back stack (Navigation 3). Features expose a route key + screen and report intents
  * through callbacks; only this file knows how features connect. The back stack is saveable, so
  * position survives process death; each entry gets its own saveable state and ViewModelStore.
@@ -223,6 +258,10 @@ fun LumaNavDisplay(
     val context = LocalContext.current
     val hang = remember { FrameHangController() }
     var firstGrid by remember { mutableStateOf<AllFirstGrid?>(null) }
+    // The All grid's selection lives here so the viewer above it can read and toggle the same
+    // state (features never depend on each other) and so it survives with the back stack.
+    val selection = rememberSaveable(saver = SelectionState.Saver) { SelectionState() }
+    val viewerSelection = remember(selection) { AllViewerSelection(selection) }
     val receiveFirstGrid: (AllFirstGrid?) -> Unit = remember { { firstGrid = it } }
     val ghost: (Int) -> Boolean = remember(hang) { hang::isGhost }
     var ringReader by remember { mutableStateOf<(() -> AiRingState)?>(null) }
@@ -262,15 +301,20 @@ fun LumaNavDisplay(
     }
     val openMedia: (MediaId) -> Unit =
         remember(backStack) {
+            { id -> backStack.add(ViewerRoute(id.value, origin = backStack.viewerOrigin())) }
+        }
+    // Opened from a selected tile's expand affordance: same origin, but the viewer keeps the
+    // selection control and Back returns to the grid still selecting.
+    val openMediaInSelection: (MediaId) -> Unit =
+        remember(backStack) {
             { id ->
-                val origin = when (val entry = backStack.lastOrNull()) {
-                    is AllRoute -> ViewerOrigin.All()
-                    is FolderDetailRoute -> ViewerOrigin.Folder(entry.folderId)
-                    is CollectionRoute -> ViewerOrigin.Collection(entry.collectionId)
-                    is PersonRoute -> ViewerOrigin.Person(entry.personId)
-                    else -> ViewerOrigin.Single
-                }
-                backStack.add(ViewerRoute(id.value, origin = origin))
+                backStack.add(
+                    ViewerRoute(
+                        id.value,
+                        origin = backStack.viewerOrigin(),
+                        selecting = true,
+                    )
+                )
             }
         }
     // Root tabs keep All at the bottom of the stack, so its scroll position, selection and
@@ -283,10 +327,9 @@ fun LumaNavDisplay(
             // The delegate read sees the latest remembered scope; the lambda itself is stable.
             { index -> backStack.selectRoot(index, FoldersScope.ofTab(foldersScope)) }
         }
-    val noteFoldersScope: (FoldersScope) -> Unit =
-        remember {
-            { scope -> foldersScope = scope.tabIndex }
-        }
+    val noteFoldersScope: (FoldersScope) -> Unit = remember {
+        { scope -> foldersScope = scope.tabIndex }
+    }
     // Explore's Collections card opens the Folders *Collections* scope as its own entry: Back
     // returns to Explore, and the physical Folders entry underneath keeps its own context.
     val openCollections: () -> Unit =
@@ -340,8 +383,12 @@ fun LumaNavDisplay(
         LocalWardrobeImages provides
             (context.applicationContext as LumaApplication).graph.wardrobeImages,
     ) {
-        val handoff = (context.applicationContext as LumaApplication).onboardingController.step is OnboardingStep.Handoff
-        Box(modifier.fillMaxSize().then(if (handoff) Modifier.finishHangOnTouch(hang) else Modifier)) {
+        val handoff =
+            (context.applicationContext as LumaApplication).onboardingController.step is
+                OnboardingStep.Handoff
+        Box(
+            modifier.fillMaxSize().then(if (handoff) Modifier.finishHangOnTouch(hang) else Modifier)
+        ) {
             val rail = windowInfo.dockOrientation == LumaDockOrientation.Vertical
             val root = backStack.lastOrNull()
             val rootModifier =
@@ -370,13 +417,29 @@ fun LumaNavDisplay(
                             Box(rootModifier.fillMaxSize()) {
                                 AllScreen(
                                     onOpenMedia = openMedia,
-                                    onOpenMediaWithSort = { id, sort -> backStack.add(ViewerRoute(id.value, origin = ViewerOrigin.All(sort))) },
+                                    onOpenMediaWithSort = { id, sort ->
+                                        backStack.add(
+                                            ViewerRoute(id.value, origin = ViewerOrigin.All(sort))
+                                        )
+                                    },
+                                    onOpenMediaInSelection = openMediaInSelection,
+                                    selection = selection,
                                     onFirstGrid = receiveFirstGrid,
                                     firstGridGhost = ghost,
-                                    dock = { if (!rail) RootDock(0, selectRoot, openSearch, ringReader) },
+                                    dock = {
+                                        if (!rail) RootDock(0, selectRoot, openSearch, ringReader)
+                                    },
                                     debugTools = debugTools,
-                                    onOpenSettings = { backStack.openRootSettings(AllRoute, "All") },
-                                    onMoreSettings = { backStack.openRootSettings(AllRoute, "All", "appearance.grid_columns") },
+                                    onOpenSettings = {
+                                        backStack.openRootSettings(AllRoute, "All")
+                                    },
+                                    onMoreSettings = {
+                                        backStack.openRootSettings(
+                                            AllRoute,
+                                            "All",
+                                            "appearance.grid_columns",
+                                        )
+                                    },
                                     onOpenRecentlyDeleted = {
                                         if (backStack.lastOrNull() != RecentlyDeletedRoute) {
                                             backStack.add(RecentlyDeletedRoute)
@@ -394,7 +457,9 @@ fun LumaNavDisplay(
                                         AllPhotoPicker(
                                             multiple = request.multiple,
                                             onSelected = { ids ->
-                                                scope.launch { photoPicker.complete(key.token, ids) }
+                                                scope.launch {
+                                                    photoPicker.complete(key.token, ids)
+                                                }
                                             },
                                             onCancel = back,
                                         ),
@@ -420,7 +485,14 @@ fun LumaNavDisplay(
                                 FolderId(key.folderId),
                                 onBack = back,
                                 onOpenMedia = openMedia,
-                                onOpenMediaWithSort = { id, sort -> backStack.add(ViewerRoute(id.value, origin = ViewerOrigin.Folder(key.folderId, sort))) },
+                                onOpenMediaWithSort = { id, sort ->
+                                    backStack.add(
+                                        ViewerRoute(
+                                            id.value,
+                                            origin = ViewerOrigin.Folder(key.folderId, sort),
+                                        )
+                                    )
+                                },
                                 onOpenSources = { backStack.add(SourcesRoute) },
                             )
                         }
@@ -445,14 +517,18 @@ fun LumaNavDisplay(
                         }
                         entry<ExploreRoute> {
                             ExploreScreen(
-                                onOpenSettings = { backStack.openRootSettings(ExploreRoute, "Explore") },
+                                onOpenSettings = {
+                                    backStack.openRootSettings(ExploreRoute, "Explore")
+                                },
                                 // The Places sheet offers "Search by place name" only when the host
-                                // wires this; it opens the real search surface (typed place search).
+                                // wires this; it opens the real search surface (typed place
+                                // search).
                                 onOpenSearch = { backStack.add(SearchRoute) },
                                 onSetupSpace = { kind ->
                                     when (kind) {
                                         ExploreSpaceKind.People -> backStack.add(PeopleRoute)
-                                        ExploreSpaceKind.Wardrobe -> backStack.add(WardrobeSetupRoute)
+                                        ExploreSpaceKind.Wardrobe ->
+                                            backStack.add(WardrobeSetupRoute)
                                         ExploreSpaceKind.Collections -> openCollections()
                                         else ->
                                             backStack.add(
@@ -474,8 +550,7 @@ fun LumaNavDisplay(
                                             space.collectionId?.let {
                                                 backStack.add(CollectionRoute(it.value))
                                             }
-                                        ExploreSpaceKind.Documents ->
-                                            backStack.add(DocumentsRoute)
+                                        ExploreSpaceKind.Documents -> backStack.add(DocumentsRoute)
                                         ExploreSpaceKind.Things -> backStack.add(ThingsRoute)
                                         else -> backStack.add(SearchQueryRoute(space.title))
                                     }
@@ -488,6 +563,9 @@ fun LumaNavDisplay(
                                 origin = key.origin,
                                 onBack = back,
                                 openDetails = key.details,
+                                selecting = key.selecting,
+                                selection = if (key.selecting) viewerSelection else null,
+                                onMediaGone = { gone -> selection.set(gone.value, false) },
                                 onOpenAiSetup = { backStack.openViewerAiSetup() },
                                 onNavigate = { destination ->
                                     when (destination) {
@@ -602,7 +680,8 @@ fun LumaNavDisplay(
                                     )
                                 },
                                 // The empty state's primary action was a dead tap: the screen
-                                // defaulted this callback to {}. Pick one photo, then tag its faces.
+                                // defaulted this callback to {}. Pick one photo, then tag its
+                                // faces.
                                 onNameAFace = {
                                     scope.launch {
                                         photoPicker.pickPhotos()?.singleOrNull()?.let { chosen ->
@@ -661,7 +740,10 @@ fun LumaNavDisplay(
                 )
             }
             // Welcome covers root chrome too, including the wide-layout rail.
-            if (root == AllRoute) FirstRunOverlay(firstGrid, hang, openSearch, receiveRing) { backStack.add(PrivacyRoute) }
+            if (root == AllRoute)
+                FirstRunOverlay(firstGrid, hang, openSearch, receiveRing) {
+                    backStack.add(PrivacyRoute)
+                }
         }
     }
 }

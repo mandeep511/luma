@@ -110,11 +110,21 @@ fun AllScreen(
     onOpenSettings: (() -> Unit)? = null,
     onMoreSettings: (() -> Unit)? = null,
     onOpenRecentlyDeleted: (() -> Unit)? = null,
+    /**
+     * Opens a selected photo in the viewer with the selection control. Null hides the tile's expand
+     * affordance (photo-picker tasks have no viewer).
+     */
+    onOpenMediaInSelection: ((MediaId) -> Unit)? = null,
+    /**
+     * The selection, hoisted so the host can also show it in the viewer above this screen and so it
+     * survives a process death with the grid that owns it. Defaults to a fresh saveable instance
+     * for previews and tests.
+     */
+    selection: SelectionState = rememberSaveable(saver = SelectionState.Saver) { SelectionState() },
 ) {
     val vm = viewModel
     val window = vm.window
     val grid = rememberLazyGridState()
-    val selection = rememberSaveable(saver = SelectionState.Saver) { SelectionState() }
     val snackbar = remember { LumaSnackbarHostState() }
     CollectAllMessages(vm.messages, snackbar, vm::undo)
     AllConsentEffect(vm.consentRequests, vm::onConsentResult)
@@ -188,6 +198,7 @@ fun AllScreen(
     val currentOpen by rememberUpdatedState(onOpenMedia)
     val currentSortedOpen by rememberUpdatedState(onOpenMediaWithSort)
     val currentPicker by rememberUpdatedState(picker)
+    val currentOpenInSelection by rememberUpdatedState(onOpenMediaInSelection)
     val actions =
         remember(window, selection, pipeline, photoLabel, videoLabel, picker != null) {
             CellActions(
@@ -213,12 +224,23 @@ fun AllScreen(
                         if (nowSelected) LumaHapticEvent.SelectionOn
                         else LumaHapticEvent.SelectionOff,
                     )
-                    if (selection.count == 0) selection.clear()
+                    selection.exitIfEmpty()
                 },
                 photoLabel = photoLabel,
                 videoLabel = videoLabel,
                 // Consume a held press so releasing it cannot accidentally choose a photo.
                 onLongClick = if (picker != null) ({}) else null,
+                onExpand =
+                    if (picker == null) {
+                        { item ->
+                            currentOpenInSelection?.let { open ->
+                                // The viewer keeps selection mode alive whatever happens inside it,
+                                // so Back lands on a grid that is still selecting.
+                                selection.makeSticky()
+                                open(item.id)
+                            }
+                        }
+                    } else null,
             )
         }
 
@@ -378,15 +400,13 @@ fun AllScreen(
                                 if (picker.multiple) selectionTitle(selection)
                                 else stringResource(R.string.all_pick_photo),
                             onClose = picker.onCancel,
-                            closeContentDescription =
-                                stringResource(R.string.all_cancel_selection),
+                            closeContentDescription = stringResource(R.string.all_cancel_selection),
                         )
                     } else if (selection.active) {
                         LumaSelectionTopBar(
                             title = selectionTitle(selection),
                             onClose = selection::clear,
-                            closeContentDescription =
-                                stringResource(R.string.all_cancel_selection),
+                            closeContentDescription = stringResource(R.string.all_cancel_selection),
                             actions = {
                                 Box(Modifier.padding(end = 8.dp)) {
                                     LumaLinkButton(
@@ -624,9 +644,7 @@ private fun BoxScope.SelectionChrome(
     val canAct = selection.count > 0
     LumaActionBar(
         modifier =
-            Modifier.align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp)
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
     ) {
         LumaToolbarAction(
             icon = LumaIcons.Share,

@@ -26,6 +26,14 @@ class SelectionState {
     var allSelected: Boolean by mutableStateOf(false)
         private set
 
+    /**
+     * The mode was entered from the viewer's expand affordance. It then outlives an empty
+     * selection: the user can deselect the last photo inside the viewer and come back to a grid
+     * that is still in selection mode, until they close it with the cross or Back.
+     */
+    var sticky: Boolean by mutableStateOf(false)
+        private set
+
     private val ids = MutableLongSet()
     private var version by mutableIntStateOf(0)
 
@@ -44,10 +52,40 @@ class SelectionState {
 
     fun start(id: Long) {
         active = true
+        sticky = false
         set(id, true)
     }
 
     fun toggle(id: Long) = set(id, !isSelectedNow(id))
+
+    /**
+     * A toggle from the viewer's Select control. Selecting always (re)activates the mode, and the
+     * mode stays [sticky] for the rest of the viewer session, so deselecting the last photo there
+     * still returns to a grid in selection mode.
+     */
+    fun toggleInViewer(id: Long): Boolean {
+        val next = !isSelectedNow(id)
+        if (next) {
+            active = true
+            sticky = true
+        }
+        set(id, next)
+        return next
+    }
+
+    /**
+     * Keeps the mode alive while it is [sticky] (entered from the viewer), otherwise exits when the
+     * last photo is deselected (motion.md 8f: "when the last item is deselected, selection mode
+     * exits"). Called after a grid tap or a viewer toggle.
+     */
+    fun exitIfEmpty() {
+        if (count == 0 && !sticky) clear()
+    }
+
+    /** Entered from the viewer's expand affordance: keep the mode even with nothing selected. */
+    fun makeSticky() {
+        if (active) sticky = true
+    }
 
     fun set(id: Long, selected: Boolean) {
         val inSet = selected != allSelected
@@ -65,6 +103,7 @@ class SelectionState {
     fun clear() {
         active = false
         allSelected = false
+        sticky = false
         ids.clear()
         version++
     }
@@ -75,6 +114,7 @@ class SelectionState {
         ids.clear()
         for (id in only) ids.add(id)
         active = only.isNotEmpty()
+        if (!active) sticky = false
         version++
     }
 
@@ -95,14 +135,15 @@ class SelectionState {
         val Saver: Saver<SelectionState, Any> =
             Saver(
                 save = { s ->
-                    arrayListOf<Any>(s.active, s.allSelected, s.explicitIds())
+                    arrayListOf<Any>(s.active, s.allSelected, s.sticky, s.explicitIds())
                 },
                 restore = { saved ->
                     @Suppress("UNCHECKED_CAST") val list = saved as List<Any>
                     SelectionState().apply {
                         active = list[0] as Boolean
                         allSelected = list[1] as Boolean
-                        (list[2] as LongArray).forEach { ids.add(it) }
+                        sticky = list[2] as Boolean
+                        (list[3] as LongArray).forEach { ids.add(it) }
                     }
                 },
             )

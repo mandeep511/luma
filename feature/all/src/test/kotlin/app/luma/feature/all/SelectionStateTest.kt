@@ -66,6 +66,55 @@ class SelectionStateTest {
     }
 
     @Test
+    fun aLongPressSelectsExactlyThePressedPhoto() {
+        val selection = SelectionState()
+        selection.start(42)
+        assertTrue(selection.active)
+        assertEquals(1, selection.count)
+        assertTrue(selection.isSelected(42))
+        assertFalse(selection.isSelected(41))
+        assertFalse(selection.isSelected(43))
+    }
+
+    @Test
+    fun theViewerToggleAlwaysActivatesAndKeepsTheModeAlive() {
+        val selection = SelectionState()
+        assertTrue(selection.toggleInViewer(7))
+        assertTrue(selection.active)
+        assertTrue(selection.sticky)
+
+        // Deselecting the last photo inside the viewer must not end selection mode: Back lands on a
+        // grid that is still selecting (the expand flow's corner case).
+        assertFalse(selection.toggleInViewer(7))
+        assertEquals(0, selection.count)
+        assertTrue(selection.active)
+        assertTrue(selection.sticky)
+        selection.exitIfEmpty()
+        assertTrue("sticky mode survives an empty selection", selection.active)
+    }
+
+    @Test
+    fun aPlainGridSelectionStillExitsWhenItEmpties() {
+        val selection = SelectionState()
+        selection.start(1)
+        selection.set(1, false)
+        selection.exitIfEmpty()
+        assertFalse(selection.active)
+        assertFalse(selection.sticky)
+    }
+
+    @Test
+    fun theSaverRoundTripsTheStickyMode() {
+        val selection = SelectionState()
+        selection.toggleInViewer(5)
+        val saved = with(SaverScope { true }) { SelectionState.Saver.run { save(selection) } }
+        val restored = requireNotNull(SelectionState.Saver.restore(requireNotNull(saved)))
+        assertTrue(restored.active)
+        assertTrue(restored.sticky)
+        assertTrue(restored.isSelected(5))
+    }
+
+    @Test
     fun saverRoundTripsMultipleIdsAndTheInvertedFlag() {
         val selection = SelectionState()
         selection.start(11)
