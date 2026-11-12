@@ -118,6 +118,20 @@ class SelectionState {
         version++
     }
 
+    /**
+     * The single selected id when exactly one media item is selected, else null. Inverted
+     * select-all is not resolvable without walking the snapshot, so it reports null; the selection
+     * bar's Open action is for the ordinary single-photo selection, and a one-item select-all
+     * still has the tile affordance.
+     */
+    fun onlySelected(): Long? {
+        version
+        if (allSelected || ids.size != 1) return null
+        var found = 0L
+        ids.forEach { found = it }
+        return found
+    }
+
     /** Explicit selections (when not inverted); used to resolve share targets. */
     fun explicitIds(): LongArray {
         val out = LongArray(ids.size)

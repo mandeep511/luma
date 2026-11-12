@@ -28,6 +28,7 @@
         <item quantity="other">%s selected</item>
     </plurals>
     <string name="all_select_all">Select all</string>
+    <string name="all_open">Open</string>
     <string name="all_open_in_viewer">Open in viewer</string>
     <string name="all_deselect_all">Deselect all</string>
     <string name="all_cancel_selection">Cancel selection</string>

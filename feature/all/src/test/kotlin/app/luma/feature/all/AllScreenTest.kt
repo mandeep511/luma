@@ -315,6 +315,34 @@ class AllScreenTest {
     }
 
     @Test
+    fun theSelectionBarOpensASingleSelectedPhotoInTheViewer() {
+        val selection = SelectionState()
+        var opened: MediaId? = null
+        val vm = show(selection = selection, onOpenMediaInSelection = { opened = it })
+        val first = requireNotNull(vm.window.peek(0)).id
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.waitForIdle()
+        // Density-independent reachability: the bar's Open exists even where a tile has no
+        // expand disc (dense grids), and it is the leading action.
+        rule.onNodeWithText("Open").assertExists().performClick()
+        rule.runOnIdle {
+            assertEquals(first, opened)
+            assertTrue(selection.active)
+            assertTrue("the viewer keeps selection mode alive for Back", selection.sticky)
+        }
+
+        // Two selected photos take the batch path: Open is not a batch action.
+        rule.runOnIdle {
+            selection.start(first.value)
+            selection.set(requireNotNull(vm.window.peek(1)).id.value, true)
+        }
+        rule.waitForIdle()
+        assertEquals(2, selection.count)
+        rule.onNodeWithText("Open").assertDoesNotExist()
+    }
+
+    @Test
     fun moreSettingsDismissesViewOptionsAndInvokesCaller() {
         var opened = 0
         show(onMoreSettings = { opened++ })

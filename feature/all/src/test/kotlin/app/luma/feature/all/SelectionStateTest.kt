@@ -3,6 +3,7 @@ package app.luma.feature.all
 import androidx.compose.runtime.saveable.SaverScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,6 +12,24 @@ import org.junit.Test
  * survives process recreation. No Android or Compose UI is involved.
  */
 class SelectionStateTest {
+    @Test
+    fun onlySelectedNamesTheOneExplicitSelection() {
+        val selection = SelectionState()
+        assertNull(selection.onlySelected())
+        selection.start(41)
+        assertEquals(41L, selection.onlySelected())
+        selection.set(7, true)
+        assertNull(
+            "two selected photos are a batch, not a single current photo",
+            selection.onlySelected(),
+        )
+        selection.selectAll()
+        assertNull(
+            "inverted select-all cannot name its survivor without resolving the snapshot",
+            selection.onlySelected(),
+        )
+    }
+
     @Test
     fun selectionIsStableByMediaIdAndTogglingDoesNotDuplicateIds() {
         val selection = SelectionState()

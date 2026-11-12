@@ -543,6 +543,16 @@ fun AllScreen(
         } else if (selection.active) {
             SelectionChrome(
                 selection = selection,
+                // The always-available way into the selection viewer, independent of cell density.
+                // Same contract as the tile's expand affordance: the viewer keeps selection mode
+                // alive whatever happens inside it, so Back lands on a grid still selecting.
+                onOpen =
+                    if (onOpenMediaInSelection != null) {
+                        { id ->
+                            selection.makeSticky()
+                            currentOpenInSelection?.invoke(MediaId(id))
+                        }
+                    } else null,
                 onShare = {
                     scope.launch {
                         val uris = vm.shareUris(selection.explicitIds())
@@ -651,26 +661,44 @@ private fun TitleBlock(
 @Composable
 private fun BoxScope.SelectionChrome(
     selection: SelectionState,
+    onOpen: ((Long) -> Unit)?,
     onShare: () -> Unit,
     onTrash: () -> Unit,
     trashEnabled: () -> Boolean,
 ) {
     val canAct = selection.count > 0
+    // Exactly one explicitly selected photo: the bar offers a full-size Open next to Share and
+    // Trash. This is the path that works in every density; the tile affordance is only a bonus in
+    // cells large enough to carry a second target. Null on picker tasks (no viewer).
+    val openId = if (canAct) onOpen?.let { selection.onlySelected() } else null
     LumaActionBar(
         modifier =
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
     ) {
+        if (openId != null && onOpen != null) {
+            LumaToolbarAction(
+                icon = LumaIcons.FitScreen,
+                label = stringResource(R.string.all_open),
+                onClick = { onOpen(openId) },
+                // Equal shares keep three actions (Open / Share / Trash) inside a 360dp bar at
+                // font scale 2.0; labels ellipsize rather than clip, and the 64dp min height
+                // keeps every target above 48dp.
+                modifier = Modifier.weight(1f),
+            )
+        }
         LumaToolbarAction(
             icon = LumaIcons.Share,
             label = stringResource(R.string.all_share),
             onClick = onShare,
             enabled = canAct && !selection.allSelected,
+            modifier = Modifier.weight(1f),
         )
         LumaToolbarAction(
             icon = LumaIcons.Trash,
             label = stringResource(R.string.all_trash),
             onClick = onTrash,
             enabled = canAct && trashEnabled(),
+            modifier = Modifier.weight(1f),
         )
     }
 }
