@@ -59,8 +59,9 @@ class LumaThumbnailPipeline(
         val cached = memory[key] ?: return null
         val wanted = ThumbnailSizes.bucketFor(maxOf(widthPx, heightPx))
         // Anything at least half the wanted size beats a placeholder (density changes, viewer
-        // return); the caller upgrades with load() when it is not sharp enough.
-        return if (cached.width * 2 >= wanted) cached else null
+        // return); the caller upgrades with load() when it is not sharp enough. The short side is
+        // the meaningful measure: the grid crops a square out of the frame.
+        return if (ThumbnailSizes.shortSide(cached) * 2 >= wanted) cached else null
     }
 
     override suspend fun load(request: ThumbnailRequest): ThumbnailResult {
@@ -133,7 +134,7 @@ class LumaThumbnailPipeline(
     private suspend fun produce(work: Work, uri: String): ThumbnailResult {
         // Another request may have produced a sharp enough copy while this one queued.
         memory[work.key]?.let {
-            if (it.width >= work.sizePx) return ThumbnailResult.Ready(it, true)
+            if (ThumbnailSizes.shortSide(it) >= work.sizePx) return ThumbnailResult.Ready(it, true)
         }
         val name = ThumbnailDiskCache.nameFor(work.key, work.sizePx)
         disk?.lookup(name)?.let { file ->
@@ -177,7 +178,11 @@ class LumaThumbnailPipeline(
     private fun remember(key: ThumbnailKey, bitmap: Bitmap) =
         traceSection("Thumb.cachePut") {
             val existing = memory[key]
-            if (existing == null || existing.width <= bitmap.width) memory.put(key, bitmap)
+            if (
+                existing == null ||
+                    ThumbnailSizes.shortSide(existing) <= ThumbnailSizes.shortSide(bitmap)
+            )
+                memory.put(key, bitmap)
         }
 
     private companion object {

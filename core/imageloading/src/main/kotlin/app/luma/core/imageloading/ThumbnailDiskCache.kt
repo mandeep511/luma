@@ -130,6 +130,14 @@ class ThumbnailDiskCache(private val directory: File, private val maxBytes: Long
     }
 
     companion object {
+        /**
+         * Bumped when the stored bitmap's shape changes. v2 keeps the whole frame (aspect ratio
+         * preserved); v1 entries were centre-cropped squares, and decoding one as a whole frame
+         * would stretch the wrong content. A new tag simply stops looking them up, so old files age
+         * out of the LRU instead of being misread.
+         */
+        private const val FORMAT = 2
+
         /** Stable file name for a key at a size bucket (64-bit mix, hex). */
         fun nameFor(key: ThumbnailKey, sizePx: Int): String {
             var h = 0x9E3779B97F4A7C15uL.toLong()
@@ -142,7 +150,8 @@ class ThumbnailDiskCache(private val directory: File, private val maxBytes: Long
             mix(key.rotationDegrees.toLong())
             mix(key.recipeHash)
             mix(sizePx.toLong())
-            return java.lang.Long.toHexString(h) + "_" + sizePx
+            mix(FORMAT.toLong())
+            return java.lang.Long.toHexString(h) + "_" + sizePx + "_f" + FORMAT
         }
     }
 }

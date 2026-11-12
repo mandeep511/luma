@@ -94,7 +94,13 @@ object ThumbnailSizes {
     fun bucketFor(px: Int): Int =
         (((px.coerceAtLeast(1) + STEP - 1) / STEP) * STEP).coerceAtMost(MAX)
 
+    /**
+     * The side that carries the grid's centre crop: a stored frame is sized by its short side
+     * ([ThumbnailFrame]), so this is its effective resolution for a square cell.
+     */
+    fun shortSide(bitmap: Bitmap): Int = minOf(bitmap.width, bitmap.height)
+
     /** True when [bitmap] is sharp enough for a cell of [px] (no upgrade load needed). */
     fun isSharpEnough(bitmap: Bitmap, px: Int): Boolean =
-        minOf(bitmap.width, bitmap.height) >= bucketFor(px) - STEP / 2
+        shortSide(bitmap) >= bucketFor(px) - STEP / 2
 }

@@ -30,7 +30,6 @@ import app.luma.core.model.MediaItem
 import app.luma.designsystem.theme.LumaEasing
 import app.luma.feature.viewer.zoom.ViewerZoomReadout
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -42,14 +41,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
 /**
- * One photo, progressively: the grid's square thumbnail, then a screen-resolution preview that
- * develops over it (opacity only), then region tiles while zoomed.
+ * One photo, progressively: the grid's thumbnail, then a screen-resolution preview that develops
+ * over it (opacity only), then region tiles while zoomed.
  *
- * The thumbnail is a centre crop (`ThumbnailDecoder` stores an exact square), so it is drawn at
- * its true crop: the centred square of the contain-fitted box that the preview maps it to, pixel
- * for pixel. The bands outside that square are not in the bitmap and stay canvas until the preview
- * arrives; inventing them (stretching the outermost strip) shows the wrong content and reads as a
- * blurred band that snaps when the preview lands.
+ * The thumbnail is the **whole frame** (the grid centre-crops it into its square cell), so it is
+ * drawn at the same contain-fitted rect as the preview: the first frame already shows this photo at
+ * its final geometry, only softer, and the develop is a focus pull rather than a jump from a crop.
  *
  * The caller sizes this to the image's fit rect and applies zoom and dismiss transforms with a
  * graphicsLayer around it; this fills its bounds in content coordinates, so tiles magnify with the
@@ -135,7 +132,7 @@ private class ViewerPhotoNode(
 
     private val tiles = TileLayer { if (isAttached) invalidateDraw() }
 
-    /** Reused output of [ThumbPlacement.squareIn] (draw must not allocate). */
+    /** Reused output of [ThumbPlacement.frameIn] (draw must not allocate). */
     private val thumbBounds = FloatArray(4)
 
     override fun onAttach() {
@@ -268,20 +265,24 @@ private class ViewerPhotoNode(
     }
 
     /**
-     * The thumbnail's true centre square, at the same scale and position the preview maps it to.
-     * Nothing is drawn in the bands outside it: the square crop holds no pixels there, and a
-     * stretched or blurred fill would be wrong content that changes the moment the preview lands.
+     * The thumbnail is the whole frame, drawn contain-fitted in the same box the preview fills.
+     * Normally that is the box itself (both carry the photo's aspect); a stored frame whose aspect
+     * disagrees is letterboxed rather than stretched, and the preview develops over the same rect.
      */
     private fun DrawScope.drawThumb(img: ImageBitmap) {
-        val ts = min(img.width, img.height)
-        ThumbPlacement.squareIn(size.width, size.height, thumbBounds)
-        val side = (thumbBounds[2] - thumbBounds[0]).roundToInt().coerceAtLeast(1)
+        ThumbPlacement.frameIn(
+            size.width,
+            size.height,
+            img.width.toFloat(),
+            img.height.toFloat(),
+            thumbBounds,
+        )
+        val w = (thumbBounds[2] - thumbBounds[0]).roundToInt().coerceAtLeast(1)
+        val h = (thumbBounds[3] - thumbBounds[1]).roundToInt().coerceAtLeast(1)
         drawImage(
             img,
-            srcOffset = IntOffset((img.width - ts) / 2, (img.height - ts) / 2),
-            srcSize = IntSize(ts, ts),
             dstOffset = IntOffset(thumbBounds[0].roundToInt(), thumbBounds[1].roundToInt()),
-            dstSize = IntSize(side, side),
+            dstSize = IntSize(w, h),
             filterQuality = FilterQuality.Low,
         )
     }

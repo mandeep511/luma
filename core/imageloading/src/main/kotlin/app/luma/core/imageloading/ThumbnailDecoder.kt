@@ -31,10 +31,13 @@ class ThumbnailDecodeException(
  * A finished thumbnail: [display] goes to the memory cache and the screen; [scratch] (a pooled
  * software copy of the same pixels, or null) can be encoded for the disk cache and must then be
  * handed back with [ThumbnailDecoder.release].
+ *
+ * The bitmap keeps the source's aspect ratio (see [ThumbnailFrame]): the grid centre-crops it into
+ * its square cell, and the viewer draws the whole frame as the placeholder for the same photo.
  */
 class DecodedThumbnail(val display: Bitmap, val scratch: Bitmap?)
 
-/** Turns a source URI or a cached file into a centre-cropped square thumbnail of a given size. */
+/** Turns a source URI or a cached file into a whole-frame thumbnail of a given short side. */
 interface ThumbnailDecoder {
     suspend fun decode(uri: String, sizePx: Int): DecodedThumbnail
 
@@ -52,10 +55,10 @@ interface ThumbnailDecoder {
  *
  * - **Source:** `ContentResolver.loadThumbnail`, which uses MediaStore's own thumbnail cache, works
  *   for photos and videos alike (poster frame), honours EXIF orientation and is cancellable through
- *   its `CancellationSignal`. It is asked for twice the cell size so the short side of a landscape
- *   or portrait image still covers the square, then centre-cropped into the cell size exactly: the
- *   cached bitmap holds no pixels that are never shown.
- * - **Pooled scratch:** crops and disk decodes land in recycled software bitmaps (`inBitmap`), so
+ *   its `CancellationSignal`. It is asked for twice the cell size, then the **whole frame** is
+ *   scaled so its short side is the cell size ([ThumbnailFrame]): the grid's centre crop is exactly
+ *   as sharp as the old square crop, and the viewer gets the full picture for its placeholder.
+ * - **Pooled scratch:** resizes and disk decodes land in recycled software bitmaps (`inBitmap`), so
  *   steady-state scrolling allocates no pixel memory on the Java/native heap for intermediates.
  * - **Hardware display copies:** the scratch is uploaded once, on this decode thread, into a
  *   `HARDWARE` bitmap for display. Drawing it never triggers a texture upload on the RenderThread
@@ -65,14 +68,14 @@ interface ThumbnailDecoder {
  */
 class PlatformThumbnailDecoder(context: Context, private val pool: BitmapPool) : ThumbnailDecoder {
     private val resolver: ContentResolver = context.contentResolver
-    private val cropPaint =
+    private val framePaint =
         object : ThreadLocal<Paint>() {
             override fun initialValue() = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         }
 
     override suspend fun decode(uri: String, sizePx: Int): DecodedThumbnail {
         if (uri.startsWith(SYNTHETIC_PREFIX)) {
-            val scratch = pool.acquire(sizePx)
+            val scratch = pool.acquire(sizePx, sizePx)
             traceSection("Thumb.synthetic") { SyntheticThumbnails.paint(uri, scratch) }
             return finish(scratch)
         }
@@ -105,15 +108,26 @@ class PlatformThumbnailDecoder(context: Context, private val pool: BitmapPool) :
             if (raw.config == Bitmap.Config.HARDWARE) {
                 raw.copy(Bitmap.Config.ARGB_8888, false).also { raw.recycle() }
             } else raw
-        val scratch = pool.acquire(sizePx)
-        traceSection("Thumb.crop") { cropInto(source, scratch) }
+        val size = ThumbnailFrame.sizeFor(source.width, source.height, sizePx)
+        val scratch = pool.acquire(size.width, size.height)
+        traceSection("Thumb.fit") { fitInto(source, scratch) }
         source.recycle()
         return finish(scratch)
     }
 
     override fun decodeFile(file: File, sizePx: Int): DecodedThumbnail? =
         traceSection("Thumb.decodeDisk") {
-            val scratch = pool.acquire(sizePx)
+            // The stored frame's aspect is the source's, so the target size is read from the file
+            // header first: decoding straight into an exact-size pooled bitmap keeps the cache
+            // allocation-free, and a mismatched file is a miss rather than a distorted frame.
+            val bounds =
+                BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+            BitmapFactory.decodeFile(file.path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@traceSection null
+            val size = ThumbnailFrame.sizeFor(bounds.outWidth, bounds.outHeight, sizePx)
+            val scratch = pool.acquire(size.width, size.height)
             val options =
                 BitmapFactory.Options().apply {
                     inMutable = true
@@ -126,7 +140,7 @@ class PlatformThumbnailDecoder(context: Context, private val pool: BitmapPool) :
                 } catch (_: IllegalArgumentException) {
                     null // inBitmap mismatch: treat as a miss and re-create the entry
                 }
-            if (decoded == null || decoded.width != sizePx || decoded.height != sizePx) {
+            if (decoded == null || decoded.width != size.width || decoded.height != size.height) {
                 pool.release(scratch)
                 null
             } else {
@@ -148,17 +162,9 @@ class PlatformThumbnailDecoder(context: Context, private val pool: BitmapPool) :
         else DecodedThumbnail(scratch, null) // keep the software bitmap; it leaves the pool
     }
 
-    private fun cropInto(src: Bitmap, dst: Bitmap) {
-        val side = minOf(src.width, src.height)
-        val left = (src.width - side) / 2
-        val top = (src.height - side) / 2
-        Canvas(dst)
-            .drawBitmap(
-                src,
-                Rect(left, top, left + side, top + side),
-                Rect(0, 0, dst.width, dst.height),
-                cropPaint.get(),
-            )
+    /** Scales the whole source into the destination (aspect is preserved by its size). */
+    private fun fitInto(src: Bitmap, dst: Bitmap) {
+        Canvas(dst).drawBitmap(src, null, Rect(0, 0, dst.width, dst.height), framePaint.get())
     }
 
     private companion object {
@@ -168,31 +174,36 @@ class PlatformThumbnailDecoder(context: Context, private val pool: BitmapPool) :
 }
 
 /**
- * Reusable square ARGB_8888 software bitmaps by size, bounded in bytes. Only decode intermediates
+ * Reusable ARGB_8888 software bitmaps by exact size, bounded in bytes. Only decode intermediates
  * come from here; display bitmaps never do (they may still be on screen).
  */
 class BitmapPool(private val maxBytes: Long) {
-    private val free = android.util.SparseArray<ArrayDeque<Bitmap>>()
+    private val free = HashMap<Long, ArrayDeque<Bitmap>>()
     private var bytes = 0L
 
-    fun acquire(sizePx: Int): Bitmap {
+    fun acquire(width: Int, height: Int): Bitmap {
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
+        val key = key(w, h)
         synchronized(this) {
-            val b = free[sizePx]?.removeLastOrNull()
+            val b = free[key]?.removeLastOrNull()
             if (b != null) {
                 bytes -= b.allocationByteCount
                 b.eraseColor(0)
                 return b
             }
         }
-        return Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     }
+
+    fun acquire(sizePx: Int): Bitmap = acquire(sizePx, sizePx)
 
     fun release(bitmap: Bitmap) {
         if (!bitmap.isMutable || bitmap.config != Bitmap.Config.ARGB_8888) return
+        val key = key(bitmap.width, bitmap.height)
         synchronized(this) {
             if (bytes + bitmap.allocationByteCount > maxBytes) return
-            (free[bitmap.width] ?: ArrayDeque<Bitmap>().also { free.put(bitmap.width, it) })
-                .addLast(bitmap)
+            (free[key] ?: ArrayDeque<Bitmap>().also { free[key] = it }).addLast(bitmap)
             bytes += bitmap.allocationByteCount
         }
     }
@@ -202,6 +213,9 @@ class BitmapPool(private val maxBytes: Long) {
             free.clear()
             bytes = 0
         }
+
+    private fun key(width: Int, height: Int): Long =
+        (width.toLong() shl 32) or (height.toLong() and 0xFFFF_FFFFL)
 }
 
 /**
