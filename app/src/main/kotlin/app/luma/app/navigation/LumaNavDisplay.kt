@@ -851,6 +851,9 @@ fun LumaNavDisplay(
                                         openTrash = { backStack.add(RecentlyDeletedRoute) },
                                         connectFolder = { folderPicker.launch(null) },
                                         openRecovery = { backStack.add(SourcesRoute) },
+                                        refreshPhotoAccess = {
+                                            app.graph.librarySync.refreshAccess()
+                                        },
                                     )
                                 }
                             SettingsScreen(

@@ -14,4 +14,6 @@ data class SettingsLibraryActions(
     val openTrash: () -> Unit,
     val connectFolder: () -> Unit,
     val openRecovery: () -> Unit,
+    /** Re-reads the media grant after Android settings; the facts flow updates the row. */
+    val refreshPhotoAccess: () -> Unit = {},
 )

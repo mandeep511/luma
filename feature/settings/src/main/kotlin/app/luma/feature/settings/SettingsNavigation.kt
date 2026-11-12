@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.preferences.SettingsRegistry
@@ -92,6 +93,11 @@ fun SettingsScreen(
 ) {
     val controller = viewModel.controller(route)
     if (library != null) controller.library = library
+    // Android's permission can change while Settings is backgrounded (the app-settings round trip).
+    LifecycleResumeEffect(library) {
+        (library ?: controller.library).refreshPhotoAccess()
+        onPauseOrDispose {}
+    }
     SettingsContent(controller, onBack)
 }
 
