@@ -27,12 +27,13 @@ Walk the person's actual task before coding: what are they trying to do, where w
 - Checkout: `C:/Projects/android-stuff/gallery-app/app`. Current device: **Pixel 9, Android API
   37, arm64-v8a**, 23,516-photo library, package `app.luma.gallery.debug`. Earlier evidence is a
   Pixel 11 Pro with 13,779 photos; it disconnected during the follow-up pass.
-- Source: **`HEAD 2e02172`** (`fix(ai): keep indexing alive and make analysis useful`) **plus a
-  large uncommitted set (~80 paths — 80 when this pass started; the shared tree keeps growing)**.
-  The AI wave is committed in `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI), `6d1a227`
-  (model management) and `2e02172`; docs `3ca9de5`; the saved integration baseline through
-  `1a1d500`. **Any document that still says HEAD `9c92389` is stale.**
-- **Uncommitted, code + tests only (no device run for these slices):**
+- Source: **`HEAD faad4c6`** (`feat: real AI robustness, gallery primitives and emulator-walk
+  polish`), 164 paths, clean working tree (only the git-ignored `validation/` evidence is outside
+  it). The AI wave is committed in `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI),
+  `6d1a227` (model management), `2e02172` (indexing/notification/documents/people robustness) and
+  `faad4c6`; docs `3ca9de5`; the saved integration baseline through `1a1d500`. **Any document that
+  still says HEAD `9c92389` or `2e02172` is stale.**
+- **Committed, code + tests (device evidence for the freeze fix only; the rest is unit/emulator):**
   - All multi-select trash: confirmation, `TrashRepository`, Undo and the Recently Deleted entry
     (`AllTrash.kt`, `AllTrashControllerTest`, `SelectionStateTest`, extended `AllScreenTest`).
   - Viewer open-flash root-cause fix: the placeholder is the true centre-crop square

@@ -11,19 +11,21 @@ preserve chronological U01–U36 provenance.
 
 ### Source and working tree
 
-`HEAD` is **`2e02172`** (`fix(ai): keep indexing alive and make analysis useful`), on top of the
-documentation commit `3ca9de5`. The AI wave is committed in `e1ad1f2` (runtime/models), `d1bf179`
-(catalog/search/UI), `6d1a227` (model management) and `2e02172`; the saved integration baseline is
-committed through `1a1d500`, with feature groups `48349ce` (Settings AI), `7817241` (Collections),
-`beab4ed` (People Undo) and `9c92389` (Viewer understanding). **Documents that still say HEAD
-`9c92389` are stale.**
+`HEAD` is **`faad4c6`** (`feat: real AI robustness, gallery primitives and emulator-walk polish`),
+on top of the documentation commit `3ca9de5`. The AI wave is committed in `e1ad1f2`
+(runtime/models), `d1bf179` (catalog/search/UI), `6d1a227` (model management), `2e02172`
+(indexing/notification/documents/people robustness) and `faad4c6`; the saved integration baseline
+is committed through `1a1d500`, with feature groups `48349ce` (Settings AI), `7817241`
+(Collections), `beab4ed` (People Undo) and `9c92389` (Viewer understanding). **Documents that still
+say HEAD `9c92389` or `2e02172` are stale.**
 
-On top of `2e02172` the working tree holds a large uncommitted set (~80 paths when this pass
-started: 49 modified, 31 untracked; the shared tree keeps growing): the All trash slice, the
-Viewer open-flash fix, the video editor, Documents classifier v4, the ArcFace RGB change, the People
-merge fix, background-indexing and binder-backoff changes, the GPU vision path, plus their feature
-docs and new development reports. None of it is committed, and none of the new UI slices has an
-unlocked device run.
+`faad4c6` contains the All trash slice, the Viewer open-flash fix, the video editor, Documents
+classifier v4, the ArcFace RGB change, the People merge fix, background-indexing/binder-backoff and
+the foreground-service freeze fix, the GPU vision path, and the emulator-walk fixes (theme setting,
+coverage copy, ghost tiles, Storage arithmetic, viewer/folders clipping), plus their feature docs
+and new development reports. The working tree is clean apart from git-ignored `validation/`
+evidence. Device evidence exists for the freeze fix; the remaining UI slices have emulator or unit
+evidence, not an unlocked physical-device walk.
 
 ### Verified on device
 
@@ -110,14 +112,12 @@ The original “every corner” browsing goal means all accessible MediaStore me
 
 ## Saved source versus committed source
 
-`HEAD` is `2e02172`. A documentation commit after it does not advance application source. Run
-`git rev-parse HEAD` for the current checkout identity. On top of `2e02172` sits a large uncommitted
-set (~80 paths when this pass started: 49 modified, 31 untracked; other agents are still writing):
-the trash slice, Viewer fix, video editor, documents v4, ArcFace RGB bump, People merge fix,
-background-indexing/binder changes, GPU vision path and their docs. HEAD alone does not reproduce
-the current working tree or the latest device build, and the working tree has no clean
-full-suite/lint qualification. Preserve it: do not reset, clean, bulk-stage or treat all dirty paths
-as one feature.
+`HEAD` is `faad4c6` and the working tree is clean apart from the git-ignored `validation/` evidence.
+Run `git rev-parse HEAD` for the current checkout identity. The trash slice, Viewer fix, video
+editor, documents v4, ArcFace RGB bump, People merge fix, background-indexing/binder changes, the
+foreground-service freeze fix, the GPU vision path and the emulator-walk fixes are all committed.
+`faad4c6` has no full-suite/lint/benchmark qualification and no complete physical-device walk; do not
+treat the commit as "verified" beyond what the verification ledger records.
 
 Recent bounded committed closures: `2e02172` (indexing/notification/documents/people robustness),
 `6d1a227` (model management), `d1bf179` (catalog/search/UI), `e1ad1f2` (OCR/objects/faces),
