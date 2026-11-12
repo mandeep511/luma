@@ -269,6 +269,31 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
         apply(w, correction)
     }
 
+    override suspend fun tagNewPerson(
+        mediaId: MediaId,
+        box: NormBox,
+        name: String?,
+    ): Outcome<UndoToken> = mutate { w ->
+        val personId = ids.getAndIncrement()
+        val faceId = ids.getAndIncrement()
+        val rec = PersonRec(personId, name?.trim()?.takeIf { it.isNotEmpty() }, faceId)
+        val face =
+            Face(
+                id = FaceId(faceId),
+                mediaId = mediaId,
+                box = box,
+                quality = null,
+                personId = PersonId(personId),
+                clusterId = null,
+                assignment = FaceAssignment.ManualTag,
+            )
+        Change(
+            w.copy(people = w.people + (personId to rec), faces = w.faces + (faceId to face)),
+            people = setOf(personId),
+            faces = setOf(faceId),
+        )
+    }
+
     override suspend fun undo(token: UndoToken): Outcome<Unit> =
         withContext(Dispatchers.Default) {
             synchronized(lock) {

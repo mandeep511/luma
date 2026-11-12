@@ -1,5 +1,6 @@
 package app.luma.feature.people.model
 
+import app.luma.core.common.Outcome
 import app.luma.core.data.api.PeopleRepository
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.Person
@@ -68,7 +69,14 @@ class PeopleRootModel(
 
     fun turnOn() = commands.launch { repo.setConsent(FaceGroupingConsent.Granted) }
 
-    fun notNow() = commands.launch { repo.setConsent(FaceGroupingConsent.Declined) }
+    fun notNow() = commands.launch { notNowAwait() }
+
+    /**
+     * Decline and suspend until the choice is durable. The gate may pop straight afterwards, so the
+     * caller must not let the entry's `viewModelScope` cancel the write.
+     */
+    suspend fun notNowAwait(): Boolean =
+        repo.setConsent(FaceGroupingConsent.Declined) is Outcome.Success
 
     /** Off keeps groups and names; [deleteData] also purges vectors, clusters and names. */
     fun turnOff(deleteData: Boolean) = commands.launch {

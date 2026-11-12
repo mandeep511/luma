@@ -1,5 +1,6 @@
 package app.luma.feature.people.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +28,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,6 +44,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -47,17 +53,20 @@ import app.luma.core.model.NormBox
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaTextField
 import app.luma.designsystem.component.LumaTopAppBar
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.people.R
 import app.luma.feature.people.data.FaceImageLoader
+import app.luma.feature.people.model.NameRules
 import app.luma.feature.people.model.PersonCard
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.launch
 
 /**
  * Manual tag for a face the detector missed (research: "the missing person repair"): the photo, a
@@ -73,7 +82,9 @@ internal fun TagFaceContent(
     uriResolved: Boolean,
     people: ImmutableList<PersonCard>,
     images: FaceImageLoader,
-    onTag: (NormBox, PersonCard) -> Unit,
+    onTag: suspend (NormBox, PersonCard) -> Boolean,
+    onTagNewPerson: suspend (NormBox, String) -> Boolean,
+    onDone: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -90,11 +101,46 @@ internal fun TagFaceContent(
     val cy = rememberSaveable { mutableFloatStateOf(0.4f) }
     val side = rememberSaveable { mutableFloatStateOf(0.28f) }
     var chosen by rememberSaveable { mutableLongStateOf(NO_ID) }
+    var newName by rememberSaveable { mutableStateOf("") }
+    var busy by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // A write owns the screen until it commits; Back cannot cancel it mid-flight.
+    BackHandler(enabled = busy) {}
+
+    val creating = chosen == CREATE_ID
+    val cleanName = NameRules.clean(newName)
+    val target = people.firstOrNull { it.key == chosen }
+    val canTag =
+        bitmap != null &&
+            !busy &&
+            ((creating && cleanName != null) || (!creating && target != null))
+    val confirm: () -> Unit = click@{
+        if (!canTag) return@click
+        val img = bitmap ?: return@click
+        val box = frameBox(cx.floatValue, cy.floatValue, side.floatValue, img.width, img.height)
+        busy = true
+        scope.launch {
+            completeTag(
+                write = {
+                    if (creating) {
+                        val name = cleanName
+                        if (name == null) false else onTagNewPerson(box, name)
+                    } else {
+                        val person = target
+                        if (person == null) false else onTag(box, person)
+                    }
+                }
+            ) {
+                onDone()
+            }
+            busy = false
+        }
+    }
 
     Column(modifier.fillMaxSize()) {
         LumaTopAppBar(
             title = stringResource(R.string.people_tag_title),
-            onBack = onBack,
+            onBack = { if (!busy) onBack() },
             backContentDescription = stringResource(R.string.people_back),
         )
         if (uriResolved && (uri == null || failed)) {
@@ -132,29 +178,43 @@ internal fun TagFaceContent(
                         size = 80.dp,
                     )
                 }
+                // The empty People state has no one to pick: naming a face creates the first
+                // person instead of leaving the confirm button permanently disabled.
+                CreatePersonAvatar(
+                    onClick = { chosen = CREATE_ID },
+                    size = 80.dp,
+                )
+            }
+            if (creating) {
+                Spacer(Modifier.height(16.dp))
+                LumaTextField(
+                    value = newName,
+                    onValueChange = { if (NameRules.accepts(it)) newName = it },
+                    label = stringResource(R.string.people_name_label),
+                    helper = stringResource(R.string.people_tag_create_helper),
+                    enabled = !busy,
+                    keyboardOptions =
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Done,
+                        ),
+                    keyboardActions = KeyboardActions(onDone = { confirm() }),
+                    notchColor = LumaTheme.colors.canvas,
+                )
             }
             Spacer(Modifier.height(16.dp))
-            val target = people.firstOrNull { it.key == chosen }
-            val name = target?.name
             LumaButton(
-                if (name != null) stringResource(R.string.people_tag_confirm, name)
-                else stringResource(R.string.people_tag_confirm_unnamed),
-                onClick = click@{
-                        val img = bitmap ?: return@click
-                        val person = target ?: return@click
-                        onTag(
-                            frameBox(
-                                cx.floatValue,
-                                cy.floatValue,
-                                side.floatValue,
-                                img.width,
-                                img.height,
-                            ),
-                            person,
-                        )
-                    },
-                enabled = target != null && bitmap != null,
-                leadingIcon = LumaIcons.Person,
+                when {
+                    creating && cleanName != null ->
+                        stringResource(R.string.people_tag_confirm_create, cleanName)
+                    creating -> stringResource(R.string.people_tag_confirm_create_empty)
+                    target?.name != null ->
+                        stringResource(R.string.people_tag_confirm, target.name!!)
+                    else -> stringResource(R.string.people_tag_confirm_unnamed)
+                },
+                onClick = confirm,
+                enabled = canTag,
+                leadingIcon = if (creating) LumaIcons.PersonAdd else LumaIcons.Person,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(24.dp))
@@ -274,3 +334,17 @@ internal fun frameBox(cx: Float, cy: Float, side: Float, imgW: Int, imgH: Int): 
 
 private const val MIN_SIDE = 0.06f
 private const val MAX_SIDE = 0.9f
+
+/** Chosen value for the "create person" target (no person id yet). */
+private const val CREATE_ID = Long.MIN_VALUE + 1L
+
+/**
+ * Runs [write] first and [done] only after it succeeds. The tag entry is popped by [done], so a
+ * fire-and-forget write would be cancelled with the entry's ViewModel; this is the ordering the
+ * screen and its test hold to.
+ */
+internal suspend fun completeTag(write: suspend () -> Boolean, done: () -> Unit): Boolean {
+    val ok = write()
+    if (ok) done()
+    return ok
+}

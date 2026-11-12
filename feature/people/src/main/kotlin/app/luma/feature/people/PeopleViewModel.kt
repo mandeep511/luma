@@ -82,14 +82,18 @@ class PeopleViewModel(
 
     /**
      * Manual tag for a face the detector missed ("Added by you"; clustering never overwrites it).
+     * Suspends until the correction commits, so the tag entry can pop only after the write.
      */
-    fun tag(mediaId: MediaId, box: NormBox, person: PersonCard) = commands.launch {
+    suspend fun tagNow(mediaId: MediaId, box: NormBox, person: PersonCard): Boolean =
         commands.correct(
             PersonCorrection.Tag(mediaId, box, person.id),
             MessageKind.Tagged,
             person.name,
-        )
-    }
+        ) != null
+
+    /** "Name a face" from the empty state: create the person and tag the face in one correction. */
+    suspend fun tagNewPersonNow(mediaId: MediaId, box: NormBox, name: String): Boolean =
+        commands.tagNewPerson(mediaId, box, name)
 
     override fun onCleared() {
         details.values.forEach { it.close() }

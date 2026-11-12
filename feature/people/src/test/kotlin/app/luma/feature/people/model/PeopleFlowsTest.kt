@@ -6,6 +6,7 @@ import app.luma.core.model.FaceAssignment
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FaceId
 import app.luma.core.model.MediaId
+import app.luma.core.model.NormBox
 import app.luma.core.model.Person
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
@@ -171,6 +172,24 @@ class PeopleFlowsTest {
         assertEquals(5, list.people.size)
         assertEquals(listOf("Kabir"), list.hidden.map { it.name })
         assertEquals(4, root.reviewCount.await { it == 4 })
+    }
+
+    @Test
+    fun tagNewPersonCreatesThePersonAndTheObservationTogether() = runBlocking {
+        val media = MediaId(PeopleFixture.REVIEW_MEDIA[0])
+        val before = repo.observePeople().first().size
+        val box = NormBox(0.1f, 0.1f, 0.3f, 0.3f)
+        val t = (repo.tagNewPerson(media, box, "Nisha") as Outcome.Success).value
+
+        val nisha = repo.observePeople().first().single { it.name == "Nisha" }
+        assertEquals(1, nisha.photoCount)
+        assertEquals(before + 1, repo.observePeople().first().size)
+        val tagged = repo.observeFacesIn(media).first().single { it.personId == nisha.id }
+        assertEquals(FaceAssignment.ManualTag, tagged.assignment)
+        assertEquals(box, tagged.box)
+
+        repo.undo(t)
+        assertTrue(repo.observePeople().first().none { it.name == "Nisha" })
     }
 }
 

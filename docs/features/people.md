@@ -109,3 +109,28 @@ Not changed here, and why:
 - Manual tagging (`ui/TagFace.kt`) is drag-and-resize only; it needs an accessible move/resize alternative, which is a follow-up rather than a copy fix.
 
 Tests: `PeopleScreenshotTest` gains `people_review_new_face_*` (light/dark), which composes the no-suggestion review branch. Existing `PeopleFlowsTest` and `NameRulesTest` are unchanged. Device walk still needed for: merge glide + Undo, search focus/keyboard, hidden/unhide, and both themes on a real IME.
+
+## 13 November 2026 — create a person from "Name a face"; pop-safe writes (audit #3/#4)
+
+**"Name a face" can complete with no people yet.** `TagFaceContent` now renders a
+`CreatePersonAvatar` after the existing people. Choosing it reveals a name field; the primary
+button reads "Create {name} and tag" and calls `PeopleRepository.tagNewPerson(mediaId, box, name)`,
+which creates the person and inserts the manual observation in one transaction and returns one
+undo token. Assigning to an existing person is unchanged. `PeopleCommands.tagNewPerson` posts the
+same `Tagged` snackbar with `PeopleUndo.Tokens`, so Undo restores both the face and the person.
+
+The correction is a repository method, not a new `PersonCorrection` subtype: the viewer's exhaustive
+`when` over corrections is not ours to edit, and a repository method keeps the sealed contract
+stable.
+
+**A write is never cancelled by the pop that follows it.** The tag screen's confirm now runs
+`completeTag(write) { onDone() }`: the write suspends to completion first, then `onDone` pops. While
+it runs the button is disabled, the name field is disabled and `BackHandler` swallows Back, so the
+entry's `viewModelScope` cannot be destroyed mid-write. A failure leaves the screen open with the
+normal failure snackbar. `onNotNow` follows the same rule: `PeopleRootModel.notNowAwait()` completes
+the consent write before `onBack` and the root disables the button while it runs.
+
+Tests: `ui/TagWriteOrderTest` (done only after a successful write; skipped on failure) and
+`model/PeopleFlowsTest.tagNewPersonCreatesThePersonAndTheObservationTogether` (one person, one
+`ManualTag` face, exact Undo).
+

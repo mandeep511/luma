@@ -7,6 +7,7 @@ import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FaceId
 import app.luma.core.model.FaceReviewCandidate
 import app.luma.core.model.MediaId
+import app.luma.core.model.NormBox
 import app.luma.core.model.Person
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
@@ -65,6 +66,12 @@ interface PeopleRepository {
 
     /** Applies any correction (confirm, move, not-this-person, merge, split, tag...). */
     suspend fun correct(correction: PersonCorrection): Outcome<UndoToken>
+
+    /**
+     * Creates a person named [name] and records a manual tag of [box] in [mediaId] as one
+     * reversible operation ("Name a face" when there is no one to pick yet).
+     */
+    suspend fun tagNewPerson(mediaId: MediaId, box: NormBox, name: String?): Outcome<UndoToken>
 
     /** Restores the exact previous assignment. */
     suspend fun undo(token: UndoToken): Outcome<Unit>

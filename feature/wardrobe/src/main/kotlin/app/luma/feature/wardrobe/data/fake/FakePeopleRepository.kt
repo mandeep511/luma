@@ -109,6 +109,12 @@ class FakePeopleRepository(
     override suspend fun correct(correction: PersonCorrection): Outcome<UndoToken> =
         Outcome.Success(UndoToken(0))
 
+    override suspend fun tagNewPerson(
+        mediaId: MediaId,
+        box: app.luma.core.model.NormBox,
+        name: String?,
+    ): Outcome<UndoToken> = Outcome.Failure(LumaError.NotFound)
+
     override suspend fun undo(token: UndoToken): Outcome<Unit> = Outcome.Success(Unit)
 
     override suspend fun analyzeNow(mediaId: MediaId): Outcome<Unit> = Outcome.Success(Unit)

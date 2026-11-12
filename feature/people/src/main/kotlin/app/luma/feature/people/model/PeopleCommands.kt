@@ -3,6 +3,8 @@ package app.luma.feature.people.model
 import app.luma.core.common.LumaError
 import app.luma.core.common.Outcome
 import app.luma.core.data.api.PeopleRepository
+import app.luma.core.model.MediaId
+import app.luma.core.model.NormBox
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
 import app.luma.core.model.UndoToken
@@ -45,6 +47,29 @@ class PeopleCommands(private val repo: PeopleRepository, private val scope: Coro
             is Outcome.Failure -> {
                 fail(outcome.error)
                 null
+            }
+        }
+
+    /**
+     * Creates a person and tags one face as a single reversible action. Same Undo contract as every
+     * other correction: one snackbar with one token that restores both records.
+     */
+    suspend fun tagNewPerson(mediaId: MediaId, box: NormBox, name: String): Boolean =
+        when (val outcome = repo.tagNewPerson(mediaId, box, name)) {
+            is Outcome.Success -> {
+                post(
+                    PeopleMessage(
+                        MessageKind.Tagged,
+                        name,
+                        1,
+                        PeopleUndo.Tokens(listOf(outcome.value)),
+                    )
+                )
+                true
+            }
+            is Outcome.Failure -> {
+                fail(outcome.error)
+                false
             }
         }
 

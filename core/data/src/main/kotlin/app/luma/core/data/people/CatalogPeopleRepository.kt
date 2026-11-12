@@ -45,12 +45,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -297,6 +297,16 @@ class CatalogPeopleRepository(
     override suspend fun undo(token: UndoToken): Outcome<Unit> =
         withContext(io) { undo.undo(OWNER, token) }
 
+    override suspend fun tagNewPerson(
+        mediaId: MediaId,
+        box: NormBox,
+        name: String?,
+    ): Outcome<UndoToken> = mutate { tx ->
+        val media = db.mediaDao().byId(mediaId.value) ?: throw NotFound()
+        val person = tx.createPerson(name)
+        tx.insertFace(manualTag(media.id, box, person, media.sortTakenMillis))
+    }
+
     override suspend fun analyzeNow(mediaId: MediaId): Outcome<Unit> =
         withContext(io) {
             if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
@@ -330,8 +340,7 @@ class CatalogPeopleRepository(
         val sameMedia = dao.facesInMedia(batch.map { it.mediaId.value })
         val existing = (sameMedia + seeds).distinctBy { it.id }
         val constraints =
-            if (existing.isEmpty()) emptyList()
-            else dao.constraintsFor(existing.map { it.id })
+            if (existing.isEmpty()) emptyList() else dao.constraintsFor(existing.map { it.id })
         val keyless = batch.indices.filter { i -> batch[i].clusterKeys.all { it == null } }
         val clustered = batch.toMutableList()
         if (keyless.isNotEmpty()) {
@@ -475,9 +484,11 @@ class CatalogPeopleRepository(
         for (key in keys) {
             val c = clusterById(key) ?: continue
             val count = dao.clusterFaceCount(key)
-            val personId = c.personId ?: if (count >= MIN_CLUSTER_FACES) {
-                dao.insertPerson(newPerson(null, now))
-            } else null
+            val personId =
+                c.personId
+                    ?: if (count >= MIN_CLUSTER_FACES) {
+                        dao.insertPerson(newPerson(null, now))
+                    } else null
             if (personId != null) {
                 // Promote the earlier observations too. User decisions are never rewritten.
                 dao.assignUnconstrainedClusterFaces(key, personId)
@@ -486,7 +497,12 @@ class CatalogPeopleRepository(
             val reps = dao.clusterRepresentativeIds(key).joinToString(",")
             dao.upsertClusters(
                 listOf(
-                    c.copy(personId = personId, faceCount = count, representatives = reps, updatedAtMillis = now)
+                    c.copy(
+                        personId = personId,
+                        faceCount = count,
+                        representatives = reps,
+                        updatedAtMillis = now,
+                    )
                 )
             )
         }

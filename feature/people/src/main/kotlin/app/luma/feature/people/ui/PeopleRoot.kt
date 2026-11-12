@@ -44,7 +44,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.luma.core.model.FaceGroupingConsent
-import app.luma.designsystem.component.FrameShape
 import app.luma.designsystem.component.LumaBanner
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
@@ -88,7 +87,8 @@ internal class RootActions(
     val onOpenPerson: (PersonCard) -> Unit,
     val onReview: () -> Unit,
     val onTurnOn: () -> Unit,
-    val onNotNow: () -> Unit,
+    /** Suspends until the decline is durable; the caller launches it. */
+    val onNotNow: suspend () -> Unit,
     val onNameAFace: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onMerge: (from: List<PersonCard>, into: PersonCard) -> Unit,
@@ -133,6 +133,8 @@ internal fun PeopleRootContent(
     var mergeOpen by rememberSaveable { mutableStateOf(false) }
     var confirmOff by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    // "Not now" owns the gate until the consent write commits (the pop must not cancel it).
+    var notNowBusy by rememberSaveable { mutableStateOf(false) }
     // Merge motion (motion.md): covers being folded in, and the one receiving them.
     var absorbing by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var landing by remember { mutableLongStateOf(NO_ID) }
@@ -368,7 +370,15 @@ internal fun PeopleRootContent(
                                 {
                                     LumaButton(
                                         stringResource(R.string.people_not_now),
-                                        onClick = actions.onNotNow,
+                                        onClick = {
+                                            if (!notNowBusy)
+                                                scope.launch {
+                                                    notNowBusy = true
+                                                    actions.onNotNow()
+                                                    notNowBusy = false
+                                                }
+                                        },
+                                        enabled = !notNowBusy,
                                         style = LumaButtonStyle.Text,
                                     )
                                 }
@@ -667,8 +677,8 @@ private val SelectionSaver: Saver<PersistentSet<Long>, LongArray> =
 
 /**
  * Copy-only state material. Four blank cover frames read as "still loading" in the empty,
- * clustering and faces-off states (emulator walk, 12 November 2026); a state panel should look
- * like an answer, not a skeleton.
+ * clustering and faces-off states (emulator walk, 12 November 2026); a state panel should look like
+ * an answer, not a skeleton.
  */
 internal val CoverFrames: LumaStateMaterial = LumaStateMaterial.None
 

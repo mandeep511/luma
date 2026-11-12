@@ -170,8 +170,9 @@ fun PeopleScreen(
                         onReview = { openReview(PeopleReviewRoute.ALL_PEOPLE) },
                         onTurnOn = { vm.root.turnOn() },
                         onNotNow = {
-                            vm.root.notNow()
-                            onBack?.invoke()
+                            // Await the consent write: popping the entry cancels its scope, and
+                            // the gate would reappear on the next launch.
+                            if (vm.root.notNowAwait()) onBack?.invoke()
                         },
                         onNameAFace = onNameAFace,
                         onOpenSettings = onOpenSettings,
@@ -316,10 +317,9 @@ fun TagFaceScreen(
             uriResolved = resolved,
             people = list.people,
             images = viewModel.faces,
-            onTag = { box, person ->
-                viewModel.tag(mediaId, box, person)
-                onDone()
-            },
+            onTag = { box, person -> viewModel.tagNow(mediaId, box, person) },
+            onTagNewPerson = { box, name -> viewModel.tagNewPersonNow(mediaId, box, name) },
+            onDone = onDone,
             onBack = onDone,
         )
     }
