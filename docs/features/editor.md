@@ -55,6 +55,13 @@ VideoEditSession (immutable VideoEdit + bounded history) ──> VideoPlayerCont
   `updatePosition` (loop or pause at the out point), not by rebuilding a clipping configuration.
   Handle drags therefore never restart the decoder. The playhead is snapshot state read only in the
   timeline's draw; the elapsed text samples it at 4 Hz.
+- **Preview geometry:** the stage is whatever the layout gives it (a wide box above the controls on a
+  phone, a tall one beside the panel on a tablet). The clip is **letterboxed at its own aspect
+  ratio** inside it (`VideoPreviewMath.fitRect`, measured once per layout by `Modifier.mediaFit`),
+  never stretched to fill the box. `VideoSourceInfo` reports display dimensions (rotation already
+  applied); the poster and the first frame use the same rect, so the hand-off has nothing to jump
+  between. An unmeasured clip fills the stage instead of collapsing, and the play/pause/time chrome
+  lives inside the media rect.
 - **Trim state:** `VideoEdit` is immutable; `withStart`/`withEnd` clamp to `0..duration` and keep at
   least 200 ms (or the whole short clip). A handle drag previews without history, snaps to the
   measured nominal frame step on release, and commits one undo step. Mute, reset, suggestion and
@@ -92,6 +99,7 @@ VideoEditSession (immutable VideoEdit + bounded history) ──> VideoPlayerCont
 | Draft format with a shared markup node table | Size grows with markup, not markup × undo steps | Serialize `EditHistory` directly |
 | Video export is stream copy (no re-encode) | Fast, lossless, bounded memory, and honest about keyframe-aligned cuts; Media3 Transformer would add a transcode path and a new dependency | Pretending a frame-exact cut without re-encoding |
 | Video preview uses one ExoPlayer with a manual range loop | Handle drags never reload/reset the decoder; one codec total | Rebuilding a `ClippingConfiguration` on every trim change |
+| Video preview letterboxes at the clip's aspect | A fixed-ratio stage stretched portrait clips sideways (reported). Fit + centred matte is the only honest geometry for arbitrary clips | `fillMaxSize` on the surface, or a cover-crop that hides part of the frame while trimming |
 | Motion suggestion is a measured frame-difference window | Useful without a video model, and never fabricated; returns "No clear moment" | Calling a heuristic "AI" or inventing a highlight |
 | Video primary action is Export copy, not Done | `core.model.EditRecipe` has no video trim node; a Done that no viewer honours would be fake | Saving a private trim recipe that the rest of the app ignores |
 | Pending row + validation before publish | A successful UI state means a real, re-openable file; cancel leaves no orphan | Reporting Done when the muxer returned |

@@ -239,3 +239,19 @@ Also: the app was reinstalled with a fresh UID on 12 November, so the catalog wa
 model packs re-downloaded. A debug bake-off had permanently marked 200 images Failed via
 `IllegalStateException("not prepared")`; that is now a checkpoint (batch released, not failed) and
 the poisoned ledger was cleared for a clean index.
+
+## 12 November 2026 — interaction pass (five reported bugs + selection/expand)
+
+Source: `HEAD aa2196c`, clean tree, plus this pass's commits. Full findings and severities:
+[ux-audit-2026-11-12.md](ux-audit-2026-11-12.md).
+
+| Row | Now | Evidence |
+|---|---|---|
+| VW-01 (viewer opens the pressed photo) | **Built** | The pager is anchored by media id: a window change re-anchors, only a user settle adopts, the collector's first value never does. `ViewerPagerAnchorTest`, `ViewerPagerControllerTest`. |
+| VW-02 (share/edit the visible photo) | **Built** | Share/Edit resolve the current item at click time from the same anchor. Covered by the same tests (share-target case). |
+| VW-03 (open flash) | **Built** | Thumbnails keep the source aspect (short side = cell, 2x long-side cap); the viewer draws the whole frame at the preview's rect. `ThumbnailFrameTest`, `ThumbPlacementTest`. Device look still pending. |
+| LIB-01 (long-press selection) | **Built** | Drag-select and edge auto-scroll are slop-gated. `GridDragSelectTest`, `AllScreenTest.aLongPressSelectsExactlyThePressedPhoto`. |
+| ED-VID (preview aspect) | **Built** | Letterboxed at the clip's aspect (`VideoPreviewMath`), poster and first frame share the rect. `VideoPreviewMathTest`. Rotated/portrait/non-square-pixel clips need a device. |
+| UX-14 (selection → viewer) | **Built** | Selected tile expand affordance, persistent Select/Deselect pill, `sticky` selection mode, host-wired `ViewerSelection`, `onItemGone` pruning. `SelectionStateTest`, `AllScreenTest.aSelectedTileOpensTheViewerInSelectionContext`. |
+| VW-04 (grid follows the settled photo / shared-element open) | **Missing** | `returnTarget` and `onCurrentChanged` are still not wired in `:app`; see audit finding 7. |
+| QUAL | **Partial** | `:core:imageloading`, `:feature:viewer`, `:feature:all`, `:feature:editor` suites pass after this pass (the editor's tests did not compile before finding 8 was fixed). `:app` suite and lint not rerun here. No physical-device walk.

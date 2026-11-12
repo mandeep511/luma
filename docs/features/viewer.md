@@ -8,7 +8,8 @@ Full-screen photo/video viewer ([spec 09](../spec.md)). It pages through the ope
 ## 2. Entry points
 | API | File |
 |---|---|
-| `ViewerRoute(mediaId, details, origin)`, `ViewerScreen(..., origin)` | `ViewerNavigation.kt`, `ViewerOriginSerializer.kt` |
+| `ViewerRoute(mediaId, details, origin, selecting)`, `ViewerScreen(..., origin, selecting, selection, onMediaGone)` | `ViewerNavigation.kt`, `ViewerOriginSerializer.kt` |
+| `ViewerSelection` (the grid's selection, host-wired) | `ViewerSelection.kt` |
 | `ViewerDestination` (hand-offs), `ViewerNotice` / `NoticeKind` / `UndoRef` (snackbars) | `ViewerContract.kt` |
 | `ViewerContent(...)` (stateless, used by previews and tests), `ViewerLayout` | `ViewerContent.kt` |
 | `ViewerReturnTarget` (grid tile bounds by id) | `transition/ViewerMotion.kt` |
@@ -35,13 +36,26 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - The settled-photo callback cancels the previous photo's observation. Swiping, leaving the viewer or revoking understanding consent stops observation; a durable plan already in the ledger is not deleted, and its eventual completion can only appear when that photo is observed again.
 - `NeedsConsent` / `NeedsModel` show a snackbar with **Open AI settings** and an inline chip in the People panel. `:app` pushes `SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")` over the Viewer entry; Back restores the same entry and the settled photo (`pager.currentId`), not the route's opening id.
 - Layout classes: `Portrait` (phone portrait and Medium), `Landscape` (end-edge action column plus a 320dp pane) and `Expanded` (floating pill plus a 360dp pushing pane), per [adaptive-layouts.md](../design/adaptive-layouts.md). Motion: [motion.md](../design/motion.md).
-- **Photo develop:** the first frame is the grid's cached thumbnail. The thumbnail pipeline stores
-  an exact centre-cropped square, so it is drawn at its true crop: the centred square of the
-  contain-fitted box that the screen preview maps it to, at the same scale (see
-  `image/ThumbPlacement.kt`). The bands outside that square hold no thumbnail pixels and stay canvas
-  until the preview arrives; the preview then crossfades over it (`DEVELOP_FROM_THUMB_MS`, 160ms). The
-  centre is already pixel-aligned, so only the photo's true outer edges arrive — nothing waits for
-  the decode, and a cold photo simply holds the square longer.
+- **Photo develop:** the first frame is the grid's cached thumbnail. The pipeline stores the
+  **whole frame** at the source's aspect ratio, sized by its short side
+  (`core/imageloading/ThumbnailFrame.kt`), so the placeholder is drawn contain-fitted at the same
+  rect as the screen preview (`image/ThumbPlacement.kt`) and the develop is a focus pull over one
+  picture, never a crop that jumps to a different one. The preview crossfades over it
+  (`DEVELOP_FROM_THUMB_MS`, 160ms). Nothing waits for the decode, and a cold photo simply holds the
+  softer frame longer.
+- **Pager anchoring is by media id, never by page number** (`pager/ViewerPagerAnchor.kt`). The
+  window starts as the opened item and grows in front of it, which moves the anchor's index without
+  moving the pager; a window change re-anchors before any page can be adopted, and only a page the
+  user settled on (never the collector's first value, never our own `scrollToPage`) may replace the
+  anchor. Share, Edit and More resolve the photo from that same anchor at click time, so a swipe
+  followed by Share sends the photo on screen.
+- **Selection context** (`selecting` on `ViewerRoute`): opened from a selected tile's expand
+  affordance, the viewer shows a persistent on-media **Select / Deselect** pill under the top bar
+  (`chrome/ViewerSelectionPill.kt`). It reflects the current photo, follows the pager, and stays
+  even when the selection empties, because the grid underneath keeps selection mode (`sticky`) until
+  the cross or Back closes it. The host wires `ViewerSelection` to the grid's `SelectionState`
+  (`:app` adapter), so features still never depend on each other; a photo deleted elsewhere is
+  reported through `onItemGone` and pruned from the selection.
 
 ## 4. Decisions & why
 | Decision | Why | Rejected |
@@ -56,13 +70,19 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 | Understanding status is per settled photo and observation is cancelled on switch | A completion for another photo can never appear as this photo's result | A global spinner or app-wide snackbar |
 | Setup blockers return through the Viewer entry | Consent/model fixes must land back on the exact photo and origin | Replacing the back stack or resetting the pager |
 | Layout class from `derivedStateOf` over the window size | A resize inside one class recomposes nothing | `BoxWithConstraints` |
-| Thumbnail placeholder keeps its true centre-square crop | The grid thumbnail has no pixels outside the image's centre square, so an edge-stretched band is wrong content that visibly changes the moment the preview lands (reported as a top/bottom blur flash on open) | Stretching the outermost strip into the bands, a live blur, or a cover-crop of the square (which zooms the whole photo and snaps back) |
+| Whole-frame thumbnails (aspect preserved, short side = cell) | The viewer's placeholder must be the same picture as the preview at the same geometry; a square crop stood in for a different image and flashed on open. The grid still centre-crops, so its sharpness is unchanged | Keeping the square crop and letterboxing it inside the photo box (still the wrong picture), or stretching edge strips into the bands (fabricated content) |
+| Pager anchored by media id with an explicit adoption guard | The window grows in front of the anchor; a page number is not an identity. Only a user settle may move the anchor | Adopting `settledPage` unconditionally (opened a neighbour), or trusting `rememberPagerState(initialPage)` alone (stale after the first prepend) |
+| Viewer selection via a host-wired `ViewerSelection` | Features never depend on each other, and the grid under the overlay owns the real selection | Passing `SelectionState` into `:feature:viewer`, or duplicating selection inside the viewer |
 
 ## 5. Performance contracts
 - Zoom, drag, `p`, open progress, pane shift and the playhead are read only in `graphicsLayer`, layout or draw lambdas. Composition reads only coarse flags: phase, chrome shown, details open, layout class.
 - Pixels arrive through `ViewerPhotoNode`, which invalidates draw only. Tiles are planned only when zoom settles, and the tile cache has a byte budget (an LRU).
 - Gesture callbacks write float state only. Details drags are coalesced by `DragPump`.
 - Pager keys are media ids. Trimming or prepending never remounts the current page.
+- Thumbnails are sized by their short side with the long side capped at 2x (`ThumbnailFrame`), so a
+  whole-frame placeholder costs at most twice the pixels of the old square crop; the memory cache
+  stays byte-bounded (`CacheBudgets`), and the disk format tag (`_f2`) invalidates the old squares
+  instead of misreading them.
 - Details are collected only while engaged (`DetailsHost`), merged and mapped on `Default`, with a distinct output.
 - All decode, database and EXIF work happens in loaders and repositories on IO. Nothing runs on Main except drawing.
 - There is one video decoder in total. Neighbouring pages show posters only.
@@ -130,7 +150,9 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `details/PhotoUnderstandingControllerTest`, `UnderstandingCopyTest` | Accepted waits for committed identity before Done; consent/model/runtime failures; consent revocation; switching photo cancels the old observation; copy never claims understanding while queued |
 | `app/navigation/ViewerAiSetupNavigationTest` | Settings is pushed over the exact Viewer entry; Back restores that same entry |
 | `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
-| `image/ThumbPlacementTest` | The placeholder square is centred, uniform-scale and exactly the preview's centre crop (no fabricated bands) |
+| `image/ThumbPlacementTest` | The placeholder is the whole frame, contain-fitted and centred; a disagreeing aspect is letterboxed, never stretched |
+| `pager/ViewerPagerAnchorTest` | Prepend-while-open re-anchors by id, the first observation never adopts, a user settle does, and the share target follows the settled page |
+| `pager/ViewerPagerControllerTest` | Window growth/removal, favourites, and `onItemGone` for selection pruning |
 | `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` | Portrait, landscape, Expanded and the pane, in light and dark |
 | `details/ViewerDetailsScreenshotTest`, `DetailsPaneScreenshotTest` | Sheet, pane and correction sheets |
 | `image/ViewerPhotoScreenshotTest`, `video/ViewerVideoScreenshotTest` | Progressive photo and video controls |
