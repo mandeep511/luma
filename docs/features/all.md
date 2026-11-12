@@ -217,9 +217,9 @@ Recently deleted screen.
 All no longer decides "denied" from an `askedPermission` session flag. `:app` passes an
 `accessPanel` slot built from `accessPanelFor(access, prefs.lastOutcome, prefs.everGranted, 0)` and
 `rememberAccessRecovery(onboardingController)`, and `AccessPanelHost` renders the designed copy for
-None, Denied, Blocked, Revoked and PartialNone. When the panel is shown, `accessPanelFor` also
-covers partial access with zero selected photos; `AllScreen` renders the slot whenever no photos are
-visible.
+None, Denied, Blocked, Revoked and PartialNone. `AllScreen` gives a None grant precedence over any
+stale catalog rows (revocation while running), and shows PartialNone whenever partial access has no
+selected photos; a partial grant with photos keeps the grid.
 
 The action is honest per state: Blocked (and a blocked Allow-all on the limited card) opens
 Android's app settings via `openAppSettings`; None/Denied/Revoked launch the system permission
