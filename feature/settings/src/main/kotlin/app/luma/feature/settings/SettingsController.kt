@@ -70,6 +70,14 @@ class SettingsController(
     val current: SettingsDestination
         get() = stack.last()
 
+    /**
+     * Direction of the last stack change. Back must animate back even at depth 3+, so the
+     * transition reads this event, never the remaining stack size (which is always > 1 after a pop
+     * at depth >= 3).
+     */
+    var forward by mutableStateOf(true)
+        private set
+
     val snackbar = LumaSnackbarHostState()
     var sheet by mutableStateOf<SheetSpec?>(null)
         private set
@@ -156,6 +164,7 @@ class SettingsController(
     }
 
     fun open(pageId: String, arg: String? = null, highlight: String? = null) {
+        forward = true
         stack.add(SettingsDestination(pageId, arg, highlight))
     }
 
@@ -173,12 +182,14 @@ class SettingsController(
             return true
         }
         if (stack.size <= 1) return false
+        forward = false
         stack.removeAt(stack.lastIndex)
         return true
     }
 
     /** Breadcrumb tap: replaces the stack with the path to [pageId]. */
     fun replaceWithPath(pageId: String) {
+        forward = false
         val path = SettingsRegistry.path(pageId).map { SettingsDestination(it.id) }
         stack.clear()
         stack.add(SettingsDestination("root"))

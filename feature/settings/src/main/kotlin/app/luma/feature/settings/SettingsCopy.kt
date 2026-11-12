@@ -143,7 +143,7 @@ object SettingsCopy {
             "ai.people" ->
                 combine(
                     s.observe(SettingKeys.AiFaces),
-                    s.observe(SettingKeys.AiThisIsMe),
+                    c.env.ai.me,
                     c.env.ai.people,
                 ) { faces, me, people ->
                     if (!faces) "Off"
@@ -151,11 +151,11 @@ object SettingsCopy {
                         "On · " +
                             (if (people.isEmpty()) "no people yet"
                             else plural(people.size, "person", "people")) +
-                            (me?.let { " · this is you: $it" } ?: "")
+                            (me?.let { " · this is you: ${it.name}" } ?: "")
                 }
             "ai.this_is_me" ->
-                s.observe(SettingKeys.AiThisIsMe).map {
-                    if (it != null) "$it · used for Wardrobe and reference suggestions"
+                c.env.ai.me.map {
+                    if (it != null) "${it.name} · used for Wardrobe and reference suggestions"
                     else "Not chosen"
                 }
             "ai.hidden_people" -> kotlinx.coroutines.flow.flowOf("Managed in People")
@@ -228,7 +228,8 @@ object SettingsCopy {
                     when {
                         items == null -> "Trash count isn't available yet"
                         items == 0 -> "Trash is empty"
-                        size != null -> "${plural(items, "item")} · ${bytes(size)} still on this phone"
+                        size != null ->
+                            "${plural(items, "item")} · ${bytes(size)} still on this phone"
                         else -> "${plural(items, "item")} in Trash"
                     }
                 }
@@ -323,8 +324,7 @@ object SettingsCopy {
             "library" ->
                 combine(f.library, s.observe(SettingKeys.LibraryTrashDays)) { lib, days ->
                     val sources =
-                        lib.sourceCount?.let { plural(it, "source") }
-                            ?: "Source count unavailable"
+                        lib.sourceCount?.let { plural(it, "source") } ?: "Source count unavailable"
                     "$sources · trash keeps $days days"
                 }
             "editing" ->
@@ -337,7 +337,8 @@ object SettingsCopy {
                         !on -> "Photo understanding is off"
                         !idx.searchModelOnDisk -> "Waiting for the search model"
                         !idx.hasCoverage -> "Not indexed yet"
-                        idx.left == 0 -> "Every photo understood · ${plural(idx.done, "photo")} indexed"
+                        idx.left == 0 ->
+                            "Every photo understood · ${plural(idx.done, "photo")} indexed"
                         else ->
                             "Search ready · ${count(idx.done)} of ${count(idx.total)} photos indexed"
                     }

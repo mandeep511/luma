@@ -103,8 +103,7 @@ fun readinessStateLine(f: IndexingFacts): String? =
 
 /** 0..1 ring progress; zero until there is a model and real Visual coverage. */
 fun readinessProgress(enabled: Boolean, f: IndexingFacts): Float =
-    if (!enabled || !f.searchModelOnDisk || !f.hasCoverage) 0f
-    else f.done.toFloat() / f.total
+    if (!enabled || !f.searchModelOnDisk || !f.hasCoverage) 0f else f.done.toFloat() / f.total
 
 // ---- Readiness header -------------------------------------------------------------------------
 
@@ -224,8 +223,7 @@ private fun FinishNowRow(
                 when (val r = c.env.ai.finishNow()) {
                     FinishNowResult.Started ->
                         askNotifications { allowed ->
-                            if (allowed)
-                                c.message("Finishing now. Keep the phone plugged in.")
+                            if (allowed) c.message("Finishing now. Keep the phone plugged in.")
                             else
                                 c.message(
                                     "Finishing now. Notifications are off, so progress shows only " +
@@ -236,8 +234,7 @@ private fun FinishNowRow(
                         }
                     FinishNowResult.NeedsCharger ->
                         c.message("Finish now needs the charger. Plug in, then try again.")
-                    FinishNowResult.ConsentOff ->
-                        c.message("Turn on Understand my photos first.")
+                    FinishNowResult.ConsentOff -> c.message("Turn on Understand my photos first.")
                     is FinishNowResult.Failed ->
                         c.message(
                             "Couldn't start finishing now." + (r.reason?.let { " $it" } ?: "")
@@ -257,6 +254,8 @@ private fun ThisIsMeRow(
     arg: String?,
 ) {
     val changed = c.changedState(SettingKeys.AiThisIsMe, d)
+    // Identity is the person id, from the same People directory that draws the "You" badge.
+    val me by c.env.ai.me.collectAsStateWithLifecycle()
     SettingRow(
         d.label,
         subtitle = c.subtitleState(d, arg),
@@ -264,9 +263,10 @@ private fun ThisIsMeRow(
         onClick = {
             val people = c.env.ai.people.value
             c.showSheet(d.label) { dismiss ->
-                val current by c.state(SettingKeys.AiThisIsMe)
+                val current = me?.id
                 PersonChoice("Not chosen", current == null) {
                     c.set(SettingKeys.AiThisIsMe, null)
+                    c.scope.launch { c.env.ai.setMe(null) }
                     dismiss()
                 }
                 if (people.isEmpty()) {
@@ -277,8 +277,9 @@ private fun ThisIsMeRow(
                 }
                 people.forEach { p ->
                     key(p.id) {
-                        PersonChoice(p.name, current == p.name) {
-                            c.set(SettingKeys.AiThisIsMe, p.name)
+                        PersonChoice(p.name, current == p.id) {
+                            c.set(SettingKeys.AiThisIsMe, p.id)
+                            c.scope.launch { c.env.ai.setMe(p.id) }
                             dismiss()
                         }
                     }

@@ -100,7 +100,7 @@ fun SettingsContent(c: SettingsController, onLeave: () -> Unit) {
             targetState = c.current,
             contentKey = { it.pageId + "/" + it.arg },
             transitionSpec = {
-                val forward = c.stack.size > 1 && targetState == c.current
+                val forward = c.forward
                 if (reduced) fadeIn(tween(120)) togetherWith fadeOut(tween(120))
                 else {
                     val dir = if (forward) 1 else -1

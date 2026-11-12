@@ -98,6 +98,7 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         searchSetup.start()
+        graph.thisIsMeSync.start()
         AndroidTelemetry.install(
             this,
             graph.metricGroups,
@@ -113,7 +114,9 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
                         app.luma.core.model.AppVisibility.visible = true
                         graph.mlGateway.setAppVisible(true)
                         // Gallery is visible again: its own surfaces carry progress.
-                        app.luma.core.ml.service.IndexingForegroundService.stop(this@LumaApplication)
+                        app.luma.core.ml.service.IndexingForegroundService.stop(
+                            this@LumaApplication
+                        )
                     }
 
                     override fun onStop(owner: LifecycleOwner) {

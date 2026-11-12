@@ -187,3 +187,29 @@ Open re-checks: the bar is now honest but nearly empty at Gallery's real share o
 Re-record the `storage` and `privacy` Roborazzi shots, and verify both themes, font scale 2.0 and
 TalkBack on the disabled buttons. The confirm dialog's "Remove mo…" button label was clipped in
 screenshot 49 and is not addressed here.
+
+## 13 November 2026 — "This is me" is one id; Back direction (audit #9/#11)
+
+**One identity, by person id.** The People directory's `persons.is_me` flag is the only source of
+truth. `AiEnvironment` now exposes `me: StateFlow<PersonOption?>` (from `PeopleRepository.observeMe`)
+and `setMe(id)`; the Settings sheet compares `me.id == person.id` and writes through
+`PeopleRepository.setMe`, so the People "You" badge and the Settings row can no longer disagree.
+Two people with the same name select independently by id, and a rename changes the displayed name
+without changing the selection. Unnamed groups are listed honestly as "Unnamed" (People can mark
+one as you).
+
+`app/settings/ThisIsMeSync` migrates the old name string in `SettingKeys.AiThisIsMe` once, at
+application start: a value that is already an id is kept; a legacy name is resolved only when it
+matches exactly one person; an ambiguous or unknown name is never guessed. After migration the key
+mirrors the repository as the person id (never a label), for the Settings copy and the changed
+marker. `SettingsCopy` resolves the display name from the directory.
+
+**Back from any depth animates back.** `SettingsController.forward` records the navigation event:
+`open` sets forward, `back` and breadcrumb `replaceWithPath` set back. `SettingsNavigation`'s
+transition reads that flag instead of `stack.size > 1`, which was always true after a pop at depth
+3+.
+
+Tests: `app/src/test/.../ThisIsMeSyncTest` (legacy name migrates to the id, an ambiguous name is
+never guessed, a rename leaves the id intact) and `feature/settings/.../SettingsDirectionTest`
+(back at depth three is backward; opening after Back is forward again).
+

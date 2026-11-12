@@ -8,6 +8,7 @@ import app.luma.core.data.api.PeopleRepository
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.PersonId
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
 import app.luma.feature.settings.SearchConsentPort
@@ -31,12 +32,13 @@ import kotlinx.coroutines.flow.stateIn
  * - Models come from [ModelPackMonitor] (catalog inventory + verified disk + each pack's unique
  *   WorkManager job + runtime residency), never from a canned list.
  * - People come from [PeopleRepository]; an empty result stays empty.
- * - Finish now checks authoritative consent and the actual charger before dispatching the foreground
- *   index. Starting the service is not the same as finishing inference, and the copy says so.
+ * - Finish now checks authoritative consent and the actual charger before dispatching the
+ *   foreground index. Starting the service is not the same as finishing inference, and the copy
+ *   says so.
  * - Face deletion surfaces the repository's failure instead of claiming success.
- * - Model actions are explicit: nothing is downloaded unless the user taps Download/Update/Reinstall.
- *   The search pack keeps following understanding consent, because its setup coordinator owns that
- *   queue and would cancel a download made while understanding is off.
+ * - Model actions are explicit: nothing is downloaded unless the user taps
+ *   Download/Update/Reinstall. The search pack keeps following understanding consent, because its
+ *   setup coordinator owns that queue and would cancel a download made while understanding is off.
  */
 class AppAiEnvironment(
     private val settings: SettingsStore,
@@ -50,19 +52,39 @@ class AppAiEnvironment(
     override val models = monitor.rows
 
     override val people =
-        peopleRepository.observePeople()
+        peopleRepository
+            .observePeople()
             .map { list ->
-                list.mapNotNull { person ->
-                    person.name
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { PersonOption(person.id.value.toString(), it) }
-                }.toImmutableList()
+                list
+                    .map { person ->
+                        PersonOption(
+                            person.id.value.toString(),
+                            person.name?.takeIf { name -> name.isNotBlank() } ?: "Unnamed",
+                        )
+                    }
+                    .toImmutableList()
             }
             .stateIn(
                 scope,
                 SharingStarted.Eagerly,
                 emptyList<PersonOption>().toImmutableList(),
             )
+
+    override val me =
+        peopleRepository
+            .observeMe()
+            .map { person ->
+                person?.let {
+                    PersonOption(
+                        it.id.value.toString(),
+                        it.name?.takeIf { name -> name.isNotBlank() } ?: "Unnamed",
+                    )
+                }
+            }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    override suspend fun setMe(id: String?): Boolean =
+        peopleRepository.setMe(id?.toLongOrNull()?.let(::PersonId)) is Outcome.Success
 
     override suspend fun finishNow(): FinishNowResult {
         val consent = settings.read(SettingKeys.AiUnderstandEnabled)
@@ -85,7 +107,9 @@ class AppAiEnvironment(
     }
 
     override suspend fun deleteFaceData(): DeleteFaceDataResult =
-        when (val result = peopleRepository.setConsent(FaceGroupingConsent.Declined, purge = true)) {
+        when (
+            val result = peopleRepository.setConsent(FaceGroupingConsent.Declined, purge = true)
+        ) {
             is Outcome.Success -> DeleteFaceDataResult.Deleted
             is Outcome.Failure -> DeleteFaceDataResult.Failed(message(result.error))
         }
@@ -112,8 +136,7 @@ class AppAiEnvironment(
         // into a search download.
         val wakeSearch =
             id == ModelCatalog.SearchPack.id &&
-                (result == ModelActionResult.Started ||
-                    result == ModelActionResult.Verified(true))
+                (result == ModelActionResult.Started || result == ModelActionResult.Verified(true))
         if (wakeSearch) {
             try {
                 coordinator.reconcile()

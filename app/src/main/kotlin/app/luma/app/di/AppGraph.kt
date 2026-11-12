@@ -24,6 +24,7 @@ interface AppGraph : ViewModelGraph {
     val indexingControl: app.luma.core.data.api.IndexingControl
     val indexingStatus: app.luma.core.data.api.IndexingStatusSource
     val peopleRepository: app.luma.core.data.api.PeopleRepository
+    val thisIsMeSync: app.luma.app.settings.ThisIsMeSync
     val photoPicker: CatalogPhotoPickerBroker
     val mlGateway: app.luma.core.data.ml.MlGateway
 
@@ -36,6 +37,12 @@ interface AppGraph : ViewModelGraph {
     val librarySync: LibrarySync
 
     val thumbnailPipeline: ThumbnailPipeline
+
+    /**
+     * The viewer's pixel lane, so the app host can warm the tapped photo's preview before the
+     * viewer entry exists (the open flight) without a feature-to-feature dependency.
+     */
+    val viewerImages: app.luma.feature.viewer.image.ViewerImageLoader
 
     @DependencyGraph.Factory
     fun interface Factory {

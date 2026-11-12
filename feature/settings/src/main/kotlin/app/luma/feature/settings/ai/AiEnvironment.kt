@@ -151,7 +151,9 @@ sealed interface DeleteFaceDataResult {
     data class Failed(val reason: String?) : DeleteFaceDataResult
 }
 
-/** Hidden people need a real People route; until one is wired, explain that instead of faking it. */
+/**
+ * Hidden people need a real People route; until one is wired, explain that instead of faking it.
+ */
 sealed interface HiddenPeopleResult {
     data object Opened : HiddenPeopleResult
 
@@ -210,22 +212,22 @@ fun modelPackRow(
             else -> 0f
         }
 
-        fun row(state: ModelState, detail: String?, progress: Float): ModelRow =
-            ModelRow(
-                id = spec.id,
-                name = spec.name,
-                role = spec.role,
-                license = spec.license,
-                downloadedBytes = downloaded,
-                totalBytes = total,
-                state = state,
-                progress = progress,
-                detail = detailWithNote(detail, spec.unavailableNote),
-            )
+    fun row(state: ModelState, detail: String?, progress: Float): ModelRow =
+        ModelRow(
+            id = spec.id,
+            name = spec.name,
+            role = spec.role,
+            license = spec.license,
+            downloadedBytes = downloaded,
+            totalBytes = total,
+            state = state,
+            progress = progress,
+            detail = detailWithNote(detail, spec.unavailableNote),
+        )
 
-        fun row(state: ModelState, detail: String?): ModelRow = row(state, detail, 0f)
+    fun row(state: ModelState, detail: String?): ModelRow = row(state, detail, 0f)
 
-        fun row(state: ModelState): ModelRow = row(state, null, 0f)
+    fun row(state: ModelState): ModelRow = row(state, null, 0f)
 
     if (!spec.published) {
         return ModelRow(
@@ -259,7 +261,10 @@ fun modelPackRow(
         SearchWorkPhase.Enqueued -> row(ModelState.Queued, "Waiting to start.")
         SearchWorkPhase.Retrying -> row(ModelState.Retrying, "Trying again.")
         SearchWorkPhase.Blocked ->
-            row(ModelState.Queued, if (work.unmetered) "Waiting for Wi-Fi." else "Waiting to start.")
+            row(
+                ModelState.Queued,
+                if (work.unmetered) "Waiting for Wi-Fi." else "Waiting to start.",
+            )
         SearchWorkPhase.Failed ->
             row(
                 ModelState.Failed,
@@ -319,6 +324,12 @@ interface AiEnvironment {
     /** Named people for "This is me" (excludes hidden people). Empty is an honest state. */
     val people: StateFlow<ImmutableList<PersonOption>>
 
+    /** The person marked "This is me", by id, or null. The same source People shows. */
+    val me: StateFlow<PersonOption?>
+
+    /** Marks [id] as "me" (null clears it) in the People directory. */
+    suspend fun setMe(id: String?): Boolean
+
     /** "Finish now while charging": starts the foreground index, or explains why it cannot. */
     suspend fun finishNow(): FinishNowResult
 
@@ -338,10 +349,16 @@ class FakeAiEnvironment(
 ) : AiEnvironment {
     override val models = MutableStateFlow(models.toImmutableList())
     override val people = MutableStateFlow(people.toImmutableList())
+    override val me = MutableStateFlow<PersonOption?>(null)
     var finished = 0
     var facesDeleted = false
     var hiddenOpened = 0
     val actions = mutableListOf<Pair<String, ModelAction>>()
+
+    override suspend fun setMe(id: String?): Boolean {
+        me.value = id?.let { wanted -> people.value.firstOrNull { it.id == wanted } }
+        return true
+    }
 
     override suspend fun finishNow(): FinishNowResult {
         finished++
