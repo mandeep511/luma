@@ -93,11 +93,18 @@ internal fun Modifier.gridGestures(
                     if (!handler.onLongPress(index)) return@awaitEachGesture
                     down.consume()
                     var pointer = down.position
+                    // A long press selects exactly the pressed item. Extending the range (and the
+                    // edge auto-scroll that moves content under a still finger) waits for a real
+                    // drag past touch slop: starting either on the press alone selected the rest of
+                    // the row and the row below, because the grid scrolled under the finger.
+                    var dragging = false
                     var scroller: Job? = null
-                    if (edgeAutoScroll) {
+                    fun startScrolling() {
+                        if (!edgeAutoScroll) return
                         scroller = launch {
                             while (isActive) {
                                 androidx.compose.runtime.withFrameNanos {}
+                                if (!dragging) continue
                                 val h = size.height
                                 val speed =
                                     when {
@@ -123,7 +130,18 @@ internal fun Modifier.gridGestures(
                             }
                             pointer = c.position
                             event.changes.fastForEach(PointerInputChange::consume)
-                            hitTest(state, pointer)?.let(handler::onDragSelect)
+                            if (!dragging) {
+                                dragging =
+                                    GridDragSelect.armed(
+                                        down.position.x,
+                                        down.position.y,
+                                        pointer.x,
+                                        pointer.y,
+                                        slop,
+                                    )
+                                if (dragging) startScrolling()
+                            }
+                            if (dragging) hitTest(state, pointer)?.let(handler::onDragSelect)
                         }
                     } finally {
                         scroller?.cancel()
@@ -151,6 +169,25 @@ internal fun Modifier.gridGestures(
             }
         }
     }
+
+/**
+ * The drag threshold for extending a long-press selection. A press alone never extends: only
+ * movement past touch slop does, so a still finger (or the edge auto-scroll moving content under
+ * it) cannot select neighbours.
+ */
+internal object GridDragSelect {
+    fun armed(
+        downX: Float,
+        downY: Float,
+        x: Float,
+        y: Float,
+        slopPx: Float,
+    ): Boolean {
+        val dx = x - downX
+        val dy = y - downY
+        return dx * dx + dy * dy > slopPx * slopPx
+    }
+}
 
 /** Grid index of the visible item under [position], or null (gutters, headers count as hits). */
 internal fun hitTest(state: LazyGridState, position: Offset): Int? {
