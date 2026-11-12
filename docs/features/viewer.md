@@ -8,7 +8,7 @@ Full-screen photo/video viewer ([spec 09](../spec.md)). It pages through the ope
 ## 2. Entry points
 | API | File |
 |---|---|
-| `ViewerRoute(mediaId, details, origin, selecting)`, `ViewerScreen(..., origin, selecting, selection, onMediaGone)` | `ViewerNavigation.kt`, `ViewerOriginSerializer.kt` |
+| `ViewerRoute(mediaId, details, origin, selecting)`, `ViewerScreen(..., origin, selecting, selection, onMediaGone, onCurrentChanged, onCloseStarted)` | `ViewerNavigation.kt`, `ViewerOriginSerializer.kt` |
 | `ViewerSelection` (the grid's selection, host-wired) | `ViewerSelection.kt` |
 | `ViewerDestination` (hand-offs), `ViewerNotice` / `NoticeKind` / `UndoRef` (snackbars) | `ViewerContract.kt` |
 | `ViewerContent(...)` (stateless, used by previews and tests), `ViewerLayout` | `ViewerContent.kt` |
@@ -37,10 +37,12 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - `NeedsConsent` / `NeedsModel` show a snackbar with **Open AI settings** and an inline chip in the People panel. `:app` pushes `SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")` over the Viewer entry; Back restores the same entry and the settled photo (`pager.currentId`), not the route's opening id.
 - Layout classes: `Portrait` (phone portrait and Medium), `Landscape` (end-edge action column plus a 320dp pane) and `Expanded` (floating pill plus a 360dp pushing pane), per [adaptive-layouts.md](../design/adaptive-layouts.md). Motion: [motion.md](../design/motion.md).
 - **Photo develop:** the first frame is the grid's cached thumbnail. The pipeline stores the
-  **whole frame** at the source's aspect ratio, sized by its short side
-  (`core/imageloading/ThumbnailFrame.kt`), so the placeholder is drawn contain-fitted at the same
-  rect as the screen preview (`image/ThumbPlacement.kt`) and the develop is a focus pull over one
-  picture, never a crop that jumps to a different one. The preview crossfades over it
+  **whole frame** at the source's aspect ratio, sized by its short side with a bounded area
+  (4x the square cell, `MAX_AREA_RATIO` in `core/imageloading/ThumbnailFrame.kt`), so the
+  placeholder is drawn contain-fitted at the same rect as the screen preview
+  (`image/ThumbPlacement.kt`) and the develop is a focus pull over one picture, never a crop that
+  jumps to a different one. Extreme panoramas shrink both sides together, so the aspect stays true.
+  The preview crossfades over it
   (`DEVELOP_FROM_THUMB_MS`, 160ms). Nothing waits for the decode, and a cold photo simply holds the
   softer frame longer.
 - **Pager anchoring is by media id, never by page number** (`pager/ViewerPagerAnchor.kt`). The
@@ -49,8 +51,16 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   user settled on (never the collector's first value, never our own `scrollToPage`) may replace the
   anchor. Share, Edit and More resolve the photo from that same anchor at click time, so a swipe
   followed by Share sends the photo on screen.
+- **Settled-photo continuity on close** (`onCurrentChanged` + `onCloseStarted`). Every settled page
+  is reported once (`onCurrentChanged`), and `:app` keeps the last id for that viewer entry. When the
+  close animation starts, `onCloseStarted` fires before the canvas fades, which is when `:app` hands
+  the id to the grid under the viewer: All resolves it through its layout and scrolls once, so the
+  grid is already on the last-read photo when it becomes visible. Nothing scrolls per swipe, and a
+  photo deleted while reading falls back to the neighbour the pager already adopted (or leaves the
+  grid alone if it is gone).
 - **Selection context** (`selecting` on `ViewerRoute`): opened from a selected tile's expand
-  affordance, the viewer shows a persistent on-media **Select / Deselect** pill under the top bar
+  affordance or the selection bar's **Open** action, the viewer shows a persistent on-media
+  **Select / Deselect** pill under the top bar
   (`chrome/ViewerSelectionPill.kt`). It reflects the current photo, follows the pager, and stays
   even when the selection empties, because the grid underneath keeps selection mode (`sticky`) until
   the cross or Back closes it. The host wires `ViewerSelection` to the grid's `SelectionState`
@@ -73,14 +83,19 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 | Whole-frame thumbnails (aspect preserved, short side = cell) | The viewer's placeholder must be the same picture as the preview at the same geometry; a square crop stood in for a different image and flashed on open. The grid still centre-crops, so its sharpness is unchanged | Keeping the square crop and letterboxing it inside the photo box (still the wrong picture), or stretching edge strips into the bands (fabricated content) |
 | Pager anchored by media id with an explicit adoption guard | The window grows in front of the anchor; a page number is not an identity. Only a user settle may move the anchor | Adopting `settledPage` unconditionally (opened a neighbour), or trusting `rememberPagerState(initialPage)` alone (stale after the first prepend) |
 | Viewer selection via a host-wired `ViewerSelection` | Features never depend on each other, and the grid under the overlay owns the real selection | Passing `SelectionState` into `:feature:viewer`, or duplicating selection inside the viewer |
+| The settled photo is returned from the close-start hook, not `onBack` | `onBack` runs after the close lands, when the grid is already visible, so a scroll there would be seen. The close-start hook fires before the canvas fades and covers every path (Back, predictive-back commit, drag-to-dismiss, Escape) | Scrolling the hidden grid on every settle; a per-swipe `ensureVisible`; moving the scroll into `onBack` |
 
 ## 5. Performance contracts
 - Zoom, drag, `p`, open progress, pane shift and the playhead are read only in `graphicsLayer`, layout or draw lambdas. Composition reads only coarse flags: phase, chrome shown, details open, layout class.
 - Pixels arrive through `ViewerPhotoNode`, which invalidates draw only. Tiles are planned only when zoom settles, and the tile cache has a byte budget (an LRU).
 - Gesture callbacks write float state only. Details drags are coalesced by `DragPump`.
 - Pager keys are media ids. Trimming or prepending never remounts the current page.
-- Thumbnails are sized by their short side with the long side capped at 2x (`ThumbnailFrame`), so a
-  whole-frame placeholder costs at most twice the pixels of the old square crop; the memory cache
+- A swipe reports the settled id (a state write on the viewer entry) but never touches the grid.
+  The one grid scroll per close is a `requestScrollToItem` resolved from two indexed reads; no
+  block load and no composition of the covered grid.
+- Thumbnails are sized by their short side with a bounded area (4x the square cell,
+  `ThumbnailFrame.MAX_AREA_RATIO`), so a whole-frame placeholder costs at most that budget and
+  extreme panoramas keep their true aspect instead of being squashed; the memory cache
   stays byte-bounded (`CacheBudgets`), and the disk format tag (`_f2`) invalidates the old squares
   instead of misreading them.
 - Details are collected only while engaged (`DetailsHost`), merged and mapped on `Default`, with a distinct output.
@@ -100,16 +115,27 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - **Route** in `app/navigation/LumaNavDisplay.kt`:
   ```kotlin
   entry<ViewerRoute> { key ->
+      val memory = rememberSaveable(saver = ViewerReturnMemory.saver(key.mediaId) { settled ->
+          // Only All, directly under the viewer, can honour it.
+          if (backStack.size >= 2 && backStack[backStack.lastIndex - 1] is AllRoute) {
+              viewerReturn = ViewerReturnRequest(key.mediaId, settled)
+          }
+      }) { ViewerReturnMemory(key.mediaId, requestReturn) }
       ViewerScreen(
           mediaId = MediaId(key.mediaId), openDetails = key.details,
           onBack = { backStack.removeLastOrNull() },
+          onCurrentChanged = { memory.onSettled(it.value) },
+          onCloseStarted = memory::onClosing,
           onNavigate = { d -> if (d is ViewerDestination.Editor) backStack.add(EditorRoute(d.mediaId.value)) },
           onOpenAiSetup = { backStack.add(SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")) },
       )
   }
   ```
-  Edit (from the bar and from Details › Edits) arrives as `ViewerDestination.Editor`. There is no `onEdit` parameter. Settings is pushed above the Viewer entry, so Back restores the same Viewer entry, pager window and settled photo.
-- **Shared element:** the grid only shows through the fading canvas if :app keeps All composed under the viewer (an overlay scene strategy) and turns NavDisplay transitions off for this entry. All then supplies a `ViewerReturnTarget` (`boundsOf` in root px, `ensureVisible`, `setHidden`). Without that, pass `null` and the viewer fades in place.
+  All then receives `viewerReturn`/`onViewerReturnHandled` and resolves the id once through its own
+  layout. `onCloseStarted` fires before the canvas fades, so the grid is positioned while covered.
+  Edit (from the bar and from Details › Edits) arrives as `ViewerDestination.Editor`. There is no
+  `onEdit` parameter. Settings is pushed above the Viewer entry, so Back restores the same Viewer entry, pager window and settled photo.
+- **Shared element:** the grid only shows through the fading canvas if :app keeps All composed under the viewer (an overlay scene strategy) and turns NavDisplay transitions off for this entry. All then supplies a `ViewerReturnTarget` (`boundsOf` in root px, `ensureVisible`, `setHidden`). Without that, pass `null` and the viewer fades in place. That flight is deliberately **not** wired yet: the settled-photo return above is the cheap continuity fix, and the tile-bounds handle is a separate, riskier change.
 - **Contributed here:** `CatalogViewerMediaSource` (bound as `ViewerMediaSource`), `PlatformViewerImageLoader` (`ViewerImageLoader`), `RepositoryViewerDetailsSource` (`ViewerDetailsSource`), and `ViewerViewModel` through `@ContributesIntoMap`.
 - **Consumed** (AppScope):
   - From `:core:data` api: `FavoritesRepository`, `MediaDetailsRepository`, `EditRepository`, `PeopleRepository`, `ProvenanceRepository`, `CollectionsRepository`, `FoldersRepository`, `IndexingStatusSource`.
@@ -154,6 +180,7 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
 | `image/ThumbPlacementTest` | The placeholder is the whole frame, contain-fitted and centred; a disagreeing aspect is letterboxed, never stretched |
 | `pager/ViewerPagerAnchorTest` | Prepend-while-open re-anchors by id, the first observation never adopts, a user settle does, and the share target follows the settled page |
+| `app/navigation/ViewerReturnMemoryTest` | Swipes only record the settled photo; the close asks for it exactly once; two stacked viewers keep their own target; the saved settle survives restore |
 | `pager/ViewerPagerControllerTest` | Window growth/removal, favourites, and `onItemGone` for selection pruning |
 | `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` | Portrait, landscape, Expanded and the pane, in light and dark |
 | `details/ViewerDetailsScreenshotTest`, `DetailsPaneScreenshotTest` | Sheet, pane and correction sheets |
