@@ -821,6 +821,9 @@ private fun ViewerPage(
         remember(viewport, item.widthPx, item.heightPx, item.orientationDegrees) {
             fitRect(viewport, item)
         }
+    // The ladder is sized from the display's long side, which is not the fit long side: for a
+    // landscape photo the fit long side is the screen's *short* side.
+    val displayLongPx = remember(viewport) { maxOf(viewport.width, viewport.height).roundToInt() }
     zoom.setGeometry(
         viewport.width,
         viewport.height,
@@ -992,7 +995,9 @@ private fun ViewerPage(
                 zoom,
                 active = isCurrent,
                 modifier = box,
-                // Only the settled page's first preview may release the open's hold at the tile.
+                displayLongPx = displayLongPx,
+                // Only the settled page's first framed image may release the open's hold at the
+                // tile.
                 onPreview = if (isCurrent) ({ onPreviewLanded(item.id) }) else null,
             )
         }

@@ -42,9 +42,25 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   placeholder is drawn contain-fitted at the same rect as the screen preview
   (`image/ThumbPlacement.kt`) and the develop is a focus pull over one picture, never a crop that
   jumps to a different one. Extreme panoramas shrink both sides together, so the aspect stays true.
-  The preview crossfades over it
-  (`DEVELOP_FROM_THUMB_MS`, 160ms). Nothing waits for the decode, and a cold photo simply holds the
-  softer frame longer.
+  Nothing waits for the decode, and a cold photo simply holds the softer frame longer.
+- **The develop is a three-stage ladder** (`image/TileMath.kt` `previewLadder`, teardown §3.2):
+  thumbnail → **screen nail** (half the display's long side) → **preview** (the display's long side,
+  capped at 2560 and never above the source's long side). On a 1080×2424 Pixel 9 that is 1212 px
+  then 2424 px, replacing the old single `min(fitLong × 2, 2560)` decode. It is sized from the
+  *display* long side, not the fit long side: a landscape photo's fit long side is the screen's
+  short side. Neighbours stay at exactly fit; zoom tiles are unchanged. The nail is skipped when it
+  is no bigger than the thumbnail's short side, when the source is already that small, or once any
+  viewer-decoded frame has landed (the nail exists to beat a cold thumbnail, not to refine).
+- **The develop fades the old layer out** (`image/ViewerDevelop.kt`, teardown §3.3). Two layers at
+  most: `back` is the sharpest frame so far, always drawn opaque; `front` is the layer it replaced,
+  drawn over it at alpha 1 → 0 over 200 ms (`LumaDurations.DEVELOP_VIEWER`, accelerate-decelerate).
+  The new image is never translucent and the canvas never shows through, so the develop is never
+  milky. Only the **thumbnail** fades: a second decoded tier has the same geometry and replaces the
+  first in place with no second fade. A fade interrupted by a newer frame is finished first, so the
+  stack never grows past two. If the two bitmaps' aspects disagree by more than **3 %** the swap is
+  a hard cut — video posters, EXIF-rotated stored frames and tiny bitmaps never morph across a shape
+  change. Reduced motion cuts. The alpha is an `Animatable` read only in draw: no recomposition and
+  no per-frame allocation.
 - **Pager anchoring is by media id, never by page number** (`pager/ViewerPagerAnchor.kt`). The
   window starts as the opened item and grows in front of it, which moves the anchor's index without
   moving the pager; a window change re-anchors before any page can be adopted, and only a page the
@@ -70,9 +86,10 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   out, photo gone, reduced motion) is an honest "no tile": that direction fades in place and
   **no tile is hidden**, so a fade never leaves a hole. Predictive back, drag-to-dismiss and the
   bar's Back all compute the target the same way, at the moment they commit.
-- **No upscaled thumbnail on the way in.** With a tile, the open's geometry holds at progress 0 —
-  the photo exactly over the tile, at the tile's own pixel scale — until the current photo's first
-  preview lands, for at most `ViewerMotion.OPEN_HOLD_MS` (180ms). Only then does it grow to fit, so
+- **No upscaled thumbnail on the way in.** With a tile, the open's geometry holds at progress 0 -
+  the photo exactly over the tile, at the tile's own pixel scale - until the current photo's first
+  framed image lands (the screen nail or better; this is what makes the nail matter), for at most
+  `ViewerMotion.OPEN_HOLD_MS` (180ms). Only then does it grow to fit, so
   the handoff never shows a soft full-screen thumbnail; a cold or failing decode costs a bounded
   hold, never a wait. (Google Photos gets the same result by leaving its real grid cell in the
   overlay at the tile rect; our overlay is the viewer itself, so the hold is the equivalent.)
@@ -85,11 +102,13 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   follow still resolving, because the close owns the grid's final position.
 - **Tap-time preview warm-up.** `:app` starts the preview decode on the tap, before the route is
   pushed (`ViewerImageLoader.prefetchPreview`), so the develop can land during the flight. One shot
-  at the viewer's preview cap, replaced (and cancelled) by the next tap, never full-resolution
-  tiles, and only for a tap that opens the viewer — never for a long press or a selection toggle.
-  The viewer's own preview request waits for that decode and reuses it, so an open costs one decode,
-  not two. The selection bar's **Open** has only the id, so it does not warm (the tile tap and the
-  expand disc do).
+  at the **screen-nail** size (half the display's long side), not the preview cap: it is ~4× cheaper
+  than a display-sized decode, so the first sharp frame is there while the open is still flying. It
+  is replaced (and cancelled) by the next tap, never full-resolution tiles, and only for a tap that
+  opens the viewer - never for a long press or a selection toggle. The viewer's own nail request
+  waits for that decode and reuses it, so the nail costs no second decode; the preview then refines
+  it. The selection bar's **Open** has only the id, so it does not warm (the tile tap and the expand
+  disc do).
 - **Selection context** (`selecting` on `ViewerRoute`): opened from a selected tile's expand
   affordance or the selection bar's **Open** action, the viewer shows a persistent on-media
   **Select / Deselect** pill under the top bar
@@ -118,6 +137,9 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 | The settled photo is returned from the close-start hook, not `onBack` | `onBack` runs after the close lands, when the grid is already visible, so a scroll there would be seen. The close-start hook fires before the canvas fades and covers every path (Back, predictive-back commit, drag-to-dismiss, Escape) | Scrolling the hidden grid on every settle; a per-swipe `ensureVisible`; moving the scroll into `onBack` |
 | Shared-element flight from the tile rect by media id | The photo must be the same object on both sides of the tap; a fade re-creates it. The rect is read from the grid that is actually under the viewer, at the moment of the tap/close, so rotation, a density change or an appearing selection bar cannot stale it | A nav-transition scale, a fade through the canvas, or a rect cached when the route was built |
 | Hide a tile only when the flight has a rect | A hole without a flight leaves a gap in the grid where the photo should be. The fade path must show the tile it is fading from/to | Hiding on every open/settle and clearing only on `onClosed` |
+| Screen nail before the preview, both sized from the display long side | The first sharp frame has to arrive while the user is still in the open gesture. Sizing from the fit long side under-decodes exactly the landscape case that looked soft (its fit long side is the screen's *short* side) | One preview at `fitLong × 2`: a later, larger decode that still starts from a 3× upscaled thumbnail |
+| The old layer fades out; the new one is never translucent, with a 3 % aspect guard | Fading the new image in leaves the upscaled thumbnail visible through it (milky) and animates across a shape change when the stored frame is a different aspect | Fading in either direction, or a longer fade |
+| Do not raise the grid thumbnail | The grid's thumb is already the same size as Google Photos'; the visible win comes from what happens after the tap | A larger thumbnail: more energy, cache and memory for every tile, sharper only while opening |
 | Hold the open at the tile until its preview lands (≤180ms) | Growing a 360px thumbnail to a 1440px fit rect is a soft full-screen frame; Google Photos avoids it by keeping the real cell at tile rect until the page is ready. Our overlay is the viewer, so holding progress at 0 is the same picture at the same scale. The timeout keeps a cold decode from delaying the open | Growing immediately and accepting a blurry flight; waiting indefinitely for a decode; a second thumbnail size |
 | The flight never crosses a shape | Tile and fit are the same whole frame at the same aspect (the square tile is a centre crop of it), so the interpolated clip stays on the picture. The thumbnail/preview aspect guard belongs to the develop owner; current thumbnails already carry the source aspect (`_f2`) | Animating between different crops or aspects |
 | Follow the settled page once, never a drag frame | The close flight needs the tile to be laid out; the settle is the only moment the photo is decided. Per-frame work would recompose the covered grid under the finger | Following `currentPage` during the drag, or scrolling on `onBack` |

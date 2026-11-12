@@ -104,11 +104,11 @@ class ViewerMotion(
      * Start the open from [tileBounds] (root px), or fade in when null / reduced motion.
      *
      * With a tile, the geometry waits for a picture that can fill the fit rect ([ready], the
-     * current page's "a preview has landed"), for at most [OPEN_HOLD_MS]. Until then progress stays
-     * at 0, so the photo sits exactly where the tile was and its pixels are the tile's own: the
-     * handoff never shows an upscaled thumbnail, and a cold photo costs a short hold instead of a
-     * soft full screen. The timeout means the open never waits on a decode that may fail or be
-     * slow.
+     * current page's "the first framed image landed" — the screen nail or better), for at most
+     * [OPEN_HOLD_MS]. Until then progress stays at 0, so the photo sits exactly where the tile was
+     * and its pixels are the tile's own: the handoff never shows an upscaled thumbnail, and a cold
+     * photo costs a short hold instead of a soft full screen. The timeout means the open never
+     * waits on a decode that may fail or be slow.
      */
     fun open(
         tileBounds: Rect?,

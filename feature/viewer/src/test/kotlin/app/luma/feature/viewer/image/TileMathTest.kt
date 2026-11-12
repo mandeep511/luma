@@ -7,15 +7,89 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TileMathTest {
+    // Pixel 9 arithmetic from the teardown: 1080x2424, so the display long side is 2424.
+
     @Test
-    fun previewTarget_neighbourIsFit_activeIsTwiceFitCapped_neverAboveSource() {
-        assertEquals(1440, TileMath.previewTargetSide(1440, 4000, active = false))
-        assertEquals(2560, TileMath.previewTargetSide(1440, 4000, active = true))
-        assertEquals(2000, TileMath.previewTargetSide(1000, 4000, active = true))
-        assertEquals(1200, TileMath.previewTargetSide(1440, 1200, active = true))
-        // Fit larger than the cap: never below fit.
-        assertEquals(3000, TileMath.previewTargetSide(3000, 0, active = true))
-        assertEquals(0, TileMath.previewTargetSide(0, 4000, active = true))
+    fun ladder_landscapeUsesTheDisplayLongSideNotTheFitLongSide() {
+        // A 4:3 landscape photo fits 1080x810: its fit long side is 1080, the screen's short side.
+        val ladder = TileMath.previewLadder(1080, 2424, 4000, 360, active = true)
+        assertEquals(1212, ladder.nailSidePx) // half the display long side
+        assertEquals(2424, ladder.previewSidePx) // display long side, no 2x fit overshoot
+        assertEquals(1212, ladder.firstSidePx)
+    }
+
+    @Test
+    fun ladder_portraitKeepsTheNailEvenBelowFit() {
+        // A 3:4 photo fills the height, so fit long = display long. The nail is still 6.7x sharper
+        // than the grid thumbnail and arrives ~4x faster than the preview.
+        val ladder = TileMath.previewLadder(2424, 2424, 4000, 360, active = true)
+        assertEquals(1212, ladder.nailSidePx)
+        assertEquals(2424, ladder.previewSidePx)
+    }
+
+    @Test
+    fun ladder_panorama() {
+        // 8000x2000 fits 1080x270; its whole-frame thumbnail is 720x180 (short side 180).
+        val ladder = TileMath.previewLadder(1080, 2424, 8000, 180, active = true)
+        assertEquals(1212, ladder.nailSidePx)
+        assertEquals(2424, ladder.previewSidePx)
+    }
+
+    @Test
+    fun ladder_tinySourceSkipsTheNailAndNeverUpscales() {
+        // 800px source: the preview is the source itself and a 1212px nail would decode it again.
+        val ladder = TileMath.previewLadder(1080, 2424, 800, 360, active = true)
+        assertEquals(0, ladder.nailSidePx)
+        assertEquals(800, ladder.previewSidePx)
+        assertEquals(800, ladder.firstSidePx)
+    }
+
+    @Test
+    fun ladder_videoPosterSource() {
+        // 1920x1080 clip: the poster ladder stops at the source long side, nail still applies.
+        val ladder = TileMath.previewLadder(1080, 2424, 1920, 360, active = true)
+        assertEquals(1212, ladder.nailSidePx)
+        assertEquals(1920, ladder.previewSidePx)
+    }
+
+    @Test
+    fun ladder_unknownDisplayFallsBackToFit() {
+        val ladder = TileMath.previewLadder(1080, 0, 4000, 360, active = true)
+        assertEquals(540, ladder.nailSidePx) // half of the fit long side
+        assertEquals(1080, ladder.previewSidePx)
+    }
+
+    @Test
+    fun ladder_skipsTheNailWhenTheThumbnailIsAlreadyBigger() {
+        // A small window: the nail would be 300px, less than the 360px thumbnail's short side.
+        val ladder = TileMath.previewLadder(600, 600, 4000, 360, active = true)
+        assertEquals(0, ladder.nailSidePx)
+        assertEquals(600, ladder.previewSidePx)
+    }
+
+    @Test
+    fun ladder_neighboursStayAtFit() {
+        val ladder = TileMath.previewLadder(1440, 2424, 4000, 360, active = false)
+        assertEquals(0, ladder.nailSidePx)
+        assertEquals(1440, ladder.previewSidePx)
+    }
+
+    @Test
+    fun ladder_capsThePreviewAt2560ButNeverBelowFit() {
+        val capped = TileMath.previewLadder(1400, 3200, 6000, 360, active = true)
+        assertEquals(1600, capped.nailSidePx)
+        assertEquals(2560, capped.previewSidePx)
+        // A window longer than the cap still gets one preview pixel per fit pixel.
+        val wide = TileMath.previewLadder(3000, 3200, 6000, 360, active = true)
+        assertEquals(1600, wide.nailSidePx)
+        assertEquals(3000, wide.previewSidePx)
+    }
+
+    @Test
+    fun ladder_noFitNoTargets() {
+        assertEquals(TileMath.PreviewLadder(0, 0), TileMath.previewLadder(0, 2424, 4000, 360, true))
+        assertEquals(0, TileMath.screenNailSide(0))
+        assertEquals(1212, TileMath.screenNailSide(2424))
     }
 
     @Test

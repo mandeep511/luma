@@ -40,10 +40,11 @@ import kotlinx.coroutines.withContext
  * Every decode runs on [io] and checks cancellation before and between the blocking native steps (a
  * native decode itself cannot be interrupted, so the checks keep abandoned work to one step).
  *
- * [prefetchPreview] keeps at most one tap-time warm-up: the preview the viewer is about to ask for,
- * decoded at the preview cap. The viewer's own [preview] waits for that decode and takes its bitmap
- * when it is large enough, so opening a photo costs one decode, not two, and the picture can land
- * during the flight.
+ * [prefetchPreview] keeps at most one tap-time warm-up: the **screen nail** the viewer's ladder
+ * asks for first (half the display's long side), not the final preview. It is the cheap rung that
+ * gets the first sharp frame on screen during the flight; the display-sized preview then refines
+ * it. The viewer's own [preview] waits for that decode and takes its bitmap when it is large
+ * enough, so the nail costs no second decode.
  */
 @Inject
 @ContributesBinding(AppScope::class)
@@ -54,6 +55,15 @@ class PlatformViewerImageLoader(
     @ApplicationScope private val appScope: CoroutineScope,
 ) : ViewerImageLoader {
     private val resolver: ContentResolver = context.applicationContext.contentResolver
+
+    /**
+     * Long side of the display (px). The ladder's screen nail is half of it; the long side survives
+     * rotation, so reading it once at construction is enough.
+     */
+    private val displayLongPx: Int =
+        context.applicationContext.resources.displayMetrics.let {
+            max(it.widthPixels, it.heightPixels)
+        }
 
     /**
      * The tap-time warm-up. Guarded by [warmLock]; a new tap replaces it and cancels its decode.
@@ -67,7 +77,10 @@ class PlatformViewerImageLoader(
         pipeline.peek(ThumbnailKey(item.id, item.revision, 0), 1, 1)
 
     override fun prefetchPreview(request: ViewerPreviewRequest) {
-        val side = TileMath.PREVIEW_CAP_PX
+        // The first rung of the viewer's ladder, not its final target: a nail is ~4x cheaper than a
+        // display-sized decode, so the first sharp frame lands while the open is still flying.
+        val side = TileMath.screenNailSide(displayLongPx)
+        if (side <= 0) return
         val job = appScope.launch {
             val self = currentCoroutineContext()[Job]
             val bitmap = decodePreview(request.uri, side) ?: return@launch
@@ -101,8 +114,13 @@ class PlatformViewerImageLoader(
                 if (w.id != item.id.value || w.revision != item.revision) return null
                 w
             }
-        // Within 10%: the viewer's own "already have enough" rule, mirrored.
-        if (candidate.side * 10 < maxSidePx * 9) return null
+        // Within 10%: the viewer's own "already have enough" rule, mirrored. A smaller warm-up can
+        // never serve this request, so spend the slot and let its pixels go.
+        if (candidate.side * 10 < maxSidePx * 9) {
+            candidate.job.cancel()
+            synchronized(warmLock) { if (warm === candidate) warm = null }
+            return null
+        }
         candidate.job.join()
         return synchronized(warmLock) {
             if (warm !== candidate) {

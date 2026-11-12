@@ -28,11 +28,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import app.luma.core.model.MediaItem
 import app.luma.designsystem.theme.LumaEasing
+import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.zoom.ViewerZoomReadout
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -41,22 +44,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
 /**
- * One photo, progressively: the grid's thumbnail, then a screen-resolution preview that develops
- * over it (opacity only), then region tiles while zoomed.
+ * One photo, progressively: the grid's thumbnail, then a screen nail, then the full preview, then
+ * region tiles while zoomed.
  *
  * The thumbnail is the **whole frame** (the grid centre-crops it into its square cell), so it is
- * drawn at the same contain-fitted rect as the preview: the first frame already shows this photo at
- * its final geometry, only softer, and the develop is a focus pull rather than a jump from a crop.
+ * drawn at the same contain-fitted rect as the frames that follow: the first frame already shows
+ * this photo at its final geometry, only softer, and the develop is a focus pull rather than a jump
+ * from a crop.
+ *
+ * Two layers, at most: [back] is the sharpest frame so far and is always drawn opaque; [front] is
+ * the layer it replaced and fades out over it (`ViewerDevelop`). The newer image is never
+ * translucent, so the canvas never shows through and the mid-develop is never milky.
  *
  * The caller sizes this to the image's fit rect and applies zoom and dismiss transforms with a
  * graphicsLayer around it; this fills its bounds in content coordinates, so tiles magnify with the
  * same display list. Pixels land through a draw-only node: no recomposition when a bitmap arrives,
  * no allocation in draw.
  *
- * [active] marks the settled current page: it decodes first, gets a larger preview for the first
- * zoom steps, and is the only page that decodes tiles (when [zoom] is not null). [onPreview] fires
- * once per preview that lands, so the open can keep the photo at tile scale until a frame that can
- * fill the fit rect exists.
+ * [active] marks the settled current page: it decodes first, gets the screen-nail rung before the
+ * preview, and is the only page that decodes tiles (when [zoom] is not null). [onPreview] fires
+ * once, when the first framed image lands, so the open can keep the photo at tile scale until a
+ * frame that can fill the fit rect exists.
  */
 @Composable
 fun ViewerPhoto(
@@ -65,15 +73,20 @@ fun ViewerPhoto(
     zoom: ViewerZoomReadout?,
     active: Boolean,
     modifier: Modifier = Modifier,
+    /**
+     * Long side of the display (px) the ladder is sized for. 0 = unknown (a print inside the
+     * details pane), where the fit long side stands in. Never assume the fit long side *is* the
+     * display's: for a landscape photo it is the screen's short side.
+     */
+    displayLongPx: Int = 0,
     onPreview: (() -> Unit)? = null,
 ) {
-    Spacer(modifier.then(ViewerPhotoElement(item, loader, zoom, active, onPreview)))
-}
-
-/** Develop timings (motion.md 1.3 / 8a): thumbnail focuses into the preview, opacity only. */
-internal object ViewerPhotoMotion {
-    const val DEVELOP_FROM_THUMB_MS = 160
-    const val FADE_IN_MS = 120
+    val reduced = LumaTheme.motion.reduced
+    Spacer(
+        modifier.then(
+            ViewerPhotoElement(item, loader, zoom, active, displayLongPx, reduced, onPreview)
+        )
+    )
 }
 
 private data class ViewerPhotoElement(
@@ -81,11 +94,15 @@ private data class ViewerPhotoElement(
     val loader: ViewerImageLoader,
     val zoom: ViewerZoomReadout?,
     val active: Boolean,
+    val displayLongPx: Int,
+    val reducedMotion: Boolean,
     val onPreview: (() -> Unit)?,
 ) : ModifierNodeElement<ViewerPhotoNode>() {
-    override fun create() = ViewerPhotoNode(item, loader, zoom, active, onPreview)
+    override fun create() =
+        ViewerPhotoNode(item, loader, zoom, active, displayLongPx, reducedMotion, onPreview)
 
-    override fun update(node: ViewerPhotoNode) = node.update(item, loader, zoom, active, onPreview)
+    override fun update(node: ViewerPhotoNode) =
+        node.update(item, loader, zoom, active, displayLongPx, reducedMotion, onPreview)
 
     override fun InspectorInfo.inspectableProperties() {
         name = "viewerPhoto"
@@ -115,20 +132,32 @@ private class ViewerPhotoNode(
     var loader: ViewerImageLoader,
     var zoom: ViewerZoomReadout?,
     var active: Boolean,
+    var displayLongPx: Int,
+    var reducedMotion: Boolean,
     var onPreview: (() -> Unit)?,
 ) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode {
     override val shouldAutoInvalidate: Boolean
         get() = false
 
-    private var thumb: ImageBitmap? = null
-    private var preview: ImageBitmap? = null
+    /** One frame at its place in the stack: the grid thumbnail is contain-fitted, decodes fill. */
+    private class Layer(val image: ImageBitmap, val contain: Boolean)
+
+    /** The grid's whole-frame thumbnail; drawn only until the first framed image lands. */
+    private var thumb: Layer? = null
+    private var thumbShortSide = 0
+
+    /** Sharpest frame so far; always drawn opaque. */
+    private var back: Layer? = null
+
+    /** The layer [back] replaced, fading out over it. At most one, never longer than the fade. */
+    private var front: Layer? = null
+    private val frontAlpha = Animatable(1f)
+    private var fadeJob: Job? = null
+
     private var previewJob: Job? = null
 
-    /** Long side requested from the loader (in flight or landed); 0 = nothing yet. */
-    private var requestedSide = 0
-
-    /** 0 = thumbnail only, 1 = preview fully developed. Snapshot state read only in draw. */
-    private val reveal = Animatable(0f)
+    /** Final (preview) long side of the running or finished plan; 0 = nothing requested. */
+    private var plannedSide = 0
 
     // Snapshot state read by the tile planner (snapshotFlow), written rarely.
     private val fitW = mutableIntStateOf(0)
@@ -149,10 +178,8 @@ private class ViewerPhotoNode(
         // The node scope is cancelled with the node; drop references so pixels can be freed.
         tiles.stop()
         previewJob = null
-        requestedSide = 0
-        preview = null
-        thumb = null
-        previewLong.intValue = 0
+        plannedSide = 0
+        clearPixels()
     }
 
     fun update(
@@ -160,6 +187,8 @@ private class ViewerPhotoNode(
         loader: ViewerImageLoader,
         zoom: ViewerZoomReadout?,
         active: Boolean,
+        displayLongPx: Int,
+        reducedMotion: Boolean,
         onPreview: (() -> Unit)?,
     ) {
         val itemChanged =
@@ -172,22 +201,25 @@ private class ViewerPhotoNode(
         this.loader = loader
         this.zoom = zoom
         this.active = active
+        this.displayLongPx = displayLongPx
+        this.reducedMotion = reducedMotion
         this.onPreview = onPreview
         if (!isAttached) return
         if (itemChanged || loaderChanged) {
             tiles.stop()
             previewJob?.cancel()
             previewJob = null
-            requestedSide = 0
-            preview = null
-            previewLong.intValue = 0
+            plannedSide = 0
+            clearPixels()
             bindItem()
             syncTiles()
             invalidateDraw()
-        } else {
-            if (tilesChanged) syncTiles()
-            requestPreview() // becoming active upgrades the preview
+            return
         }
+        // Reduced motion turned on mid-fade: finish the swap now, never keep animating.
+        if (reducedMotion && front != null) cutFront()
+        if (tilesChanged) syncTiles()
+        requestPreview() // becoming active, or a new display size, upgrades the ladder
     }
 
     override fun onRemeasured(size: IntSize) {
@@ -197,8 +229,29 @@ private class ViewerPhotoNode(
         requestPreview()
     }
 
+    /** Drops every pixel reference. Bitmaps are not recycled: a display list may still use them. */
+    private fun clearPixels() {
+        fadeJob?.cancel()
+        fadeJob = null
+        front = null
+        back = null
+        thumb = null
+        thumbShortSide = 0
+        previewLong.intValue = 0
+    }
+
+    /** Ends a fade immediately with the new frame kept: the old layer leaves in this frame. */
+    private fun cutFront() {
+        fadeJob?.cancel()
+        fadeJob = null
+        front = null
+        invalidateDraw()
+    }
+
     private fun bindItem() {
-        thumb = loader.peekThumbnail(item)?.asImageBitmap()
+        val bitmap = loader.peekThumbnail(item)
+        thumb = bitmap?.let { Layer(it.asImageBitmap(), contain = true) }
+        thumbShortSide = if (bitmap == null) 0 else min(bitmap.width, bitmap.height)
         requestPreview()
     }
 
@@ -215,85 +268,149 @@ private class ViewerPhotoNode(
         val fitLong = max(fitW.intValue, fitH.intValue)
         if (fitLong <= 0) return
         val sourceLong = max(item.widthPx, item.heightPx)
-        val target = TileMath.previewTargetSide(fitLong, sourceLong, active)
+        val ladder =
+            TileMath.previewLadder(
+                fitLongPx = fitLong,
+                displayLongPx = displayLongPx,
+                sourceLongPx = sourceLong,
+                thumbShortPx = thumbShortSide,
+                active = active,
+            )
+        val want = ladder.previewSidePx
+        if (want <= 0) return
         // Already have (or are getting) this much, within 10%: no new decode.
-        if (target * 10 <= requestedSide * 11) return
+        if (want * 10 <= plannedSide * 11) return
         previewJob?.cancel()
-        requestedSide = target
+        plannedSide = want
+        val nailSide = ladder.nailSidePx
         val forActive = active
         val item = item
         val loader = loader
         previewJob = coroutineScope.launch {
-            val bitmap: Bitmap?
             if (forActive) {
                 PreviewLane.begin()
                 try {
-                    bitmap = loader.preview(item, target)
+                    decodeLadder(nailSide, want, item, loader)
                 } finally {
                     PreviewLane.end()
                 }
             } else {
                 yield() // let the active page, attached in the same frame, enter the lane
                 PreviewLane.awaitIdle()
-                bitmap = loader.preview(item, target)
+                decodeLadder(nailSide, want, item, loader)
             }
-            if (bitmap != null) show(bitmap) else if (preview != null) settleReveal()
         }
-    }
-
-    private suspend fun show(bitmap: Bitmap) {
-        val hadPreview = preview != null
-        preview = bitmap.asImageBitmap()
-        previewLong.intValue = max(bitmap.width, bitmap.height)
-        // A sharper copy of what is already showing swaps in place (no second develop).
-        if (!hadPreview) reveal.snapTo(0f)
-        invalidateDraw()
-        // The open's geometry waits for this: from here the box has pixels that can fill the fit.
-        if (!hadPreview) onPreview?.invoke()
-        settleReveal()
-    }
-
-    /** Finishes the develop (also one interrupted by an upgrade decode), then drops the thumb. */
-    private suspend fun settleReveal() {
-        if (reveal.value < 1f) {
-            val ms =
-                if (thumb != null) ViewerPhotoMotion.DEVELOP_FROM_THUMB_MS
-                else ViewerPhotoMotion.FADE_IN_MS
-            reveal.animateTo(1f, tween(ms, easing = LumaEasing.Decelerate))
-        }
-        thumb = null // fully covered from now on
-        invalidateDraw()
-    }
-
-    override fun ContentDrawScope.draw() {
-        val p = preview
-        val a = if (p == null) 0f else reveal.value
-        if (a < 1f) thumb?.let { drawThumb(it) }
-        if (p != null && a > 0f) drawStretched(p, 0f, 0f, size.width, size.height, a)
-        tiles.draw(this)
     }
 
     /**
-     * The thumbnail is the whole frame, drawn contain-fitted in the same box the preview fills.
-     * Normally that is the box itself (both carry the photo's aspect); a stored frame whose aspect
-     * disagrees is letterboxed rather than stretched, and the preview develops over the same rect.
+     * The ladder in delivery order. A lower rung is only worth decoding while nothing framed has
+     * landed: the screen nail exists to get a sharp frame fast from a cold thumbnail, not to refine
+     * one. Once any viewer-decoded frame is up, go straight to the final target.
      */
-    private fun DrawScope.drawThumb(img: ImageBitmap) {
-        ThumbPlacement.frameIn(
-            size.width,
-            size.height,
-            img.width.toFloat(),
-            img.height.toFloat(),
-            thumbBounds,
-        )
-        val w = (thumbBounds[2] - thumbBounds[0]).roundToInt().coerceAtLeast(1)
-        val h = (thumbBounds[3] - thumbBounds[1]).roundToInt().coerceAtLeast(1)
-        drawImage(
-            img,
-            dstOffset = IntOffset(thumbBounds[0].roundToInt(), thumbBounds[1].roundToInt()),
-            dstSize = IntSize(w, h),
-            filterQuality = FilterQuality.Low,
-        )
+    private suspend fun decodeLadder(
+        nailSide: Int,
+        previewSide: Int,
+        item: MediaItem,
+        loader: ViewerImageLoader,
+    ) {
+        for (rung in 0..1) {
+            val side = if (rung == 0) nailSide else previewSide
+            if (side <= 0) continue
+            if (side < previewSide && previewLong.intValue > 0) continue
+            if (side * 10 <= previewLong.intValue * 11) continue // already have this much
+            val bitmap = loader.preview(item, side) ?: continue
+            show(bitmap)
+        }
+    }
+
+    /**
+     * A frame landed. It becomes the opaque [back]; the layer it replaced becomes [front] for one
+     * fade, or is dropped at once when [ViewerDevelop] says cut. A frame arriving mid-fade finishes
+     * that fade first, so the stack never grows past these two.
+     */
+    private suspend fun show(bitmap: Bitmap) {
+        val first = back == null
+        val previous = back ?: thumb
+        val fromThumb = back == null && thumb != null
+        // A fade still running is superseded by this frame: finish it now, deterministically.
+        val running = fadeJob
+        fadeJob = null
+        running?.cancelAndJoin()
+        front = null
+
+        back = Layer(bitmap.asImageBitmap(), contain = false)
+        thumb = null
+        previewLong.intValue = max(bitmap.width, bitmap.height)
+
+        val swap =
+            ViewerDevelop.swap(
+                previous =
+                    when {
+                        previous == null -> DevelopPrevious.NONE
+                        fromThumb -> DevelopPrevious.THUMBNAIL
+                        else -> DevelopPrevious.IMAGE
+                    },
+                previousWidthPx = previous?.image?.width ?: 0,
+                previousHeightPx = previous?.image?.height ?: 0,
+                incomingWidthPx = bitmap.width,
+                incomingHeightPx = bitmap.height,
+                reducedMotion = reducedMotion,
+            )
+        if (swap == DevelopSwap.FADE && previous != null) startFade(previous)
+        invalidateDraw()
+        // The open's geometry waits for this: from here the box has pixels that can fill the fit.
+        if (first) onPreview?.invoke()
+    }
+
+    /** Fades [previous] out over [back] over [ViewerDevelop.FADE_MS], then releases it. */
+    private suspend fun startFade(previous: Layer) {
+        front = previous
+        frontAlpha.snapTo(1f)
+        fadeJob = coroutineScope.launch {
+            frontAlpha.animateTo(
+                0f,
+                tween(ViewerDevelop.FADE_MS, easing = LumaEasing.AccelerateDecelerate),
+            )
+            if (front === previous) {
+                front = null
+                invalidateDraw()
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        // Back first, opaque; the layer it replaced leaves on top. The canvas never shows through.
+        val b = back
+        if (b != null) drawLayer(b, 1f) else thumb?.let { drawLayer(it, 1f) }
+        front?.let { drawLayer(it, frontAlpha.value) }
+        tiles.draw(this)
+    }
+
+    private fun DrawScope.drawLayer(layer: Layer, alpha: Float) {
+        if (alpha <= 0f) return
+        val img = layer.image
+        if (layer.contain) {
+            // Whole frame, contain-fitted: the same box the decodes fill, so the develop is a focus
+            // pull. A stored frame whose aspect disagrees is letterboxed, not stretched.
+            ThumbPlacement.frameIn(
+                size.width,
+                size.height,
+                img.width.toFloat(),
+                img.height.toFloat(),
+                thumbBounds,
+            )
+            val w = (thumbBounds[2] - thumbBounds[0]).roundToInt().coerceAtLeast(1)
+            val h = (thumbBounds[3] - thumbBounds[1]).roundToInt().coerceAtLeast(1)
+            drawImage(
+                img,
+                dstOffset = IntOffset(thumbBounds[0].roundToInt(), thumbBounds[1].roundToInt()),
+                dstSize = IntSize(w, h),
+                filterQuality = FilterQuality.Low,
+                alpha = alpha,
+            )
+        } else {
+            drawStretched(img, 0f, 0f, size.width, size.height, alpha)
+        }
     }
 }
 

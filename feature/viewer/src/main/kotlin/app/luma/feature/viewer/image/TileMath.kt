@@ -19,7 +19,7 @@ internal object TileMath {
     /** Tile bitmaps for the active page. Covers a full phone screen of worst-case tiles. */
     const val TILE_BUDGET_BYTES = 32L * 1024 * 1024
 
-    /** Upper bound for the active page's preview long side (2x fit, capped). */
+    /** Upper bound for a preview or screen-nail long side. */
     const val PREVIEW_CAP_PX = 2560
 
     /** The preview must be this much denser than the screen before tiles become unnecessary. */
@@ -32,14 +32,55 @@ internal object TileMath {
     const val MARGIN_TILES = 0.25f
 
     /**
-     * Preview long side. Neighbours get exactly the fit size (pixel-perfect at fit, which is all
-     * they can show); the active page gets up to 2x for the first zoom steps before tiles. Never
-     * more than the source ([sourceLongPx] <= 0 means unknown).
+     * The three-stage ladder for one active page, in delivery order: the grid thumbnail that is
+     * already on screen, then [nailSidePx] (0 = no separate rung), then [previewSidePx].
      */
-    fun previewTargetSide(fitLongPx: Int, sourceLongPx: Int, active: Boolean): Int {
-        if (fitLongPx <= 0) return 0
-        val want = if (active) min(fitLongPx * 2, max(fitLongPx, PREVIEW_CAP_PX)) else fitLongPx
-        return if (sourceLongPx > 0) min(want, sourceLongPx) else want
+    internal data class PreviewLadder(val nailSidePx: Int, val previewSidePx: Int) {
+        /** The first rung the viewer decodes. */
+        val firstSidePx: Int
+            get() = if (nailSidePx > 0) nailSidePx else previewSidePx
+    }
+
+    /** Screen nail: half the display's long side (teardown §3.1 `aayx.g()`), capped. */
+    fun screenNailSide(displayLongPx: Int): Int =
+        if (displayLongPx <= 0) 0 else min(displayLongPx / 2, PREVIEW_CAP_PX)
+
+    /**
+     * The preview ladder (teardown §3.2/§3.3, adapted to three locally decoded stages).
+     *
+     * - Neighbours get exactly the fit size: pixel-perfect at fit is all they can show.
+     * - The active page gets a **screen nail at half the display's long side** first, then the
+     *   final preview at the **display's long side**, capped at [PREVIEW_CAP_PX]. The display long
+     *   side is not the fit long side: a landscape photo's fit long side is the screen's *short*
+     *   side. [displayLongPx] <= 0 means unknown, and the fit long side stands in.
+     * - Never above the source's long side ([sourceLongPx] <= 0 means unknown), and the preview is
+     *   never below fit: a window longer than the cap still gets one pixel per fit pixel.
+     * - The nail is skipped when it is no larger than the grid thumbnail's short side (no sharpness
+     *   gain there) or when the source is already at or below it (the preview is the only rung).
+     */
+    fun previewLadder(
+        fitLongPx: Int,
+        displayLongPx: Int,
+        sourceLongPx: Int,
+        thumbShortPx: Int,
+        active: Boolean,
+    ): PreviewLadder {
+        if (fitLongPx <= 0) return PreviewLadder(0, 0)
+        val fit = if (sourceLongPx > 0) min(fitLongPx, sourceLongPx) else fitLongPx
+        if (!active) return PreviewLadder(0, fit)
+        val display = if (displayLongPx > 0) displayLongPx else fitLongPx
+        val want = max(fitLongPx, min(display, PREVIEW_CAP_PX))
+        val preview = if (sourceLongPx > 0) min(want, sourceLongPx) else want
+        val nailWant = screenNailSide(display)
+        val nail =
+            when {
+                nailWant <= 0 -> 0
+                thumbShortPx > 0 && nailWant < thumbShortPx -> 0
+                sourceLongPx > 0 && sourceLongPx <= nailWant -> 0
+                nailWant >= preview -> 0
+                else -> nailWant
+            }
+        return PreviewLadder(nail, preview)
     }
 
     /**

@@ -33,7 +33,9 @@ class ViewerPhotoScreenshotTest {
     private val portrait: MediaItem = SampleMedia.photo(1, width = 636, height = 930)
     private val landscape: MediaItem = SampleMedia.photo(2, width = 930, height = 636)
 
-    /** Thumbnail present, preview never lands: the square placeholder state (no fabricated bands). */
+    /**
+     * Thumbnail present, preview never lands: the square placeholder state (no fabricated bands).
+     */
     private class ThumbOnly(private val real: ViewerImageLoader) : ViewerImageLoader {
         override fun peekThumbnail(item: MediaItem): Bitmap? = real.peekThumbnail(item)
 
@@ -68,7 +70,7 @@ class ViewerPhotoScreenshotTest {
         snap.shot("viewer_photo_thumb_only_landscape", dark = true) {
             Fitted(landscape, ThumbOnly(loader))
         }
-        // Mid-develop: 80ms into the 160ms crossfade from thumb to preview.
+        // Mid-develop: 80ms into the 200ms fade of the thumbnail out over the first decoded frame.
         snap.shot("viewer_photo_developing", settleMillis = 80) { Fitted(portrait, loader) }
     }
 }
