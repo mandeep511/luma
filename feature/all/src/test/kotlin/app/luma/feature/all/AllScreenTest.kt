@@ -304,6 +304,29 @@ class AllScreenTest {
     }
 
     @Test
+    fun aNoneGrantHidesStaleRowsBehindTheRecoveryPanel() {
+        val vm = viewModel()
+        rule.runOnUiThread { vm.onScreenStart(null, null) }
+        rule.setContent {
+            LumaTheme(darkTheme = false, reducedMotion = true) {
+                AllScreen(
+                    onOpenMedia = {},
+                    viewModel = vm,
+                    accessPanel = { access, _ ->
+                        app.luma.designsystem.foundation.LumaText("recovery ${access.name}")
+                    },
+                )
+            }
+        }
+        rule.waitUntil(WARMUP_TIMEOUT) { vm.ready && vm.window.layout.mediaCount == 3_000 }
+        rule.waitForIdle()
+        // The grant is gone (Robolectric grants none), so old catalog rows must not be shown as
+        // readable photos; this is the "revoked while running" case.
+        rule.onNodeWithText("recovery None").assertIsDisplayed()
+        assertTrue(rule.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun settingsIsHiddenWhileSelectingAndReturnsAfterCancel() {
         show()
         rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }

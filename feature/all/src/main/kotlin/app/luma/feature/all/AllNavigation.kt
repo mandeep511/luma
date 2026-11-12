@@ -406,11 +406,17 @@ fun AllScreen(
     ) { rootInsets ->
         val contentPadding = remember(rootInsets) { rootInsets.contentPadding(OUTER_INSET) }
         val hostPanel = accessPanel
+        // A None grant takes precedence over stale catalog rows: revocation while running must
+        // show the recovery panel, not photos the app can no longer read. Partial only takes over
+        // when nothing is selected (PartialNone); partial-with-photos keeps the grid.
         val showHostPanel =
             vm.ready &&
                 hostPanel != null &&
-                window.layout.mediaCount == 0 &&
-                status.access != MediaAccessLevel.Full
+                when (status.access) {
+                    MediaAccessLevel.None -> true
+                    MediaAccessLevel.Partial -> window.layout.mediaCount == 0
+                    MediaAccessLevel.Full -> false
+                }
         when {
             showHostPanel ->
                 androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
