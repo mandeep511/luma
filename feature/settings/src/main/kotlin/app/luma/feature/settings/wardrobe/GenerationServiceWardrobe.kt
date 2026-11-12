@@ -119,6 +119,7 @@ class GenerationServiceWardrobe(
     private val referenceStore: ReferencePhotoStore,
     scope: CoroutineScope,
     override val onDeviceEligible: Boolean,
+    override val canPickReference: Boolean,
     private val onPickReference: (ReferenceSlot) -> Unit,
     private val onOpenUrl: (String) -> Unit,
     /**

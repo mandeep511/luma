@@ -74,15 +74,6 @@ object ModelCatalog {
             bytes = 387_710_976,
         )
 
-    /** YOLO26n exported to LiteRT (ml/scripts/export_litert.py); self-hosted, not pinned yet. */
-    val ObjectDetector =
-        PackFile(
-            "yolo26n_float16.tflite",
-            url = null,
-            sha256 = PackFile.UNPINNED,
-            bytes = 5_500_000,
-        )
-
     val FaceDetector =
         PackFile.hf(
             repo = "opencv/face_detection_yunet",
@@ -149,14 +140,17 @@ object ModelCatalog {
             bytes = 114_538_221,
         )
 
-    /** MediaPipe Interactive Segmenter (low-end slot). Hash to pin when first fetched. */
+    /**
+     * MediaPipe Interactive Segmenter (low-end slot). Pinned 2026-11-11 to the immutable versioned
+     * path (`int8/1/`), not `/latest/`; the decision doc records the same bytes and SHA-256.
+     */
     val MagicTouch =
         PackFile(
             name = "interactive_segmentation.task",
             url =
-                "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/latest/interactive_segmentation.task",
-            sha256 = PackFile.UNPINNED,
-            bytes = 30_500_000,
+                "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/1/interactive_segmentation.task",
+            sha256 = "38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03",
+            bytes = 30_525_312,
         )
 
     private const val PP_OCRV6_REPO = "litert-community/PP-OCRv6-Small-LiteRT"

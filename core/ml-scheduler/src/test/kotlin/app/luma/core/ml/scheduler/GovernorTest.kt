@@ -133,6 +133,30 @@ class GovernorTest {
     }
 
     @Test
+    fun backgroundReleasesBansWithoutAGesture() {
+        val s = StreamId("embed.image")
+        charging()
+        g.setPolicy(IndexPolicy(understandingEnabled = true))
+        repeat(3) { i ->
+            val t = now + i * SEC
+            g.onQuantumStart(Lane.CpuLittle, JobClass.C3, s, t)
+            g.onQuantumEnd(Lane.CpuLittle, JobClass.C3, s, t, t + 20 * MS)
+            now = t + 25 * MS
+            g.onUi(UiSignal.FrameOverrun(t + 5 * MS, t + 21 * MS))
+        }
+        assertTrue(g.isLaneBanned(Lane.CpuLittle))
+        assertTrue("batch collapsed", g.batchLimit(s) < 16)
+        // The user leaves Gallery: no frames, so no Gesture -> Still cycle will ever occur.
+        g.onUi(UiSignal.AppVisible(false))
+        g.openWindow(BulkContext.Worker)
+        now += SEC
+        assertEquals(GovernorMode.Background, g.mode(now))
+        assertFalse("background must not stay banned", g.isLaneBanned(Lane.CpuLittle))
+        assertEquals("batch restored for the window", 16, g.batchLimit(s))
+        assertTrue(g.admits(JobClass.C3, Lane.CpuLittle, 25 * MS, 0, now))
+    }
+
+    @Test
     fun additiveIncreaseAfterCleanQuanta() {
         val s = StreamId("detect.obj")
         g.onQuantumStart(Lane.CpuLittle, JobClass.C3, s, now)

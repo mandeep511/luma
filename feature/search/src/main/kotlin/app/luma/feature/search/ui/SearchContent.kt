@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,6 +64,17 @@ import kotlinx.coroutines.launch
 data class SearchOrigin(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 /**
+ * Which host is drawing the query surface. Documents is the same real search pipeline scoped to
+ * `hasText`, but its empty state is about the space ("still looking", "none look like documents"),
+ * not about a missing query.
+ */
+@Immutable
+internal enum class SearchSurface {
+    Search,
+    Documents,
+}
+
+/**
  * Plain holder for geometry written in layout callbacks and read in draw. Not snapshot state: a
  * write never schedules a recomposition, and draw always follows layout in the same frame.
  */
@@ -82,9 +95,10 @@ private class MorphGeometry {
  *
  * Arrival is a container transform from the dock's circle ([origin]) on `glide`: the morph pill and
  * the travelling glass are drawn behind the content in draw only; the field content and the rest
- * come into focus (opacity, 1.015 → 1) from 55% progress. The field is focused at once; the
- * keyboard follows the IME animation, the field never waits for it. Close reverses on `glide` after
- * Back has unwound any reformulation/find-similar history.
+ * come into focus (opacity, 1.015 → 1) from 55% progress. The field is focused at once unless
+ * [autoFocus] is false (the Documents browsing space); the keyboard follows the IME animation, the
+ * field never waits for it. Close reverses on `glide` after Back has unwound any
+ * reformulation/find-similar history.
  *
  * The screen composable reads only `mode`; every changing value is read by its own leaf.
  */
@@ -98,6 +112,8 @@ internal fun SearchContent(
     origin: SearchOrigin?,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = true,
+    surface: SearchSurface = SearchSurface.Search,
+    onOpenSettings: (() -> Unit)? = null,
     gridState: LazyGridState = rememberLazyGridState(),
 ) {
     SearchProbe.onScreenComposed?.invoke()
@@ -162,7 +178,15 @@ internal fun SearchContent(
             )
         }
     val panelPadding = remember(navBottom) { PaddingValues(bottom = navBottom) }
-    val photoLabel = stringResource(R.string.search_tile_photo)
+    // The Documents chip is removable; the tile label follows the real scope, not the host.
+    val documentsScope by
+        remember(controller) { derivedStateOf { controller.scope.hasText } }
+    val photoLabel =
+        stringResource(
+            if (surface == SearchSurface.Documents && documentsScope)
+                R.string.search_tile_document
+            else R.string.search_tile_photo
+        )
     val videoLabel = stringResource(R.string.search_tile_video)
     val evidenceLabel = stringResource(R.string.search_tile_evidence)
     val actions =
@@ -221,12 +245,19 @@ internal fun SearchContent(
                 }
             }
     ) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+        // The IME inset shrinks the body, so a no-result/not-ready message is never under the
+        // keyboard while the user is still typing (emulator 12 November 2026).
+        Column(
+            Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .imePadding()
+        ) {
             QueryField(
                 controller = controller,
                 focusRequester = focus,
                 onBack = close,
                 onImageQuery = onImageQuery,
+                surface = surface,
                 modifier =
                     Modifier.padding(top = 4.dp)
                         .onGloballyPositioned {
@@ -251,14 +282,23 @@ internal fun SearchContent(
                 ScopeRow(controller)
                 StatusSlot(controller)
                 Box(Modifier.weight(1f)) {
-                    SearchBody(controller, actions, gridState, cellPx, gridPadding, panelPadding)
+                    SearchBody(
+                        controller,
+                        actions,
+                        gridState,
+                        cellPx,
+                        gridPadding,
+                        panelPadding,
+                        surface,
+                        onOpenSettings,
+                    )
                     RefinedPill(controller, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
                 }
             }
         }
         EvidenceSheet(controller, actions)
         FiltersSheet(controller)
-        CoverageSheet(controller)
+        CoverageSheet(controller, onOpenSettings)
     }
 }
 
@@ -271,15 +311,39 @@ private fun SearchBody(
     cellPx: Int,
     gridPadding: PaddingValues,
     panelPadding: PaddingValues,
+    surface: SearchSurface,
+    onOpenSettings: (() -> Unit)?,
 ) {
-    when (controller.mode) {
+    val mode = controller.mode
+    val documents = surface == SearchSurface.Documents
+    when (mode) {
         SearchMode.Idle -> IdlePanel(controller, panelPadding)
         // Thinking shows in the status slot; the grid area stays calm (no spinner, no skeleton).
         SearchMode.Searching -> Spacer(Modifier.fillMaxSize())
         SearchMode.Results ->
             ResultsGrid(controller, actions, gridState, cellPx, gridPadding, Modifier.fillMaxSize())
-        SearchMode.NoResults -> NoResultsPanel(controller, actions, cellPx, panelPadding)
-        SearchMode.NotReady -> NotReadyPanel(controller, panelPadding)
+        SearchMode.NoResults ->
+            if (documents)
+                DocumentsEmptyPanel(
+                    controller,
+                    mode,
+                    actions,
+                    cellPx,
+                    panelPadding,
+                    onOpenSettings,
+                )
+            else NoResultsPanel(controller, actions, cellPx, panelPadding)
+        SearchMode.NotReady ->
+            if (documents)
+                DocumentsEmptyPanel(
+                    controller,
+                    mode,
+                    actions,
+                    cellPx,
+                    panelPadding,
+                    onOpenSettings,
+                )
+            else NotReadyPanel(controller, panelPadding)
     }
 }
 

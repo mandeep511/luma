@@ -96,7 +96,7 @@ internal class PhotoUnderstandingController(
         observeIndex(id)
     }
 
-    /** User taps "Understand this photo now" for the settled photo. */
+    /** User taps "Index this photo for search" for the settled photo. */
     fun understandNow(id: MediaId) {
         if (activeId != id) return
         requestJob?.cancel()

@@ -524,16 +524,23 @@ private fun PhotoGrid(
                         },
                 )
             }
-        }
-        // Grid layout is already in place (header items), so the panel sits under them.
-        if (started && photos.isEmpty() && endReached) {
-            LumaStatePanel(
-                kind = LumaStateKind.Empty,
-                title = stringResource(R.string.people_photos_empty_title),
-                body = stringResource(R.string.people_photos_empty_body),
-                icon = LumaIcons.Image,
-                modifier = Modifier.align(Alignment.Center),
-            )
+            // In the grid, after the header rows: the empty message can never cover "Who is this?"
+            // or a "Same person?" hint the way a centred overlay would.
+            if (started && photos.isEmpty() && endReached) {
+                item(
+                    key = KEY_EMPTY,
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = TYPE_HEADER,
+                ) {
+                    LumaStatePanel(
+                        kind = LumaStateKind.Empty,
+                        title = stringResource(R.string.people_photos_empty_title),
+                        body = stringResource(R.string.people_photos_empty_body),
+                        icon = LumaIcons.Image,
+                        modifier = Modifier.padding(top = 24.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -662,5 +669,6 @@ private val MediaSelectionSaver: Saver<PersistentSet<Long>, LongArray> =
 private const val PREFETCH_ITEMS = 30
 private const val KEY_NAME = "name"
 private const val KEY_REVIEW = "review"
+private const val KEY_EMPTY = "empty"
 private const val TYPE_HEADER = 1
 private const val TYPE_PHOTO = 2

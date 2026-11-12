@@ -183,6 +183,7 @@ internal fun ReviewContent(
                         onNo = { sheet = ReviewSheet.Answers },
                         onChoose = { sheet = ReviewSheet.Picker },
                         onStranger = commands.stranger,
+                        onNotAFace = commands.notAFace,
                         onNotSure = commands.skip,
                     )
             }
@@ -241,6 +242,7 @@ private fun ReviewStage(
     onNo: () -> Unit,
     onChoose: () -> Unit,
     onStranger: () -> Unit,
+    onNotAFace: () -> Unit,
     onNotSure: () -> Unit,
 ) {
     val maxSide = LocalWindowInfo.current.containerSize.width.coerceIn(MIN_DECODE, MAX_DECODE)
@@ -327,13 +329,21 @@ private fun ReviewStage(
             )
         }
         Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-            LumaButton(
-                stringResource(
-                    if (suggested != null) R.string.people_not_sure else R.string.people_no
-                ),
-                onClick = if (suggested != null) onNotSure else onNo,
-                style = LumaButtonStyle.Text,
-            )
+            if (suggested != null) {
+                LumaButton(
+                    stringResource(R.string.people_not_sure),
+                    onClick = onNotSure,
+                    style = LumaButtonStyle.Text,
+                )
+            } else {
+                // "Who is this?" has no yes/no: offer the one answer not already on screen
+                // ("Choose a person" and "Someone I don't know" are the primary buttons).
+                LumaButton(
+                    stringResource(R.string.people_not_a_face),
+                    onClick = onNotAFace,
+                    style = LumaButtonStyle.Text,
+                )
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

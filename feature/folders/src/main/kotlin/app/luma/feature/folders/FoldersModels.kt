@@ -3,6 +3,7 @@ package app.luma.feature.folders
 import androidx.compose.runtime.Immutable
 import app.luma.core.model.FolderSummary
 import app.luma.core.model.MediaCollection
+import kotlin.math.roundToInt
 
 /**
  * The label a folder shows: the user's display label, else the on-disk name. Never renames files.
@@ -85,3 +86,75 @@ internal fun daysLeft(expiresAtMillis: Long, nowMillis: Long): Int {
 }
 
 internal const val DAY_MILLIS: Long = 24L * 60 * 60 * 1000
+
+// Card captions ---------------------------------------------------------------------------------
+
+/**
+ * How many characters the one-line card caption can show at the current font scale. The two-column
+ * card is ~184dp wide; its 4dp lead and 48dp overflow target leave ~132dp, about 20 characters of
+ * the 14sp body role (the design's own "86 photos · Internal" example). Screenshot 21 showed a
+ * five-digit count fitting only "30,000 items · Sam…", so a wide count still compacts before the
+ * source; the budget makes our whole-token truncation run before Compose's ellipsis, so a larger
+ * font never produces a bare mid-word tail like "Sam…".
+ */
+internal const val FOLDER_CAPTION_BUDGET = 20
+
+internal fun folderCaptionBudget(fontScale: Float): Int =
+    (FOLDER_CAPTION_BUDGET / fontScale.coerceIn(0.8f, 2.5f)).roundToInt().coerceAtLeast(12)
+
+/**
+ * The short source form a card has room for: "Sample library" -> "Sample", "Internal storage" ->
+ * "Internal". Labels that already fit ("SD card", "USB drive") stay whole. The full label remains
+ * in the folder detail header and Show source.
+ */
+internal fun compactSourceLabel(label: String, maxChars: Int = 9): String {
+    val trimmed = label.trim()
+    if (trimmed.length <= maxChars) return trimmed
+    val space = trimmed.lastIndexOf(' ', maxChars)
+    return if (space > 0) trimmed.substring(0, space) else trimmed
+}
+
+/**
+ * "30,000 items · Sample", plus the parent path when the name is not unique ("· DCIM"), so two
+ * "Camera"s are told apart by storage and place, never by name alone.
+ *
+ * Over budget, whole tokens are dropped before a word is cut. The .nomedia note goes first, then
+ * the count unit ("30,000 items" -> "30,000"). When the parent path is present (two folders share
+ * a name), storage + place are the identity, so the count gives way before either of them; an
+ * ordinary folder keeps its count and drops the source instead. The last resort cuts on a word
+ * boundary and ends in an ellipsis, so the visible tail is always meaningful.
+ */
+internal fun fitCaption(
+    count: String,
+    compactCount: String? = null,
+    source: String?,
+    parent: String?,
+    nomedia: String?,
+    budget: Int = FOLDER_CAPTION_BUDGET,
+): String {
+    var shownCount: String? = count
+    var shortSource = source?.takeIf { it.isNotBlank() }
+    var shortParent = parent?.takeIf { it.isNotBlank() }
+    var note = nomedia?.takeIf { it.isNotBlank() }
+    fun joined(): String =
+        listOfNotNull(shownCount, shortSource, shortParent, note).joinToString(" · ")
+    while (joined().length > budget) {
+        val unitOnly = compactCount != null && shownCount == count && count != compactCount
+        when {
+            note != null -> note = null
+            shortParent != null && shownCount != null -> shownCount = null
+            unitOnly -> shownCount = compactCount
+            shortParent == null && shortSource != null -> shortSource = null
+            else -> break
+        }
+    }
+    return truncateAtWord(joined(), budget)
+}
+
+/** Cuts on the last space inside [budget]; never a bare mid-word cut, always an ellipsis. */
+internal fun truncateAtWord(text: String, budget: Int): String {
+    if (text.length <= budget) return text
+    val space = text.lastIndexOf(' ', budget)
+    val head = if (space > 0) text.substring(0, space) else text.take(budget)
+    return head.trimEnd(' ', '·') + "…"
+}

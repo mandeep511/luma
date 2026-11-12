@@ -181,7 +181,7 @@ private fun StatusLinks(c: SettingsController) {
         .collectAsState(false)
     val nearLimit by remember {
         combine(c.env.facts.spentCents, c.observe(SettingKeys.GenMonthlyCap)) { spent, cap ->
-            cap != null && cap > 0 && spent * 10 >= cap * 8
+            spent != null && cap != null && cap > 0 && spent * 10 >= cap * 8
         }
     }
         .collectAsState(false)

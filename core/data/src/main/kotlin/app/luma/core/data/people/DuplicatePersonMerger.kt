@@ -47,14 +47,22 @@ object DuplicatePersonMerger {
             }
         }
         // Deterministic strongest-first pass; never merge the same person twice in one pass.
+        // `filter` evaluates the whole list before `onEach`, so the guard must be a sequential
+        // loop: with three identical groups the old code produced chained merges (2->1, 3->2),
+        // and the second merge targeted a person the first had already deleted.
         val used = HashSet<Long>()
-        return candidates
-            .sortedWith(compareByDescending<PersonMerge> { it.similarity }.thenBy { it.into }.thenBy { it.from })
-            .filter { it.from !in used && it.into !in used }
-            .onEach {
-                used += it.from
-                used += it.into
-            }
+        val out = ArrayList<PersonMerge>(candidates.size)
+        for (merge in candidates.sortedWith(
+            compareByDescending<PersonMerge> { it.similarity }
+                .thenBy { it.into }
+                .thenBy { it.from }
+        )) {
+            if (merge.from in used || merge.into in used) continue
+            used += merge.from
+            used += merge.into
+            out += merge
+        }
+        return out
     }
 
     private fun compatibleNames(a: PersonEntity, b: PersonEntity): Boolean {

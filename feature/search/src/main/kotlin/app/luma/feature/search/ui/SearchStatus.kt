@@ -30,9 +30,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import app.luma.core.model.SearchUnavailable
 import app.luma.designsystem.component.LumaIndexingState
-import app.luma.designsystem.component.LumaIndexingStatus
+import app.luma.designsystem.component.LumaLinkButton
+import app.luma.designsystem.component.LumaProgressRing
+import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaElevationLevel
 import app.luma.designsystem.theme.LumaSprings
 import app.luma.designsystem.theme.LumaTheme
@@ -130,7 +133,7 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
     val off = stringResource(R.string.search_coverage_off)
     val missing = stringResource(R.string.search_coverage_model_missing)
     val unsupported = stringResource(R.string.search_coverage_unsupported)
-    LumaIndexingStatus(
+    CoverageStatusRow(
         state = state,
         fraction = {
             when (val l = line) {
@@ -157,6 +160,53 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
         onCoverage = { controller.coverageOpen = true },
         coverageLabel = stringResource(R.string.search_coverage),
     )
+}
+
+/**
+ * The coverage line is a sentence, not a badge: it wraps instead of ellipsizing. The design-system
+ * status row is single-line, and at default font scale the unavailable copy lost the half that says
+ * what still works ("Dates, pl…", emulator 12 November 2026). The row grows; the 48dp minimum keeps
+ * the short states exactly as they were.
+ */
+@Composable
+private fun CoverageStatusRow(
+    state: LumaIndexingState,
+    fraction: () -> Float,
+    label: () -> String,
+    onCoverage: () -> Unit,
+    coverageLabel: String,
+) {
+    val colors = LumaTheme.colors
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = LumaTheme.layout.minTouchTarget)
+            .padding(start = LumaTheme.spacing.screenMargin, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (state) {
+            LumaIndexingState.Complete ->
+                LumaIcon(LumaIcons.Check, null, tint = colors.success, size = 18.dp)
+            LumaIndexingState.Paused ->
+                LumaIcon(LumaIcons.Pause, null, tint = colors.contentSecondary, size = 18.dp)
+            LumaIndexingState.Unavailable ->
+                LumaIcon(LumaIcons.Alert, null, tint = colors.contentSecondary, size = 18.dp)
+            LumaIndexingState.Running ->
+                LumaProgressRing(
+                    progress = fraction,
+                    size = 18.dp,
+                    color = colors.success,
+                    trackColor = colors.divider,
+                )
+        }
+        Spacer(Modifier.width(10.dp))
+        LumaText(
+            label(),
+            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            style = LumaTheme.typography.bodyNumeric,
+            color = colors.contentSecondary,
+        )
+        LumaLinkButton(coverageLabel, onClick = onCoverage)
+    }
 }
 
 /** A text leaf: [text] is read here only, so a changing value recomposes this node alone. */

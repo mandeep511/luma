@@ -99,24 +99,25 @@ class CatalogTrashRepository(
             val system = rows.filter { isSystem(sources[it.sourceId]) }
             val systemIds = system.mapTo(HashSet(system.size * 2)) { it.id }
             val all = rows.map { it.id }
+            val mirror =
+                rows.map { r ->
+                    TrashEntity(
+                        mediaId = r.id,
+                        sourceId = r.sourceId,
+                        originalRelativePath = r.relativePath,
+                        trashedAtMillis = now,
+                        expiresAtMillis = now + RETENTION_MS,
+                        system = r.id in systemIds,
+                        confirmed = r.id !in systemIds,
+                    )
+                }
             db.withWriteTransaction {
                 for (chunk in all.bindChunks()) mediaDao.setHiddenBit(
                     chunk,
                     MediaEntity.HIDDEN_TRASHED,
                 )
-                libraryDao.upsertTrash(
-                    rows.map { r ->
-                        TrashEntity(
-                            mediaId = r.id,
-                            sourceId = r.sourceId,
-                            originalRelativePath = r.relativePath,
-                            trashedAtMillis = now,
-                            expiresAtMillis = now + RETENTION_MS,
-                            system = r.id in systemIds,
-                            confirmed = r.id !in systemIds,
-                        )
-                    }
-                )
+                // 900 rows per statement keeps every build under SQLite's bind-variable budget.
+                for (chunk in mirror.bindChunks()) libraryDao.upsertTrash(chunk)
             }
             val token = undo.register(OWNER) { untrash(all) }
             if (system.isEmpty()) return@withContext WriteAttempt.Completed(token)

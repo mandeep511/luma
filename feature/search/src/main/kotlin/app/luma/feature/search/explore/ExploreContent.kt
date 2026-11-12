@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -36,7 +38,6 @@ import app.luma.core.model.ExploreSpace
 import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
-import app.luma.designsystem.component.FrameShape
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaIconButton
@@ -49,7 +50,6 @@ import app.luma.designsystem.component.LumaRootHeader
 import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSpaceCard
 import app.luma.designsystem.component.LumaStateKind
-import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.foundation.LumaSurface
@@ -58,6 +58,7 @@ import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.search.R
 import app.luma.feature.search.data.PreviewRef
+import app.luma.feature.search.ui.SEARCH_STATE_MATERIAL
 import app.luma.feature.search.ui.rememberCountFormat
 
 internal const val EXPLORE_LIST_TAG = "explore-spaces"
@@ -81,6 +82,7 @@ internal fun ExploreContent(
     dock: @Composable () -> Unit = {},
     onSetupSpace: (ExploreSpaceKind) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val dockSpec = LumaTheme.layout.dock
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -102,8 +104,8 @@ internal fun ExploreContent(
                     title = stringResource(R.string.explore_empty_title),
                     body = stringResource(R.string.explore_empty_body),
                     modifier = Modifier.weight(1f).padding(padding),
-                    material =
-                        LumaStateMaterial.Frames(cells = 4, columns = 2, shape = FrameShape.Cover),
+                    // Copy only: four blank cover frames read as loading cards on a device.
+                    material = SEARCH_STATE_MATERIAL,
                     placement = LumaStatePlacement.LowerStart,
                     action = {
                         LumaButton(
@@ -174,7 +176,8 @@ internal fun ExploreContent(
         ) {
             dock()
         }
-        AddSpaceSheet(controller, onSetupSpace)
+        AddSpaceSheet(controller, onSetupSpace, onOpenSpace)
+        PlacesSheet(controller, onOpenSearch)
     }
 }
 
@@ -213,13 +216,24 @@ private fun SpaceCard(
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val onClick = remember(space, onOpenSpace, editing) { { if (!editing) onOpenSpace(space) } }
+    val onClick =
+        remember(space, onOpenSpace, editing, controller) {
+            {
+                if (!editing) {
+                    if (spaceTap(space.kind) == SpaceTap.ExplainPlaces) controller.explain(space)
+                    else onOpenSpace(space)
+                }
+            }
+        }
     LumaSpaceCard(
         title = space.title,
         onClick = onClick,
         modifier = modifier,
         caption = if (space.kind == ExploreSpaceKind.People) null else space.subtitle,
-        seeAllLabel = if (editing) null else stringResource(R.string.explore_see_all),
+        // "See all" implies a browse view; Places explains instead of pretending to open one.
+        seeAllLabel =
+            if (editing || space.kind == ExploreSpaceKind.Places) null
+            else stringResource(R.string.explore_see_all),
     ) {
         when (space.kind) {
             ExploreSpaceKind.People -> PeoplePreview(space, controller, thumbnails)
@@ -419,14 +433,22 @@ private fun AddSpaceRow(modifier: Modifier, onClick: () -> Unit) {
 
 /** "Add a space": every available kind not yet added (Documents, Things, Cleanup, ...). */
 @Composable
-private fun AddSpaceSheet(controller: ExploreController, onSetupSpace: (ExploreSpaceKind) -> Unit) {
+private fun AddSpaceSheet(
+    controller: ExploreController,
+    onSetupSpace: (ExploreSpaceKind) -> Unit,
+    onOpenSpace: (ExploreSpace) -> Unit,
+) {
     LumaBottomSheet(
         visible = controller.addSheetOpen,
         onDismissRequest = { controller.addSheetOpen = false },
         title = stringResource(R.string.explore_add_space),
     ) {
         val kinds = controller.addable
-        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp)
+        ) {
             if (kinds.isEmpty()) {
                 LumaText(
                     stringResource(R.string.explore_add_nothing),
@@ -436,11 +458,93 @@ private fun AddSpaceSheet(controller: ExploreController, onSetupSpace: (ExploreS
                 )
             }
             for (kind in kinds) {
+                val title = kindTitle(kind)
                 LumaListRow(
-                    title = kindTitle(kind),
+                    title = title,
                     supporting = kindSupporting(kind),
                     leading = { LumaIconWell(kindIcon(kind), size = 44.dp) },
-                    onClick = { controller.chooseSpace(kind, onSetupSpace) },
+                    onClick = {
+                        controller.chooseSpace(
+                            kind,
+                            onSetup = onSetupSpace,
+                            onOpen = { opened -> onOpenSpace(spaceRoute(opened, title)) },
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Places is honest: the catalog already has place names (typing one in Search matches them), but
+ * there is no grouped browse view yet, so the card explains what is missing instead of running the
+ * literal word "Places" as a query. The search action appears only when the host wires it.
+ */
+@Composable
+private fun PlacesSheet(controller: ExploreController, onOpenSearch: (() -> Unit)?) {
+    val current = controller.explaining
+    // Plain holder (not state): keeps the last space drawn while the sheet animates out.
+    val last = remember { arrayOfNulls<ExploreSpace>(1) }
+    if (current != null) last[0] = current
+    val space = current ?: last[0]
+    LumaBottomSheet(
+        visible = current != null,
+        onDismissRequest = controller::dismissExplanation,
+        title = stringResource(R.string.explore_space_places),
+    ) {
+        val shown = space ?: return@LumaBottomSheet
+        val formatter = rememberCountFormat()
+        val count = shown.count ?: 0
+        val openSearch = onOpenSearch
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            LumaText(
+                if (count > 0)
+                    pluralStringResource(
+                        R.plurals.explore_places_known,
+                        count,
+                        formatter.format(count),
+                    )
+                else stringResource(R.string.explore_places_none),
+                style = LumaTheme.typography.body,
+                color = LumaTheme.colors.content,
+            )
+            Spacer(Modifier.height(8.dp))
+            LumaText(
+                stringResource(R.string.explore_places_missing),
+                style = LumaTheme.typography.body,
+                color = LumaTheme.colors.contentSecondary,
+            )
+            Spacer(Modifier.height(8.dp))
+            LumaText(
+                stringResource(R.string.explore_places_search_hint),
+                style = LumaTheme.typography.body,
+                color = LumaTheme.colors.contentSecondary,
+            )
+            Spacer(Modifier.height(20.dp))
+            // Stacked, not a Row: the search label is long and must not clip at large font scales.
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (openSearch != null)
+                    LumaButton(
+                        stringResource(R.string.explore_places_search),
+                        onClick = {
+                            controller.dismissExplanation()
+                            openSearch()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                LumaLinkButton(
+                    stringResource(R.string.explore_done),
+                    onClick = controller::dismissExplanation,
+                    quiet = true,
                 )
             }
         }

@@ -1,7 +1,12 @@
 package app.luma.core.ml.service
 
 import android.app.ActivityManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import androidx.core.content.ContextCompat
 import app.luma.core.ml.ledger.MlDatabase
 import app.luma.core.ml.ledger.OcrResultStore
 import app.luma.core.ml.ledger.RoomWorkLedger
@@ -207,6 +212,12 @@ class MlHost private constructor(private val context: Context) {
     }
 
     private fun start() {
+        // Route scheduler diagnostics to logcat (the scheduler module stays pure JVM).
+        app.luma.core.ml.scheduler.MlLog.sink = { level, message, error ->
+            if (level == 'E') android.util.Log.e("LumaIndex", message, error)
+            else android.util.Log.i("LumaIndex", message)
+        }
+        registerDebugHooks()
         scope.launch(Dispatchers.IO) {
             // Resolve the embedding backend before the runtime consumes bulk work. The model
             // header probe reads ~2 KB; the expensive ModelInfo cross-check runs only when the
@@ -382,8 +393,165 @@ class MlHost private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * Debug-only embedding bake-off. Encodes each asset once (outside the timed region), then embeds
+     * the same bytes with CPU and then GPU through [EmbeddingGemmaSlot.bakeOff] — one engine at a
+     * time, sequential, never two. Logs per-asset cosine and ms/photo plus a summary under
+     * `LumaIndex`. It never writes the vector index, changes the backend plan or touches the model
+     * version: it only measures. See docs/development/gpu-embedding-2026-11-11.md.
+     */
+    internal fun debugBakeOff(ids: LongArray) {
+        if (ids.isEmpty()) {
+            android.util.Log.w("LumaIndex", "bakeoff: no asset ids")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            ready.await()
+            val images = ImageSource(context.contentResolver)
+            val encoded = ArrayList<ByteArray>(ids.size)
+            val used = ArrayList<Long>(ids.size)
+            for (id in ids) {
+                val ref = refs.get(app.luma.core.ml.api.AssetId(id))
+                if (ref == null) {
+                    android.util.Log.w("LumaIndex", "bakeoff skip asset=$id (no ref)")
+                    continue
+                }
+                val decoded = runCatching { images.encodedForEmbedding(ref) }
+                val bytes = decoded.getOrNull()
+                if (bytes == null) {
+                    android.util.Log.w(
+                        "LumaIndex",
+                        "bakeoff skip asset=$id " +
+                            "(${decoded.exceptionOrNull()?.javaClass?.simpleName})",
+                    )
+                    continue
+                }
+                encoded += bytes
+                used += id
+            }
+            if (encoded.isEmpty()) {
+                android.util.Log.w("LumaIndex", "bakeoff: no readable assets")
+                return@launch
+            }
+            val attempt = runCatching { embedding.bakeOff(encoded, semanticIndex.dims) }
+            attempt.exceptionOrNull()?.let { android.util.Log.e("LumaIndex", "bakeoff failed", it) }
+            val report = attempt.getOrNull() ?: return@launch
+            report.error?.let { android.util.Log.w("LumaIndex", "bakeoff error: $it") }
+            var sum = 0.0
+            var min = 1f
+            var cpuTotal = 0L
+            var gpuTotal = 0L
+            for (i in report.cosine.indices) {
+                val c = report.cosine[i]
+                sum += c
+                min = minOf(min, c)
+                cpuTotal += report.cpuNanos[i]
+                gpuTotal += report.gpuNanos[i]
+                android.util.Log.i(
+                    "LumaIndex",
+                    "bakeoff asset=${used[i]} cosine=${fmt(c)} " +
+                        "cpuMs=${report.cpuNanos[i] / 1_000_000} " +
+                        "gpuMs=${report.gpuNanos[i] / 1_000_000}",
+                )
+            }
+            val n = report.cosine.size
+            if (n > 0) {
+                val mean = (sum / n).toFloat()
+                android.util.Log.i(
+                    "LumaIndex",
+                    "bakeoff summary n=$n meanCosine=${fmt(mean)} " +
+                        "minCosine=${fmt(min)} cpuMsPerPhoto=${cpuTotal / n / 1_000_000} " +
+                        "gpuMsPerPhoto=${gpuTotal / n / 1_000_000} " +
+                        "cpuInitMs=${report.cpuInitNanos / 1_000_000} " +
+                        "gpuInitMs=${report.gpuInitNanos / 1_000_000}",
+                )
+                // ml-runtime.md section 4.6 gate. A fast-but-wrong delegate must stay disabled:
+                // the two vector spaces may never be mixed silently under one node key.
+                val pass =
+                    report.cosine.all { it >= 0.995f } && mean >= 0.999f && min >= 0.99f
+                android.util.Log.i(
+                    "LumaIndex",
+                    "bakeoff parity ${if (pass) "PASS" else "FAIL"} " +
+                        "(per-asset >= 0.995, mean >= 0.999, min >= 0.99)",
+                )
+            }
+        }
+    }
+
+    /**
+     * Debug-only adb surface for the backend experiment. Registered inside `:ml` (the only process
+     * that owns an EmbeddingGemma engine) and only when the app is debuggable, so release builds
+     * expose nothing. Actions:
+     *
+     * - `app.luma.debug.EMBED_BAKEOFF` with a `long[] ids` extra: run [debugBakeOff].
+     * - `app.luma.debug.SET_EMBEDDING_BACKEND` with a `backend` extra (`cpu`/`gpu`/`auto`/`npu`):
+     *   write the `embedding_backend` preference that had a reader and no writer. It applies to the
+     *   next engine open, so restart `:ml` to switch the live session.
+     */
+    private fun registerDebugHooks() {
+        val flags = context.applicationInfo?.flags ?: 0
+        if (flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val receiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(receiverContext: Context, intent: Intent) {
+                    when (intent.action) {
+                        ACTION_DEBUG_BAKEOFF -> {
+                            val ids = intent.getLongArrayExtra("ids") ?: LongArray(0)
+                            android.util.Log.i("LumaIndex", "bakeoff request assets=${ids.size}")
+                            debugBakeOff(ids)
+                        }
+                        ACTION_DEBUG_BACKEND -> {
+                            val raw = intent.getStringExtra("backend") ?: return
+                            val value =
+                                EmbeddingBackend.entries.firstOrNull {
+                                    it.name.equals(raw, ignoreCase = true)
+                                }
+                            if (value == null) {
+                                android.util.Log.w(
+                                    "LumaBackend",
+                                    "unknown embedding_backend=$raw",
+                                )
+                                return
+                            }
+                            val committed =
+                                receiverContext
+                                    .getSharedPreferences("luma_ml_runtime", Context.MODE_PRIVATE)
+                                    .edit()
+                                    .putString("embedding_backend", value.name)
+                                    .commit()
+                            // Never re-resolve here: changing the plan under a live engine would
+                            // desynchronise its CPU/GPU decision from the engine actually open.
+                            embeddingBackends.invalidate()
+                            android.util.Log.i(
+                                "LumaBackend",
+                                "embedding_backend=${value.name.lowercase()} " +
+                                    "persisted=$committed; restart :ml " +
+                                    "(adb shell am force-stop ${context.packageName}) to apply",
+                            )
+                        }
+                    }
+                }
+            }
+        val filter =
+            IntentFilter().apply {
+                addAction(ACTION_DEBUG_BAKEOFF)
+                addAction(ACTION_DEBUG_BACKEND)
+            }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+    }
+
+    private fun fmt(value: Float): String = String.format(java.util.Locale.US, "%.4f", value)
+
     companion object {
         @Volatile private var instance: MlHost? = null
+
+        private const val ACTION_DEBUG_BAKEOFF = "app.luma.debug.EMBED_BAKEOFF"
+        private const val ACTION_DEBUG_BACKEND = "app.luma.debug.SET_EMBEDDING_BACKEND"
 
         private const val OBJECT_PAGE = 32
         private const val MAX_OBJECT_BOXES = 300

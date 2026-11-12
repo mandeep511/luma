@@ -69,6 +69,15 @@ class SelectionState {
         version++
     }
 
+    /** Replaces the selection with exactly [only] (the failed subset kept for a retry). */
+    fun selectOnly(only: LongArray) {
+        allSelected = false
+        ids.clear()
+        for (id in only) ids.add(id)
+        active = only.isNotEmpty()
+        version++
+    }
+
     /** Explicit selections (when not inverted); used to resolve share targets. */
     fun explicitIds(): LongArray {
         val out = LongArray(ids.size)
@@ -76,6 +85,9 @@ class SelectionState {
         ids.forEach { out[i++] = it }
         return out
     }
+
+    /** An immutable copy for an action that outlives the next toggle (share, trash). */
+    fun snapshot(): SelectionSnapshot = SelectionSnapshot(allSelected, explicitIds(), count)
 
     private fun isSelectedNow(id: Long) = if (allSelected) id !in ids else id in ids
 
@@ -96,3 +108,14 @@ class SelectionState {
             )
     }
 }
+
+/**
+ * What was selected at one instant. When [allSelected], [ids] are the exclusions; otherwise they
+ * are the selection. Resolve to concrete ids against the timeline snapshot it came from before
+ * acting (see `AllViewModel.trashSelection`), so a later catalog change cannot widen the action.
+ */
+class SelectionSnapshot(
+    val allSelected: Boolean,
+    val ids: LongArray,
+    val count: Int,
+)

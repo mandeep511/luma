@@ -157,8 +157,31 @@ class MlResultsBridge(
             }
         }
         scope.launch(io) {
-            ml.faceUpdates().collect { batch -> people.ingest(batch) }
-        }    }
+            ml.faceUpdates().collect { batch ->
+                // Face ingestion is derived data. A rejected batch must never kill the process:
+                // retry with backoff, then drop it (the runtime re-delivers on the next cursor
+                // pass) and keep the gallery usable.
+                var attempt = 0
+                while (true) {
+                    try {
+                        people.ingest(batch)
+                        break
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (t: Throwable) {
+                        attempt++
+                        android.util.Log.w(
+                            "LumaPeople",
+                            "face ingest failed (attempt $attempt, ${batch.size} photos)",
+                            t,
+                        )
+                        if (attempt >= 3) break
+                        kotlinx.coroutines.delay(1_000L * attempt)
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * OCR text for the current revision. Requires both the master understanding consent and the

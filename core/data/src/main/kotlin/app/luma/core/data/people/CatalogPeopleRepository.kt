@@ -45,6 +45,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -82,6 +84,7 @@ class CatalogPeopleRepository(
 ) : PeopleRepository {
     private val dao = db.peopleDao()
     private val kv = db.searchDao()
+    private val ingestMutex = Mutex()
 
     override val consent: Flow<FaceGroupingConsent> =
         kotlinx.coroutines.flow
@@ -316,6 +319,12 @@ class CatalogPeopleRepository(
      */
     suspend fun ingest(batch: List<FaceAnalysis>) {
         if (batch.isEmpty() || !granted()) return
+        // Two deliveries can overlap (runtime pages, manual re-analysis). Serialize so a merge
+        // planned against one snapshot can never target a person another delivery just removed.
+        ingestMutex.withLock { ingestLocked(batch) }
+    }
+
+    private suspend fun ingestLocked(batch: List<FaceAnalysis>) {
         val seeds = dao.clusterSeeds(512)
         val reserved = seeds.mapNotNullTo(HashSet()) { it.clusterId }
         val sameMedia = dao.facesInMedia(batch.map { it.mediaId.value })
@@ -430,7 +439,15 @@ class CatalogPeopleRepository(
         val plan = DuplicatePersonMerger.plan(people, dao.facesOf(ids), dao.constraintsOf(ids))
         if (plan.isEmpty()) return
         val tx = Tx()
-        for (merge in plan) tx.merge(listOf(merge.from), merge.into)
+        for (merge in plan) {
+            try {
+                tx.merge(listOf(merge.from), merge.into)
+            } catch (_: NotFound) {
+                // The plan is a snapshot. A person can disappear before its turn (another merge in
+                // this transaction, a purge, or a concurrent correction); skipping the stale entry
+                // is correct and must never abort face ingestion.
+            }
+        }
         touched += tx.touched
     }
 

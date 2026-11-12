@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -136,8 +137,7 @@ fun ViewerDetailsPane(
     val state = key(item.id) { rememberDetailsSheetState() }
     val progress = remember { ViewerDetailsProgress(1f, reducedMotion = true) }
     val noPump = remember { DragPumpHandle {} }
-    val density = LocalDensity.current
-    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val navBottom = rememberDetailsBottomInsetPx()
     val headline =
         remember(details, item) {
             if (details != null) copy.headline(details) else catalogHeadline(copy, item)
@@ -229,6 +229,21 @@ internal fun rememberDetailsSheetState(
 ): DetailsSheetState {
     val list = rememberLazyListState()
     return remember(list) { DetailsSheetState(list, initiallyExpanded) }
+}
+
+/**
+ * The bottom inset the story sheet must clear, in px. Immersive viewing hides the navigation bar,
+ * which reports 0 while hidden, but the gesture handle is still there; the mandatory system-gesture
+ * inset keeps its height, so take the larger of the two. The value is therefore stable while the
+ * bars come and go on a gesture-navigation device (no layout jump), and still correct for
+ * three-button navigation when the bar is visible.
+ */
+@Composable
+internal fun rememberDetailsBottomInsetPx(): Int {
+    val density = LocalDensity.current
+    val navigation = WindowInsets.navigationBars.getBottom(density)
+    val gesture = WindowInsets.mandatorySystemGestures.getBottom(density)
+    return maxOf(navigation, gesture)
 }
 
 /** Fixed layout numbers from §4, in dp. */
@@ -352,7 +367,7 @@ internal fun ViewerDetailsLayer(
     val density = LocalDensity.current
     val dp = density.density
     val statusTop = WindowInsets.statusBars.getTop(density)
-    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val navBottom = rememberDetailsBottomInsetPx()
     val bandTop = statusTop + PrintSpec.TOP_DP * dp
     val sheetTopPx = bandTop + (PrintSpec.MAX_HEIGHT_DP + PrintSpec.GAP_DP) * dp
     val listState = state.listState

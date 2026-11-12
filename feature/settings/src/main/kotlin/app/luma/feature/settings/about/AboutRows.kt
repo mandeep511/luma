@@ -45,7 +45,14 @@ internal val aboutRows: Map<String, CustomRow> =
             },
         "labs.diagnostics" to
             { d, c, a ->
-                CommandRow(d, c, a, onClick = { c.env.about.openDiagnostics() }, chevron = true)
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = { c.env.about.openDiagnostics() },
+                    enabled = false,
+                    subtitleOverride = "Not available yet",
+                )
             },
         "labs.hide" to
             { d, c, a ->

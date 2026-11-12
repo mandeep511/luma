@@ -3,6 +3,7 @@ package app.luma.core.ml.pipeline
 import android.graphics.Bitmap
 import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
+import app.luma.core.ml.models.EmbeddingInvokeTimeout
 import app.luma.core.ml.models.EmbeddingModel
 import app.luma.core.ml.models.FaceEmbedder
 import app.luma.core.ml.models.ObjectDetector
@@ -11,6 +12,7 @@ import app.luma.core.ml.models.SlotIds
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.BulkNodeExecutor
 import app.luma.core.ml.scheduler.BulkOutcome
+import app.luma.core.ml.scheduler.CheckpointRequested
 import app.luma.core.ml.scheduler.ClaimedItem
 import app.luma.core.ml.scheduler.CostModel
 import app.luma.core.ml.scheduler.Lane
@@ -123,7 +125,20 @@ internal constructor(
                 }
         android.util.Log.i("LumaIndex", "EmbedImage lease acquired")
         try {
-            val probe = textProbe ?: computeProbe(scope).also { textProbe = it }
+            val probe =
+                try {
+                    textProbe ?: computeProbe(scope).also { textProbe = it }
+                } catch (t: EmbeddingInvokeTimeout) {
+                    // The engine watchdog fired. This is not the asset's fault: release the batch
+                    // (no attempt is burned) and let the loop retry once the engine is on CPU.
+                    throw CheckpointRequested()
+                } catch (t: IllegalStateException) {
+                    // A residency step-down (or the debug bake-off) closed the engine between the
+                    // lease and the invoke. Transient, not a bad image: release instead of failing
+                    // the row permanently (200 rows were lost this way on 12 November).
+                    if (t.message?.contains("not prepared") == true) throw CheckpointRequested()
+                    throw t
+                }
             val out = ArrayList<BulkOutcome>(items.size)
             for (item in items) {
                 out +=
@@ -141,21 +156,29 @@ internal constructor(
                             }
                         val lanes = visionLanes()
                         val raw =
-                            scope.quantum(
-                                QuantumSpec(
-                                    QuantumKind.Invoke,
-                                    lanes,
-                                    "embed.image",
-                                    costKey = "embed.image.bulk",
-                                )
-                            ) {
-                                flight?.mark(item.fp.hex, "embed.image")
-                                android.util.Log.i("LumaIndex", "EmbedImage invoke ${item.asset.id.value}")
-                                synchronized(model) { model.embedImage(bytes) }
-                                    .also {
-                                        android.util.Log.i("LumaIndex", "EmbedImage done ${item.asset.id.value} dims=${it.size}")
-                                        flight?.clear()
-                                    }
+                            try {
+                                scope.quantum(
+                                    QuantumSpec(
+                                        QuantumKind.Invoke,
+                                        lanes,
+                                        "embed.image",
+                                        costKey = "embed.image.bulk",
+                                    )
+                                ) {
+                                    flight?.mark(item.fp.hex, "embed.image")
+                                    android.util.Log.i("LumaIndex", "EmbedImage invoke ${item.asset.id.value}")
+                                    synchronized(model) { model.embedImage(bytes) }
+                                        .also {
+                                            android.util.Log.i("LumaIndex", "EmbedImage done ${item.asset.id.value} dims=${it.size}")
+                                            flight?.clear()
+                                        }
+                                }
+                            } catch (t: EmbeddingInvokeTimeout) {
+                                throw CheckpointRequested()
+                            } catch (t: IllegalStateException) {
+                                if (t.message?.contains("not prepared") == true)
+                                    throw CheckpointRequested()
+                                throw t
                             }
                         val v =
                             app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims)

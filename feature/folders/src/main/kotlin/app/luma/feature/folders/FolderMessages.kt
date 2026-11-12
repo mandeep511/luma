@@ -70,6 +70,23 @@ internal class RenderedMessage(
 private fun Resources.plural(id: Int, n: Int): String =
     getQuantityString(id, n, NumberFormat.getInstance().format(n))
 
+/**
+ * Whether the operation can be reversed from the snackbar. A reversible message always offers Undo,
+ * so the shared host keeps its full window (`LumaDurations.SNACKBAR_UNDO_VISIBLE`, 6 s, stretched
+ * to the accessibility timeout) and the action stays reachable. Nothing is indefinite.
+ */
+internal val FolderMessage.isReversible: Boolean
+    get() =
+        when (this) {
+            is FolderMessage.Excluded,
+            is FolderMessage.AddedToCollection,
+            is FolderMessage.RemovedFromCollection,
+            is FolderMessage.CollectionDeleted -> true
+            is FolderMessage.Trashed -> undo != null
+            is FolderMessage.Moved -> undoable
+            else -> false
+        }
+
 internal fun FolderMessage.render(res: Resources): RenderedMessage {
     val undo = res.getString(R.string.folders_undo)
     return when (this) {
@@ -80,7 +97,7 @@ internal fun FolderMessage.render(res: Resources): RenderedMessage {
         is FolderMessage.Trashed ->
             RenderedMessage(
                 res.plural(R.plurals.folders_msg_trashed, count),
-                if (this.undo != null) undo else null,
+                if (isReversible) undo else null,
             )
         is FolderMessage.Restored ->
             RenderedMessage(res.plural(R.plurals.folders_msg_restored, count), null)
@@ -118,7 +135,7 @@ internal fun FolderMessage.render(res: Resources): RenderedMessage {
                     NumberFormat.getInstance().format(count),
                     destination,
                 ),
-                if (undoable) undo else null,
+                if (isReversible) undo else null,
             )
         FolderMessage.ConsentDeclined ->
             RenderedMessage(res.getString(R.string.folders_msg_consent_declined), null)

@@ -121,6 +121,20 @@ class CatalogV2Test {
     }
 
     @Test
+    fun trashingMoreThanOneBindChunkStaysAtomicAndUndoable() = runBlocking {
+        catalog.seed(1_000)
+        val ids = (1L..1_000L).map(::MediaId)
+        val attempt = trash.trash(ids)
+        assertTrue(attempt is WriteAttempt.Completed)
+        assertEquals(0, visible())
+        assertEquals(1_000, trash.observeCount().first())
+        val token: UndoToken = (attempt as WriteAttempt.Completed).value
+        assertTrue(trash.undo(token) is Outcome.Success)
+        assertEquals(1_000, visible())
+        assertEquals(0, trash.observeCount().first())
+    }
+
+    @Test
     fun deleteForeverRemovesRowsAndSideRows() = runBlocking {
         catalog.seed(20)
         favorites.setFavorite(listOf(MediaId(1), MediaId(2)), true)

@@ -18,7 +18,8 @@
     <string name="details_copy_text">Copy text</string>
     <string name="details_select_text">Select text</string>
     <string name="details_share_safely">Share safely</string>
-    <string name="details_understand_now">Understand this photo now</string>
+    <!-- The People panel's action queues one Visual index item; it does not scan for faces. -->
+    <string name="details_understand_now">Index this photo for search</string>
     <string name="details_open_ai_settings">Open AI settings</string>
     <string name="details_row_similar">Similar and copies</string>
     <string name="details_row_lives">Where it lives</string>

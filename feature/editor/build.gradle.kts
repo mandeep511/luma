@@ -22,6 +22,9 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     // Export copy: orientation of the source and the metadata policy of the copy.
     implementation(libs.androidx.exifinterface)
+    // Video trim preview: one ExoPlayer and the Compose surface.
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui.compose)
 
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)

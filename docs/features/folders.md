@@ -9,7 +9,7 @@ Folders root (physical folders + virtual collections), folder/collection detail,
 | `FoldersRoute(initialScope = FoldersScope.Folders)` | `FoldersScreen(onOpenFolder, dock, onOpen*, splitAt, initialScope, onScopeChange, ...)` | Root tab; list-detail at >= 840dp wide, >= 480dp high. `initialScope` only seeds the first composition |
 | `FolderDetailRoute(folderId)` | `FolderDetailScreen(folderId, onBack?, onOpenMedia, ...)` | `onBack = null` inside list-detail |
 | `CollectionRoute(collectionId)` | `CollectionScreen(...)` | Same grid and VM as folder detail |
-| `RecentlyDeletedRoute` | `RecentlyDeletedScreen(onBack, ...)` | Grouped by days left |
+| `RecentlyDeletedRoute` | `RecentlyDeletedScreen(onBack, ...)` | Grouped by days left. Opened from Folders, Sources and (since the All trash slice) All's View options. |
 | `SourcesRoute` | `SourcesScreen(onBack, ...)` | Mock 18 |
 
 Public ViewModels: `FoldersViewModel`, `FolderDetailViewModel`, `RecentlyDeletedViewModel`, `SourcesViewModel`. Public port: `FileActivitySource`.
@@ -89,6 +89,9 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 - `hiddenByNoMedia` has no Gallery-side override API; "Show in Gallery" only clears exclusions.
 - Excluded destinations are hidden from the move picker; new folders are created under `Pictures`.
 - Cancelling a running move (Stop) leaves moved items moved; reload shows truth.
+- Trash writes chunk both the hidden-bit update and the trash mirror at 900 rows, so a large
+  select-all stays inside SQLite's bind-variable budget; the system-trash consent request still
+  carries every URI in one list.
 - List-detail selected row keeps `contentSecondary` (spec wants `contentSecondaryOnTint`).
 - Hinge/posture come from `:app` via `splitAt`; no `androidx.window` dependency here.
 - TODO: grid/list toggle and sort for the root, breadcrumbs/hierarchy browse, drag-and-drop onto folder rows, folder cover picker, per-source "Show source" sheet, interrupted-move resume (needs ledger), pin reorder UI (`reorderPinned`).
@@ -129,3 +132,33 @@ the stack and pushes Explore's Collections scope as its own entry so Back return
 Regression tests: `FoldersScreenTest.theRouteIntentOpensTheCollectionsScope`,
 `FoldersScreenTest.theUsersTabChoiceSurvivesRecreation`, and (in `:app`)
 `RootNavigationTest`. Validation: awaiting the orchestrator's compile/test run.
+
+## Card captions (12 November 2026)
+
+The one-line folder card subtitle no longer truncates to a meaningless tail ("30,000 items · Sam…",
+screenshot 21). `folderCaption` composes the count, a compact source label, the parent path only
+when two folders share a name, and the `.nomedia` note, then fits the result to a character budget
+derived from the 14sp card width and the current font scale (`FOLDER_CAPTION_BUDGET` = 20 at scale
+1.0, the width of the design's own "86 photos · Internal"; `folderCaptionBudget(fontScale)` shrinks
+it as text grows, never below 12).
+
+- `compactSourceLabel` shortens only a generic tail: "Sample library" → "Sample", "Internal
+  storage" → "Internal"; labels that already fit ("SD card", "USB drive") stay whole. The full label
+  remains in the folder detail header and Show source, so nothing is hidden.
+- `fitCaption` drops whole tokens before cutting a word: the `.nomedia` note, then the count unit
+  ("30,000 items" → "30,000"). For two folders that share a name, storage + place are the identity,
+  so the count gives way before the source or the parent path ("Internal · DCIM"); an ordinary
+  folder keeps its count and drops the source instead.
+- `truncateAtWord` is the last resort: it cuts on the last space inside the budget and ends in an
+  ellipsis, so there is no bare mid-word tail and no dangling separator.
+- The grid card (`FolderCardItem`) and the list-detail row (`FolderRow`) both pass
+  `rememberCaption(..., budget)`; the caption is remembered by count, source, parent, `.nomedia`,
+  ambiguity and budget, so a pin/selection recomposition does not re-format it.
+
+Tests (`FoldersModelsTest`, pure JVM): `cardCaptionKeepsTheWholeSourceAtTheDefaultScale`,
+`compactSourceLabelDropsOnlyTheGenericTail`,
+`overBudgetCaptionsDropWholeTokensInsteadOfCuttingWords`,
+`finalCutLandsOnAWordBoundaryAndEndsInAnEllipsis`, `captionBudgetScalesWithTheFont`, and
+`reversibleMessagesOfferUndoSoTheFullWindowIsUsable` (which messages carry Undo; the shared host
+owns the 6s window). Emulator re-check: Folders root at font scale 1.0 and 1.3, light and dark, with
+a five-digit count and an ambiguous "Camera" on two sources.

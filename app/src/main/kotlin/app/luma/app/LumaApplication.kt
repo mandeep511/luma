@@ -108,14 +108,23 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             .addObserver(
                 object : DefaultLifecycleObserver {
                     override fun onStart(owner: LifecycleOwner) {
+                        // Result ingestion pauses while hidden: polling the `:ml` service from a
+                        // cached process got both processes killed for excessive binder traffic.
+                        app.luma.core.model.AppVisibility.visible = true
                         graph.mlGateway.setAppVisible(true)
+                        // Gallery is visible again: its own surfaces carry progress.
+                        app.luma.core.ml.service.IndexingForegroundService.stop(this@LumaApplication)
                     }
 
                     override fun onStop(owner: LifecycleOwner) {
+                        app.luma.core.model.AppVisibility.visible = false
                         graph.mlGateway.setAppVisible(false)
                         // Opening the notification may finish the foreground bulk window. Re-arm
                         // durable work on every hide so close-after-open never silently ends it.
                         graph.mlGateway.resumeBackgroundIndexing()
+                        // The foreground service is started from MainActivity.onPause: onStop is
+                        // too late for an FGS start on Android 12+, and stopping it here would undo
+                        // that start immediately.
                         AndroidTelemetry.onBackground(sync = true)
                     }
                 }

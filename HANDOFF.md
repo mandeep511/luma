@@ -22,27 +22,60 @@ These are the user's words; spelling is preserved:
 
 Walk the person's actual task before coding: what are they trying to do, where will they look, what happens when it fails, and what context should survive Back? Review placement, reach, accessibility, both themes, cancellation, restoration and large libraries. A beautiful screen with fake results or silent taps is unfinished.
 
-## Current state (11 November 2026, device-qualified)
+## Current state (11 November 2026, later pass)
 
-- Checkout: `C:/Projects/android-stuff/gallery-app/app`. Device: **Pixel 11 Pro, Android API 37,
-  arm64-v8a**, 13,779-photo library, package `app.luma.gallery.debug`.
-- Source: `HEAD 6d1a227` (docs commit follows) on top of `7985298`; the AI wave is committed in
-  `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI) and `6d1a227` (model management). The
-  saved integration baseline is committed through `1a1d500`; feature groups `48349ce`, `7817241`,
-  `beab4ed`, `9c92389`; notification `50dfdab`; docs `7b20d22`, `2c660f0`, `d8c3b28`, `7985298`.
-- **Working on device now:** Settings AI/readiness and real model management, Explore→Collections,
-  Things and Documents, Viewer "Understand this photo now", OCR text, object chips, People grouping,
-  background progress notification, Changed-settings layout, Coverage sheet, Back transition.
-- **Background understanding works:** the runtime receives `AppVisible`/`ScreenOn`, background C3
-  gets the 15 s bulk cap, and the `understanding` notification updates while Gallery is hidden.
-- **AI results are real (partial index):** all four packs verified; `media_vectors` 1,831,
-  `media_objects` 1,099 rows over 726 photos, `media_text` 49, `faces` 212, `persons` 10. RF-DETR
-  opened its split tensors; PP-OCRv6 produced searchable text; face identities cluster after the
-  little-endian transport fix (max cosine 0.785).
-- **Not done:** full 13.7k index; object/text/people relevance and identity quality (no labelled
-  set); in-app progress bar; GPU/NPU (`litert-gpu` still missing); a real permission-dialog tap; an
-  unlocked UI walk of Things/Documents/People; full suite/lint; benchmarks. Four known
-  `ConductorSimulationTest` failures remain.
+- Checkout: `C:/Projects/android-stuff/gallery-app/app`. Current device: **Pixel 9, Android API
+  37, arm64-v8a**, 23,516-photo library, package `app.luma.gallery.debug`. Earlier evidence is a
+  Pixel 11 Pro with 13,779 photos; it disconnected during the follow-up pass.
+- Source: **`HEAD 2e02172`** (`fix(ai): keep indexing alive and make analysis useful`) **plus a
+  large uncommitted set (~80 paths — 80 when this pass started; the shared tree keeps growing)**.
+  The AI wave is committed in `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI), `6d1a227`
+  (model management) and `2e02172`; docs `3ca9de5`; the saved integration baseline through
+  `1a1d500`. **Any document that still says HEAD `9c92389` is stale.**
+- **Uncommitted, code + tests only (no device run for these slices):**
+  - All multi-select trash: confirmation, `TrashRepository`, Undo and the Recently Deleted entry
+    (`AllTrash.kt`, `AllTrashControllerTest`, `SelectionStateTest`, extended `AllScreenTest`).
+  - Viewer open-flash root-cause fix: the placeholder is the true centre-crop square
+    (`ThumbPlacement.kt`, `ThumbPlacementTest`); no fabricated top/bottom bands.
+  - Video editor slice: trim in/out, mute, measured "Suggest a moment", stream-copy export, a
+    `VideoEditorRoute` in `LumaNavDisplay` and a `ViewerDestination.VideoEditor` entry from Viewer.
+  - Documents classifier v4: 2 sharp positives, 3 specific negatives, 0.05 margin, hard veto when a
+    detected face covers ≥2 % of the frame. Replaces the v3 probes.
+  - ArcFace preprocessing corrected BGR→RGB, with the producer identity bumped to
+    `faces.yunet-buffalo_s@2023mar-rgb`; existing face rows are invalidated and must re-embed.
+    Threshold recalibration is pending, so identity quality is **unmeasured**.
+  - People duplicate-merge crash fix: sequential merge plan (never chained), stale-target guard on
+    `NotFound`, serialized ingest and bridge isolation.
+  - Reporting copy split: per-photo People copy says "photos scanned for people"; only the canonical
+    Visual coverage number is called "photos understood" (Search, Settings, notification).
+  - Background indexing: no longer exits on a cold `Idle` (`bulkWindowSettled` + 20 s grace,
+    `IndexWindowSettleTest`), WorkManager is armed before runtime planning, per-node bulk-stream
+    failure guard + `MlLog` diagnostics, Governor relaxes lane bans and batch shrink in
+    Background/ScreenOff, binder polling backs off (15 s analysis, 10 s vectors).
+  - GPU vision path: encoder and adapter header sections parsed separately, watchdog with CPU
+    fallback, debug bake-off (`SET_EMBEDDING_BACKEND`/`EMBED_BAKEOFF`). Default stays CPU; **no GPU
+    run, parity result or speedup exists**.
+- **Device-observed (Pixel 9):** the `understanding` notification re-posts after open→close and its
+  count rises; charging is recognized; retries are linear (30 s). The **`:ml` process is frozen
+  while the app is cached** — 0 % CPU, all threads asleep mid-invoke — and the app was killed for
+  "excessive binder traffic during cached". Background indexing still cannot progress while hidden.
+- **Verified earlier (Pixel 11 Pro, still the only AI device evidence):** four packs downloaded and
+  `.ok`-verified, RF-DETR split tensors, PP-OCRv6 text, little-endian face transport (max cosine
+  0.785), catalog counts `media_vectors` 1,831 / `media_objects` 1,099 rows over 685 photos (726 is
+  `detect.obj` done) / `media_text` 49 / `faces` 212 / `persons` 10. Those are a partial index, not
+  full-library truth.
+- **Blocked / not done:** full index on either device; GPU parity gate (the bake-off now has a
+  warm-up pass but a cold `lm-cache` makes the first invoke exceed the watchdog); labelled
+  face/relevance evaluation and post-RGB threshold; unlocked UI walk of trash, Viewer, video
+  editor, Documents and People (an emulator pass is running as a substitute); multi-device APK;
+  full suite/lint/benchmarks. Four known `ConductorSimulationTest` failures remain.
+- **Freeze fix landed 12 November:** `IndexingForegroundService` is started from
+  `MainActivity.onPause` (the last legal moment for an FGS start) and stopped on `onResume`/index
+  completion. On device `:ml` moved from `cch-empty` to `prcp` and `EmbedImage invoke` continued
+  while Gallery was hidden. The earlier expedited-work attempt was wrong and crashed on launch
+  (WorkManager forbids charging constraints on expedited work); it was removed.
+- **Doc ownership gap closed:** `AGENTS.md` and `docs/start-here.md` now carry `2e02172` and the
+  current lanes.
 
 ## What was fixed (do not regress)
 
@@ -62,8 +95,12 @@ Walk the person's actual task before coding: what are they trying to do, where w
     background analysis silently does nothing.
 12. Background/ScreenOff C3 bulk uses a 15 s quantum cap; interactive C1/C2 keep the 250 ms cap. A
     cold first sample must not veto the rest of the index.
-13. Background indexing posts a normal ongoing notification (not an FGS) only while the app is not
-    visible, and never if the user declined notification permission.
+13. Background indexing posts a normal ongoing notification only while the app is not visible, and
+    never if the user declined notification permission. `IndexingForegroundService` (started from
+    `MainActivity.onPause`, stopped on `onResume`/completion) keeps the app UID out of the
+    cached-process freezer; without it Android freezes the bound `:ml` process mid-invoke
+    (`cch-empty`, 0 % CPU). Do not "simplify" it back to a plain notification. Do not mark the
+    charging work expedited: WorkManager throws for any constraint other than network/storage.
 14. Face identity floats cross the process boundary as float32 **little-endian**; read them with an
     explicit `ByteOrder.LITTLE_ENDIAN`. The default big-endian read silently made every identity
     near-orthogonal.
@@ -72,22 +109,45 @@ Walk the person's actual task before coding: what are they trying to do, where w
 16. `refreshModels()` must reconcile missing dependent rows even when the node set did not change
     (purge, restore, model-version change), and the DAG must rebuild when a pack arrives or leaves.
 17. Never record a skip as a result. Coverage, search and People read committed rows only.
+18. Never end a bulk window on a cold `Idle`/`Complete`. Require `bulkRemaining == 0` after the
+    grace; exhausting the window with work left returns `retry`.
+19. Arm WorkManager before any whole-library plan over binder, and bound the plan (60 s). A slow or
+    frozen `:ml` must not prevent scheduling.
+20. Do not poll the runtime once a second while the app is cached. Back off and let the durable
+    ledger catch up on return; Android kills for "excessive binder traffic during cached".
+21. Treat a duplicate-merge plan as a snapshot: sequential planning, a stale-target guard, and one
+    serialized ingest. A person can disappear between planning and the transaction.
+22. Face preprocessing is RGB (`faces.yunet-buffalo_s@2023mar-rgb`). Never mix identities across
+    preprocessing versions; a version bump is a re-embed, not a silent relabel.
+23. The GPU path stays behind the CPU default until the bake-off parity gate passes. A watchdog
+    timeout is a checkpoint, not an asset failure, and a hang is a fail, not a retry.
+24. The Viewer placeholder must be the true centre crop. Never stretch edge strips into the bands;
+    the thumbnail has no pixels there.
 
 ## Work next, in parallel where independent
 
-1. **Drain and qualify the index**: let visual/object/text/face work finish, then search real object,
-   text and people queries; open results; verify evidence and return; record counts and limits.
-2. **People quality**: build a small labelled face set, validate the 0.57 threshold, then exercise
-   naming, review, merge/split, "This is me" and revocation. Never auto-name.
-3. **In-app progress bar** on All/Settings: leaf-only, ≤4 Hz, real done/total/wait reasons. The
-   background notification and per-pack progress are done.
-4. **Accelerator**: add `litert-gpu`, then measure RF-DETR/PP-OCRv6/EmbeddingGemma GPU vs CPU on
-   PowerVR with a bounded parity gate. CPU stays the default until that passes.
-5. **Tests/lint** on a frozen tree: `assembleDebug testDebugUnitTest :app:lintDebug`; note the four
-   known `ConductorSimulationTest` failures and rerun the focused suites after each slice.
-6. **UI walk on an unlocked device**: Things, Documents, Viewer text/objects, People states, and the
-   real notification-permission dialog.
-7. **Commit** and update project state, roadmap, ledger and this handoff.
+0. **Freeze and commit the uncommitted set** (~80 paths at the start of this pass; re-check
+   `git status`) in logical groups (trash, Viewer, video editor, documents v4/ArcFace, People merge,
+   background/indexing, GPU path) with their feature docs. Nothing in it is qualified yet; do not
+   mix it with new feature work.
+1. **Prove background indexing end-to-end (highest impact).** The foreground service is in place
+   and `:ml` stays `prcp` while hidden; still to prove on a real phone: the count advances with the
+   screen off and the app swiped away for 30+ minutes, and the notification survives. Also confirm
+   the paced 512-item plan walk no longer trips "excessive binder traffic during cached".
+2. **Index throughput and GPU parity.** Drain visual/object/text/face work, then run the CPU-vs-GPU
+   bake-off on 20 frozen assets (`cosine ≥ 0.995` per asset, mean ≥ 0.999, p95 recorded). CPU stays
+   the default until it passes; no speedup may be claimed before.
+3. **Face quality.** Re-embed under the RGB producer version, recalibrate the 0.57 threshold against
+   a small labelled set, then exercise naming, review, merge/split, "This is me" and revocation.
+   Never auto-name.
+4. **Multi-device APK.** Build and identify a current artifact (ABIs, min/target SDK, signing) and
+   state which AI packs run per ABI/device; four ABIs alone prove nothing.
+5. **Tests/lint/benchmarks** on the frozen tree: `assembleDebug testDebugUnitTest :app:lintDebug`;
+   note the four known `ConductorSimulationTest` failures and rerun focused suites after each slice.
+   Benchmark build on the Pixel for startup/scroll/decode/index numbers.
+6. **UI walk on an unlocked device**: All trash → Recently Deleted → restore, Viewer open flash,
+   video trim/export, Documents/Things, People states, and the notification-permission dialog.
+7. Update project state, roadmap, ledger and this handoff after each verified batch.
 
 ## Device automation
 
@@ -102,13 +162,18 @@ adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_PLAN -p app.luma.gall
 adb -s <serial> shell am broadcast -a app.luma.debug.SET_AI -p app.luma.gallery.debug --ez understanding true --ez read_text true --ez faces true
 adb -s <serial> shell am broadcast -a app.luma.debug.DOWNLOAD_PACK -p app.luma.gallery.debug --es pack text
 adb -s <serial> shell am broadcast -a app.luma.debug.RESET_PACK -p app.luma.gallery.debug --es pack people
-adb -s <serial> logcat -s LumaIndex
+adb -s <serial> shell am broadcast -a app.luma.debug.SET_EMBEDDING_BACKEND -p app.luma.gallery.debug --es backend gpu
+adb -s <serial> shell am broadcast -a app.luma.debug.EMBED_BAKEOFF -p app.luma.gallery.debug --ela ids 1001,1002
+adb -s <serial> logcat -s LumaIndex LumaBackend
 ```
 
 `INDEX_BACKGROUND` enqueues a plain one-time `IndexWorker` (the real background path); `INDEX_WORKER`
 uses the expedited helper. `SET_AI` writes the three consents and enqueues a library plan; add
 `--ez purge_faces true` to clear face data before a clean re-embed. `DOWNLOAD_PACK`/`RESET_PACK`
 drive the real model-pack path (pack ids: `search`, `objects`, `people`, `text`, `editing`).
+`SET_EMBEDDING_BACKEND` is the debug-only writer for `embedding_backend` (applies on the next engine
+open; force-stop `:ml` to apply it live) and `EMBED_BAKEOFF` runs the CPU-vs-GPU parity experiment on
+the given asset ids. Neither is a production path.
 Background analysis only proceeds after the app is actually hidden; press HOME and wait for
 `mode=Background|ScreenOff`.
 

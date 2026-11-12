@@ -69,6 +69,25 @@ internal enum class CoverageSpace {
 }
 
 /**
+ * What each Coverage row actually counts, in the row's own words. People counts photos scanned for
+ * faces and Text counts photos checked for text; neither is "photos understood". Only Visual
+ * commits a searchable image vector, so only its number may be called photos understood/searchable.
+ */
+@Immutable
+internal enum class CoverageMeasure {
+    PhotosSearchable,
+    PhotosCheckedForText,
+    PhotosCheckedForFaces,
+}
+
+internal fun coverageMeasure(space: CoverageSpace): CoverageMeasure =
+    when (space) {
+        CoverageSpace.Visual -> CoverageMeasure.PhotosSearchable
+        CoverageSpace.Text -> CoverageMeasure.PhotosCheckedForText
+        CoverageSpace.People -> CoverageMeasure.PhotosCheckedForFaces
+    }
+
+/**
  * Honest per-space state. [Queued] and [Indexing] carry real durable queue depth; [Complete] means
  * every visible photo has a committed result; [Resolved] means the rest needed no result (for
  * example photos with no text) - it is never phrased as "understood".
@@ -127,17 +146,42 @@ internal fun coverageRows(coverage: SearchCoverage): List<CoverageRow> =
     )
 
 /**
+ * Spaces whose executor ships with the app itself. The runtime removes a node from the analysis
+ * graph when its weights are not on disk, so `supported == false` with consent granted means the
+ * pack is missing, not that the build lacks the feature. Text is deliberately excluded: OCR may
+ * genuinely not ship on a build, and that is what "Not available on this build" is for.
+ */
+private fun CoverageSpace.shipsExecutor(): Boolean =
+    this == CoverageSpace.Visual || this == CoverageSpace.People
+
+/**
  * Pure mapping from one space's real counts to the card state. Consent is checked before model
  * presence (People with grouping off reads "off", never "broken"); model presence is checked before
  * counts so a missing pack is not disguised as slow progress.
+ *
+ * The emulator walk (12 November 2026) caught the People contradiction: consent was on, but the
+ * runtime had removed the face nodes because the pack was absent, so `supported` was false and the
+ * sheet said "Not available on this build". A shipped space with consent on and no runnable
+ * executor is a missing pack ("Model not downloaded"), never a build limitation. The model state is
+ * `Unknown` here because the node was removed, not because the runtime is disconnected: a reported
+ * `supported = false` is itself runtime evidence, so this is not the "Unknown means disconnected"
+ * case the model enum warns about.
  */
 internal fun coverageRow(space: CoverageSpace, s: SearchSpaceCoverage): CoverageRow {
     val state =
         when {
             !s.consented -> CoverageRowState.ConsentOff
-            !s.supported && s.indexed == 0 -> CoverageRowState.NotSupported
             s.model == SearchModelState.Missing && s.indexed == 0 && s.queued == 0 ->
                 CoverageRowState.ModelMissing
+            !s.supported && s.indexed == 0 && s.queued == 0 ->
+                when {
+                    // A shipped executor whose pack is absent: the DAG node was removed.
+                    space.shipsExecutor() && s.model != SearchModelState.OnDisk ->
+                        CoverageRowState.ModelMissing
+                    // Weights verified but the graph has not caught up: never "not on this build".
+                    space.shipsExecutor() -> CoverageRowState.Waiting
+                    else -> CoverageRowState.NotSupported
+                }
             s.total > 0 && s.indexed >= s.total -> CoverageRowState.Complete(s.total)
             s.queued > 0 && s.indexed == 0 -> CoverageRowState.Queued(s.queued)
             s.queued > 0 -> CoverageRowState.Indexing(s.indexed, s.queued)

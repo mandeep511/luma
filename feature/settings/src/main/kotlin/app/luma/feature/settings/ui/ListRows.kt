@@ -93,9 +93,10 @@ fun CommandRow(
 ) {
     SettingRow(
         d.label,
-        subtitle = if (subtitleOverride == null) c.subtitleState(d, arg) else null,
-        staticSubtitle = subtitleOverride ?: d.subtitle,
-        enabled = enabled,
+        subtitle =
+            if (subtitleOverride == null && d.unavailable == null) c.subtitleState(d, arg) else null,
+        staticSubtitle = subtitleOverride ?: d.unavailable ?: d.subtitle,
+        enabled = enabled && d.unavailable == null,
         danger = d.type == app.luma.core.preferences.SettingType.Danger,
         onClick = onClick,
         trailing =

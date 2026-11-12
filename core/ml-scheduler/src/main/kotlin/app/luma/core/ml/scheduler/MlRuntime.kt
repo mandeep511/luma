@@ -709,7 +709,10 @@ public class MlRuntime(
         val stream = StreamId(node)
         val def = dagState.dag.node(node)
         val lane = def.model?.let { residency.descriptor(it)?.lane } ?: Lane.CpuLittle
+        MlLog.info("bulk loop start $node lane=$lane")
+        var lastIdleLog = 0L
         while (currentCoroutineContext().isActive) {
+            try {
             val seen = wake.value
             if (!consentAllows(node)) {
                 wake.first { it != seen }
@@ -728,6 +731,14 @@ public class MlRuntime(
             val items = ledger.claim(node, batch, now + LedgerPolicy.LEASE_MILLIS, now)
             def.model?.let { residency.setBulkInterest(it, items.size) }
             if (items.isEmpty()) {
+                val nowMs = wall.millis()
+                if (nowMs - lastIdleLog >= 30_000) {
+                    lastIdleLog = nowMs
+                    MlLog.info(
+                        "bulk idle $node batch=$batch consent=${consentAllows(node)} " +
+                            "pending=${ledger.pendingCount(node)}",
+                    )
+                }
                 awaitWorkOrLeaseExpiry(seen)
                 continue
             }
@@ -765,6 +776,14 @@ public class MlRuntime(
             }
             commit(node, items, outcomes)
             dirty.value++
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                // One stream must never die silently: a dead bulk loop looked exactly like a
+                // finished index (no claims, no logs) while thousands of rows stayed queued.
+                MlLog.error("bulk loop $node failed", t)
+                delay(1_000)
+            }
         }
     }
 

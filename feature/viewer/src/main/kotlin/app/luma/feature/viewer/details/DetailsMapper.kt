@@ -11,6 +11,7 @@ import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FolderSummary
 import app.luma.core.model.MediaDetails as CatalogDetails
 import app.luma.core.model.MediaItem
+import app.luma.core.model.MediaKind
 import app.luma.core.model.MissingReason
 import app.luma.core.model.ObjectLabel
 import app.luma.core.model.Person
@@ -49,7 +50,11 @@ internal class DetailsInputs(
     val faces: List<Face>,
     /** The people referenced by [faces], by id. */
     val people: Map<PersonId, Person>,
-    /** Face-space coverage, for "4,200 of 8,240 photos understood". */
+    /**
+     * Face-space coverage. This is the People scan, not photo understanding: never label it
+     * "photos understood" — that phrase belongs to the single canonical Visual coverage used by
+     * Search, Settings and the background notification.
+     */
     val faceCoverage: SpaceCoverage?,
     val recipe: RecipeState,
     /** Edit history, newest first. */
@@ -320,11 +325,14 @@ private fun ledgerShort(at: LocalDateTime, copy: DetailsCopy): String = ledgerTi
 // ---------------- people ----------------
 
 private fun peopleFacts(input: DetailsInputs, d: CatalogDetails): PeopleFacts {
-    if (input.consent != FaceGroupingConsent.Granted) return PeopleFacts.GroupingOff
     val visible =
         input.faces.filter {
             it.assignment != FaceAssignment.NotAFace && it.assignment != FaceAssignment.Stranger
         }
+    // Videos are not face-scanned (the People pass reads stills). Without indexed frames there is
+    // no People section, rather than a coverage panel about photos.
+    if (visible.isEmpty() && input.item.kind == MediaKind.Video) return PeopleFacts.NotApplicable
+    if (input.consent != FaceGroupingConsent.Granted) return PeopleFacts.GroupingOff
     if (visible.isNotEmpty()) {
         return PeopleFacts.Found(
             visible
@@ -622,7 +630,12 @@ internal fun catalogDetails(item: MediaItem, zone: ZoneId, today: LocalDate): Me
         date = date,
         place = null,
         noLocation = if (screenshot) NoLocationReason.Screenshot else NoLocationReason.None,
-        people = if (screenshot) PeopleFacts.NoneFound else PeopleFacts.Pending,
+        people =
+            when {
+                item.kind == MediaKind.Video -> PeopleFacts.NotApplicable
+                screenshot -> PeopleFacts.NoneFound
+                else -> PeopleFacts.Pending
+            },
         camera =
             CameraSpec(
                 kind = if (screenshot) CaptureKind.Screenshot else CaptureKind.Unknown,

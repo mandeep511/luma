@@ -64,19 +64,27 @@ fun hasReference(rows: List<ReferenceSlotRow>): Boolean = rows.any { it.present 
 fun ReferenceSlots(c: SettingsController) {
     val rows by c.env.wardrobe.references.collectAsState()
     if (!hasReference(rows)) {
+        val canPick = c.env.wardrobe.canPickReference
         LumaStatePanel(
             kind = LumaStateKind.Empty,
             title = "No reference yet",
             body =
-                "Add a photo of you to see outfits on you. It's optional: collages, cutouts and " +
-                    "flat-lays work without it.",
+                if (canPick)
+                    "Add a photo of you to see outfits on you. It's optional: collages, cutouts " +
+                        "and flat-lays work without it."
+                else
+                    "Adding a reference from Settings isn't available yet. Collages, cutouts and " +
+                        "flat-lays work without one.",
             icon = LumaIcons.Person,
-            action = {
-                LumaButton(
-                    "Add a reference",
-                    { c.env.wardrobe.pickReference(ReferenceSlot.FullBody) },
-                )
-            },
+            action =
+                if (canPick) {
+                    {
+                        LumaButton(
+                            "Add a reference",
+                            { c.env.wardrobe.pickReference(ReferenceSlot.FullBody) },
+                        )
+                    }
+                } else null,
         )
         return
     }
@@ -173,10 +181,18 @@ private fun SlotColumn(r: ReferenceSlotRow, c: SettingsController, modifier: Mod
             color = LumaTheme.colors.contentSecondary,
         )
         if (r.present) {
-            LumaLinkButton("Replace", { c.env.wardrobe.pickReference(r.slot) })
+            if (c.env.wardrobe.canPickReference) {
+                LumaLinkButton("Replace", { c.env.wardrobe.pickReference(r.slot) })
+            }
             LumaLinkButton("Remove", { c.removeSlot(r.slot) }, quiet = true)
-        } else {
+        } else if (c.env.wardrobe.canPickReference) {
             LumaLinkButton("Add", { c.env.wardrobe.pickReference(r.slot) })
+        } else {
+            LumaText(
+                "Not available yet",
+                style = LumaTheme.typography.caption,
+                color = LumaTheme.colors.contentSecondary,
+            )
         }
     }
 }

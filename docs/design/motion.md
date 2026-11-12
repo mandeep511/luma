@@ -332,7 +332,7 @@ F = frame at 120 Hz (8.33ms). Times run from the triggering event. Progress valu
 | down | F0 | Tile presses to 0.975 with a warm wash (90ms). **Screen-preview decode is requested now.** It is cancelled if the touch becomes a scroll. |
 | up | F0 | The decoded grid thumbnail is promoted into the overlay at the tile's exact rect, in this frame. The tile becomes a hole. Viewer canvas opacity follows `p`. |
 | 0–300ms | F0–F36 | `p` on glide: 0.26 at F6, 0.58 at F12, 0.79 at F18, 0.90 at F24, 0.98 at F36. The crop opens from square to full aspect while the bounds grow; corners go 8 → 0dp. |
-| ~90–180ms | F11–F22 | Screen preview lands (warm path). The soft thumbnail focuses into it over 160ms (opacity). On a cold path the soft image simply stays longer; nothing waits for it. |
+| ~90–180ms | F11–F22 | Screen preview lands (warm path). The soft thumbnail focuses into it over 160ms (opacity). On a cold path the soft image simply stays longer; nothing waits for it. The soft layer keeps the thumbnail's true centre-square crop — its outer bands are not in the bitmap, so they stay canvas and the photo's real edges arrive with the preview rather than as a stretched band. |
 | p ≥ 0.55 | ~F13 | Chrome (top bar, actions) fades in on `focus`. No travel. |
 | — | — | Tile detail promotion (region decoding for zoom) starts only after rest. |
 

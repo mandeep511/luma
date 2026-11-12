@@ -1,11 +1,14 @@
 # Verification and artifact ledger
 
-Portable reconciliation,10 November 2026; extended 11 November with the first device-qualified
-integration pass. Historical results apply to frozen source and are not whole-app coverage. Under
-U36 stale logs/checkpoints may be removed after consolidation; the original transfer ZIP is
-preserved. 11 November evidence comes from a Pixel 11 Pro (API 37) running
-`app.luma.gallery.debug`; the exact commands/limits are below and in the
-[session record](session-2026-11-11.md).
+Portable reconciliation, 10 November 2026; extended 11 November with the device-qualified
+integration pass, the AI build-out and the later post-`2e02172` pass. Historical results apply to
+frozen source and are not whole-app coverage. Under U36 stale logs/checkpoints may be removed after
+consolidation; the original transfer ZIP is preserved. 11 November evidence comes from a **Pixel 11
+Pro (API 37, 13,779 photos)** for the AI wave and a **Pixel 9 (API 37, 23,516 photos, serial
+`51031VDAQ0008S`)** for the later background/acceleration work; the device is named in each row.
+Source is `HEAD 2e02172` plus a large uncommitted set (~80 paths when this pass started; the shared
+tree keeps growing); rows marked uncommitted are code/tests only unless they say otherwise. Exact
+commands/limits are below and in the [session record](session-2026-11-11.md).
 
 ## Verified source groups
 
@@ -24,9 +27,40 @@ preserved. 11 November evidence comes from a Pixel 11 Pro (API 37) running
 |11 Nov feature lanes|`48349ce` Settings AI, `7817241` Collections, `9c92389` Viewer understanding|`:app:compileDebugKotlin` green. Focused tests 0 failures: Settings/app 126 cases (incl. Settings factory/truth/WorkManager mapping), FoldersScreenTest + RootNavigationTest, full `core:data` and `feature:viewer` suites (incl. screenshots), ViewerAiSetupNavigationTest. Device: Settings real readiness, Collections tab, Viewer Understand routing, Changed-settings layout, Coverage differentiation + keyboard collapse, Back slide.|
 |11 Nov indexing root causes + proof|Session changes in `core/ml`, `core/ml-scheduler`, `core/data`, `app` (uncommitted at write time)|Device Pixel 11 Pro API 37, 13,779 photos, pinned EmbeddingGemma verified (387,710,976 B + `.ok`). Fixed FGS `type none`, window-before-enqueue, DAG absent-model scheduling, load admission, lane-ban/duty veto, transient-wait cancellation, CPU fallback. Evidence: model `open`/warm-up on CPU; **42+ `EmbedImage done dims=768`** and committed `media_vectors` in one run; `INDEX_STATE` shows `FinishingNow`, Visual done increasing. Limits: not full 13.7k, no search-result/relevance qualification, no GPU/NPU success, no benchmarks, no full suite/lint after the changes.|
 |11 Nov background understanding + notification|`core/ml` work/service/models, `core/ml-scheduler` Governor, `core/data` gateway, `app` host (committed in this pass)|Device Pixel 11 Pro API 37. Root cause: no `AppVisible`/`ScreenOn` signals reached `Governor`, so `mode=Still` and the 30 ms cap vetoed 45 ms C3 work; after signals, a cold 9.8 s sample exceeded the 1 s ScreenOff cap. Fixed by forwarding visibility/screen state, sending it from `IndexWorker`, and giving Background/ScreenOff C3 the 15 s bulk cap. Evidence: `LumaBackend text=cpu vision=cpu`; background `EmbedImage done 819..837 dims=768`; `dumpsys notification` shows `Understanding your photos`, `829 of 13,779 · Continues while you're away.`, progress 829/13779, `ONGOING|ONLY_ALERT_ONCE|SILENT`, LOW importance, private + public version. `GovernorTest` updated and green. Known limits: removal-on-return not visually observed (device locked); permission granted via adb for qualification; `:core:ml-scheduler:test` still has four simulation failures (Hot vs OnDisk; three 1-minute virtual-time timeouts); no full suite/lint yet.|
-|11 Nov AI runtime (`e1ad1f2`)|`core/model` DTOs + `core/ml` models/pipeline/service/client/ledger + `core/ml-scheduler` DAG/Wire/AIDL|PP-OCRv6 Small (det/rec/vocab) and RF-DETR Nano packs pinned; OCR slots, DB/CTC engine, `ocr.latin` bulk node, `MlTask.Ocr`, ledger v2 and `ocrPage`; RF-DETR split-graph runner/executor and `objectPage`; `FaceResults` + `facePage`; corrected ArcFace landmark order/BGR; DAG rebuild + always-on dependent backfill. Device: all four packs downloaded/verified; RF-DETR log shows `A args_0[1,3,384,384] -> output_0[1,576,91], output_1[1,576,4], output_2[1,576,256]; B args_0[1,576,256], args_1[1,300,4] -> output_0[1,300,4], output_1[1,300,91]`. `:core:ml` model+OCR subset 82 tests/0 failures. CPU only; no PowerVR parity.|
-|11 Nov AI catalog/search/UI (`d1bf179`)|`core/database` schema v3, `core/data` analysis/objects/OCR/people/search, `feature/search`, `feature/viewer`|`media_objects` + migration v3 + revision triggers; paged OCR/object/face ingestion; object literal search with `Thing` evidence; real Things space; Documents has-text scope; Viewer OCR text/objects. Fixed a transport bug: catalog decoded `:ml` float32 identities big-endian, making all faces near-orthogonal (max cosine 0.16); after the little-endian fix max 0.785, median 0.569. `:core:data` 114 tests/0 failures, `:feature:search` 49/0. Device catalog: 1,831 vectors, 1,099 object rows/726 photos, 49 text rows, 212 faces, 10 persons, 135 clusters. Partial index; no visual UI walk.|
+|11 Nov AI runtime (`e1ad1f2`)|`core/model` DTOs + `core/ml` models/pipeline/service/client/ledger + `core/ml-scheduler` DAG/Wire/AIDL|PP-OCRv6 Small (det/rec/vocab) and RF-DETR Nano packs pinned; OCR slots, DB/CTC engine, `ocr.latin` bulk node, `MlTask.Ocr`, ledger v2 and `ocrPage`; RF-DETR split-graph runner/executor and `objectPage`; `FaceResults` + `facePage`; corrected ArcFace landmark order (channel order was still BGR at this commit); DAG rebuild + always-on dependent backfill. Device: all four packs downloaded/verified; RF-DETR log shows `A args_0[1,3,384,384] -> output_0[1,576,91], output_1[1,576,4], output_2[1,576,256]; B args_0[1,576,256], args_1[1,300,4] -> output_0[1,300,4], output_1[1,300,91]`. `:core:ml` model+OCR subset 82 tests/0 failures. CPU only; no GPU parity.|
+|11 Nov AI catalog/search/UI (`d1bf179`)|`core/database` schema v3, `core/data` analysis/objects/OCR/people/search, `feature/search`, `feature/viewer`|`media_objects` + migration v3 + revision triggers; paged OCR/object/face ingestion; object literal search with `Thing` evidence; real Things space; Documents has-text scope; Viewer OCR text/objects. Fixed a transport bug: catalog decoded `:ml` float32 identities big-endian, making all faces near-orthogonal (max cosine 0.16); after the little-endian fix max 0.785, median 0.569. `:core:data` 114 tests/0 failures, `:feature:search` 49/0. Device catalog: 1,831 vectors, 1,099 object rows over 685 distinct photos (726 = `detect.obj` done), 49 text rows, 212 faces, 10 persons, 135 clusters. Partial index; no visual UI walk.|
 |11 Nov model management (`6d1a227`)|`feature/settings` AI, `app/settings` pack monitor/actions/specs, `ModelDownloadWorker`, registry, debug hooks|Every catalog pack has real states and download/retry/cancel/remove/verify/reinstall/update; shadow promotion only after full verification; per-pack unique work; readiness link; static model count removed. `:app` Settings suite 36 tests/0 failures. Device: packs downloaded and `files/models/{search,objects,people,text}` verified with `.ok` markers; `RESET_PACK`+`DOWNLOAD_PACK` re-downloaded people. No network-failure matrix or storage-exhaustion run.|
+|11 Nov later pass — All trash (uncommitted)|`feature/all` `AllTrash.kt`, `AllViewModel`, `SelectionState`, `AllSheets`, strings, tests|Code + JVM/Robolectric tests: `AllScreenTest` (trash asks, moves the real row, Undo restores, cancel keeps selection, select-all resolves the timeline, Recently Deleted opens), `AllTrashControllerTest` (grant/deny/failure/unknown ticket/token), `SelectionStateTest`. **Not device-verified:** no restore, delete-forever, empty-trash, system-consent or process-death run; no build recorded for the slice.|
+|11 Nov later pass — Viewer open-flash fix (uncommitted)|`feature/viewer/image/ThumbPlacement.kt`, `ViewerPhoto.kt`, `ViewerPhotoScreenshotTest`|Root cause: the placeholder stretched the outermost thumbnail strip into bands the thumbnail has no pixels for. It now draws the true centre crop (`ThumbPlacement.squareIn`). `ThumbPlacementTest` pins centre, uniform scale and the preview's crop. **Not device-verified:** no 120 Hz recording; a screenshot test does not prove the transient is gone.|
+|11 Nov later pass — video editor (uncommitted)|`feature/editor/video/*`, `VideoEditorNavigation/ViewModel`, `app/navigation/LumaNavDisplay.kt`, `ViewerDestination.VideoEditor`|Trim in/out with measured frame snap, mute, frame-difference "Suggest a moment", stream-copy export with keyframe-shift disclosure, draft restore, stale-pending cleanup. Tests: `VideoEditStateTest`, `VideoTimelineMathTest`, `VideoMomentMathTest`, `VideoExportMathTest`, `VideoEditorViewModelTest`. Route and Viewer entry exist in the tree. **Not built or device-run:** no muxer, MediaStore publish or keyframe cut proof.|
+|11 Nov later pass — Documents v4 (uncommitted)|`core/data/search/DocumentClassifier.kt`, `DocumentScoringTest`|Two sharp positive probes, three specific negatives, 0.05 margin, hard veto at ≥2 % largest-face area; non-photo rows are deleted from `media_documents`. `DocumentScoringTest` covers accept/reject and the veto. **Not device-verified:** the pulled DB is schema v3 and has no `media_documents` table; no v4 build has run.|
+|11 Nov later pass — People duplicate-merge crash (uncommitted)|`DuplicatePersonMerger`, `CatalogPeopleRepository`, `DuplicatePersonMergerTest`, `MlResultsBridge`|Chained merge (2→1 then 3→2, the second targeting a deleted person) fixed by a sequential plan; stale `NotFound` targets are skipped instead of aborting ingestion; ingest is serialized by a mutex; bridge isolation added. `DuplicatePersonMergerTest.planNeverChainsOrReusesAPerson` pins it. **Not device-verified:** no People tap after the fix; the earlier SQLite prepare crash is separately fixed in `2e02172`.|
+|11 Nov later pass — ArcFace RGB + re-embed (uncommitted)|`core/ml/pipeline/ImagePrep.kt`, `core/model/AnalysisVersions.kt`|`alignedFace` now feeds RGB (publisher `swapRB=True`, mean=std=127.5) instead of BGR; producer identity is `faces.yunet-buffalo_s@2023mar-rgb`, so existing identities are invalidated and must re-embed. Earlier 212-face analysis under BGR: 34 % same-person vs 5.7 % different-person cleared 0.57 - weak separation, not a labelled evaluation. **No post-RGB measurement, no threshold recalibration, no device re-embed run recorded.**|
+|11 Nov later pass — background indexing robustness (uncommitted)|`core/ml/work/IndexWork.kt`, `core/ml-scheduler/Governor.kt`, `MlRuntime.kt`, `MlLog.kt`, `core/data/ml/CoreMlGateway.kt`, `AnalysisPaging.kt`, `IndexWindowSettleTest`, `GovernorTest`|Worker ends a window only when `bulkRemaining == 0` after a 20 s cold grace (or Paused / a non-`DeviceInUse` wait), otherwise `retry`; WorkManager is armed before the whole-library plan with a 60 s plan bound; bulk streams catch per-node failures and log through `MlLog`; Governor clears lane bans, overrun suspicion and batch shrink in Background/ScreenOff; analysis polling backs off to 15 s and vector polling to 10 s, with a 15 s pause while hidden. Device-observed on Pixel 9: notification re-posts after open→close and the count rises; charging recognized; retries linear. **Limit:** the process is still frozen while cached; see the next row.|
+|11 Nov later pass — `:ml` freeze and binder kill (device, Pixel 9)|`IndexWork`, `CoreMlGateway`, `AnalysisPaging`, system exit record|`dumpsys activity processes` showed the `:ml` process `isFrozen=true` mid-embedding: 0 % CPU, all 46 threads asleep; the invoke completed only when Gallery returned to the foreground. The app's exit record read `EXCESSIVE RESOURCE USAGE / EXCESSIVE CPU USAGE — excessive binder traffic during cached`. Four result streams polled once per second. **Conclusion:** background indexing cannot progress while frozen; a foreground service for the bulk window is the pending fix, and the dirty tree's `setForeground` attempt is unverified.|
+|11 Nov later pass — GPU vision path (uncommitted)|`core/ml/models/EmbeddingBackend.kt`, `Slots.kt`, `pipeline/BulkExecutors.kt`, `service/MlHost.kt`, `EmbeddingBackendTest`|Encoder (5.2 MB, no constraint, fp16) and adapter (11.8 KB, CPU) are parsed separately, so the adapter no longer vetoes GPU; accelerated invokes are bounded by a 20 s/10 s watchdog with 2 s grace, CPU retry, abandoned-invoke recovery and `CheckpointRequested` on timeout; debug-only `SET_EMBEDDING_BACKEND` writer and `EMBED_BAKEOFF` exist. Default remains CPU. **Not built or run:** no GPU bake-off, no cosine parity, no latency, no speedup claim. The 224 `STABLEHLO_COMPOSITE` ops remain a partitioning risk.|
+
+### Not verified (11 November later pass) — do not claim
+
+- **No build, full suite, lint or benchmark** exists for the uncommitted working tree (~80 paths at
+  the start of this pass). The focused counts above are from earlier commits or JVM runs; four
+  `ConductorSimulationTest` simulation failures remain.
+- **No unlocked UI walk** of All trash/Recently Deleted, the Viewer open, the video editor,
+  Documents/Things or People. No unlocked walk was possible during the 11 November checks;
+  screenshots and tests are not taps.
+- **No full-library index** on either device: about 1.8k of 13.8k visual on the Pixel 11 Pro; the
+  Pixel 9 index is freshly partial and cannot drain while `:ml` is frozen.
+- **No GPU/NPU parity, latency or speedup.** The bake-off has not been built or run; `litert-gpu`
+  is absent; CPU is the default.
+- **No post-RGB face measurement.** The 34 %/5.7 % separation was measured under BGR; the 0.57
+  threshold has not been recalibrated and no identity/naming quality is established.
+- **No device proof for Documents v4.** The device DB is schema v3 and has no `media_documents`.
+- **No device proof for trash, video export or the Viewer flash fix.**
+- **No multi-device artifact.** The latest identified APK is 26 October and predates the AI wave;
+  four packaged ABIs do not prove AI support on any device.
+- **No real notification-permission dialog tap.** It was granted via adb for qualification.
+- **No full-index search relevance.** No labelled query set exists; partial rows are not ranking
+  quality.
 
 Earlier useful commits: `24d08c7` generation HTTP cancellation,`d39e3d3` segmented-control height,`0384323` Search empty fallback,`48204d9` Viewer shutter/pager fixture. They do not qualify whole modules. Saved image-vector lifecycle/catalog clustering tests from 11 October establish narrow historical regression scope; model recovery does not commit the whole ML integration.
 
@@ -47,6 +81,25 @@ Hashes are SHA-256. Binaries/weights are not normal source artifacts and may be 
 
 Both 26 October packages: `app.luma.gallery.debug`, version 0.1.0/code 1, minSDK 29(Android 10+), target 37, ABIs `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`. APK Signature Scheme v2 verified; same debug certificate SHA-256 `b6f8621aa138cca63071f7a76bd3100272abfd18e3de1328f6fda56e8ab4ea23`.16KB ZIP/native ELF alignment passed(latest 32 libraries, all PT_LOAD>=16384). Packaging checks do not establish model/device execution; 32-bit AI unsupported/unqualified. Debug signing is not release signing.
 
+**No 11 November artifact exists.** The AI wave and the uncommitted working tree were exercised through
+debug installs on the Pixel 11 Pro and Pixel 9; there is no new hash, size or signing record to add
+here. Any current-APK claim would be false until REL-01 is done.
+
+**12 November 2026 — emulator walk and the fixes it drove.** `Medium_Phone` AVD (API 36,
+x86_64, 1080×2400), debug APK with a 30,000-item synthetic library. 68 screenshots and the full
+report are in `validation/emulator-2026-11-12/`. No crash, no ANR, no `FATAL EXCEPTION`; counts
+reconciled exactly (30,000 ↔ 29,999 ↔ trash 1); selection/trash/cancel/undo, Recently deleted +
+restore, viewer + details, Folders, Explore, People (including the repaired "Name a face" picker),
+Collections, Search/Coverage/Filters, Settings/Library/Privacy/Storage/About and the video viewer
+were all exercised. Defects found and fixed from it: the dead Appearance→Theme setting, People
+coverage reading "Not available on this build" with consent on, nine ghost result tiles on empty
+search, clipped coverage sentence and Filters footer, Explore→Documents hijacking to Settings,
+duplicated/contradictory Storage copy and a 100 %-looking bar with a destructive action at 0 B,
+clipped viewer-details bottom row and folder subtitle, dark status-bar icons on the black viewer,
+and placeholder frames reading as loading in People empty states. Theme, Search, Storage and
+Viewer/Folders fixes were compiled and their focused tests pass; the emulator re-check of the
+fixed screens is the next step.
+
 ## Reusing evidence
 
 Follow [Windows setup](windows.md), adapt local paths. One Gradle invocation at a time. Historical decisive gates were focused Editor and ML module test/compile/lint, the permission gate above, and:
@@ -57,4 +110,9 @@ Follow [Windows setup](windows.md), adapt local paths. One Gradle invocation at 
 
 Future regression command, not a request to run during docs reconciliation. Settings 12 is a separate scoped navigation/component/UI run. At implementation resumption record actual command, source hashes/commit, exit, count/failures/errors/skips, lint findings, device/workload, limits. Reports were inspected for this ledger; prior PASS is not fresh verification of subsequent edits. Focus checks, then affected integration/lint at coherent freeze. Do not rerun Gradle merely to update docs.
 
-Open: current-source broader integration/full tests/lint, native visual/behavior across themes/restoration, real pinned download/load/image embedding/index/query, People/OCR/Wardrobe/provider qualification, physical benchmarks/profiles, heavy telemetry soak. Numeric budgets remain targets.
+Open: the uncommitted working tree's full tests/lint, current-source native visual/behavior across
+themes/restoration, full pinned index/query, post-RGB People quality, Documents v4 on device,
+video-editor export, multi-device packaging, physical benchmarks/profiles and the heavy telemetry
+soak. The `:ml` background freeze has a fix (`IndexingForegroundService`) that was observed keeping
+the process `prcp` while hidden; the 30-minute away run is still outstanding. Numeric budgets remain
+targets.

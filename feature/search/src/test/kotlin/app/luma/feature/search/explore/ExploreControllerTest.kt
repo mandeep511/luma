@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,7 +26,7 @@ class ExploreControllerTest {
         advanceUntilIdle()
         c.addSheetOpen = true
         var opened: ExploreSpaceKind? = null
-        c.chooseSpace(ExploreSpaceKind.People) { opened = it }
+        c.chooseSpace(ExploreSpaceKind.People, onSetup = { opened = it })
         advanceUntilIdle()
         assertEquals(ExploreSpaceKind.People, opened)
         assertTrue(!c.addSheetOpen)
@@ -85,5 +86,77 @@ class ExploreControllerTest {
         c.remove(SpaceId("wardrobe"))
         advanceUntilIdle()
         assertTrue(c.spaces.none { it.id.value == "wardrobe" })
+    }
+
+    @Test
+    fun placesExplainsInsteadOfOpeningALiteralQuery() = runTest {
+        val c =
+            ExploreController(
+                FakeExploreRepository(),
+                FakeSearchPeopleDirectory(),
+                lookup,
+                controllerScope(),
+            )
+        c.start()
+        advanceUntilIdle()
+        assertEquals(SpaceTap.ExplainPlaces, spaceTap(ExploreSpaceKind.Places))
+        assertEquals(SpaceTap.Open, spaceTap(ExploreSpaceKind.Documents))
+        c.add(ExploreSpaceKind.Places)
+        advanceUntilIdle()
+        val places = c.spaces.first { it.kind == ExploreSpaceKind.Places }
+        c.explain(places)
+        assertEquals(places, c.explaining)
+        c.dismissExplanation()
+        assertNull(c.explaining)
+    }
+
+    @Test
+    fun documentsAndThingsOpenTheirOwnScreen_evenAtZero() = runTest {
+        // A zero count is not a reason to hijack the card to Settings: the Documents/Things screen
+        // owns the honest empty state. People/Wardrobe/Collections still open their setup task.
+        assertEquals(SpaceEntry.Setup, spaceEntry(ExploreSpaceKind.People))
+        assertEquals(SpaceEntry.Setup, spaceEntry(ExploreSpaceKind.Wardrobe))
+        assertEquals(SpaceEntry.Setup, spaceEntry(ExploreSpaceKind.Collections))
+        assertEquals(SpaceEntry.AddAndOpen, spaceEntry(ExploreSpaceKind.Documents))
+        assertEquals(SpaceEntry.AddAndOpen, spaceEntry(ExploreSpaceKind.Things))
+
+        val c =
+            ExploreController(
+                FakeExploreRepository(emptyList()),
+                FakeSearchPeopleDirectory(),
+                lookup,
+                controllerScope(),
+            )
+        c.start()
+        advanceUntilIdle()
+        var setup: ExploreSpaceKind? = null
+        var opened: ExploreSpaceKind? = null
+        c.chooseSpace(
+            ExploreSpaceKind.Documents,
+            onSetup = { setup = it },
+            onOpen = { opened = it },
+        )
+        advanceUntilIdle()
+        assertNull(setup)
+        assertEquals(ExploreSpaceKind.Documents, opened)
+        assertTrue(c.spaces.any { it.kind == ExploreSpaceKind.Documents })
+    }
+
+    @Test
+    fun addingPlacesAddsTheCardRatherThanOpeningSetup() = runTest {
+        val c =
+            ExploreController(
+                FakeExploreRepository(),
+                FakeSearchPeopleDirectory(),
+                lookup,
+                controllerScope(),
+            )
+        c.start()
+        advanceUntilIdle()
+        var opened: ExploreSpaceKind? = null
+        c.chooseSpace(ExploreSpaceKind.Places, onSetup = { opened = it })
+        advanceUntilIdle()
+        assertNull(opened)
+        assertTrue(c.spaces.any { it.kind == ExploreSpaceKind.Places })
     }
 }

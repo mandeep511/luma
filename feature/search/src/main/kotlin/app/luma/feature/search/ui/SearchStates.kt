@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.luma.core.model.MediaKind
 import app.luma.core.model.SearchHit
 import app.luma.core.model.SearchQuery
+import app.luma.core.model.SearchScope
 import app.luma.designsystem.component.LumaFilterChip
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaStateKind
@@ -37,9 +39,22 @@ import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.search.R
+import app.luma.feature.search.state.DocumentsEmptyState
 import app.luma.feature.search.state.ReformulationKind
 import app.luma.feature.search.state.ReformulationResult
 import app.luma.feature.search.state.SearchController
+import app.luma.feature.search.state.SearchMode
+import app.luma.feature.search.state.documentsEmptyState
+
+/**
+ * Empty, error and not-ready states are copy only. Blank grid frames read as loading skeletons on
+ * a real device (emulator walk, 12 November 2026): nine outlined cells dominated the screen while
+ * the real message sat under the keyboard. A state panel must never imply that cells are coming.
+ */
+internal val SEARCH_STATE_MATERIAL: LumaStateMaterial = LumaStateMaterial.None
+
+/** Stable test tag for the copy-only state panel (the results grid must not be present). */
+internal const val SEARCH_STATE_TAG = "search-state"
 
 /**
  * Idle (research "first state is mostly whitespace"): Recent queries, then Try chips that always
@@ -170,8 +185,8 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
         kind = LumaStateKind.Partial,
         title = copy.first,
         body = copy.second,
-        modifier = Modifier.fillMaxSize().padding(contentPadding),
-        material = LumaStateMaterial.Frames(cells = 9, columns = 3),
+        modifier = Modifier.fillMaxSize().padding(contentPadding).testTag(SEARCH_STATE_TAG),
+        material = SEARCH_STATE_MATERIAL,
         placement = LumaStatePlacement.LowerStart,
         action = {
             LumaLinkButton(
@@ -179,6 +194,91 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
                 onClick = { controller.coverageOpen = true },
             )
         },
+    )
+}
+
+/**
+ * Documents with no cards. Browsing the space reads the Visual space's real readiness: a partial
+ * pass says Gallery is still looking, a complete pass says none look like documents, and a missing
+ * pack or consent says what to do. A typed query inside Documents keeps the ordinary empty-result
+ * help below instead, so this never hides a real "no match" behind a space state.
+ */
+@Composable
+internal fun DocumentsEmptyPanel(
+    controller: SearchController,
+    mode: SearchMode,
+    actions: ResultActions,
+    cellPx: Int,
+    contentPadding: PaddingValues,
+    onOpenSettings: (() -> Unit)?,
+) {
+    // Only the untouched Documents scope is a browsing space. A typed query, find-similar or any
+    // extra filter is a real search: use the ordinary empty-result help so the space copy never
+    // explains away a filter that matched nothing.
+    val browsing =
+        controller.text.isBlank() &&
+            controller.image == null &&
+            controller.scope == SearchScope(hasText = true)
+    if (!browsing) {
+        if (mode == SearchMode.NotReady) NotReadyPanel(controller, contentPadding)
+        else NoResultsPanel(controller, actions, cellPx, contentPadding)
+        return
+    }
+    val state by
+        remember(controller) {
+            derivedStateOf { documentsEmptyState(controller.coverage) }
+        }
+    val title: String
+    val body: String
+    val kind: LumaStateKind
+    when (state) {
+        DocumentsEmptyState.Loading,
+        DocumentsEmptyState.StillLooking -> {
+            title = stringResource(R.string.documents_empty_looking_title)
+            body = stringResource(R.string.documents_empty_looking_body)
+            kind = LumaStateKind.Partial
+        }
+        DocumentsEmptyState.NoneFound -> {
+            title = stringResource(R.string.documents_empty_none_title)
+            body = stringResource(R.string.documents_empty_none_body)
+            kind = LumaStateKind.Empty
+        }
+        DocumentsEmptyState.ConsentOff -> {
+            title = stringResource(R.string.documents_empty_off_title)
+            body = stringResource(R.string.documents_empty_off_body)
+            kind = LumaStateKind.Unavailable
+        }
+        DocumentsEmptyState.ModelMissing -> {
+            title = stringResource(R.string.documents_empty_model_title)
+            body = stringResource(R.string.documents_empty_model_body)
+            kind = LumaStateKind.Unavailable
+        }
+    }
+    val openSettings = onOpenSettings
+    val settingsAction: (@Composable () -> Unit)? =
+        if (openSettings == null) null
+        else {
+            {
+                LumaLinkButton(
+                    stringResource(R.string.documents_open_settings),
+                    onClick = openSettings,
+                )
+            }
+        }
+    LumaStatePanel(
+        kind = kind,
+        title = title,
+        body = body,
+        modifier = Modifier.fillMaxSize().padding(contentPadding).testTag(SEARCH_STATE_TAG),
+        material = SEARCH_STATE_MATERIAL,
+        placement = LumaStatePlacement.LowerStart,
+        action = {
+            LumaLinkButton(
+                stringResource(R.string.search_coverage),
+                onClick = { controller.coverageOpen = true },
+            )
+        },
+        secondaryAction = settingsAction,
     )
 }
 

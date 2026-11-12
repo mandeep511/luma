@@ -6,15 +6,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.luma.app.navigation.LumaNavDisplay
+import app.luma.core.ml.service.IndexingForegroundService
 import app.luma.core.ml.work.IndexScheduler
+import app.luma.core.model.IndexSpace
+import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.theme.LumaTheme
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import kotlinx.coroutines.launch
@@ -38,10 +44,21 @@ class MainActivity : ComponentActivity() {
             if (count > 0) lifecycleScope.launch { graph.librarySync.seedSynthetic(count) }
         }
         setContent {
+            // Appearance → Theme was a dead setting: the app always followed the system.
+            val themeMode by
+                graph.settingsStore
+                    .observe(SettingKeys.AppearanceTheme)
+                    .collectAsStateWithLifecycle(initialValue = "system")
+            val dark =
+                when (themeMode) {
+                    "dark" -> true
+                    "light" -> false
+                    else -> isSystemInDarkTheme()
+                }
             CompositionLocalProvider(
                 LocalMetroViewModelFactory provides graph.metroViewModelFactory
             ) {
-                LumaTheme {
+                LumaTheme(darkTheme = dark) {
                     Box(Modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
                         LumaNavDisplay(
                             fixtures = if (FixtureHooks.enabled) graph.librarySync else null,
@@ -58,6 +75,35 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         notificationDestination.value = intent.getStringExtra(IndexScheduler.EXTRA_DESTINATION)
+    }
+
+    /**
+     * Promote indexing to a foreground service while the app is still foreground. `onStop` is too
+     * late on Android 12+ (the app already counts as background and the start is refused), which is
+     * why the `:ml` process kept getting frozen mid-invoke. The service does no work itself; it
+     * keeps the UID out of the cached-process freezer for the WorkManager window.
+     */
+    override fun onPause() {
+        super.onPause()
+        val app = application as LumaApplication
+        val understanding =
+            app.graph.settingsStore
+                .observe(SettingKeys.AiUnderstandEnabled)
+                .value
+        if (understanding) {
+            // Only hold a foreground service while there is actually work left; otherwise the
+            // quiet progress notification would outlive the index.
+            val status = app.graph.indexingStatus.status.value
+            val visual = status.spaces.firstOrNull { it.space == IndexSpace.Visual }
+            val pending = visual == null || visual.done < visual.total
+            if (pending) IndexingForegroundService.start(app)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val app = application as LumaApplication
+        IndexingForegroundService.stop(app)
     }
 }
 

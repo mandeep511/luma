@@ -16,7 +16,7 @@ public object AnalysisVersions {
      * YuNet 2023mar detector with the InsightFace buffalo_s ArcFace identity head; one face result
      * carries both, so the pair is the producer identity.
      */
-    public const val FacesYuNetBuffaloS: String = "faces.yunet-buffalo_s@2023mar-bgr"
+    public const val FacesYuNetBuffaloS: String = "faces.yunet-buffalo_s@2023mar-rgb"
 
     /** COCO has contiguous class ids 0..79; [ObjectLabel.classId] is always in this range. */
     public const val ObjectClassCount: Int = 80

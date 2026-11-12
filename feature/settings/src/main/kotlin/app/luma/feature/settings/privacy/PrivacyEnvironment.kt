@@ -19,17 +19,22 @@ enum class StorageCategory {
     Diagnostics,
 }
 
-/** Measured sizes in bytes. Trash is user data, listed separately from the cache categories. */
+/**
+ * Measured sizes in bytes. Trash is user data, listed separately from the cache categories.
+ * [unavailable] names categories this build cannot measure yet; the UI must say so rather than
+ * showing a plausible zero. [trashItems]/[trashBytes] are null while their source is unknown.
+ */
 @Immutable
 data class StorageSizes(
     val bytes: Map<StorageCategory, Long>,
-    val trashItems: Int,
-    val trashBytes: Long,
+    val trashItems: Int? = null,
+    val trashBytes: Long? = null,
+    val unavailable: Set<StorageCategory> = emptySet(),
 ) {
     operator fun get(c: StorageCategory): Long = bytes[c] ?: 0L
 
     val total: Long
-        get() = bytes.values.sum()
+        get() = bytes.filterKeys { it !in unavailable }.values.sum()
 }
 
 /**
@@ -39,6 +44,9 @@ data class StorageSizes(
 interface PrivacyEnvironment {
     /** Null while measuring (skeletons), then the sizes. Updates after every clear. */
     val storage: StateFlow<StorageSizes?>
+
+    /** Diagnostics bytes recorded on this phone, or null when the store cannot report it. */
+    val diagnosticsBytes: StateFlow<Long?>
 
     /** Recent searches kept on the phone. */
     val recentSearchCount: StateFlow<Int>
@@ -100,6 +108,7 @@ class FakePrivacyEnvironment(
 ) : PrivacyEnvironment {
     private val full = sizes
     override val storage = MutableStateFlow<StorageSizes?>(if (measuring) null else sizes)
+    override val diagnosticsBytes = MutableStateFlow<Long?>(sizes[StorageCategory.Diagnostics])
     override val recentSearchCount = MutableStateFlow(12)
     val log = mutableListOf<String>()
 
@@ -129,6 +138,11 @@ class FakePrivacyEnvironment(
     }
 
     override suspend fun deleteDiagnostics() {
+        diagnosticsBytes.value = 0L
+        storage.value =
+            storage.value?.let { s ->
+                s.copy(bytes = s.bytes + (StorageCategory.Diagnostics to 0L))
+            }
         log += "deleteDiagnostics"
     }
 

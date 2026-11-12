@@ -15,6 +15,9 @@ sealed interface ViewerDestination {
     /** Edit (bottom bar) and "Open in editor" (Details > Edits). */
     data class Editor(val mediaId: MediaId) : ViewerDestination
 
+    /** Video trim/mute/export editor (the image editor cannot open a clip). */
+    data class VideoEditor(val mediaId: MediaId) : ViewerDestination
+
     /** "Open Asha's photos" (`gallery://person/{personId}`). */
     data class Person(val personId: PersonId) : ViewerDestination
 

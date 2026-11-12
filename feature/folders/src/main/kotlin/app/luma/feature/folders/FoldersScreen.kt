@@ -493,7 +493,7 @@ private fun FolderCardItem(summary: FolderSummary, ambiguous: Boolean, grid: Gri
     FolderProbe.onCardComposed?.invoke(id)
     val coverId = summary.folder.coverMediaId?.value ?: 0L
     val cover = rememberCover(coverId, grid.covers)
-    val caption = rememberCaption(summary, ambiguous)
+    val caption = rememberCaption(summary, ambiguous, rememberCaptionBudget())
     val unavailable = rememberUnavailableText(summary)
     val actions = grid.actions
     val onClick = remember(id, actions) { { actions.onOpen(id) } }
@@ -513,7 +513,13 @@ private fun FolderCardItem(summary: FolderSummary, ambiguous: Boolean, grid: Gri
 }
 
 @Composable
-internal fun rememberCaption(s: FolderSummary, ambiguous: Boolean): String {
+internal fun rememberCaptionBudget(): Int {
+    val fontScale = LocalDensity.current.fontScale
+    return remember(fontScale) { folderCaptionBudget(fontScale) }
+}
+
+@Composable
+internal fun rememberCaption(s: FolderSummary, ambiguous: Boolean, budget: Int): String {
     val res = LocalContext.current.resources
     return remember(
         res,
@@ -522,35 +528,31 @@ internal fun rememberCaption(s: FolderSummary, ambiguous: Boolean): String {
         s.parentLabel,
         s.hiddenByNoMedia,
         ambiguous,
+        budget,
     ) {
-        folderCaption(res, s, ambiguous)
+        folderCaption(res, s, ambiguous, budget)
     }
 }
 
-/**
- * "128 items · Internal", plus the parent path when the name is not unique ("· DCIM"), so two
- * "Camera"s are told apart by place, never by name alone.
- */
 internal fun folderCaption(
     res: android.content.res.Resources,
     s: FolderSummary,
     ambiguous: Boolean,
+    budget: Int = FOLDER_CAPTION_BUDGET,
 ): String {
     val count = s.folder.itemCount
-    val parts = ArrayList<String>(4)
-    parts.add(
+    val number = NumberFormat.getInstance().format(count)
+    val countText =
         if (count == 0) res.getString(R.string.folders_caption_empty)
-        else
-            res.getQuantityString(
-                R.plurals.folders_item_count,
-                count,
-                NumberFormat.getInstance().format(count),
-            )
+        else res.getQuantityString(R.plurals.folders_item_count, count, number)
+    return fitCaption(
+        count = countText,
+        compactCount = if (count == 0) null else number,
+        source = compactSourceLabel(s.sourceLabel),
+        parent = if (ambiguous) s.parentLabel else null,
+        nomedia = if (s.hiddenByNoMedia) res.getString(R.string.folders_caption_nomedia) else null,
+        budget = budget,
     )
-    parts.add(s.sourceLabel)
-    if (ambiguous && s.parentLabel != null) parts.add(s.parentLabel!!)
-    if (s.hiddenByNoMedia) parts.add(res.getString(R.string.folders_caption_nomedia))
-    return parts.joinToString(" · ")
 }
 
 @Composable

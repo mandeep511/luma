@@ -5,7 +5,9 @@
   notification. INTERNET (model pack downloads) is deliberately NOT declared here: the app
   manifest adds it together with the model-download feature (see core/ml/WIRING.md).
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- API 35+: Finish now runs as mediaProcessing (6 h per 24 h). -->
@@ -16,6 +18,15 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application>
+        <!--
+          LiteRT-LM's GPU backend is ML Drift over OpenCL. Android 12+ only lets an app load a
+          vendor library that is listed in the app's manifest; without these two entries the
+          OpenCL driver is unloadable, the engine silently falls back to WebGPU, and on Mali that
+          path hard-froze while compiling the vision encoder. Required by LiteRT-LM's own docs.
+        -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+
         <!-- Bound control channel. Not exported: same-app callers only. -->
         <service
             android:name="app.luma.core.ml.service.MlService"
@@ -28,5 +39,25 @@
             android:exported="false"
             android:foregroundServiceType="mediaProcessing|dataSync"
             android:process=":ml" />
+
+        <!--
+          Background indexing promotes its quiet progress notification through WorkManager's
+          foreground service. Without a declared type, setForeground() throws on API 34+ and the
+          platform freezes the bound `:ml` process mid-invoke (measured: 0% CPU, all threads asleep).
+        -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!--
+          App-process foreground service started while Gallery is still visible on its way out.
+          It does no work; it keeps the UID out of the cached-process freezer so the bound `:ml`
+          runtime can finish the invoke WorkManager started.
+        -->
+        <service
+            android:name="app.luma.core.ml.service.IndexingForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

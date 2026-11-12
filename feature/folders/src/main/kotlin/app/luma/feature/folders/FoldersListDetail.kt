@@ -213,7 +213,7 @@ private fun FolderRow(
 ) {
     val id = s.idValue
     val coverId = s.folder.coverMediaId?.value ?: 0L
-    val caption = rememberCaption(s, ambiguous)
+    val caption = rememberCaption(s, ambiguous, rememberCaptionBudget())
     val unavailable = rememberUnavailableText(s)
     val actions = ctx.actions
     ListRow(

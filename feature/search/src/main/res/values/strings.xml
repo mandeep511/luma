@@ -3,6 +3,7 @@
     <!-- Query field -->
     <string name="search_placeholder">Search your photos</string>
     <string name="search_placeholder_similar">Describe what else to look for</string>
+    <string name="search_placeholder_documents">Search documents</string>
     <string name="search_clear">Clear search</string>
     <string name="search_back">Back</string>
     <string name="search_image_query">Search with a photo</string>
@@ -60,18 +61,36 @@
     <string name="search_coverage_text_status">Words, numbers and names in screenshots and documents</string>
     <string name="search_coverage_people">People</string>
     <string name="search_coverage_people_status">Faces found and grouped on this phone</string>
-    <string name="search_coverage_count">%1$s of %2$s</string>
+    <!-- Each row names what it measures. Only Visual may say searchable/understood. -->
+    <string name="search_coverage_count">%1$s of %2$s photos searchable</string>
+    <string name="search_coverage_count_text">%1$s of %2$s photos checked for text</string>
+    <string name="search_coverage_count_people">%1$s of %2$s photos checked for faces</string>
     <string name="search_coverage_status_waiting">Waiting to start</string>
+    <string name="search_coverage_status_waiting_text">Waiting to check for text</string>
+    <string name="search_coverage_status_waiting_people">Waiting to check for faces</string>
     <string name="search_coverage_status_unsupported">Not available on this build</string>
     <string name="search_coverage_status_consent_off">Photo understanding is off</string>
+    <string name="search_coverage_text_off">Text recognition is off</string>
     <string name="search_coverage_people_off">Face grouping is off. Gallery never groups faces unless you allow it.</string>
-    <string name="search_coverage_status_model_missing">Needs a one-time model download</string>
+    <string name="search_coverage_status_model_missing">Model not downloaded</string>
+    <string name="search_coverage_open_settings">Open Settings</string>
     <string name="search_coverage_status_queued">Model on this phone · %1$s queued</string>
+    <string name="search_coverage_status_queued_text">Text model on this phone · %1$s queued</string>
+    <string name="search_coverage_status_queued_people">Face model on this phone · %1$s queued</string>
     <string name="search_coverage_status_resuming">Model on this phone · resuming</string>
+    <string name="search_coverage_status_resuming_text">Text model on this phone · resuming</string>
+    <string name="search_coverage_status_resuming_people">Face model on this phone · resuming</string>
     <string name="search_coverage_status_indexing">Indexing · %1$s queued</string>
-    <string name="search_coverage_status_partial">Indexed so far</string>
-    <string name="search_coverage_status_complete">Every photo has a result</string>
+    <string name="search_coverage_status_indexing_text">Reading text · %1$s queued</string>
+    <string name="search_coverage_status_indexing_people">Scanning faces · %1$s queued</string>
+    <string name="search_coverage_status_partial">Searchable so far</string>
+    <string name="search_coverage_status_partial_text">Checked for text so far</string>
+    <string name="search_coverage_status_partial_people">Checked for faces so far</string>
+    <string name="search_coverage_status_complete">Every photo is searchable</string>
+    <string name="search_coverage_status_complete_text">Every photo has been checked for text</string>
+    <string name="search_coverage_status_complete_people">Every photo has been checked for faces</string>
     <string name="search_coverage_status_failed">%1$s couldn\'t be read</string>
+    <string name="search_coverage_status_failed_people">%1$s couldn\'t be checked for faces</string>
     <string name="search_coverage_resolved_visual">The rest couldn\'t be read</string>
     <string name="search_coverage_resolved_text">The rest have no text</string>
     <string name="search_coverage_resolved_people">The rest have no faces</string>
@@ -131,7 +150,19 @@
     <!-- Tiles -->
     <string name="search_tile_photo">Photo</string>
     <string name="search_tile_video">Video</string>
+    <string name="search_tile_document">Document</string>
     <string name="search_tile_evidence">Why this matched</string>
+
+    <!-- Documents space -->
+    <string name="documents_empty_looking_title">Looking for documents</string>
+    <string name="documents_empty_looking_body">Gallery is still learning your photos. Documents appear here as it finds them.</string>
+    <string name="documents_empty_none_title">No documents found</string>
+    <string name="documents_empty_none_body">Gallery didn\'t find tickets, receipts, forms or pages in your photos.</string>
+    <string name="documents_empty_off_title">Photo understanding is off</string>
+    <string name="documents_empty_off_body">Documents appear once photo understanding is on. You can change it in Settings; everything stays on this phone.</string>
+    <string name="documents_empty_model_title">Documents need photo understanding</string>
+    <string name="documents_empty_model_body">Visual search needs a one-time download. Documents appear once it is ready; you can start it in Settings.</string>
+    <string name="documents_open_settings">Open Settings</string>
 
     <!-- Explore (spec screen 05) -->
     <string name="explore_title">Explore</string>
@@ -162,6 +193,11 @@
     <string name="explore_space_live_add">A search that keeps itself up to date</string>
     <string name="explore_space_cleanup_add">Duplicates, blurry shots and large videos</string>
     <string name="explore_space_places_add">Where your photos were taken</string>
+    <!-- Places has catalog place names but no grouped browse view yet; the card explains, never searches "Places". -->
+    <string name="explore_places_missing">Browsing photos by place isn\'t available yet.</string>
+    <string name="explore_places_search_hint">Search by a place name in Search to find those photos now.</string>
+    <string name="explore_places_search">Search by place name</string>
+    <string name="explore_places_none">Gallery doesn\'t have place names for your photos yet.</string>
     <string name="explore_person_unnamed">Add name</string>
     <string name="explore_empty_title">Nothing pinned yet</string>
     <string name="explore_empty_body">Add the spaces you use most: people, documents, collections and more.</string>
@@ -169,6 +205,11 @@
     <plurals name="explore_photos">
         <item quantity="one">%1$s photo</item>
         <item quantity="other">%1$s photos</item>
+    </plurals>
+
+    <plurals name="explore_places_known">
+        <item quantity="one">Gallery knows %1$s place name in your photos.</item>
+        <item quantity="other">Gallery knows %1$s place names in your photos.</item>
     </plurals>
 
     <!-- Things space: label grid -->

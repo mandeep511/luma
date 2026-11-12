@@ -72,7 +72,8 @@ class ModelPackManagerTest {
         java.io.RandomAccessFile(file, "rw").use { it.setLength(artifact.bytes) }
         File(file.parentFile, artifact.name + ".ok").writeText(artifact.sha256)
         assertTrue(manager.isVerified(ModelCatalog.SearchPack))
-        assertFalse(ModelCatalog.ObjectDetector.pinned)
+        // Search readiness must not depend on any other pack being published.
+        assertEquals(listOf(artifact), ModelCatalog.SearchPack.files)
         val snapshot = manager.snapshot(ModelCatalog.SearchPack)
         assertTrue(snapshot.ready)
         assertEquals(artifact.bytes, snapshot.downloadedBytes)
@@ -98,10 +99,10 @@ class ModelPackManagerTest {
     @Test
     fun unpinnedOnlyPackIsUnavailableRatherThanReady() {
         val manager = ModelPackManager(Files.createTempDirectory("models").toFile())
+        val unpublished =
+            PackFile("unpublished.tflite", url = null, sha256 = PackFile.UNPINNED, bytes = 1_000_000)
         val snapshot =
-            manager.snapshot(
-                ModelCatalog.SearchPack.copy(files = listOf(ModelCatalog.ObjectDetector))
-            )
+            manager.snapshot(ModelCatalog.SearchPack.copy(files = listOf(unpublished)))
         assertFalse(snapshot.ready)
         assertEquals(0L, snapshot.downloadedBytes)
         assertEquals(0L, snapshot.totalBytes)
@@ -147,13 +148,37 @@ class ModelPackManagerTest {
     @Test
     fun unpinnedArtifactsNeverVerify() {
         val m = ModelPackManager(Files.createTempDirectory("models").toFile())
-        assertFalse(ModelCatalog.ObjectDetector.pinned)
-        assertFalse(m.isVerified(ModelCatalog.ObjectDetector))
+        val unpublished =
+            PackFile("unpublished.tflite", url = null, sha256 = PackFile.UNPINNED, bytes = 1_000_000)
+        assertFalse(unpublished.pinned)
+        assertFalse(m.isVerified(unpublished))
     }
 
     @Test
     fun everyPinnedFileHasAFullSha256() {
         for (p in ModelCatalog.packs) for (f in p.files) if (f.pinned)
             assertEquals(f.name, 64, f.sha256.length)
+    }
+
+    @Test
+    fun magicTouchUsesTheImmutableVersionedPath() {
+        val pin = ModelCatalog.MagicTouch
+        assertTrue(pin.pinned)
+        assertEquals(
+            "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/" +
+                "magic_touch/int8/1/interactive_segmentation.task",
+            pin.url,
+        )
+        assertFalse("the mutable /latest/ path must never be shipped", pin.url!!.contains("/latest/"))
+        assertEquals(30_525_312L, pin.bytes)
+        assertEquals(
+            "38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03",
+            pin.sha256,
+        )
+        assertTrue(ModelCatalog.MagicTouch in ModelCatalog.EditingPack.files)
+        assertEquals(
+            ModelCatalog.EditingPack.files.filter { it.pinned }.sumOf { it.bytes },
+            ModelCatalog.EditingPack.totalBytes,
+        )
     }
 }

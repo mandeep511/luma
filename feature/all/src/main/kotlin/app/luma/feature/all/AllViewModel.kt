@@ -6,27 +6,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.luma.core.common.LumaError
+import app.luma.core.common.Outcome
 import app.luma.core.common.traceSection
 import app.luma.core.data.LibraryStatus
 import app.luma.core.data.LibrarySync
 import app.luma.core.data.MediaRepository
 import app.luma.core.data.TimelineAnchor
 import app.luma.core.data.TimelineRepository
+import app.luma.core.data.api.TrashRepository
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaSort
+import app.luma.core.model.TimelineLayout
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Where the grid is: the anchored item plus its pixel offset from the viewport top. */
 data class GridAnchor(val anchor: TimelineAnchor, val offsetPx: Int)
@@ -51,6 +62,7 @@ class AllViewModel(
     private val timeline: TimelineRepository,
     private val media: MediaRepository,
     private val sync: LibrarySync,
+    trash: TrashRepository,
     val thumbnails: ThumbnailPipeline,
 ) : ViewModel() {
     val window = TimelineWindow(timeline, viewModelScope)
@@ -60,6 +72,23 @@ class AllViewModel(
 
     var sort: MediaSort by mutableStateOf(MediaSort.Taken)
         private set
+
+    /** A trash command is resolving or waiting for the catalog; blocks a second overlapping one. */
+    var trashing: Boolean by mutableStateOf(false)
+        private set
+
+    private val trashController = AllTrashController(trash)
+    private val outbox = Channel<AllMessage>(Channel.BUFFERED)
+    internal val messages: Flow<AllMessage> = outbox.receiveAsFlow()
+    private val consentChannel = Channel<PendingConsent>(Channel.BUFFERED)
+    internal val consentRequests: Flow<PendingConsent> = consentChannel.receiveAsFlow()
+
+    /**
+     * How many items wait in Recently deleted, from the same flow that re-snapshots the timeline.
+     * The View sheet shows it only when it is above zero, so it is never a fabricated badge.
+     */
+    private val trashCountState = MutableStateFlow(0)
+    val trashCount: StateFlow<Int> = trashCountState.asStateFlow()
 
     /** Inserts arrived after the current snapshot; shown behind a quiet "New items" action. */
     var newItemsPending: Boolean by mutableStateOf(false)
@@ -73,6 +102,9 @@ class AllViewModel(
     private var restoreAnchor: TimelineAnchor? = null
     private var restoreOffset = 0
     private var pendingScroll: Pair<Int, Int>? = null
+
+    /** Last visible anchor captured when the screen went away, so a background relayout keeps it. */
+    private var detachedAnchor: GridAnchor? = null
     private var snapshotVersion = 0L
     private val relayoutMutex = Mutex()
 
@@ -100,10 +132,15 @@ class AllViewModel(
         this.controller = controller
         pendingScroll?.let { (index, offset) -> controller.scrollTo(index, offset) }
         pendingScroll = null
+        detachedAnchor = null
     }
 
     fun detach(controller: GridController) {
-        if (this.controller === controller) this.controller = null
+        if (this.controller !== controller) return
+        // Keep the position across a relayout that happens while All is not on screen (for example
+        // an Empty or restore from Recently deleted). The live grid is gone by the next frame.
+        detachedAnchor = controller.anchor()
+        this.controller = null
     }
 
     fun refreshAccess() = sync.refreshAccess()
@@ -128,6 +165,81 @@ class AllViewModel(
     }
 
     suspend fun shareUris(ids: LongArray): List<String> = media.uris(ids.map(::MediaId))
+
+    /**
+     * Moves [snapshot] to the reversible trash. Select-all is resolved against the exact layout the
+     * user was looking at, in bounded pages, so inverted counts stay truthful without materializing
+     * the library on the main thread. Never deletes permanently: the result carries the Undo token.
+     */
+    fun trashSelection(snapshot: SelectionSnapshot, layout: TimelineLayout) {
+        if (trashing) return
+        trashing = true
+        viewModelScope.launch {
+            try {
+                val ids = resolve(snapshot, layout)
+                if (ids.isEmpty()) {
+                    // Everything the user had selected left while the dialog was up.
+                    outbox.trySend(AllMessage.Failed(LumaError.NotFound))
+                    return@launch
+                }
+                handle(trashController.trash(ids))
+            } finally {
+                trashing = false
+            }
+        }
+    }
+
+    /** Result of the system consent dialog for [ticket]. */
+    fun onConsentResult(ticket: Long, granted: Boolean) {
+        viewModelScope.launch { handle(trashController.onConsent(ticket, granted)) }
+    }
+
+    /** The user tapped Undo on a trash snackbar. */
+    internal fun undo(message: AllMessage) {
+        val token = (message as? AllMessage.Trashed)?.undo ?: return
+        viewModelScope.launch {
+            when (val outcome = trashController.undo(token)) {
+                is Outcome.Success -> refreshTimeline()
+                is Outcome.Failure -> outbox.trySend(AllMessage.Failed(outcome.error))
+            }
+        }
+    }
+
+    private suspend fun handle(result: AllTrashResult) {
+        when (result) {
+            is AllTrashResult.NeedsConsent -> consentChannel.send(result.request)
+            else -> {
+                // The repository may have optimistically hidden rows (or rolled them back).
+                // Re-snapshot after every terminal outcome so the grid matches the catalog.
+                refreshTimeline()
+                result.toMessage()?.let { outbox.trySend(it) }
+            }
+        }
+    }
+
+    private suspend fun resolve(
+        snapshot: SelectionSnapshot,
+        layout: TimelineLayout,
+    ): List<MediaId> {
+        if (!snapshot.allSelected) return snapshot.ids.map(::MediaId)
+        val excluded = HashSet<Long>(snapshot.ids.size * 2)
+        for (id in snapshot.ids) excluded.add(id)
+        return withContext(Dispatchers.Default) {
+            val out = ArrayList<MediaId>(snapshot.count.coerceAtLeast(16))
+            var start = 0
+            while (start < layout.mediaCount) {
+                val block = timeline.block(layout, start, RESOLVE_PAGE, previous = null)
+                for (item in block.items) {
+                    if (item.id.value !in excluded) out.add(item.id)
+                }
+                if (block.items.size < RESOLVE_PAGE) break
+                start += block.items.size
+            }
+            out
+        }
+    }
+
+    private suspend fun refreshTimeline() = relayoutMutex.withLock { keepAnchor() }
 
     fun seedSynthetic(count: Int) {
         viewModelScope.launch { sync.seedSynthetic(count) }
@@ -169,10 +281,23 @@ class AllViewModel(
                 .filter { it }
                 .collect { relayoutMutex.withLock { keepAnchor() } }
         }
+        viewModelScope.launch {
+            // Restore, Delete forever or Empty from Recently deleted also changes what All shows.
+            // The first value only describes the state the first layout already read.
+            var first = true
+            trashController.trashCount.collect { count ->
+                trashCountState.value = count
+                if (first) {
+                    first = false
+                    return@collect
+                }
+                relayoutMutex.withLock { keepAnchor() }
+            }
+        }
     }
 
     private suspend fun keepAnchor() {
-        val current = controller?.anchor()
+        val current = controller?.anchor() ?: detachedAnchor
         publish(current?.anchor, current?.offsetPx ?: 0, toTop = current == null)
     }
 
@@ -201,5 +326,6 @@ class AllViewModel(
         /** Grid index of the first timeline item (index 0 is the title block). */
         const val FIRST_TIMELINE_INDEX = 1
         private val COALESCE = 250.milliseconds
+        private const val RESOLVE_PAGE = 1_000
     }
 }

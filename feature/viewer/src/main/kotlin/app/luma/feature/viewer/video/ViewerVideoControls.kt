@@ -84,7 +84,10 @@ fun ViewerVideoControls(
     val scrub = remember(item.id) { ScrubState() }
     // Whole seconds shown by the text leaves; written at most 4 times a second.
     val shownSecond = remember(item.id) { mutableLongStateOf(0L) }
-    LaunchedEffect(player, item.id) {
+    LaunchedEffect(player, item.id, visible) {
+        // Hidden chrome: no reader sees this text, so stop sampling (and recomposing) until it
+        // comes back; the first pass after return writes the current second immediately.
+        if (!visible) return@LaunchedEffect
         // Event-rate Int keys: -1 unbound, -2 playing (sample at 4 Hz), else re-sample once
         // whenever the paused position moves (seek, TalkBack step, end).
         snapshotFlow {

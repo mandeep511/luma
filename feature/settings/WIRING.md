@@ -1,9 +1,9 @@
 # Settings wiring (for `:app` and the integration agent)
 
-AI/readiness is production-wired. `SettingsViewModel` receives a feature-owned
-`SettingsEnvironmentFactory`; `:app` contributes `AppSettingsEnvironmentFactory` with Metro. The
-other domains (library, wardrobe, privacy, about) still use their feature defaults until their own
-adapters land.
+AI/readiness, facts (library counts, storage, first provider), storage measurement and About are
+production-wired. `SettingsViewModel` receives a feature-owned `SettingsEnvironmentFactory`; `:app`
+contributes `AppSettingsEnvironmentFactory` with Metro. Wardrobe and the library commands still use
+their feature defaults until their navigation adapters land.
 
 ## 1. Navigation
 
@@ -32,7 +32,9 @@ Production binding (new, app-owned):
   `ModelCatalog.packs` entry.
 
 Dependencies used: `SettingsStore`, `SecretStore`, `IndexingStatusSource`, `IndexingControl`,
-`PeopleRepository`, `app.luma.core.ml.client.MlConnection`, `SearchSetupCoordinator`, and
+`PeopleRepository`, `SearchRepository`, `TimelineRepository`, `TrashRepository`, `MediaRepository`,
+`LibrarySync`, `MediaPermissions`, `MediaStoreVolumes`, `GenerationService`, `ReferencePhotoStore`,
+`DiagnosticsHost`, `app.luma.core.ml.client.MlConnection`, `SearchSetupCoordinator`, and
 `ModelPackManager(File(context.filesDir, "models"))`. No new `MlClient` binding, no model warming or
 eager hashing.
 
@@ -132,10 +134,18 @@ never blocks the main thread. Undo and deep-link apply use the same write path. 
 
 ## 5. What remains fake
 
-`WardrobeEnvironment`, `LibraryEnvironment`, `PrivacyEnvironment`, `AboutEnvironment`, and the
-non-AI fields of `SettingsFacts` (library counts, spend ledger, provider name, diagnostics bytes)
-still resolve to their demo defaults. They are labelled as pending, not AI truth. The AI page's
-People/finish/model leaves do not read those demo values.
+`LibraryEnvironment` commands still resolve to their demo defaults; the Trash/folder-picker/recovery
+routes have no navigation handle yet. Wardrobe now uses `GenerationServiceWardrobe` over the real
+`GenerationService` and `ReferencePhotoStore`; activity is empty until a generation log exists,
+spend stays null, and `canPickReference = false` hides the Add/Replace actions that need the
+Wardrobe route.
+
+The facts are real: `RepositoriesSettingsFactsSource` feeds canonical Search coverage, library
+counts, access, trash, people, `StatFs`, volumes/connected folders, first provider, diagnostics bytes
+and the installed version. Preview spend, collector host/test evidence, diagnostics export and index
+rebuild have no owner yet, so they are null and their rows are disabled with "Not available yet".
+`AppPrivacyEnvironment` measures real storage directories and telemetry usage; categories it cannot
+prove appear in `StorageSizes.unavailable`.
 
 ## 6. Build
 

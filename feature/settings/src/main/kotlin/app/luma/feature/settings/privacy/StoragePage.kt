@@ -29,6 +29,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.preferences.SettingDescriptor
@@ -45,6 +47,8 @@ import app.luma.feature.settings.SettingsCopy
 import app.luma.feature.settings.ui.CustomRow
 import app.luma.feature.settings.ui.SettingChevron
 import app.luma.feature.settings.ui.SettingRow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -65,20 +69,42 @@ private class Row_(
     val title: String,
     val help: String,
     val action: String?,
+    /** One line shown when the action is disabled because the category is 0 B. */
+    val zeroReason: String = "Nothing to clear",
 )
+
+/**
+ * Categories whose bytes are measurable but whose action has no owner yet. The row still shows the
+ * measured size; only the action is unavailable, and the subtitle says which one.
+ */
+private val UnavailableActionReasons =
+    mapOf(StorageCategory.Index to "Rebuilding isn't available yet")
 
 private val Rows =
     mapOf(
         "storage.clear_thumbs" to
-            Row_(StorageCategory.Thumbnails, "Thumbnails", "Rebuilt as you scroll", "Clear"),
+            Row_(
+                StorageCategory.Thumbnails,
+                "Thumbnails",
+                "Rebuilt as you scroll",
+                "Clear",
+                "Nothing cached to clear",
+            ),
         "storage.remove_models" to
-            Row_(StorageCategory.Models, "Models", "Downloaded again when needed", "Remove"),
+            Row_(
+                StorageCategory.Models,
+                "Models",
+                "Downloaded again when needed",
+                "Remove",
+                "Nothing downloaded to remove",
+            ),
         "storage.clear_previews" to
             Row_(
                 StorageCategory.UnsavedPreviews,
                 "Unsaved previews",
                 "Previews you haven't saved",
                 "Clear",
+                "Nothing unsaved to clear",
             ),
         "storage.rebuild_index" to
             Row_(
@@ -86,6 +112,7 @@ private val Rows =
                 "Search and face index",
                 "Rebuilt from your photos",
                 "Rebuild",
+                "Nothing indexed yet",
             ),
     )
 
@@ -122,7 +149,7 @@ internal val storageRows: Map<String, CustomRow> =
                     )
                 }
             },
-        "storage.empty_trash" to { d, c, _ -> TrashRow(d, c) },
+        "storage.empty_trash" to { _, c, _ -> TrashRow(c) },
     )
 
 internal val storagePageBodies: Map<String, PageBody> =
@@ -132,70 +159,106 @@ internal val storagePageBodies: Map<String, PageBody> =
 private fun sizeState(c: SettingsController, category: StorageCategory): State<Long?> {
     val sizes = c.env.privacy.storage.collectAsStateWithLifecycle()
     return remember(sizes, category) {
-        derivedStateOf(structuralEqualityPolicy()) { sizes.value?.get(category) }
+        derivedStateOf(structuralEqualityPolicy()) {
+            sizes.value?.takeIf { category !in it.unavailable }?.get(category)
+        }
     }
 }
 
-/** Title, the "photos aren't counted" lead and the stacked bar; triggers the measurement. */
+@Composable
+private fun categoryUnavailable(c: SettingsController, category: StorageCategory): State<Boolean> {
+    val sizes = c.env.privacy.storage.collectAsStateWithLifecycle()
+    return remember(sizes, category) {
+        derivedStateOf(structuralEqualityPolicy()) { sizes.value?.unavailable?.contains(category) == true }
+    }
+}
+
+/**
+ * The "Gallery uses …" headline and the stacked bar. The page header already carries the
+ * "photos aren't counted here" lead, so it is not repeated here.
+ *
+ * The bar draws the same measured bytes over the phone's measured capacity as the headline. When
+ * the capacity is unknown the bar is not drawn at all, so it can never imply 100 % used.
+ */
 @Composable
 private fun StorageHeader(c: SettingsController) {
     val sizes by c.env.privacy.storage.collectAsState()
+    val capacityFlow =
+        remember(c) {
+            c.env.facts.library.map { it.internalTotalBytes }.distinctUntilChanged()
+        }
+    val capacity by capacityFlow.collectAsState(null)
     LaunchedEffect(Unit) { c.env.privacy.measure() }
     val colors = categoryColors()
     val track = LumaTheme.colors.accentContainer
+    val bar = remember(sizes, capacity) { storageBar(sizes, capacity) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         LumaText(
-            sizes?.let { "Gallery uses ${SettingsCopy.bytes(it.total)}" } ?: "Measuring…",
+            sizes?.let { storageUsage(it) } ?: "Measuring…",
             style = LumaTheme.typography.headline.copy(fontFeatureSettings = "tnum"),
         )
-        LumaText(
-            "Your photos aren't counted here. They belong to their folders, not to Gallery.",
-            Modifier.padding(top = 4.dp, bottom = 12.dp),
-            style = LumaTheme.typography.body,
-            color = LumaTheme.colors.contentSecondary,
-        )
-        val s = sizes
-        Box(
-            Modifier.fillMaxWidth()
-                .height(14.dp)
-                .clip(LumaTheme.shapes.pill)
-                .then(if (s == null) Modifier.lumaSkeleton(LumaTheme.shapes.pill) else Modifier)
-                .drawBehind {
-                    if (s == null) return@drawBehind
-                    drawRect(track)
-                    val total = s.total.coerceAtLeast(1L).toFloat()
-                    val gap = 2.dp.toPx()
-                    var x = 0f
-                    StorageCategory.entries.forEachIndexed { i, cat ->
-                        val w = size.width * (s[cat] / total)
-                        if (w > gap) {
-                            drawRoundRect(
-                                colors[i],
-                                Offset(x, 0f),
-                                Size(w - gap, size.height),
-                                CornerRadius(2.dp.toPx()),
-                            )
+        // The denominator is text too: the bar below draws this same ratio, or nothing at all.
+        val capacityLabel = sizes?.let { storageCapacity(capacity) }
+        if (capacityLabel != null) {
+            LumaText(
+                "$capacityLabel on this phone",
+                Modifier.padding(top = 2.dp),
+                style = LumaTheme.typography.body,
+                color = LumaTheme.colors.contentSecondary,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        val skeleton = sizes == null
+        if (skeleton || bar != null) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(14.dp)
+                    .clip(LumaTheme.shapes.pill)
+                    .then(if (skeleton) Modifier.lumaSkeleton(LumaTheme.shapes.pill) else Modifier)
+                    .drawBehind {
+                        val drawn = bar ?: return@drawBehind
+                        drawRect(track)
+                        val gap = 2.dp.toPx()
+                        var x = 0f
+                        drawn.segments.forEachIndexed { i, fraction ->
+                            val w = size.width * fraction
+                            if (w > gap) {
+                                drawRoundRect(
+                                    colors[i],
+                                    Offset(x, 0f),
+                                    Size(w - gap, size.height),
+                                    CornerRadius(2.dp.toPx()),
+                                )
+                            }
+                            x += w
                         }
-                        x += w
                     }
-                }
-        )
+            )
+        }
     }
 }
 
 /** One size slot: a skeleton while measuring, cross-fading to the value in the same fixed width. */
 @Composable
 private fun SizeSlot(state: State<Long?>) {
-    val ready = animateFloatAsState(if (state.value == null) 0f else 1f, tween(240), label = "size")
+    val value = state.value
+    SizeSlot(value = value, measuring = value == null)
+}
+
+@Composable
+private fun SizeSlot(value: Long?, measuring: Boolean) {
+    val ready = animateFloatAsState(if (measuring) 0f else 1f, tween(240), label = "size")
     Box(Modifier.width(72.dp), contentAlignment = Alignment.CenterEnd) {
         Box(Modifier.graphicsLayer { alpha = 1f - ready.value }) { LumaSkeletonLine(width = 44.dp) }
         Box(Modifier.graphicsLayer { alpha = ready.value }) {
-            LumaText(
-                SettingsCopy.bytes(state.value ?: 0L),
-                style = LumaTheme.typography.bodyNumeric,
-                color = LumaTheme.colors.contentSecondary,
-                maxLines = 1,
-            )
+            if (value != null) {
+                LumaText(
+                    SettingsCopy.bytes(value),
+                    style = LumaTheme.typography.bodyNumeric,
+                    color = LumaTheme.colors.contentSecondary,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -203,20 +266,36 @@ private fun SizeSlot(state: State<Long?>) {
 @Composable
 private fun StorageRow(d: SettingDescriptor?, c: SettingsController, row: Row_) {
     val size = sizeState(c, row.category)
+    val unavailable = categoryUnavailable(c, row.category)
+    val actionUnavailable = d?.unavailable ?: UnavailableActionReasons[row.category]
     val swatch = categoryColors()[row.category.ordinal]
     var busy by remember { mutableStateOf(false) }
+    val hasAction = row.action != null && d != null && actionUnavailable == null
+    val action = storageActionState(size.value, unavailable.value, busy, row.zeroReason)
+    // Rows without an action keep their help text; the reason explains a disabled button only.
+    val blockedReason = if (hasAction) action.reason else null
     SettingRow(
         row.title,
-        staticSubtitle = row.help,
+        staticSubtitle = actionUnavailable ?: blockedReason ?: row.help,
         role = null,
         leadingSwatch = swatch,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SizeSlot(size)
-                if (row.action != null && d != null) {
+                if (unavailable.value) {
+                    LumaText(
+                        "Not available yet",
+                        style = LumaTheme.typography.caption,
+                        color = LumaTheme.colors.contentSecondary,
+                        maxLines = 1,
+                    )
+                } else {
+                    SizeSlot(size)
+                }
+                if (hasAction) {
                     Spacer(Modifier.width(8.dp))
                     LumaButton(
-                        if (busy) "Clearing…" else row.action,
+                        // hasAction guarantees a label here.
+                        if (busy) "Clearing…" else row.action.orEmpty(),
                         {
                             val go = {
                                 busy = true
@@ -252,11 +331,15 @@ private fun StorageRow(d: SettingDescriptor?, c: SettingsController, row: Row_) 
                                 else -> go()
                             }
                         },
+                        modifier =
+                            if (blockedReason != null) {
+                                Modifier.semantics { stateDescription = blockedReason }
+                            } else Modifier,
                         style =
                             if (row.category == StorageCategory.Models) LumaButtonStyle.Destructive
                             else LumaButtonStyle.Text,
                         size = LumaButtonSize.Compact,
-                        enabled = size.value != null && !busy,
+                        enabled = action.enabled,
                     )
                 }
             }
@@ -271,23 +354,17 @@ private suspend fun SettingsController.runStorageAction(category: StorageCategor
     } else env.privacy.clear(category)
 
 @Composable
-private fun TrashRow(d: SettingDescriptor, c: SettingsController) {
+private fun TrashRow(c: SettingsController) {
     val sizes by c.env.privacy.storage.collectAsState()
-    val items = sizes?.trashItems ?: 0
+    val items = sizes?.trashItems
     SettingRow(
-        "Trash" + if (sizes != null) " · " + SettingsCopy.plural(items, "item") else "",
+        "Trash" + (items?.let { " · " + SettingsCopy.plural(it, "item") } ?: ""),
         staticSubtitle = "Deleted items still on this phone",
         role = null,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LumaText(
-                    sizes?.let { SettingsCopy.bytes(it.trashBytes) } ?: "",
-                    Modifier.width(72.dp),
-                    style = LumaTheme.typography.bodyNumeric,
-                    color = LumaTheme.colors.contentSecondary,
-                    maxLines = 1,
-                )
-                if (items > 0) {
+                SizeSlot(value = sizes?.trashBytes, measuring = sizes == null)
+                if (items != null && items > 0) {
                     Spacer(Modifier.width(8.dp))
                     LumaButton(
                         "Empty",
@@ -295,11 +372,19 @@ private fun TrashRow(d: SettingDescriptor, c: SettingsController) {
                             c.confirm(
                                 title = "Delete ${SettingsCopy.plural(items, "item")} permanently?",
                                 body =
-                                    "This can't be undone. ${SettingsCopy.bytes(sizes?.trashBytes ?: 0L)} is freed.",
+                                    "This can't be undone." +
+                                        (sizes?.trashBytes?.let {
+                                            " ${SettingsCopy.bytes(it)} is freed."
+                                        } ?: " The size isn't available yet."),
                                 confirmLabel = "Delete permanently",
                             ) {
                                 c.scope.launch {
-                                    if (c.env.privacy.emptyTrash()) c.message("Trash emptied")
+                                    c.message(
+                                        if (c.env.privacy.emptyTrash()) "Trash emptied"
+                                        else
+                                            "Couldn't empty Trash. Android may need your " +
+                                                "confirmation first."
+                                    )
                                 }
                             }
                         },
@@ -312,40 +397,51 @@ private fun TrashRow(d: SettingDescriptor, c: SettingsController) {
     )
 }
 
-/** Privacy & data summary row: "Gallery uses 1.9 GB · Trash holds 1.2 GB" plus a thin bar. */
+/** Privacy & data summary row: "Gallery uses 1.9 GB of 256 GB · Trash holds 1.2 GB" plus a thin bar. */
 @Composable
 internal fun StorageSummaryRow(c: SettingsController) {
     val sizes by c.env.privacy.storage.collectAsState()
+    val capacityFlow =
+        remember(c) {
+            c.env.facts.library.map { it.internalTotalBytes }.distinctUntilChanged()
+        }
+    val capacity by capacityFlow.collectAsState(null)
     val colors = categoryColors()
     val track = LumaTheme.colors.accentContainer
+    val bar = remember(sizes, capacity) { storageBar(sizes, capacity) }
     SettingRow(
         "Storage & cache",
         staticSubtitle =
             sizes?.let {
-                "Gallery uses ${SettingsCopy.bytes(it.total)} · Trash holds ${SettingsCopy.bytes(it.trashBytes)}"
+                storageUsage(it) +
+                    (storageCapacity(capacity)?.let { c2 -> " $c2" } ?: "") +
+                    " · " +
+                    (it.trashBytes?.let { b -> "Trash holds ${SettingsCopy.bytes(b)}" }
+                        ?: "Trash size isn't available yet")
             } ?: "Open to see what Gallery keeps",
         onClick = { c.open("storage") },
         trailing = { SettingChevron() },
         below = {
-            val s = sizes
-            Box(
-                Modifier.fillMaxWidth().height(8.dp).clip(LumaTheme.shapes.pill).drawBehind {
-                    drawRect(track)
-                    if (s != null) {
-                        val total = s.total.coerceAtLeast(1L).toFloat()
+            // Same numerator and denominator as the sentence above; no bar without a capacity.
+            if (bar != null) {
+                Box(
+                    Modifier.fillMaxWidth().height(8.dp).clip(LumaTheme.shapes.pill).drawBehind {
+                        val drawn = bar ?: return@drawBehind
+                        drawRect(track)
+                        val gap = 1.dp.toPx()
                         var x = 0f
-                        StorageCategory.entries.forEachIndexed { i, cat ->
-                            val w = size.width * (s[cat] / total)
+                        drawn.segments.forEachIndexed { i, fraction ->
+                            val w = size.width * fraction
                             drawRect(
                                 colors[i],
                                 Offset(x, 0f),
-                                Size((w - 1.dp.toPx()).coerceAtLeast(0f), size.height),
+                                Size((w - gap).coerceAtLeast(0f), size.height),
                             )
                             x += w
                         }
                     }
-                }
-            )
+                )
+            }
         },
     )
 }

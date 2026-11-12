@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.IntSize
 import app.luma.core.model.MediaItem
 import app.luma.designsystem.theme.LumaEasing
 import app.luma.feature.viewer.zoom.ViewerZoomReadout
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -43,8 +42,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
 /**
- * One photo, progressively: the grid's square thumbnail (soft, extended to the full frame), then a
- * screen-resolution preview that develops over it (opacity only), then region tiles while zoomed.
+ * One photo, progressively: the grid's square thumbnail, then a screen-resolution preview that
+ * develops over it (opacity only), then region tiles while zoomed.
+ *
+ * The thumbnail is a centre crop (`ThumbnailDecoder` stores an exact square), so it is drawn at
+ * its true crop: the centred square of the contain-fitted box that the preview maps it to, pixel
+ * for pixel. The bands outside that square are not in the bitmap and stay canvas until the preview
+ * arrives; inventing them (stretching the outermost strip) shows the wrong content and reads as a
+ * blurred band that snaps when the preview lands.
  *
  * The caller sizes this to the image's fit rect and applies zoom and dismiss transforms with a
  * graphicsLayer around it; this fills its bounds in content coordinates, so tiles magnify with the
@@ -129,6 +134,9 @@ private class ViewerPhotoNode(
     private val previewLong = mutableIntStateOf(0)
 
     private val tiles = TileLayer { if (isAttached) invalidateDraw() }
+
+    /** Reused output of [ThumbPlacement.squareIn] (draw must not allocate). */
+    private val thumbBounds = FloatArray(4)
 
     override fun onAttach() {
         bindItem()
@@ -254,74 +262,26 @@ private class ViewerPhotoNode(
     override fun ContentDrawScope.draw() {
         val p = preview
         val a = if (p == null) 0f else reveal.value
-        if (a < 1f) thumb?.let { drawSoftThumb(it) }
+        if (a < 1f) thumb?.let { drawThumb(it) }
         if (p != null && a > 0f) drawStretched(p, 0f, 0f, size.width, size.height, a)
         tiles.draw(this)
     }
 
     /**
-     * The thumbnail is the photo's centre square: draw it there, so it lines up with the preview
-     * that replaces it. The bands outside get the thumb's outermost strip stretched outward
-     * (continuous at the seam, soft by construction) instead of empty canvas.
+     * The thumbnail's true centre square, at the same scale and position the preview maps it to.
+     * Nothing is drawn in the bands outside it: the square crop holds no pixels there, and a
+     * stretched or blurred fill would be wrong content that changes the moment the preview lands.
      */
-    private fun DrawScope.drawSoftThumb(img: ImageBitmap) {
-        val w = size.width
-        val h = size.height
-        val side = min(w, h)
-        val x0 = (w - side) / 2f
-        val y0 = (h - side) / 2f
+    private fun DrawScope.drawThumb(img: ImageBitmap) {
         val ts = min(img.width, img.height)
-        val sx = (img.width - ts) / 2
-        val sy = (img.height - ts) / 2
-        val strip = max(1, ts / 16)
-        val wi = ceil(w).toInt()
-        val hi = ceil(h).toInt()
-        if (y0 >= 0.5f) {
-            val band = ceil(y0).toInt()
-            drawImage(
-                img,
-                srcOffset = IntOffset(sx, sy),
-                srcSize = IntSize(ts, strip),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(wi, band),
-                filterQuality = FilterQuality.Low,
-            )
-            val bottom = (y0 + side).toInt()
-            drawImage(
-                img,
-                srcOffset = IntOffset(sx, sy + ts - strip),
-                srcSize = IntSize(ts, strip),
-                dstOffset = IntOffset(0, bottom),
-                dstSize = IntSize(wi, hi - bottom),
-                filterQuality = FilterQuality.Low,
-            )
-        } else if (x0 >= 0.5f) {
-            val band = ceil(x0).toInt()
-            drawImage(
-                img,
-                srcOffset = IntOffset(sx, sy),
-                srcSize = IntSize(strip, ts),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(band, hi),
-                filterQuality = FilterQuality.Low,
-            )
-            val right = (x0 + side).toInt()
-            drawImage(
-                img,
-                srcOffset = IntOffset(sx + ts - strip, sy),
-                srcSize = IntSize(strip, ts),
-                dstOffset = IntOffset(right, 0),
-                dstSize = IntSize(wi - right, hi),
-                filterQuality = FilterQuality.Low,
-            )
-        }
-        val sideI = side.roundToInt()
+        ThumbPlacement.squareIn(size.width, size.height, thumbBounds)
+        val side = (thumbBounds[2] - thumbBounds[0]).roundToInt().coerceAtLeast(1)
         drawImage(
             img,
-            srcOffset = IntOffset(sx, sy),
+            srcOffset = IntOffset((img.width - ts) / 2, (img.height - ts) / 2),
             srcSize = IntSize(ts, ts),
-            dstOffset = IntOffset(x0.roundToInt(), y0.roundToInt()),
-            dstSize = IntSize(sideI, sideI),
+            dstOffset = IntOffset(thumbBounds[0].roundToInt(), thumbBounds[1].roundToInt()),
+            dstSize = IntSize(side, side),
             filterQuality = FilterQuality.Low,
         )
     }

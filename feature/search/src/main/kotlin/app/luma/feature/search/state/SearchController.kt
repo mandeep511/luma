@@ -45,7 +45,7 @@ sealed interface SearchEntry {
     /** From the dock's AI Search circle: empty, field focused. */
     data object Blank : SearchEntry
 
-    /** A preset text query (Explore's Places, "Try it" from the ready pill). */
+    /** A preset text query (a Things label, "Try it" from the ready pill, a saved search). */
     data class Text(val text: String) : SearchEntry
 
     /**

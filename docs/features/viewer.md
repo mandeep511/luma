@@ -31,10 +31,17 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   `media_objects` and `media_text` on the media row's current revision, so the sheet only shows
   labels and OCR the photo really has right now. `OcrEvidence` marks card/email/phone-like
   substrings for the cautious note; nothing is redacted or hidden automatically.
-- **Understand this photo now** (`DetailsActions.understandNow`) is whole-image understanding, not face analysis. `ViewerViewModel` owns `PhotoUnderstandingController`, which asks `MlGateway.understandImage` for one `IndexSpace.Visual` item at the supported viewport (C1) priority. It never reads the People/faces switch: understanding works with face grouping off. The sheet renders `Idle / Queued / Working / Done / Failed(reason) / NeedsConsent / NeedsModel`. Queueing is never "understood"; `Done` appears only when `MlGateway.observeImageIndexed` sees the committed `model:revision` identity in the catalog.
+- **Index this photo for search** (`DetailsActions.understandNow`, labelled "Index this photo for search" in the People panel; formerly "Understand this photo now") is whole-image understanding, not face analysis. `ViewerViewModel` owns `PhotoUnderstandingController`, which asks `MlGateway.understandImage` for one `IndexSpace.Visual` item at the supported viewport (C1) priority. It never reads the People/faces switch: understanding works with face grouping off. The sheet renders `Idle / Queued / Working / Done / Failed(reason) / NeedsConsent / NeedsModel`. Queueing is never "understood"; `Done` appears only when `MlGateway.observeImageIndexed` sees the committed `model:revision` identity in the catalog.
 - The settled-photo callback cancels the previous photo's observation. Swiping, leaving the viewer or revoking understanding consent stops observation; a durable plan already in the ledger is not deleted, and its eventual completion can only appear when that photo is observed again.
 - `NeedsConsent` / `NeedsModel` show a snackbar with **Open AI settings** and an inline chip in the People panel. `:app` pushes `SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")` over the Viewer entry; Back restores the same entry and the settled photo (`pager.currentId`), not the route's opening id.
 - Layout classes: `Portrait` (phone portrait and Medium), `Landscape` (end-edge action column plus a 320dp pane) and `Expanded` (floating pill plus a 360dp pushing pane), per [adaptive-layouts.md](../design/adaptive-layouts.md). Motion: [motion.md](../design/motion.md).
+- **Photo develop:** the first frame is the grid's cached thumbnail. The thumbnail pipeline stores
+  an exact centre-cropped square, so it is drawn at its true crop: the centred square of the
+  contain-fitted box that the screen preview maps it to, at the same scale (see
+  `image/ThumbPlacement.kt`). The bands outside that square hold no thumbnail pixels and stay canvas
+  until the preview arrives; the preview then crossfades over it (`DEVELOP_FROM_THUMB_MS`, 160ms). The
+  centre is already pixel-aligned, so only the photo's true outer edges arrive — nothing waits for
+  the decode, and a cold photo simply holds the square longer.
 
 ## 4. Decisions & why
 | Decision | Why | Rejected |
@@ -49,6 +56,7 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 | Understanding status is per settled photo and observation is cancelled on switch | A completion for another photo can never appear as this photo's result | A global spinner or app-wide snackbar |
 | Setup blockers return through the Viewer entry | Consent/model fixes must land back on the exact photo and origin | Replacing the back stack or resetting the pager |
 | Layout class from `derivedStateOf` over the window size | A resize inside one class recomposes nothing | `BoxWithConstraints` |
+| Thumbnail placeholder keeps its true centre-square crop | The grid thumbnail has no pixels outside the image's centre square, so an edge-stretched band is wrong content that visibly changes the moment the preview lands (reported as a top/bottom blur flash on open) | Stretching the outermost strip into the bands, a live blur, or a cover-crop of the square (which zooms the whole photo and snaps back) |
 
 ## 5. Performance contracts
 - Zoom, drag, `p`, open progress, pane shift and the playhead are read only in `graphicsLayer`, layout or draw lambdas. Composition reads only coarse flags: phase, chrome shown, details open, layout class.
@@ -122,6 +130,7 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `details/PhotoUnderstandingControllerTest`, `UnderstandingCopyTest` | Accepted waits for committed identity before Done; consent/model/runtime failures; consent revocation; switching photo cancels the old observation; copy never claims understanding while queued |
 | `app/navigation/ViewerAiSetupNavigationTest` | Settings is pushed over the exact Viewer entry; Back restores that same entry |
 | `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
+| `image/ThumbPlacementTest` | The placeholder square is centred, uniform-scale and exactly the preview's centre crop (no fabricated bands) |
 | `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` | Portrait, landscape, Expanded and the pane, in light and dark |
 | `details/ViewerDetailsScreenshotTest`, `DetailsPaneScreenshotTest` | Sheet, pane and correction sheets |
 | `image/ViewerPhotoScreenshotTest`, `video/ViewerVideoScreenshotTest` | Progressive photo and video controls |
@@ -158,3 +167,84 @@ and observes the catalog's committed identity for the current revision; consent/
 Settings AI over the Viewer entry so Back returns to the same photo. Compile + full `feature:viewer`
 and `core:data` suites passed. Not yet exercised end-to-end on device against a real inference
 result.
+
+## Video and People-panel polish (11 November 2026)
+
+Small UI/copy corrections on top of the video-editor entry and the thumbnail-placeholder fix. No
+identity or model-quality claim is made, and the details mapping still derives everything from
+repository facts.
+
+**Video Edit entry.** The viewer keeps the label **Edit** for clips. It opens
+`ViewerDestination.VideoEditor`, which `:app` maps to `VideoEditorRoute`, and that screen titles
+itself **Trim video** (Cancel / Trim video / Export). The label is deliberately not "Edit video":
+the phone-landscape action column is a fixed 64 dp wide (`ViewerActionColumn`), so a longer label
+would ellipsize in exactly the layout where the entry is hardest to find. Confirming the wording and
+the one-tap path is a device check.
+
+**People panel copy.** The panel reports the face pass only: "People appear once Gallery scans this
+photo. 4,200 of 8,240 photos scanned for people." The remote-original line no longer says
+"understood" (it now says "downloaded and scanned on this phone"); "understood" is reserved for the
+visual index. The panel's action queues one `IndexSpace.Visual` item, not a face scan, so its label
+is now **Index this photo for search** (`details_understand_now`; the key is kept for history). The
+existing `UnderstandingNote` still says Queued / Working / "Visual index saved on this phone" and
+never claims understanding early.
+
+**Videos have no People section without indexed frames.** `DetailsMapper.peopleFacts` returns the
+new `PeopleFacts.NotApplicable` for a video whose faces are empty, so the sheet omits the section
+instead of showing a photo-scan coverage panel about a clip. A video with indexed faces still maps to
+`PeopleFacts.Found`. This follows `viewer-details.md` §10 ("no People row unless indexed frames
+exist"). The design doc's §5.6 still prints the older "photos understood" sentence and the old action
+label; it is outside this change's file ownership and should be reconciled by its owner.
+
+**Hidden chrome stops the video control loops.** The video controls are now given
+`visible = interactive`, so tapping the photo to hide chrome stops the rail's per-frame draw
+invalidation *and* the 4 Hz elapsed-time sampling. Both restart with the chrome and write the current
+second immediately. Playback itself is untouched.
+
+Checked and unchanged: the video controls row (56 dp) fits the portrait docked bar and the landscape
+bottom-start column with the date caption; the elapsed/total slots are measured from a tabular
+template so numbers never shift; the details sheet scrolls as one column, so long video spec lines do
+not clip. At font scale 2.0 on a narrow window the time slots plus two icon buttons leave the scrub
+rail very short — a device/accessibility walk item, not a layout bug fixed here.
+
+Tests: `DetailsCopyTest.peoplePanelSaysScannedNotUnderstood` (no "understood", `NotApplicable` has no
+panel), `DetailsMapperTest.videoWithoutIndexedFramesHasNoPeopleSection`. Device walk still needed for
+the video Edit → Trim video round trip, chrome-hidden playback, and the details sheet on a clip.
+
+## 12 November 2026 — emulator walk fixes (details inset, bar icons, Undo placement)
+
+Three defects from the emulator walk ([REPORT.md](../../validation/emulator-2026-11-12/REPORT.md)
+F7, F8, F11; screenshots 12/13, 62/63, 70) are fixed in the viewer.
+
+**Details sheet bottom inset (F8, screenshots 12/13).** The navigation/gesture inset is now applied
+to the sheet's scroll **viewport** (`Modifier.padding(bottom = inset)` inside the sheet's draw node),
+not only to the end of the content. The paper still paints behind the inset, so the surface reaches
+the screen edge, while no row is drawn under the gesture handle at the fold. The content keeps its
+48dp tail, so the last row (AI info and the footer) rests fully above the bar when scrolled to the
+end. `rememberDetailsBottomInsetPx()` takes `max(navigationBars, mandatorySystemGestures)`:
+immersive viewing hides the navigation bar and reports 0 while the gesture handle remains, and the
+max is stable while the bars come and go on a gesture-navigation device (no layout jump). The side
+pane passes the same inset to the same sheet.
+
+**System bar icons (F7, screenshot 70).** `ViewerSystemBars` replaces `ImmersiveSystemBars`. It
+still follows the chrome for immersive hide/show, but also sets `isAppearanceLightStatusBars` and
+`isAppearanceLightNavigationBars` from the viewer's own theme (`!LumaTheme.colors.isDark`) while the
+viewer entry is `RESUMED`, and restores the values captured before the viewer changed them on pause
+or dispose. Because the effect lives in `ViewerContent`, the light icons survive predictive back and
+drag-to-dismiss and are restored only after the close lands and the entry pops; a screen pushed over
+the viewer (Settings) gets the app's own appearance back. It is viewer-local: no other screen
+inherits it. The default "Always dark" viewer therefore gets light icons on its black ground; a
+viewer that follows a light app theme keeps dark icons.
+
+**Undo reachability (F11, screenshots 62/63).** The viewer's snackbar host moved above the details
+sheet, the side pane and More, so an Undo from a details action (revert edits, a people correction)
+is not covered while the sheet is open. It keeps the navigation-bar ∪ mandatory-gesture inset and
+the 88dp (portrait) / 16dp (pane) bottom clearance. The shared host owns the window:
+`LumaDurations.SNACKBAR_UNDO_VISIBLE`
+(6s), stretched to the platform accessibility timeout; it is not indefinite. No feature-local
+duration is introduced.
+
+Tests: no new goldens. The existing `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` and
+`details/ViewerDetailsScreenshotTest` still cover the layouts. Emulator re-check needed: details at
+scroll 0 and fully scrolled on a gesture-nav device, the viewer status/nav icons on a light app
+theme and after predictive back/drag-to-dismiss, and an Undo from a details action.

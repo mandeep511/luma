@@ -213,6 +213,16 @@ class PeopleScreenshotTest {
             shots.screen("people_review_$suffix", dark) {
                 ReviewContent(state, people, images, NoReviewCommands, onBack = {})
             }
+            // No suggestion: "Who is this?" with Choose a person / Someone I don't know / Not a face.
+            shots.screen("people_review_new_face_$suffix", dark) {
+                ReviewContent(
+                    state.copy(current = item.copy(faceId = 78, suggested = null)),
+                    people,
+                    images,
+                    NoReviewCommands,
+                    onBack = {},
+                )
+            }
             // Mock 08: the move sheet open over the candidate, Meera preselected.
             shots.screen("people_review_move_$suffix", dark) {
                 ReviewContent(

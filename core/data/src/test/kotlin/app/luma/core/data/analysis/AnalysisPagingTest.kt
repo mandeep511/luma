@@ -10,15 +10,23 @@ import app.luma.core.model.ObjectPage
 import app.luma.core.model.ObjectRecord
 import app.luma.core.model.OcrPage
 import app.luma.core.model.OcrRecord
+import app.luma.core.model.AppVisibility
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Test
 
 /** Cursor paging and record validation for the runtime's object/OCR transports. */
 class AnalysisPagingTest {
+    /** Collectors sleep while the app is hidden; tests run as a visible app. */
+    @Before
+    fun visible() {
+        AppVisibility.visible = true
+    }
+
     @Test
     fun ocrPagesAdvanceTheCursorAndMapRecords() = runBlocking {
         val first =

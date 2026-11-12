@@ -17,7 +17,9 @@ that build-out. It complements [the model decision](model-decision-2026-11-11.md
   pack verifies; they must never starve Visual or spin 13k rows.
 - **No main-thread work.** Decode, inference, hashing, DB and downloads stay off the UI thread.
 - **Quiet by default.** Background indexing posts the low-importance `understanding` progress
-  notification only while the app is not visible; no sound, no heads-up, no permanent FGS.
+  notification only while the app is not visible; no sound, no heads-up, no permanent FGS. A
+  window-scoped foreground service is the pending BG-01 fix for the platform's cached-app freezer;
+  it must stay quiet and be removed on return/pause/end.
 
 ## What already exists
 
@@ -120,7 +122,8 @@ the same person groups across photos, a merge/split survives, and revoking conse
 ### S5 — Progress and notification (in progress)
 
 - Background `IndexWorker` posts a determinate, low-importance `understanding` notification only
-  while the app is not visible; removes it on return, pause or end. No FGS promotion.
+  while the app is not visible; removes it on return, pause or end. No permanent FGS. A
+  window-scoped foreground service is the pending BG-01 fix for the cached-app freezer.
 - Permission is asked in context (enabling understanding or starting Finish now), never at first
   launch; declining still runs work.
 - In-app leaf progress on All/Settings remains a follow-up; do not duplicate the notification.
@@ -189,8 +192,9 @@ qualified on the Pixel 11 Pro. What is now real:
 - Packs verified on device: search, objects (two graphs), people (YuNet + ArcFace), text (det/rec/
   vocab).
 - Catalog after the qualification run: `media_vectors` 1,831; `media_text` 49; `media_objects`
-  1,099 rows over 726 photos (top labels: person 2,455 instances, chair 146, dining table 54,
-  cell phone 52, bottle 38); `faces` 212; `persons` 10; `face_clusters` 135.
+  1,099 rows over **685 distinct photos** (726 is `detect.obj` done; top labels: person 2,455
+  instances, chair 146, dining table 54, cell phone 52, bottle 38); `faces` 212; `persons` 10;
+  `face_clusters` 135.
 - Ledger (same snapshot): `embed.image` 1,828 done; `detect.obj` 726 done; `detect.face` 454 done;
   `face.embed` 58 done; `ocr.latin` 110 done. Skips are recorded separately (`no_faces`,
   `not_texty`), never as results.
@@ -219,17 +223,56 @@ qualified on the Pixel 11 Pro. What is now real:
 - UI walking on the device (Things/Documents/People screens) — the device stayed locked, so UI
   behaviour is covered by unit/Compose tests and DB evidence, not by taps.
 - Identity correctness, naming, merge/split on real people; the threshold was chosen from this
-  library's similarity distribution, not a labelled evaluation set.
-- RF-DETR/PP-OCRv6 GPU/NPU parity and latency on PowerVR; both run on CPU.
+  library's similarity distribution, not a labelled evaluation set. The BGR→RGB correction has no
+  post-change measurement or threshold recalibration.
+- Documents v4 on device; the pulled DB is schema v3 and has no `media_documents` table.
+- RF-DETR/PP-OCRv6 GPU/NPU parity and latency; both run on CPU.
 - A real notification-permission dialog tap (permission was granted via adb for qualification).
 - Full test/lint on every module and benchmarks.
+- Any sustained background indexing: Android freezes `:ml` while cached, so a rising notification
+  count is not proof of continued work.
+
+## Later pass on `2e02172` (11 November 2026)
+
+The AI wave above is committed. This later pass sits on `HEAD 2e02172` plus a large uncommitted set
+(~80 paths at the start of the pass; the shared tree keeps growing) and changes quality and
+reliability rather than adding a new model. None of it is device-qualified.
+
+- **Documents v4** (`documents.embeddinggemma2-paper-v4`): two sharp positives (paper page;
+  receipt/note/whiteboard/sign), three specific negatives (screens/app UI; portraits/groups; scene,
+  food, product), a 0.05 margin and a hard veto when a detected face covers ≥2 % of the frame.
+  Rationale: the v3 single negative sentence was a mush, so portraits on pale backgrounds passed the
+  margin. Non-photo rows are deleted rather than labelled. Tests only; the device DB is schema v3.
+- **ArcFace RGB**: `ImagePrep.alignedFace` now feeds RGB (`swapRB=True`, mean=std=127.5) instead of
+  BGR. The producer identity is `faces.yunet-buffalo_s@2023mar-rgb`, so every identity is
+  invalidated and must re-embed instead of mixing preprocessing spaces. The 0.57/0.04/0.06
+  clustering thresholds were tuned under BGR and are **not recalibrated**; the earlier 34 %
+  same-person / 5.7 % different-person separation is the BGR baseline, not a post-RGB result.
+- **People merge robustness**: the duplicate-person plan is sequential (a person is never merged
+  twice in one pass), a stale `NotFound` target is skipped instead of aborting ingestion, ingest is
+  serialized, and the results bridge is isolated. This closes the second crash class; the SQLite
+  prepare crash was already fixed in `2e02172`. No device tap after the fix.
+- **GPU vision path**: the encoder (5.2 MB, fp16, no constraint) and adapter (11.8 KB, CPU) sections
+  are parsed separately, accelerated invokes are watchdog-bounded with CPU fallback, and a debug
+  bake-off measures parity. Default stays CPU. No build, no bake-off, no speedup claim.
+- **Background reality check**: Android freezes `:ml` while the app is cached (0 % CPU, all threads
+  asleep mid-invoke) and killed the app for "excessive binder traffic during cached". Indexing
+  therefore still cannot drain in the background. Binder polling backs off; a foreground service is
+  the pending fix. Do not read a rising notification count as sustained background progress.
+
+Decisions: keep CPU the default until the parity gate passes; treat a preprocessing-version change
+as a re-embed, never a silent relabel; never count a skip as a result; never present a partial index
+as full-library understanding.
 
 ## Known risks
 
-- The missing `litert-gpu` artifact may be the root cause of the earlier GPU stall; add it before
-  judging GPU performance. NPU is AOT-only on Tensor today; do not promise a JIT NPU path.
-- RF-DETR and PP-OCRv6 are unvalidated on this Pixel 11 Pro (PowerVR). Start on CPU, probe GPU,
-  and record real numbers.
+- `litert-gpu` is still absent from the module, but the probe shows GPU is statically linked into
+  `libLiteRt.so`/`liblitertlm_jni.so` over OpenCL. The likelier stall cause is graph partitioning
+  around the 224 `STABLEHLO_COMPOSITE` ops, not a missing artifact. Add `litert-gpu` for a supported
+  path, but judge GPU only through the bake-off. NPU is AOT-only on Tensor today; do not promise a
+  JIT NPU path.
+- RF-DETR and PP-OCRv6 run on CPU with no GPU/NPU parity or latency measurement on either device.
+  Start on CPU, probe GPU, and record real numbers.
 - Face clustering quality is unproven with buffalo_s on this library; keep conservative review and
   never auto-name.
 - Object/text results enlarge the catalog and search paths; migrations and FTS changes need

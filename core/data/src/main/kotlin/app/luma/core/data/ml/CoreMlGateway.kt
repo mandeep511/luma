@@ -26,6 +26,7 @@ import dev.zacsweers.metro.SingleIn
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -92,19 +93,27 @@ open class CoreMlGateway(
                     val priorReadText = previousReadText
                     previous = policy
                     previousReadText = readText
-                    control.setIndexPolicy(policy)
+                    // Arm durable work before touching the runtime. Planning walks the whole
+                    // library over binder, and when that call was slow or the `:ml` process was
+                    // frozen, this collector never reached schedule() — so background indexing
+                    // was not scheduled at all and the queue sat still until the app reopened.
+                    if (policy.understandingEnabled) {
+                        app.luma.core.ml.work.IndexScheduler.schedule(
+                            context,
+                            ml.state.value.firstIndexDone,
+                            policy,
+                        )
+                    }
+                    runCatching { control.setIndexPolicy(policy) }
                     if (policy.understandingEnabled) {
                         if (
                             prior?.understandingEnabled != true ||
                                 (policy.facesEnabled && prior?.facesEnabled != true) ||
                                 (readText && priorReadText != true)
                         )
-                            enqueueLibraryIndex()
-                        app.luma.core.ml.work.IndexScheduler.schedule(
-                            context,
-                            ml.state.value.firstIndexDone,
-                            policy,
-                        )
+                            kotlinx.coroutines.withTimeoutOrNull(PLAN_TIMEOUT_MS) {
+                                enqueueLibraryIndex()
+                            }
                     }
                 }
         }
@@ -304,12 +313,27 @@ open class CoreMlGateway(
                     if (!enabled) kotlinx.coroutines.flow.emptyFlow()
                     else kotlinx.coroutines.flow.flow {
                         var cursor = app.luma.core.ml.api.ImageVectorCursor()
+                        // Binder traffic is a battery/lifecycle cost: Android killed this app for
+                        // "excessive binder traffic during cached" when this loop drained pages as
+                        // fast as the runtime produced them. Idle backs off to 10 s; a delivered
+                        // page still yields briefly so the service is never hammered.
+                        var idleMs = 1_000L
                         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                            val page = ml.imageVectorPage(cursor)
-                            if (page == null || page.cursor == cursor) {
-                                kotlinx.coroutines.delay(1_000)
+                            // While hidden, ingestion is catch-up only: the runtime ledger is
+                            // durable and the worker's notification reads runtime coverage, not
+                            // the catalog. Touching binder from a cached process gets both
+                            // processes killed on Android 16.
+                            if (!app.luma.core.model.AppVisibility.visible) {
+                                kotlinx.coroutines.delay(15_000L)
                                 continue
                             }
+                            val page = ml.imageVectorPage(cursor)
+                            if (page == null || page.cursor == cursor) {
+                                kotlinx.coroutines.delay(idleMs)
+                                idleMs = (idleMs * 2).coerceAtMost(10_000L)
+                                continue
+                            }
+                            idleMs = 1_000L
                             check(page.cursor.sequence > cursor.sequence ||
                                 (page.cursor.sequence == cursor.sequence && page.cursor.asset > cursor.asset))
                             check(page.records.size <= app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
@@ -318,7 +342,9 @@ open class CoreMlGateway(
                                 emit(page.records.map { VectorUpdate(MediaId(it.asset.value), page.model, it.vector, it.revision) })
                             // Process/consent restart replays from zero, so a transport handoff is never an acknowledgement.
                             cursor = page.cursor
-                            kotlinx.coroutines.yield()
+                            // Never drain a backlog as fast as the runtime can produce it: that
+                            // burst is what Android called "excessive binder traffic during cached".
+                            kotlinx.coroutines.delay(if (page.records.isEmpty()) 500L else 150L)
                         }
                     }
                 }
@@ -429,7 +455,8 @@ open class CoreMlGateway(
                         .value
                 )
                     break
-                val ids = dao.visibleIdsPage(afterId, 256)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val ids = dao.visibleIdsPage(afterId, PLAN_PAGE)
                 if (ids.isEmpty()) break
                 val assets = refs.resolve(ids.map(::MediaId))
                 ml.enqueueBulk(
@@ -460,6 +487,10 @@ open class CoreMlGateway(
                     )
                 )
                 afterId = ids.last()
+                // Android punishes a cached app for "excessive binder traffic" (it killed both
+                // processes mid-index). A whole-library plan is ~45 pages; pacing it keeps the
+                // call rate low enough to look like normal IPC instead of a burst.
+                kotlinx.coroutines.delay(PLAN_PAGE_DELAY_MS)
             }
         }
 
@@ -495,5 +526,12 @@ open class CoreMlGateway(
     private companion object {
         const val DIMS = 256
         const val MODEL_TEXT = app.luma.core.ml.api.ImageVectorPage.MODEL
+
+        /** A whole-library plan is ~45 paced binder pages; never let one slow plan stall the chain. */
+        const val PLAN_TIMEOUT_MS = 180_000L
+
+        /** Bigger pages halve the binder call count; the delay keeps the rate civil. */
+        const val PLAN_PAGE = 512
+        const val PLAN_PAGE_DELAY_MS = 150L
     }
 }

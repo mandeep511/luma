@@ -397,10 +397,9 @@ private fun defaultModelRows(): List<ModelRow> {
             id = "editing",
             name = "Editing",
             role = "Cutouts and subject masks for editing",
-            license = "Apache-2.0 (EdgeTAM); MIT (BiRefNet)",
-            totalBytes = 155_434_344,
+            license = "Apache-2.0 (EdgeTAM); MIT (BiRefNet); MediaPipe model card terms",
+            totalBytes = 185_959_656,
             published = true,
-            unavailableNote = "Not published yet: The low-end cutout model.",
         )
     val text =
         ModelPackSpec(

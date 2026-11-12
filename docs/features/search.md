@@ -1,17 +1,20 @@
 # Search and Explore (`:feature:search`)
 
 ## 1. What it does
-AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, evidence shows on long press, filters include "AI-generated", and coverage is honest. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit, and Add a space.
+AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, evidence shows on long press, filters include "AI-generated", and coverage is honest. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit, and Add a space, plus the Documents space with its own calm empty state. Places is not a text query: the catalog has place names, but no grouped browse view, so its card explains that instead of searching for the word "Places".
 
 ## 2. Entry points
 | API | File |
 |---|---|
 | `SearchRoute`, `SearchQueryRoute(text)`, `DocumentsRoute`, `ThingsRoute`, `FindSimilarRoute(mediaId, l,t,r,b)`, `ExploreRoute` | `SearchNavigation.kt` |
-| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin)`, `DocumentsScreen`, `ThingsScreen`, `ExploreScreen(onOpenSpace, dock)` | `SearchNavigation.kt` |
+| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin, onOpenSettings)`, `DocumentsScreen(onOpenMedia, onBack, onImageQuery, onOpenSettings)`, `ThingsScreen`, `ExploreScreen(onOpenSpace, dock, onOpenSettings, onOpenSearch)` | `SearchNavigation.kt` |
 | `SearchViewModel`, `ExploreViewModel`, `ThingsViewModel` | `SearchViewModels.kt` |
 | `SearchController`, `SearchEntry`, `SearchMode` (testable state, no Android) | `state/SearchController.kt` |
-| `SearchOrigin` (dock circle bounds), `SearchContent` (stateless, for tests) | `ui/SearchContent.kt` |
-| `ExploreController`, `ExploreContent` | `explore/` |
+| `CoverageLine`, `CoverageSpace`, `CoverageMeasure`, `coverageMeasure`, `CoverageRowState`, `coverageRows` | `state/Coverage.kt` |
+| `DocumentsEmptyState`, `documentsEmptyState` (pure, Visual-space readiness) | `state/DocumentsState.kt` |
+| `SearchOrigin` (dock circle bounds), `SearchSurface` (Search/Documents), `SearchContent` (stateless, for tests) | `ui/SearchContent.kt` |
+| `DocumentsEmptyPanel` (Documents empty surface) | `ui/SearchStates.kt` |
+| `ExploreController`, `ExploreRow`, `SpaceTap`, `spaceTap`, `SpaceEntry`, `spaceEntry`, `spaceRoute`, `ExploreContent` | `explore/` |
 | Ports `SearchPeopleDirectory`, `PreviewLookup`; stand-in bindings | `data/SearchPorts.kt`, `data/SearchBindings.kt` |
 
 ## 3. How it works
@@ -22,13 +25,17 @@ SearchRepository.search(q) ─Coarse → Refined* → Final (≤4 Hz)─▶ run(
    observeCoverage ─▶ coverage     suggestions(text) ─flatMapLatest─▶ suggestions
 Final + empty ─▶ Reformulator.candidates ─▶ parallel searches ─▶ reformulations (+ Closest)
 UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | coverage)
-    · SearchBody(mode) ─▶ ResultsGrid(hits) | IdlePanel | NoResultsPanel | NotReadyPanel
-    · EvidenceSheet · FiltersSheet · CoverageSheet
+    · SearchBody(mode, surface) ─▶ ResultsGrid(hits) | IdlePanel | NoResultsPanel | NotReadyPanel
+       | DocumentsEmptyPanel (Documents, no cards)
+    · EvidenceSheet · FiltersSheet · CoverageSheet · PlacesSheet (Explore)
 ```
 - `SearchMode` is the one coarse value the screen switches on: Idle, Searching, Results, NoResults or NotReady. NotReady means the index is partial or unavailable, so the screen never claims there is no such photo.
 - `ResultMerge`: untouched results take the incoming order (one FLIP through `animateItem`). Once touched, shown hits keep their slots, new ones append, and the refined order waits behind "Show refined results".
 - `Reformulator` follows the [empty-edge-states.md](../design/empty-edge-states.md) `search_no_results` rules: widen the date or drop a person, drop the least informative term, add one synonym. Back restores the original query (`history`).
 - Explore: `ExploreRow.of(spaces)` makes People, Wardrobe and LiveCollection full-width rows and pairs the other spaces. Preview ids resolve to `PreviewRef` once each through `PreviewLookup`.
+- Places: `spaceTap(Places)` returns `ExplainPlaces`, so the card opens `PlacesSheet` instead of calling `onOpenSpace`. The sheet names the count the catalog really holds (`ExploreSpace.count`, distinct `media_metadata.place_name`) and says grouped browsing is not built; the optional "Search by place name" action appears only when `:app` wires `onOpenSearch` to `SearchRoute`. Typing a place name is already a real search: `media_fts.place` is matched by `SearchEngine.textHits`.
+- Documents: `DocumentsScreen` starts `SearchEntry.Scope(SearchScope(hasText = true))` with `autoFocus = false` (a browsing space never raises the keyboard). With no cards and no typed query, `DocumentsEmptyPanel` reads `documentsEmptyState(coverage)`: consent off, missing visual pack, still looking, or none found. Readiness is the **Visual** space because `media_documents` is written by the document classifier over image vectors; OCR rows are not the trigger. A typed query, find-similar or any extra filter inside Documents falls back to the ordinary `NoResultsPanel`/`NotReadyPanel`, so a real no-match is never hidden behind a space state. Long press still opens evidence.
+- Coverage: the line under the field reads `CoverageLine.of` (Visual only). The sheet reads one `CoverageRow` per space, and each row's count is named by `coverageMeasure`: "photos searchable" (Visual), "photos checked for text" (Text), "photos checked for faces" (People). A row with no reported total shows no count rather than "0 of 0".
 - Motion ([motion.md](../design/motion.md) §e and §g): `SearchContent` draws the circle-to-field container transform (pill plus glass) behind the content, all in draw. `ThinkingSparkle` dims its petals while running and plays the glint once per landed result. `SearchHairline` steps through the phases on `drift`.
 
 ## 4. Decisions & why
@@ -39,34 +46,49 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 | Scope-only queries (a person chip, Favourites) run | A person chip alone is a valid search; dropping its only scope never submits a blank fallback query | Following `SearchQuery.isEmpty`, which ignores the scope (contract TODO) |
 | Cells take primitives and look hits up by id on click | Refinements change score and evidence; cells still skip | Passing `SearchHit` (every refine would recompose every cell) |
 | Thumbnail key uses rotation 0 | Shares the All grid's cache entries, so a result is often a memory hit | `orientationDegrees`, which caches a second copy |
-| Thinking lives in the coverage slot | Fixed 48dp slot, so the grid never shifts | A separate row or spinner |
+| Thinking lives in the coverage slot | 48dp minimum, so the grid does not shift for normal counts; the slot grows only when the coverage sentence must wrap instead of ellipsizing | A separate row or spinner, or a permanently taller slot |
 | Ports for People and previews | The module builds and runs before `PeopleRepository` is bound | Depending on an unbound interface |
 | Per-space coverage from one repository stream | Visual/Text/People each read their own `SearchSpaceCoverage` (counts, queue depth, model presence, consent) instead of one aggregate repeated three times | Three ad-hoc counts in the sheet |
-| A skip is never a result | `indexed`/`understood` counts committed results only; scheduling completeness may include intentional skips | Counting `Skipped` as done (the 10 November bug) |
+| A skip is never a result | `indexed` counts committed results only; scheduling completeness may include intentional skips | Counting `Skipped` as done (the 10 November bug) |
+| A zero-count space opens its own screen | The screen's empty state explains readiness; Settings is a setup action, not the destination for a space that already exists | Routing Documents/Things to Settings because their count is 0 |
 | Explore lives here | contracts.md: "until it gets its own module" | A new module now |
 | Object labels are a literal search path beside FTS | `media_objects` is an indexed table; a query whose text equals a label the photo has returns it immediately with `SearchEvidence.Thing`, and semantic hits still append unchanged | A second FTS column, which would mix "dog" with OCR text and could match labels the photo does not have |
-| Documents is `SearchScope(hasText = true)`, not a query string | The old `SearchQueryRoute("Documents")` searched for the literal word; the scope joins `media_text` for the current revision and ≥40 characters | A hidden text query or a fake collection |
+| Documents is `SearchScope(hasText = true)`, not a query string | The old `SearchQueryRoute("Documents")` searched for the literal word; the scope now joins `media_documents` for the current revision. Labels (v4) come from existing Gemma image vectors scored against two sharp positives (printed page; receipt/note/whiteboard/sign) and three specific negatives (screens/app UI, portraits/selfies/groups, scenes/food/products), with a 0.05 margin and a hard veto when a detected face covers ≥2% of the frame. OCR text alone never creates a Documents card | A hidden text query, an OCR-length threshold, or a fake collection |
 | Things is a real space | Labels are counted per photo, previewed, and open their photos through a normal object search | A dead card or an "Unavailable" row |
+| Places explains instead of running a literal query | `media_metadata.place_name` (distinct names, from the offline gazetteer) and `media_fts.place` are real, but there is no place field in `SearchScope` and no grouped place listing in `ExploreRepository`. A literal `SearchQueryRoute("Places")` returned noise and claimed a browse view that does not exist. The card now opens `PlacesSheet`, which states the real count and what is missing, and points at typing a place name (which the FTS path really matches) | Keeping the literal query, a fake place grid, or silently deleting a card whose data exists |
+| Each coverage row names its measure | `coverageMeasure` maps Visual → photos searchable, Text → photos checked for text, People → photos checked for faces. "Photos understood/searchable" stays reserved for the canonical Visual number; a People face scan is never phrased as understanding | One shared "N of M" line that made People look like another understanding count |
+| Documents readiness is the Visual space | `media_documents` is written by the document classifier over committed image vectors; OCR rows are not the trigger. `documentsEmptyState` therefore reads consent, model presence, queue depth and committed vectors from Visual, and a typed query falls back to the ordinary no-result help | Reading Text coverage (a supported=false text space could wrongly say "no documents") or claiming a document total the catalog does not expose |
 | A changed revision invalidates text and objects in SQL | `media_analysis_revision` deletes both and clears `media_fts.ocr`, so a changed file never answers with its old contents while re-analysis runs | Waiting for the next result page to overwrite |
 
 ## 5. Performance contracts
 - **Keystroke:** recomposes `QueryField` and, when suggestions change, `ScopeRow`. Never the screen, the grid or cells. Test: `SearchRecompositionTest`.
-- **Coverage tick:** recomposes the two coverage leaves (line and open sheet) and the ring's fraction is read in draw. The screen, grid and cells must not recompose. Test: same file.
+- **Coverage tick:** recomposes the two coverage leaves (the line row and the open sheet) and the ring's fraction is read in draw. The line row is the smallest composable that carries the wrapping sentence; the screen, grid and cells must not recompose. Test: same file.
 - **Refined snapshot:** only cells whose id, uri or revision changed recompose. Placement animates through `animateItem` (draw and placement, no relayout of other items).
 - **Petals, hairline, glint and morph:** state is read only in draw or `graphicsLayer`. Paths and brushes are cached per size, and the frame loops allocate nothing.
 - **Threading:** controller writes run on the main scope. Repositories are main-safe, and the touched merge runs on `cpu` (Default). There is no I/O or decoding in composition.
 - **Lazy lists:** keys are media id (grid), chip keys (scope row) or space id (Explore), with constant `contentType`s.
+- **Documents empty state:** `DocumentsEmptyPanel` reads `coverage` through `derivedStateOf` inside the panel, so a coverage tick recomposes that panel only. It is composed only when there are no hits; a typed query recomposes the panel that already shows the query. The grid and cells are not involved.
+- **Places sheet:** one `explaining` value in `ExploreController`; opening it runs no search, resolves no thumbnail and recomposes no card. The sheet is not in the lazy list, so rows keep their keys.
+- **Coverage sheet:** the three cards read their own row; the count format is resolved once per card composition and the number is read in the card's leaf text, so a tick never rebuilds the sheet. The sheet scrolls at large font scales instead of clipping.
 
 ## 6. How to extend
-- **A scope chip (for example Place):** add the field to `SearchScope` (core model), a setter in `SearchController`, an `item(key=…)` in `ScopeRow`, a section in `FiltersSheet`, and handling in `SearchController.merge`.
+- **A real Place scope (replacing the Places explanation):** add `place`/`city` to `SearchScope` (core model), a setter in `SearchController`, an `item(key=…)` in `ScopeRow`, a section in `FiltersSheet`, handling in `SearchController.merge`, and a `ScopeSql` clause over `media_metadata.place_name` (or a `place` table) in `:core:data`. For a browse view, add a place listing to `ExploreRepository` (name + count + previews), a `PlacesRoute`/`PlacesScreen`, and map `SpaceTap.ExplainPlaces` to that route in `:app`; keep the explanation as the setup state when the listing is empty. Do not restore `SearchQueryRoute("Places")`.
 - **An evidence kind:** add the `SearchEvidence` subtype (core model), a branch in `EvidenceRow` (`ui/EvidenceSheet.kt`) and a string.
 - **A new literal catalog path:** add a narrow DAO query next to `ObjectDao.hits`, a `SearchEngine` method that builds scope SQL with `ScopeSql.build`, and merge it into the `Coarse` phase in `CatalogSearchRepository.search` so it lands with the other catalog facts.
 - **A reformulation rule:** add a `ReformulationKind` and its logic in `Reformulator.candidates`, a label in `reformulationLabel`, then extend `ReformulatorTest`.
-- **An Explore space kind:** add it to `ExploreSpaceKind`, then update `kindTitle`, `kindSupporting`, `kindIcon` and the preview branch in `SpaceCard`, `ExploreRow.isFullWidth` if it's wide, and the `onOpenSpace` mapping in `:app`. Collections (and its empty-space setup) maps to `FoldersRoute(FoldersScope.Collections)` pushed above Explore, never to the physical Folders tab.
+- **An Explore space kind:** add it to `ExploreSpaceKind`, then update `kindTitle`, `kindSupporting`, `kindIcon` and the preview branch in `SpaceCard`, `ExploreRow.isFullWidth` if it's wide, `spaceTap` if it has no browse view, and the `onOpenSpace` mapping in `:app`. Collections (and its empty-space setup) maps to `FoldersRoute(FoldersScope.Collections)` pushed above Explore, never to the physical Folders tab.
+- **A Documents empty state:** add a `DocumentsEmptyState` case, map it in `documentsEmptyState`, then add its title/body/kind branch in `DocumentsEmptyPanel` (`ui/SearchStates.kt`) and a test in `DocumentsStateTest`.
 - **A status line state (Paused, Downloading):** add a `CoverageLine` case, map it in `CoverageStatus`, and add the [first-run.md §9.4](../design/first-run.md) copy.
 
 ## 7. Wiring
 See [feature/search/WIRING.md](../../feature/search/WIRING.md): routes, the `onOpenSpace` mapping, the origin bounds for the morph, the viewer find-similar hand-off, and the stand-in DI bindings to delete when `:core:data` lands.
+
+Three callbacks are optional and default to null, so the feature builds and explains without them:
+`ExploreScreen(onOpenSearch = { backStack.add(SearchRoute) })` enables the Places sheet's "Search by
+place name" action; `DocumentsScreen(onOpenSettings = { … })` enables its consent/model action and
+the Coverage "Open Settings" action (the `:app` Documents entry passes it); and
+`SearchScreen(onOpenSettings = { … })` enables the same Coverage action on the plain Search surface
+(still unwired in `:app`, so Search shows the fixed copy without the action).
 
 ## 8. Gotchas & TODOs
 - Stand-in bindings (`FakeSearchRepositoryBinding` and others) cause a duplicate-binding error once real ones exist, so delete them in the same change.
@@ -78,6 +100,10 @@ See [feature/search/WIRING.md](../../feature/search/WIRING.md): routes, the `onO
 - TODO: editing sources and folders in Filters needs a sources list. A find-similar source that is inaccessible isn't detected yet. Telemetry `search.reformulate[kind]` is not yet recorded.
 - TODO: Explore People previews need `PeopleRepository`, and Documents shows a 2×2 grid rather than the mock's fanned cards.
 - Results aren't passed to the viewer as a collection: the viewer pages the whole library.
+- Search results and Explore have no multi-select or trash (LIB-03). Deletion stays on All and Folders by design; the result grid offers open, evidence and find-similar, not destructive batch actions.
+- `:app` still has `else -> SearchQueryRoute(space.title)` for unhandled space kinds. Places never reaches it now (`spaceTap` intercepts the card), but the fallback should be deleted so a future kind cannot regress into a literal title query.
+- The Places sheet's "Search by place name" action and the Documents "Open Settings" action are wired in `:app`; `SearchScreen(onOpenSettings)` is still unwired, so the Coverage action appears on Documents but not on plain Search (the copy is fixed either way, see §7).
+- The Coverage sheet's three counts measure different things (searchable photos, photos checked for text, photos checked for faces). They are not comparable to each other and must never be summed or averaged.
 
 ## 9. Coverage truth (11 November 2026)
 
@@ -93,7 +119,7 @@ One vocabulary, never mixed:
 | **Declared** | model catalog / pin | "needs a download" |
 | **Downloaded** | verified `.ok` marker on disk (`ModelPresence.OnDisk`) | "Model on this phone" |
 | **Loaded** | residency level above `OnDisk` | internal only; never "indexed" |
-| **Indexed** | committed vector/text/face rows (`SearchSpaceCoverage.indexed`) | "N of M searchable" |
+| **Indexed** | committed vector/text/face rows (`SearchSpaceCoverage.indexed`) | Visual: "N of M photos searchable"; Text: "N of M photos checked for text"; People: "N of M photos checked for faces" |
 | **Useful** | an indexed result the query actually returns | result grid only |
 
 `Skipped` work (a gate resolved it without a result, or the model was absent) is never `indexed`.
@@ -105,6 +131,19 @@ compatibility, but the sheet reads `SearchCoverage.space(IndexSpace.Visual/Text/
 - **People** — committed face results; `consented = false` reads "Face grouping is off", not a
   broken count. The model missing is a separate, later state.
 
+Each row is labelled by what it measures (`coverageMeasure` in `state/Coverage.kt`):
+
+| Row | Measure | Count line | Never |
+|---|---|---|---|
+| Visual | `PhotosSearchable` | "N of M photos searchable" | — (this is the canonical number) |
+| Text | `PhotosCheckedForText` | "N of M photos checked for text" | "searchable", "understood" |
+| People | `PhotosCheckedForFaces` | "N of M photos checked for faces" | "searchable", "understood" |
+
+The line under the field is `CoverageLine.of`, which reads **Visual only**: Text and People counts
+can never make it say done. The sheet's status copy follows the same rule ("Every photo is
+searchable" only for Visual; "Every photo has been checked for text/faces" for the others). A row
+with no reported total shows no count at all rather than "0 of 0".
+
 When the pack is verified but no vectors are committed while work is queued, both the line and the
 sheet say "Model on this phone · N queued" rather than "0 of N" looking stalled or complete. If the
 only remaining rows are skips from when the model was absent, the sheet says "resuming". A previous
@@ -115,10 +154,12 @@ pass that skipped work because the model was absent is re-armed by the runtime
 `feature/search/src/test/` (JVM, Robolectric for UI). Run `./gradlew :feature:search:testDebugUnitTest`. Record or verify goldens with `:feature:search:recordRoborazziDebug` and `verifyRoborazziDebug` (written to `src/test/snapshots/search/`).
 | Test | Covers |
 |---|---|
-| `state/StateLogicTest` | `ResultMerge`, `Reformulator`, `CoverageLine` (learning/queued/done/unavailable), per-space `coverageRows`, date presets and labels, petal timing |
+| `state/StateLogicTest` | `ResultMerge`, `Reformulator`, `CoverageLine` (learning/queued/done/unavailable, Visual-only top line), per-space `coverageRows`, `coverageMeasure` (Visual/Text/People never conflated), People consent/pack/queued/indexing/done states, date presets and labels, petal timing |
+| `state/DocumentsStateTest` | `documentsEmptyState`: loading, queued/partial still looking, complete none found, consent off, missing visual pack, and Text never driving Documents |
 | `state/SearchControllerTest` | supersession (≤1 active search), touched freeze, reformulations and Back, NotReady vs NoResults, scope-only, find similar, suggestions, live coverage |
-| `explore/ExploreControllerTest` | row pairing, preview resolution, add, move and remove |
+| `explore/ExploreControllerTest` | row pairing, preview resolution, add, move and remove; Places explains instead of opening a literal query; adding Places does not open setup; Documents/Things add and open their own screen instead of Settings |
 | `ui/SearchRecompositionTest` | a coverage tick and a keystroke recompose no screen, grid or cell |
+| `ui/SearchEmptyStateTest` | the shared state material is copy-only (never `Frames`); a NotReady result renders the state panel and no results grid |
 | `ui/SearchScreenshotTest` | idle, scoped results, not ready, no results, model missing, evidence, filters, similar, Explore (plus edit), light and dark |
 
 ## Integration update (9 October 2026)
@@ -152,3 +193,98 @@ on this phone · N queued", Text "Not available on this build", People consent/p
 collapses the keyboard when it opens. The first real index run produced 42+ committed vectors, so
 the numbers move from 0. Remaining: full index and a real text-query result; live collection
 neighbors; per-space ETA.
+
+## 12 November 2026 — Places, coverage measures, Documents state
+
+Three truth fixes in `:feature:search` (no `:app`, core or database change):
+
+1. **Places no longer lies.** The card is intercepted by `spaceTap(Places) == ExplainPlaces` and
+   opens `PlacesSheet`, which states the real distinct place-name count and says grouped browsing
+   is not built. It never calls `onOpenSpace`, so the `:app` fallback
+   `SearchQueryRoute(space.title)` is unreachable for Places. The sheet's "Search by place name"
+   action is optional (`onOpenSearch`, unwired in `:app`); the text still tells the user to type a
+   place name, which the existing `media_fts.place` path matches.
+2. **Coverage rows name their measure.** `CoverageMeasure`/`coverageMeasure` distinguish
+   "photos searchable" (Visual), "photos checked for text" (Text) and "photos checked for faces"
+   (People). The sheet's counts and status lines follow that split; "Every photo is searchable" is
+   Visual-only. The line under the field still reads `CoverageLine.of` (Visual only). A coverage
+   row with no total shows no count, not "0 of 0". The sheet scrolls at large font scales.
+3. **Documents has a calm, honest empty state.** `documentsEmptyState` reads the Visual space
+   (documents come from image vectors, not OCR rows) and distinguishes loading, still looking,
+   none found, consent off and missing pack. `DocumentsScreen` opens without focus or keyboard,
+   its field reads "Search documents", result tiles are labelled "Document", and long-press
+   evidence is unchanged. A typed query, find-similar or
+   any extra filter falls back to the ordinary no-result help. "Open Settings" is optional
+   (`onOpenSettings`, unwired); Coverage is always available.
+
+Small polish in the same change: Filters and Evidence sheets clear focus and hide the keyboard
+(like Coverage already did); Add-a-space and Places sheets scroll. All copy uses semantic tokens
+and both themes.
+
+Tests: `DocumentsStateTest`, `StateLogicTest.topLineReadsVisualOnly_neverFacesOrText` and
+`eachRowNamesTheMeasureItCounts`, `ExploreControllerTest.placesExplainsInsteadOfOpeningALiteralQuery`
+and `addingPlacesAddsTheCardRatherThanOpeningSetup`. Existing screenshot goldens do not include the
+Coverage sheet, the Places sheet or the Documents empty state, so no golden was re-recorded.
+
+Still needs a device walk: a Places card on a catalog with real `place_name` rows (open the sheet,
+read the count, confirm no search runs); Documents with zero cards while visual indexing is
+partial, then complete, then with consent off/missing pack; long-press evidence from a Documents
+tile; Coverage sheet at font scale 2.0 in both themes; and keyboard dismissal from Filters and
+Evidence. The optional `:app` callbacks and the unreachable
+`else -> SearchQueryRoute(space.title)` fallback are still open wiring items.
+
+## 12 November 2026 — emulator walk fixes
+
+The emulator walk in `validation/emulator-2026-11-12/` found the following Search defects (plus
+the Explore → Documents hijack reported in screenshot 36). All fixes stay inside `:feature:search`;
+no `:app`, core or database change.
+
+1. **People coverage no longer contradicts People consent.** `coverageRow` checks consent first,
+   then a missing pack, then a missing executor. The runtime removes a DAG node when its weights are
+   absent, so a consented People row can report `supported = false` even though the app ships face
+   grouping. A shipped space (`Visual`, `People`) with consent on and no runnable executor now maps
+   to `ModelMissing` ("Model not downloaded"), never `NotSupported` ("Not available on this build").
+   Text keeps `NotSupported` because OCR may genuinely not ship. The Coverage card offers
+   "Open Settings" when `onOpenSettings` is wired. The canonical Visual "photos searchable" line is
+   unchanged.
+2. **Empty, error and not-ready states are copy only.** `SEARCH_STATE_MATERIAL` is
+   `LumaStateMaterial.None` and is shared by `NotReadyPanel`, `DocumentsEmptyPanel` and the Explore
+   empty state. The old `Frames(cells = 9)` / `Frames(cells = 4)` material drew blank outlined
+   cells that read as a loading skeleton and pushed the real message to the bottom. A state panel
+   never renders placeholder cells. `NoResultsPanel` still shows real, faint "Closest" matches, as
+   the empty-edge-states spec requires; those are data, not placeholders.
+3. **Text wraps instead of clipping.** The coverage sentence uses a local `CoverageStatusRow`
+   (the design-system status row is single-line), so "Visual search needs a download. Dates, places
+   and text work now" wraps and the 48dp minimum keeps short states unchanged. `SearchContent`
+   applies `imePadding()`, so a not-ready/no-result panel stays above the keyboard. The Filters
+   sheet now has a fixed footer outside its scroll area and `imePadding()`; Reset and Done are
+   reachable on open at every font scale.
+4. **Explore opens the honest destination, not Settings.** `spaceEntry(kind)` decides what "Add a
+   space" does: People and Wardrobe open their consent/setup task, Collections opens the Folders
+   Collections scope (`Setup`); Documents and Things are added and then opened on their own screen
+   (`AddAndOpen`), whose empty state is the honest destination even at zero results; Places, Cleanup
+   and saved searches are only added (`AddOnly`). `spaceRoute` builds a route descriptor with no
+   invented count or previews. This removes the zero-count hijack that sent Explore → Documents to
+   Settings → AI & search and hid `DocumentsEmptyPanel`.
+
+Tests: `StateLogicTest.peopleConsentOnMissingPackReadsModelMissingNotUnsupported`,
+`textWithoutAnExecutorStillReadsUnsupported`, `peopleConsentOffWinsOverAMissingPack`,
+`peopleStatesDistinguishQueuedIndexingAndDone`; `ExploreControllerTest.documentsAndThingsOpenTheirOwnScreen_evenAtZero`;
+`ui/SearchEmptyStateTest` (copy-only material, NotReady panel with no results grid).
+
+Still needs an emulator/device re-check: People consent on + pack absent (row reads "Model not
+downloaded", action present once `:app` passes `onOpenSettings` to `SearchScreen`); "beach" with the
+keyboard up (message visible, no ghost cells); Filters on open (Reset and Done visible); Explore →
+Documents with zero results (opens the space, not Settings; Things follows the same rule when it is
+offered); both themes and font scale 2.0. The screenshot goldens for `not_ready`, Documents, Explore
+empty and Filters change and need re-recording.
+
+Out of scope in this change:
+
+- **AI invite tail (F10)** lives in `:feature:onboarding` (`ai/InvitationCallout.kt`) and is
+  positioned by `:app`; it is not part of `:feature:search`.
+- **People's empty-state frames (F4)** live in `:feature:people`; the shared component is unchanged,
+  so that module must switch to `LumaStateMaterial.None` (or an icon well) separately.
+- **`SearchScreen`'s `onOpenSettings`** is added to the feature API but `:app` does not pass it yet,
+  so the Coverage "Open Settings" action appears only on Documents until that wiring lands. The
+  "Model not downloaded" copy is fixed either way; only the action needs the wiring.

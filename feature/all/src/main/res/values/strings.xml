@@ -28,8 +28,33 @@
         <item quantity="other">%s selected</item>
     </plurals>
     <string name="all_select_all">Select all</string>
+    <string name="all_deselect_all">Deselect all</string>
     <string name="all_cancel_selection">Cancel selection</string>
     <string name="all_share">Share</string>
+    <string name="all_trash">Trash</string>
+    <plurals name="all_trash_title">
+        <item quantity="one">Move %s item to Trash?</item>
+        <item quantity="other">Move %s items to Trash?</item>
+    </plurals>
+    <string name="all_trash_body">Items stay in Recently deleted for 30 days and can be restored.</string>
+    <string name="all_trash_confirm">Move to Trash</string>
+    <string name="all_cancel">Cancel</string>
+    <string name="all_undo">Undo</string>
+    <plurals name="all_msg_trashed">
+        <item quantity="one">%s item moved to Trash</item>
+        <item quantity="other">%s items moved to Trash</item>
+    </plurals>
+    <string name="all_msg_consent_declined">Nothing was changed.</string>
+    <string name="all_error_access">Gallery no longer has access to those photos.</string>
+    <string name="all_error_source">That storage isn\'t connected. Nothing was changed.</string>
+    <string name="all_error_not_found">Gallery couldn\'t find that anymore.</string>
+    <string name="all_error_no_space">Not enough space. Nothing was changed.</string>
+    <string name="all_error_io">Something went wrong. Nothing was lost.</string>
+    <string name="all_recently_deleted">Recently deleted</string>
+    <plurals name="all_recently_deleted_count">
+        <item quantity="one">%s item</item>
+        <item quantity="other">%s items</item>
+    </plurals>
 
     <string name="all_density">Density</string>
     <string name="all_sort">Sort by</string>

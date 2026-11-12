@@ -58,6 +58,44 @@ class EmbeddingBackendTest {
     }
 
     @Test
+    fun aCpuOnlyVisionAdapterDoesNotVetoAGpuCapableEncoder() {
+        // The shipped container has an 11.8 KB CPU-constrained adapter beside a 5.2 MB encoder that
+        // declares CPU+GPU. Collapsing the two sections (last wins) forced vision to CPU forever.
+        val plan =
+            resolver(
+                    declared =
+                        ModelBackends(
+                            text = setOf(BackendType.CPU, BackendType.GPU),
+                            vision = setOf(BackendType.CPU, BackendType.GPU),
+                            visionEncoder = setOf(BackendType.CPU, BackendType.GPU),
+                            visionAdapter = setOf(BackendType.CPU),
+                        )
+                )
+                .resolve(model)
+
+        assertEquals(ResolvedBackend.Gpu, plan.vision)
+        assertEquals(ResolvedBackend.Gpu, plan.text)
+    }
+
+    @Test
+    fun anExplicitCpuRequestKeepsTheVisionEncoderOnCpu() {
+        val plan =
+            resolver(
+                    requested = EmbeddingBackend.Cpu,
+                    declared =
+                        ModelBackends(
+                            text = setOf(BackendType.CPU, BackendType.GPU),
+                            vision = setOf(BackendType.CPU, BackendType.GPU),
+                            visionEncoder = setOf(BackendType.CPU, BackendType.GPU),
+                            visionAdapter = setOf(BackendType.CPU),
+                        )
+                )
+                .resolve(model)
+
+        assertEquals(ResolvedBackend.Cpu, plan.vision)
+    }
+
+    @Test
     fun autoPrefersNpuWhenModelRuntimeAndDispatchLibraryAgree() {
         val dir = Files.createTempDirectory("npu-libs").toFile()
         File(dir, "libLiteRtDispatch_GoogleTensor.so").writeBytes(byteArrayOf(0))

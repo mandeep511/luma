@@ -71,7 +71,7 @@ interface DetailsActions {
 
     fun reapplyEdits(id: MediaId)
 
-    /** "Understand this photo now": whole-image understanding for this item. */
+    /** "Index this photo for search": whole-image understanding for this item. */
     fun understandNow(id: MediaId)
 
     /**

@@ -232,12 +232,35 @@ public class Governor(
     private fun observe(m: GovernorMode) {
         if (m == lastMode) return
         lastMode = m
+        // Frame protection only makes sense while frames are being drawn. With the app hidden or
+        // the screen off, no Gesture ever arrives, so the documented release cycle could never
+        // run: a lane banned during one scroll stayed banned for the whole background session and
+        // silently starved that node (observed: embed.image never claimed while faces progressed).
+        if (m == GovernorMode.Background || m == GovernorMode.ScreenOff) {
+            relaxForBackground()
+            return
+        }
         if (laneBanned.none { it }) return
         if (banCyclePhase == 0 && m == GovernorMode.Gesture) banCyclePhase = 1
         else if (banCyclePhase == 1 && m == GovernorMode.Still) {
             laneBanned.fill(false)
             banCyclePhase = 0
         }
+    }
+
+    /**
+     * Background windows exist to make progress, not to protect a frame rate nobody is watching.
+     * Drop lane bans, stale overrun suspicions, temporary lane shrink and the AIMD batch shrink
+     * (which otherwise only halves, never recovers) so a long index does not degrade to one item
+     * per quantum after a single bad overrun.
+     */
+    private fun relaxForBackground() {
+        laneBanned.fill(false)
+        banCyclePhase = 0
+        for (ring in suspectTimes) ring.fill(0L)
+        suspectCursor.fill(0)
+        laneShrinkUntil.fill(0L)
+        batchLimit.clear()
     }
 
     public fun quantumCapNanos(mode: GovernorMode): Long =

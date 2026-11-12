@@ -184,8 +184,11 @@ object Tensors {
         m.setValues(floatArrayOf(t[0], -t[1], t[2], t[1], t[0], t[3], 0f, 0f, 1f))
         val crop = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
         Canvas(crop).drawBitmap(src, m, paint)
-        // InsightFace/buffalo_s expects BGR in [-1, 1]; RGB lowers identity quality sharply.
-        nchw(crop, 112, out, HALF, HALF, bgr = true)
+        // InsightFace's ONNX reference path calls blobFromImages(..., swapRB=True) with
+        // mean=std=127.5, so the buffalo_s graph expects RGB in [-1, 1]. Feeding BGR is a silent
+        // contract break: measured on device, only 34% of same-person pairs cleared the 0.57
+        // threshold while 5.7% of different-person pairs did (weak separation -> split identities).
+        nchw(crop, 112, out, HALF, HALF, bgr = false)
         crop.recycle()
     }
 

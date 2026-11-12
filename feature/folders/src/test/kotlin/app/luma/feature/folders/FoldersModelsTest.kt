@@ -1,7 +1,9 @@
 package app.luma.feature.folders
 
+import app.luma.core.common.LumaError
 import app.luma.core.model.Capabilities
 import app.luma.core.model.SourceKind
+import app.luma.core.model.UndoToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -118,6 +120,98 @@ class FoldersModelsTest {
         val kinds = state.rows.map { if (it is TrashRow.Header) "H${it.daysLeft}" else "E" }
         assertEquals(listOf("H29", "E", "E", "H12", "E"), kinds)
         assertEquals(3, state.count)
+    }
+
+    // Card captions: the one-line subtitle must fit whole at the default scale and degrade by
+    // dropping whole tokens, never by cutting a word (screenshot 21: "30,000 items · Sam…").
+
+    @Test
+    fun cardCaptionKeepsTheWholeSourceAtTheDefaultScale() {
+        // A large count drops the unit word before it drops the source that disambiguates folders.
+        val big =
+            fitCaption(
+                count = "30,000 items",
+                compactCount = "30,000",
+                source = compactSourceLabel("Sample library"),
+                parent = null,
+                nomedia = null,
+            )
+        assertEquals("30,000 · Sample", big)
+        assertTrue(big.length <= FOLDER_CAPTION_BUDGET)
+        // A count that fits keeps its unit.
+        val small =
+            fitCaption(
+                count = "438 items",
+                compactCount = "438",
+                source = compactSourceLabel("Sample library"),
+                parent = null,
+                nomedia = null,
+            )
+        assertEquals("438 items · Sample", small)
+        assertTrue(small.length <= FOLDER_CAPTION_BUDGET)
+    }
+
+    @Test
+    fun compactSourceLabelDropsOnlyTheGenericTail() {
+        assertEquals("Sample", compactSourceLabel("Sample library"))
+        assertEquals("Internal", compactSourceLabel("Internal storage"))
+        assertEquals("SD card", compactSourceLabel("SD card"))
+        assertEquals("USB drive", compactSourceLabel("USB drive"))
+        assertEquals("Google", compactSourceLabel("Google Drive"))
+    }
+
+    @Test
+    fun overBudgetCaptionsDropWholeTokensInsteadOfCuttingWords() {
+        // A long source that still got through compacting: drop it, keep the count.
+        assertEquals(
+            "30,000",
+            fitCaption("30,000 items", "30,000", "A very long source label", null, null),
+        )
+        // Ambiguous name: storage + place are the identity, so the count gives way before them.
+        assertEquals("SD card · DCIM", fitCaption("1,630 items", "1,630", "SD card", "DCIM", null))
+        assertEquals(
+            "Sample · DCIM",
+            fitCaption("30,000 items", "30,000", "Sample", "DCIM", "Hidden by .nomedia"),
+        )
+        // An ordinary folder keeps the count and drops the source instead.
+        assertEquals(
+            "30,000 · Sample",
+            fitCaption("30,000 items", "30,000", "Sample", null, "Hidden by .nomedia"),
+        )
+    }
+
+    @Test
+    fun finalCutLandsOnAWordBoundaryAndEndsInAnEllipsis() {
+        assertEquals("Sample…", truncateAtWord("Sample library", 8))
+        assertEquals("30,000 items…", truncateAtWord("30,000 items · Sample", 12))
+        // No dangling separator before the ellipsis.
+        assertFalse(truncateAtWord("30,000 items · Sample", 12).contains("·…"))
+    }
+
+    @Test
+    fun captionBudgetScalesWithTheFont() {
+        assertEquals(20, folderCaptionBudget(1f))
+        assertEquals(15, folderCaptionBudget(1.3f))
+        assertEquals(12, folderCaptionBudget(2f))
+        assertEquals(24, folderCaptionBudget(0.85f))
+    }
+
+    @Test
+    fun reversibleMessagesOfferUndoSoTheFullWindowIsUsable() {
+        val token = UndoToken(1)
+        assertTrue(FolderMessage.Excluded(1, "Camera").isReversible)
+        assertTrue(FolderMessage.Trashed(1, token).isReversible)
+        assertTrue(FolderMessage.AddedToCollection(1, "Goa", token).isReversible)
+        assertTrue(FolderMessage.RemovedFromCollection(1, "Goa", token).isReversible)
+        assertTrue(FolderMessage.CollectionDeleted("Goa", token).isReversible)
+        assertTrue(FolderMessage.Moved(1, "Camera", copy = false, undoable = true).isReversible)
+        assertFalse(FolderMessage.Trashed(1, null).isReversible)
+        assertFalse(FolderMessage.Restored(1).isReversible)
+        assertFalse(FolderMessage.DeletedForever(1).isReversible)
+        assertFalse(FolderMessage.TrashEmptied.isReversible)
+        assertFalse(FolderMessage.Moved(1, "Camera", copy = true, undoable = false).isReversible)
+        assertFalse(FolderMessage.ConsentDeclined.isReversible)
+        assertFalse(FolderMessage.Failed(LumaError.NotFound).isReversible)
     }
 
     @Test

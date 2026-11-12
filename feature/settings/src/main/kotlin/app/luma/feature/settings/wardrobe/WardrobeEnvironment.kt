@@ -124,8 +124,11 @@ interface WardrobeEnvironment {
     /** Configured providers in chain order. */
     val providers: StateFlow<ImmutableList<ProviderRow>>
 
-    /** This phone can make previews itself (12 GB or more, calibrated). */
+    /** On-device generation is available in this build (implemented and calibrated). */
     val onDeviceEligible: Boolean
+
+    /** True when the app can open its reference picker from Settings. */
+    val canPickReference: Boolean
 
     /** Previews made this month, newest first. */
     val activity: StateFlow<ImmutableList<ActivityRow>>
@@ -171,6 +174,7 @@ class FakeWardrobeEnvironment(
     references: List<ReferenceSlotRow> = SampleReferences,
     previewsOnYou: Int = 2,
     var nextReport: ConnectionReport = PassingReport,
+    override val canPickReference: Boolean = true,
 ) : WardrobeEnvironment {
     private val rows = MutableStateFlow(providers.toImmutableList())
     override val providers: StateFlow<ImmutableList<ProviderRow>> = rows

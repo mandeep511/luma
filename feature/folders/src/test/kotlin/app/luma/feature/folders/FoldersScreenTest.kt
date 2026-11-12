@@ -142,7 +142,7 @@ class FoldersScreenTest {
     fun sameNamedFoldersAreToldApartByPlace() {
         show(false, viewModel().first)
         // "Camera · Internal · DCIM" and "Camera · SD card · DCIM": never by name alone.
-        rule.onNodeWithText("12,480 items · Internal · DCIM").assertIsDisplayed()
+        rule.onNodeWithText("Internal · DCIM").assertIsDisplayed()
     }
 
     @Test
@@ -218,7 +218,7 @@ class FoldersScreenTest {
         // Explore's Collections card lands here: the Collections tab, not the physical folders.
         rule.onNodeWithText("Collections group photos without moving them.").assertIsDisplayed()
         rule.onNodeWithText("Goa trip").assertIsDisplayed()
-        rule.onNodeWithText("12,480 items · Internal · DCIM").assertDoesNotExist()
+        rule.onNodeWithText("Internal · DCIM").assertDoesNotExist()
     }
 
     @Test
@@ -242,13 +242,13 @@ class FoldersScreenTest {
         // "Folders" also names the screen, so pick the selectable tab, never the title.
         rule.onNode(hasText("Folders") and hasClickAction()).performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("12,480 items · Internal · DCIM").assertIsDisplayed()
+        rule.onNodeWithText("Internal · DCIM").assertIsDisplayed()
 
         // Rotation or process recreation restores the user's own tab, not the route intent.
         restoration.emulateSavedInstanceStateRestore()
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
-        rule.onNodeWithText("12,480 items · Internal · DCIM").assertIsDisplayed()
+        rule.onNodeWithText("Internal · DCIM").assertIsDisplayed()
         rule.onNodeWithText("Goa trip").assertDoesNotExist()
     }
 
@@ -306,7 +306,7 @@ class FoldersScreenTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
         // List pane: collections, not the physical folder cards. Detail pane: the first collection.
-        rule.onNodeWithText("12,480 items · Internal · DCIM").assertDoesNotExist()
+        rule.onNodeWithText("Internal · DCIM").assertDoesNotExist()
         assertEquals("Goa trip", (detail.header.value as DetailHeader.OfCollection).collection.name)
     }
 

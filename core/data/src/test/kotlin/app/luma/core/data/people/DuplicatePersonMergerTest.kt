@@ -40,6 +40,26 @@ class DuplicatePersonMergerTest {
     }
 
     @Test
+    fun planNeverChainsOrReusesAPerson() {
+        // Three identical identities: one merge may run, but the survivor must never appear as a
+        // source later, and no person takes part in two merges. Chained plans crashed ingestion
+        // with NotFound when a target had already been deleted.
+        val plan =
+            DuplicatePersonMerger.plan(
+                people = listOf(person(1), person(2), person(3)),
+                faces =
+                    listOf(
+                        face(1, 1, 1f, 0f),
+                        face(2, 2, 1f, 0f),
+                        face(3, 3, 1f, 0f),
+                    ),
+                constraints = emptyList(),
+            )
+        val participants = plan.flatMap { listOf(it.from, it.into) }
+        assertEquals(participants.size, participants.distinct().size)
+    }
+
+    @Test
     fun unrelatedOrWeaklySimilarPeopleStaySeparate() {
         val plan =
             DuplicatePersonMerger.plan(

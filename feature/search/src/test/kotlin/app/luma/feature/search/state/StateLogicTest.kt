@@ -164,6 +164,24 @@ class CoverageLineTest {
     }
 
     @Test
+    fun topLineReadsVisualOnly_neverFacesOrText() {
+        val coverage =
+            SearchCoverage(
+                total = 100,
+                visualIndexed = 0,
+                textIndexed = 100,
+                facesIndexed = 100,
+                spaces =
+                    listOf(
+                        SearchSpaceCoverage(IndexSpace.Visual, total = 100, indexed = 0),
+                        SearchSpaceCoverage(IndexSpace.Text, total = 100, indexed = 100),
+                        SearchSpaceCoverage(IndexSpace.Faces, total = 100, indexed = 100),
+                    ),
+            )
+        assertEquals(CoverageLine.Learning(0, 100), CoverageLine.of(coverage, null))
+    }
+
+    @Test
     fun consentOffWinsOverAMissingModel() {
         val coverage =
             SearchCoverage(
@@ -249,6 +267,110 @@ class CoverageRowTest {
         // Consent is honest before any model claim.
         assertEquals(CoverageRowState.ConsentOff, rows[2].state)
         assertEquals(CoverageCopy.PeopleConsentOff, coverageCopy(rows[2]))
+    }
+
+    @Test
+    fun peopleConsentOnMissingPackReadsModelMissingNotUnsupported() {
+        // The runtime removes the face nodes when the pack is absent, so supported=false is the
+        // pack, not the build. The emulator walk caught "Not available on this build" here.
+        val row =
+            coverageRow(
+                CoverageSpace.People,
+                SearchSpaceCoverage(
+                    IndexSpace.Faces,
+                    total = 30_000,
+                    indexed = 0,
+                    model = SearchModelState.Unknown,
+                    consented = true,
+                    supported = false,
+                ),
+            )
+        assertEquals(CoverageRowState.ModelMissing, row.state)
+        assertEquals(CoverageCopy.ModelMissing, coverageCopy(row))
+    }
+
+    @Test
+    fun textWithoutAnExecutorStillReadsUnsupported() {
+        // OCR is the one space that may genuinely not ship; do not relabel it as a download.
+        val row =
+            coverageRow(
+                CoverageSpace.Text,
+                SearchSpaceCoverage(
+                    IndexSpace.Text,
+                    total = 30_000,
+                    indexed = 0,
+                    model = SearchModelState.Unknown,
+                    consented = true,
+                    supported = false,
+                ),
+            )
+        assertEquals(CoverageRowState.NotSupported, row.state)
+        assertEquals(CoverageCopy.NotSupported, coverageCopy(row))
+    }
+
+    @Test
+    fun peopleConsentOffWinsOverAMissingPack() {
+        val row =
+            coverageRow(
+                CoverageSpace.People,
+                SearchSpaceCoverage(
+                    IndexSpace.Faces,
+                    total = 30_000,
+                    indexed = 0,
+                    model = SearchModelState.Unknown,
+                    consented = false,
+                    supported = false,
+                ),
+            )
+        assertEquals(CoverageRowState.ConsentOff, row.state)
+        assertEquals(CoverageCopy.PeopleConsentOff, coverageCopy(row))
+    }
+
+    @Test
+    fun peopleStatesDistinguishQueuedIndexingAndDone() {
+        val queued =
+            coverageRow(
+                CoverageSpace.People,
+                SearchSpaceCoverage(
+                    IndexSpace.Faces,
+                    total = 30_000,
+                    indexed = 0,
+                    queued = 12,
+                    model = SearchModelState.OnDisk,
+                    consented = true,
+                ),
+            )
+        assertEquals(CoverageRowState.Queued(12), queued.state)
+        assertEquals(CoverageCopy.Queued, coverageCopy(queued))
+
+        val indexing =
+            coverageRow(
+                CoverageSpace.People,
+                SearchSpaceCoverage(
+                    IndexSpace.Faces,
+                    total = 30_000,
+                    indexed = 4,
+                    queued = 12,
+                    model = SearchModelState.OnDisk,
+                    consented = true,
+                ),
+            )
+        assertEquals(CoverageRowState.Indexing(4, 12), indexing.state)
+        assertEquals(CoverageCopy.Indexing, coverageCopy(indexing))
+
+        val done =
+            coverageRow(
+                CoverageSpace.People,
+                SearchSpaceCoverage(
+                    IndexSpace.Faces,
+                    total = 30_000,
+                    indexed = 30_000,
+                    model = SearchModelState.OnDisk,
+                    consented = true,
+                ),
+            )
+        assertEquals(CoverageRowState.Complete(30_000), done.state)
+        assertEquals(CoverageCopy.Complete, coverageCopy(done))
     }
 
     @Test
@@ -360,6 +482,14 @@ class CoverageRowTest {
                 )
             )
         assertEquals(CoverageRowState.Failed(7), rows[0].state)
+    }
+
+    @Test
+    fun eachRowNamesTheMeasureItCounts() {
+        // Only Visual may be called searchable/understood; People is a face scan.
+        assertEquals(CoverageMeasure.PhotosSearchable, coverageMeasure(CoverageSpace.Visual))
+        assertEquals(CoverageMeasure.PhotosCheckedForText, coverageMeasure(CoverageSpace.Text))
+        assertEquals(CoverageMeasure.PhotosCheckedForFaces, coverageMeasure(CoverageSpace.People))
     }
 }
 

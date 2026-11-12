@@ -15,9 +15,11 @@ private const val LUMA_BACKEND_TAG = "LumaBackend"
 
 /**
  * Explicit accelerator request. [Auto] resolves NPU -> GPU -> CPU on every fresh probe. The
- * persisted `embedding_backend` preference defaults to [Cpu] because the pinned model's declared
- * GPU text path made no progress on the Pixel 11 Pro; [Auto]/[Gpu]/[Npu] remain explicit
- * experiments until a bounded validation exists.
+ * persisted `embedding_backend` preference still defaults to [Cpu] because no CPU/GPU vector parity
+ * run exists yet (a wrong vector silently degrades every search result, and 23k rows make it
+ * unrecoverable). [Gpu] is now a real choice for vision: the container declares the 5.2 MB vision
+ * encoder as CPU+GPU and only the 11.8 KB adapter as CPU, and `EmbeddingGemmaSlot` bounds every
+ * accelerated invoke with a watchdog before falling back through [EmbeddingBackendResolver.noteFallback].
  * Persisted as `embedding_backend` in the `luma_ml_runtime` prefs (case-insensitive enum name).
  */
 enum class EmbeddingBackend {
@@ -26,6 +28,14 @@ enum class EmbeddingBackend {
     Gpu,
     Cpu,
 }
+
+/**
+ * An accelerated invoke did not return inside its watchdog. Never retried in place: the native call
+ * may still own the engine, so the slot marks the engine poisoned, records the fallback on
+ * [EmbeddingBackendResolver] and only closes it once the call has returned. The embed executor turns
+ * this into a retryable checkpoint rather than an asset failure.
+ */
+internal class EmbeddingInvokeTimeout(message: String) : RuntimeException(message)
 
 /** Backend actually handed to LiteRT-LM for one modality. */
 enum class ResolvedBackend {
@@ -37,12 +47,22 @@ enum class ResolvedBackend {
 /**
  * Backends a `.litertlm` file declares per modality. Produced from the container header (the same
  * `backend_constraint` metadata LiteRT-LM's `ModelInfo` reads) without loading a model section.
+ *
+ * [vision] is the effective capability of the vision path: the vision *encoder* section's own
+ * declaration when one is present (the 5.2 MB graph that dominates the work), else the adapter's.
+ * [visionEncoder]/[visionAdapter] keep the two sections apart for the log line and the bake-off;
+ * a CPU-only adapter must not veto a GPU-capable encoder, because LiteRT-LM applies
+ * `backend_constraint` per section and keeps that 11.8 KB adapter on the CPU by itself.
  */
 internal data class ModelBackends(
     val text: Set<BackendType>,
     val vision: Set<BackendType>,
     val npuBrand: NpuBrand? = null,
     val socName: String? = null,
+    /** `tf_lite_vision_encoder` section declaration, when the container has one. */
+    val visionEncoder: Set<BackendType>? = null,
+    /** `tf_lite_vision_adapter` section declaration, when the container has one. */
+    val visionAdapter: Set<BackendType>? = null,
 ) {
     fun textSupports(backend: BackendType): Boolean = backend in text
 
@@ -51,8 +71,9 @@ internal data class ModelBackends(
 
 /**
  * The resolved plan for the embedding engine. Text and vision are separate because LiteRT-LM takes
- * separate `backend` / `visionBackend` values, and the pinned EmbeddingGemma file declares a
- * CPU-only vision adapter while its text encoder supports GPU.
+ * separate `backend` / `visionBackend` values. Vision follows the vision encoder's declaration (see
+ * [ModelBackends.vision]); the adapter's CPU constraint is a per-section constraint the runtime
+ * applies itself, not a veto on the encoder.
  */
 internal data class BackendPlan(
     val requested: EmbeddingBackend,
@@ -276,7 +297,19 @@ internal class EmbeddingBackendResolver(
                 append("; vision=")
                 append(vision.name.lowercase())
                 if (declared.vision.isEmpty()) append("(not declared)")
-                else append('(').append(declared.vision.map { it.name.lowercase() }.sorted().joinToString("/")).append(')')
+                else {
+                    append("(encoder=")
+                    append(
+                        declared.visionEncoder?.map { it.name.lowercase() }?.sorted()
+                            ?.joinToString("/") ?: "none"
+                    )
+                    append("; adapter=")
+                    append(
+                        declared.visionAdapter?.map { it.name.lowercase() }?.sorted()
+                            ?.joinToString("/") ?: "none"
+                    )
+                    append(')')
+                }
                 if (!npuOk && (declared.textSupports(BackendType.NPU) || declared.visionSupports(BackendType.NPU))) {
                     append("; NPU rejected: ")
                     append(npuRejectReason(declared, npuDir))
@@ -293,6 +326,10 @@ internal class EmbeddingBackendResolver(
         return plan(req, text, vision, why, declared, npuDir)
     }
 
+    /**
+     * Vision is the encoder's decision, not the adapter's: [ModelBackends.vision] already resolves
+     * to the encoder section when one exists. A missing vision declaration still means CPU.
+     */
     private fun pairVision(
         req: EmbeddingBackend,
         declared: ModelBackends,
@@ -390,6 +427,12 @@ internal class EmbeddingBackendResolver(
  * `LiteRTLMMetaData` flatbuffer). It extracts only section `model_type` / `backend_constraint` /
  * `soc_name`, mirroring `schema/model_info/model_info.cc` in LiteRT-LM v0.18, without reading any
  * TFLite section payload. Unknown layouts return null so the caller degrades to CPU.
+ *
+ * Vision keeps its two sections apart. The pinned EmbeddingGemma container has a 5.2 MB
+ * `tf_lite_vision_encoder` that declares CPU+GPU (no constraint, `prefer_activation_type=fp16`)
+ * followed by an 11.8 KB `tf_lite_vision_adapter` pinned to CPU. Collapsing both into one "last
+ * section wins" value made the adapter's constraint veto the encoder and forced vision to CPU for
+ * the whole file (docs/development/acceleration-probe-2026-11-11.md section 4.1).
  */
 internal object LiteRtLmHeader : LmModelProbe {
     private const val MAGIC = "LITERTLM"
@@ -426,7 +469,8 @@ internal object LiteRtLmHeader : LmModelProbe {
         if (objects.count == 0) return null
 
         val text = ModalityAccumulator(present = true)
-        val vision = ModalityAccumulator(present = false)
+        val visionEncoder = ModalityAccumulator(present = false)
+        val visionAdapter = ModalityAccumulator(present = false)
         var npuAux = false
         var artisanTensor = false
         var socName: String? = null
@@ -447,22 +491,35 @@ internal object LiteRtLmHeader : LmModelProbe {
                     text.present = true
                     text.constraint = constraint
                 }
-                "tf_lite_vision_encoder",
+                "tf_lite_vision_encoder" -> {
+                    visionEncoder.present = true
+                    visionEncoder.constraint = constraint
+                }
                 "tf_lite_vision_adapter" -> {
-                    vision.present = true
-                    // Last section wins, matching LiteRT-LM's DiscoverSections (the adapter is
-                    // usually last and carries the CPU constraint).
-                    vision.constraint = constraint
+                    visionAdapter.present = true
+                    visionAdapter.constraint = constraint
                 }
                 "tf_lite_aux" -> npuAux = true
             }
         }
 
         val textConstraint = parseConstraint(text.constraint)
-        val visionConstraint =
-            if (vision.present) parseConstraint(vision.constraint)
-            else ParsedConstraint(emptySet(), false)
-        if (textConstraint.artisanTensor || visionConstraint.artisanTensor) artisanTensor = true
+        val encoderConstraint =
+            if (visionEncoder.present) parseConstraint(visionEncoder.constraint) else null
+        val adapterConstraint =
+            if (visionAdapter.present) parseConstraint(visionAdapter.constraint) else null
+        if (textConstraint.artisanTensor ||
+            encoderConstraint?.artisanTensor == true ||
+            adapterConstraint?.artisanTensor == true
+        ) {
+            artisanTensor = true
+        }
+
+        // The encoder is the graph that decides the vision path; the adapter is an 11.8 KB
+        // per-section CPU constraint the runtime honours on its own. Only fall back to the
+        // adapter's declaration when the container has no encoder section at all.
+        val visionBackends =
+            encoderConstraint?.backends ?: adapterConstraint?.backends ?: emptySet()
 
         val textBackends =
             if (npuAux) textConstraint.backends + BackendType.NPU else textConstraint.backends
@@ -473,7 +530,14 @@ internal object LiteRtLmHeader : LmModelProbe {
                     NpuBrand.GOOGLE_TENSOR
                 else -> null
             }
-        return ModelBackends(textBackends, visionConstraint.backends, brand, socName)
+        return ModelBackends(
+            text = textBackends,
+            vision = visionBackends,
+            npuBrand = brand,
+            socName = socName,
+            visionEncoder = encoderConstraint?.backends,
+            visionAdapter = adapterConstraint?.backends,
+        )
     }
 
     private fun readItems(v: Vector): Map<String, String> {

@@ -240,7 +240,12 @@ internal fun DetailsSheet(
     val shadow = colors.shadow
     val travel = PrintSpec.SHEET_TRAVEL_DP * dp
     val sheetTopDp = with(density) { sheetTopPx.toDp() }
-    val bottomPad = with(density) { bottomInsetPx.toDp() } + 48.dp
+    // The navigation/gesture inset belongs to the scroll viewport, not only to the end of the
+    // content: a row at the fold must never be drawn under the gesture handle. The sheet still
+    // paints its paper behind the inset, so the surface reaches the screen edge. The content keeps
+    // its own 48dp tail so the last row can rest clear of the bar when fully scrolled.
+    val bottomInset = with(density) { bottomInsetPx.toDp() }
+    val contentBottom = 48.dp
     val today = remember { LocalDate.now() }
 
     val sheetModifier =
@@ -293,8 +298,13 @@ internal fun DetailsSheet(
                 }
     LazyColumn(
         state = listState,
-        modifier = sheetModifier.semantics { customActions = a11yActions }.testTag("details-list"),
-        contentPadding = PaddingValues(top = if (pane) 16.dp else 0.dp, bottom = bottomPad),
+        modifier =
+            sheetModifier
+                // Inside the sheet's draw node: the paper covers the inset, the viewport ends above it.
+                .padding(bottom = bottomInset)
+                .semantics { customActions = a11yActions }
+                .testTag("details-list"),
+        contentPadding = PaddingValues(top = if (pane) 16.dp else 0.dp, bottom = contentBottom),
     ) {
         items(sections, key = { it.key }, contentType = { it.type }) { section ->
             when (section.key) {

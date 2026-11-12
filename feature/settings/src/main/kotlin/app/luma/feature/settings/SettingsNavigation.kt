@@ -51,7 +51,8 @@ data class SettingsRoute(
 @ViewModelKey
 @ContributesIntoMap(AppScope::class)
 class SettingsViewModel(factory: SettingsEnvironmentFactory) : ViewModel() {
-    // `:app` binds the real AI/readiness factory; other domains still resolve to their fakes.
+    // `:app` binds the real facts/AI/storage/About factory; wardrobe and library commands still
+    // resolve to their feature defaults.
     val env = factory.create(viewModelScope)
     private var controller: SettingsController? = null
 

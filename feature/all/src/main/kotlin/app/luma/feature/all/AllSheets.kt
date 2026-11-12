@@ -10,11 +10,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineDay
 import app.luma.core.model.TimelineLayout
@@ -24,6 +26,7 @@ import app.luma.designsystem.component.LumaSegmentedControl
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaTheme
 import java.text.NumberFormat
+import kotlinx.coroutines.flow.Flow
 
 /** Densities offered by pinch and by the View sheet (columns on a phone). */
 internal val DENSITIES = intArrayOf(3, 4, 5, 7)
@@ -39,6 +42,8 @@ internal fun ViewOptionsSheet(
     onDismiss: () -> Unit,
     debugTools: (@Composable ColumnScope.() -> Unit)?,
     onMoreSettings: (() -> Unit)? = null,
+    onOpenRecentlyDeleted: (() -> Unit)? = null,
+    recentlyDeletedCount: Flow<Int>? = null,
 ) {
     LumaBottomSheet(
         visible = visible,
@@ -76,6 +81,9 @@ internal fun ViewOptionsSheet(
                 style = LumaTheme.typography.caption,
                 color = LumaTheme.colors.contentSecondary,
             )
+            onOpenRecentlyDeleted?.let { navigate ->
+                RecentlyDeletedRow(count = recentlyDeletedCount, onClick = navigate)
+            }
             onMoreSettings?.let { navigate ->
                 LumaListRow(title = stringResource(R.string.all_more_settings), onClick = navigate)
             }
@@ -83,6 +91,33 @@ internal fun ViewOptionsSheet(
         }
     }
 }
+
+/**
+ * "Recently deleted" row with the real number waiting in the trash. Nothing is shown at zero, so
+ * the row never claims a count the repository did not report.
+ */
+@Composable
+private fun RecentlyDeletedRow(count: Flow<Int>?, onClick: () -> Unit) {
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    val title = stringResource(R.string.all_recently_deleted)
+    if (count == null) {
+        LumaListRow(title = title, onClick = onClick)
+        return
+    }
+    val reported by count.collectAsStateWithLifecycle(initialValue = 0)
+    val badge = recentlyDeletedBadgeCount(reported)
+    LumaListRow(
+        title = title,
+        supporting =
+            badge?.let {
+                pluralStringResource(R.plurals.all_recently_deleted_count, it, numbers.format(it))
+            },
+        onClick = onClick,
+    )
+}
+
+/** The badge's count, or null when nothing is waiting: the row never shows a fabricated zero. */
+internal fun recentlyDeletedBadgeCount(count: Int): Int? = count.takeIf { it > 0 }
 
 @Immutable private class MonthEntry(val monthKey: Int, val firstDayIndex: Int, val count: Int)
 

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -33,8 +35,9 @@ import java.util.Locale
 
 /**
  * The open query field (mock 06): back, the query, clear, and the image-query button. The only
- * composable that reads `controller.text`, so a keystroke recomposes the field and nothing else.
- * Every edit supersedes the running query immediately (no debounce; see SearchController).
+ * composable that reads `controller.text` (plus the derived hasText bit that names the Documents
+ * placeholder), so a keystroke recomposes the field and nothing else. Every edit supersedes the
+ * running query immediately (no debounce; see SearchController).
  */
 @Composable
 internal fun QueryField(
@@ -43,11 +46,20 @@ internal fun QueryField(
     onBack: () -> Unit,
     onImageQuery: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    surface: SearchSurface = SearchSurface.Search,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    // Only a Documents-scope change should re-read this; unrelated scope edits keep the field still.
+    val documentsScope by
+        remember(controller) { derivedStateOf { controller.scope.hasText } }
     val placeholder =
-        if (controller.image != null) stringResource(R.string.search_placeholder_similar)
-        else stringResource(R.string.search_placeholder)
+        when {
+            controller.image != null -> stringResource(R.string.search_placeholder_similar)
+            // The chip can be removed; the placeholder follows the real scope, not the host.
+            surface == SearchSurface.Documents && documentsScope ->
+                stringResource(R.string.search_placeholder_documents)
+            else -> stringResource(R.string.search_placeholder)
+        }
     val imageLabel = stringResource(R.string.search_image_query)
     LumaSearchField(
         value = controller.text,

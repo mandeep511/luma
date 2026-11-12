@@ -374,13 +374,19 @@ class DetailsCopy(private val locale: Locale = Locale.UK) {
 
     fun peoplePanel(p: PeopleFacts): String? =
         when (p) {
+            // This panel reports the People (face-detection) scan, which is a different stage from
+            // the visual index that powers search. "Photos understood" is reserved for the one
+            // canonical Visual coverage number shown in Search, Settings and the notification, so
+            // the two surfaces can never appear to contradict each other.
             is PeopleFacts.NotIndexed ->
-                "People and things appear when Gallery reaches this photo. ${integer.format(p.understood)} of ${integer.format(p.total)} photos understood."
+                "People appear once Gallery scans this photo. ${integer.format(p.understood)} of ${integer.format(p.total)} photos scanned for people."
             PeopleFacts.Unanalysable ->
                 "Gallery couldn't analyse this photo because part of the file is missing."
-            PeopleFacts.Pending -> "People and things appear when Gallery reaches this photo."
+            PeopleFacts.Pending -> "People appear once Gallery scans this photo."
             PeopleFacts.AwaitingOriginal ->
-                "People and things appear after the original is downloaded and understood on this phone."
+                "People and things appear after the original is downloaded and scanned on this phone."
+            // Videos are not face-scanned; without indexed frames there is nothing to report.
+            PeopleFacts.NotApplicable -> null
             else -> null
         }
 

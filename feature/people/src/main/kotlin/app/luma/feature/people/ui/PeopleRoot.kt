@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -74,8 +76,10 @@ import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Everything the People root can ask for. Built once per screen (remembered). */
 @Immutable
@@ -136,6 +140,11 @@ internal fun PeopleRootContent(
     val reduced = LumaTheme.motion.reduced
     val view = LocalView.current
     val haptics = LumaTheme.haptics
+    // Search is a task of its own: focus the field so the keyboard opens with it.
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(searching) {
+        if (searching) runCatching { searchFocus.requestFocus() }
+    }
 
     val clustering by remember(progress) { derivedStateOf { !progress.value.complete } }
     val source = if (showHidden) list.hidden else list.people
@@ -207,6 +216,7 @@ internal fun PeopleRootContent(
                             searching = false
                             query = ""
                         },
+                        focusRequester = searchFocus,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 else ->
@@ -438,11 +448,14 @@ internal fun PeopleRootContent(
                     landing = into.key
                     scope.launch {
                         // The absorbed covers glide out first; the commit then reflows the grid.
-                        delay(MERGE_GLIDE_MS)
-                        actions.onMerge(from, into)
-                        delay(MERGE_SETTLE_MS)
-                        absorbing = emptySet()
-                        landing = NO_ID
+                        // NonCancellable: leaving People mid-glide must never drop the merge.
+                        withContext(NonCancellable) {
+                            delay(MERGE_GLIDE_MS)
+                            actions.onMerge(from, into)
+                            delay(MERGE_SETTLE_MS)
+                            absorbing = emptySet()
+                            landing = NO_ID
+                        }
                     }
                 }
             },
@@ -551,6 +564,7 @@ private fun PeopleGrid(
                                 reviewCount,
                                 reviewCount,
                             ),
+                        supporting = stringResource(R.string.people_review_supporting),
                         icon = LumaIcons.People,
                         onClick = onReview,
                         modifier = Modifier.animateItem(),
@@ -651,8 +665,12 @@ private fun PersistentSet<Long>.toggle(id: Long): PersistentSet<Long> =
 private val SelectionSaver: Saver<PersistentSet<Long>, LongArray> =
     Saver(save = { it.toLongArray() }, restore = { it.toList().toPersistentSet() })
 
-internal val CoverFrames =
-    LumaStateMaterial.Frames(cells = 4, columns = 2, shape = FrameShape.Cover)
+/**
+ * Copy-only state material. Four blank cover frames read as "still loading" in the empty,
+ * clustering and faces-off states (emulator walk, 12 November 2026); a state panel should look
+ * like an answer, not a skeleton.
+ */
+internal val CoverFrames: LumaStateMaterial = LumaStateMaterial.None
 
 internal const val NO_ID = Long.MIN_VALUE
 private const val MERGE_GLIDE_MS = 300L

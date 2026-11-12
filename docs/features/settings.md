@@ -9,7 +9,7 @@ Files in `feature/settings/src/main/kotlin/app/luma/feature/settings/` (`Setting
 |---|---|
 | `SettingsRoute(highlightKey, from, applyChange)` | Serializable `NavKey`; in-app only. |
 | `SettingsScreen(route, onBack)` | Metro VM entry. `SettingsContent(controller, onLeave)` is the stateless one used by tests. |
-| `SettingsEnvironment(store, secrets, facts, library, ai, wardrobe, privacy, about, searchConsent)` | Ports to the rest of the app. AI/readiness is real in production; other domains default to fakes. |
+| `SettingsEnvironment(store, secrets, facts, library, ai, wardrobe, privacy, about, searchConsent)` | Ports to the rest of the app. AI/readiness, library counts, storage, About, model packs and wardrobe providers/references are real in production; the library commands and the reference picker still have no navigation adapter. |
 | `SettingsEnvironmentFactory.create(scope)` | Feature-owned factory; `:app` contributes `AppSettingsEnvironmentFactory` with Metro. |
 | `SearchConsentPort` | Routes consent writes through the app's `SearchSetupCoordinator`. |
 | `GenerationServiceWardrobe`, `IndexingStatus.toFacts` | Ready adapters over core contracts. |
@@ -32,7 +32,14 @@ SettingsRoute -> SettingsViewModel -> SettingsController (stack, sheet, dialog, 
 | Decision | Why | Rejected |
 |---|---|---|
 | Ports (interfaces + fakes) with an app-owned factory for AI/readiness | Feature stays independent of `:app`; Metro fails the app build if the real binding is missing; screenshots keep constructing `SettingsEnvironment` directly | Constructing `SettingsEnvironment(store, secrets)` inside the ViewModel |
-| `IndexingStatus.spaces[Visual]` for readiness counts | Aggregate `understood` mixes Faces/Text/Provenance, so it cannot prove search coverage | Aggregate `understood/total` |
+| `SearchRepository.observeCoverage()` for readiness counts | Settings and Search must show one canonical Visual number: committed `media_vectors` rows, not runtime ledger `done` (they diverge during a pass). Aggregate `understood` also mixes Faces/Text/Provenance | Runtime `IndexingStatus.spaces[Visual]` alone; aggregate `understood/total` |
+| Nullable fact fields with honest "Not available yet" copy | A plausible demo number is indistinguishable from truth; a missing source must look missing | Zero or a retained demo value for an unwired domain |
+| `LibraryFacts` from catalog + device, not the demo object | Photo count, access, trash, people, `StatFs`, attached volumes and connected folders all have real owners | Keeping `FakeSettingsFacts` as the production delegate |
+| Storage sizes from real directories and `DiagnosticsHost` | Thumbnail/model/preview/index/diagnostics bytes are measurable; a category that cannot be proven is listed in `StorageSizes.unavailable` | Reporting `0 B` for an unwired category |
+| Storage bar = measured bytes over measured internal capacity | The bar and the "Gallery uses …" sentence must show one ratio. A bar scaled to its own total always fills to 100 % and reads as a full phone; `LibraryFacts.internalTotalBytes` (`StatFs`) is the only honest denominator, and no bar is drawn while it is unknown | Filling the bar to the category sum, or guessing a device size |
+| A size action is disabled at 0 B, with the reason in the row and on the button | Removing/clearing nothing must not open a destructive dialog for nothing; the disabled button stays composed and reachable, and its `stateDescription` speaks the one-line reason | An enabled Remove/Clear at 0 B that confirms a no-op |
+| `storage.rebuild_index` shows its measured size and "Rebuilding isn't available yet" | The size (catalog database bytes) is real and measurable; only the action has no owner. Pairing "Not available yet" with a size is self-contradictory | Hiding a real size, or showing a size next to "Not available yet" |
+| Diagnostics export and collector test/reset say "Not available yet" | Those owners are not wired; the old rows either did nothing or claimed success | A no-op action that reports success |
 | Model evidence = `.ok` disk + unique work + `Ml.state` residency | Verified disk, queued work, loaded session and inference completion are different facts; a complete `.part` is not verified | Trusting file length or treating `ENQUEUED` as downloading |
 | Consent writes go through `SearchSetupCoordinator` | The switch must persist, enqueue/cancel real work and await the durable acknowledgement; a store write alone lies | Direct `SettingsStore.set` for `ai.understand_enabled` / `ai.model_downloads` |
 | `FinishNowResult`, `DeleteFaceDataResult`, `ModelActionResult` | Every visible action explains its real outcome; dispatch is not completion and failures are surfaced | Bare `Boolean` / silent success |
@@ -67,13 +74,18 @@ Full guide: [feature/settings/WIRING.md](../../feature/settings/WIRING.md) (rout
 - Root All/Folders/Explore headers expose the shared 48dp, labeled Settings action; app-owned callbacks push `SettingsRoute(from = caller)` without removing the caller. All hides it during selection/picking and Explore during space editing. View options closes before opening the Appearance row through More in Settings.
 - Route registered in `app/navigation/LumaNavDisplay.kt`; `SettingsViewModel` (Metro `@ContributesIntoMap`) receives `SettingsEnvironmentFactory` and creates the environment in `viewModelScope`.
 - Production binding: `app.luma.app.settings.AppSettingsEnvironmentFactory` (`@Inject @SingleIn @ContributesBinding(AppScope::class)`) plus `AppSettingsBindings` exposing `LumaApplication.searchSetup`.
+- `RepositoriesSettingsFactsSource` feeds `AppSettingsFacts`: `SearchRepository.observeCoverage()` (canonical Visual), `IndexingStatusSource` (phase/wait/ETA), `Ml.state` (battery/charger), verified model evidence, `LibrarySync` + `MediaPermissions` (access), `TimelineRepository` (visible photos), `TrashRepository`, `PeopleRepository`, `MediaStoreVolumes` + `StatFs` + connected folders (sources/storage), and `GenerationService` (first provider).
+- `AppPrivacyEnvironment` measures thumbnails (`cacheDir/thumbs`), models (`filesDir/models`), generated previews (`filesDir/generated`, split by the render metadata's `saved` flag), the catalog DB, telemetry usage and trash. `DiagnosticsHost` deletes diagnostics; `TrashRepository.empty()` empties trash; `SearchRepository.clearRecent()` clears searches.
+- `AppAboutEnvironment` reads the installed version and builds licences from `catalogSpecs()`.
+- `GenerationServiceWardrobe` uses the real `GenerationService` and `ReferencePhotoStore`: providers, health, references and removal are real; activity is an honest empty list until a generation log exists, spend stays null, and the reference picker is unavailable from Settings (`canPickReference = false`), so no Add button lies.
 - `:app` depends on `:core:preferences` directly.
 
 ## 8. Gotchas & TODOs
 - Reversible removals use a snackbar Undo; permanent ones use a dialog and never offer Undo.
 - `SettingRow`, `CheckSequence`, `ReturnPill`, `BatteryThreshold` are feature-local; TODO move to `:core:designsystem` (and `visualTransformation` for `LumaTextField`).
 - TODO: `ReferencePhotoStore` has no thumbnail API (slots show a placeholder); own-server capability test ("Run a $0.01 test") not wired; announce provider reorder to TalkBack.
-- Library/wardrobe/privacy/about and the non-AI `SettingsFacts` fields remain fake/pending; they are not AI readiness evidence.
+- Real now: library counts/storage/access/trash/people, storage measurement, About version/licences, first provider, providers/health/references, and all AI/model evidence. Still unavailable (shown as "Not available yet", never demo data): preview spend ledger, collector test evidence/host, diagnostics export, index rebuild, the collector install-ID reset, and adding/replacing a reference from Settings. The library commands (open Trash, add folder, recovery) still use their feature defaults until navigation is handed to the environment.
+- `Trash` size is the sum of catalog item sizes; if any item's size is unknown the total is null and the UI omits it rather than under-reporting.
 - Hidden people has no safe route from Settings yet: the real adapter explains that it lives in People.
 - "Finish now" success means the foreground service was dispatched, not that inference finished. Real download/load/results still need a device check.
 - Model rows require `:feature:settings` screenshots to be re-recorded (the model page now lists every catalog pack with real actions).
@@ -83,13 +95,15 @@ Full guide: [feature/settings/WIRING.md](../../feature/settings/WIRING.md) (rout
 ## 9. Tests
 Run: `./gradlew :feature:settings:testDebugUnitTest`; shots `:feature:settings:recordRoborazziDebug`. Files in `feature/settings/src/test` and `app/src/test/kotlin/app/luma/app/settings`.
 - `LogicTest.kt`: battery math, address classes, connection reports, Labs tap counter, money steps, route/status copy, search ranking, deep-link destinations, Visual-coverage mapping.
+- `StorageMathTest.kt`: the Storage bar hides without a measured capacity; its segments sum to `used / capacity` (never 1 by construction) and skip unmeasurable categories; the headline and the capacity caption name the same numerator/denominator as the bar, with "at least" when a category is unmeasurable; overflow clamps to the track; a 0 B action is disabled with a reason, a measured one is enabled, and measuring/busy actions are disabled without repeating the trailing copy.
 - `SettingsAiTruthTest.kt`: enabled+missing pack and Visual 0/0 cannot claim ready/complete; partial vs complete coverage; disconnected battery is unknown; per-pack state matrix (not downloaded/queued/downloading/verifying/retrying/failed/cancelled/succeeded/update/unavailable), verified+cold vs resident, action availability, cancel/remove copy; factory→ViewModel; consent writes route through the port.
 - `PackActionRunnerTest.kt` (app): cancel-only cancellation, retry clears partials but not verified files, update uses a shadow without deleting the live pack, reinstall deletes first, remove reports `Removed` only after deletion, unpinned packs have no action.
 - `DiskModelPackFilesTest.kt` (app): `.ok` marker truth, old revision is an update, complete `.part` is bytes not verification, verify repairs a matching marker, corrupt verify deletes it, delete removes live+shadow.
-- `ModelPackSpecsTest.kt` (app): every catalog pack (including future text/objects) becomes a row; the unpublished-object note is derived from pins.
+- `ModelPackSpecsTest.kt` (app): every catalog pack (including future text/objects) becomes a row; the unpublished-object note is derived from pins; the editing pack is published now that MagicTouch is pinned.
 - `ModelPackPromotionTest.kt` (core/ml): an update replaces the live model only after the shadow pack fully verifies.
 - `SearchWorkMappingTest.kt` (app): WorkManager state/attempt/progress/output mapping, including storage bytes and per-pack unique work names.
-- `AppSettingsFactsTest.kt` (app): disconnected runtime leaves battery/charge unknown, connected values pass through, model verification reaches facts.
+- `AppSettingsFactsTest.kt` (app): disconnected runtime leaves battery/charge unknown, connected values pass through, model verification reaches facts; `SearchCoverage` overrides runtime ledger progress so Settings matches Search; library photo/access/trash/people/`StatFs`/volume/source counts come from their flows; unavailable sources stay null (no demo spend, collector host or diagnostics bytes).
+- `ModelsTest.kt` (core/ml): the MagicTouch pin is the immutable `int8/1/` URL with the documented bytes/hash and never `/latest/`.
 - `ModelDiskTruthTest.kt` (app): pinned EmbeddingGemma identity, `.ok` marker semantics, complete `.part` never verified.
 - `AppSettingsBindingTest.kt` (app): app factory implements the feature port.
 - `PagesScreenshotTest.kt`: Roborazzi shots of every page in light and dark (`recordRoborazziDebug`), plus behaviour tests (switch writes one key, Labs unlock, apply-change deep link). Re-record after the AI truth changes.
@@ -113,3 +127,63 @@ starting the window before the library scan) and the first real embeddings were 
 "Changed settings" page no longer clips under the bar (central measured scaffold). Remaining:
 background progress notification, in-app progress bar, device qualification of real model
 downloads, and the other Settings domains (library/wardrobe/privacy/about) still use fakes.
+
+## 11 November 2026 — truthful facts and storage
+
+`AppSettingsFacts` no longer delegates to `FakeSettingsFacts`. It reads the canonical
+`SearchRepository.observeCoverage()` Visual count (the same number Search shows), the real library
+counts (`TimelineRepository`, `MediaPermissions`, `TrashRepository`, `PeopleRepository`), device
+storage (`StatFs`), attached volumes plus connected folders, the first enabled provider, verified
+model evidence, diagnostics bytes from the telemetry host and the installed version. Preview spend
+and collector delivery evidence have no source yet and stay null, so the copy says "not available
+yet" instead of showing demo values. Wardrobe now uses `GenerationServiceWardrobe` over the real
+provider and reference stores; its activity list is honestly empty and its Add/replace actions are
+hidden until the Wardrobe picker route is handed to Settings.
+
+`AppPrivacyEnvironment` measures the real thumbnail, model, generated-preview, catalog-database,
+telemetry and trash sizes. It clears thumbnails/models/unsaved previews, empties trash, clears
+recent searches and deletes diagnostics. Categories whose bytes cannot be proven are listed in
+`StorageSizes.unavailable` and shown as "Not available yet", not `0 B`. Index rebuild, diagnostics
+export and the collector test/reset are disabled in their rows because no owner exists yet; the old
+rows either did nothing or reported success.
+
+`AppAboutEnvironment` reads the installed version and builds the licence list from the catalog.
+Notification permission is now requested only after Finish now actually starts, so a charger or
+consent refusal never shows a notification dialog; denying it still runs the work and the snackbar
+offers the Android notification settings.
+
+MagicTouch is pinned to the immutable `int8/1/` URL, so the editing pack is fully published. The
+dead 5.5 MB YOLO placeholder and its unused `Yolo26Detector` slot were removed; the shipped objects
+pack is RF-DETR. Source/tests only; no device run is claimed.
+
+## 12 November 2026 — Storage & cache truth pass
+
+Emulator walk `validation/emulator-2026-11-12` (screenshots 48/49) found four presentation defects
+on Storage & cache. All are fixed in `privacy/StoragePage.kt` with the arithmetic and action state
+extracted to `privacy/StorageMath.kt`:
+
+- **One lead sentence.** The "Your photos aren't counted here…" line is the registry page `lead`,
+  rendered once by the page header. `StorageHeader` no longer prints it a second time below the
+  headline.
+- **No contradiction on the index row.** "Search and face index" now shows its measured size (the
+  catalog database bytes, `StorageCategory.Index`) with the subtitle "Rebuilding isn't available
+  yet"; the unavailable action is named, and a size is never paired with "Not available yet". A
+  category whose bytes cannot be proven still shows "Not available yet" and no size.
+- **One ratio for the bar and the sentence.** The header reads "Gallery uses {bytes}" with the
+  caption "of {capacity} on this phone", and the stacked bar divides the same measured bytes by the
+  phone's measured internal capacity (`LibraryFacts.internalTotalBytes`, `StatFs`). When a category
+  cannot be measured the headline says "at least". When the capacity is unknown neither the caption
+  nor the bar is drawn, so the bar can no longer fill to 100 % while the numbers say 18.7 MB. The
+  Privacy & data summary row uses the same helpers and the same sentence.
+- **No destructive action at 0 B.** Thumbnails/Models/Unsaved previews actions are disabled when
+  their measured size is 0 B. The row subtitle carries the reason ("Nothing cached to clear",
+  "Nothing downloaded to remove", "Nothing unsaved to clear"), the button stays composed (dimmed,
+  still reachable) and its `stateDescription` speaks the same line. Measured rows stay enabled;
+  measuring and busy rows stay disabled without a reason (the skeleton or "Clearing…" says it).
+  Trash keeps hiding Empty at 0 items, as before.
+
+Open re-checks: the bar is now honest but nearly empty at Gallery's real share of a 256 GB phone
+(≈0.007 %); confirm on device that the empty track reads as "almost nothing" rather than broken.
+Re-record the `storage` and `privacy` Roborazzi shots, and verify both themes, font scale 2.0 and
+TalkBack on the disabled buttons. The confirm dialog's "Remove mo…" button label was clipped in
+screenshot 49 and is not addressed here.

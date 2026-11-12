@@ -34,6 +34,15 @@ class ModelPackSpecsTest {
     }
 
     @Test
+    fun editingPackIsPublishedNowThatMagicTouchIsPinned() {
+        val editing = catalogSpecs().first { it.id == ModelCatalog.EditingPack.id }
+        assertTrue(editing.published)
+        assertNull(editing.unavailableNote)
+        assertEquals(ModelCatalog.EditingPack.totalBytes, editing.totalBytes)
+        assertTrue(ModelCatalog.MagicTouch.pinned)
+    }
+
+    @Test
     fun anEntirelyUnpinnedPackIsUnavailable() {
         val unpinned =
             ModelCatalog.packs.firstOrNull { pack -> pack.files.none { it.pinned } }

@@ -78,6 +78,8 @@ import app.luma.feature.diagnostics.DiagnosticsRoute
 import app.luma.feature.diagnostics.DiagnosticsScreen
 import app.luma.feature.editor.EditorRoute
 import app.luma.feature.editor.EditorScreen
+import app.luma.feature.editor.VideoEditorRoute
+import app.luma.feature.editor.VideoEditorScreen
 import app.luma.feature.folders.CollectionRoute
 import app.luma.feature.folders.CollectionScreen
 import app.luma.feature.folders.FolderDetailRoute
@@ -93,6 +95,8 @@ import app.luma.feature.onboarding.privacy.PrivacyRoute
 import app.luma.feature.onboarding.privacy.PrivacyScreen
 import app.luma.feature.people.PeopleRoute
 import app.luma.feature.people.PeopleScreen
+import app.luma.feature.people.PeopleTagRoute
+import app.luma.feature.people.TagFaceScreen
 import app.luma.feature.people.PersonRoute
 import app.luma.feature.people.PersonScreen
 import app.luma.feature.search.DocumentsRoute
@@ -373,6 +377,11 @@ fun LumaNavDisplay(
                                     debugTools = debugTools,
                                     onOpenSettings = { backStack.openRootSettings(AllRoute, "All") },
                                     onMoreSettings = { backStack.openRootSettings(AllRoute, "All", "appearance.grid_columns") },
+                                    onOpenRecentlyDeleted = {
+                                        if (backStack.lastOrNull() != RecentlyDeletedRoute) {
+                                            backStack.add(RecentlyDeletedRoute)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -437,6 +446,9 @@ fun LumaNavDisplay(
                         entry<ExploreRoute> {
                             ExploreScreen(
                                 onOpenSettings = { backStack.openRootSettings(ExploreRoute, "Explore") },
+                                // The Places sheet offers "Search by place name" only when the host
+                                // wires this; it opens the real search surface (typed place search).
+                                onOpenSearch = { backStack.add(SearchRoute) },
                                 onSetupSpace = { kind ->
                                     when (kind) {
                                         ExploreSpaceKind.People -> backStack.add(PeopleRoute)
@@ -481,6 +493,10 @@ fun LumaNavDisplay(
                                     when (destination) {
                                         is ViewerDestination.Editor ->
                                             backStack.add(EditorRoute(destination.mediaId.value))
+                                        is ViewerDestination.VideoEditor ->
+                                            backStack.add(
+                                                VideoEditorRoute(destination.mediaId.value)
+                                            )
                                         is ViewerDestination.Person ->
                                             backStack.add(PersonRoute(destination.personId.value))
                                         is ViewerDestination.Folder ->
@@ -502,11 +518,25 @@ fun LumaNavDisplay(
                                 onDone = { backStack.removeLastOrNull() },
                             )
                         }
+                        entry<VideoEditorRoute> { key ->
+                            VideoEditorScreen(
+                                mediaId = MediaId(key.mediaId),
+                                onDone = { backStack.removeLastOrNull() },
+                            )
+                        }
                         entry<SearchRoute> {
                             SearchScreen(
                                 onOpenMedia = openMedia,
                                 onBack = back,
                                 onImageQuery = openImageQuery,
+                                onOpenSettings = {
+                                    backStack.add(
+                                        SettingsRoute(
+                                            highlightKey = "ai.understand_enabled",
+                                            from = "Search",
+                                        )
+                                    )
+                                },
                             )
                         }
                         entry<SearchQueryRoute> {
@@ -515,6 +545,14 @@ fun LumaNavDisplay(
                                 entry = SearchEntry.Text(it.text),
                                 onBack = back,
                                 onImageQuery = openImageQuery,
+                                onOpenSettings = {
+                                    backStack.add(
+                                        SettingsRoute(
+                                            highlightKey = "ai.understand_enabled",
+                                            from = "Search",
+                                        )
+                                    )
+                                },
                             )
                         }
                         entry<FindSimilarRoute> {
@@ -523,6 +561,14 @@ fun LumaNavDisplay(
                                 entry = it.entry,
                                 onBack = back,
                                 onImageQuery = openImageQuery,
+                                onOpenSettings = {
+                                    backStack.add(
+                                        SettingsRoute(
+                                            highlightKey = "ai.understand_enabled",
+                                            from = "Search",
+                                        )
+                                    )
+                                },
                             )
                         }
                         entry<DocumentsRoute> {
@@ -530,6 +576,14 @@ fun LumaNavDisplay(
                                 onOpenMedia = openMedia,
                                 onBack = back,
                                 onImageQuery = openImageQuery,
+                                onOpenSettings = {
+                                    backStack.add(
+                                        SettingsRoute(
+                                            highlightKey = "ai.understand_enabled",
+                                            from = "Documents",
+                                        )
+                                    )
+                                },
                             )
                         }
                         entry<ThingsRoute> {
@@ -547,6 +601,21 @@ fun LumaNavDisplay(
                                         SettingsRoute(highlightKey = "ai.faces", from = "People")
                                     )
                                 },
+                                // The empty state's primary action was a dead tap: the screen
+                                // defaulted this callback to {}. Pick one photo, then tag its faces.
+                                onNameAFace = {
+                                    scope.launch {
+                                        photoPicker.pickPhotos()?.singleOrNull()?.let { chosen ->
+                                            backStack.add(PeopleTagRoute(chosen.value))
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        entry<PeopleTagRoute> { key ->
+                            TagFaceScreen(
+                                mediaId = MediaId(key.mediaId),
+                                onDone = { backStack.removeLastOrNull() },
                             )
                         }
                         entry<PersonRoute> {

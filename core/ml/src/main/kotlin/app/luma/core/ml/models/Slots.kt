@@ -8,6 +8,7 @@ import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.ModelId
 import com.google.ai.edge.litertlm.EmbeddingEngineConfig
 import com.google.ai.edge.litertlm.InputData
+import java.io.File
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.tasks.components.containers.NormalizedKeypoint
@@ -15,6 +16,13 @@ import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.interactivesegmenterlegacy.InteractiveSegmenterLegacy as InteractiveSegmenter
 import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 private const val MB = 1024L * 1024L
 private const val MS = 1_000_000L
@@ -50,11 +58,15 @@ object SlotIds {
  * MB CPU backend). Engine init can take seconds: it is a Load quantum, admitted only where the
  * mode's cap allows it (C0 always; bulk in background windows).
  *
- * LiteRT-LM takes separate text and vision backends. The pinned file declares a CPU-only vision
- * adapter, so [EmbeddingBackendResolver] may run text on the GPU while image embedding stays on
- * CPU. Accelerator initialization and the first invoke are guarded: a failure closes the engine and
- * retries once on CPU, and a later invoke failure degrades the same way rather than stalling the
- * indexer.
+ * LiteRT-LM takes separate text and vision backends. Vision follows the vision *encoder* section:
+ * the pinned container declares that 5.2 MB graph CPU+GPU (`prefer_activation_type=fp16`) and pins
+ * only the 11.8 KB adapter to CPU, which the runtime applies per section. So image embedding may run
+ * on the GPU while the adapter stays on the CPU.
+ *
+ * Every accelerated invoke is bounded by a watchdog (20 s for the first image invoke, which includes
+ * vision-graph and shader setup, 10 s afterwards). A late invoke records
+ * [EmbeddingBackendResolver.noteFallback] and the session continues on CPU; the engine is never
+ * closed while a native invoke is still in flight and two engines never exist at once.
  */
 class EmbeddingGemmaSlot
 internal constructor(
@@ -79,12 +91,31 @@ internal constructor(
     private val lock = Any()
     @Volatile private var engine: EmbeddingEngineHandle? = null
 
+    /** An accelerated invoke that outlived its watchdog; its engine must stay open until it ends. */
+    private var abandoned: Future<FloatArray>? = null
+
+    /** A step-down arrived while an abandoned invoke still owned the engine. */
+    private var releasePending = false
+
+    /** The debug bake-off owns the engine and the residency lifecycle must not close it. */
+    private var bakeOffActive = false
+
+    /** The first image invoke also pays vision-graph and shader setup. */
+    private var firstVisionInvoke = true
+
+    private var invokeLane: ExecutorService? = null
+
     /** The plan the live engine was opened with (for diagnostics/tests). */
     internal val activePlan: BackendPlan
         get() = backends.plan
 
     override fun open() {
         synchronized(lock) {
+            check(!bakeOffActive) { "embedding bake-off in progress" }
+            check(abandoned?.isDone != false) { "accelerator invoke still in flight" }
+            abandoned = null
+            closeEngine()
+            releasePending = false
             val plan = backends.resolve(file())
             android.util.Log.i(
                 "LumaIndex",
@@ -103,15 +134,21 @@ internal constructor(
                         backends.noteFallback(error)
                         openEngine(backends.plan)
                     }
+            firstVisionInvoke = true
         }
     }
 
     private fun openEngine(plan: BackendPlan): EmbeddingEngineHandle {
+        // Compiled-artifact cache: LiteRT-LM reuses prepared kernels/weights across loads. A
+        // missing directory fails engine creation, so create it first. It is output-neutral.
+        val cacheDir =
+            File(file().parentFile, "lm-cache").apply { mkdirs() }
         val config =
             EmbeddingEngineConfig(
                 modelPath = file().absolutePath,
                 backend = backends.lmBackend(plan.text),
                 visionBackend = backends.lmBackend(plan.vision),
+                cacheDir = cacheDir.absolutePath,
             )
         val e = engines.create(config)
         try {
@@ -123,10 +160,26 @@ internal constructor(
         return e
     }
 
+    private fun closeEngine() {
+        runCatching { engine?.close() }
+        engine = null
+    }
+
     override fun release() {
         synchronized(lock) {
-            runCatching { engine?.close() }
-            engine = null
+            if (bakeOffActive) {
+                releasePending = true
+                return
+            }
+            if (abandoned?.isDone == false) {
+                // Closing an engine with a native invoke in flight can kill the process; the next
+                // compute() closes it once that call has returned.
+                releasePending = true
+                return
+            }
+            abandoned = null
+            releasePending = false
+            closeEngine()
         }
     }
 
@@ -134,7 +187,7 @@ internal constructor(
         android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp begin")
         // warmUp() -> embedText() carries the same CPU fallback as inference; a CPU failure is a
         // genuine model failure and propagates to the runtime's per-batch failure handling.
-        embedText(QUERY_PREFIX + "warm up")
+        embedText(QUERY_PREFIX + " warm up")
         android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp done")
     }
 
@@ -144,87 +197,381 @@ internal constructor(
         compute(InputData.Image(encoded), vision = true)
 
     private fun compute(input: InputData, vision: Boolean): FloatArray =
-        synchronized(lock) {
-            val backend = if (vision) backends.plan.vision else backends.plan.text
-            val current = checkNotNull(engine) { "not prepared" }
+        synchronized(lock) { computeLocked(input, vision) }
+
+    private fun computeLocked(input: InputData, vision: Boolean): FloatArray {
+        if (bakeOffActive) {
+            // The debug bake-off owns the model. Wait a little, then let the executor release the
+            // batch (no attempt is burned, and the 50 ms claim/release loop cannot disturb the
+            // measurement). This is a debug-only path.
+            Thread.sleep(BAKEOFF_WAIT_MILLIS)
+            throw EmbeddingInvokeTimeout("debug bake-off in progress")
+        }
+        recoverIfSettled()
+        val backend = if (vision) backends.plan.vision else backends.plan.text
+        val current = checkNotNull(engine) { "not prepared" }
+        if (backend == ResolvedBackend.Cpu) {
+            // The safe path keeps its old shape: no thread hop and no watchdog.
+            return current.computeEmbedding(listOf(input))
+        }
+        try {
+            return invokeWatched(current, input, vision)
+        } catch (t: EmbeddingInvokeTimeout) {
+            // The native call may still own the engine: no close, no retry here. The executor
+            // releases the batch and the next compute() recovers once the call has returned.
+            throw t
+        } catch (t: Throwable) {
+            if (t is OutOfMemoryError) throw t
+            val what = if (vision) "vision" else "text"
+            android.util.Log.w(
+                "LumaBackend",
+                "embedding $what invoke failed on $backend; restarting on CPU",
+                t,
+            )
+            return fallbackToCpu(t, input)
+        }
+    }
+
+    /** Close the accelerator engine, record the fallback and retry this input on CPU. */
+    private fun fallbackToCpu(cause: Throwable, input: InputData): FloatArray {
+        closeEngine()
+        backends.noteFallback(cause)
+        engine = openEngine(backends.plan)
+        firstVisionInvoke = true
+        return checkNotNull(engine) { "not prepared" }.computeEmbedding(listOf(input))
+    }
+
+    /**
+     * A previous accelerated invoke timed out. Wait a bounded moment for it (so a burst does not
+     * fail every item), then either recover to CPU or fail fast: a hang is never a silent stall.
+     */
+    private fun recoverIfSettled() {
+        val pending = abandoned ?: return
+        if (!pending.isDone) {
+            runCatching { pending.get(RECOVERY_WAIT_MILLIS, TimeUnit.MILLISECONDS) }
+        }
+        if (!pending.isDone) {
+            throw EmbeddingInvokeTimeout(
+                "accelerator invoke still running after its watchdog; waiting for CPU fallback"
+            )
+        }
+        abandoned = null
+        // Safe now: the native call has returned, so the engine can be closed.
+        closeEngine()
+        if (!releasePending) {
+            engine = openEngine(backends.plan)
+            firstVisionInvoke = true
+        }
+        releasePending = false
+    }
+
+    private fun invokeWatched(
+        current: EmbeddingEngineHandle,
+        input: InputData,
+        vision: Boolean,
+    ): FloatArray {
+        val timeout =
+            if (vision && firstVisionInvoke) FIRST_VISION_INVOKE_MILLIS else WARM_INVOKE_MILLIS
+        val lane =
+            invokeLane
+                ?: Executors.newSingleThreadExecutor { runnable ->
+                        Thread(runnable, "luma-ml-embed-watch").apply { isDaemon = true }
+                    }
+                    .also { invokeLane = it }
+        val task = lane.submit(Callable { current.computeEmbedding(listOf(input)) })
+        val value =
             try {
-                current.computeEmbedding(listOf(input))
-            } catch (t: Throwable) {
-                if (t is OutOfMemoryError) throw t
-                if (backend == ResolvedBackend.Cpu) throw t
-                val what = if (vision) "vision" else "text"
-                android.util.Log.w(
-                    "LumaBackend",
-                    "embedding $what invoke failed on $backend; restarting on CPU",
-                    t,
+                task.get(timeout, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                // Give a slow-but-finishing invoke a short grace so a normal result is not thrown
+                // away; only a real hang is abandoned.
+                val late =
+                    runCatching { task.get(INVOKE_GRACE_MILLIS, TimeUnit.MILLISECONDS) }.getOrNull()
+                if (late == null && !task.isDone) {
+                    abandoned = task
+                    val cause = EmbeddingInvokeTimeout("accelerator invoke exceeded $timeout ms")
+                    android.util.Log.w("LumaBackend", "embedding invoke watchdog: ${cause.message}")
+                    backends.noteFallback(cause)
+                    throw cause
+                }
+                // It returned inside the grace: the engine is safe to close and retry on CPU.
+                return fallbackToCpu(
+                    EmbeddingInvokeTimeout("accelerator invoke exceeded $timeout ms (late)"),
+                    input,
                 )
-                release()
-                backends.noteFallback(t)
-                engine = openEngine(backends.plan)
-                checkNotNull(engine) { "not prepared" }.computeEmbedding(listOf(input))
+            } catch (e: ExecutionException) {
+                throw e.cause ?: e
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IllegalStateException("embedding invoke interrupted", e)
+            }
+        if (vision) firstVisionInvoke = false
+        return value
+    }
+
+    // --- debug bake-off -------------------------------------------------------------------
+
+    /** One engine's run in the bake-off; [hung] means its handle must stay open. */
+    private class BakeOffPhase(
+        val vectors: List<app.luma.core.ml.api.Vector>,
+        val nanos: LongArray,
+        val initNanos: Long,
+        val hung: Boolean,
+        val error: String?,
+    )
+
+    /** Per-asset cosine plus both engines' timings. Arrays are indexed by the caller's asset list. */
+    internal class BakeOffReport(
+        val cosine: FloatArray,
+        val cpuNanos: LongArray,
+        val gpuNanos: LongArray,
+        val cpuInitNanos: Long,
+        val gpuInitNanos: Long,
+        val error: String? = null,
+    )
+
+    /**
+     * Debug-only bake-off: the same encoded images through a CPU engine and then a GPU engine,
+     * sequentially, one engine at a time (never two EmbeddingGemma engines). Closes the live engine
+     * first and restores it afterwards unless a GPU invoke hung. Never touches the vector index,
+     * the backend plan or the model version: it only measures.
+     */
+    internal fun bakeOff(images: List<ByteArray>, dims: Int): BakeOffReport {
+        if (images.isEmpty()) {
+            return BakeOffReport(FloatArray(0), LongArray(0), LongArray(0), 0, 0, "no assets")
+        }
+        var wasOpen = false
+        synchronized(lock) {
+            if (bakeOffActive) {
+                return BakeOffReport(FloatArray(0), LongArray(0), LongArray(0), 0, 0, "already running")
+            }
+            if (abandoned?.isDone == false) {
+                return BakeOffReport(
+                    FloatArray(0),
+                    LongArray(0),
+                    LongArray(0),
+                    0,
+                    0,
+                    "previous accelerator invoke still in flight",
+                )
+            }
+            bakeOffActive = true
+            abandoned = null
+            releasePending = false
+            wasOpen = engine != null
+            closeEngine()
+        }
+        var hung = false
+        try {
+            val cpu =
+                bakeOffPhase(
+                    BackendPlan(
+                        EmbeddingBackend.Cpu,
+                        ResolvedBackend.Cpu,
+                        ResolvedBackend.Cpu,
+                        "bake-off cpu",
+                    ),
+                    images,
+                    dims,
+                )
+            if (cpu.error != null || cpu.hung) {
+                hung = cpu.hung
+                return BakeOffReport(
+                    FloatArray(0),
+                    cpu.nanos,
+                    LongArray(0),
+                    cpu.initNanos,
+                    0,
+                    cpu.error,
+                )
+            }
+            val gpu =
+                bakeOffPhase(
+                    BackendPlan(
+                        EmbeddingBackend.Gpu,
+                        ResolvedBackend.Cpu,
+                        ResolvedBackend.Gpu,
+                        "bake-off gpu vision",
+                    ),
+                    images,
+                    dims,
+                )
+            if (gpu.error != null || gpu.hung) {
+                hung = gpu.hung
+                return BakeOffReport(
+                    FloatArray(0),
+                    cpu.nanos,
+                    gpu.nanos,
+                    cpu.initNanos,
+                    gpu.initNanos,
+                    gpu.error,
+                )
+            }
+            val n = minOf(cpu.vectors.size, gpu.vectors.size)
+            val cosine = FloatArray(n) { i ->
+                val a = cpu.vectors[i]
+                val b = gpu.vectors[i]
+                if (a.dims == 0 || b.dims == 0) 0f else a.dot(b)
+            }
+            return BakeOffReport(cosine, cpu.nanos, gpu.nanos, cpu.initNanos, gpu.initNanos)
+        } finally {
+            synchronized(lock) {
+                bakeOffActive = false
+                // Only restore an engine the residency lifecycle believed was open; opening one
+                // it never asked for would leak past the next stepDown (FileSlot tracks `opened`).
+                if (!hung && !releasePending && wasOpen) {
+                    engine = runCatching { openEngine(backends.plan) }.getOrNull()
+                    firstVisionInvoke = true
+                }
+                releasePending = false
             }
         }
+    }
+
+    private fun bakeOffPhase(
+        plan: BackendPlan,
+        images: List<ByteArray>,
+        dims: Int,
+    ): BakeOffPhase {
+        val started = System.nanoTime()
+        val handle =
+            try {
+                openEngine(plan)
+            } catch (t: Throwable) {
+                android.util.Log.w("LumaBackend", "bake-off ${plan.vision} open failed", t)
+                return BakeOffPhase(
+                    emptyList(),
+                    LongArray(images.size),
+                    0,
+                    false,
+                    "open failed: ${t.javaClass.simpleName}",
+                )
+            }
+        val init = System.nanoTime() - started
+        val worker =
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "luma-ml-bakeoff").apply { isDaemon = true }
+            }
+        val vectors = ArrayList<app.luma.core.ml.api.Vector>(images.size)
+        val nanos = LongArray(images.size)
+        var hung = false
+        try {
+            // Weight preparation and (on GPU) shader compilation land in the first invokes. Time
+            // them separately so a cold cache is not reported as inference cost.
+            if (images.isNotEmpty()) {
+                repeat(BAKEOFF_WARMUP_PASSES) { pass ->
+                    val warm =
+                        worker.submit(
+                            Callable { handle.computeEmbedding(listOf(InputData.Image(images[0]))) }
+                        )
+                    try {
+                        warm.get(BAKEOFF_WARMUP_MILLIS, TimeUnit.MILLISECONDS)
+                    } catch (e: TimeoutException) {
+                        hung = true
+                        android.util.Log.w(
+                            "LumaBackend",
+                            "bake-off ${plan.vision} warm-up $pass exceeded $BAKEOFF_WARMUP_MILLIS ms",
+                        )
+                        return BakeOffPhase(
+                            vectors,
+                            nanos,
+                            init,
+                            true,
+                            "warm-up timeout",
+                        )
+                    } catch (e: ExecutionException) {
+                        val cause = e.cause ?: e
+                        android.util.Log.w(
+                            "LumaBackend",
+                            "bake-off ${plan.vision} warm-up $pass failed",
+                            cause,
+                        )
+                        return BakeOffPhase(
+                            vectors,
+                            nanos,
+                            init,
+                            false,
+                            "warm-up failed: ${cause.javaClass.simpleName}",
+                        )
+                    }
+                }
+                android.util.Log.i(
+                    "LumaIndex",
+                    "bakeoff ${plan.vision} openMs=${init / 1_000_000} warmed=$BAKEOFF_WARMUP_PASSES",
+                )
+            }
+            images.forEachIndexed { i, bytes ->
+                val t0 = System.nanoTime()
+                val task =
+                    worker.submit(Callable { handle.computeEmbedding(listOf(InputData.Image(bytes))) })
+                val raw =
+                    try {
+                        task.get(BAKEOFF_INVOKE_MILLIS, TimeUnit.MILLISECONDS)
+                    } catch (e: TimeoutException) {
+                        // A hang is a failed measurement. Leave the engine alone: the native call
+                        // still owns it, so the caller must restart :ml before measuring again.
+                        hung = true
+                        android.util.Log.w(
+                            "LumaBackend",
+                            "bake-off ${plan.vision} asset $i exceeded $BAKEOFF_INVOKE_MILLIS ms",
+                        )
+                        return BakeOffPhase(
+                            vectors,
+                            nanos,
+                            init,
+                            true,
+                            "invoke timeout at asset $i",
+                        )
+                    } catch (e: ExecutionException) {
+                        val cause = e.cause ?: e
+                        android.util.Log.w("LumaBackend", "bake-off ${plan.vision} asset $i failed", cause)
+                        return BakeOffPhase(
+                            vectors,
+                            nanos,
+                            init,
+                            false,
+                            "invoke failed at asset $i: ${cause.javaClass.simpleName}",
+                        )
+                    }
+                nanos[i] = System.nanoTime() - t0
+                vectors += app.luma.core.ml.api.Vector.truncateNormalized(raw, dims)
+            }
+        } finally {
+            // Never interrupt a native invoke: shutdown() lets a running call finish.
+            worker.shutdown()
+            if (!hung) runCatching { handle.close() }
+        }
+        return BakeOffPhase(vectors, nanos, init, false, null)
+    }
 
     companion object {
         /** Task prefixes from the LiteRT-LM embedding guide; trim input before prefixing. */
         const val QUERY_PREFIX = "task: search query | text: "
         const val DOCUMENT_PREFIX = "task: search result | text: "
-    }
-}
 
-/**
- * YOLO26n LiteRT export: input [1,640,640,3] 0..1, end-to-end output [1,300,6]
- * (x1,y1,x2,y2,score,cls).
- */
-class Yolo26Detector(packs: ModelPackManager, private val gpu: Boolean = false) :
-    FileSlot(
-        SlotIds.Objects,
-        "yolo26n@fp16",
-        listOf(ModelCatalog.ObjectDetector),
-        packs,
-        Lane.CpuLittle,
-        24 * MB,
-        150 * MS,
-    ),
-    ObjectDetector {
-    override val inputSize: Int = 640
-    @Volatile private var runner: LiteRtRunner? = null
+        /** First image invoke includes vision-graph and shader setup. */
+        private const val FIRST_VISION_INVOKE_MILLIS = 20_000L
 
-    override fun open() {
-        runner = LiteRtRunner(file().absolutePath, gpu)
-    }
+        /** After the first image invoke (and for text). */
+        private const val WARM_INVOKE_MILLIS = 10_000L
 
-    override fun release() {
-        runner?.close()
-        runner = null
-    }
+        /** Extra time for a slow-but-finishing invoke before it is abandoned. */
+        private const val INVOKE_GRACE_MILLIS = 2_000L
 
-    override fun warmUp() {
-        detect(FloatArray(inputSize * inputSize * 3))
-    }
+        /** How long a later item waits for an abandoned invoke before failing fast. */
+        private const val RECOVERY_WAIT_MILLIS = 3_000L
 
-    override fun detect(rgb: FloatArray): List<RawBox> {
-        val out = checkNotNull(runner) { "not prepared" }.run(rgb)
-        val boxes = ArrayList<RawBox>()
-        val rows = out.size / 6
-        for (i in 0 until rows) {
-            val score = out[i * 6 + 4]
-            if (score < SCORE_THRESHOLD) continue
-            boxes +=
-                RawBox(
-                    out[i * 6],
-                    out[i * 6 + 1],
-                    out[i * 6 + 2],
-                    out[i * 6 + 3],
-                    score,
-                    out[i * 6 + 5].toInt(),
-                )
-        }
-        return boxes
-    }
+        /** Bake-off per-invoke ceiling: a hang is a failed measurement, not a retry. */
+        private const val BAKEOFF_INVOKE_MILLIS = 60_000L
 
-    companion object {
-        const val SCORE_THRESHOLD = 0.25f
+        /** Untimed warm-up passes (weight prep + shader compile) before measurement. */
+        private const val BAKEOFF_WARMUP_PASSES = 2
+
+        /** A cold first invoke may compile for minutes; that is setup, not inference. */
+        private const val BAKEOFF_WARMUP_MILLIS = 180_000L
+
+        /** How long a batch waits while the debug bake-off owns the model before retrying. */
+        private const val BAKEOFF_WAIT_MILLIS = 5_000L
     }
 }
 
@@ -269,7 +616,7 @@ class YuNetFaceDetector(packs: ModelPackManager) :
 class ArcFaceEmbedder(packs: ModelPackManager) :
     FileSlot(
         SlotIds.FaceEmbed,
-        "arcface-buffalo_s@0ff17518-bgr",
+        "arcface-buffalo_s@0ff17518-rgb",
         listOf(ModelCatalog.FaceEmbedder),
         packs,
         Lane.CpuLittle,

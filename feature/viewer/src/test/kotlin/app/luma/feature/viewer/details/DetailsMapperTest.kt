@@ -16,6 +16,7 @@ import app.luma.core.model.FileDetails
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.LocationDetails
 import app.luma.core.model.MediaDetails as CatalogDetails
+import app.luma.core.model.MediaItem
 import app.luma.core.model.MissingReason
 import app.luma.core.model.NormBox
 import app.luma.core.model.Person
@@ -126,6 +127,7 @@ class DetailsMapperTest {
         history: List<RecipeVersion> = emptyList(),
         objects: List<app.luma.core.model.ObjectLabel> = emptyList(),
         ocrText: String? = null,
+        item: MediaItem = this.item,
     ) =
         DetailsInputs(
             item = item,
@@ -269,6 +271,14 @@ class DetailsMapperTest {
     }
 
     @Test
+    fun videoWithoutIndexedFramesHasNoPeopleSection() {
+        // The People pass reads stills; a video is not "not indexed yet".
+        val video = map(inputs(item = SampleMedia.video(3)))
+        assertEquals(PeopleFacts.NotApplicable, video.people)
+        assertNull(copy.peoplePanel(video.people))
+    }
+
+    @Test
     fun uncheckedProvenanceNeverClaimsNone() {
         val d = map(inputs(provenance = Provenance.unchecked(item.id)))
         assertFalse(d.ai.checked)
@@ -366,7 +376,8 @@ class DetailsMapperTest {
     fun stepLabels() {
         assertEquals("Rotate 90°", stepLabel(EditNode.Rotate(1)))
         assertNull(stepLabel(EditNode.Rotate(0)))
-        assertEquals("Exposure -25", stepLabel(EditNode.Adjust(AdjustParam.Exposure, -0.25f)))
+        // Typographic minus (U+2212), matching the sheet's signed values.
+        assertEquals("Exposure −25", stepLabel(EditNode.Adjust(AdjustParam.Exposure, -0.25f)))
         assertEquals("Crop", stepLabel(EditNode.Crop(app.luma.core.model.NormRect.Full)))
     }
 

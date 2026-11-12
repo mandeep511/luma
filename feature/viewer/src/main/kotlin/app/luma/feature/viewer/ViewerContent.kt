@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -31,6 +33,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.flowWithLifecycle
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
@@ -291,8 +296,8 @@ fun ViewerContent(
             details.snapTo(1f)
         }
     }
-    // Immersive viewing: system bars follow the chrome.
-    ImmersiveSystemBars(hidden = !motion.chromeShown && motion.phase == ViewerPhase.Open)
+    // Immersive viewing: system bars follow the chrome, and their icons follow the viewer's theme.
+    ViewerSystemBars(hidden = !motion.chromeShown && motion.phase == ViewerPhase.Open)
 
     val detailsOpen = details.isOpen || paneOpen
     val detailsEngaged = details.isEngaged
@@ -381,8 +386,12 @@ fun ViewerContent(
                         true
                     }
                     Key.E -> {
-                        if (item != null && item.kind == MediaKind.Image)
-                            onNavigate(ViewerDestination.Editor(item.id))
+                        item?.let {
+                            when (it.kind) {
+                                MediaKind.Image -> onNavigate(ViewerDestination.Editor(it.id))
+                                MediaKind.Video -> onNavigate(ViewerDestination.VideoEditor(it.id))
+                            }
+                        }
                         true
                     }
                     Key.I -> {
@@ -487,9 +496,17 @@ fun ViewerContent(
                 val chromeAlpha = remember { { motion.chromeAlpha(details.value) } }
                 val context = LocalContext.current
                 val title = remember(current.id, current.sortTimeMillis) { formatTitle(current) }
-                val canEdit = current.kind == MediaKind.Image
+                // Images open the recipe editor; videos open the trim/mute/export editor.
+                val canEdit =
+                    current.kind == MediaKind.Image || current.kind == MediaKind.Video
                 val onShare = { share(context, current) }
-                val onEdit = { onNavigate(ViewerDestination.Editor(current.id)) }
+                val onEdit = {
+                    when (current.kind) {
+                        MediaKind.Video ->
+                            onNavigate(ViewerDestination.VideoEditor(current.id))
+                        else -> onNavigate(ViewerDestination.Editor(current.id))
+                    }
+                }
                 val onFavourite = {
                     haptics.perform(
                         view,
@@ -499,7 +516,13 @@ fun ViewerContent(
                 }
                 val videoControls: @Composable () -> Unit = {
                     if (current.kind == MediaKind.Video) {
-                        ViewerVideoControls(player, current, Modifier.fillMaxWidth())
+                        // Hidden chrome stops the rail's frame loop (and the 4 Hz time label).
+                        ViewerVideoControls(
+                            player,
+                            current,
+                            Modifier.fillMaxWidth(),
+                            visible = interactive,
+                        )
                     }
                 }
                 when (viewerLayout) {
@@ -594,14 +617,6 @@ fun ViewerContent(
                         )
                     }
                 }
-                LumaSnackbarHost(
-                    snackbar,
-                    Modifier.align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(
-                            bottom = if (viewerLayout == ViewerLayout.Portrait) 88.dp else 16.dp
-                        ),
-                )
             }
         }
 
@@ -634,6 +649,19 @@ fun ViewerContent(
                     moreOpen = false
                     openInfo()
                 },
+            )
+            // Above the details sheet, the pane and More, so an Undo from a details action is
+            // reachable for the shared host's full undo window
+            // (LumaDurations.SNACKBAR_UNDO_VISIBLE, stretched to the accessibility timeout); it
+            // still clears the navigation inset.
+            LumaSnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter)
+                    // Gesture handle as well as the bar: immersive viewing reports 0 for the bar.
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures)
+                    )
+                    .padding(bottom = if (viewerLayout == ViewerLayout.Portrait) 88.dp else 16.dp),
             )
         }
     }
@@ -929,24 +957,65 @@ private fun MoreSheet(
     }
 }
 
+/**
+ * Immersive viewing plus the viewer's own bar appearance.
+ *
+ * The viewer is dark by default (Umber night) whatever the app theme, so the status/navigation bar
+ * icons must be light while it is showing; a light app theme would otherwise leave dark icons on
+ * the black viewer. The appearance is applied only while the viewer entry is RESUMED and the values
+ * captured before the viewer touched them are restored on pause or dispose — so a pushed screen
+ * (Settings over the viewer) gets the app's own appearance back, and predictive back or
+ * drag-to-dismiss keeps the light icons until the close lands. This is viewer-local on purpose: no
+ * other screen inherits it.
+ */
 @Composable
-private fun ImmersiveSystemBars(hidden: Boolean) {
+private fun ViewerSystemBars(hidden: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    DisposableEffect(hidden) {
-        val window = (view.context as? Activity)?.window
-        if (window != null) {
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (hidden) controller.hide(WindowInsetsCompat.Type.systemBars())
-            else controller.show(WindowInsetsCompat.Type.systemBars())
+    val dark = LumaTheme.colors.isDark
+    val window = remember(view) { (view.context as? Activity)?.window }
+    val controller =
+        remember(window, view) { window?.let { WindowCompat.getInsetsController(it, view) } }
+    // Captured once, before the viewer changes anything, so exit restores the app's own appearance.
+    val previous = remember(controller) {
+        controller?.let { it.isAppearanceLightStatusBars to it.isAppearanceLightNavigationBars }
+    }
+    val resumed =
+        LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(
+            Lifecycle.State.RESUMED
+        )
+    // SideEffect re-applies when the viewer theme or lifecycle changes.
+    SideEffect {
+        val c = controller ?: return@SideEffect
+        if (resumed) {
+            c.isAppearanceLightStatusBars = !dark
+            c.isAppearanceLightNavigationBars = !dark
+        } else {
+            previous?.let { (status, navigation) ->
+                c.isAppearanceLightStatusBars = status
+                c.isAppearanceLightNavigationBars = navigation
+            }
+        }
+    }
+    DisposableEffect(controller) {
+        onDispose {
+            val c = controller ?: return@onDispose
+            previous?.let { (status, navigation) ->
+                c.isAppearanceLightStatusBars = status
+                c.isAppearanceLightNavigationBars = navigation
+            }
+            c.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    DisposableEffect(hidden, controller, resumed) {
+        val c = controller
+        if (c != null && resumed) {
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (hidden) c.hide(WindowInsetsCompat.Type.systemBars())
+            else c.show(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
-            if (hidden && window != null) {
-                WindowCompat.getInsetsController(window, view)
-                    .show(WindowInsetsCompat.Type.systemBars())
-            }
+            if (hidden && c != null && resumed) c.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }

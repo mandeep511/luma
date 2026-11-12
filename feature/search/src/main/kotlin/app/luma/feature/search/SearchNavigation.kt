@@ -14,6 +14,7 @@ import app.luma.feature.search.explore.ExploreContent
 import app.luma.feature.search.state.SearchEntry
 import app.luma.feature.search.ui.SearchContent
 import app.luma.feature.search.ui.SearchOrigin
+import app.luma.feature.search.ui.SearchSurface
 import app.luma.feature.search.ui.ThingsContent
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.serialization.Serializable
@@ -21,7 +22,7 @@ import kotlinx.serialization.Serializable
 /** AI Search from the dock's circle: empty query, field focused. */
 @Serializable data object SearchRoute : NavKey
 
-/** AI Search with a preset text query (Explore's Places, a Things label, "Try it"). */
+/** AI Search with a preset text query (a Things label, "Try it", a saved search). */
 @Serializable data class SearchQueryRoute(val text: String) : NavKey
 
 /**
@@ -69,6 +70,8 @@ data class FindSimilarRoute(
  * - [onImageQuery]: shows the image-query button; `:app` opens a picker and pushes
  *   [FindSimilarRoute].
  * - [origin]: the dock circle's bounds for the container transform; null fades in.
+ * - [onOpenSettings]: optional; enables the Coverage "Open Settings" action for a missing model
+ *   (the Documents host already passes it).
  */
 @Composable
 fun SearchScreen(
@@ -78,6 +81,7 @@ fun SearchScreen(
     onBack: (() -> Unit)? = null,
     onImageQuery: (() -> Unit)? = null,
     origin: SearchOrigin? = null,
+    onOpenSettings: (() -> Unit)? = null,
     viewModel: SearchViewModel = metroViewModel(),
 ) {
     val controller = viewModel.controller
@@ -90,16 +94,24 @@ fun SearchScreen(
         onImageQuery = onImageQuery,
         origin = origin,
         modifier = modifier,
+        onOpenSettings = onOpenSettings,
     )
 }
 
-/** AI Search for documents: every photo with real OCR text for its current revision. */
+/**
+ * The Documents space: every photo the document classifier labelled for its current revision.
+ *
+ * It is a browsing space, so the field does not steal focus or raise the keyboard on open. The
+ * empty state reads the Visual pass (documents come from image vectors, not OCR rows) and offers
+ * Coverage; [onOpenSettings] is optional wiring for the consent/model actions.
+ */
 @Composable
 fun DocumentsScreen(
     onOpenMedia: (MediaId) -> Unit,
     onBack: (() -> Unit)? = null,
     onImageQuery: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onOpenSettings: (() -> Unit)? = null,
     viewModel: SearchViewModel = metroViewModel(),
 ) {
     val controller = viewModel.controller
@@ -114,6 +126,9 @@ fun DocumentsScreen(
         onImageQuery = onImageQuery,
         origin = null,
         modifier = modifier,
+        autoFocus = false,
+        surface = SearchSurface.Documents,
+        onOpenSettings = onOpenSettings,
     )
 }
 
@@ -142,8 +157,10 @@ fun ThingsScreen(
 /**
  * Explore root (spec screen 05): pinned spaces, Edit, Add a space. [onOpenSpace] routes a space
  * (People → People, Wardrobe → Wardrobe, Collections → Folders' Collections, Documents →
- * [DocumentsRoute], Things → [ThingsRoute], Places → [SearchQueryRoute], LiveCollection → its
- * collection). [dock] is drawn above the list, like All's.
+ * [DocumentsRoute], Things → [ThingsRoute], LiveCollection → its collection). Places has catalog
+ * place names but no grouped browse view yet, so its card explains that instead of running a
+ * literal "Places" text query; [onOpenSearch] is optional wiring for its "Search by place name"
+ * action. [dock] is drawn above the list, like All's.
  */
 @Composable
 fun ExploreScreen(
@@ -153,6 +170,7 @@ fun ExploreScreen(
     viewModel: ExploreViewModel = metroViewModel(),
     onSetupSpace: (ExploreSpaceKind) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val controller = viewModel.controller
     LaunchedEffect(controller) { controller.start() }
@@ -164,5 +182,6 @@ fun ExploreScreen(
         dock = dock,
         onSetupSpace = onSetupSpace,
         onOpenSettings = onOpenSettings,
+        onOpenSearch = onOpenSearch,
     )
 }

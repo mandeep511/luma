@@ -29,9 +29,6 @@ import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.settings.PageBody
 import app.luma.feature.settings.SettingsController
-import app.luma.feature.settings.ui.CheckSequence
-import app.luma.feature.settings.ui.CheckSequenceState
-import app.luma.feature.settings.ui.CheckStatus
 import app.luma.feature.settings.ui.CommandRow
 import app.luma.feature.settings.ui.CustomRow
 import app.luma.feature.settings.ui.SecretTextField
@@ -51,7 +48,14 @@ internal val privacyRows: Map<String, CustomRow> =
         "privacy.diagnostics" to { d, c, a -> DiagnosticsLevelRow(d, c, a) },
         "privacy.export_file" to
             { d, c, a ->
-                CommandRow(d, c, a, onClick = { c.env.privacy.exportDiagnostics() })
+                CommandRow(
+                    d,
+                    c,
+                    a,
+                    onClick = { c.env.privacy.exportDiagnostics() },
+                    enabled = false,
+                    subtitleOverride = "Not available yet",
+                )
             },
         "privacy.delete_diagnostics" to
             { d, c, a ->
@@ -91,7 +95,7 @@ internal val privacyRows: Map<String, CustomRow> =
         "privacy.storage" to { _, c, _ -> StorageSummaryRow(c) },
         "collector.endpoint" to { d, c, _ -> CollectorEndpointRow(d, c) },
         "collector.headers" to { d, c, _ -> CollectorHeadersRow(d, c) },
-        "collector.test" to { d, c, _ -> CollectorTestRow(d, c) },
+        "collector.test" to { d, _, _ -> CollectorTestRow(d) },
         "collector.reset_id" to
             { d, c, a ->
                 CommandRow(
@@ -111,6 +115,8 @@ internal val privacyRows: Map<String, CustomRow> =
                             }
                         }
                     },
+                    enabled = false,
+                    subtitleOverride = "Not available yet",
                 )
             },
         "collector.remove" to
@@ -123,7 +129,8 @@ internal val privacyRows: Map<String, CustomRow> =
                         c.confirm(
                             title = "Stop sending and remove?",
                             body =
-                                "Gallery stops sending diagnostics and forgets the address and headers.",
+                                "Gallery forgets the address and headers. Nothing is sent from " +
+                                    "this phone until collector delivery is wired.",
                             confirmLabel = "Stop and remove",
                         ) {
                             c.removeCollector()
@@ -309,46 +316,8 @@ private fun CollectorHeadersRow(d: SettingDescriptor, c: SettingsController) {
 }
 
 @Composable
-private fun CollectorTestRow(d: SettingDescriptor, c: SettingsController) {
-    val endpoint by c.state(SettingKeys.CollectorEndpoint)
-    val check = remember {
-        CheckSequenceState(listOf("Reaching the collector", "Sending an empty batch", "Ready"))
-    }
-    SettingRow(
-        d.label,
-        staticSubtitle = "Nothing is sent before this passes.",
-        role = null,
-        below = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (check.passed != null || check.running) CheckSequence(check)
-                LumaButton(
-                    when (check.passed) {
-                        null -> "Test connection"
-                        true -> "Test again"
-                        false -> "Try again"
-                    },
-                    {
-                        c.scope.launch {
-                            check.reset()
-                            check.running = true
-                            check.steps[0].status = CheckStatus.Running
-                            val report = c.env.privacy.testCollector()
-                            report.steps.forEachIndexed { i, r ->
-                                val s = check.steps.getOrNull(i) ?: return@forEachIndexed
-                                if (r.status == CheckStatus.Pending) return@forEachIndexed
-                                s.status = r.status
-                                s.text = r.text
-                                s.detail = r.detail
-                            }
-                            check.running = false
-                            check.passed = report.passed
-                        }
-                    },
-                    style = LumaButtonStyle.Secondary,
-                    enabled = endpoint.isNotEmpty() && !check.running,
-                    loading = check.running,
-                )
-            }
-        },
-    )
+private fun CollectorTestRow(d: SettingDescriptor) {
+    // No collector probe is wired yet. The row says so instead of showing a button that can only
+    // ever fail or lie about the result.
+    SettingRow(d.label, staticSubtitle = "Not available yet", role = null)
 }

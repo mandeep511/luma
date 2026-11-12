@@ -9,7 +9,7 @@ the bytes for small non-LFS files). Nothing here is a device-performance claim.
 
 | Role | Model | Why |
 |---|---|---|
-| Objects | **RF-DETR Nano LiteRT** (Apache-2.0) | Only current, prebuilt, permissive COCO detector with a mobile split graph. 48.4 COCO mAP vs YOLO26n 40.3. No public prebuilt YOLO26n LiteRT exists. |
+| Objects | **RF-DETR Nano LiteRT** (Apache-2.0) | Highest-accuracy current mobile COCO choice: 48.4 COCO mAP vs YOLO26n 40.3, prebuilt split graph. A prebuilt YOLO26n LiteRT does exist (Arm), but it is smaller/faster rather than more accurate; it is an optional experiment, not the default. |
 | Text/OCR | **PP-OCRv6 Small LiteRT** (Apache-2.0) | Prebuilt and numerically validated, offline, one 18,710-token multi-script vocabulary, pinnable; fits the existing `media_text`/FTS path. |
 | People | **Keep YuNet + InsightFace buffalo_s ArcFace-512** | No mobile-size upgrade is both more accurate and cheaper to integrate; ArcFace already produces 512-D identities on aligned crops. |
 | Segmentation | **Keep EdgeTAM + BiRefNet_lite + MagicTouch** | Right size/quality point. MagicTouch is now pinnable. |
@@ -62,6 +62,14 @@ Revision `3e5c5c6367eca9ec18e5c49e4d6119f96f4b5ed6` in `litert-community/PP-OCRv
 - ArcFace `immich-app/buffalo_s@0ff17518…/recognition/model.onnx`, 13,616,099 B,
   `9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f` (InsightFace
   non-commercial; personal use accepted).
+
+  **Correction (11 November 2026):** the recognition graph expects **RGB** in [-1,1], not BGR.
+  InsightFace's ONNX reference calls `blobFromImages(..., swapRB=True)` with mean=std=127.5. The
+  app fed BGR (slot version `…-bgr`), which silently degraded identities: measured on 92 faces,
+  same-person cosine mean 0.514 / different 0.326, and at the 0.57 threshold only 34.3% of
+  same-person pairs passed while 5.7% of different-person pairs did. The pipeline now feeds RGB
+  (`…-rgb`) and re-embeds; the threshold must be recalibrated from the new distribution rather
+  than kept at 0.57.
 - EdgeTAM, BiRefNet_lite: already pinned in `ModelPacks.kt`.
 
 ### MagicTouch pin (cleanup)

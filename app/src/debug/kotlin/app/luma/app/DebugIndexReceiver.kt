@@ -68,7 +68,6 @@ class DebugIndexReceiver : BroadcastReceiver() {
                 Log.i("LumaIndex", "debug download pack=$pack")
             }
             ACTION_SET_AI -> {
-                val pending = goAsync()
                 app.onboardingScope.launch {
                     try {
                         val store = app.graph.settingsStore
@@ -96,25 +95,23 @@ class DebugIndexReceiver : BroadcastReceiver() {
                                 else FaceGroupingConsent.Declined
                             )
                         }
+                        // Planning walks the whole library over binder; it must never be awaited
+                        // inside a broadcast receiver (that ANR killed the process and the worker).
+                        Log.i("LumaIndex", "debug ai settings applied")
                         app.graph.mlGateway.enqueueLibraryIndex()
-                        Log.i("LumaIndex", "debug ai settings applied + plan enqueued")
+                        Log.i("LumaIndex", "debug plan enqueued")
                     } catch (t: Throwable) {
                         Log.e("LumaIndex", "debug ai settings failed", t)
-                    } finally {
-                        pending.finish()
                     }
                 }
             }
             ACTION_PLAN -> {
-                val pending = goAsync()
                 app.onboardingScope.launch {
                     try {
                         app.graph.mlGateway.enqueueLibraryIndex()
                         Log.i("LumaIndex", "debug library plan enqueued")
                     } catch (t: Throwable) {
                         Log.e("LumaIndex", "debug library plan failed", t)
-                    } finally {
-                        pending.finish()
                     }
                 }
             }

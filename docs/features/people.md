@@ -85,3 +85,27 @@ The fixture repository and FakePeopleIndexing no longer contribute production bi
 Validation: source wiring applied; awaiting first full assembleDebug and device checks. No performance targets are claimed as measured.
 
 ReviewModel waits for the initial people directory before publishing a candidate. This preserves a known suggested person's identity on the first actionable review emission rather than briefly treating a directory still loading as a new person.
+
+## Review and naming polish (11 November 2026)
+
+UI-only pass over the root, person, review and naming surfaces. No identity accuracy is claimed and no clustering threshold changed; the face-model channel-order and threshold recalibration work remains open in `core:ml` / `core:data`.
+
+| Change | File | Why |
+|---|---|---|
+| "Who is this?" review branch shows **Not a face** as its quiet action | `ui/Review.kt` | The old "No" opened a sheet whose other answers ("Choose a person", "Someone I don't know") were already the primary buttons. The one missing honest answer is now one tap away. Suggested matches keep **Not sure**. |
+| Person-page "No photos here yet" moved into the grid (full-span item after the header rows) | `ui/PersonDetail.kt` | A centred overlay could cover the "Who is this?" card, a "Same person?" hint or the review banner. In the grid it always flows below them. |
+| People search focuses its field on entry | `ui/PeopleRoot.kt` | Tapping Search now opens the keyboard with the field; Back still closes search and clears the query. |
+| Root review banner carries "One face at a time, with its photo" | `ui/PeopleRoot.kt` | The previously unused `people_review_supporting` string makes the Review task predictable before entering it. |
+| Whole-group merge commit survives leaving the root mid-glide | `ui/PeopleRoot.kt` | The 300 ms cover glide now commits inside `NonCancellable`, so opening Review (or any in-place page) immediately after Merge cannot drop the merge before it is sent. The command still runs on the ViewModel scope like every other correction, so popping the whole People entry is unchanged. The motion itself is unchanged. |
+
+Copy stays honest about scanning versus understanding: `people_clustering_prefix` ("Grouping faces"), `people_clustering_first_body` ("The first groups appear after a few hundred photos"), `people_none_body` (the 3-photo visibility gate) and the paused prefix describe the face pass only. The empty state offers **Name a face** and **People settings** (see the wiring gap below); the faces-off gate keeps **Turn on face groups** and **Not now** for a first answer. Hidden people are reached from the overflow (with their count as supporting text), and the hidden list's own empty state explains that hidden people keep names and photos.
+
+Stable keys are unchanged (`PersonCard.key`, media id, `"s" + suggestion key`, plus the new `"empty"` item). Nothing new reads state in composition that did not already.
+
+Not changed here, and why:
+- **"Name a face" is a no-op in the shipped app.** `PeopleScreen(onNameAFace)` still defaults to `{}` and `:app`'s `PeopleRoute` entry does not pass it, so the empty state's primary button does nothing. The fix is app wiring (open the catalog photo picker, then push `PeopleTagRoute(mediaId)`); it is outside this change's file ownership. The `TagFaceScreen` destination and `PeopleTagRoute` already exist and are correct.
+- **Automatic duplicate merges have no UI signal.** `core:data`'s `DuplicatePersonMerger` folds duplicate people itself; the repository exposes no merge event or undo token for it, so People cannot honestly say "Gallery merged two groups". A repository-level event (and an undoable token) would be needed; this UI does not fabricate one.
+- Merge hints still come only from `observeReviewQueue` (unnamed look-alike groups). The repository has no separate "possible duplicate person" flow.
+- Manual tagging (`ui/TagFace.kt`) is drag-and-resize only; it needs an accessible move/resize alternative, which is a follow-up rather than a copy fix.
+
+Tests: `PeopleScreenshotTest` gains `people_review_new_face_*` (light/dark), which composes the no-suggestion review branch. Existing `PeopleFlowsTest` and `NameRulesTest` are unchanged. Device walk still needed for: merge glide + Undo, search focus/keyboard, hidden/unhide, and both themes on a real IME.

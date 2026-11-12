@@ -5,12 +5,14 @@
 For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). Read [docs/start-here.md](docs/start-here.md), [project state](docs/project-state.md), [roadmap](docs/roadmap.md), [workflow](docs/development/workflow.md) and the quality standard below before work. The repo must be sufficient to continue without chat or ignored runtime files.
 
 **App implementation is ACTIVE again as of 11 November 2026.** The user resumed feature work on a
-Pixel 11 Pro; the first device-qualified pass is recorded in
+Pixel 11 Pro and then a Pixel 9; the device-qualified passes are recorded in
 [docs/development/session-2026-11-11.md](docs/development/session-2026-11-11.md). Current source is
-`HEAD 9c92389` plus a large in-progress session change set; freeze, compile, review and commit before
-starting new features. The baseline and bounded features are committed through `9c92389`; full tests,
-lint, the complete index, result relevance, GPU/AI Core, progress UX and model management remain open.
-The 10 November documentation pause and its stale-log cleanup are historical.
+`HEAD 2e02172` plus a large uncommitted change set (trash/selection, Viewer open fix, video editor,
+documents v4, People merge fix, ArcFace RGB, background-indexing and GPU plumbing); freeze, compile,
+review and commit before starting new features. The baseline and bounded features are committed
+through `2e02172`; full tests, lint, the complete index, result relevance, GPU parity, the
+background-freeze fix and the multi-device APK remain open. The 10 November documentation pause and
+its stale-log cleanup are historical.
 
 ## Required craftsmanship standard
 
@@ -31,7 +33,7 @@ Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded ima
 Product name: Gallery. Internal codename/package prefix: Luma (app.luma.*); applicationId app.luma.gallery.
 
 Status: integration is active again after the 10 November pause. The saved integration baseline and
-bounded features are committed through `9c92389`; the 11 November session added a large uncommitted
+bounded features are committed through `2e02172`; the 11 November session added a large uncommitted
 set. Read [project state](docs/project-state.md), [session record](docs/development/session-2026-11-11.md),
 [verification ledger](docs/development/verification-ledger.md) and [roadmap](docs/roadmap.md) for
 verified scope, remaining work and the next handoff. Windows setup: [docs/development/windows.md](docs/development/windows.md).

@@ -234,7 +234,10 @@ fun SpendBlock(c: SettingsController) {
         if (capValue != null) {
             Spacer(Modifier.height(8.dp))
             LumaLinearProgress(
-                progress = { if (capValue <= 0) 0f else spent.value.toFloat() / capValue },
+                progress = {
+                    val cents = spent.value
+                    if (capValue <= 0 || cents == null) 0f else cents.toFloat() / capValue
+                },
                 height = 6.dp,
                 contentDescription = "Spent this month",
             )
@@ -244,10 +247,11 @@ fun SpendBlock(c: SettingsController) {
 }
 
 @Composable
-private fun SpentCaption(spent: kotlinx.coroutines.flow.StateFlow<Int>, reset: String) {
+private fun SpentCaption(spent: kotlinx.coroutines.flow.StateFlow<Int?>, reset: String) {
     val cents by spent.collectAsState()
     LumaText(
-        "${SettingsCopy.money(cents)} spent this month · resets $reset · counted on this phone",
+        cents?.let { "${SettingsCopy.money(it)} spent this month · resets $reset · counted on this phone" }
+            ?: "Spend isn't available yet on this phone.",
         Modifier.padding(top = 8.dp),
         style = LumaTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
         color = LumaTheme.colors.contentSecondary,

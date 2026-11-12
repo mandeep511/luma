@@ -45,7 +45,7 @@ kotlinxSerialization = "1.11.0"
 # Images / ML
 coil = "3.6.3"
 litert = "2.3.0"
-litertlm = "0.18.0"
+litertlm = "0.19.1"
 mediapipeTasks = "1.1.0"
 onnxruntime = "1.31.0"
 tink = "1.23.0"

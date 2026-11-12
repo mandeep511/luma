@@ -5,13 +5,17 @@ Integration checklist. The developer doc is [docs/features/search.md](../../docs
 ## Routes (`app/navigation/LumaNavDisplay.kt`)
 | Route | Screen call |
 |---|---|
-| `SearchRoute` (unchanged object) | `SearchScreen(onOpenMedia = openMedia, onBack = { backStack.removeLastOrNull() }, onImageQuery = …, origin = circleBounds)` |
+| `SearchRoute` (unchanged object) | `SearchScreen(onOpenMedia = openMedia, onBack = { backStack.removeLastOrNull() }, onImageQuery = …, origin = circleBounds, onOpenSettings = { backStack.openRootSettings(SearchRoute, "Search") })` |
 | `SearchQueryRoute(text)` | `SearchScreen(onOpenMedia, entry = SearchEntry.Text(key.text), onBack = …)` |
 | `FindSimilarRoute(mediaId, l, t, r, b)` | `SearchScreen(onOpenMedia, entry = key.entry, onBack = …)` |
-| `ExploreRoute` | `ExploreScreen(onOpenSpace = …, dock = { RootDock(2, selectRoot, openSearch) })` |
+| `DocumentsRoute` | `DocumentsScreen(onOpenMedia = openMedia, onBack = …, onImageQuery = …, onOpenSettings = …)` |
+| `ExploreRoute` | `ExploreScreen(onOpenSpace = …, dock = { RootDock(2, selectRoot, openSearch) }, onOpenSearch = { backStack.add(SearchRoute) })` |
 
 - `selectRoot(2)`: same as Folders: pop to All, push `ExploreRoute` if it isn't on top.
-- `onOpenSpace(space)`: People → `PeopleRoute`; Wardrobe → `WardrobeRoute`; Collections → Folders' Collections; LiveCollection → its collection (`space.collectionId`); Documents / Things / Places / Cleanup → `SearchQueryRoute(space.title)` until they get their own screens.
+- `onOpenSpace(space)`: People → `PeopleRoute`; Wardrobe → `WardrobeRoute`; Collections → Folders' Collections; LiveCollection → its collection (`space.collectionId`); Documents → `DocumentsRoute`; Things → `ThingsRoute`.
+- `onSetupSpace(kind)` is only called for `SpaceEntry.Setup` kinds (People, Wardrobe, Collections). "Add a space" adds Documents/Things and immediately calls `onOpenSpace` with a descriptor that has no count or previews; a zero count must never route to Settings. Places/Cleanup are add-only.
+- Places never calls `onOpenSpace`: `spaceTap(Places)` opens the explanation sheet. Pass `onOpenSearch = { backStack.add(SearchRoute) }` to enable its "Search by place name" action. Delete the old `else -> SearchQueryRoute(space.title)` fallback so no future kind regresses to a literal title query.
+- `DocumentsScreen`'s `onOpenSettings` enables its consent/model action and the Coverage "Open Settings" action. `SearchScreen` also accepts `onOpenSettings` for the same Coverage action; it is currently unwired in `:app` (the fixed "Model not downloaded" copy appears without it).
 - Passing `onBack` makes Search own Back: it unwinds reformulation / find-similar history first, then plays the close morph, then calls `onBack`. Without it, NavDisplay pops at once (no close morph).
 
 ## Container transform (motion.md §e)

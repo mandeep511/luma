@@ -138,6 +138,71 @@ FGS, and is removed on return/pause/end. Device evidence: `EmbedImage done 819..
 notification `829 of 13,779 · Continues while you're away.` The accelerator resolver is present but
 the persisted default is CPU because GPU text declared support without real progress.
 
+### Silent stop: why background indexing froze at a count (11 November 2026, Pixel 9)
+
+The queue did not stall in inference; the **window ended early**. `IndexWorker` waited for
+`BulkPhase.Complete | Idle | Paused` and returned `Result.success()`. A just-connected runtime
+publishes `Idle` (or `Complete` when its coverage total is still 0) before it claims anything, so
+the worker exited in milliseconds, cancelled the `understanding` notification, and WorkManager had
+nothing left to run — with 16,460 images still queued. The ledger proved it: two `IndexWorker`
+WorkSpecs `SUCCEEDED`, one `embed.image` row leased and expired, and the catalog frozen at four
+vectors while `EmbedImage invoke` kept logging.
+
+Two more issues compounded it:
+
+- `CoreMlGateway` armed WorkManager **after** `enqueueLibraryIndex()`. Planning walks the whole
+  library over binder (~90 pages), so a slow or frozen `:ml` process could prevent scheduling
+  entirely. Scheduling now happens first and the plan is bounded by a 60 s timeout.
+- The battery/fresh windows used default exponential backoff. Every IndexWorker enqueue now uses
+  `LINEAR, 30 s`.
+
+`IndexWorker` now ends a window only when `RuntimeState.bulkRemaining == 0` after a 20 s cold-start
+grace (plus `Paused`, or `Waiting` for a non-`DeviceInUse` reason, which earns a `retry`). Exhausting
+the ~10 min window with work left also returns `retry`, so a charging device keeps making progress
+across backoff cycles. `IndexWindowSettleTest` pins the old failure: pending work never settles,
+even when the phase reads `Complete`.
+
+### Android froze the `:ml` process (11 November 2026, Pixel 9)
+
+Two system behaviours explain the remaining stalls, and neither is an inference bug:
+
+- **Cached-app freezer.** With the app hidden, `dumpsys activity processes` showed the `:ml`
+  process `isFrozen=true` while an embedding was in flight: 0 % CPU, all 46 threads asleep, and
+  the invoke completed only when Gallery was brought to the foreground. A WorkManager job in the
+  app process does not unfreeze a separate service process on this build.
+- **Binder-traffic kill.** The exit record said
+  `EXCESSIVE RESOURCE USAGE / EXCESSIVE CPU USAGE — excessive binder traffic during cached`.
+  Four result streams (vectors, OCR, objects, faces) polled the runtime once a second for the whole
+  background session. `AnalysisPaging` now backs off to 15 s when idle and `imageVectorUpdates`
+  to 10 s, with 150 ms between drained pages.
+
+Consequence: background indexing needs a foreground service for the duration of a bulk window
+(promoting the existing quiet progress notification), or the platform will freeze the work no
+matter what WorkManager reports.
+
+**Implemented 12 November 2026.** `IndexingForegroundService` (app process, `dataSync`) is started
+from `MainActivity.onPause` — the last moment the app is still foreground, so an FGS start is legal
+on Android 12+ — and stopped from `onResume` and when the worker returns success. It does no work;
+it keeps the UID out of the cached-process freezer so the bound `:ml` service stays runnable.
+Device evidence: after the change the `:ml` process reports `prcp` (perceptible) instead of
+`cch-empty`, and `EmbedImage invoke` continues while Gallery is hidden. Two related fixes:
+
+- The whole-library plan is sent in 512-item pages with a 150 ms pause (`CoreMlGateway`), because
+  Android also killed the app for "excessive binder traffic during cached" when ~92 pages went out
+  as one burst.
+- A closed engine (`IllegalStateException("not prepared")`) now releases the batch instead of
+  failing the rows: a residency step-down or the debug bake-off had permanently marked 200 images
+  Failed. Transient engine state is never a bad image.
+
+The expedited-work flag tried first was wrong and crashed the app on launch: WorkManager rejects
+any constraint other than network/storage on expedited work, and this window requires charging.
+
+GPU acceleration of the vision encoder is implemented behind `EmbeddingBackend.Auto`
+(`EmbeddingBackend.kt` now keeps the encoder and adapter declarations apart, so a CPU-only 11.8 KB
+adapter cannot veto the GPU-capable 5.2 MB encoder). Default remains CPU until the CPU-vs-GPU
+bake-off passes its parity gate; see
+[gpu-embedding-2026-11-11.md](../development/gpu-embedding-2026-11-11.md).
+
 ## AI results on device (late 11 November 2026)
 
 The runtime half of OCR, objects, people and model management is committed (`e1ad1f2`) and the

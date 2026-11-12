@@ -81,8 +81,7 @@ private fun PreferRemoteRow(d: SettingDescriptor, c: SettingsController, arg: St
         SettingRow(
             d.label,
             staticSubtitle =
-                "This phone can't make previews itself (needs 12 GB of memory), so online " +
-                    "providers are used.",
+                "On-device previews aren't available yet, so online providers are used.",
             enabled = false,
             role = Role.Switch,
             trailing = { LumaSwitch(checked = true, onCheckedChange = null, enabled = false) },

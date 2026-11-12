@@ -33,7 +33,7 @@ class ViewerPhotoScreenshotTest {
     private val portrait: MediaItem = SampleMedia.photo(1, width = 636, height = 930)
     private val landscape: MediaItem = SampleMedia.photo(2, width = 930, height = 636)
 
-    /** Thumbnail present, preview never lands: the soft placeholder state. */
+    /** Thumbnail present, preview never lands: the square placeholder state (no fabricated bands). */
     private class ThumbOnly(private val real: ViewerImageLoader) : ViewerImageLoader {
         override fun peekThumbnail(item: MediaItem): Bitmap? = real.peekThumbnail(item)
 

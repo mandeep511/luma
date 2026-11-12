@@ -302,6 +302,18 @@ class DetailsCopyTest {
     }
 
     @Test
+    fun peoplePanelSaysScannedNotUnderstood() {
+        // The People panel reports the face scan; "understood" belongs to the visual index only.
+        val indexing = copy.peoplePanel(PeopleFacts.NotIndexed(4_200, 8_240))!!
+        assertTrue(indexing.contains("scanned for people"))
+        assertFalse(indexing.contains("understood"))
+        val remote = copy.peoplePanel(PeopleFacts.AwaitingOriginal)!!
+        assertFalse(remote.contains("understood"))
+        // A video without indexed frames has no panel at all.
+        assertNull(copy.peoplePanel(PeopleFacts.NotApplicable))
+    }
+
+    @Test
     fun rowSummaries() {
         assertEquals(
             "4 shots from the same minute. 1 exact copy in Downloads",

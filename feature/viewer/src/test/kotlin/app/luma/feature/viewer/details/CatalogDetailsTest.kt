@@ -55,6 +55,13 @@ class CatalogDetailsTest {
     }
 
     @Test
+    fun videoHasNoPeopleSectionBeforeDetailsLoad() {
+        val d = catalogDetails(SampleMedia.video(3), ist, today)
+        assertEquals(PeopleFacts.NotApplicable, d.people)
+        assertNull(copy.peoplePanel(d.people))
+    }
+
+    @Test
     fun unknownDateHasNoDate() {
         val item = SampleMedia.hero.copy(dateSource = DateSource.Unknown)
         assertNull(catalogDetails(item, ist, today).date)

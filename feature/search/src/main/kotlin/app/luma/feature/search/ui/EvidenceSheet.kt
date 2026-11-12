@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -54,6 +57,15 @@ import app.luma.feature.search.state.SearchController
 @Composable
 internal fun EvidenceSheet(controller: SearchController, actions: ResultActions) {
     val current = controller.evidence
+    // A long press on a result must not leave the search keyboard over the evidence.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    LaunchedEffect(current) {
+        if (current != null) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
     // Plain holder (not state): keeps the last hit drawn while the sheet animates out.
     val last = remember { arrayOfNulls<SearchHit>(1) }
     if (current != null) last[0] = current

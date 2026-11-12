@@ -201,6 +201,12 @@ sealed interface PeopleFacts {
 
     /** Analysis state not known to this source yet (catalog-only details). */
     data object Pending : PeopleFacts
+
+    /**
+     * Not a kind of item Gallery face-scans (a video without indexed frames). The sheet omits the
+     * section entirely rather than claiming a scan has not reached it yet.
+     */
+    data object NotApplicable : PeopleFacts
 }
 
 enum class SensitiveKind {

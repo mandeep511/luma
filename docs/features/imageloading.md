@@ -64,7 +64,7 @@ node detach ─► scope cancelled ─► waiter released ─► queued work rem
 |---|---|
 | No Coil for thumbnails | No priority lanes or reserved visible slot, and string/extras cache keys allocate per lookup. The work here is only loadThumbnail + crop + cache. Coil stays a candidate for the viewer (full-size, animated, region). |
 | HARDWARE display bitmaps | Upload happens off the RenderThread, and pixels live in graphics memory rather than the app heap. |
-| Crop to an exact square at decode | The cache holds no pixels that are never shown. |
+| Crop to an exact square at decode | The cache holds no pixels that are never shown. Consumers that need the full frame (the viewer's develop) draw the square at its true crop and let the preview add the edges; they never stretch the square to fill. |
 | 32px size buckets | Neighbouring cell sizes share entries; a 3-column cell (about 340px) never pays for 512px. |
 | Write-behind disk cache, bounded | Encoding never delays a visible cell, and long flings don't pin scratch bitmaps. |
 | Revision in the key | Edits and changed bytes produce new keys; nothing needs purging. |
@@ -85,6 +85,9 @@ node detach ─► scope cancelled ─► waiter released ─► queued work rem
 - **Bulk warming** (AI preprocessing). Call `prefetch` with `LoadPriority.Bulk`; it pauses automatically during interaction.
 - **Fit / non-square mode.** Add a separate decode path (no crop) and key it, for example via `recipeHash` or a new key field.
 - **Viewer.** Reuse `peek` for the tap frame. Full-size and region decodes belong behind a separate interface.
+  The viewer draws the peeked square as its true centre crop (the centred square of the fitted box),
+  so the bands outside it stay canvas until the screen preview lands; a full-frame placeholder would
+  need the non-square path above.
 
 ## 7. Gotchas and TODOs
 

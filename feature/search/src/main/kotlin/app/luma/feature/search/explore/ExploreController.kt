@@ -73,6 +73,68 @@ internal sealed interface ExploreRow {
 }
 
 /**
+ * What a space card does when tapped. Places has real catalog place names but no grouped browse
+ * view, so it explains the missing grouping instead of running a literal text query for "Places".
+ */
+@Immutable
+internal enum class SpaceTap {
+    Open,
+    ExplainPlaces,
+}
+
+internal fun spaceTap(kind: ExploreSpaceKind): SpaceTap =
+    if (kind == ExploreSpaceKind.Places) SpaceTap.ExplainPlaces else SpaceTap.Open
+
+/**
+ * What "Add a space" does for a kind. People, Wardrobe and Collections need their own setup or
+ * consent task before a space can exist; Documents and Things already have a real screen whose
+ * empty state is the honest destination. A zero count must never hijack a card to Settings: the
+ * emulator walk (12 November 2026) showed Documents opening "AI & search" instead of the Documents
+ * space, which hid the honest empty state that already existed.
+ */
+internal enum class SpaceEntry {
+    /** Opens the owning setup/consent task; nothing is added yet. */
+    Setup,
+
+    /** Adds the space, then opens its own screen (which may be empty). */
+    AddAndOpen,
+
+    /** Adds the space and leaves the user on Explore (Places, Cleanup, saved searches). */
+    AddOnly,
+}
+
+internal fun spaceEntry(kind: ExploreSpaceKind): SpaceEntry =
+    when (kind) {
+        ExploreSpaceKind.People,
+        ExploreSpaceKind.Wardrobe,
+        ExploreSpaceKind.Collections -> SpaceEntry.Setup
+        ExploreSpaceKind.Documents,
+        ExploreSpaceKind.Things -> SpaceEntry.AddAndOpen
+        ExploreSpaceKind.Places,
+        ExploreSpaceKind.Cleanup,
+        ExploreSpaceKind.LiveCollection -> SpaceEntry.AddOnly
+    }
+
+/**
+ * A route descriptor for a space that is not in the list yet (zero results are filtered out of
+ * Explore until they have content). It carries no invented count or previews; the host only needs
+ * the kind to choose the destination.
+ */
+internal fun spaceRoute(kind: ExploreSpaceKind, title: String): ExploreSpace =
+    ExploreSpace(
+        id = SpaceId(kind.name.lowercase()),
+        kind = kind,
+        title = title,
+        subtitle = null,
+        pinned = false,
+        order = 0,
+        previewMediaIds = emptyList(),
+        previewPeople = emptyList(),
+        count = null,
+        collectionId = null,
+    )
+
+/**
  * Explore's state: spaces (pinned first, by order), the kinds "Add a space" offers, edit mode, and
  * resolved preview refs. Writes happen on [scope]'s (main) dispatcher; repositories are main-safe.
  */
@@ -100,6 +162,10 @@ class ExploreController(
         private set
 
     var addSheetOpen: Boolean by mutableStateOf(false)
+
+    /** The space whose explanation sheet is open (Places today), or null. */
+    var explaining: ExploreSpace? by mutableStateOf(null)
+        private set
 
     /** Resolved thumbnails for preview ids; grows as spaces change, never re-resolves. */
     var refs: Map<MediaId, PreviewRef> by mutableStateOf(emptyMap())
@@ -143,6 +209,15 @@ class ExploreController(
         editing = !editing
     }
 
+    /** Opens the honest explanation for a space that has no browse view yet. */
+    fun explain(space: ExploreSpace) {
+        explaining = space
+    }
+
+    fun dismissExplanation() {
+        explaining = null
+    }
+
     fun setPinned(id: SpaceId, pinned: Boolean) {
         scope.launch { repository.setPinned(id, pinned) }
     }
@@ -156,22 +231,30 @@ class ExploreController(
         scope.launch { repository.addSpace(kind) }
     }
 
-    /** Empty spaces lead to their actual setup task; populated kinds are added normally. */
-    fun chooseSpace(kind: ExploreSpaceKind, onSetup: (ExploreSpaceKind) -> Unit) {
+    /**
+     * Adds a space, or opens the task that makes it possible. A kind whose own screen exists is
+     * added and opened even when its count is zero, so its empty state is the destination; only
+     * kinds that need consent/setup open [onSetup] instead. [onOpen] receives a descriptor with no
+     * invented counts or previews.
+     */
+    fun chooseSpace(
+        kind: ExploreSpaceKind,
+        onSetup: (ExploreSpaceKind) -> Unit,
+        onOpen: (ExploreSpaceKind) -> Unit = {},
+    ) {
         addSheetOpen = false
-        if (kind in SETUP_KINDS && spaces.none { it.kind == kind }) onSetup(kind)
-        else add(kind)
-    }
-
-    private companion object {
-        val SETUP_KINDS =
-            setOf(
-                ExploreSpaceKind.People,
-                ExploreSpaceKind.Wardrobe,
-                ExploreSpaceKind.Documents,
-                ExploreSpaceKind.Things,
-                ExploreSpaceKind.Collections,
-            )
+        if (spaces.any { it.kind == kind }) {
+            onOpen(kind)
+            return
+        }
+        when (spaceEntry(kind)) {
+            SpaceEntry.Setup -> onSetup(kind)
+            SpaceEntry.AddAndOpen -> {
+                add(kind)
+                onOpen(kind)
+            }
+            SpaceEntry.AddOnly -> add(kind)
+        }
     }
 
     /** Moves a pinned space one place up or down among the pinned ones. */

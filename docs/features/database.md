@@ -8,9 +8,9 @@ keep the derived summaries exact, so no read ever scans the library.
 ## 2. Entry points
 | Symbol | File |
 |---|---|
-| `LumaDatabase` (v2), `DatabaseProviders` (Metro) | `LumaDatabase.kt` |
+| `LumaDatabase` (v4), `DatabaseProviders` (Metro) | `LumaDatabase.kt` |
 | `LumaDatabase.configure(builder)`: driver, migrations, triggers; **every builder uses it** | `LumaDatabase.kt` |
-| `Migrations.MIGRATION_1_2` | `Migrations.kt` |
+| `Migrations.MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4` | `Migrations.kt` |
 | `CatalogTriggers` | `CatalogTriggers.kt` |
 | DAOs: `MediaDao`, `SourceDao`, `FolderDao`, `LibraryDao`, `DetailsDao`, `SearchDao`, `PeopleDao`, `WardrobeDao` | `dao/` |
 | `TimelineSql` (raw keyset/seek statements for All) | `dao/TimelineSql.kt` |
@@ -23,7 +23,7 @@ Tables by area (entities in `model/`):
 | Catalog | `media`, `sources`, `date_buckets`, `folders`, `folder_prefs`, `media_fts` (FTS5) |
 | Library | `collections`, `collection_members`, `favorites`, `trash`, `move_ops`, `move_items` |
 | Details | `media_metadata` (EXIF cache per revision), `media_overrides`, `edit_recipes`, `ai_provenance`, `generated_renders` |
-| Search | `media_text` (OCR, stamped with the source revision), `media_objects` (COCO labels per revision), `media_vectors`, `vector_spaces`, `search_recent`, `explore_spaces`, `kv_state` |
+| Search | `media_text` (OCR, stamped with the source revision), `media_objects` (COCO labels per revision), `media_documents` (semantic paper labels per revision), `media_vectors`, `vector_spaces`, `search_recent`, `explore_spaces`, `kv_state` |
 | People | `persons`, `faces`, `face_clusters`, `face_constraints` |
 | Wardrobe | `cutouts`, `wardrobe_items`, `wardrobe_views`, `garment_observations`, `wardrobe_scans`, `outfits`, `outfit_pieces`, `outfit_previews`, `reference_photos` |
 
@@ -83,10 +83,10 @@ collection_members INSERT/DELETE ─▶ collections.item_count
 Convention plugin `luma.android.room` (KSP Room compiler, schema dir `core/database/schemas`).
 
 ## 8. Gotchas & TODOs
-- `1.json` and `2.json` were exported by the Room compiler. `3.json` (object labels, OCR revision)
-  was written by hand because the runtime change landed without a build: its entity/index DDL is
-  authoritative and matches `Migrations.MIGRATION_2_3`; the compiler rewrites the file (including
-  the identity hash) on the next build. Run `CatalogMigrationTest` against it before shipping.
+- `1.json`–`3.json` are historical exports; `4.json` (semantic document labels) is compiler
+  generated and matches `Migrations.MIGRATION_3_4`. `media_analysis_revision` deletes text, objects
+  and document labels in the same transaction, so old contents never answer after a file change.
+  Run `CatalogMigrationTest` against every migration before shipping.
 - Room `@Update` rewrites every column. That fires `UPDATE OF` triggers, so every trigger has
   a `WHEN` that tests real changes.
 - `kv_state.key` and `cutouts.key` are keywords; quote them with backticks in SQL.

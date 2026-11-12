@@ -39,23 +39,42 @@ internal object AnalysisPaging {
     /** Quiet polling cadence; analysis results are bulk, never a gesture path. */
     const val POLL_MS: Long = 1_000L
 
+    /**
+     * Idle backoff ceiling. Android killed the app for "excessive binder traffic during cached"
+     * when three streams each polled the ML service once a second for the whole background session.
+     */
+    const val MAX_IDLE_MS: Long = 15_000L
+
+    /** While Gallery is hidden the collectors sleep; ingestion resumes on return. */
+    const val HIDDEN_POLL_MS: Long = 15_000L
+
     /** Pages handled per cycle before yielding, so a backlog cannot monopolise the collector. */
     const val MAX_PAGES_PER_CYCLE: Int = 8
 
     fun ocr(source: suspend (AnalysisCursor) -> OcrPage?): Flow<List<OcrUpdate>> = flow {
         var cursor = AnalysisCursor.Start
+        var idleMs = POLL_MS
         while (currentCoroutineContext().isActive) {
+            if (!app.luma.core.model.AppVisibility.visible) {
+                delay(HIDDEN_POLL_MS)
+                continue
+            }
             var pages = 0
+            var progressed = false
             while (pages < MAX_PAGES_PER_CYCLE && currentCoroutineContext().isActive) {
                 val page = ask { source(cursor) } ?: break
                 val records = page.records.mapNotNull(::ocrUpdate)
-                if (records.isNotEmpty()) emit(records)
+                if (records.isNotEmpty()) {
+                    emit(records)
+                    progressed = true
+                }
                 if (!page.cursor.isAfter(cursor)) break
                 cursor = page.cursor
                 pages++
                 yield()
             }
-            delay(POLL_MS)
+            idleMs = if (progressed) POLL_MS else (idleMs * 2).coerceAtMost(MAX_IDLE_MS)
+            delay(idleMs)
         }
     }
         .flowOn(Dispatchers.IO)
@@ -63,18 +82,28 @@ internal object AnalysisPaging {
 
     fun objects(source: suspend (AnalysisCursor) -> ObjectPage?): Flow<List<ObjectRecord>> = flow {
         var cursor = AnalysisCursor.Start
+        var idleMs = POLL_MS
         while (currentCoroutineContext().isActive) {
+            if (!app.luma.core.model.AppVisibility.visible) {
+                delay(HIDDEN_POLL_MS)
+                continue
+            }
             var pages = 0
+            var progressed = false
             while (pages < MAX_PAGES_PER_CYCLE && currentCoroutineContext().isActive) {
                 val page = ask { source(cursor) } ?: break
                 val records = page.records.mapNotNull(::objectRecord)
-                if (records.isNotEmpty()) emit(records)
+                if (records.isNotEmpty()) {
+                    emit(records)
+                    progressed = true
+                }
                 if (!page.cursor.isAfter(cursor)) break
                 cursor = page.cursor
                 pages++
                 yield()
             }
-            delay(POLL_MS)
+            idleMs = if (progressed) POLL_MS else (idleMs * 2).coerceAtMost(MAX_IDLE_MS)
+            delay(idleMs)
         }
     }
         .flowOn(Dispatchers.IO)
@@ -82,8 +111,14 @@ internal object AnalysisPaging {
 
     fun faces(source: suspend (AnalysisCursor) -> FacePage?): Flow<List<FaceAnalysis>> = flow {
         var cursor = AnalysisCursor.Start
+        var idleMs = POLL_MS
         while (currentCoroutineContext().isActive) {
+            if (!app.luma.core.model.AppVisibility.visible) {
+                delay(HIDDEN_POLL_MS)
+                continue
+            }
             var pages = 0
+            var progressed = false
             while (pages < MAX_PAGES_PER_CYCLE && currentCoroutineContext().isActive) {
                 val page = ask { source(cursor) } ?: break
                 val records =
@@ -98,13 +133,17 @@ internal object AnalysisPaging {
                 // A page that maps to nothing is a transient/format problem, not permission to
                 // skip those assets forever. Retry on the next poll instead of advancing.
                 if (records.isEmpty() && page.records.isNotEmpty()) break
-                if (records.isNotEmpty()) emit(records)
+                if (records.isNotEmpty()) {
+                    emit(records)
+                    progressed = true
+                }
                 if (!page.cursor.isAfter(cursor)) break
                 cursor = page.cursor
                 pages++
                 yield()
             }
-            delay(POLL_MS)
+            idleMs = if (progressed) POLL_MS else (idleMs * 2).coerceAtMost(MAX_IDLE_MS)
+            delay(idleMs)
         }
     }
         .flowOn(Dispatchers.IO)

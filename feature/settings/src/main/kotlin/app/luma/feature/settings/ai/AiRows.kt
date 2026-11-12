@@ -66,7 +66,6 @@ internal val aiRows: Map<String, CustomRow> =
                             is HiddenPeopleResult.Unavailable -> c.message(r.reason)
                         }
                     },
-                    chevron = true,
                 )
             },
         "ai.delete_faces" to { d, c, a -> DeleteFacesRow(d, c, a) },
@@ -218,35 +217,34 @@ private fun FinishNowRow(
         c,
         arg,
         onClick = {
-            // Asked in context, exactly when the user starts long-running work. Declining still
-            // starts Finish now; only the away-from-app progress indicator is unavailable.
-            askNotifications { allowed ->
-                c.scope.launch {
-                    when (val r = c.env.ai.finishNow()) {
-                        FinishNowResult.Started ->
+            // Ask only after the work actually starts: a charger/consent refusal must not show a
+            // notification dialog for an action that cannot run. Declining still starts the work;
+            // only the away-from-app progress indicator is unavailable.
+            c.scope.launch {
+                when (val r = c.env.ai.finishNow()) {
+                    FinishNowResult.Started ->
+                        askNotifications { allowed ->
                             if (allowed)
                                 c.message("Finishing now. Keep the phone plugged in.")
                             else
                                 c.message(
                                     "Finishing now. Notifications are off, so progress shows only " +
-                                        "while Gallery is open.",
+                                        "while Gallery is open. The work keeps going either way.",
                                     actionLabel = "Settings",
                                     onAction = { openAppNotificationSettings(context) },
                                 )
-                        FinishNowResult.NeedsCharger ->
-                            c.message("Finish now needs the charger. Plug in, then try again.")
-                        FinishNowResult.ConsentOff ->
-                            c.message("Turn on Understand my photos first.")
-                        is FinishNowResult.Failed ->
-                            c.message(
-                                "Couldn't start finishing now." +
-                                    (r.reason?.let { " $it" } ?: "")
-                            )
-                    }
+                        }
+                    FinishNowResult.NeedsCharger ->
+                        c.message("Finish now needs the charger. Plug in, then try again.")
+                    FinishNowResult.ConsentOff ->
+                        c.message("Turn on Understand my photos first.")
+                    is FinishNowResult.Failed ->
+                        c.message(
+                            "Couldn't start finishing now." + (r.reason?.let { " $it" } ?: "")
+                        )
                 }
             }
         },
-        chevron = true,
     )
 }
 

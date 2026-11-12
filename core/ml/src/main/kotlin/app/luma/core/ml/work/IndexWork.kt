@@ -1,9 +1,11 @@
 package app.luma.core.ml.work
 
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.BackoffPolicy
@@ -11,6 +13,7 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
@@ -29,6 +32,7 @@ import app.luma.core.ml.models.DownloadResult
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPack
 import app.luma.core.ml.models.ModelPackManager
+import app.luma.core.ml.service.IndexingForegroundService
 import app.luma.core.ml.service.MlNotifications
 import app.luma.core.model.WaitReason
 import app.luma.core.model.IndexSpace
@@ -69,6 +73,12 @@ object IndexScheduler {
                 )
                 // A transient charger/thermal wait must not grow into a 40-minute indexing stall.
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+                // NOTE: expedited work is NOT allowed here. WorkManager rejects any constraint
+                // other than network/storage on an expedited request ("Expedited jobs only
+                // support network and storage constraints"), and this window must require
+                // charging. The worker still tries setForeground() and falls back to the quiet
+                // notification when the platform refuses; keeping `:ml` unfrozen needs the
+                // app-started foreground service, not this flag.
                 .build()
         wm.enqueueUniqueWork(CHARGING, ExistingWorkPolicy.KEEP, charging)
         if (firstIndexDone && !policy.onlyWhileCharging) {
@@ -81,6 +91,7 @@ object IndexScheduler {
                             .setRequiresDeviceIdle(true)
                             .build()
                     )
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                     .build()
             wm.enqueueUniqueWork(BATTERY, ExistingWorkPolicy.KEEP, battery)
         } else {
@@ -128,6 +139,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 if (inputData.getBoolean(IndexScheduler.KEY_EXPEDITED, false)) BulkContext.Expedited
                 else BulkContext.Worker
             val token = client.openBulkWindow(ctx)
+            val startedAt = SystemClock.elapsedRealtime()
             try {
                 return coroutineScope {
                     val progress = launch { postProgressWhileAway(client) }
@@ -135,19 +147,30 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                         val end =
                             withTimeoutOrNull(MAX_RUN_MS) {
                                 client.state.first { s ->
-                                    s.connected &&
-                                        (s.bulkPhase == BulkPhase.Complete ||
-                                            s.bulkPhase == BulkPhase.Idle ||
-                                            s.bulkPhase == BulkPhase.Paused ||
-                                            (s.bulkPhase == BulkPhase.Waiting &&
-                                                s.waitingFor != WaitReason.DeviceInUse))
+                                    bulkWindowSettled(
+                                        s,
+                                        SystemClock.elapsedRealtime() - startedAt,
+                                    )
                                 }
                             }
+                        val endState = end ?: client.state.value
+                        Log.i(
+                            "LumaIndex",
+                            "bulk window end phase=${endState.bulkPhase} wait=${endState.waitingFor} " +
+                                "remaining=${endState.bulkRemaining} " +
+                                "elapsedMs=${SystemClock.elapsedRealtime() - startedAt}",
+                        )
                         when {
-                            end == null ->
-                                Result.retry() // ran out of window with work left: continue later
+                            // Ran out of the ~10 min window with work left: continue later.
+                            end == null -> Result.retry()
                             end.bulkPhase == BulkPhase.Waiting -> Result.retry()
-                            else -> Result.success()
+                            end.bulkRemaining > 0 -> Result.retry()
+                            else -> {
+                                // The index is complete: release the app-process foreground service
+                                // so its notification does not outlive the work.
+                                IndexingForegroundService.stop(applicationContext)
+                                Result.success()
+                            }
                         }
                     } finally {
                         progress.cancelAndJoin()
@@ -197,14 +220,28 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     "${coverage.done}/${coverage.total}/${state.batteryPercent}/${state.charging}"
                 val now = SystemClock.elapsedRealtime()
                 if (!shown || (key != lastKey && now - lastPost >= 900)) {
-                    MlNotifications.post(
-                        applicationContext,
-                        MlNotifications.BACKGROUND_ID,
+                    val notification =
                         MlNotifications.backgroundProgress(
                             applicationContext,
                             coverage.done,
                             coverage.total,
-                        ),
+                        )
+                    // Promote the same notification to a foreground service while hidden. Without
+                    // it the platform freezes `:ml` and the invoke never returns; if the work was
+                    // not admitted as expedited this throws and we fall back to a plain post.
+                    runCatching {
+                        setForeground(
+                            ForegroundInfo(
+                                MlNotifications.BACKGROUND_ID,
+                                notification,
+                                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                            )
+                        )
+                    }
+                    MlNotifications.post(
+                        applicationContext,
+                        MlNotifications.BACKGROUND_ID,
+                        notification,
                     )
                     shown = true
                     lastPost = now
@@ -222,6 +259,26 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     private companion object {
         const val MAX_RUN_MS = 9L * 60 * 1000
+    }
+}
+
+/**
+ * Whether a bulk window can end. Nothing-remaining is the only honest "done" signal: a
+ * just-connected runtime can publish Idle/Complete before it has claimed anything, and trusting
+ * the phase alone let the worker return success with thousands of images still queued, silently
+ * stopping background indexing until the app was reopened. A short grace absorbs that cold start.
+ */
+internal fun bulkWindowSettled(
+    state: app.luma.core.ml.api.RuntimeState,
+    elapsedMillis: Long,
+    graceMillis: Long = 20_000L,
+): Boolean {
+    if (!state.connected) return false
+    return when {
+        state.bulkPhase == BulkPhase.Paused -> true
+        state.bulkPhase == BulkPhase.Waiting -> state.waitingFor != WaitReason.DeviceInUse
+        state.bulkRemaining > 0 -> false
+        else -> elapsedMillis >= graceMillis
     }
 }
 

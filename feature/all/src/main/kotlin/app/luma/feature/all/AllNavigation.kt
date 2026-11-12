@@ -64,8 +64,11 @@ import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaDialog
+import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaRootScaffold
 import app.luma.designsystem.component.LumaSelectionTopBar
+import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaHapticEvent
@@ -90,6 +93,8 @@ const val ALL_GRID_TEST_TAG: String = "all_grid"
  * @param dock the root dock, supplied by `:app`; hidden while selecting (selection replaces root
  *   chrome with batch actions).
  * @param debugTools optional extra controls for the View sheet (debug fixture seeding).
+ * @param onOpenRecentlyDeleted opens the shared Recently deleted screen from View options; null
+ *   hides the row (the photo-picker task has no library chrome).
  */
 @Composable
 fun AllScreen(
@@ -104,11 +109,15 @@ fun AllScreen(
     firstGridGhost: (Int) -> Boolean = { false },
     onOpenSettings: (() -> Unit)? = null,
     onMoreSettings: (() -> Unit)? = null,
+    onOpenRecentlyDeleted: (() -> Unit)? = null,
 ) {
     val vm = viewModel
     val window = vm.window
     val grid = rememberLazyGridState()
     val selection = rememberSaveable(saver = SelectionState.Saver) { SelectionState() }
+    val snackbar = remember { LumaSnackbarHostState() }
+    CollectAllMessages(vm.messages, snackbar, vm::undo)
+    AllConsentEffect(vm.consentRequests, vm::onConsentResult)
     var columns by rememberSaveable { mutableIntStateOf(DEFAULT_COLUMNS) }
     val memory =
         rememberSaveable(saver = ScreenMemory.saver(grid, window, { vm.sort })) { ScreenMemory() }
@@ -215,10 +224,17 @@ fun AllScreen(
 
     var showViewOptions by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    // A confirmation is transient and pinned to the exact ids it described when it opened: process
+    // recreation keeps the selection, not a dialog the user had not confirmed.
+    var pendingTrash by remember { mutableStateOf<PendingTrash?>(null) }
     var returnTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     BackHandler(enabled = selection.active && picker == null) { selection.clear() }
     BackHandler(enabled = picker != null) { picker?.onCancel?.invoke() }
+    // A selection that empties (or is cancelled) can never leave a stale confirmation behind.
+    LaunchedEffect(selection.active) {
+        if (!selection.active) pendingTrash = null
+    }
 
     // Geometry: cell size from the grid width, recomputed only on rotation or density change.
     val density = LocalDensity.current
@@ -282,6 +298,7 @@ fun AllScreen(
         modifier = modifier,
         dock = dock,
         dockVisible = picker == null && !selection.active,
+        snackbar = snackbar,
         overlays = {
             ViewOptionsSheet(
                 visible = showViewOptions,
@@ -302,6 +319,14 @@ fun AllScreen(
                             navigate()
                         }
                     },
+                onOpenRecentlyDeleted =
+                    onOpenRecentlyDeleted?.let { navigate ->
+                        {
+                            showViewOptions = false
+                            navigate()
+                        }
+                    },
+                recentlyDeletedCount = vm.trashCount,
             )
             DatePickerSheet(
                 visible = showDatePicker,
@@ -364,9 +389,15 @@ fun AllScreen(
                                 stringResource(R.string.all_cancel_selection),
                             actions = {
                                 Box(Modifier.padding(end = 8.dp)) {
-                                    app.luma.designsystem.component.LumaLinkButton(
-                                        stringResource(R.string.all_select_all),
-                                        onClick = selection::selectAll,
+                                    LumaLinkButton(
+                                        stringResource(
+                                            if (selection.allSelected) R.string.all_deselect_all
+                                            else R.string.all_select_all
+                                        ),
+                                        onClick = {
+                                            if (selection.allSelected) selection.clear()
+                                            else selection.selectAll()
+                                        },
                                     )
                                 }
                             },
@@ -459,7 +490,9 @@ fun AllScreen(
                     Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
             )
         }
-        ReturnPill(
+        // The two bottom overlays never stack: the actionable snackbar wins while it is up.
+        ReturnPillWhenIdle(
+            snackbar = snackbar,
             target = returnTarget,
             onReturn = { (index, offset) ->
                 returnTarget = null
@@ -482,7 +515,39 @@ fun AllScreen(
                         if (uris.isNotEmpty()) context.share(uris)
                     }
                 },
+                // Pin both the ids and the layout the count came from, so a catalog change behind
+                // the dialog can never widen a select-all.
+                onTrash = { pendingTrash = PendingTrash(selection.snapshot(), layout) },
+                trashEnabled = { !vm.trashing },
             )
+        }
+
+        pendingTrash?.let { pending ->
+            val n = pending.selection.count
+            if (n <= 0) {
+                // The selection emptied before the dialog could act: never leave it armed.
+                SideEffect { pendingTrash = null }
+            } else {
+                val numbers = remember { NumberFormat.getIntegerInstance() }
+                LumaDialog(
+                    title =
+                        pluralStringResource(
+                            R.plurals.all_trash_title,
+                            n,
+                            numbers.format(n),
+                        ),
+                    body = stringResource(R.string.all_trash_body),
+                    confirmLabel = stringResource(R.string.all_trash_confirm),
+                    dismissLabel = stringResource(R.string.all_cancel),
+                    icon = LumaIcons.Trash,
+                    onConfirm = {
+                        pendingTrash = null
+                        vm.trashSelection(pending.selection, pending.layout)
+                        selection.clear()
+                    },
+                    onDismissRequest = { pendingTrash = null },
+                )
+            }
         }
     }
 }
@@ -508,6 +573,9 @@ private fun BoxScope.PickerChrome(picker: AllPhotoPicker, selection: SelectionSt
         }
     }
 }
+
+/** The exact selection and timeline snapshot the Trash dialog described when it opened. */
+private class PendingTrash(val selection: SelectionSnapshot, val layout: TimelineLayout)
 
 private enum class ContentMode {
     Loading,
@@ -547,7 +615,13 @@ private fun TitleBlock(
 
 /** Selection count (its own leaf: the count changes, nothing else recomposes) and actions. */
 @Composable
-private fun BoxScope.SelectionChrome(selection: SelectionState, onShare: () -> Unit) {
+private fun BoxScope.SelectionChrome(
+    selection: SelectionState,
+    onShare: () -> Unit,
+    onTrash: () -> Unit,
+    trashEnabled: () -> Boolean,
+) {
+    val canAct = selection.count > 0
     LumaActionBar(
         modifier =
             Modifier.align(Alignment.BottomCenter)
@@ -558,7 +632,13 @@ private fun BoxScope.SelectionChrome(selection: SelectionState, onShare: () -> U
             icon = LumaIcons.Share,
             label = stringResource(R.string.all_share),
             onClick = onShare,
-            enabled = !selection.allSelected,
+            enabled = canAct && !selection.allSelected,
+        )
+        LumaToolbarAction(
+            icon = LumaIcons.Trash,
+            label = stringResource(R.string.all_trash),
+            onClick = onTrash,
+            enabled = canAct && trashEnabled(),
         )
     }
 }
@@ -568,6 +648,23 @@ private fun selectionTitle(selection: SelectionState): String {
     val count = selection.count
     val numbers = remember { NumberFormat.getIntegerInstance() }
     return pluralStringResource(R.plurals.all_selected_count, count, numbers.format(count))
+}
+
+/**
+ * Shows [ReturnPill] only while no snackbar is up. The read lives in this leaf so the snackbar
+ * coming and going does not recompose the grid chrome.
+ */
+@Composable
+private fun ReturnPillWhenIdle(
+    snackbar: LumaSnackbarHostState,
+    target: Pair<Int, Int>?,
+    onReturn: (Pair<Int, Int>) -> Unit,
+    onExpire: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (snackbar.current == null) {
+        ReturnPill(target = target, onReturn = onReturn, onExpire = onExpire, modifier = modifier)
+    }
 }
 
 /** "Back to where you were" after a deep date jump; disappears after a few seconds. */

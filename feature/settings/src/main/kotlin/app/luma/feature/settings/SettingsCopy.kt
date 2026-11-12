@@ -1,5 +1,6 @@
 package app.luma.feature.settings
 
+import app.luma.core.model.MediaAccessLevel
 import app.luma.core.preferences.SettingDescriptor
 import app.luma.core.preferences.SettingKey
 import app.luma.core.preferences.SettingKeys
@@ -104,7 +105,11 @@ object SettingsCopy {
                 combine(s.observe(SettingKeys.LibraryConnectedFolders), f.library) { folders, lib ->
                     "Internal storage · " +
                         plural(folders.size, "connected folder") +
-                        if (lib.sdCardAvailable) " · SD card" else " · SD card unavailable"
+                        when (lib.sdCardAvailable) {
+                            true -> " · SD card"
+                            false -> " · SD card unavailable"
+                            null -> " · SD card status unavailable"
+                        }
                 }
             "library.excluded" ->
                 s.observe(SettingKeys.LibraryExcludedList).map {
@@ -172,6 +177,7 @@ object SettingsCopy {
                     when {
                         !on -> "Off"
                         provider == null -> "No provider yet"
+                        spent == null -> "$provider · monthly spend isn't available yet"
                         else -> "$provider · ${money(spent)} of ${money(cap)} this month"
                     }
                 }
@@ -195,7 +201,7 @@ object SettingsCopy {
                     ->
                     when {
                         endpoint.isEmpty() -> "Off"
-                        host == null -> "Not tested yet"
+                        host == null -> "Delivery isn't available yet"
                         else -> "Sending every 6 hours to $host"
                     }
                 }
@@ -205,24 +211,47 @@ object SettingsCopy {
                 }
             "library.photo_access" ->
                 f.library.map {
-                    if (it.limitedAccess)
-                        "Selected photos · Android shows Gallery ${count(it.photosVisible)} photos"
-                    else "All photos"
+                    when (it.access) {
+                        MediaAccessLevel.Full -> "All photos"
+                        MediaAccessLevel.Partial ->
+                            it.photosVisible?.let { n ->
+                                "Selected photos · Android shows Gallery ${count(n)} photos"
+                            } ?: "Selected photos · some photos stay hidden from Gallery"
+                        MediaAccessLevel.None -> "No photo access"
+                        null -> "Access isn't available yet"
+                    }
                 }
             "library.trash_open" ->
                 f.library.map {
-                    if (it.trashItems == 0) "Trash is empty"
-                    else
-                        "${plural(it.trashItems, "item")} · ${bytes(it.trashBytes)} still on this phone"
+                    val items = it.trashItems
+                    val size = it.trashBytes
+                    when {
+                        items == null -> "Trash count isn't available yet"
+                        items == 0 -> "Trash is empty"
+                        size != null -> "${plural(items, "item")} · ${bytes(size)} still on this phone"
+                        else -> "${plural(items, "item")} in Trash"
+                    }
                 }
             "library.internal" ->
                 f.library.map {
-                    "${bytes(it.internalFreeBytes)} available of ${bytes(it.internalTotalBytes)} · ${plural(it.internalPhotos, "photo")}"
+                    val free = it.internalFreeBytes
+                    val total = it.internalTotalBytes
+                    when {
+                        free != null && total != null ->
+                            "${bytes(free)} available of ${bytes(total)} · " +
+                                (it.photosVisible?.let { n -> plural(n, "photo") }
+                                    ?: "photo count unavailable")
+                        free != null -> "${bytes(free)} available"
+                        else -> "Storage size isn't available yet"
+                    }
                 }
             "library.include_sd" ->
                 f.library.map {
-                    if (it.sdCardAvailable) "${plural(it.sdPhotos, "photo")} on the card"
-                    else "Unavailable now. Its ${count(it.sdPhotos)} photos stay listed."
+                    when (it.sdCardAvailable) {
+                        true -> "Attached. Photos on it are included."
+                        false -> "No SD card attached."
+                        null -> "SD card status isn't available yet."
+                    }
                 }
             "ai.finish_now" ->
                 f.indexing.map { idx ->
@@ -254,15 +283,18 @@ object SettingsCopy {
                 }
             "gen.activity" ->
                 combine(c.env.wardrobe.activity, f.spentCents) { rows, spent ->
-                    "${plural(rows.size, "preview")} this month · ${money(spent)}"
+                    val count = "${plural(rows.size, "preview")} this month"
+                    if (spent == null) count else "$count · ${money(spent)}"
                 }
             "privacy.delete_diagnostics" ->
-                f.diagnosticsBytes.map {
-                    bytes(it) +
-                        " recorded" +
-                        (f.diagnosticsSinceLabel
-                            .takeIf { s -> s.isNotEmpty() }
-                            ?.let { s -> " since $s" } ?: "")
+                f.diagnosticsBytes.map { size ->
+                    if (size == null) "Recorded on this phone. Size isn't available yet."
+                    else
+                        bytes(size) +
+                            " recorded" +
+                            (f.diagnosticsSinceLabel
+                                .takeIf { s -> s.isNotEmpty() }
+                                ?.let { s -> " since $s" } ?: "")
                 }
             "privacy.clear_searches" ->
                 c.env.privacy.recentSearchCount.map { plural(it, "search", "searches") }
@@ -290,7 +322,10 @@ object SettingsCopy {
                 }
             "library" ->
                 combine(f.library, s.observe(SettingKeys.LibraryTrashDays)) { lib, days ->
-                    "${lib.sourceCount} sources · trash keeps $days days"
+                    val sources =
+                        lib.sourceCount?.let { plural(it, "source") }
+                            ?: "Source count unavailable"
+                    "$sources · trash keeps $days days"
                 }
             "editing" ->
                 s.observe(SettingKeys.ShareRemoveLocation).map {
@@ -317,6 +352,7 @@ object SettingsCopy {
                     when {
                         !on -> "Previews off"
                         provider == null -> "No provider yet"
+                        spent == null -> "$provider · spend unavailable"
                         else -> "$provider · ${money(spent)} of ${money(cap)} this month"
                     }
                 }
@@ -329,6 +365,7 @@ object SettingsCopy {
                     when {
                         level == "off" -> "Diagnostics off"
                         host != null -> "Diagnostics also go to your collector"
+                        size == null -> "Diagnostics stay on this phone"
                         else -> "Diagnostics stay on this phone · ${bytes(size)}"
                     }
                 }
