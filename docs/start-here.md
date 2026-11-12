@@ -1,22 +1,23 @@
 # Start here: continue Gallery without chat
 
-**Implementation is active again (11 November 2026).** The 10 November documentation pause ended
-when the user resumed feature work; the first device-qualified integration pass is recorded in the
-[session record](development/session-2026-11-11.md). The current checkpoint is the 11 November
-on-device pass: Settings AI/readiness, Explore→Collections, Viewer understanding, central insets,
-natural Back, truthful Coverage, and a working CPU search index (42+ images embedded). Full tests,
-lint, the full 13.7k index, result relevance, GPU/AI Core, progress UX and model management remain
-open. See [project state](project-state.md) for exact limits.
+**Implementation is active.** The working tree is clean and the current checkpoint is the
+12–13 November interaction pass. The AI wave (`faad4c6`) and the interaction fixes
+(`c710469`…`c268b8f`: long-press, whole-frame thumbnails, id-anchored pager, selection/expand
+viewer, video letterbox) are committed; the app assembles, the focused suites pass, and an emulator
+walk recorded 68 screenshots with no app crash or ANR. Open: the 30-minute background-index run on a
+physical phone, GPU parity, the full 23k index, post-RGB face quality, result relevance, a signed
+multi-device APK, lint and benchmarks. See [project state](project-state.md) for exact limits and
+[the interaction audit](development/ux-audit-2026-11-12.md) for what the last pass found.
 
 For the short copy-ready continuation brief, use [HANDOFF.md](../HANDOFF.md).
 
 ## First five minutes
 
-1. Read [project state](project-state.md): what is committed, what is only in the saved working tree, what the delivered APK contains and what remains unverified.
-2. Read the [roadmap](roadmap.md): the next bounded task and the ordered open work. The current lanes are (a) the cached-app freezer blocking background indexing, (b) GPU parity for embeddings after the LiteRT-LM/OpenCL plumbing fix, and (c) face quality after the ArcFace RGB correction.
+1. Read [project state](project-state.md): what is committed, what the delivered APK contains and what remains unverified. The tree is clean; only the git-ignored `validation/` evidence lives outside it.
+2. Read the [roadmap](roadmap.md): the next bounded task and the ordered open work. The current lanes are (a) proving background indexing in a 30+ minute away run (the freezer fix is in), (b) GPU parity for embeddings after the LiteRT-LM/OpenCL plumbing fix, (c) face quality after the ArcFace RGB correction, and (d) device-checking the interaction pass on real photos.
 3. Read [AGENTS.md](../AGENTS.md), the [workflow](development/workflow.md) and [craftsmanship standard](quality-standard.md) before changing anything. Check current Git state and preserve other people's work.
 
-The tested working tree contains substantial integration absent from the pre-consolidation source baseline `591490c`. A clean clone of that baseline does not reproduce the latest APK. Do not discard the dirty baseline or stage it wholesale; use the [curation and verification rules](development/workflow.md).
+The pre-consolidation baseline `591490c` is historical; the AI wave and the interaction pass are committed on top of `2e02172`. A clean clone of `HEAD` does reproduce the current source. Follow the [curation and verification rules](development/workflow.md) and keep commits in verified logical groups.
 
 ## Understand the product before changing it
 

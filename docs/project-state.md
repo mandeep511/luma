@@ -57,7 +57,7 @@ pass. Device evidence is not interchangeable between the two.
   result streams polled once a second. Binder polling now backs off; the **foreground-service fix is
   pending**.
 
-### Implemented and unit-tested, not device-qualified (uncommitted)
+### Implemented and unit-tested, not device-qualified (committed)
 
 - **All trash**: multi-select delete with confirmation, `TrashRepository`, Undo, Recently Deleted
   entry and restore/delete-forever/empty states. Tests: `AllScreenTest`, `AllTrashControllerTest`,
@@ -96,11 +96,13 @@ pass. Device evidence is not interchangeable between the two.
 The index is partial on both devices (about 1.8k of 13.8k visual on the Pixel 11 Pro; the Pixel 9
 index is freshly partial), so full-library search/object/text/people quality is unqualified. There
 is no labelled relevance or identity set, no post-RGB face measurement, no GPU/NPU parity, no
-unlocked UI walk of the new screens, no full suite/lint and no benchmark. The notification
-permission dialog was granted via adb rather than tapped. Four `ConductorSimulationTest` harness
-failures remain. `AGENTS.md` and `docs/start-here.md` still cite pre-`2e02172` status; they are
-outside this pass's write scope and need their owner. The requirements ledger records a 52-path
-snapshot from its own earlier reconciliation; the counts here are later.
+unlocked physical-device walk of the new screens, no full suite/lint and no benchmark. The
+notification permission dialog was granted via adb rather than tapped. Four `ConductorSimulationTest`
+harness failures remain. The 12 November emulator walk
+(`validation/emulator-2026-11-12/REPORT.md`) substitutes for a device walk of the UI surfaces: no
+app crash or ANR across 68 screenshots, exact count reconciliation, and the defects it found are
+fixed. The requirements ledger records a 52-path snapshot from its own earlier reconciliation; the
+counts here are later.
 
 ## Start here
 
@@ -138,13 +140,13 @@ relative to repository root; feature docs explain extension seams.
 
 | Area | Implemented / evidence | Remaining gap or limit |
 |---|---|---|
-| All / grid | Native root, sort/date/selection/paging/thumbnail pipeline and picker task chrome; original grid historically verified; All picker UI 3 batch cases and 4 Settings cases; **uncommitted multi-select trash with confirmation, Undo and Recently Deleted entry** | Trash is tests-only (no device restore/Undo run). Physical large-library smoothness and settled-photo tile return/continuity still need qualification. [All](features/all.md). |
+| All / grid | Native root, sort/date/selection/paging/thumbnail pipeline and picker task chrome; original grid historically verified; All picker UI 3 batch cases and 4 Settings cases; **committed multi-select trash with confirmation, Undo and Recently Deleted entry; a selected tile opens the viewer in selection context (`c710469`…`c268b8f`)** | Trash is tests-only (no device restore/Undo run). Physical large-library smoothness still needs qualification; the settled-photo scroll return is being wired. [All](features/all.md). |
 | Folders / Collections / Sources / Trash | Native root/detail/child routes and catalog operations; Settings entry; Explore→Collections uses `FoldersScope.Collections`; Recently Deleted screen (restore, delete forever, empty, 30-day groups) lives here | Root switching still retires Folders/Explore entries (scroll not kept). Trash/restore has no unlocked device pass; operation/recovery/runtime return flow not wholly certified. [Folders](features/folders.md). |
 | Explore | Root cards reach People, Wardrobe, Collections, text Search and setup; Things and Documents are real catalog spaces; Settings access | Places still falls through to a literal title query. LiveCollection has no durable Viewer neighbors. Root retention incomplete. [Search](features/search.md). |
 | Search | Native query/scopes/filters, exact/semantic/object repositories, image picker, empty fallback `0384323`, per-space coverage truth; object/text/people paths produce real rows on a partial index | No labelled relevance set and no real text-query result shown on device. Documents v4 is tests-only. Result Viewer uses Single: no ordered result paging/return anchor. Region embedding unavailable. |
-| Viewer | Overlay preserves origin entry; bounded All/folder/manual-collection neighbors; Editor/Person/Folder/Sources handoffs; pager fix `48204d9`; whole-image "Understand now" (`9c92389`); **uncommitted true-centre-crop placeholder fix and video-editor hand-off** | Open-flash fix has unit tests only, no device recording. Compare/Review copies/Add to collection silently discarded in host; source-items opens generic Wardrobe. Person/Single have no neighbors; live collections and settled-photo callback/bounds incomplete. [Viewer](features/viewer.md). |
-| Editor | Native recipe/crop/adjust/markup/redaction/export; safety committed `48fa313`; 143 reported tests,1 existing skip,0 failures/errors; **uncommitted video trim editor with route + Viewer entry** | Video slice is code/tests only: no build, no device trim/export, and it deliberately stream-copies (keyframe-aligned, no re-encode). Does not certify physical MediaStore publish/share, HDR fidelity, every original-preservation flow, Viewer return or performance. [Editor](features/editor.md). |
-| People | Explore root; internal Person/Review/Choose Me stack; repositories/correction/Undo; catalog clustering (0.57 cosine); both crash classes fixed (`2e02172` SQLite prepare; uncommitted chained-merge) | Tag/Name a face still unreachable. No device tap after the merge fix; no named person, no labelled identity set, no post-RGB threshold. Detection is not identity. [People](features/people.md). |
+| Viewer | Overlay preserves origin entry; bounded All/folder/manual-collection neighbors; Editor/Person/Folder/Sources handoffs; pager fix `48204d9`; whole-image "Understand now" (`9c92389`); **committed true-centre-crop placeholder fix, whole-frame thumbnails, media-id-anchored pager and video-editor hand-off** | The open transition has unit tests and an emulator pass, no device recording at 120 Hz. Compare/Review copies/Add to collection silently discarded in host; source-items opens generic Wardrobe. Person/Single have no neighbors; live collections and the settled-photo scroll return are incomplete. [Viewer](features/viewer.md). |
+| Editor | Native recipe/crop/adjust/markup/redaction/export; safety committed `48fa313`; 143 reported tests,1 existing skip,0 failures/errors; **committed video trim editor with route + Viewer entry and a letterboxed preview at the clip's own aspect** | 188 tests pass after the draft-construction fix; no device trim/export, and it deliberately stream-copies (keyframe-aligned, no re-encode). Anamorphic pixel ratios are unverified. Does not certify physical MediaStore publish/share, HDR fidelity, every original-preservation flow, Viewer return or performance. [Editor](features/editor.md). |
+| People | Explore root; internal Person/Review/Choose Me stack; repositories/correction/Undo; catalog clustering (0.57 cosine); both crash classes fixed (`2e02172` SQLite prepare; chained-merge in `faad4c6`) | Tag/Name a face now opens the real picker; the identity threshold is still uncalibrated. No device tap after the merge fix; no named person, no labelled identity set, no post-RGB threshold. Detection is not identity. [People](features/people.md). |
 | Wardrobe | Home/Setup/Review/Item/Outfit builder/Saved outfit/Reference picker/Trip capsule routes; production catalog adapters; Skip `6ea2c11`; 37 corrected module integration cases | Real extraction/owner attribution/masks/vectors unavailable or unqualified; empty inventory is honest. Reference import is centre-band rather than interactive crop; capsule ticks transient; provider/reference Settings fake. [Wardrobe](features/wardrobe.md). |
 | Settings | Six rooms/About/deep-link controller; preferences/secrets real; **AI/readiness uses the injected real environment factory** (`48349ce`), model management is real (`6d1a227`), root access 12 focused cases | Library/wardrobe/privacy/about facts and commands still default to fakes; provider/reference configuration fake. Ready/counts, permission/trash/storage/diagnostics commands not all real. [Settings](features/settings.md). |
 | Onboarding / privacy | Welcome/access/first-grid/awakening/privacy routes; saved application-lifetime consent/download coordinator, feedback, independent People consent:36 focused AI cases | Latest bootstrap source-reviewed/compiled, not app-start/device qualified. Full permission/revocation/restoration and motion acceptance pending. [Onboarding](features/onboarding.md). |
@@ -159,8 +161,11 @@ Principal source anchors: `app/src/main/kotlin/app/luma/app/navigation/LumaNavDi
 
 Latest identified package is still **Gallery-settings-ai-setup.apk**, built 26 October from the then-HEAD plus saved integration: SHA-256 `721C8B82C1B0292EB805A516991D468ECFA530C7F82C96B78BF5A6D861A4A27A`; 351,515,037 bytes; minAPI 29(Android 10+), target 37, four ABIs. Includes root Settings access, durable Search setup, model recovery. Fresh assembly 54s; signature/alignment passed. No new install/runtime/inference/physical performance qualification. Four-ABI packaging is not ML support on all four; 32-bit AI unsupported/unqualified. Earlier artifacts have distinct evidence in [ledger](development/verification-ledger.md).
 
-**No new APK was built for the 11 November work.** That work ran from debug installs on the Pixel 11
-Pro and Pixel 9; the 26 October package predates the AI wave (`e1ad1f2`, `d1bf179`, `6d1a227`,
-`2e02172`) and the uncommitted working tree. It cannot be presented as a current artifact.
+**A current debug APK exists but is not a release artifact.** `app/build/outputs/apk/debug/app-debug.apk`
+was rebuilt on 12 November from the committed tree (`faad4c6` plus the interaction pass): 378,335,568
+bytes, four ABIs, debug-signed. It contains the AI wave and the interaction fixes (verified by
+reading the packaged string/dex content), and it is what the emulator walk installed. It is not
+signed for distribution and has no physical-device qualification; the 26 October package above
+remains the last identified packaged artifact. Multi-device release packaging is still open.
 
 No current full-suite/lint pass, physical benchmark, complete People/Wardrobe/provider flow or all-page acceptance established. Done means the named bounded contract/evidence. [Roadmap](roadmap.md) defines dependencies. Future iOS, ASR and experimental local generation are research candidates, not automatic committed release promises.

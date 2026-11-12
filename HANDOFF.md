@@ -27,12 +27,15 @@ Walk the person's actual task before coding: what are they trying to do, where w
 - Checkout: `C:/Projects/android-stuff/gallery-app/app`. Current device: **Pixel 9, Android API
   37, arm64-v8a**, 23,516-photo library, package `app.luma.gallery.debug`. Earlier evidence is a
   Pixel 11 Pro with 13,779 photos; it disconnected during the follow-up pass.
-- Source: **`HEAD faad4c6`** (`feat: real AI robustness, gallery primitives and emulator-walk
-  polish`), 164 paths, clean working tree (only the git-ignored `validation/` evidence is outside
-  it). The AI wave is committed in `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI),
-  `6d1a227` (model management), `2e02172` (indexing/notification/documents/people robustness) and
-  `faad4c6`; docs `3ca9de5`; the saved integration baseline through `1a1d500`. **Any document that
-  still says HEAD `9c92389` or `2e02172` is stale.**
+- Source: **`HEAD c268b8f`** (tip of the 12–13 November interaction pass), clean working tree
+  (only the git-ignored `validation/` evidence is outside it). The AI wave is committed in
+  `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI), `6d1a227` (model management),
+  `2e02172` (indexing/notification/documents/people robustness) and `faad4c6`; the interaction pass
+  is `c710469` (long-press), `1ff50fb` (whole-frame thumbnails), `86752b5` (id-anchored pager +
+  selection control), `ed79e19` (expand flow), `ff72dee` (video letterbox), `0a3a9c2` (editor test
+  compile), `61bf49a` (audit docs), `c268b8f` (keyboard `S`, tolerant restore); docs `3ca9de5`;
+  the saved integration baseline through `1a1d500`. **Any document that still says HEAD `9c92389`,
+  `2e02172` or `faad4c6` is stale.**
 - **Committed, code + tests (device evidence for the freeze fix only; the rest is unit/emulator):**
   - All multi-select trash: confirmation, `TrashRepository`, Undo and the Recently Deleted entry
     (`AllTrash.kt`, `AllTrashControllerTest`, `SelectionStateTest`, extended `AllScreenTest`).
@@ -57,9 +60,11 @@ Walk the person's actual task before coding: what are they trying to do, where w
     fallback, debug bake-off (`SET_EMBEDDING_BACKEND`/`EMBED_BAKEOFF`). Default stays CPU; **no GPU
     run, parity result or speedup exists**.
 - **Device-observed (Pixel 9):** the `understanding` notification re-posts after open→close and its
-  count rises; charging is recognized; retries are linear (30 s). The **`:ml` process is frozen
-  while the app is cached** — 0 % CPU, all threads asleep mid-invoke — and the app was killed for
-  "excessive binder traffic during cached". Background indexing still cannot progress while hidden.
+  count rises; charging is recognized; retries are linear (30 s). The `:ml` freeze while cached is
+  **fixed**: `IndexingForegroundService` (started from `MainActivity.onPause`) moved the process
+  from `cch-empty` to `prcp`, and `EmbedImage invoke` continued while Gallery was hidden. The
+  whole-library plan is paced (512-item pages, 150 ms) so it no longer trips "excessive binder
+  traffic during cached". Still unproven: a 30+ minute away run with the screen off.
 - **Verified earlier (Pixel 11 Pro, still the only AI device evidence):** four packs downloaded and
   `.ok`-verified, RF-DETR split tensors, PP-OCRv6 text, little-endian face transport (max cosine
   0.785), catalog counts `media_vectors` 1,831 / `media_objects` 1,099 rows over 685 photos (726 is
@@ -122,15 +127,33 @@ Walk the person's actual task before coding: what are they trying to do, where w
     preprocessing versions; a version bump is a re-embed, not a silent relabel.
 23. The GPU path stays behind the CPU default until the bake-off parity gate passes. A watchdog
     timeout is a checkpoint, not an asset failure, and a hang is a fail, not a retry.
-24. The Viewer placeholder must be the true centre crop. Never stretch edge strips into the bands;
-    the thumbnail has no pixels there.
+24. Thumbnails keep the **source aspect** (short side = cell, bounded total area at 4× the square
+    cell, `ThumbnailFrame.MAX_AREA_RATIO`); the grid centre-crops that frame at the cell, and the
+    viewer draws the whole frame contain-fitted at the photo's fit rect. Never store or draw a
+    square centre-crop inside the viewer's fit rect: that is the "thumbnail flashes a different
+    picture" bug. Never clamp one side while pinning the other — that changes the aspect and
+    squashes the frame. Disk entries carry the `_f2` tag so old squares are retired, never
+    misread.
+25. The viewer pager is anchored by **media id**, never by a page number. A window prepend/append
+    moves the anchor's index; `ViewerPagerAnchor` re-anchors before any adoption, ignores its own
+    `scrollToPage`, ignores the collector's first value, and only adopts a page the user settled
+    on. Share/Edit resolve the id at click time via `rememberUpdatedState`.
+26. A long press selects exactly the pressed photo. Range extension and edge auto-scroll require
+    movement past touch slop (`GridDragSelect.armed`); a still finger must never grow the range.
+27. Video previews are letterboxed at the clip's own aspect (`VideoPreviewMath.fitRect`); never let
+    `PlayerSurface` fill a fixed-ratio box — it has no `contentScale` and stretches.
+28. In selection context the grid's selection is hoisted to `:app` and marked `sticky`; Back from
+    the viewer must land on a grid that is still selecting, even when the selection is empty.
 
 ## Work next, in parallel where independent
 
-0. **Freeze and commit the uncommitted set** (~80 paths at the start of this pass; re-check
-   `git status`) in logical groups (trash, Viewer, video editor, documents v4/ArcFace, People merge,
-   background/indexing, GPU path) with their feature docs. Nothing in it is qualified yet; do not
-   mix it with new feature work.
+0. **Device-check the interaction pass.** Install the current debug APK and verify the five reported
+   bugs on real photos: the right photo opens and stays anchored while the pager window grows; share
+   after a swipe sends the photo on screen; long-press selects one; the open transition has no
+   thumbnail flash; video previews keep their aspect. Then the expand flow: selected tile → viewer →
+   Select/Deselect (including deselecting the last item) → Back → still selecting → Back → normal.
+   `docs/development/ux-audit-2026-11-12.md` lists the open device checks (anamorphic video, font
+   scale 2.0, per-cell cost).
 1. **Prove background indexing end-to-end (highest impact).** The foreground service is in place
    and `:ml` stays `prcp` while hidden; still to prove on a real phone: the count advances with the
    screen off and the app swiped away for 30+ minutes, and the notification survives. Also confirm

@@ -110,7 +110,28 @@ Follow [Windows setup](windows.md), adapt local paths. One Gradle invocation at 
 
 Future regression command, not a request to run during docs reconciliation. Settings 12 is a separate scoped navigation/component/UI run. At implementation resumption record actual command, source hashes/commit, exit, count/failures/errors/skips, lint findings, device/workload, limits. Reports were inspected for this ledger; prior PASS is not fresh verification of subsequent edits. Focus checks, then affected integration/lint at coherent freeze. Do not rerun Gradle merely to update docs.
 
-Open: the uncommitted working tree's full tests/lint, current-source native visual/behavior across
+**12–13 November 2026 — interaction pass.** Five user-reported bugs were fixed with regression
+tests and committed (`c710469`…`c268b8f`): the viewer pager is anchored by media id so a window
+prepend can no longer open a neighbour (`ViewerPagerAnchorTest`); share/edit resolve the settled id
+at click time; a long press selects exactly the pressed photo (touch-slop arming in
+`GridDragSelect`); thumbnails store the whole frame (`ThumbnailFrame`, `_f2` disk tag) so the viewer
+does not flash a square crop; the video preview letterboxes at the clip's aspect
+(`VideoPreviewMath`). The selection→viewer expand flow shipped with a persistent Select/Deselect
+pill and a sticky selection. Evidence: `:core:imageloading` 31, `:feature:viewer` 152,
+`:feature:all` 41, `:feature:editor` 188, `:app` 90 tests, 0 failures; `:app:assembleDebug` green;
+APK 378,335,568 bytes, four ABIs, debug-signed, packaged content verified. Not verified: any of it on
+physical photos, the 30+ minute away run, anamorphic video, font scale 2.0, per-cell benchmark cost.
+The interaction audit and its open device checks are in `ux-audit-2026-11-12.md`.
+
+A review of the thumbnail change found and corrected a regression before device use: the first
+implementation clamped the long side while pinning the short side, which changed the aspect ratio
+(a panorama was stored as a squashed 2:1 frame, so the grid crop was distorted and the viewer
+placeholder letterboxed inside the photo's fit rect). `ThumbnailFrame` now keeps the source aspect
+and bounds the **area** at 4× the square cell (`MAX_AREA_RATIO`), shrinking both sides for extreme
+panoramas; the short side stays high enough for `ThumbnailPipeline.peek` to accept the frame. Unit
+tests assert aspect truth, the area budget and the peek threshold from 1:1 to 32:1.
+
+Open: the current tree's full tests/lint, current-source native visual/behavior across
 themes/restoration, full pinned index/query, post-RGB People quality, Documents v4 on device,
 video-editor export, multi-device packaging, physical benchmarks/profiles and the heavy telemetry
 soak. The `:ml` background freeze has a fix (`IndexingForegroundService`) that was observed keeping

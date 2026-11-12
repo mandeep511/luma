@@ -4,15 +4,18 @@
 
 For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). Read [docs/start-here.md](docs/start-here.md), [project state](docs/project-state.md), [roadmap](docs/roadmap.md), [workflow](docs/development/workflow.md) and the quality standard below before work. The repo must be sufficient to continue without chat or ignored runtime files.
 
-**App implementation is ACTIVE again as of 11 November 2026.** The user resumed feature work on a
-Pixel 11 Pro and then a Pixel 9; the device-qualified passes are recorded in
-[docs/development/session-2026-11-11.md](docs/development/session-2026-11-11.md). Current source is
-`HEAD 2e02172` plus a large uncommitted change set (trash/selection, Viewer open fix, video editor,
-documents v4, People merge fix, ArcFace RGB, background-indexing and GPU plumbing); freeze, compile,
-review and commit before starting new features. The baseline and bounded features are committed
-through `2e02172`; full tests, lint, the complete index, result relevance, GPU parity, the
-background-freeze fix and the multi-device APK remain open. The 10 November documentation pause and
-its stale-log cleanup are historical.
+**App implementation is ACTIVE.** The user resumed feature work on a Pixel 11 Pro and then a Pixel 9;
+the device-qualified passes are recorded in
+[docs/development/session-2026-11-11.md](docs/development/session-2026-11-11.md). The working tree is
+clean and the interaction wave is committed: `faad4c6` (AI robustness, gallery primitives,
+emulator-walk polish), `c710469`…`c268b8f` (long-press, whole-frame thumbnails, pager anchoring,
+selection/expand viewer, video letterbox, keyboard parity) and the docs that follow them. Run
+`git rev-parse HEAD` for the exact tip; treat any document that names an older HEAD as stale.
+
+The AI wave is committed through `faad4c6` and the 12–13 November interaction pass through the
+commits above. Still open: the 30-minute background-index run on a physical phone, GPU parity, the
+full 23k index, post-RGB face quality, result relevance, a signed multi-device APK, lint and
+benchmarks. The 10 November documentation pause and its stale-log cleanup are historical.
 
 ## Required craftsmanship standard
 
@@ -32,9 +35,11 @@ Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded ima
 
 Product name: Gallery. Internal codename/package prefix: Luma (app.luma.*); applicationId app.luma.gallery.
 
-Status: integration is active again after the 10 November pause. The saved integration baseline and
-bounded features are committed through `2e02172`; the 11 November session added a large uncommitted
-set. Read [project state](docs/project-state.md), [session record](docs/development/session-2026-11-11.md),
+Status: integration is active. The saved integration baseline and bounded features are committed
+through `2e02172`; the AI wave through `faad4c6`; the 12–13 November interaction pass through
+`c710469`…`c268b8f` (long-press, whole-frame thumbnails, pager anchoring, selection/expand viewer,
+video letterbox) and its follow-ups. The working tree is clean apart from git-ignored `validation/`.
+Read [project state](docs/project-state.md), [session record](docs/development/session-2026-11-11.md),
 [verification ledger](docs/development/verification-ledger.md) and [roadmap](docs/roadmap.md) for
 verified scope, remaining work and the next handoff. Windows setup: [docs/development/windows.md](docs/development/windows.md).
 
@@ -77,7 +82,7 @@ Build in Kotlin/Compose. HTML prototypes in design/explorations are references o
 - Visual direction is the light pearl theme (ivory, dark taupe, restrained bronze, editorial serif titles) plus the Umber night dark theme; the app ships both. Motion follows the lens language (`docs/design/motion.md`).
 - Continuity: date, photo, selection and scroll position survive round trips.
 - Gestures never wait for inference. Operations are reversible. AI results show source evidence and conservative review.
-- Background indexing is quiet (no sound, no heads-up, no interruption). When the app is not visible while WorkManager is actually indexing, it posts a low-importance, determinate progress notification and removes it on return, pause or completion; it never starts a foreground service. The first full index waits for a charger; only Finish now is a foreground service. Notification permission is asked in context, never at first launch.
+- Background indexing is quiet (no sound, no heads-up, no interruption). When the app is not visible while WorkManager is actually indexing, it posts a low-importance, determinate progress notification and removes it on return, pause or completion. **Amended 12 November 2026:** the quiet notification is backed by `IndexingForegroundService` (type `dataSync`), started from `MainActivity.onPause` and stopped on resume/completion, because Android otherwise freezes the bound `:ml` process mid-invoke (`cch-empty`, 0 % CPU). The service does no work; it only keeps the UID perceptible. It is not a `setForeground` promotion from a worker and must not be marked expedited (WorkManager rejects charging constraints on expedited work). The first full index waits for a charger; Finish now remains the user-initiated foreground run. Notification permission is asked in context, never at first launch.
 - Generation uploads cutouts plus the chosen reference photo only; original library photos are never uploaded. No visible mark or embedded metadata on generated images.
 - Performance numbers in the docs are targets. Validate them on physical devices.
 
