@@ -55,6 +55,7 @@ import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.FolderId
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
+import app.luma.core.model.TimelineItem
 import app.luma.core.model.ViewerOrigin
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
@@ -119,6 +120,7 @@ import app.luma.feature.viewer.ViewerDestination
 import app.luma.feature.viewer.ViewerRoute
 import app.luma.feature.viewer.ViewerScreen
 import app.luma.feature.viewer.ViewerSelection
+import app.luma.feature.viewer.image.ViewerPreviewRequest
 import app.luma.feature.wardrobe.OutfitBuilderRoute
 import app.luma.feature.wardrobe.OutfitBuilderScreen
 import app.luma.feature.wardrobe.OutfitRoute
@@ -358,6 +360,17 @@ fun LumaNavDisplay(
             )
         }
     val scope = rememberCoroutineScope()
+    // The viewer's pixel lane, for the tap-time warm-up. It needs only the tile's identity and
+    // URI (no catalog read), and the warm decode is bounded by the viewer's own preview cap.
+    val viewerImages = (context.applicationContext as LumaApplication).graph.viewerImages
+    val prefetch: (TimelineItem) -> Unit =
+        remember(viewerImages) {
+            { item ->
+                viewerImages.prefetchPreview(
+                    ViewerPreviewRequest(item.id.value, item.revision, item.uri)
+                )
+            }
+        }
     val openImageQuery: () -> Unit =
         remember(photoPicker, backStack, scope) {
             {
@@ -431,6 +444,7 @@ fun LumaNavDisplay(
                                     selection = selection,
                                     viewerReturn = viewerReturn,
                                     onViewerReturnHandled = { viewerReturn = null },
+                                    onPrefetch = prefetch,
                                     onFirstGrid = receiveFirstGrid,
                                     firstGridGhost = ghost,
                                     dock = {
@@ -576,8 +590,7 @@ fun LumaNavDisplay(
                                             backStack.size >= 2 &&
                                                 backStack[backStack.lastIndex - 1] is AllRoute
                                         ) {
-                                            viewerReturn =
-                                                ViewerReturnRequest(key.mediaId, settled)
+                                            viewerReturn = ViewerReturnRequest(key.mediaId, settled)
                                         }
                                     }
                                 }
@@ -588,10 +601,21 @@ fun LumaNavDisplay(
                                 ) {
                                     ViewerReturnMemory(key.mediaId, requestReturn)
                                 }
+                            // Only All exposes tile rects. Any other entry under the viewer (a
+                            // folder, a collection, a search result) gets no target, so the
+                            // viewer fades rather than flying to the hidden All grid's tile.
+                            val underAll =
+                                backStack.size >= 2 &&
+                                    backStack[backStack.lastIndex - 1] is AllRoute
+                            val returnTarget =
+                                remember(underAll) {
+                                    if (underAll) AllViewerReturnTarget { firstGrid } else null
+                                }
                             ViewerScreen(
                                 mediaId = MediaId(key.mediaId),
                                 origin = key.origin,
                                 onBack = back,
+                                returnTarget = returnTarget,
                                 openDetails = key.details,
                                 selecting = key.selecting,
                                 selection = if (key.selecting) viewerSelection else null,
