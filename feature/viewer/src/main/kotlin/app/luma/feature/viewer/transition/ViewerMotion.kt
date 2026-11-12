@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
@@ -18,7 +19,9 @@ import app.luma.designsystem.theme.LumaSprings
 import app.luma.feature.viewer.zoom.ViewerZoomState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where the photo comes from and goes back to: the grid tile's bounds by media id. */
 interface ViewerReturnTarget {
@@ -97,13 +100,30 @@ class ViewerMotion(
      */
     var onClosing: () -> Unit = {}
 
-    /** Start the open from [tileBounds] (root px), or fade in when null / reduced motion. */
-    fun open(tileBounds: Rect?, tileCornerPx: Float, fit: Rect) {
+    /**
+     * Start the open from [tileBounds] (root px), or fade in when null / reduced motion.
+     *
+     * With a tile, the geometry waits for a picture that can fill the fit rect ([ready], the
+     * current page's "a preview has landed"), for at most [OPEN_HOLD_MS]. Until then progress stays
+     * at 0, so the photo sits exactly where the tile was and its pixels are the tile's own: the
+     * handoff never shows an upscaled thumbnail, and a cold photo costs a short hold instead of a
+     * soft full screen. The timeout means the open never waits on a decode that may fail or be
+     * slow.
+     */
+    fun open(
+        tileBounds: Rect?,
+        tileCornerPx: Float,
+        fit: Rect,
+        ready: (() -> Boolean)? = null,
+    ) {
         hasTile = tileBounds != null && !reducedMotion
         if (hasTile) tile.setTile(fit, tileBounds!!, tileCornerPx)
         phase = ViewerPhase.Opening
         job?.cancel()
         job = scope.launch {
+            if (hasTile && ready != null) {
+                withTimeoutOrNull(OPEN_HOLD_MS) { snapshotFlow(ready).first { it } }
+            }
             animate(progress, 1f, animationSpec = if (hasTile) glide() else fade()) { v, _ ->
                 progress = v
             }
@@ -404,5 +424,11 @@ class ViewerMotion(
         const val LOCK = LumaSprings.LOCK
         const val FADE_REDUCED_MS = 120
         const val CHROME_DRAG_DP = 96f
+
+        /**
+         * How long the open may hold at the tile waiting for a picture that can fill the fit rect
+         * (see [open]). Bounded so a slow or failed decode never delays the open.
+         */
+        const val OPEN_HOLD_MS = 180L
     }
 }

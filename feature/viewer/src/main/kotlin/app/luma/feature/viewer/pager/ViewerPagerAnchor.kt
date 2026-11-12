@@ -50,4 +50,11 @@ internal object ViewerPagerAnchor {
         reanchoring: Boolean,
         firstObservation: Boolean,
     ): Boolean = !reanchoring && !firstObservation && settledPage != anchoredPage
+
+    /**
+     * Whether the grid may be touched at all right now. A drag owns the page until it settles, so
+     * no grid work (follow, hide, scroll) may happen while the finger is down: the settle that ends
+     * the swipe is the only report that counts.
+     */
+    fun mayFollow(scrolling: Boolean): Boolean = !scrolling
 }

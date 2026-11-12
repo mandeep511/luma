@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import app.luma.core.common.ApplicationScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.traceSection
@@ -21,11 +22,14 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
@@ -35,6 +39,11 @@ import kotlinx.coroutines.withContext
  *
  * Every decode runs on [io] and checks cancellation before and between the blocking native steps (a
  * native decode itself cannot be interrupted, so the checks keep abandoned work to one step).
+ *
+ * [prefetchPreview] keeps at most one tap-time warm-up: the preview the viewer is about to ask for,
+ * decoded at the preview cap. The viewer's own [preview] waits for that decode and takes its bitmap
+ * when it is large enough, so opening a photo costs one decode, not two, and the picture can land
+ * during the flight.
  */
 @Inject
 @ContributesBinding(AppScope::class)
@@ -42,21 +51,78 @@ class PlatformViewerImageLoader(
     context: Context,
     private val pipeline: ThumbnailPipeline,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
+    @ApplicationScope private val appScope: CoroutineScope,
 ) : ViewerImageLoader {
     private val resolver: ContentResolver = context.applicationContext.contentResolver
+
+    /**
+     * The tap-time warm-up. Guarded by [warmLock]; a new tap replaces it and cancels its decode.
+     */
+    private val warmLock = Any()
+    private var warm: WarmPreview? = null
 
     override fun peekThumbnail(item: MediaItem): Bitmap? =
         // The grid keys thumbnails with rotation 0 (its decoder applies orientation). Asking for
         // 1px accepts whatever size the grid cached: any cached thumb beats an empty frame.
         pipeline.peek(ThumbnailKey(item.id, item.revision, 0), 1, 1)
 
+    override fun prefetchPreview(request: ViewerPreviewRequest) {
+        val side = TileMath.PREVIEW_CAP_PX
+        val job = appScope.launch {
+            val self = currentCoroutineContext()[Job]
+            val bitmap = decodePreview(request.uri, side) ?: return@launch
+            synchronized(warmLock) {
+                // A newer tap replaced us while decoding: drop this result, never show it late.
+                if (warm?.job === self) warm?.bitmap = bitmap
+            }
+        }
+        synchronized(warmLock) {
+            warm?.job?.cancel()
+            warm = WarmPreview(request.mediaId, request.revision, side, job)
+        }
+    }
+
     override suspend fun preview(item: MediaItem, maxSidePx: Int): Bitmap? {
         if (maxSidePx <= 0) return null
+        takeWarm(item, maxSidePx)?.let {
+            return it
+        }
+        return decodePreview(item.uri, maxSidePx)
+    }
+
+    /**
+     * The tap-time decode for this photo, if it is (or may become) large enough. Waits for it
+     * rather than starting a second decode of the same file at the same size.
+     */
+    private suspend fun takeWarm(item: MediaItem, maxSidePx: Int): Bitmap? {
+        val candidate =
+            synchronized(warmLock) {
+                val w = warm ?: return null
+                if (w.id != item.id.value || w.revision != item.revision) return null
+                w
+            }
+        // Within 10%: the viewer's own "already have enough" rule, mirrored.
+        if (candidate.side * 10 < maxSidePx * 9) return null
+        candidate.job.join()
+        return synchronized(warmLock) {
+            if (warm !== candidate) {
+                null // replaced or already taken
+            } else {
+                val bitmap = candidate.bitmap
+                warm = null
+                // Too soft for what the viewer asked (a very large window): decode at its size.
+                if (bitmap == null || max(bitmap.width, bitmap.height) * 10 < maxSidePx * 9) null
+                else bitmap
+            }
+        }
+    }
+
+    private suspend fun decodePreview(uri: String, maxSidePx: Int): Bitmap? {
         return withContext(io) {
             val job = currentCoroutineContext()[Job]
             traceSection("Viewer.preview") {
                 try {
-                    val source = ImageDecoder.createSource(resolver, Uri.parse(item.uri))
+                    val source = ImageDecoder.createSource(resolver, Uri.parse(uri))
                     ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                         // Abort before the expensive pixel decode if the page already left.
                         if (job?.isActive == false) throw CancellationException("preview")
@@ -130,6 +196,20 @@ class PlatformViewerImageLoader(
                 else -> false
             }
     }
+}
+
+/**
+ * One tap-time warm-up. [bitmap] is written by the decode job once, before it completes; the viewer
+ * takes the whole holder (and its bitmap) under the loader's lock.
+ */
+private class WarmPreview(
+    val id: Long,
+    val revision: Long,
+    val side: Int,
+    val job: Job,
+) {
+    /** Written and read under the loader's lock; never published on its own. */
+    var bitmap: Bitmap? = null
 }
 
 /**

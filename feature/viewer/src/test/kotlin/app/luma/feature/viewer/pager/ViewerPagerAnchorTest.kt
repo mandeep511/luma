@@ -89,6 +89,15 @@ class ViewerPagerAnchorTest {
     }
 
     @Test
+    fun aDragOwnsThePageUntilItSettles() {
+        // The collector ignores every frame while the finger is down: no anchor change, and (since
+        // the grid work hangs off adoption) no follow, hide or scroll during a swipe. The settle at
+        // the end is the only report.
+        assertFalse(ViewerPagerAnchor.mayFollow(scrolling = true))
+        assertTrue(ViewerPagerAnchor.mayFollow(scrolling = false))
+    }
+
+    @Test
     fun aVanishedAnchorIsReplacedByWhatNowSitsUnderThePager() {
         val window = windowOf(49, 51, 52)
         // Photo 50 was at page 1 and was deleted; page 1 now holds 51, the older neighbour.

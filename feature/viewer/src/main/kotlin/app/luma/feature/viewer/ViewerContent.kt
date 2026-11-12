@@ -110,6 +110,7 @@ import app.luma.feature.viewer.pager.ViewerPageGestureHandler
 import app.luma.feature.viewer.pager.ViewerPagerAnchor
 import app.luma.feature.viewer.pager.ViewerWindow
 import app.luma.feature.viewer.pager.viewerPageGestures
+import app.luma.feature.viewer.transition.ViewerFlight
 import app.luma.feature.viewer.transition.ViewerMotion
 import app.luma.feature.viewer.transition.ViewerPhase
 import app.luma.feature.viewer.transition.ViewerReturnTarget
@@ -199,6 +200,9 @@ fun ViewerContent(
     val view = LocalView.current
     val haptics = LumaTheme.haptics
     val motion = remember { ViewerMotion(density.density, reduced, scope) }
+    // What the grid under the viewer is asked for: hide a tile only for a real flight, follow a
+    // settled page once, nothing after the close. Pure and unit tested (ViewerFlightTest).
+    val flight = remember(reduced) { ViewerFlight(reduced) }
     val details = remember {
         ViewerDetailsProgress(ViewerDetailsProgress.TRAVEL_DP * density.density, reduced)
     }
@@ -209,6 +213,10 @@ fun ViewerContent(
         }
     var viewport by remember { mutableStateOf(Size.Zero) }
     var currentId by remember { mutableStateOf(initialId) }
+    // The page whose first preview has landed. The open holds at the tile until the current photo's
+    // picture can fill the fit rect (or the hold times out), so a cold photo never shows an
+    // upscaled thumbnail full screen; see ViewerMotion.open.
+    val previewLanded = remember { mutableStateOf<Long?>(null) }
     var moreOpen by remember { mutableStateOf(false) }
     var paneOpen by remember { mutableStateOf(false) }
     val currentBack by rememberUpdatedState(onBack)
@@ -270,8 +278,8 @@ fun ViewerContent(
         }
             .collect { (window, page, scrolling) ->
                 // A drag owns the page until it settles; re-anchoring under the finger would fight
-                // it.
-                if (scrolling) return@collect
+                // it, and so would any grid work (the settle at the end is the only report).
+                if (!ViewerPagerAnchor.mayFollow(scrolling)) return@collect
                 val windowChanged = window !== lastWindow
                 lastWindow = window
                 val anchored = window.indexOf(currentId)
@@ -284,7 +292,7 @@ fun ViewerContent(
                     zooms[currentId.value]?.reset(null, animated = false)
                     currentId = next.id
                     currentSettled(next.id)
-                    returnTarget?.setHidden(next.id.value)
+                    flight.onSettle(next.id.value)?.let { returnTarget?.ensureVisible(it) }
                     return@collect
                 }
                 if (windowChanged) {
@@ -314,8 +322,9 @@ fun ViewerContent(
                 zooms[currentId.value]?.reset(null, animated = false)
                 currentId = item.id
                 currentSettled(item.id)
-                returnTarget?.ensureVisible(item.id.value)
-                returnTarget?.setHidden(item.id.value)
+                // One follow per settled page: the grid brings this tile into its laid-out window
+                // while it is covered, so the close flight has a rect to land on. Never per drag.
+                flight.onSettle(item.id.value)?.let { returnTarget?.ensureVisible(it) }
             }
     }
     // The open: grow from the tile in the frame the viewport is known.
@@ -327,12 +336,15 @@ fun ViewerContent(
         if (!animateOpen) {
             motion.snapOpen()
         } else {
-            returnTarget?.setHidden(item.id.value)
-            motion.open(
-                returnTarget?.boundsOf(item.id.value),
-                with(density) { TILE_CORNER.toPx() },
-                fitRect(viewport, item),
-            )
+            val tile = returnTarget?.boundsOf(item.id.value)
+            // The hole exists only for a flight: with no rect (or reduced motion) the viewer fades
+            // and the tile must stay drawn.
+            returnTarget?.setHidden(flight.onOpen(item.id.value, tile))
+            motion.open(tile, with(density) { TILE_CORNER.toPx() }, fitRect(viewport, item)) {
+                // Only a still's preview can fill the box; a video's poster is already its own
+                // frame.
+                item.kind == MediaKind.Image && previewLanded.value == item.id.value
+            }
         }
         if (startWithDetails) {
             if (viewerLayout.usesPane) paneOpen = true else details.snapTo(1f)
@@ -362,11 +374,9 @@ fun ViewerContent(
     fun close() {
         val item = current ?: return currentBack?.invoke() ?: Unit
         val fit = fitRect(viewport, item)
-        motion.close(
-            fit = fit,
-            zoom = zooms[item.id.value],
-            target = returnTarget?.boundsOf(item.id.value),
-        )
+        val target = returnTarget?.boundsOf(item.id.value)
+        returnTarget?.setHidden(flight.onClose(item.id.value, target))
+        motion.close(fit = fit, zoom = zooms[item.id.value], target = target)
     }
 
     PredictiveBackHandler(enabled = onBack != null && motion.phase != ViewerPhase.Closing) { events
@@ -527,9 +537,14 @@ fun ViewerContent(
                         scope = scope,
                         canDismiss = onBack != null,
                         onOpenInfo = { openInfo() },
+                        onPreviewLanded = { id -> previewLanded.value = id.value },
                         onDismiss = { vx, vy, zoom ->
+                            // Only a committed dismiss runs this: the flight target and its hole
+                            // are decided here, exactly as on Back (same rect, same target).
                             motion.endDrag(vx, vy, fitRect(viewport, item), zoom) {
-                                returnTarget?.boundsOf(item.id.value)
+                                val target = returnTarget?.boundsOf(item.id.value)
+                                returnTarget?.setHidden(flight.onClose(item.id.value, target))
+                                target
                             }
                         },
                     )
@@ -792,6 +807,7 @@ private fun ViewerPage(
     scope: CoroutineScope,
     canDismiss: Boolean,
     onOpenInfo: () -> Unit,
+    onPreviewLanded: (MediaId) -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -970,7 +986,15 @@ private fun ViewerPage(
         if (isVideo) {
             ViewerVideoSurface(item, player, images, active = isCurrent, modifier = box)
         } else {
-            ViewerPhoto(item, images, zoom, active = isCurrent, modifier = box)
+            ViewerPhoto(
+                item,
+                images,
+                zoom,
+                active = isCurrent,
+                modifier = box,
+                // Only the settled page's first preview may release the open's hold at the tile.
+                onPreview = if (isCurrent) ({ onPreviewLanded(item.id) }) else null,
+            )
         }
     }
 }

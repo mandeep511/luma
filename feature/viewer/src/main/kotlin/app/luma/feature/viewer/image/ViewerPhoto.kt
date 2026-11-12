@@ -54,7 +54,9 @@ import kotlinx.coroutines.yield
  * no allocation in draw.
  *
  * [active] marks the settled current page: it decodes first, gets a larger preview for the first
- * zoom steps, and is the only page that decodes tiles (when [zoom] is not null).
+ * zoom steps, and is the only page that decodes tiles (when [zoom] is not null). [onPreview] fires
+ * once per preview that lands, so the open can keep the photo at tile scale until a frame that can
+ * fill the fit rect exists.
  */
 @Composable
 fun ViewerPhoto(
@@ -63,8 +65,9 @@ fun ViewerPhoto(
     zoom: ViewerZoomReadout?,
     active: Boolean,
     modifier: Modifier = Modifier,
+    onPreview: (() -> Unit)? = null,
 ) {
-    Spacer(modifier.then(ViewerPhotoElement(item, loader, zoom, active)))
+    Spacer(modifier.then(ViewerPhotoElement(item, loader, zoom, active, onPreview)))
 }
 
 /** Develop timings (motion.md 1.3 / 8a): thumbnail focuses into the preview, opacity only. */
@@ -78,10 +81,11 @@ private data class ViewerPhotoElement(
     val loader: ViewerImageLoader,
     val zoom: ViewerZoomReadout?,
     val active: Boolean,
+    val onPreview: (() -> Unit)?,
 ) : ModifierNodeElement<ViewerPhotoNode>() {
-    override fun create() = ViewerPhotoNode(item, loader, zoom, active)
+    override fun create() = ViewerPhotoNode(item, loader, zoom, active, onPreview)
 
-    override fun update(node: ViewerPhotoNode) = node.update(item, loader, zoom, active)
+    override fun update(node: ViewerPhotoNode) = node.update(item, loader, zoom, active, onPreview)
 
     override fun InspectorInfo.inspectableProperties() {
         name = "viewerPhoto"
@@ -111,6 +115,7 @@ private class ViewerPhotoNode(
     var loader: ViewerImageLoader,
     var zoom: ViewerZoomReadout?,
     var active: Boolean,
+    var onPreview: (() -> Unit)?,
 ) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode {
     override val shouldAutoInvalidate: Boolean
         get() = false
@@ -155,6 +160,7 @@ private class ViewerPhotoNode(
         loader: ViewerImageLoader,
         zoom: ViewerZoomReadout?,
         active: Boolean,
+        onPreview: (() -> Unit)?,
     ) {
         val itemChanged =
             item.id != this.item.id ||
@@ -166,6 +172,7 @@ private class ViewerPhotoNode(
         this.loader = loader
         this.zoom = zoom
         this.active = active
+        this.onPreview = onPreview
         if (!isAttached) return
         if (itemChanged || loaderChanged) {
             tiles.stop()
@@ -241,6 +248,8 @@ private class ViewerPhotoNode(
         // A sharper copy of what is already showing swaps in place (no second develop).
         if (!hadPreview) reveal.snapTo(0f)
         invalidateDraw()
+        // The open's geometry waits for this: from here the box has pixels that can fill the fit.
+        if (!hadPreview) onPreview?.invoke()
         settleReveal()
     }
 
