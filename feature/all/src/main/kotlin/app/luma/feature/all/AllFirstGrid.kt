@@ -3,6 +3,9 @@ package app.luma.feature.all
 import android.graphics.Bitmap
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import app.luma.core.imageloading.ThumbnailKey
@@ -10,10 +13,45 @@ import app.luma.core.imageloading.ThumbnailPipeline
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** App bridge: only real laid-out grid and memory-cache pixels; never queries or decodes. */
+/**
+ * App bridge to the All grid: real laid-out rects and memory-cache pixels only, never a query or a
+ * decode. Two consumers:
+ *
+ * - the first-run overlay's warm-up probe ([bounds], [thumbnail], the counters), which is strictly
+ *   read-only;
+ * - the viewer's shared-element flight ([boundsOf], [ensureVisible], [setHidden], [isHidden]),
+ *   which asks the screen's own settle-only follow to move the grid, and is only ever reached while
+ *   All is covered by the viewer.
+ */
 interface AllFirstGrid {
+    /** Warm-up probe: bounds of the first few ordinals, only when actually laid out. */
     fun bounds(position: Int): Rect?
+
+    /**
+     * The tile rect of [mediaId] in root (window) px, only when that item is loaded and fully laid
+     * out inside the grid's viewport. Null is an honest "no tile": the viewer then fades instead of
+     * flying to a guessed rect (off-screen, not yet scrolled to, or gone from the layout).
+     */
+    fun boundsOf(mediaId: Long): Rect?
+
+    /**
+     * Brings [mediaId]'s tile into the laid-out window. One resolve off Main plus one
+     * `requestScrollToItem`, the same machinery as pinch and the close return. Called once per
+     * settled viewer page, never per drag frame.
+     */
+    fun ensureVisible(mediaId: Long)
+
+    /**
+     * The tile draws as a hole while its photo is in flight (motion.md 8a); null shows every tile.
+     * A hole only exists when the viewer has a rect to fly to, so a fade never leaves one behind.
+     */
+    fun setHidden(mediaId: Long?)
+
+    /** Read in draw: whether [mediaId]'s tile is the hole. */
+    fun isHidden(mediaId: Long): Boolean
+
     fun thumbnail(position: Int): Bitmap?
+
     val ready: StateFlow<Int>
     val scrolling: Boolean
     val visiblePhotos: Int
@@ -22,19 +60,37 @@ interface AllFirstGrid {
 }
 
 @Stable
-internal class AllFirstGridState(private val grid: LazyGridState, private val window: TimelineWindow,
-    private val pipeline: ThumbnailPipeline) : AllFirstGrid {
+internal class AllFirstGridState(
+    private val grid: LazyGridState,
+    private val window: TimelineWindow,
+    private val pipeline: ThumbnailPipeline,
+    /** The screen's settle-only follow: resolve the id off Main, then scroll once. */
+    private val follow: (Long) -> Unit = {},
+) : AllFirstGrid {
     var rootOffset = Offset.Zero
     var cellPx = 1
     var touchTime: Long? = null
     private val readyState = MutableStateFlow(0)
     override val ready: StateFlow<Int> = readyState
-    override val scrolling: Boolean get() = grid.isScrollInProgress
-    override val lastTouchAtMs: Long? get() = touchTime
+    override val scrolling: Boolean
+        get() = grid.isScrollInProgress
+
+    override val lastTouchAtMs: Long?
+        get() = touchTime
+
     override var viewportCompletedAtMs: Long? = null
         private set
+
     override val visiblePhotos: Int
-        get() = grid.layoutInfo.visibleItemsInfo.count { it.index > 0 && it.index - 1 < window.layout.itemCount && !window.layout.isHeader(it.index - 1) }
+        get() =
+            grid.layoutInfo.visibleItemsInfo.count {
+                it.index > 0 &&
+                    it.index - 1 < window.layout.itemCount &&
+                    !window.layout.isHeader(it.index - 1)
+            }
+
+    /** Snapshot state read only in the tile's draw, so a hole costs no recomposition. */
+    private var hiddenId: Long? by mutableStateOf(null)
 
     override fun bounds(position: Int): Rect? {
         if (position !in 0 until minOf(8, window.layout.mediaCount)) return null
@@ -45,6 +101,38 @@ internal class AllFirstGridState(private val grid: LazyGridState, private val wi
         return Rect(left, top, left + info.size.width, top + info.size.height)
     }
 
+    override fun boundsOf(mediaId: Long): Rect? {
+        val layout = window.layout
+        if (layout.mediaCount == 0) return null
+        val viewport = grid.layoutInfo.viewportSize
+        // Only the composed window is inspected (a screenful at most), and only cache hits are
+        // read: no block load and no catalog query on the tap or close path.
+        for (info in grid.layoutInfo.visibleItemsInfo) {
+            val index = info.index - 1
+            if (index < 0 || index >= layout.itemCount) continue
+            val ordinal = layout.mediaOrdinalAt(index)
+            if (ordinal < 0) continue
+            val item = window.peek(ordinal) ?: continue
+            if (item.id.value != mediaId) continue
+            // Partly visible is not a target: a flight to a clipped rect lands off the photo.
+            if (info.offset.x < 0 || info.offset.y < 0) return null
+            if (info.offset.x + info.size.width > viewport.width) return null
+            if (info.offset.y + info.size.height > viewport.height) return null
+            val left = rootOffset.x + info.offset.x
+            val top = rootOffset.y + info.offset.y
+            return Rect(left, top, left + info.size.width, top + info.size.height)
+        }
+        return null
+    }
+
+    override fun ensureVisible(mediaId: Long) = follow(mediaId)
+
+    override fun setHidden(mediaId: Long?) {
+        hiddenId = mediaId
+    }
+
+    override fun isHidden(mediaId: Long): Boolean = hiddenId == mediaId
+
     override fun thumbnail(position: Int): Bitmap? {
         if (position !in 0 until minOf(8, window.layout.mediaCount)) return null
         val item = window.peek(position) ?: return null
@@ -52,17 +140,27 @@ internal class AllFirstGridState(private val grid: LazyGridState, private val wi
     }
 
     fun sample(nowMs: Long) {
-        val count = (0 until minOf(8, window.layout.mediaCount)).count { bounds(it) != null && thumbnail(it) != null }
+        val count =
+            (0 until minOf(8, window.layout.mediaCount)).count {
+                bounds(it) != null && thumbnail(it) != null
+            }
         readyState.value = count
         if (viewportCompletedAtMs == null && count > 0 && visiblePhotos > 0) {
-            val allReady = grid.layoutInfo.visibleItemsInfo.all { info ->
-                val index = info.index - 1
-                if (index !in 0 until window.layout.itemCount || window.layout.isHeader(index)) true
-                else {
-                    val item = window.peek(window.layout.mediaOrdinalAt(index))
-                    item != null && pipeline.peek(ThumbnailKey(item.id, item.revision, 0), cellPx, cellPx) != null
+            val allReady =
+                grid.layoutInfo.visibleItemsInfo.all { info ->
+                    val index = info.index - 1
+                    if (index !in 0 until window.layout.itemCount || window.layout.isHeader(index))
+                        true
+                    else {
+                        val item = window.peek(window.layout.mediaOrdinalAt(index))
+                        item != null &&
+                            pipeline.peek(
+                                ThumbnailKey(item.id, item.revision, 0),
+                                cellPx,
+                                cellPx,
+                            ) != null
+                    }
                 }
-            }
             if (allReady) viewportCompletedAtMs = nowMs
         }
     }

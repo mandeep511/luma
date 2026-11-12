@@ -128,6 +128,12 @@ fun AllScreen(
      */
     viewerReturn: ViewerReturnRequest? = null,
     onViewerReturnHandled: () -> Unit = {},
+    /**
+     * A tile is about to open the viewer: warm its preview decode (one shot, off Main) so it can
+     * land during the open flight. Never called for a selection toggle or a long press, and null on
+     * surfaces without a viewer. `:app` supplies it; All only knows the item.
+     */
+    onPrefetch: ((TimelineItem) -> Unit)? = null,
 ) {
     val vm = viewModel
     val window = vm.window
@@ -157,7 +163,10 @@ fun AllScreen(
         onPauseOrDispose {}
     }
     val pipeline = vm.thumbnails
-    val firstGrid = remember(grid, window, pipeline) { AllFirstGridState(grid, window, pipeline) }
+    val firstGrid =
+        remember(grid, window, pipeline, vm) {
+            AllFirstGridState(grid, window, pipeline, vm::followSettled)
+        }
     DisposableEffect(firstGrid, onFirstGrid) {
         onFirstGrid?.invoke(firstGrid)
         onDispose { onFirstGrid?.invoke(null) }
@@ -213,6 +222,7 @@ fun AllScreen(
     val currentSortedOpen by rememberUpdatedState(onOpenMediaWithSort)
     val currentPicker by rememberUpdatedState(picker)
     val currentOpenInSelection by rememberUpdatedState(onOpenMediaInSelection)
+    val currentPrefetch by rememberUpdatedState(onPrefetch)
     val actions =
         remember(window, selection, pipeline, photoLabel, videoLabel, picker != null) {
             CellActions(
@@ -222,6 +232,9 @@ fun AllScreen(
                 onOpen = {
                     val task = currentPicker
                     if (task == null) {
+                        // Tap to read: warm the preview before the viewer entry exists, so the
+                        // develop can land during the flight. Selection taps never come here.
+                        currentPrefetch?.invoke(it)
                         val sortedOpen = currentSortedOpen
                         if (sortedOpen != null) sortedOpen(it.id, vm.sort) else currentOpen(it.id)
                     } else if (it.kind == MediaKind.Image) {
@@ -251,6 +264,7 @@ fun AllScreen(
                                 // The viewer keeps selection mode alive whatever happens inside it,
                                 // so Back lands on a grid that is still selecting.
                                 selection.makeSticky()
+                                currentPrefetch?.invoke(item)
                                 open(item.id)
                             }
                         }
@@ -468,6 +482,8 @@ fun AllScreen(
                                         }
                                     },
                             ghost = firstGridGhost,
+                            // The viewer's hole by media id, read in the tile's draw.
+                            hidden = firstGrid::isHidden,
                             // The title item stays at index 0 so timeline indices never shift; the
                             // chrome above already consumes the bar's space.
                             title = {

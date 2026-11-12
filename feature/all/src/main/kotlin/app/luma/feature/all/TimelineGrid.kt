@@ -68,6 +68,11 @@ internal class CellActions(
      */
     val onExpand: ((TimelineItem) -> Unit)? = null,
     var ghost: (Int) -> Boolean = { false },
+    /**
+     * The viewer's shared-element hole by media id, read in draw only: while true the tile draws
+     * nothing (no image, badge or wash) but keeps its layout, semantics and click.
+     */
+    var hidden: (Long) -> Boolean = { false },
 )
 
 /**
@@ -106,8 +111,10 @@ internal fun TimelineGrid(
     modifier: Modifier = Modifier,
     title: @Composable () -> Unit,
     ghost: (Int) -> Boolean = { false },
+    hidden: (Long) -> Boolean = { false },
 ) {
     actions.ghost = ghost
+    actions.hidden = hidden
     val key = remember(layout) { timelineKey(layout) }
     val span: LazyGridItemSpanScope.(Int) -> GridItemSpan =
         remember(layout) {
@@ -194,11 +201,15 @@ private fun MediaCell(ordinal: Int, cellPx: Int, actions: CellActions) {
             selection.active &&
             selected &&
             cellPx >= with(LocalDensity.current) { EXPAND_MIN_CELL.toPx() }
+    // One lambda per item binding, so the tile's node is not updated on every recomposition; it
+    // reads `actions.hidden` at draw time, which in turn reads the bridge's snapshot state.
+    val hidden = remember(id) { { id != 0L && actions.hidden(id) } }
     Box(Modifier.fillMaxWidth()) {
         LumaMediaTile(
             painter = binding.painter,
             onClick = binding.onClick,
             onLongClick = actions.onLongClick,
+            hidden = hidden,
             modifier =
                 Modifier.graphicsLayer { alpha = if (actions.ghost(ordinal)) 0f else 1f }
                     .thumbnail(

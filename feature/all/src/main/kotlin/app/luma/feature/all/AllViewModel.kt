@@ -26,6 +26,7 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -103,7 +104,12 @@ class AllViewModel(
     private var restoreOffset = 0
     private var pendingScroll: Pair<Int, Int>? = null
 
-    /** Last visible anchor captured when the screen went away, so a background relayout keeps it. */
+    /** The one in-flight viewer follow (settle-only). The close cancels it. */
+    private var followJob: Job? = null
+
+    /**
+     * Last visible anchor captured when the screen went away, so a background relayout keeps it.
+     */
     private var detachedAnchor: GridAnchor? = null
     private var snapshotVersion = 0L
     private val relayoutMutex = Mutex()
@@ -148,6 +154,30 @@ class AllViewModel(
     fun requestSync() = sync.requestSync()
 
     /**
+     * Continuity (viewer open): keep the settled photo's tile inside the laid-out window while the
+     * viewer covers the grid.
+     *
+     * The viewer reports a page once, after it settles (never a drag frame), and this resolves the
+     * id through the current layout - one indexed row read for its day/sort key plus its rank
+     * inside that day - then issues one `requestScrollToItem`. That is exactly the pinch and return
+     * machinery, and it happens behind an opaque viewer, so the cost is invisible; it exists so
+     * [AllFirstGrid.boundsOf] has a rect to hand the close flight. A photo that left the catalog
+     * scrolls nowhere, and the close cancels whatever is still resolving so a late follow can never
+     * move the grid out from under the landing.
+     */
+    fun followSettled(mediaId: Long) {
+        followJob?.cancel()
+        followJob = viewModelScope.launch {
+            val layout = window.layout
+            if (layout.mediaCount == 0) return@launch
+            val anchor = timeline.anchorOf(MediaId(mediaId), sort) ?: return@launch
+            val ordinal = timeline.ordinalOf(layout, anchor) ?: return@launch
+            val index = FIRST_TIMELINE_INDEX + layout.itemIndexOfOrdinal(ordinal)
+            controller?.scrollTo(index, 0)
+        }
+    }
+
+    /**
      * Continuity (viewer close): position the grid on the photo the viewer last showed.
      *
      * Runs once per close, while the viewer's fade still covers the grid, so the grid is already
@@ -157,6 +187,10 @@ class AllViewModel(
      * its nearest surviving neighbour through [TimelineRepository.ordinalOf].
      */
     fun revealOnReturn(request: ViewerReturnRequest) {
+        // The close owns the grid's position from here: a follow still resolving for an earlier
+        // settle must not land after this scroll.
+        followJob?.cancel()
+        followJob = null
         viewModelScope.launch {
             val layout = window.layout
             if (layout.mediaCount == 0) return@launch
