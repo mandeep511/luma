@@ -121,6 +121,13 @@ fun AllScreen(
      * for previews and tests.
      */
     selection: SelectionState = rememberSaveable(saver = SelectionState.Saver) { SelectionState() },
+    /**
+     * The photo the closing viewer last showed, plus the photo it was opened at. `:app` sets it the
+     * moment the viewer's close animation starts, so the grid can be positioned while the viewer's
+     * fade still covers it; All resolves it once and then clears it.
+     */
+    viewerReturn: ViewerReturnRequest? = null,
+    onViewerReturnHandled: () -> Unit = {},
 ) {
     val vm = viewModel
     val window = vm.window
@@ -132,6 +139,13 @@ fun AllScreen(
     val memory =
         rememberSaveable(saver = ScreenMemory.saver(grid, window, { vm.sort })) { ScreenMemory() }
     LaunchedEffect(vm) { vm.onScreenStart(memory.sort, memory.anchor) }
+    // The viewer's close hand-off: one scroll, while its fade still covers the grid, so the grid is
+    // already on the last-read photo when it becomes visible. Never per swipe.
+    LaunchedEffect(viewerReturn) {
+        val request = viewerReturn ?: return@LaunchedEffect
+        vm.revealOnReturn(request)
+        onViewerReturnHandled()
+    }
 
     val controller = remember(grid, window) { LazyGridController(grid, window) }
     DisposableEffect(vm, controller) {

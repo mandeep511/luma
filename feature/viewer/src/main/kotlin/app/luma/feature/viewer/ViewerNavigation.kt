@@ -56,8 +56,10 @@ data class ViewerRoute(
  * viewer own Back (predictive back, close animation); it is called after the close lands. Pass
  * [returnTarget] (the grid's tile bounds by id) for the shared-element open and close; without it
  * the viewer fades in and out. [onCurrentChanged] reports the settled photo, so the caller can
- * restore the grid to it (continuity) even without a return target. [onOpenAiSetup] opens the AI
- * understanding setup and must return to this same Viewer entry (the photo is not reset).
+ * restore the grid to it (continuity) even without a return target. [onCloseStarted] fires when the
+ * close animation begins (still covering the grid), which is when that restore must be applied.
+ * [onOpenAiSetup] opens the AI understanding setup and must return to this same Viewer entry (the
+ * photo is not reset).
  */
 @Composable
 fun ViewerScreen(
@@ -68,6 +70,7 @@ fun ViewerScreen(
     returnTarget: ViewerReturnTarget? = null,
     openDetails: Boolean = false,
     onCurrentChanged: (MediaId) -> Unit = {},
+    onCloseStarted: () -> Unit = {},
     onOpenAiSetup: () -> Unit = {},
     viewModel: ViewerViewModel = metroViewModel(),
     origin: ViewerOrigin = ViewerOrigin.All(),
@@ -149,6 +152,7 @@ fun ViewerScreen(
                     onToggleFavourite = pager::toggleFavourite,
                     onNavigate = onNavigate,
                     onBack = onBack,
+                    onCloseStarted = onCloseStarted,
                     onOpenAiSetup = onOpenAiSetup,
                     modifier = modifier,
                     returnTarget = returnTarget,

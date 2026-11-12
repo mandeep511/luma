@@ -147,6 +147,29 @@ class AllViewModel(
 
     fun requestSync() = sync.requestSync()
 
+    /**
+     * Continuity (viewer close): position the grid on the photo the viewer last showed.
+     *
+     * Runs once per close, while the viewer's fade still covers the grid, so the grid is already
+     * right when it becomes visible. The id is resolved through the current layout - one indexed
+     * row read for its day/sort key plus its rank inside that day - never by scanning the catalog.
+     * A photo that left the catalog leaves the grid where it is; a photo whose day changed lands on
+     * its nearest surviving neighbour through [TimelineRepository.ordinalOf].
+     */
+    fun revealOnReturn(request: ViewerReturnRequest) {
+        viewModelScope.launch {
+            val layout = window.layout
+            if (layout.mediaCount == 0) return@launch
+            val anchor = timeline.anchorOf(MediaId(request.settledId), sort) ?: return@launch
+            val ordinal = timeline.ordinalOf(layout, anchor)
+            val target =
+                viewerReturnOrdinal(request.openedId, request.settledId, ordinal) ?: return@launch
+            val index = FIRST_TIMELINE_INDEX + layout.itemIndexOfOrdinal(target)
+            val c = controller
+            if (c != null) c.scrollTo(index, 0) else pendingScroll = index to 0
+        }
+    }
+
     fun selectSort(next: MediaSort) {
         if (next == sort) return
         viewModelScope.launch {

@@ -179,6 +179,11 @@ fun ViewerContent(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     returnTarget: ViewerReturnTarget? = null,
+    /**
+     * The close animation is starting (before the canvas fades). The host uses it to put the grid
+     * it is covering into its final position, so the return never shows a jump.
+     */
+    onCloseStarted: () -> Unit = {},
     startWithDetails: Boolean = false,
     animateOpen: Boolean = true,
     detailsActions: DetailsActions = DetailsActions.None,
@@ -207,6 +212,7 @@ fun ViewerContent(
     var moreOpen by remember { mutableStateOf(false) }
     var paneOpen by remember { mutableStateOf(false) }
     val currentBack by rememberUpdatedState(onBack)
+    val currentCloseStarted by rememberUpdatedState(onCloseStarted)
     val currentSettled by rememberUpdatedState(onPageSettled)
     val currentWindow by rememberUpdatedState(window)
     // True while the pager is being moved by us. Plain field on purpose: it is read and written on
@@ -234,6 +240,7 @@ fun ViewerContent(
         returnTarget?.setHidden(null)
         currentBack?.invoke()
     }
+    motion.onClosing = { currentCloseStarted() }
     motion.onArmedChanged = { armed ->
         if (armed) haptics.perform(view, LumaHapticEvent.ScrubEnter)
     }

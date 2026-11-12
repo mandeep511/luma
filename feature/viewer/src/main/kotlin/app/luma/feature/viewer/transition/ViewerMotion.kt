@@ -90,6 +90,13 @@ class ViewerMotion(
     var onClosed: () -> Unit = {}
     var onArmedChanged: (Boolean) -> Unit = {}
 
+    /**
+     * Called once, at the start of the close and before the canvas begins to fade, so the host can
+     * put the grid under the viewer into its final position while it is still covered. Every close
+     * path (back, predictive back commit, drag-to-dismiss, Escape) runs through [close].
+     */
+    var onClosing: () -> Unit = {}
+
     /** Start the open from [tileBounds] (root px), or fade in when null / reduced motion. */
     fun open(tileBounds: Rect?, tileCornerPx: Float, fit: Rect) {
         hasTile = tileBounds != null && !reducedMotion
@@ -253,6 +260,7 @@ class ViewerMotion(
         tileCornerPx: Float = 4f * density,
     ) {
         if (phase == ViewerPhase.Closing) return
+        onClosing()
         job?.cancel()
         setChrome(false)
         writeHeld(fit, viewportW, viewportH, zoom)

@@ -71,6 +71,7 @@ import app.luma.feature.all.AllPhotoPicker
 import app.luma.feature.all.AllRoute
 import app.luma.feature.all.AllScreen
 import app.luma.feature.all.SelectionState
+import app.luma.feature.all.ViewerReturnRequest
 import app.luma.feature.diagnostics.DiagnosticsRoute
 import app.luma.feature.diagnostics.DiagnosticsScreen
 import app.luma.feature.editor.EditorRoute
@@ -262,6 +263,10 @@ fun LumaNavDisplay(
     // state (features never depend on each other) and so it survives with the back stack.
     val selection = rememberSaveable(saver = SelectionState.Saver) { SelectionState() }
     val viewerSelection = remember(selection) { AllViewerSelection(selection) }
+    // The closing viewer's last settled photo. Set while the viewer's close fade still covers the
+    // grid; All resolves it once through its layout and then clears it. Only the All grid owns it,
+    // so a viewer opened over a folder never scrolls the hidden All entry.
+    var viewerReturn by remember { mutableStateOf<ViewerReturnRequest?>(null) }
     val receiveFirstGrid: (AllFirstGrid?) -> Unit = remember { { firstGrid = it } }
     val ghost: (Int) -> Boolean = remember(hang) { hang::isGhost }
     var ringReader by remember { mutableStateOf<(() -> AiRingState)?>(null) }
@@ -424,6 +429,8 @@ fun LumaNavDisplay(
                                     },
                                     onOpenMediaInSelection = openMediaInSelection,
                                     selection = selection,
+                                    viewerReturn = viewerReturn,
+                                    onViewerReturnHandled = { viewerReturn = null },
                                     onFirstGrid = receiveFirstGrid,
                                     firstGridGhost = ghost,
                                     dock = {
@@ -558,6 +565,29 @@ fun LumaNavDisplay(
                             )
                         }
                         entry<ViewerRoute>(metadata = mapOf(VIEWER_OVERLAY to true)) { key ->
+                            // One memory per viewer entry: the entry's saveable state is keyed by
+                            // the entry, so two stacked viewers cannot share a settled photo.
+                            val requestReturn: (Long) -> Unit =
+                                remember(backStack, key.mediaId) {
+                                    { settled ->
+                                        // Only the All grid can honour this: All must be the
+                                        // entry directly under the viewer (its origin is All).
+                                        if (
+                                            backStack.size >= 2 &&
+                                                backStack[backStack.lastIndex - 1] is AllRoute
+                                        ) {
+                                            viewerReturn =
+                                                ViewerReturnRequest(key.mediaId, settled)
+                                        }
+                                    }
+                                }
+                            val returnMemory =
+                                rememberSaveable(
+                                    key.mediaId,
+                                    saver = ViewerReturnMemory.saver(key.mediaId, requestReturn),
+                                ) {
+                                    ViewerReturnMemory(key.mediaId, requestReturn)
+                                }
                             ViewerScreen(
                                 mediaId = MediaId(key.mediaId),
                                 origin = key.origin,
@@ -567,6 +597,10 @@ fun LumaNavDisplay(
                                 selection = if (key.selecting) viewerSelection else null,
                                 onMediaGone = { gone -> selection.set(gone.value, false) },
                                 onOpenAiSetup = { backStack.openViewerAiSetup() },
+                                // The settled id is recorded per swipe (cheap); the grid is moved
+                                // only when the close starts, under the viewer's fade.
+                                onCurrentChanged = { returnMemory.onSettled(it.value) },
+                                onCloseStarted = returnMemory::onClosing,
                                 onNavigate = { destination ->
                                     when (destination) {
                                         is ViewerDestination.Editor ->
