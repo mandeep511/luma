@@ -108,7 +108,7 @@ class LensMotionTest {
     @Test
     fun developAndFirstRunDurations() {
         assertEquals(120, LumaDurations.DEVELOP)
-        assertEquals(160, LumaDurations.DEVELOP_VIEWER)
+        assertEquals(200, LumaDurations.DEVELOP_VIEWER)
         assertEquals(90, LumaDurations.EXIT_QUICK)
         assertEquals(260, LumaDurations.FIRST_RUN_DEVELOP)
         assertEquals(420, LumaDurations.HANG)

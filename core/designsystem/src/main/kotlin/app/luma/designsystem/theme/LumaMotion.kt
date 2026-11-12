@@ -23,6 +23,11 @@ object LumaEasing {
     val Decelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     /** Things leaving: sheet exit, snackbar exit. */
     val Accelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+    /**
+     * Both ends: the viewer's develop, where the soft layer leaves over the sharp one. The cubic is
+     * the platform `AccelerateDecelerateInterpolator` (Google Photos' 200ms quality swap uses it).
+     */
+    val AccelerateDecelerate: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
     /** Press-in: fast attack, gentle landing, so a press reads within one or two frames. */
     val PressIn: Easing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
     /** First-run frame-to-tile flight (first-run.md 3): (0.2, 0, 0, 1), the [Standard] curve. */
@@ -54,8 +59,11 @@ object LumaDurations {
     const val EXIT_QUICK = 90
     /** Develop: micro preview to grid thumbnail, opacity only, [LumaEasing.Decelerate]. */
     const val DEVELOP = 120
-    /** Develop in the viewer: thumbnail to screen preview, opacity only. */
-    const val DEVELOP_VIEWER = 160
+    /**
+     * Viewer develop: the soft layer leaves over the sharp one, opacity only
+     * ([LumaEasing.AccelerateDecelerate]). Matches Google Photos' 200ms quality swap.
+     */
+    const val DEVELOP_VIEWER = 200
     /**
      * Fallback only. Read `LocalViewConfiguration.current.longPressTimeoutMillis`; never hard-code
      * the long-press timeout.
@@ -231,9 +239,10 @@ class LumaMotion(
     /** Develop (micro preview to grid thumbnail): opacity only, so it is kept when reduced. */
     val develop: FiniteAnimationSpec<Float> =
         tween(LumaDurations.DEVELOP, easing = LumaEasing.Decelerate)
-    /** Develop in the viewer. Reduced: the preview swaps in without a fade. */
+    /** Develop in the viewer: the old layer fades out. Reduced: the frames cut. */
     val developViewer: FiniteAnimationSpec<Float> =
-        if (reduced) snap() else tween(LumaDurations.DEVELOP_VIEWER, easing = LumaEasing.Decelerate)
+        if (reduced) snap()
+        else tween(LumaDurations.DEVELOP_VIEWER, easing = LumaEasing.AccelerateDecelerate)
     /** Chrome out before a close; opacity only. */
     val exitQuick: FiniteAnimationSpec<Float> =
         tween(LumaDurations.EXIT_QUICK, easing = LumaEasing.Linear)

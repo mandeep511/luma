@@ -149,7 +149,7 @@ Mapping onto `core/designsystem/theme/LumaMotion.kt`. **Change** marks a propose
 | `CROSSFADE` | 180ms | unchanged (scrim) |
 | `EXIT_QUICK` | 90ms linear-out | **New.** Chrome out before a close, outgoing tab. |
 | `DEVELOP` | 120ms `Decelerate` | **New.** Micro preview to grid thumbnail, opacity only. |
-| `DEVELOP_VIEWER` | 160ms `Decelerate` | **New.** Viewer thumbnail to screen preview. |
+| `DEVELOP_VIEWER` | 200ms `AccelerateDecelerate` | The viewer's quality swap: the old layer fades **out** over the new one, never the reverse (Google Photos teardown 2026-11-13 §3.3). Reduced motion cuts. |
 | `LONG_PRESS` | `ViewConfiguration.getLongPressTimeout()` (400ms default) | **New** token. Never hard-code it. |
 | `DATE_RAIL_IDLE_HIDE` | 1500ms | unchanged |
 | `SNACKBAR_UNDO_VISIBLE` | 6000ms × a11y timeout | unchanged |
