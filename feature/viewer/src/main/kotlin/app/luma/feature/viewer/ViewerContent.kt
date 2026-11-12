@@ -430,6 +430,17 @@ fun ViewerContent(
                         onToggleFavourite()
                         true
                     }
+                    Key.S -> {
+                        // Same verb as the pill; only meaningful in a selection context.
+                        if (selecting && selection != null && item != null) {
+                            val now = selection.toggle(item.id.value)
+                            haptics.perform(
+                                view,
+                                if (now) LumaHapticEvent.ToggleOn else LumaHapticEvent.ToggleOff,
+                            )
+                        }
+                        selecting && selection != null
+                    }
                     Key.E -> {
                         item?.let {
                             when (it.kind) {

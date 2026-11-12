@@ -92,7 +92,9 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - **Details command:** add it to `DetailsActions`, then to `None` and `FakeDetailsActions`. Implement it in `ViewerViewModel`, and add a `NoticeKind`, a string and a branch in `noticeText`.
 - **Hand-off:** add a `ViewerDestination` subtype and map it in `:app`.
 - **Another collection** (folder, person, search): implement `ViewerMediaSource` and select it from a route field. This needs bidirectional keyset paging in `:core:data`.
-- **Shortcut:** add it to `onKeyEvent` in `ViewerContent`.
+- **Shortcut:** add it to `onKeyEvent` in `ViewerContent`. Current map: Left/Right page, `F`
+  favourite, `E` edit, `I` info, `Esc` close, and `S` toggles the current photo's selection when the
+  viewer was opened in selection context.
 
 ## 7. Wiring
 - **Route** in `app/navigation/LumaNavDisplay.kt`:

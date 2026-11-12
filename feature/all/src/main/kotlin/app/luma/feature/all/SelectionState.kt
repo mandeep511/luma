@@ -140,10 +140,12 @@ class SelectionState {
                 restore = { saved ->
                     @Suppress("UNCHECKED_CAST") val list = saved as List<Any>
                     SelectionState().apply {
-                        active = list[0] as Boolean
-                        allSelected = list[1] as Boolean
-                        sticky = list[2] as Boolean
-                        (list[3] as LongArray).forEach { ids.add(it) }
+                        // Tolerate a shorter list from an older saved state rather than crashing on
+                        // restore; a missing flag means "not set".
+                        active = list.getOrNull(0) as? Boolean ?: false
+                        allSelected = list.getOrNull(1) as? Boolean ?: false
+                        sticky = list.getOrNull(2) as? Boolean ?: false
+                        (list.getOrNull(3) as? LongArray)?.forEach { ids.add(it) }
                     }
                 },
             )
