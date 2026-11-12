@@ -78,7 +78,8 @@ class VideoEditorViewModelTest {
 
     @Test
     fun openRestoresAValidDraftAndExposesIt() = runTest {
-        drafts.saved[1L] = VideoEditDraft("fp:1", 4_000L, 12_000L, true)
+        drafts.saved[1L] =
+            VideoEditDraft(fingerprint = "fp:1", startMs = 4_000L, endMs = 12_000L, muted = true)
         val vm = vm()
         vm.open(MediaId(1))
         advanceUntilIdle()
@@ -91,7 +92,8 @@ class VideoEditorViewModelTest {
 
     @Test
     fun aDraftFromDifferentBytesIsIgnored() = runTest {
-        drafts.saved[1L] = VideoEditDraft("other", 4_000L, 12_000L, true)
+        drafts.saved[1L] =
+            VideoEditDraft(fingerprint = "other", startMs = 4_000L, endMs = 12_000L, muted = true)
         val vm = vm()
         vm.open(MediaId(1))
         advanceUntilIdle()
@@ -195,7 +197,8 @@ class VideoEditorViewModelTest {
 
     @Test
     fun discardClearsTheDraftAndLeaves() = runTest {
-        drafts.saved[1L] = VideoEditDraft("fp:1", 4_000L, 12_000L, true)
+        drafts.saved[1L] =
+            VideoEditDraft(fingerprint = "fp:1", startMs = 4_000L, endMs = 12_000L, muted = true)
         val vm = vm()
         vm.open(MediaId(1))
         advanceUntilIdle()
@@ -250,8 +253,7 @@ private class FakeVideoDrafts : VideoEditorDraftStore {
 }
 
 private class FakeVideoExporter : VideoExporter {
-    var planResult: Outcome<VideoTrimPlan> =
-        Outcome.Failure(LumaError.Io("not configured"))
+    var planResult: Outcome<VideoTrimPlan> = Outcome.Failure(LumaError.Io("not configured"))
     var exportFlow: Flow<ExportEvent> = flow { awaitCancellation() }
     var cancelled = false
 

@@ -128,9 +128,14 @@ class VideoEditStateTest {
 
     @Test
     fun draftCodecRoundTripsAndRejectsNewerVersions() {
-        val draft = VideoEditDraft("fp:1", 1_200L, 8_400L, true)
+        val draft =
+            VideoEditDraft(fingerprint = "fp:1", startMs = 1_200L, endMs = 8_400L, muted = true)
         assertEquals(draft, VideoDraftCodec.decode(VideoDraftCodec.encode(draft)))
-        assertNull(VideoDraftCodec.decode("{\"v\":99,\"fingerprint\":\"x\",\"startMs\":0,\"endMs\":1,\"muted\":false}"))
+        assertNull(
+            VideoDraftCodec.decode(
+                "{\"v\":99,\"fingerprint\":\"x\",\"startMs\":0,\"endMs\":1,\"muted\":false}"
+            )
+        )
         assertNull(VideoDraftCodec.decode("not json"))
     }
 }
