@@ -103,6 +103,9 @@ internal fun TagFaceContent(
     var chosen by rememberSaveable { mutableLongStateOf(NO_ID) }
     var newName by rememberSaveable { mutableStateOf("") }
     var busy by rememberSaveable { mutableStateOf(false) }
+    // The write committed and the host is showing its Undo snackbar: further taps would add a
+    // second observation for the same face while the first is still undoable.
+    var tagged by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // A write owns the screen until it commits; Back cannot cancel it mid-flight.
     BackHandler(enabled = busy) {}
@@ -111,7 +114,8 @@ internal fun TagFaceContent(
     val cleanName = NameRules.clean(newName)
     val target = people.firstOrNull { it.key == chosen }
     val canTag =
-        bitmap != null &&
+        !tagged &&
+            bitmap != null &&
             !busy &&
             ((creating && cleanName != null) || (!creating && target != null))
     val confirm: () -> Unit = click@{
@@ -131,6 +135,7 @@ internal fun TagFaceContent(
                     }
                 }
             ) {
+                tagged = true
                 onDone()
             }
             busy = false
@@ -205,6 +210,7 @@ internal fun TagFaceContent(
             Spacer(Modifier.height(16.dp))
             LumaButton(
                 when {
+                    tagged -> stringResource(R.string.people_tag_done)
                     creating && cleanName != null ->
                         stringResource(R.string.people_tag_confirm_create, cleanName)
                     creating -> stringResource(R.string.people_tag_confirm_create_empty)

@@ -160,6 +160,7 @@
     <string name="people_tag_confirm_unnamed">Tag this person</string>
     <string name="people_tag_confirm_create">Create %s and tag</string>
     <string name="people_tag_confirm_create_empty">Create and tag</string>
+    <string name="people_tag_done">Tagged</string>
     <string name="people_tag_create_helper">Only you see this name. It stays on this phone.</string>
     <string name="people_tag_frame">Face frame. Drag to move, drag the corner to resize.</string>
 

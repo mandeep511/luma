@@ -123,14 +123,23 @@ The correction is a repository method, not a new `PersonCorrection` subtype: the
 `when` over corrections is not ours to edit, and a repository method keeps the sealed contract
 stable.
 
-**A write is never cancelled by the pop that follows it.** The tag screen's confirm now runs
-`completeTag(write) { onDone() }`: the write suspends to completion first, then `onDone` pops. While
-it runs the button is disabled, the name field is disabled and `BackHandler` swallows Back, so the
-entry's `viewModelScope` cannot be destroyed mid-write. A failure leaves the screen open with the
-normal failure snackbar. `onNotNow` follows the same rule: `PeopleRootModel.notNowAwait()` completes
-the consent write before `onBack` and the root disables the button while it runs.
+**A write is never cancelled by the pop that follows it.** The tag screen's confirm runs
+`completeTag(write) { tagged = true }`: the write suspends to completion first. While it runs the
+button and name field are disabled and `BackHandler` swallows Back, so the entry's `viewModelScope`
+cannot be destroyed mid-write. A failure leaves the screen open with the normal failure snackbar.
+`onNotNow` follows the same rule: `PeopleRootModel.notNowAwait()` completes the consent write before
+`onBack` and the root disables the button while it runs.
 
-Tests: `ui/TagWriteOrderTest` (done only after a successful write; skipped on failure) and
+**The tag's Undo is visible before the entry leaves.** `PeopleMessagesEffect` now takes an
+`onClosed` callback and runs it after the snackbar has been dismissed, timed out, or its Undo has
+completed (Undo is joined before the callback, so the pop cannot cancel it). `TagFaceScreen` pops
+only on a closed `Tagged` message, so the photo stays on screen for the Undo window and the button
+reads "Tagged" in the meantime. A failure or consent message does not pop the task. This keeps the
+Undo inside the tag entry rather than a host that outlives it; moving the People host above
+`NavDisplay` remains the larger alternative.
+
+Tests: `ui/TagWriteOrderTest` (done only after a successful write; skipped on failure),
 `model/PeopleFlowsTest.tagNewPersonCreatesThePersonAndTheObservationTogether` (one person, one
-`ManualTag` face, exact Undo).
+`ManualTag` face, exact Undo), and `ui/TagUndoHostTest` (the Tagged snackbar stays until Undo, and
+the close callback fires only after it is taken).
 

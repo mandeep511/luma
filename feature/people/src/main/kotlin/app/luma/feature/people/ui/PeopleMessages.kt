@@ -21,13 +21,21 @@ import kotlinx.coroutines.launch
 /**
  * Shows every People message in [host], one at a time, and runs Undo when it's tapped. The host
  * holds the current message as one value; the screen content never reads it.
+ *
+ * [onClosed] runs after a message's snackbar leaves (Undo completed, dismissed or timed out). The
+ * tag entry uses it to stay on screen for the Undo window instead of popping and cancelling it.
  */
 @Composable
-internal fun PeopleMessagesEffect(commands: PeopleCommands, host: LumaSnackbarHostState) {
+internal fun PeopleMessagesEffect(
+    commands: PeopleCommands,
+    host: LumaSnackbarHostState,
+    onClosed: ((PeopleMessage) -> Unit)? = null,
+) {
     val resources = LocalContext.current.resources
     val view = LocalView.current
     val haptics = LumaTheme.haptics
     val res = rememberUpdatedState(resources)
+    val currentOnClosed = rememberUpdatedState(onClosed)
     LaunchedEffect(commands, host) {
         commands.messages.collect { message ->
             // Commits that change identity confirm with a haptic (motion.md haptics table).
@@ -51,8 +59,12 @@ internal fun PeopleMessagesEffect(commands: PeopleCommands, host: LumaSnackbarHo
                             else LumaSnackbarTone.Neutral,
                     )
                 val undo = message.undo
-                if (result == LumaSnackbarResult.ActionPerformed && undo != null)
-                    commands.undo(undo)
+                if (result == LumaSnackbarResult.ActionPerformed && undo != null) {
+                    // Complete the undo before a caller (the tag entry) may pop the ViewModel that
+                    // owns the scope.
+                    commands.undo(undo).join()
+                }
+                currentOnClosed.value?.invoke(message)
             }
         }
     }

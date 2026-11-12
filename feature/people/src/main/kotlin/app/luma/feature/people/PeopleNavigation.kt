@@ -30,6 +30,8 @@ import app.luma.core.model.PersonId
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.people.model.MessageKind
+import app.luma.feature.people.model.PeopleMessage
 import app.luma.feature.people.ui.ChooseMeContent
 import app.luma.feature.people.ui.DetailActions
 import app.luma.feature.people.ui.PeopleMessagesEffect
@@ -304,7 +306,15 @@ fun TagFaceScreen(
     modifier: Modifier = Modifier,
     viewModel: PeopleViewModel = metroViewModel(),
 ) {
-    PeopleHost(viewModel, modifier) {
+    PeopleHost(
+        viewModel,
+        modifier,
+        // Stay on the photo until the "Tagged" snackbar has had its window, so its Undo is real:
+        // popping with the write completed used to throw the token away.
+        onMessageClosed = { message ->
+            if (message.kind == MessageKind.Tagged) onDone()
+        },
+    ) {
         var uri by remember(mediaId) { mutableStateOf<String?>(null) }
         var resolved by remember(mediaId) { mutableStateOf(false) }
         LaunchedEffect(mediaId) {
@@ -319,7 +329,7 @@ fun TagFaceScreen(
             images = viewModel.faces,
             onTag = { box, person -> viewModel.tagNow(mediaId, box, person) },
             onTagNewPerson = { box, name -> viewModel.tagNewPersonNow(mediaId, box, name) },
-            onDone = onDone,
+            onDone = {},
             onBack = onDone,
         )
     }
@@ -332,10 +342,11 @@ fun TagFaceScreen(
 private fun PeopleHost(
     vm: PeopleViewModel,
     modifier: Modifier,
+    onMessageClosed: ((PeopleMessage) -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val host = remember { LumaSnackbarHostState() }
-    PeopleMessagesEffect(vm.commands, host)
+    PeopleMessagesEffect(vm.commands, host, onMessageClosed)
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         content()
         LumaSnackbarHost(host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
