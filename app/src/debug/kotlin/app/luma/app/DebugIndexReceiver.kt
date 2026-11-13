@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import app.luma.core.data.ml.Embedding
+import app.luma.core.data.search.FlatVectorIndex
 import app.luma.core.ml.client.AssetRefResolver
 import app.luma.core.ml.client.MlClient
 import app.luma.core.ml.models.ModelCatalog
@@ -15,6 +17,7 @@ import app.luma.core.ml.work.IndexScheduler
 import app.luma.core.ml.work.IndexWorker
 import app.luma.core.ml.work.ModelDownloadWorker
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.SearchQuery
 import app.luma.core.preferences.SettingKeys
 import java.io.File
 import kotlinx.coroutines.launch
@@ -115,6 +118,47 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            ACTION_SEARCH_PROBE -> {
+                val q = intent.getStringExtra("q")?.trim().orEmpty()
+                if (q.isEmpty()) return
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        val engine = app.graph.searchEngine
+                        val index = app.graph.searchIndex
+                        val plan = engine.plan(SearchQuery(text = q))
+                        val out = StringBuilder(64 * 1024)
+                        out.appendLine("query=$q")
+                        out.appendLine("fts=${plan.fts}")
+                        out.appendLine("semantic=${plan.semanticText}")
+                        out.appendLine("indexSize=${index.size}")
+                        when (val e = app.graph.mlGateway.embedText(q, "debug.probe")) {
+                            is Embedding.Ok -> {
+                                val v = FlatVectorIndex.normalized(e.vector)
+                                out.appendLine("model=${e.model}")
+                                out.appendLine("vector=" + v.joinToString(","))
+                                // Raw ranked list, no floor and no UI cut, so the caller can see
+                                // the real score distribution rather than only surviving hits.
+                                val scanned = index.search(v, null, 600, coarse = false)
+                                out.appendLine("scan=${scanned.size}")
+                                for (s in scanned) out.appendLine("hit=${s.mediaId},${s.score}")
+                                val ui = engine.semanticHits(plan, coarse = false).first
+                                out.appendLine("ui=${ui.size}")
+                                for (h in ui) out.appendLine("uihit=${h.mediaId.value},${h.score}")
+                            }
+                            is Embedding.Unavailable -> out.appendLine("unavailable=${e.reason}")
+                        }
+                        val dir = File(context.filesDir, "search-probe").apply { mkdirs() }
+                        val file = File(dir, "probe-${System.currentTimeMillis()}.txt")
+                        file.writeText(out.toString())
+                        Log.i("LumaSearch", "probe written q=\"$q\" -> ${file.absolutePath}")
+                    } catch (t: Throwable) {
+                        Log.e("LumaSearch", "probe failed", t)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
             ACTION_RESET_PACK -> {
                 val packId = intent.getStringExtra("pack") ?: return
                 val pending = goAsync()
@@ -152,5 +196,6 @@ class DebugIndexReceiver : BroadcastReceiver() {
         const val ACTION_SET_AI = "app.luma.debug.SET_AI"
         const val ACTION_PLAN = "app.luma.debug.INDEX_PLAN"
         const val ACTION_RESET_PACK = "app.luma.debug.RESET_PACK"
+        const val ACTION_SEARCH_PROBE = "app.luma.debug.SEARCH_PROBE"
     }
 }
