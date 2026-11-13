@@ -15,11 +15,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -80,6 +85,22 @@ internal fun FoldersListDetail(
     val density = LocalDensity.current
     val rowCoverPx = remember(density) { with(density) { 52.dp.roundToPx() } }
     val ctx = ctxOf(covers, pipeline, rowCoverPx, actions)
+    // Scroll is per folder/collection: switching the detail source and coming back keeps the row
+    // you left. The map lives with this screen (process death resets list-detail scroll, as it does
+    // for any plain LazyGridState).
+    val grids = remember { mutableMapOf<Long, LazyGridState>() }
+    val gridFor: (Long) -> LazyGridState = remember {
+        { id -> grids.getOrPut(id) { LazyGridState() } }
+    }
+    // The list pane's scope switch changes the item set; the previous scope's id cannot stay the
+    // detail source (it would show a folder while the Collections list is on screen).
+    var lastTab by remember { mutableIntStateOf(tab) }
+    LaunchedEffect(tab) {
+        if (tab != lastTab) {
+            lastTab = tab
+            selected.longValue = 0L
+        }
+    }
     val firstId =
         if (tab == 0)
             state.pinned.firstOrNull()?.idValue ?: state.folders.firstOrNull()?.idValue ?: 0L
@@ -116,6 +137,7 @@ internal fun FoldersListDetail(
                 onOpenMedia = onOpenMedia,
                 onOpenSources = onOpenSources,
                 detailViewModel = detailViewModel,
+                gridFor = gridFor,
             )
         }
     }
@@ -128,6 +150,7 @@ private fun DetailSlot(
     onOpenMedia: (MediaId) -> Unit,
     onOpenSources: () -> Unit,
     detailViewModel: @Composable () -> FolderDetailViewModel,
+    gridFor: (Long) -> LazyGridState,
 ) {
     val raw = selected.longValue
     val id = if (raw == 0L) firstId else raw
@@ -140,6 +163,7 @@ private fun DetailSlot(
                     onOpenMedia = onOpenMedia,
                     onOpenSources = onOpenSources,
                     viewModel = detailViewModel(),
+                    grid = gridFor(id),
                 )
             }
         id < 0L ->
@@ -149,6 +173,7 @@ private fun DetailSlot(
                     onBack = null,
                     onOpenMedia = onOpenMedia,
                     viewModel = detailViewModel(),
+                    grid = gridFor(id),
                 )
             }
         else ->

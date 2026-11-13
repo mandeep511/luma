@@ -340,6 +340,44 @@ class FoldersScreenTest {
 
     @Test
     @Config(qualifiers = "w900dp-h560dp-land-420dpi")
+    fun switchingScopeInListDetailShowsTheNewScopesFirstItem() {
+        val (vm, repo, cols) =
+            viewModel(
+                folders = listOf(folderSummary(1, "Camera", count = 4)),
+                collections = listOf(mediaCollection(7, "Goa trip", count = 1)),
+            )
+        cols.members = mapOf(7L to listOf(timelineItem(7_001)))
+        val detail =
+            FolderDetailViewModel(
+                folders = repo,
+                collections = cols,
+                trash = FakeTrash(RuntimeEnvironment.getApplication()),
+                media = FakeMedia(),
+                thumbnails = FakePipeline(),
+            )
+        rule.setContent {
+            Themed(false) {
+                FoldersScreen(
+                    onOpenFolder = {},
+                    onOpenMedia = {},
+                    viewModel = vm,
+                    detailViewModel = { detail },
+                )
+            }
+        }
+        rule.waitUntil(5_000) { vm.state.value.loaded }
+        rule.waitUntil(5_000) { detail.header.value is DetailHeader.OfFolder }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+
+        // The selected folder id must not stay the detail source after the list switches scopes.
+        rule.onNode(hasText("Collections") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { detail.header.value is DetailHeader.OfCollection }
+        assertEquals("Goa trip", (detail.header.value as DetailHeader.OfCollection).collection.name)
+    }
+
+    @Test
+    @Config(qualifiers = "w900dp-h560dp-land-420dpi")
     fun expandedWidthIsListDetailWithTheFirstFolderSelected() {
         val (vm, repo, _) = viewModel()
         val detail =

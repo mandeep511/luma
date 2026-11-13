@@ -2,6 +2,7 @@ package app.luma.feature.folders
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -105,6 +106,32 @@ class FolderDetailScreenTest {
         rule.onNodeWithText("Organize").assertIsDisplayed()
         rule.onNodeWithText("Trash").assertIsDisplayed()
         shot("folder_selection_light")
+    }
+
+    @Test
+    fun selectionSurvivesRecreation() {
+        val vm = vm()
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            Themed(false) {
+                FolderDetailScreen(
+                    folderId = FolderId(1),
+                    onBack = {},
+                    onOpenMedia = {},
+                    viewModel = vm,
+                )
+            }
+        }
+        rule.waitUntil(5_000) { vm.items.items.isNotEmpty() }
+        rule.waitForIdle()
+        selectFirst()
+        rule.onNodeWithText("1 selected").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+
+        // Rotation mid-selection keeps the same media id selected, not a count or an index.
+        rule.onNodeWithText("1 selected").assertIsDisplayed()
     }
 
     @Test

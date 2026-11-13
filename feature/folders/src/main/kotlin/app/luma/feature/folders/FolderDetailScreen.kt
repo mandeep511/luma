@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -99,6 +100,7 @@ public fun FolderDetailScreen(
     onAddPhotosHere: ((FolderId) -> Unit)? = null,
     onOpenMediaWithSort: ((MediaId, MediaSort) -> Unit)? = null,
     viewModel: FolderDetailViewModel = metroViewModel(),
+    grid: LazyGridState = rememberLazyGridState(),
 ) {
     MediaGridScreen(
         source = GridSource.OfFolder(folderId),
@@ -111,6 +113,7 @@ public fun FolderDetailScreen(
         onAddPhotosHere = onAddPhotosHere?.let { add -> { add(folderId) } },
         modifier = modifier,
         vm = viewModel,
+        grid = grid,
     )
 }
 
@@ -122,6 +125,7 @@ public fun CollectionScreen(
     onOpenMedia: (MediaId) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: FolderDetailViewModel = metroViewModel(),
+    grid: LazyGridState = rememberLazyGridState(),
 ) {
     MediaGridScreen(
         source = GridSource.OfCollection(collectionId),
@@ -131,6 +135,7 @@ public fun CollectionScreen(
         onAddPhotosHere = null,
         modifier = modifier,
         vm = viewModel,
+        grid = grid,
     )
 }
 
@@ -143,11 +148,21 @@ private fun MediaGridScreen(
     onAddPhotosHere: (() -> Unit)?,
     modifier: Modifier,
     vm: FolderDetailViewModel,
+    grid: LazyGridState,
 ) {
     LaunchedEffect(vm, source) { vm.load(source) }
     val header by vm.header.collectAsStateWithLifecycle()
     val gridItems = vm.items
-    val grid = rememberLazyGridState()
+    // Sort changes the order under the same keys; keeping the scroll row would anchor to a
+    // different photo. Reset once per user sort change (not on entry, so continuity survives).
+    val sort = vm.sort
+    var lastSort by remember { mutableStateOf(sort) }
+    LaunchedEffect(sort) {
+        if (sort != lastSort) {
+            lastSort = sort
+            grid.scrollToItem(0)
+        }
+    }
     val selection = rememberSaveable(saver = SelectionState.Saver) { SelectionState() }
     val snackbar = remember { LumaSnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -645,7 +660,8 @@ private fun DetailContent(
                         title = stringResource(R.string.folders_empty_folder_title, f.label),
                         body =
                             stringResource(
-                                R.string.folders_empty_folder_body,
+                                if (onAddPhotosHere != null) R.string.folders_empty_folder_body
+                                else R.string.folders_empty_folder_body_how,
                                 f.folder.relativePath,
                             ),
                         modifier = centered,

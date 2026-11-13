@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -149,6 +150,25 @@ class FolderDetailViewModelTest {
     }
 
     @Test
+    fun trashingTheOnlyPageReachesTheEndInsteadOfLeavingASkeleton() = runTest {
+        folders.setMedia(2, 120)
+        vm.load(GridSource.OfFolder(FolderId(2)))
+        val page = (1L..120L).map { 20_000L + it }
+        assertFalse(vm.items.endReached)
+        folders.removed += page
+        vm.trash(
+            SelectionSnapshot(allSelected = false, ids = page.toLongArray(), count = page.size)
+        )
+        advanceUntilIdle()
+
+        assertTrue(vm.items.items.isEmpty())
+        assertTrue(
+            "items=${vm.items.items.size} end=${vm.items.endReached} loading=${vm.items.loading}",
+            vm.items.endReached,
+        )
+    }
+
+    @Test
     fun consentIsRequestedOnceAndTheResultCompletesTheTrash() = runTest {
         trash.needsConsent = true
         vm.trash(selection(1, 2))
@@ -287,6 +307,20 @@ class FolderDetailViewModelTest {
         assertEquals(listOf(MediaId(2)), retry.ids)
         // Items that already moved are not repeated.
         assertEquals(listOf(MediaId(2)), folders.planned.last().items)
+    }
+
+    @Test
+    fun switchingSourceDropsThePreviousFoldersPendingRetry() {
+        folders.failIds = setOf(MediaId(2))
+        reviewMove()
+        vm.organize.confirm()
+        assertArrayEquals(longArrayOf(2L), vm.restoreSelection)
+
+        vm.load(GridSource.OfFolder(FolderId(2)))
+
+        // A "keep the failed subset selected" request for folder 1 must not re-select those ids
+        // when the detail pane moves to folder 2.
+        org.junit.Assert.assertNull(vm.restoreSelection)
     }
 
     @Test

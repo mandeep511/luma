@@ -176,13 +176,16 @@ public class FolderDetailViewModel(
         }
     }
 
-    /** Points the screen at [next]. Idempotent; switching resets paging. */
+    /** Points the screen at [next]. Idempotent; switching resets paging and pending retries. */
     public fun load(next: GridSource) {
         if (source.value == next) return
         loadJob?.cancel()
         reloadJob?.cancel()
         headerState.value = DetailHeader.Loading
         items = GridItems.Empty
+        // A kept selection from a failed move belongs to the previous folder; restoring those ids
+        // in a different folder would select unrelated photos.
+        restoreSelection = null
         source.value = next
         loadMore()
     }
@@ -252,6 +255,10 @@ public class FolderDetailViewModel(
                 current.endReached,
                 current.loading,
             )
+        // Trashing the last loaded item leaves an empty grid with a page still believed to
+        // exist; without a grid there is no paging effect to fetch it, so the screen would sit on
+        // a skeleton forever. Re-read the (now empty) extent so endReached becomes true.
+        if (items.items.isEmpty() && !items.endReached) reload()
     }
 
     /** Concrete ids for a selection. An inverted "select all" pages the whole folder once. */

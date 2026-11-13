@@ -190,6 +190,9 @@ internal class FakeFolders(
     val planned = mutableListOf<MovePlan>()
     val executed = mutableListOf<MovePlan>()
 
+    /** Ids the folder no longer contains (a fixture "write" removed them). */
+    val removed = HashSet<Long>()
+
     /** Items that fail when executing (reported as `failed`). */
     var failIds: Set<MediaId> = emptySet()
     var planFailure: LumaError? = null
@@ -207,7 +210,7 @@ internal class FakeFolders(
         after: TimelineItem?,
         limit: Int,
     ): List<TimelineItem> {
-        val list = media[id.value].orEmpty()
+        val list = media[id.value].orEmpty().filterNot { it.id.value in removed }
         val start = if (after == null) 0 else list.indexOfFirst { it.id == after.id } + 1
         return list.drop(start).take(limit)
     }

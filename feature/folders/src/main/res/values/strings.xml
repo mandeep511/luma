@@ -132,6 +132,7 @@
     <string name="folders_show_in_gallery">Show in Gallery</string>
     <string name="folders_empty_folder_title">Nothing in %1$s</string>
     <string name="folders_empty_folder_body">%1$s has no photos or videos. Its other files are untouched.</string>
+    <string name="folders_empty_folder_body_how">%1$s has no photos or videos. To add some, select photos in All, then Organize › Move to this folder.</string>
     <string name="folders_move_photos_here">Move photos here</string>
     <string name="folders_empty_collection_title">Nothing here yet</string>
     <string name="folders_empty_collection_body">Add photos from All or any folder. They stay where they are.</string>
