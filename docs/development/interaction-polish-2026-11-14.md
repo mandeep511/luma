@@ -213,7 +213,8 @@ it can never scroll a root the user already left.
   a null target clears, `onClosed` clears, and a `DisposableEffect` clears on dispose for every
   other exit. A cancelled drag changes nothing.
 - **Tests:** `ViewerHoleTest` (opened → settled replacement, null target, idempotent landing/dispose,
-  no target), `ViewerReturnTargetTest.closingFromAnOffRestTileFadesAndClearsWithoutAskingForARect`.
+  no target), `ViewerReturnTargetTest.disposingTheViewerEntryClearsTheHoleEvenWithoutAClose`, and
+  `ViewerReturnTargetTest.closingFromAnOffRestTileFadesAndClearsWithoutAskingForARect`.
 
 ### 3.9 Adjacent findings
 

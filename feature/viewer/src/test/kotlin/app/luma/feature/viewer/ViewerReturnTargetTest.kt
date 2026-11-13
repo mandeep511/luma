@@ -1,6 +1,9 @@
 package app.luma.feature.viewer
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.click
@@ -160,6 +163,40 @@ class ViewerReturnTargetTest {
         // Hidden for the flight, then drawn again once the photo landed (the grid is revealed).
         assertEquals(listOf<Long?>(1L, 2L, null), target.hiddenCalls)
         assertEquals(1, closed)
+    }
+
+    @Test
+    fun disposingTheViewerEntryClearsTheHoleEvenWithoutAClose() {
+        val target = RecordingTarget()
+        var mounted by mutableStateOf(true)
+        rule.setContent {
+            LumaTheme {
+                if (mounted) {
+                    ViewerContent(
+                        window = window,
+                        initialId = MediaId(1),
+                        favourite = false,
+                        images = FakeViewerImageLoader(),
+                        detailsSource = FakeViewerDetailsSource(),
+                        onPageSettled = {},
+                        onToggleFavourite = {},
+                        onNavigate = {},
+                        onBack = {},
+                        returnTarget = target,
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(listOf<Long?>(1L), target.hiddenCalls)
+
+        rule.runOnIdle { mounted = false }
+        rule.waitForIdle()
+        assertEquals(
+            "the hole must not outlive the viewer entry",
+            listOf<Long?>(1L, null),
+            target.hiddenCalls,
+        )
     }
 
     @Test
