@@ -21,6 +21,8 @@ import app.luma.feature.viewer.transition.ViewerReturnTarget
 internal class AllViewerReturnTarget(private val grid: () -> AllFirstGrid?) : ViewerReturnTarget {
     override fun boundsOf(mediaId: Long): Rect? = grid()?.boundsOf(mediaId)
 
+    override fun isAtRest(mediaId: Long): Boolean = grid()?.isAtRest(mediaId) == true
+
     override fun ensureVisible(mediaId: Long) {
         grid()?.ensureVisible(mediaId)
     }

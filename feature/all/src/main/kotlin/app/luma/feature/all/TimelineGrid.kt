@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,11 +69,6 @@ internal class CellActions(
      */
     val onExpand: ((TimelineItem) -> Unit)? = null,
     var ghost: (Int) -> Boolean = { false },
-    /**
-     * The viewer's shared-element hole by media id, read in draw only: while true the tile draws
-     * nothing (no image, badge or wash) but keeps its layout, semantics and click.
-     */
-    var hidden: (Long) -> Boolean = { false },
 )
 
 /**
@@ -111,10 +107,14 @@ internal fun TimelineGrid(
     modifier: Modifier = Modifier,
     title: @Composable () -> Unit,
     ghost: (Int) -> Boolean = { false },
-    hidden: (Long) -> Boolean = { false },
+    /**
+     * The one media id that draws as the viewer's shared-element hole. Passed as a value, not a
+     * draw-only lambda: the tile node disables automatic draw invalidation, so reading the hole in
+     * composition is what guarantees a cleared hole redraws its tile immediately.
+     */
+    hiddenMediaId: State<Long?>? = null,
 ) {
     actions.ghost = ghost
-    actions.hidden = hidden
     val key = remember(layout) { timelineKey(layout) }
     val span: LazyGridItemSpanScope.(Int) -> GridItemSpan =
         remember(layout) {
@@ -146,7 +146,7 @@ internal fun TimelineGrid(
                 if (layout.isHeader(index)) {
                     DayHeader(layout.day(layout.dayIndexAtItem(index)), labels)
                 } else {
-                    MediaCell(layout.mediaOrdinalAt(index), cellPx, actions)
+                    MediaCell(layout.mediaOrdinalAt(index), cellPx, actions, hiddenMediaId)
                 }
             }
         }
@@ -167,8 +167,16 @@ internal object GridProbe {
 }
 
 @Composable
-private fun MediaCell(ordinal: Int, cellPx: Int, actions: CellActions) {
+private fun MediaCell(
+    ordinal: Int,
+    cellPx: Int,
+    actions: CellActions,
+    hiddenMediaId: State<Long?>?,
+) {
     GridProbe.onCellComposed?.invoke(ordinal)
+    // Subscribe this cell to the hole state: the tile node disables auto-invalidation, so a cell
+    // must recompose when the hole opens or clears for its tile to redraw.
+    val hiddenId = hiddenMediaId?.value
     val item = actions.window.item(ordinal)
     val binding = remember { CellBinding(actions) }
     binding.item = item
@@ -201,9 +209,9 @@ private fun MediaCell(ordinal: Int, cellPx: Int, actions: CellActions) {
             selection.active &&
             selected &&
             cellPx >= with(LocalDensity.current) { EXPAND_MIN_CELL.toPx() }
-    // One lambda per item binding, so the tile's node is not updated on every recomposition; it
-    // reads `actions.hidden` at draw time, which in turn reads the bridge's snapshot state.
-    val hidden = remember(id) { { id != 0L && actions.hidden(id) } }
+    // One lambda per item binding and hole value, so a hole change makes the tile node redraw. The
+    // node disables auto-invalidation; the value in the key is the explicit edge.
+    val hidden = remember(id, hiddenId) { { id != 0L && hiddenId == id } }
     Box(Modifier.fillMaxWidth()) {
         LumaMediaTile(
             painter = binding.painter,

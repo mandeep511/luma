@@ -3,9 +3,8 @@ package app.luma.feature.all
 import android.graphics.Bitmap
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import app.luma.core.imageloading.ThumbnailKey
@@ -36,6 +35,13 @@ interface AllFirstGrid {
      * layout).
      */
     fun boundsOf(mediaId: Long): Rect?
+
+    /**
+     * True when [mediaId]'s tile is already at the return's reveal line (its top one grid gutter
+     * below the status bar). A close with a tile in that position flies; otherwise it fades and
+     * [ensureVisible] positions the grid first.
+     */
+    fun isAtRest(mediaId: Long): Boolean
 
     /**
      * Brings [mediaId]'s tile into the laid-out window. One resolve off Main plus one
@@ -79,6 +85,8 @@ internal class AllFirstGridState(
      * photo's sideways pre-shift (the flight started 8dp left of the tile it was meant to cover).
      */
     var contentStart = Offset.Zero
+    /** Screen y the settled row must rest at (status bar + one gutter). Set by the screen. */
+    var revealTopPx = 0f
     var touchTime: Long? = null
     private val readyState = MutableStateFlow(0)
     override val ready: StateFlow<Int> = readyState
@@ -100,7 +108,15 @@ internal class AllFirstGridState(
             }
 
     /** Snapshot state read only in the tile's draw, so a hole costs no recomposition. */
-    private var hiddenId: Long? by mutableStateOf(null)
+    private val hidden = mutableStateOf<Long?>(null)
+
+    /**
+     * The hole by media id, exposed as state so the grid can also read it in composition and
+     * recompose the visible cells when it opens or clears. The tile node deliberately disables
+     * automatic draw invalidation for performance, so a draw-only read alone could leave a cleared
+     * tile blank until an unrelated redraw (the reported "tile stays blank after dismiss").
+     */
+    val hiddenMediaId: State<Long?> = hidden
 
     override fun bounds(position: Int): Rect? {
         if (position !in 0 until minOf(8, window.layout.mediaCount)) return null
@@ -148,11 +164,16 @@ internal class AllFirstGridState(
 
     override fun ensureVisible(mediaId: Long) = follow(mediaId)
 
-    override fun setHidden(mediaId: Long?) {
-        hiddenId = mediaId
+    override fun isAtRest(mediaId: Long): Boolean {
+        val rect = boundsOf(mediaId) ?: return false
+        return kotlin.math.abs(rect.top - revealTopPx) <= REST_TOLERANCE_PX
     }
 
-    override fun isHidden(mediaId: Long): Boolean = hiddenId == mediaId
+    override fun setHidden(mediaId: Long?) {
+        hidden.value = mediaId
+    }
+
+    override fun isHidden(mediaId: Long): Boolean = hidden.value == mediaId
 
     override fun thumbnail(position: Int): Bitmap? {
         if (position !in 0 until minOf(8, window.layout.mediaCount)) return null
@@ -186,6 +207,8 @@ internal class AllFirstGridState(
         }
     }
 }
+
+private const val REST_TOLERANCE_PX = 2f
 
 /**
  * Whether a laid-out tile is really on screen: at least half of its area inside the grid viewport.

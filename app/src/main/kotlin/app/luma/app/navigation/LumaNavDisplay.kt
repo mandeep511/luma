@@ -679,14 +679,19 @@ fun LumaNavDisplay(
                                             backStack.size >= 2 &&
                                                 backStack[backStack.lastIndex - 1] is AllRoute
                                         if (underAll) {
-                                            // The follow will already have the tile at its resting
-                                            // position when a grid handle exists; only the fade
-                                            // fallback (no handle) needs to move the grid at close.
+                                            // The viewer flies only when the tile is already at
+                                            // its reveal line (or is the opened photo). In every
+                                            // other case it fades and this request scrolls the
+                                            // grid underneath: one deterministic landing, no stale
+                                            // flight target and no blank/half-scrolled result.
+                                            val atRest =
+                                                settled == key.mediaId ||
+                                                    firstGrid?.isAtRest(settled) == true
                                             viewerReturn =
                                                 ViewerReturnRequest(
                                                     key.mediaId,
                                                     settled,
-                                                    moveGrid = firstGrid == null,
+                                                    moveGrid = !atRest,
                                                 )
                                         }
                                     }

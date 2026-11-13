@@ -28,6 +28,13 @@ interface ViewerReturnTarget {
     /** Tile bounds in root (window) coordinates, or null when it isn't laid out. */
     fun boundsOf(mediaId: Long): Rect?
 
+    /**
+     * True when [mediaId]'s tile is already at the return's resting position (its top on the
+     * reveal line). The close then flies; otherwise it fades and the grid is scrolled underneath.
+     * A target without this notion answers false (the safe, scroll-first path).
+     */
+    fun isAtRest(mediaId: Long): Boolean = false
+
     /** Instantly scrolls the grid (hidden under the viewer) so the tile is on screen. */
     fun ensureVisible(mediaId: Long)
 

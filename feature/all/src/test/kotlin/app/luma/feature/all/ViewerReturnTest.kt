@@ -43,6 +43,19 @@ class ViewerReturnTest {
     }
 
     @Test
+    fun theRevealMarginIsOneGutterSoThePreviousRowStaysBehindTheBar() {
+        // A row's bottom is one gutter above the next row's top. With margin == gutter, the row
+        // above the settled photo ends exactly at the status-bar edge; a larger margin leaks a
+        // clipped sliver of it below the bar (the reported "row at the very top").
+        val statusBar = 173
+        val gutter = 11
+        val targetTop = statusBar + gutter
+        val previousRowBottom = targetTop - gutter
+        assertEquals(statusBar, previousRowBottom)
+        assertEquals(-184, viewerReturnScrollOffset(statusBar, gutter))
+    }
+
+    @Test
     fun theOrdinalMapsThroughTheLayoutToTheGridIndex() {
         // Two days of media: [title][header d0][d0 items][header d1][d1 items].
         val layout =

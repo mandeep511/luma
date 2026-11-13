@@ -176,7 +176,10 @@ fun AllScreen(
         with(LocalDensity.current) {
             viewerReturnScrollOffset(
                 windowInsets.statusBar.roundToPx(),
-                LumaTheme.spacing.m.roundToPx(),
+                // One grid gutter: the row above the settled photo ends exactly at the status-bar
+                // edge, so no clipped sliver leaks below the bar and the settled row rests just
+                // inside it. A larger margin re-exposes the previous row under the bar.
+                LumaTheme.layout.photoGrid.gutter.roundToPx(),
             )
         }
     LaunchedEffect(viewerReturn) {
@@ -567,6 +570,8 @@ fun AllScreen(
                                                                     .toPx()
                                                             },
                                                         )
+                                                    firstGrid.revealTopPx =
+                                                        -returnOffsetPx.toFloat()
                                                     firstGrid.cellPx = cellPx
                                                 }
                                             )
@@ -584,8 +589,9 @@ fun AllScreen(
                                                 }
                                             },
                                     ghost = firstGridGhost,
-                                    // The viewer's hole by media id, read in the tile's draw.
-                                    hidden = firstGrid::isHidden,
+                                    // The viewer's hole by media id, read here as well as in the
+                                    // tile's draw so clearing it always redraws the tile.
+                                    hiddenMediaId = firstGrid.hiddenMediaId,
                                     // The title item stays at index 0 so timeline indices never
                                     // shift; the
                                     // chrome above already consumes the bar's space.

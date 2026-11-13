@@ -117,17 +117,22 @@ it can never scroll a root the user already left.
 
 ### 3.3 Return scroll was flush against the status bar
 
-- **Root cause:** `AllViewModel.revealOnReturn` issued `requestScrollToItem(index, 0)`. Offset 0 is
-  the viewport top, which is the window top: the settled row was under the status bar.
-- **Fix:** `viewerReturnScrollOffset(statusBarPx, revealMarginPx)` returns a negative offset
-  (status bar + 12 dp), and the **settle-only follow** (`followSettled`) now uses it, so the tile is
-  already at its final resting position while the viewer covers the grid. A close no longer issues a
-  second scroll when the All grid supplies the flight target (that scroll would invalidate the rect
-  the flight is aiming at); the `revealOnReturn` path remains only for the fallback where there is
-  no grid handle. The list clamps at its own start; a target in the first rows lands with the title
-  block above it instead of jumping.
-- **Test:** `ViewerReturnTest.theReturnRestLandsBelowTheStatusBarWithARevealMargin`, plus the
-  flight geometry test in §3.7 (the close target and the resting tile are the same rect).
+- **Root cause:** `revealOnReturn` issued `requestScrollToItem(index, 0)`. Offset 0 is the viewport
+  top, which is the window top: the settled row was under the status bar. A later attempt used a
+  12 dp margin, which left the **previous** row's bottom 21 px below the bar (a clipped sliver),
+  even though the settled row was technically at 205 px.
+- **Fix:** the reveal margin is now **one grid gutter** (4 dp = 11 px at 420 dpi). With
+  `targetTop = statusBar + gutter`, the previous row's bottom is exactly the status-bar edge
+  (173 px on the Pixel 9), so it cannot show a clipped sliver below the bar. The settled row's top
+  is 184 px: below the inset with a deliberate gutter.
+- **Deterministic close:** the viewer flies only when the settled tile is already **at rest** on
+  that line, or when it is the photo the viewer opened at. In every other case (the settle follow
+  has not landed, the tile is elsewhere, or the target is missing) it hides nothing, fades, and the
+  host scrolls the grid to the settled row underneath the fade. A late follow is cancelled by that
+  request, so it cannot move the grid after the landing. This covers a fast swipe-and-close.
+- **Tests:** `ViewerReturnTest.theRevealMarginIsOneGutterSoThePreviousRowStaysBehindTheBar`,
+  `GridReturnOffsetTest` (both `scrollToItem` and `requestScrollToItem` put a row below the top for
+  a negative offset), and `ViewerReturnTargetTest.closingFromAnOffRestTileFadesAndClearsWithoutAskingForARect`.
 
 ### 3.4 Root reselect was a dead tap
 
@@ -190,7 +195,27 @@ it can never scroll a root the user already left.
 - **Regression test:** `GridBoundsTest.tileRectIsRootPlusContentPaddingPlusItemOffset` and the
   centre/monotonicity cases in `PhotoSnapshotTest`.
 
-### 3.8 Adjacent findings
+### 3.8 Hole lifecycle
+
+- **Repro:** after a swipe-down dismiss, a tile could stay blank.
+- **Two root causes, verified in the code:**
+  1. `MediaTileNode` sets `shouldAutoInvalidate = false` (it records its own image layer), so a
+     draw-only read of the hole is **not** observed. `setHidden(null)` changed the state but did
+     not invalidate the tile's draw; the tile stayed blank until some unrelated redraw.
+  2. The viewer entry had no dispose-time clear. `onClosed` covered the animated exits, but a pop
+     or disposal by any other route (a host pop, system back handled by the nav host, recreation)
+     skipped it and left the hole set.
+- **Fix:** `AllFirstGridState.hiddenMediaId` is exposed as `State<Long?>`; each `MediaCell` reads it
+  in composition and keys its hidden lambda on the value, so opening/clearing the hole recomposes
+  the visible cell and the node's `update` invalidates draw. `TimelineGrid` takes the state, not a
+  draw-only lambda. A `ViewerHole` owns the single id for the viewer entry: opening hides the
+  tapped photo, a close after paging replaces it with the settled photo (so the tapped one returns),
+  a null target clears, `onClosed` clears, and a `DisposableEffect` clears on dispose for every
+  other exit. A cancelled drag changes nothing.
+- **Tests:** `ViewerHoleTest` (opened → settled replacement, null target, idempotent landing/dispose,
+  no target), `ViewerReturnTargetTest.closingFromAnOffRestTileFadesAndClearsWithoutAskingForARect`.
+
+### 3.9 Adjacent findings
 
 - Explore read `WindowInsets.navigationBars` and drew its own dock; it now uses
   `LumaRootScaffold` (dock, clearance, safe horizontal insets) like All and Folders.
@@ -205,9 +230,8 @@ it can never scroll a root the user already left.
 
 Built and tested on this checkout: `:app:assembleDebug` passes, and the affected suites pass
 (`core:designsystem`, `feature:all`, `feature:viewer`, `feature:people`, `feature:folders`,
-`feature:search`, `feature:settings`, `core:data`, `:app`). The Pixel 9 was connected for the first
-reproductions (Documents swipe, People scroll reset, About toast position, viewer open) but
-disconnected before the final APK could be reinstalled; the following device checks remain open:
+`feature:search`, `feature:settings`, `core:data`, `:app`). The final APK was **not** installed in
+this pass: the owner is using the Pixel 9. The following device checks remain open:
 
 - The viewer-open trace on the final build: tap left/middle/right columns at 3 and 7 columns; the
   first frame should sit exactly on the tile with no lateral step.

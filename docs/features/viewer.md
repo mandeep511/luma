@@ -78,15 +78,19 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - **Shared-element flight** (`transition/ViewerFlight.kt`, `:app`'s `AllViewerReturnTarget`). The
   viewer is an overlay scene, so All stays composed and its tiles have real rects. On open the
   viewer asks the grid for the tapped photo's tile rect **by media id** (`AllFirstGrid.boundsOf`),
-  hides that one tile (`AllFirstGrid.setHidden`, read in the tile's own draw) and interpolates the
-  same photo from that rect to the fit rect (`PhotoSnapshot.setTile` then `lerp` on the existing
-  lens tokens). On close it asks for the settled photo's rect and lands back in the tile, clearing
-  the hole in the same frame the entry pops. Both ends are the same picture: the grid's whole-frame
+  hides that one tile (`AllFirstGrid.setHidden`; the cell reads the exposed state in composition as
+  well as draw) and interpolates the same photo from that rect to the fit rect
+  (`PhotoSnapshot.setTile` then `lerp` on the existing lens tokens). On close it asks for the
+  settled photo's rect and lands back in the tile only when that tile is already at the return's
+  resting line (or is the opened photo); otherwise it fades and the grid is scrolled underneath
+  with the one-gutter reveal margin. `ViewerHole` owns the single hidden id: the settled id replaces
+  the opened id, a null target clears it, `onClosed` clears it, and a `DisposableEffect` clears it
+  when the entry is disposed by any route. Both ends are the same picture: the grid's whole-frame
   thumbnail centre-cropped to the tile, and the preview inside a fixed fit rect, so only scale and
-  clip move — the thumbnail-to-preview develop stays inside the photo. A null rect (tile not laid
-  out, photo gone, reduced motion) is an honest "no tile": that direction fades in place and
-  **no tile is hidden**, so a fade never leaves a hole. Predictive back, drag-to-dismiss and the
-  bar's Back all compute the target the same way, at the moment they commit.
+  clip move - the thumbnail-to-preview develop stays inside the photo. A null rect (tile not laid
+  out, photo gone, off-rest close, reduced motion) is an honest "no tile": that direction fades in
+  place and **no tile is hidden**, so a fade never leaves a hole. Predictive back, drag-to-dismiss
+  and the bar's Back all compute the target the same way, at the moment they commit.
 - **No upscaled thumbnail on the way in.** With a tile, the open's geometry holds at progress 0 -
   the photo exactly over the tile, at the tile's own pixel scale - until the current photo's first
   framed image lands (the screen nail or better; this is what makes the nail matter), for at most

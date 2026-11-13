@@ -45,8 +45,10 @@ import org.robolectric.annotation.GraphicsMode
 class ViewerReturnTargetTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private class RecordingTarget(private val rect: Rect? = Rect(24f, 240f, 324f, 540f)) :
-        ViewerReturnTarget {
+    private class RecordingTarget(
+        private val rect: Rect? = Rect(24f, 240f, 324f, 540f),
+        private val atRest: Boolean = true,
+    ) : ViewerReturnTarget {
         val boundsAsked = mutableListOf<Long>()
         val followed = mutableListOf<Long>()
         val hiddenCalls = mutableListOf<Long?>()
@@ -55,6 +57,8 @@ class ViewerReturnTargetTest {
             boundsAsked += mediaId
             return rect
         }
+
+        override fun isAtRest(mediaId: Long): Boolean = atRest
 
         override fun ensureVisible(mediaId: Long) {
             followed += mediaId
@@ -164,6 +168,26 @@ class ViewerReturnTargetTest {
         show(target)
 
         // No rect: the viewer fades in place and the tile stays drawn, so nothing is left behind.
-        assertEquals(listOf<Long?>(null), target.hiddenCalls)
+        // (A null hole at open is already "shown"; no setHidden call is needed.)
+        assertEquals(emptyList<Long?>(), target.hiddenCalls)
+    }
+
+    @Test
+    fun closingFromAnOffRestTileFadesAndClearsWithoutAskingForARect() {
+        val target = RecordingTarget(atRest = false)
+        var closed = 0
+        show(target, onBack = { closed++ })
+
+        page().performTouchInput { swipeLeft() }
+        settle()
+        target.boundsAsked.clear()
+
+        rule.onAllNodesWithContentDescription("Back")[0].performTouchInput { click() }
+        settle()
+
+        // No flight: no bounds read at close, and the opened hole is cleared rather than hidden.
+        assertTrue(target.boundsAsked.isEmpty())
+        assertEquals(listOf<Long?>(1L, null), target.hiddenCalls)
+        assertEquals(1, closed)
     }
 }

@@ -6,6 +6,7 @@ import app.luma.feature.all.AllFirstGrid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,13 +16,18 @@ import org.junit.Test
  * out), forwarded follow/hole commands, and nothing at all when no grid is composed.
  */
 class AllViewerReturnTargetTest {
-    private class FakeGrid(var rect: Rect? = Rect(10f, 20f, 110f, 120f)) : AllFirstGrid {
+    private class FakeGrid(
+        var rect: Rect? = Rect(10f, 20f, 110f, 120f),
+        var rest: Boolean = false,
+    ) : AllFirstGrid {
         val followed = mutableListOf<Long>()
         var hole: Long? = null
 
         override fun bounds(position: Int): Rect? = rect
 
         override fun boundsOf(mediaId: Long): Rect? = rect
+
+        override fun isAtRest(mediaId: Long): Boolean = rest
 
         override fun ensureVisible(mediaId: Long) {
             followed += mediaId
@@ -64,6 +70,16 @@ class AllViewerReturnTargetTest {
         target.ensureVisible(42)
         target.setHidden(42)
         target.setHidden(null)
+    }
+
+    @Test
+    fun theRestingAnswerIsForwardedToTheGrid() {
+        val grid = FakeGrid(rest = true)
+        val target = AllViewerReturnTarget { grid }
+        assertTrue(target.isAtRest(42))
+        grid.rest = false
+        assertFalse(target.isAtRest(42))
+        assertFalse("no grid is never at rest", AllViewerReturnTarget { null }.isAtRest(42))
     }
 
     @Test

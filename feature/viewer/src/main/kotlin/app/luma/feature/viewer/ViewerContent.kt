@@ -113,6 +113,7 @@ import app.luma.feature.viewer.pager.ViewerPagerAnchor
 import app.luma.feature.viewer.pager.ViewerWindow
 import app.luma.feature.viewer.pager.viewerPageGestures
 import app.luma.feature.viewer.transition.ViewerFlight
+import app.luma.feature.viewer.transition.ViewerHole
 import app.luma.feature.viewer.transition.ViewerMotion
 import app.luma.feature.viewer.transition.ViewerPhase
 import app.luma.feature.viewer.transition.ViewerReturnTarget
@@ -205,6 +206,10 @@ fun ViewerContent(
     // What the grid under the viewer is asked for: hide a tile only for a real flight, follow a
     // settled page once, nothing after the close. Pure and unit tested (ViewerFlightTest).
     val flight = remember(reduced) { ViewerFlight(reduced) }
+    // One holder for the shared-element hole. It is cleared when the close lands and when the
+    // viewer entry is disposed by any route, so a tile can never stay hidden.
+    val hole = remember(returnTarget) { ViewerHole(returnTarget) }
+    DisposableEffect(hole) { onDispose { hole.clear() } }
     val details = remember {
         ViewerDetailsProgress(ViewerDetailsProgress.TRAVEL_DP * density.density, reduced)
     }
@@ -247,7 +252,7 @@ fun ViewerContent(
             ?: ViewerPagerAnchor.replacement(window, pagerState.currentPage)
 
     motion.onClosed = {
-        returnTarget?.setHidden(null)
+        hole.clear()
         currentBack?.invoke()
     }
     motion.onClosing = { currentCloseStarted() }
@@ -341,7 +346,7 @@ fun ViewerContent(
             val tile = returnTarget?.boundsOf(item.id.value)
             // The hole exists only for a flight: with no rect (or reduced motion) the viewer fades
             // and the tile must stay drawn.
-            returnTarget?.setHidden(flight.onOpen(item.id.value, tile))
+            hole.show(flight.onOpen(item.id.value, tile))
             motion.open(tile, with(density) { TILE_CORNER.toPx() }, fitRect(viewport, item)) {
                 // Only a still's preview can fill the box; a video's poster is already its own
                 // frame.
@@ -373,11 +378,24 @@ fun ViewerContent(
         }
     }
 
+    fun landingTarget(item: MediaItem): Rect? {
+        val atRest = item.id == initialId || returnTarget?.isAtRest(item.id.value) == true
+        return if (atRest) returnTarget?.boundsOf(item.id.value) else null
+    }
+
+    fun prepareHole(item: MediaItem, target: Rect?) {
+        // A null target is a fade: clear any hole from the open, never leave a blank tile.
+        if (target != null) hole.show(flight.onClose(item.id.value, target)) else hole.clear()
+    }
+
     fun close() {
         val item = current ?: return currentBack?.invoke() ?: Unit
         val fit = fitRect(viewport, item)
-        val target = returnTarget?.boundsOf(item.id.value)
-        returnTarget?.setHidden(flight.onClose(item.id.value, target))
+        // Land on the tile only when it is already at the return's resting line (or this is the
+        // photo the viewer opened at). Otherwise hide nothing, fade, and let the host position the
+        // grid with the reveal margin: a flight to a stale rect would land on the wrong row.
+        val target = landingTarget(item)
+        prepareHole(item, target)
         motion.close(fit = fit, zoom = zooms[item.id.value], target = target)
     }
 
@@ -544,8 +562,8 @@ fun ViewerContent(
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
                             motion.endDrag(vx, vy, fitRect(viewport, item), zoom) {
-                                val target = returnTarget?.boundsOf(item.id.value)
-                                returnTarget?.setHidden(flight.onClose(item.id.value, target))
+                                val target = landingTarget(item)
+                                prepareHole(item, target)
                                 target
                             }
                         },
