@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
@@ -126,7 +127,7 @@ internal fun MemoryCardView(
             style = LumaTheme.typography.caption,
             color = colors.contentSecondary,
             maxLines = 2,
-            modifier = Modifier.padding(start = 2.dp),
+            modifier = Modifier.padding(start = 2.dp).clearAndSetSemantics {},
         )
         Spacer(Modifier.height(8.dp))
         // 2dp reserved for the focus ring: focus never reflows the card.
@@ -201,7 +202,7 @@ internal fun MemoryCardView(
                 if (copy.variant == MemoryCardVariant.Hero) LumaTheme.typography.headline
                 else LumaTheme.typography.section,
             maxLines = 2,
-            modifier = Modifier.padding(horizontal = 2.dp),
+            modifier = Modifier.padding(horizontal = 2.dp).clearAndSetSemantics {},
         )
         Spacer(Modifier.height(2.dp))
         LumaText(
@@ -209,7 +210,7 @@ internal fun MemoryCardView(
             style = LumaTheme.typography.body,
             color = colors.contentSecondary,
             maxLines = 3,
-            modifier = Modifier.padding(horizontal = 2.dp),
+            modifier = Modifier.padding(horizontal = 2.dp).clearAndSetSemantics {},
         )
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -117,7 +118,7 @@ fun AllMemoriesLine(onOpen: (MemoryId) -> Unit, modifier: Modifier = Modifier) {
             style = LumaTheme.typography.body,
             color = LumaTheme.colors.content,
             maxLines = 2,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).clearAndSetSemantics {},
         )
         Spacer(Modifier.width(8.dp))
         LumaIcon(

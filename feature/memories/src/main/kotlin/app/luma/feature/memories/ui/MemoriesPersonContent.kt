@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -183,12 +184,13 @@ private fun YearRow(
             LumaText(
                 year.toString(),
                 style = LumaTheme.typography.date,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).clearAndSetSemantics {},
             )
             LumaText(
                 date.substringBeforeLast(" "),
                 style = LumaTheme.typography.caption,
                 color = LumaTheme.colors.contentSecondary,
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
         Spacer(Modifier.height(6.dp))
