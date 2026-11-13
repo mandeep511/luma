@@ -97,6 +97,18 @@ interface MemoriesRepository {
     suspend fun setPersonBlocked(personId: PersonId, mode: MemoryHideMode?): Outcome<Unit>
 
     /**
+     * Block a place by its stable [MemoryGeo.key] (`name:…`, `geo:…` or `trip:…`). The whole
+     * place/trip card drops; originals are untouched. A coordinate-only place needs no name.
+     */
+    suspend fun setPlaceBlocked(placeKey: String, blocked: Boolean): Outcome<Unit>
+
+    /**
+     * Unstack a similar-shots story without deleting anything: the story is hidden and the
+     * membership edit survives regeneration. Undo restores it.
+     */
+    suspend fun unstack(storyId: MemoryId): Outcome<UndoToken>
+
+    /**
      * Resolves a notification or deep link. Call at post time and again at tap time: the answer can
      * change between them. Never throws for a missing story.
      */

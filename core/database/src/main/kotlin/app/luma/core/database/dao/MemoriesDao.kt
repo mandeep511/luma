@@ -10,6 +10,7 @@ import app.luma.core.database.model.MemoryBucketEntity
 import app.luma.core.database.model.MemoryHiddenRangeEntity
 import app.luma.core.database.model.MemoryItemEntity
 import app.luma.core.database.model.MemoryPersonBlockEntity
+import app.luma.core.database.model.MemoryPlaceBlockEntity
 import app.luma.core.database.model.MemoryReadItemEntity
 import app.luma.core.database.model.MemorySelectionCacheEntity
 import app.luma.core.database.model.MemoryStoryEntity
@@ -79,6 +80,58 @@ data class PersonMediaRow(
 data class MemoryBucketCountRow(val day: Int, val count: Int)
 
 /**
+ * A located photo/video: the membership fields plus EXIF coordinates and any catalog place name.
+ */
+data class MemoryLocatedRow(
+    @ColumnInfo(name = "media_id") val mediaId: Long,
+    val uri: String,
+    val kind: Int,
+    @ColumnInfo(name = "duration_ms") val durationMillis: Long?,
+    val revision: Long,
+    @ColumnInfo(name = "orientation_degrees") val orientationDegrees: Int,
+    @ColumnInfo(name = "sort_taken") val sortTakenMillis: Long,
+    @ColumnInfo(name = "day_taken") val dayTaken: Int,
+    @ColumnInfo(name = "width_px") val widthPx: Int,
+    @ColumnInfo(name = "height_px") val heightPx: Int,
+    val favorite: Boolean,
+    val latitude: Double,
+    val longitude: Double,
+    val accuracy: Float?,
+    @ColumnInfo(name = "place_name") val placeName: String?,
+)
+
+data class YearStatsRow(
+    val photos: Int,
+    val videos: Int,
+    val days: Int,
+    val inaccessible: Int,
+)
+
+data class PlaceCountRow(
+    @ColumnInfo(name = "place_name") val placeName: String,
+    val count: Int,
+)
+
+data class YearPersonRow(@ColumnInfo(name = "person_id") val personId: Long)
+
+/** One object label on a current image, with the media cell fields a theme needs. */
+data class ThemeObjectRow(
+    @ColumnInfo(name = "media_id") val mediaId: Long,
+    val label: String,
+    @ColumnInfo(name = "best_score") val bestScore: Float,
+    val uri: String,
+    val kind: Int,
+    @ColumnInfo(name = "duration_ms") val durationMillis: Long?,
+    val revision: Long,
+    @ColumnInfo(name = "orientation_degrees") val orientationDegrees: Int,
+    @ColumnInfo(name = "sort_taken") val sortTakenMillis: Long,
+    @ColumnInfo(name = "day_taken") val dayTaken: Int,
+    @ColumnInfo(name = "width_px") val widthPx: Int,
+    @ColumnInfo(name = "height_px") val heightPx: Int,
+    val favorite: Boolean,
+)
+
+/**
  * Memories: stories, ordered membership, read state, suppression policy, the flashback bucket index
  * and the persisted selection list. Every user-facing query is bounded (a day, a range, an id list
  * or a `LIMIT`) and every policy-aware query excludes hidden dates inline, so a suppressed photo
@@ -109,7 +162,8 @@ interface MemoriesDao {
 
     @Query(
         "UPDATE memory_stories SET is_deleted = 1, updated_at = :now " +
-            "WHERE window_end_day < :before AND user_edited_fields = 0 AND is_deleted = 0"
+            "WHERE window_end_day < :before AND user_edited_fields = 0 AND is_deleted = 0 " +
+            "AND type IN (1, 2, 3)"
     )
     suspend fun pruneStories(before: Int, now: Long): Int
 
@@ -197,7 +251,7 @@ interface MemoriesDao {
 
     @Query(
         "SELECT story_id, last_impression_at_ms, dismissed_at_ms, furthest_rank FROM memory_story_state " +
-            "WHERE last_impression_at_ms >= :since OR dismissed_at_ms >= :since LIMIT 400"
+            "WHERE last_impression_at_ms >= :since OR dismissed_at_ms >= :since LIMIT 1000"
     )
     suspend fun recentStates(since: Long): List<MemoryStoryStateRow>
 
@@ -279,6 +333,17 @@ interface MemoriesDao {
 
     @Query("DELETE FROM memory_person_blocks WHERE person_id = :personId")
     suspend fun deletePersonBlock(personId: Long)
+
+    @Query("SELECT * FROM memory_place_blocks ORDER BY place_key")
+    fun observePlaceBlocks(): Flow<List<MemoryPlaceBlockEntity>>
+
+    @Query("SELECT * FROM memory_place_blocks ORDER BY place_key")
+    suspend fun placeBlocks(): List<MemoryPlaceBlockEntity>
+
+    @Upsert suspend fun putPlaceBlock(row: MemoryPlaceBlockEntity)
+
+    @Query("DELETE FROM memory_place_blocks WHERE place_key = :placeKey")
+    suspend fun deletePlaceBlock(placeKey: String)
 
     @Query("SELECT * FROM memory_subjects WHERE story_id IN (:storyIds)")
     suspend fun subjectsFor(storyIds: List<String>): List<MemorySubjectEntity>
@@ -381,6 +446,140 @@ interface MemoriesDao {
     )
     suspend fun mediaInRangeRecent(startDay: Int, endDay: Int, limit: Int): List<MemoryMediaRow>
 
+    /** Located images/videos for trip and place clustering; coordinates must both exist. */
+    @Query(
+        """
+        SELECT m.id AS media_id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees,
+               m.sort_taken, m.day_taken, m.width_px, m.height_px,
+               EXISTS (SELECT 1 FROM favorites f WHERE f.media_id = m.id) AS favorite,
+               mm.latitude, mm.longitude, mm.accuracy, mm.place_name
+        FROM media m JOIN media_metadata mm ON mm.media_id = m.id
+        WHERE m.day_taken BETWEEN :startDay AND :endDay
+          AND m.accessible = 1 AND m.hidden = 0
+          AND mm.latitude IS NOT NULL AND mm.longitude IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_refs r WHERE r.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_ranges h
+                          WHERE h.start_day <= m.day_taken AND h.end_day >= m.day_taken)
+        ORDER BY m.sort_taken ASC, m.id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun locatedMedia(startDay: Int, endDay: Int, limit: Int): List<MemoryLocatedRow>
+
+    /** Images in a range for tight-burst detection; temporal proximity is the first gate. */
+    @Query(
+        """
+        SELECT m.id AS media_id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees,
+               m.sort_taken, m.day_taken, m.width_px, m.height_px,
+               EXISTS (SELECT 1 FROM favorites f WHERE f.media_id = m.id) AS favorite
+        FROM media m
+        WHERE m.day_taken BETWEEN :startDay AND :endDay AND m.kind = 0
+          AND m.accessible = 1 AND m.hidden = 0
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_refs r WHERE r.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_ranges h
+                          WHERE h.start_day <= m.day_taken AND h.end_day >= m.day_taken)
+        ORDER BY m.sort_taken ASC, m.id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun burstMedia(startDay: Int, endDay: Int, limit: Int): List<MemoryMediaRow>
+
+    /** Deterministic year counts, after the same date/visibility gate as membership. */
+    @Query(
+        """
+        SELECT IFNULL(SUM(CASE WHEN m.kind = 0 THEN 1 ELSE 0 END), 0) AS photos,
+               IFNULL(SUM(CASE WHEN m.kind = 1 THEN 1 ELSE 0 END), 0) AS videos,
+               COUNT(DISTINCT m.day_taken) AS days,
+               (SELECT COUNT(*) FROM media x
+                 WHERE x.day_taken BETWEEN :startDay AND :endDay
+                   AND x.hidden = 0 AND x.accessible = 0) AS inaccessible
+        FROM media m
+        WHERE m.day_taken BETWEEN :startDay AND :endDay
+          AND m.accessible = 1 AND m.hidden = 0
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_refs r WHERE r.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_ranges h
+                          WHERE h.start_day <= m.day_taken AND h.end_day >= m.day_taken)
+        """
+    )
+    suspend fun yearStats(startDay: Int, endDay: Int): YearStatsRow
+
+    /** Existing resolved place names in a year; an empty list means "not derivable", not zero. */
+    @Query(
+        """
+        SELECT mm.place_name AS place_name, COUNT(*) AS count
+        FROM media m JOIN media_metadata mm ON mm.media_id = m.id
+        WHERE m.day_taken BETWEEN :startDay AND :endDay
+          AND m.accessible = 1 AND m.hidden = 0
+          AND mm.place_name IS NOT NULL AND TRIM(mm.place_name) != ''
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_refs r WHERE r.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_ranges h
+                          WHERE h.start_day <= m.day_taken AND h.end_day >= m.day_taken)
+        GROUP BY mm.place_name
+        ORDER BY count DESC, mm.place_name ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun yearPlaceNames(startDay: Int, endDay: Int, limit: Int): List<PlaceCountRow>
+
+    /** Distinct user-named, visible people with a current face in the year. */
+    @Query(
+        """
+        SELECT DISTINCT f.person_id AS person_id
+        FROM faces f JOIN media m ON m.id = f.media_id
+        JOIN persons p ON p.id = f.person_id
+        WHERE f.assignment IN (0, 1, 2, 3)
+          AND p.name IS NOT NULL AND TRIM(p.name) != '' AND p.hidden = 0
+          AND m.day_taken BETWEEN :startDay AND :endDay
+          AND m.accessible = 1 AND m.hidden = 0
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_refs r WHERE r.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_ranges h
+                          WHERE h.start_day <= m.day_taken AND h.end_day >= m.day_taken)
+        LIMIT :limit
+        """
+    )
+    suspend fun yearPeople(startDay: Int, endDay: Int, limit: Int): List<YearPersonRow>
+
+    /**
+     * Current object labels for the closed theme vocabulary. Documents are excluded with the
+     * existing semantic document verdict; this is the memories-only safety proxy.
+     */
+    @Query(
+        """
+        SELECT o.media_id, o.label, o.best_score, m.uri, m.kind, m.duration_ms, m.revision,
+               m.orientation_degrees, m.sort_taken, m.day_taken, m.width_px, m.height_px,
+               EXISTS (SELECT 1 FROM favorites f WHERE f.media_id = m.id) AS favorite
+        FROM media_objects o JOIN media m ON m.id = o.media_id AND m.revision = o.revision
+        WHERE o.label IN (:labels) AND o.best_score >= :floor
+          AND m.kind = 0 AND m.accessible = 1 AND m.hidden = 0
+          AND m.day_taken BETWEEN :startDay AND :endDay
+          AND NOT EXISTS (SELECT 1 FROM media_documents d WHERE d.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_refs r WHERE r.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM memory_hidden_ranges h
+                          WHERE h.start_day <= m.day_taken AND h.end_day >= m.day_taken)
+        ORDER BY m.sort_taken DESC, m.id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun themeObjects(
+        labels: List<String>,
+        floor: Float,
+        startDay: Int,
+        endDay: Int,
+        limit: Int,
+    ): List<ThemeObjectRow>
+
+    /**
+     * Cheap stamps for tables that feed the non-date providers. Read once per materialization,
+     * never per frame: objects/vectors/documents/metadata changes must invalidate the checkpoint.
+     */
+    @Query(
+        "SELECT (SELECT IFNULL(MAX(rowid), 0) FROM media_objects) + " +
+            "(SELECT IFNULL(MAX(seq), 0) FROM media_vectors) + " +
+            "(SELECT IFNULL(MAX(read_at), 0) FROM media_metadata) + " +
+            "(SELECT IFNULL(MAX(updated_at), 0) FROM media_documents) AS stamp"
+    )
+    suspend fun featureStamp(): Long
+
     /** True when the catalog has at least one visible, non-hidden capture item. */
     @Query("SELECT EXISTS(SELECT 1 FROM media WHERE accessible = 1 AND hidden = 0)")
     suspend fun hasVisibleMedia(): Boolean
@@ -407,7 +606,7 @@ interface MemoriesDao {
     )
     suspend fun peopleStamp(): Long
 
-    // ---- people over years (P1) ----
+    // ---- people over years ----
 
     @Query(
         "SELECT id, name, photo_count FROM persons WHERE hidden = 0 AND photo_count > 0 " +

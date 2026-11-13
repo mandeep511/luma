@@ -15,14 +15,18 @@ public enum class MemoryType {
     RecentWeek,
     /** A calendar month (complete, or month-to-date late in the month). */
     RecentMonth,
-    /** One named person sampled across years (P1). */
+    /** One named person sampled across years. */
     PersonOverYears,
-    /** A trip grouped from capture gaps and coordinates (P1). */
+    /** A trip grouped from capture gaps and coordinates. */
     Trip,
-    /** A place scope over existing place metadata (P1). */
+    /** A place scope over existing place metadata. */
     Place,
-    /** Temporally close, visually similar frames (P1). */
+    /** Temporally close, visually similar frames. */
     SimilarShots,
+    /** The completed or in-progress calendar year, with deterministic counts. */
+    AnnualRecap,
+    /** A closed-vocabulary object/embedding theme. */
+    Themed,
 }
 
 /** What the window days mean. Item capture days are separate and always kept on the item. */
@@ -39,6 +43,10 @@ public enum class MemoryWindowKind {
     Years,
     /** A multi-day trip window. */
     Trip,
+    /** A calendar year, or the year-to-date in December. */
+    Year,
+    /** A single capture moment (a burst), not a calendar day. */
+    Moment,
 }
 
 /** Where a title came from. A user title is never overwritten by regeneration. */
@@ -47,6 +55,7 @@ public enum class MemoryTitleSource {
     Person,
     Place,
     Fallback,
+    Theme,
     User,
 }
 
@@ -110,11 +119,52 @@ public data class MemoryHiddenRange(
 
 public data class MemoryPersonBlock(val personId: PersonId, val mode: MemoryHideMode)
 
+/**
+ * Structured geo detail for trip/place stories. Coordinates are the cluster centroid of the
+ * members; [placeName] is only ever an existing catalog place name, never a guessed city.
+ */
+public data class MemoryGeo(
+    /** Stable key used by place blocks; `name:<normalized>`, `geo:<lat>/<lon>` or `trip:…`. */
+    val key: String,
+    val latitude: Double,
+    val longitude: Double,
+    val placeName: String? = null,
+)
+
+/** Deterministic year counts. Null counts mean "not derivable", never zero by default. */
+public data class MemoryStats(
+    val photoCount: Int,
+    val videoCount: Int,
+    val dayCount: Int,
+    val placeCount: Int?,
+    val personCount: Int?,
+    /** Some sources are partial/revoked or some rows are inaccessible. */
+    val partial: Boolean,
+    /** Plain coverage sentence with the actual denominator. */
+    val coverage: String,
+) {
+    val itemCount: Int
+        get() = photoCount + videoCount
+}
+
+/** A closed-vocabulary theme. [confidence] is the average best object score of its members. */
+public data class MemoryThemeInfo(val id: String, val label: String, val confidence: Float)
+
+/** Provider-specific structured detail, stored as one JSON column and decoded for the UI. */
+public data class MemoryDetail(
+    val geo: MemoryGeo? = null,
+    val stats: MemoryStats? = null,
+    val theme: MemoryThemeInfo? = null,
+    /** Members in the full basis when the story shows a bounded sample; null when equal. */
+    val totalItems: Int? = null,
+)
+
 /** The complete suppression policy; the engine reads it through one gate. */
 public data class MemoriesPolicy(
     val hiddenRanges: List<MemoryHiddenRange> = emptyList(),
     val disabledTypes: Set<MemoryType> = emptySet(),
     val personBlocks: List<MemoryPersonBlock> = emptyList(),
+    val blockedPlaces: Set<String> = emptySet(),
     val revision: Long = 0,
 ) {
     public fun isTypeEnabled(type: MemoryType): Boolean = type !in disabledTypes
@@ -174,6 +224,14 @@ public data class MemoryCard(
     val isDismissed: Boolean,
     /** People or pets linked to the story, for per-person caps and title masking. */
     val subjects: List<PersonId>,
+    /** Trip/place coordinates and the existing place name, when a provider supplied them. */
+    val geo: MemoryGeo? = null,
+    /** Annual recap counts and coverage. */
+    val stats: MemoryStats? = null,
+    /** Closed-vocabulary theme, with its confidence. */
+    val theme: MemoryThemeInfo? = null,
+    /** Full basis size when [itemCount] is a bounded sample (trip/place/theme). */
+    val totalItemCount: Int? = null,
 )
 
 /** A card plus its ordered, policy-filtered members. */
@@ -202,6 +260,7 @@ public data class MemoriesFeed(
 public enum class MemorySuppression {
     TypeDisabled,
     PersonBlocked,
+    PlaceBlocked,
     EmptyAfterPolicy,
     DateHidden,
     Dismissed,

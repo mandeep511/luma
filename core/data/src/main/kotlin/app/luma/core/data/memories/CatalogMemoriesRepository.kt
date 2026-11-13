@@ -8,6 +8,7 @@ import app.luma.core.common.LumaError
 import app.luma.core.common.Outcome
 import app.luma.core.data.api.MemoriesRepository
 import app.luma.core.data.api.PeopleConsentSource
+import app.luma.core.data.api.PerceptualHasher
 import app.luma.core.data.util.Clock
 import app.luma.core.data.util.UndoRegistry
 import app.luma.core.data.util.ZoneSource
@@ -19,6 +20,7 @@ import app.luma.core.database.model.KvEntity
 import app.luma.core.database.model.MemoryHiddenRangeEntity
 import app.luma.core.database.model.MemoryItemEntity
 import app.luma.core.database.model.MemoryPersonBlockEntity
+import app.luma.core.database.model.MemoryPlaceBlockEntity
 import app.luma.core.database.model.MemoryReadItemEntity
 import app.luma.core.database.model.MemorySelectionCacheEntity
 import app.luma.core.database.model.MemoryStoryEntity
@@ -69,8 +71,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * The memories engine. Metadata-first: dates, visibility, favorites and consented people groups are
- * enough for every MVP story; no ML pass is required.
+ * The memories engine. Metadata-first: dates, visibility, favourites and consented people groups
+ * are enough for every date-led story; no ML pass is required for those.
  *
  * Work is checkpointed by a combined catalog stamp, policy revision and local day. Materialization
  * is cancellable and idempotent; the selection list is persisted, so [observeFeed] is a read of
@@ -86,11 +88,13 @@ class CatalogMemoriesRepository(
     private val clock: Clock,
     private val zoneSource: ZoneSource,
     private val peopleConsent: PeopleConsentSource,
+    private val perceptualHasher: PerceptualHasher,
     private val undo: UndoRegistry,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
 ) : MemoriesRepository {
     private val dao: MemoriesDao = db.memoriesDao()
     private val kv = db.searchDao()
+    private val sources = db.sourceDao()
     private val materializeLock = Mutex()
 
     /** Emits on any change a reader should re-read; never carries a mutable list. */
@@ -116,13 +120,19 @@ class CatalogMemoriesRepository(
 
     private suspend fun runMaterialize(): Outcome<MemoriesFeed> = guarded {
         val now = clock.now()
-        val ctx = context(now)
+        val ctx = context(now, withFeature = true)
         val existing = dao.selection(MemorySurface.Home.storageId())
-        if (readCheckpoint() == ctx.snapshot && existing?.snapshotRevision == ctx.snapshot) {
+        val checkpoint = readCheckpoint()
+        if (
+            checkpoint != null &&
+                checkpoint.first == ctx.snapshot &&
+                checkpoint.second == ctx.feature &&
+                existing?.snapshotRevision == ctx.snapshot
+        ) {
             invalidation.value = invalidation.value + 1
             return@guarded loadFeed(ctx)
         }
-        val generator = MemoriesGenerator(dao) { consentGranted() }
+        val generator = MemoriesGenerator(dao, sources, kv, perceptualHasher) { consentGranted() }
         val generated = generator.generate(ctx.today, ctx.policy)
         val exposure = loadExposure(now)
         val selection =
@@ -135,7 +145,7 @@ class CatalogMemoriesRepository(
             )
         logSelection(selection)
         persist(selection, ctx, now)
-        writeCheckpoint(ctx.snapshot)
+        writeCheckpoint(ctx.snapshot, ctx.feature)
         invalidation.value = invalidation.value + 1
         loadFeed(ctx)
     }
@@ -175,7 +185,7 @@ class CatalogMemoriesRepository(
                 MemorySelectionCacheEntity(
                     surface = MemorySurface.Home.storageId(),
                     snapshotRevision = ctx.snapshot,
-                    storyIds = ids.joinToString(","),
+                    storyIds = ids.joinToString("\n"),
                     generatedAtMillis = now,
                     state = state.storageId(),
                 )
@@ -197,9 +207,11 @@ class CatalogMemoriesRepository(
         val title = if (keepTitle) existing.title else candidate.title
         val titleSource =
             if (keepTitle) titleSourceOf(existing.titleSource) else candidate.titleSource
-        val coverId = if (keepCover) existing.coverMediaId else null
+        val coverId = if (keepCover) existing.coverMediaId else candidate.coverId
         val coverPinned = if (keepCover) existing.coverPinned else false
         val coverMode = if (keepCover) coverModeOf(existing.coverMode) else candidate.coverMode
+        val userHidden =
+            existing?.isDeleted == true && edited and MemoryEditedFields.MEMBERSHIP != 0
         val entity =
             MemoryStoryEntity(
                 id = candidate.id,
@@ -224,7 +236,8 @@ class CatalogMemoriesRepository(
                 modelRevision = 0,
                 regenerationState = 0,
                 userEditedFields = edited,
-                isDeleted = false,
+                detailJson = MemoryDetailCodec.encode(candidate.detail),
+                isDeleted = userHidden,
                 createdAtMillis = existing?.createdAtMillis ?: now,
                 updatedAtMillis = now,
             )
@@ -234,7 +247,7 @@ class CatalogMemoriesRepository(
             edited and (MemoryEditedFields.MEMBERSHIP or MemoryEditedFields.ORDER) != 0
         if (!membershipLocked) syncMembers(candidate, existing, now)
 
-        if (candidate.type == MemoryType.PersonOverYears) {
+        if (candidate.subjects.isNotEmpty() || candidate.type == MemoryType.PersonOverYears) {
             dao.deleteSubjects(candidate.id)
             if (candidate.subjects.isNotEmpty()) {
                 dao.insertSubjects(
@@ -380,6 +393,12 @@ class CatalogMemoriesRepository(
         state: MemoryStoryStateEntity?,
         policy: MemoriesPolicy,
     ): BuiltStory? {
+        if (entity.isDeleted) return null
+        val detail = MemoryDetailCodec.decode(entity.detailJson)
+        val geoKey = detail?.geo?.key
+        val geoNameKey = detail?.geo?.placeName?.let { MemoryGeoMath.nameKey(it) }
+        if (geoKey != null && geoKey in policy.blockedPlaces) return null
+        if (geoNameKey != null && geoNameKey in policy.blockedPlaces) return null
         val type = memoryTypeOf(entity.type) ?: return null
         if (!policy.isTypeEnabled(type)) return null
         val seen = HashMap<Long, Long>(reads.size)
@@ -412,6 +431,7 @@ class CatalogMemoriesRepository(
                 .sortedBy { it.rank }
                 .toList()
         if (visible.isEmpty()) return null
+        if (visible.size < rules.minimum(type)) return null
 
         val furthest = state?.furthestRank ?: -1
         val resume = visible.firstOrNull { it.rank > furthest }
@@ -448,6 +468,10 @@ class CatalogMemoriesRepository(
                 approximateDate = approximate,
                 isDismissed = state?.dismissedAtMillis != null,
                 subjects = visibleSubjects.map(::PersonId),
+                geo = detail?.geo,
+                stats = detail?.stats,
+                theme = detail?.theme,
+                totalItemCount = detail?.totalItems,
             )
         return BuiltStory(
             story =
@@ -486,6 +510,12 @@ class CatalogMemoriesRepository(
         policy: MemoriesPolicy,
     ): MediaId? {
         if (entity.coverPinned && entity.coverMediaId != null) {
+            val member = members.firstOrNull { it.mediaId == entity.coverMediaId }
+            if (member != null && passes(member, policy) && member.role != ItemRoles.EXCLUDED) {
+                return MediaId(member.mediaId)
+            }
+        }
+        if (!entity.coverPinned && entity.coverMediaId != null) {
             val member = members.firstOrNull { it.mediaId == entity.coverMediaId }
             if (member != null && passes(member, policy) && member.role != ItemRoles.EXCLUDED) {
                 return MediaId(member.mediaId)
@@ -530,10 +560,18 @@ class CatalogMemoriesRepository(
                 val years = items.map { MemoryWindows.dateOf(it.day).year }.distinct().sorted()
                 if (years.size >= 2) "${years.first()}–${years.last()} · $count" else count
             }
-            MemoryType.Trip,
-            MemoryType.Place,
-            MemoryType.SimilarShots ->
+            MemoryType.Trip ->
                 "${MemoryWindows.weekLabel(entity.windowStartDay, entity.windowEndDay)} · $count"
+            MemoryType.Place,
+            MemoryType.Themed -> {
+                val years = MemoryWindows.yearLabel(items.map { it.day })
+                if (years.isEmpty()) count else "$years · $count"
+            }
+            MemoryType.SimilarShots -> "${MemoryWindows.shortDate(entity.windowStartDay)} · $count"
+            MemoryType.AnnualRecap -> {
+                val days = items.map { it.day }.distinct().size
+                entity.subtitle ?: ("$count · " + if (days == 1) "1 day" else "$days days")
+            }
         }
     }
 
@@ -555,10 +593,12 @@ class CatalogMemoriesRepository(
             dao.personBlocks().map {
                 MemoryPersonBlock(PersonId(it.personId), hideModeOf(it.mode))
             }
+        val blockedPlaces = dao.placeBlocks().map { it.placeKey }.toSet()
         return MemoriesPolicy(
             hiddenRanges = ranges,
             disabledTypes = disabled,
             personBlocks = blocks,
+            blockedPlaces = blockedPlaces,
             revision = kv.kv(POLICY_REVISION_KEY)?.toLongOrNull() ?: 0,
         )
     }
@@ -566,7 +606,7 @@ class CatalogMemoriesRepository(
     private suspend fun bumpPolicy() {
         val next = (kv.kv(POLICY_REVISION_KEY)?.toLongOrNull() ?: 0) + 1
         kv.putKv(KvEntity(POLICY_REVISION_KEY, next.toString()))
-        writeCheckpoint(0)
+        clearCheckpoint()
     }
 
     override suspend fun hideDateRange(startDay: Int, endDay: Int): Outcome<Long> =
@@ -640,6 +680,22 @@ class CatalogMemoriesRepository(
                 .also { if (it is Outcome.Success<*>) refreshAfterPolicy() }
         }
 
+    override suspend fun setPlaceBlocked(placeKey: String, blocked: Boolean): Outcome<Unit> =
+        withContext(io) {
+            if (placeKey.isBlank()) {
+                return@withContext Outcome.Failure(LumaError.Io("placeKey is required"))
+            }
+            guarded {
+                if (blocked) {
+                    dao.putPlaceBlock(MemoryPlaceBlockEntity(placeKey, clock.now()))
+                } else {
+                    dao.deletePlaceBlock(placeKey)
+                }
+                bumpPolicy()
+            }
+                .also { if (it is Outcome.Success<*>) refreshAfterPolicy() }
+        }
+
     private suspend fun refreshAfterPolicy() {
         invalidation.value = invalidation.value + 1
         withContext(io) { materializeLock.withLock { runMaterialize() } }
@@ -684,7 +740,7 @@ class CatalogMemoriesRepository(
                     )
                 )
                 // Cooldowns are part of selection, so the next materialize must run.
-                writeCheckpoint(0)
+                clearCheckpoint()
                 invalidation.value = invalidation.value + 1
                 Unit
             }
@@ -694,7 +750,7 @@ class CatalogMemoriesRepository(
         withContext(io) {
             guarded {
                 dao.dismissStory(storyId.value, clock.now())
-                writeCheckpoint(0)
+                clearCheckpoint()
                 invalidation.value = invalidation.value + 1
                 Unit
             }
@@ -704,7 +760,7 @@ class CatalogMemoriesRepository(
         withContext(io) {
             guarded {
                 dao.restoreStory(storyId.value)
-                writeCheckpoint(0)
+                clearCheckpoint()
                 invalidation.value = invalidation.value + 1
                 Unit
             }
@@ -803,7 +859,40 @@ class CatalogMemoriesRepository(
                         ?.takeIf { it.isNotEmpty() }
                 (name ?: entity.title) to MemoryTitleSource.Person
             }
-            else -> entity.title to titleSourceOf(entity.titleSource)
+            MemoryType.AnnualRecap -> {
+                val year = entity.anchorYear ?: MemoryWindows.dateOf(entity.windowStartDay).year
+                val complete =
+                    entity.windowEndDay >= LocalDate.of(year, 12, 31).toEpochDay().toInt()
+                (if (complete) "$year, in review" else "$year so far") to MemoryTitleSource.Date
+            }
+            MemoryType.Trip -> {
+                val geo = MemoryDetailCodec.decode(entity.detailJson)?.geo
+                val range = MemoryWindows.weekLabel(entity.windowStartDay, entity.windowEndDay)
+                val name = geo?.placeName
+                (if (name != null) "$name, $range" else "Trip") to
+                    if (name != null) MemoryTitleSource.Place else MemoryTitleSource.Fallback
+            }
+            MemoryType.Place -> {
+                val geo = MemoryDetailCodec.decode(entity.detailJson)?.geo
+                val name = geo?.placeName
+                (name ?: "Place") to
+                    if (name != null) MemoryTitleSource.Place else MemoryTitleSource.Fallback
+            }
+            MemoryType.SimilarShots -> "Similar shots" to MemoryTitleSource.Fallback
+            MemoryType.Themed -> {
+                val theme = MemoryDetailCodec.decode(entity.detailJson)?.theme
+                val years =
+                    entity.subtitle?.substringBefore(" · ")
+                        ?: MemoryWindows.yearLabel(
+                            listOf(entity.windowStartDay, entity.windowEndDay)
+                        )
+                val label =
+                    if (theme != null && theme.confidence >= 0.55f) theme.label
+                    else "Photos from $years"
+                label to
+                    if (theme != null && theme.confidence >= 0.55f) MemoryTitleSource.Theme
+                    else MemoryTitleSource.Fallback
+            }
         }
     }
 
@@ -840,6 +929,27 @@ class CatalogMemoriesRepository(
             }
         }
 
+    override suspend fun unstack(storyId: MemoryId): Outcome<UndoToken> =
+        withContext(io) {
+            val entity =
+                dao.story(storyId.value) ?: return@withContext Outcome.Failure(LumaError.NotFound)
+            guarded {
+                val next =
+                    entity.copy(
+                        isDeleted = true,
+                        userEditedFields = entity.userEditedFields or MemoryEditedFields.MEMBERSHIP,
+                        updatedAtMillis = clock.now(),
+                    )
+                dao.upsertStories(listOf(next))
+                val token =
+                    undo.register(OWNER) {
+                        db.withWriteTransaction { dao.upsertStories(listOf(entity)) }
+                    }
+                invalidation.value = invalidation.value + 1
+                token
+            }
+        }
+
     override suspend fun undo(token: UndoToken): Outcome<Unit> =
         withContext(io) {
             val result = undo.undo(OWNER, token)
@@ -858,6 +968,15 @@ class CatalogMemoriesRepository(
             val type = memoryTypeOf(entity.type) ?: return@withContext MemoryNotification.NotFound
             if (!ctx.policy.isTypeEnabled(type)) {
                 return@withContext MemoryNotification.Suppressed(MemorySuppression.TypeDisabled)
+            }
+            val detail = MemoryDetailCodec.decode(entity.detailJson)
+            val placeKey = detail?.geo?.key
+            val placeNameKey = detail?.geo?.placeName?.let { MemoryGeoMath.nameKey(it) }
+            if (
+                (placeKey != null && placeKey in ctx.policy.blockedPlaces) ||
+                    (placeNameKey != null && placeNameKey in ctx.policy.blockedPlaces)
+            ) {
+                return@withContext MemoryNotification.Suppressed(MemorySuppression.PlaceBlocked)
             }
             val state = dao.storyState(storyId.value)
             if (
@@ -915,7 +1034,9 @@ class CatalogMemoriesRepository(
             MemoryType.PersonOverYears -> 14
             MemoryType.Trip,
             MemoryType.Place,
-            MemoryType.SimilarShots -> 7
+            MemoryType.SimilarShots -> 14
+            MemoryType.AnnualRecap -> 45
+            MemoryType.Themed -> 14
         }
 
     // ---- debug ------------------------------------------------------------------------------
@@ -926,7 +1047,8 @@ class CatalogMemoriesRepository(
             val ctx = context(now)
             val feed = loadFeed(ctx)
             val generated =
-                MemoriesGenerator(dao) { consentGranted() }.generate(ctx.today, ctx.policy)
+                MemoriesGenerator(dao, sources, kv, perceptualHasher) { consentGranted() }
+                    .generate(ctx.today, ctx.policy)
             val selection =
                 MemorySelection.select(
                     generated.candidates,
@@ -948,8 +1070,29 @@ class CatalogMemoriesRepository(
             val reads =
                 if (ids.isEmpty()) emptyMap() else dao.readItemsFor(ids).groupBy { it.storyId }
             val feedIds = feed.cards.map { it.id.value }.toSet()
-            val details = stored.mapNotNull { entity ->
-                val type = memoryTypeOf(entity.type) ?: return@mapNotNull null
+            val details = ArrayList<MemoryDebugStory>()
+            val candidateIds = HashSet<String>()
+            for (candidate in generated.candidates) {
+                candidateIds += candidate.id
+                details +=
+                    MemoryDebugStory(
+                        id = MemoryId(candidate.id),
+                        type = candidate.type,
+                        windowStartDay = candidate.windowStartDay,
+                        windowEndDay = candidate.windowEndDay,
+                        ranking = candidate.ranking,
+                        itemCount = candidate.items.size,
+                        seenCount = 0,
+                        approximateDate = candidate.approximateDate,
+                        reasons =
+                            reasons[candidate.id].orEmpty().ifEmpty {
+                                listOf("candidate")
+                            },
+                    )
+            }
+            for (entity in stored) {
+                if (entity.id in candidateIds) continue
+                val type = memoryTypeOf(entity.type) ?: continue
                 val visible =
                     members[entity.id].orEmpty().filter {
                         it.role != ItemRoles.EXCLUDED && passes(it, ctx.policy)
@@ -963,17 +1106,19 @@ class CatalogMemoriesRepository(
                 val why = ArrayList<String>()
                 if (entity.id in feedIds) why += "in-feed"
                 why += reasons[entity.id].orEmpty().ifEmpty { listOf("stored-only") }
-                MemoryDebugStory(
-                    id = MemoryId(entity.id),
-                    type = type,
-                    windowStartDay = entity.windowStartDay,
-                    windowEndDay = entity.windowEndDay,
-                    ranking = entity.rankingValue,
-                    itemCount = visible.size,
-                    seenCount = seen,
-                    approximateDate = entity.windowKind == MemoryWindowKind.NearbyDay.storageId(),
-                    reasons = why.distinct(),
-                )
+                details +=
+                    MemoryDebugStory(
+                        id = MemoryId(entity.id),
+                        type = type,
+                        windowStartDay = entity.windowStartDay,
+                        windowEndDay = entity.windowEndDay,
+                        ranking = entity.rankingValue,
+                        itemCount = visible.size,
+                        seenCount = seen,
+                        approximateDate =
+                            entity.windowKind == MemoryWindowKind.NearbyDay.storageId(),
+                        reasons = why.distinct(),
+                    )
             }
             val buckets =
                 dao.buckets(DUMP_BUCKET_LIMIT).map {
@@ -1004,16 +1149,21 @@ class CatalogMemoriesRepository(
         val today: LocalDate,
         val todayDay: Int,
         val stamp: Long,
+        val feature: Long,
         val policy: MemoriesPolicy,
         val snapshot: Long,
     )
 
     private data class BuiltStory(val story: MemoryStory, val hiddenByDate: Boolean)
 
-    private suspend fun context(now: Long): SnapshotContext {
+    private suspend fun context(
+        now: Long,
+        withFeature: Boolean = false,
+    ): SnapshotContext {
         val zone = zoneSource.current()
         val today = MemoryWindows.today(now, zone)
         val stamp = dao.catalogStamp()
+        val feature = if (withFeature) dao.featureStamp() else 0L
         val policy = loadPolicy()
         val todayDay = MemoryWindows.dayOf(today)
         return SnapshotContext(
@@ -1021,6 +1171,7 @@ class CatalogMemoriesRepository(
             today = today,
             todayDay = todayDay,
             stamp = stamp,
+            feature = feature,
             policy = policy,
             snapshot =
                 snapshotRevision(
@@ -1046,8 +1197,12 @@ class CatalogMemoriesRepository(
             todayDay +
             if (consent) 0x1000_0000L else 0L
 
-    private fun parseIds(value: String): List<String> =
-        if (value.isEmpty()) emptyList() else value.split(',').filter { it.isNotEmpty() }
+    private fun parseIds(value: String): List<String> {
+        if (value.isEmpty()) return emptyList()
+        // Older caches used commas; no comma-bearing story ids existed before v6.
+        val separator = if ('\n' in value) '\n' else ','
+        return value.split(separator).filter { it.isNotEmpty() }
+    }
 
     private suspend fun consentGranted(): Boolean =
         try {
@@ -1067,16 +1222,27 @@ class CatalogMemoriesRepository(
         val statesSince = now - maxOf(rules.rollingWindowMs, rules.maxDismissalMs)
         val recent = dao.recentStates(statesSince)
         val ids = recent.map { it.storyId }
+        val recentWeekIds =
+            recent.mapNotNullTo(HashSet()) { row ->
+                row.storyId.takeIf { (row.lastImpressionAtMillis ?: 0) >= since }
+            }
         val types = HashMap<String, MemoryType>()
+        val impressionByType = HashMap<MemoryType, Long>()
+        val impressionByStory = HashMap<String, Long>()
+        val placeCounts = HashMap<String, Int>()
+        val themeCounts = HashMap<String, Int>()
         if (ids.isNotEmpty()) {
             for (chunk in ids.chunked(800)) {
                 for (story in dao.stories(chunk)) {
                     memoryTypeOf(story.type)?.let { types[story.id] = it }
+                    if (story.id in recentWeekIds) {
+                        val detail = MemoryDetailCodec.decode(story.detailJson)
+                        detail?.geo?.key?.let { placeCounts[it] = (placeCounts[it] ?: 0) + 1 }
+                        detail?.theme?.id?.let { themeCounts[it] = (themeCounts[it] ?: 0) + 1 }
+                    }
                 }
             }
         }
-        val impressionByType = HashMap<MemoryType, Long>()
-        val impressionByStory = HashMap<String, Long>()
         for (row in recent) {
             val at = row.lastImpressionAtMillis ?: continue
             impressionByStory[row.storyId] = at
@@ -1097,14 +1263,26 @@ class CatalogMemoriesRepository(
             dismissedByStory = dismissed,
             mediaCardCounts = mediaCounts,
             personStoryCounts = personCounts,
+            placeStoryCounts = placeCounts,
+            themeStoryCounts = themeCounts,
         )
     }
 
-    private suspend fun readCheckpoint(): Long? =
-        kv.kv(CHECKPOINT_KEY)?.toLongOrNull()?.takeIf { it != 0L }
+    private suspend fun readCheckpoint(): Pair<Long, Long>? {
+        val value = kv.kv(CHECKPOINT_KEY) ?: return null
+        val parts = value.split(':')
+        if (parts.size != 2) return null
+        val first = parts[0].toLongOrNull() ?: return null
+        val second = parts[1].toLongOrNull() ?: return null
+        return if (first == 0L) null else first to second
+    }
 
-    private suspend fun writeCheckpoint(snapshot: Long) {
-        kv.putKv(KvEntity(CHECKPOINT_KEY, snapshot.toString()))
+    private suspend fun writeCheckpoint(snapshot: Long, feature: Long) {
+        kv.putKv(KvEntity(CHECKPOINT_KEY, "$snapshot:$feature"))
+    }
+
+    private suspend fun clearCheckpoint() {
+        kv.putKv(KvEntity(CHECKPOINT_KEY, "0:0"))
     }
 
     private companion object {

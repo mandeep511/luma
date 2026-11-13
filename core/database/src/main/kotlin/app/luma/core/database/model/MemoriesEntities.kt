@@ -46,6 +46,8 @@ data class MemoryStoryEntity(
     @ColumnInfo(name = "model_revision") val modelRevision: Long = 0,
     @ColumnInfo(name = "regeneration_state") val regenerationState: Int = 0,
     @ColumnInfo(name = "user_edited_fields") val userEditedFields: Int = 0,
+    /** Provider-specific structured detail (geo/stats/theme), encoded as JSON. */
+    @ColumnInfo(name = "detail_json") val detailJson: String? = null,
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
     @ColumnInfo(name = "created_at") val createdAtMillis: Long,
     @ColumnInfo(name = "updated_at") val updatedAtMillis: Long,
@@ -136,6 +138,13 @@ data class MemoryTypePrefEntity(
 data class MemoryPersonBlockEntity(
     @PrimaryKey @ColumnInfo(name = "person_id") val personId: Long,
     val mode: Int,
+)
+
+/** A blocked place, keyed by `MemoryGeo.key` (normalized name or coordinate cell). */
+@Entity(tableName = "memory_place_blocks")
+data class MemoryPlaceBlockEntity(
+    @PrimaryKey @ColumnInfo(name = "place_key") val placeKey: String,
+    @ColumnInfo(name = "created_at") val createdAtMillis: Long,
 )
 
 /** People (or pets) linked to a story, so hiding a person removes a subject, not the story. */

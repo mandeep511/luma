@@ -66,7 +66,20 @@ object Migrations {
             }
         }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    /**
+     * v5 -> v6: structured provider detail on stories (geo, year stats, theme) plus blocked places.
+     * No derived rows are rebuilt; existing stories keep null detail until the next
+     * materialization.
+     */
+    val MIGRATION_5_6: Migration =
+        object : Migration(5, 6) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                V6.forEach { connection.execSQL(it) }
+            }
+        }
+
+    val ALL: Array<Migration> =
+        arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"
 
@@ -452,5 +465,15 @@ object Migrations {
                 "SELECT 3, m.`day_taken`, COUNT(*) FROM `media` m " +
                 "JOIN `favorites` f ON f.`media_id` = m.`id` " +
                 "WHERE m.`accessible` = 1 AND m.`hidden` = 0 GROUP BY m.`day_taken`",
+        )
+
+    private val V6: List<String> =
+        listOf(
+            "ALTER TABLE `memory_stories` ADD COLUMN `detail_json` TEXT",
+            table(
+                "memory_place_blocks",
+                "`place_key` TEXT NOT NULL, `created_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`place_key`)",
+            ),
         )
 }

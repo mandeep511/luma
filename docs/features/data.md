@@ -49,11 +49,12 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
   rerank, after the visibility/scope bitmap.
 - **Moves.** Journaled in `move_items` before each effect. Same volume: rewrite `RELATIVE_PATH`.
   Otherwise: pending copy, verify, publish, then delete the source. `recover()` runs on sync start.
-- **Memories.** `CatalogMemoriesRepository` builds date-anchored candidates from bounded day/range
-  lookups and the trigger-maintained `memory_buckets`, applies one policy gate, selects with
-  deterministic caps/cooldowns, and persists the ordered list (`memory_selection_cache`). Feed reads
-  never scan `media`; `materialize` is checkpointed by catalog/people stamp, policy revision, local
-  day and consent. See [memories](memories.md).
+- **Memories.** `CatalogMemoriesRepository` builds date stories from bounded day/range lookups and
+  the trigger-maintained `memory_buckets`, adds trips/places (EXIF coordinates), similar-shot bursts
+  (stored vectors or dHash), annual counts and object-label themes, applies one policy gate, selects
+  with deterministic caps/cooldowns, and persists the ordered list (`memory_selection_cache`). Feed
+  reads never scan `media`; `materialize` is checkpointed by catalog/feature/people stamp, policy
+  revision, local day and consent. See [memories](memories.md).
 
 ## 4. Decisions & why
 | Decision | Why | Rejected |

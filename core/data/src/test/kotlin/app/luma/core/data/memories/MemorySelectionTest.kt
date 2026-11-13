@@ -2,6 +2,8 @@ package app.luma.core.data.memories
 
 import app.luma.core.model.MemoriesPolicy
 import app.luma.core.model.MemoryCoverMode
+import app.luma.core.model.MemoryDetail
+import app.luma.core.model.MemoryGeo
 import app.luma.core.model.MemoryHideMode
 import app.luma.core.model.MemoryPersonBlock
 import app.luma.core.model.MemoryTitleSource
@@ -273,6 +275,78 @@ class MemorySelectionTest {
             )
         assertEquals(listOf("w2"), result.selected.map { it.candidate.id })
         assertEquals(MemoryReason.EventCap, result.rejected.single().reason)
+    }
+
+    @Test
+    fun placeAndThemeCapsArePerStableKey() {
+        val place =
+            candidate(
+                    "trip:x",
+                    MemoryType.Trip,
+                    todayDay,
+                    800,
+                    media = listOf(1, 2, 3),
+                )
+                .copy(detail = MemoryDetail(geo = MemoryGeo("trip:1:geo:10.0/10.0", 10.0, 10.0)))
+        val placeResult =
+            MemorySelection.select(
+                listOf(place),
+                MemoriesPolicy.Empty,
+                Exposure(placeStoryCounts = mapOf("trip:1:geo:10.0/10.0" to 1)),
+                now,
+                todayDay,
+            )
+        assertEquals(MemoryReason.PlaceCap, placeResult.rejected.single().reason)
+
+        val theme =
+            candidate(
+                    "theme:water",
+                    MemoryType.Themed,
+                    todayDay,
+                    600,
+                    media = listOf(4, 5, 6, 7),
+                )
+                .copy(
+                    detail =
+                        MemoryDetail(
+                            theme =
+                                app.luma.core.model.MemoryThemeInfo("water", "By the water", 0.8f)
+                        )
+                )
+        val themeResult =
+            MemorySelection.select(
+                listOf(theme),
+                MemoriesPolicy.Empty,
+                Exposure(themeStoryCounts = mapOf("water" to 1)),
+                now,
+                todayDay,
+            )
+        assertEquals(MemoryReason.ThemeCap, themeResult.rejected.single().reason)
+    }
+
+    @Test
+    fun annualRecapCoolsDownPerYearAndRanksAboveTheFeed() {
+        val annual = candidate("annual:2025", MemoryType.AnnualRecap, todayDay, 1_200)
+        val selected =
+            MemorySelection.select(
+                listOf(annual),
+                MemoriesPolicy.Empty,
+                Exposure(),
+                now,
+                todayDay,
+            )
+        assertEquals(1, selected.selected.size)
+        assertEquals(1_200, selected.selected.single().ranking)
+
+        val cooled =
+            MemorySelection.select(
+                listOf(annual),
+                MemoriesPolicy.Empty,
+                Exposure(lastImpressionByType = mapOf(MemoryType.AnnualRecap to now - 1)),
+                now,
+                todayDay,
+            )
+        assertEquals(MemoryReason.Cooldown, cooled.rejected.single().reason)
     }
 
     @Test

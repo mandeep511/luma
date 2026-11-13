@@ -1,10 +1,12 @@
-# Memories: MVP
+# Memories: first slice
 
-The smallest slice that is genuinely useful and cannot lie: **On this day**, from photo dates alone, on a page that knows when to be empty.
+The first slice that is genuinely useful and cannot lie: **On this day**, from photo dates alone, on a page that knows when to be empty.
 
-No ML, no network, no notification, no widget, no video, no music. One story type. Everything else in [`features.md`](features.md) is deferred.
+No ML, no network, no notification, no widget, no video, no music. The engine already produces on-this-day, recaps, person chronologies, trips/places, similar shots, annual recaps and themes from local metadata; this page defines the first surface, not the limit of the repository.
 
 ## 1. The cut
+
+The engine repository already produces recaps, person chronologies, trips/places, similar shots, annual recaps and themes. The table below describes the first **surface**, not the limit of the repository; later screens consume the same persisted story rows.
 
 | In | Out |
 |---|---|
@@ -19,7 +21,7 @@ No ML, no network, no notification, no widget, no video, no music. One story typ
 | Empty, partial, error, unavailable, expired states | ML readiness beyond the metadata path |
 | Both themes, font 2.0, TalkBack, RTL, reduced motion | — |
 
-One story type is not a limitation to apologise for. It is the one that works with every dated library and needs no model, no permission beyond photo access, and no inference.
+Starting with one story type is not a limitation to apologise for. It is the one that works with every dated library and needs no model, no permission beyond photo access, and no inference. The rest of the engine can be surfaced later without changing the persisted story record.
 
 ## 2. Acceptance criteria
 
@@ -73,9 +75,9 @@ Parallel builders, if used: (a) policy + database, (b) feature UI, (c) host wiri
 - **No ML stubs that look alive.** The page must be complete with zero models. Do not show disabled person cards, "coming soon" themes or greyed tabs.
 - **No fake counts.** Do not invent "12 memories". The only numbers are real counts from the snapshot.
 - **No demo media.** Empty states do not use sample photos.
-- **No notification channel** in the MVP. Do not create one "for later"; a channel created and never used appears in system settings as a promise.
+- **No notification channel** in the first slice. Do not create one "for later"; a channel created and never used appears in system settings as a promise.
 - **No widget**. Do not register a provider that only shows a placeholder.
-- **No video.** Video files are excluded from MVP candidates; the story is photos only. State it in How memories work.
+- **No video.** Video files are excluded from the first slice candidates; the story is photos only. State it in How memories work.
 
 ## 5. Fixtures and tests
 
@@ -103,17 +105,17 @@ Test tiers: unit (policy, windows, resume, selection), Robolectric (states, Talk
 |---|---|
 | `day_taken` semantics | Confirm it is the ingest-zone capture day, immutable; never recompute from the current zone. If it is not, fix the date resolver first. |
 | Feb 29 | Exact-day only, no substitution. Document in How memories work. |
-| Tie-break | One story per day; MVP has one type, so the tie-break is only between duplicate candidates of the same type. Use the highest-ranked eligible member set, then the earliest capture instant, documented. |
+| Tie-break | One story per day; the first slice has one type, so the tie-break is only between duplicate candidates of the same type. Use the highest-ranked eligible member set, then the earliest capture instant, documented. |
 | Minimum members | On this day allows 1. Every other type later requires 3, except Then and now, which needs exactly the two years it compares. |
 | Single-photo story | Allowed. The filmstrip is absent; the plate and caption carry it. |
-| Cover mode | Fill with a stored focal point only. No crop studio in the MVP. |
+| Cover mode | Fill with a stored focal point only. No crop studio in the first slice. |
 | All header line | It must not push the first photo below the fold more than the existing header already does. If a device walk shows it does, drop the line, not the grid. |
 | Explore empty card | The Memories space is pinned by default. If the library has no memories, the card says so honestly rather than disappearing; revisit after the Explore empty-space audit. |
 | Story open from a 4:5 card to a fit plate | The crop expands; verify it does not feel like a jump. If it does, open from a 3:2 cover on the card instead. |
 | "Remove this photo" | It must read as an edit, not a delete. Copy and Undo are the whole defence; no trash glyph. |
 | Deep-link suppression | The neutral copy must not say "hidden"; test the four resolver states. |
 
-## 7. What this MVP does not claim
+## 7. What this first slice does not claim
 
 - No parity with Google Photos or Snapchat, in features or quality.
 - No ranking formula, cooldown or threshold from either app; the numbers here are ours.
