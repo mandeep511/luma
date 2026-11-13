@@ -201,13 +201,19 @@ it can never scroll a root the user already left.
   because sheets are bottom-anchored. Tall-sheet top clipping at very large font scale remains a
   design task (the content is not scrollable today).
 
-## 4. What still needs a device
+## 4. Verification status and what still needs a device
 
-- The viewer-open trace numbers and the fix they justify.
-- 3- and 7-column returns after swiping far, plus a settled photo at the top edge and at the last
-  row.
+Built and tested on this checkout: `:app:assembleDebug` passes, and the affected suites pass
+(`core:designsystem`, `feature:all`, `feature:viewer`, `feature:people`, `feature:folders`,
+`feature:search`, `feature:settings`, `core:data`, `:app`). The Pixel 9 was connected for the first
+reproductions (Documents swipe, People scroll reset, About toast position, viewer open) but
+disconnected before the final APK could be reinstalled; the following device checks remain open:
+
+- The viewer-open trace on the final build: tap left/middle/right columns at 3 and 7 columns; the
+  first frame should sit exactly on the tile with no lateral step.
+- Returns after swiping far at 3 and 7 columns, a settled photo at the top edge, and the last row.
 - Gesture gates in every state: loading, empty, permission, grid, detail, picker, selection,
   viewer, sheet, Explore Edit, RTL.
 - Both viewer themes over a white sky, a document scan, a panorama and a dark photo.
-- Font scale 2.0 and TalkBack for the dock reselect, the swipe announcement (none: it is a gesture
-  with the dock as the accessible equivalent) and the 48 dp targets.
+- Font scale 2.0 and TalkBack for the dock reselect and the 48 dp targets. The swipe itself has no
+  announcement by design (the dock is the accessible equivalent).
