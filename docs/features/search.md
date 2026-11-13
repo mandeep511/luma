@@ -301,3 +301,35 @@ Tapping is unchanged: `applySuggestion` still reads kind, query and label.
 Tests: `ui/SuggestionRowTest.sameLabelSuggestionsRenderWithTheirOwnKeys` composes `ScopeRow` with two
 `Person/Sam` suggestions that have different ids and asserts both chips exist.
 
+## 13 November 2026 — semantic ranking truth
+
+`black tshirt` on a real 23,477-photo library returned unrelated photos, worse on scroll. The full
+evidence and numbers are in
+[search-embedding-diagnosis-2026-11-13.md](../development/search-embedding-diagnosis-2026-11-13.md).
+The three code defects fixed here:
+
+1. **Query instruction.** `EmbeddingGemmaSlot.QUERY_PREFIX` is now the model-card query prefix
+   `task: search result | query: `, not the undocumented `task: search query | text: `.
+2. **Candidate loss.** `FlatVectorIndex` reranks every resident vector exactly up to 8,192
+   (the owner had 627 and the 500-candidate sign-bit prefilter was dropping 127 of them); above that
+   the prefilter is at least `max(500, 8 × k)`.
+3. **Noise tail.** `SearchEngine.semanticFloor(top)` stops the visible semantic list at
+   `max(0.08, 0.92 × top)` — the existing *Strong* band. Before, the 0.08 absolute floor filled all
+   200 slots for every query, and hit #200 was below the corpus's median pairwise similarity.
+
+The results grid now ends with an honest footer: `SearchController.hasVisualResults` plus
+`resultsEnd(CoverageLine, …)` say "Strongest matches among N of M photos searchable" with the
+Coverage action when the visual index is partial, and nothing for a literal/metadata list. The
+footer reads coverage in its own item, so a coverage tick never recomposes the grid or cells.
+
+Not fixed here (needs data or a later model step): 97.4 % of the library had no vector at diagnosis
+time (`embed.image`: 22,350 pending), uniformly black frames rank as "black", screenshots/chat images
+still enter the visual ranker because the indexer's `texty` fact never reaches the catalog, and the
+model ranks a teal t-shirt 0.0025 above a real black top for "black tshirt". The debug-only
+`app.luma.debug.SEARCH_PROBE` broadcast dumps the real query vector and full score list for the next
+device evaluation.
+
+Tests: `CatalogV2Test.smallCorpusIsRerankedExactlyWithoutPrefilterLoss`,
+`CatalogV2Test.semanticFloorKeepsTheStrongBandNotAFixedCutoff`, and `ResultsEndTest` in
+`feature/search/src/test/.../state/StateLogicTest.kt`.
+
