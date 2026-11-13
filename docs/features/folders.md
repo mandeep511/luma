@@ -181,3 +181,45 @@ Tests: `FolderDetailViewModelTest.collectionSortReachesTheRepository` (a collect
 change both pass the sort through) and `FoldersScreenTest.switchingTabsKeepsEachGridsScrollPosition`
 (scroll Collections to row 50, Folders still starts at Folder 1, Collections returns to row 50).
 
+
+## 13 November 2026 - list-detail identity, sort anchor, and the last page
+
+**Switching Folders ⇄ Collections in list-detail changes the detail source.** The list pane's
+`selected` long kept a folder id across the scope switch, so the Collections list could sit beside a
+folder's grid with no row highlighted. `FoldersListDetail` now resets the selection to "first item
+of this scope" when the tab changes (remembered previous tab, so a restored rotation does not clear
+a user's selection). Test: `FoldersScreenTest.switchingScopeInListDetailShowsTheNewScopesFirstItem`.
+
+**Scroll is per folder/collection in list-detail.** One `LazyGridState` per source id is held by
+`FoldersListDetail` and passed to `FolderDetailScreen`/`CollectionScreen`, so A → B → A returns to
+A's row. The routed (non-list-detail) path still gets its state from Navigation 3's saved entry.
+Selection remains per composition (`key(id)`), so B never shows A's checks.
+
+**A sort change no longer keeps a stale anchor.** `MediaGridScreen` scrolls to the first item when
+the user changes the sort (guarded by the previous sort, so entering a folder does not jump to the
+top and restored continuity is kept). The order itself is the data layer's; folders had the same
+`sort` pass-through as collections since `FolderDetailViewModel.fetch` always passed `MediaSort`.
+
+**Deleting the only loaded page no longer leaves a skeleton.** When `removeLocally` empties the
+grid while the last page was believed to have more rows (a folder with exactly 120/256 items), the
+grid disappears and its paging effect with it, so the screen sat on `LumaSkeletonGrid` forever.
+The VM now re-reads the loaded extent in that case: zero rows marks `endReached`, and the empty
+folder state appears. Test:
+`FolderDetailViewModelTest.trashingTheOnlyPageReachesTheEndInsteadOfLeavingASkeleton`.
+
+**An empty folder is no longer a dead end.** When `onAddPhotosHere` is not wired (the current
+`:app` state), the empty state now says how to add photos (select in All, then Organize › Move to
+this folder) instead of only stating that the folder is empty. The `Move photos here` button still
+appears when the host supplies the callback. Wiring that callback needs an app-level photo picker
+plus a move-plan entry point for a known destination; it is recorded as accepted in the audit
+rather than faked.
+
+**Switching sources drops a pending retry selection.** `FolderDetailViewModel.load(next)` clears
+`restoreSelection`; a failed-move subset from folder A must not re-select those ids in folder B.
+Test: `FolderDetailViewModelTest.switchingSourceDropsThePreviousFoldersPendingRetry`. A
+`StateRestorationTester` test (`FolderDetailScreenTest.selectionSurvivesRecreation`) locks the
+selection saver across rotation.
+
+Walked but accepted (not changed): selection counts include unloaded items by spec (select-all is
+inverted), root folder cards have no selection (only list-detail has a single selected row), and
+the viewer origin for folders already pages through `ViewerOrigin.Folder(folderId, sort)`.

@@ -44,7 +44,7 @@ PersonCoverResolver: Person ids → FaceRef(uri, revision, orientation, box)    
 | Merge motion is scale 0.92 + fade, ring lock, count roll, FLIP reflow | All `graphicsLayer`/draw; no position plumbing | Cover glides onto the target (needs cross-item bounds) |
 
 ## Performance contracts
-- Progress ticks recompose neither `PeopleRootContent` nor any cover: `progress` is passed as `State` and read only in `ClusteringLine` leaves and one `derivedStateOf` flag (tested by `PeopleRecompositionTest` via `PeopleProbe`).
+- Progress ticks recompose neither `PeopleRootContent` nor any cover: `progress` and `stages` are passed as `State` and read only in `PeopleStatusLine` leaves and one `derivedStateOf` flag (tested by `PeopleRecompositionTest` via `PeopleProbe`).
 - A cover changes only when its `PersonCard` changes; cover pixels and merge motion are read in draw/layer blocks only. `FaceCropPainter` has no intrinsic size (no re-measure on load).
 - Every lazy list has stable keys (`PersonCard.key`, media id) and `contentType`.
 - Main thread: no decode, DB or face lookup. Decodes on `@Dispatcher(IO)` (max 2 at once, 28 MB LRU, hardware bitmaps); list mapping on `@Dispatcher(Default)`; cover resolution bounded to 4.
@@ -98,7 +98,7 @@ UI-only pass over the root, person, review and naming surfaces. No identity accu
 | Root review banner carries "One face at a time, with its photo" | `ui/PeopleRoot.kt` | The previously unused `people_review_supporting` string makes the Review task predictable before entering it. |
 | Whole-group merge commit survives leaving the root mid-glide | `ui/PeopleRoot.kt` | The 300 ms cover glide now commits inside `NonCancellable`, so opening Review (or any in-place page) immediately after Merge cannot drop the merge before it is sent. The command still runs on the ViewModel scope like every other correction, so popping the whole People entry is unchanged. The motion itself is unchanged. |
 
-Copy stays honest about scanning versus understanding: `people_clustering_prefix` ("Grouping faces"), `people_clustering_first_body` ("The first groups appear after a few hundred photos"), `people_none_body` (the 3-photo visibility gate) and the paused prefix describe the face pass only. The empty state offers **Name a face** and **People settings** (see the wiring gap below); the faces-off gate keeps **Turn on face groups** and **Not now** for a first answer. Hidden people are reached from the overflow (with their count as supporting text), and the hidden list's own empty state explains that hidden people keep names and photos.
+Copy stays honest about scanning versus understanding: `people_stage_scanning_prefix` ("Finding faces"), `people_stage_learning_prefix` ("Learning faces"), `people_clustering_first_body` ("The first groups appear after a few hundred photos"), `people_none_body` (the 3-photo visibility gate) and the paused prefixes describe one stage each. The empty state offers **Name a face** and **People settings** (see the wiring gap below); the faces-off gate keeps **Turn on face groups** and **Not now** for a first answer. Hidden people are reached from the overflow (with their count as supporting text), and the hidden list's own empty state explains that hidden people keep names and photos.
 
 Stable keys are unchanged (`PersonCard.key`, media id, `"s" + suggestion key`, plus the new `"empty"` item). Nothing new reads state in composition that did not already.
 
@@ -143,3 +143,96 @@ Tests: `ui/TagWriteOrderTest` (done only after a successful write; skipped on fa
 `ManualTag` face, exact Undo), and `ui/TagUndoHostTest` (the Tagged snackbar stays until Undo, and
 the close callback fires only after it is taken).
 
+
+## 13 November 2026 - two-stage status, honest counts, and a stable grid
+
+**Two stages, two numbers.** The root status no longer calls detection and grouping one thing.
+`PeopleStage` (`model/PeopleStages.kt`) maps two independent sources:
+
+| Stage | Source | Line |
+|---|---|---|
+| Found (detection) | `IndexingStatus.spaces[Faces]` photo coverage (`FaceIndexProgress`) | *Finding faces · 10,708 of 23,057 photos* + determinate ring; supporting *8,957 faces found · 5,703 learned* |
+| Learned (embedding) | catalog `faces.detected` / `faces.learned` (`PeopleRepository.observeFaceLearning`) | *Learning faces · 5,703 of 8,957 faces* + the session's only determinate ring; supporting "Groups appear as faces are learned, so this list can still fill in." |
+| Both complete | the same two sources | quiet check line *People are up to date*; no bar |
+| Nothing to report | no photos or no runtime answer | nothing (the list/empty state already says it) |
+| Model missing | `SpaceCoverage.modelMissing` (verifiably absent) | alert line that learning waits for the model; never shown for `Unknown` |
+
+`SpaceProgress`/`SpaceCoverage` gained a tri-state `modelMissing`, populated from the ML runtime's
+`ModelPresence`; `FaceIndexProgress` carries it through. A missing or unknown value is never treated
+as "learning is done" or "the model is gone". The supporting line under detection states both counts
+(found and learned) so a half-learned library is visible before detection finishes.
+
+`observeFaceLearning()` is one aggregate over the `faces` table:
+`assignment != 5` (not "Not a face") counted as detected, `embedding IS NOT NULL OR assignment = 3`
+(user tags need no vector) counted as learned. That is the product's honest boundary: a face with
+an identity vector (or a user tag) can be grouped. It is a real count, re-emitted whenever the face
+table changes. The runtime also keeps a `face.embed` work-node ledger with its own done/skipped
+counts; exposing that from the app would need a new `core:data` channel (the faces `IndexSpace`
+currently carries only photo coverage), so this UI does not claim it. The catalog query is the
+smallest honest source that exists today.
+
+Copy that promised more than the pipeline delivered was removed: "Grouping faces" is gone in favour
+of "Finding faces"/"Learning faces", and the paused prefixes name the stage that is paused.
+
+**A tap cannot open the person that moved into its place.** The root grid ordered unnamed groups by
+photo count in the catalog, and clustering changes counts continuously; a reorder between
+pointer-down and pointer-up could make the card under the finger differ from the one the tap
+opened. `stablePeopleOrder` (`model/PeopleOrdering.kt`) keeps named people first (current name
+order), freezes unnamed groups in the order they were seen for this visit, and appends newly formed
+groups instead of inserting them above existing ones. Counts still update in place. Taps on a cover
+that is mid-merge (`absorbing`) are ignored: it is about to leave and is not a stable target.
+
+**The list-detail pane resolves the id it was given.** It no longer substitutes
+`list.people.first()` when the selected id is temporarily absent (a merge, hide or list refresh
+between the tap and the next emission). The pane shows that person, or their "gone" state which
+clears the selection; it never opens a different person. `PersonDetailPane` is also one keyed
+composition per person (`key(model.id)`), so the page's selection, sheets and scroll cannot leak
+from A to B and a cached previous header cannot flash on the new page. `ReviewPane` is keyed the
+same way.
+
+Tests: `model/PeopleStagesTest` (scanning, learning, up-to-date, empty, model-missing, unknown
+presence), `model/PeopleOrderingTest` (count reorder, append new group, named-first, removal, first
+emission), `ui/PersonDetailIsolationTest` (open A, switch to a gated B, A's header never renders;
+B renders once its flow answers). `PeopleRecompositionTest`/`PeopleScreenshotTest` were updated for
+the new `stages` state. Device confirmation of the reorder behaviour still needs the phone (the
+connected Pixel was locked; see the session report).
+
+### Waiting and paused are their own states
+
+`FaceIndexProgress` now carries the runtime's real `IndexingPhase` and `WaitReason`, copied from the
+one `IndexingStatus` that the notification and Settings also read. People does not infer a wait
+from its own counts and does not invent a second truth:
+
+| Runtime phase | Wait reason | Status line while the active stage is incomplete |
+|---|---|---|
+| `Waiting` | `Charger` | *Waiting for a charger · 10,708 of 23,057 photos* |
+| `Waiting` | `Thermal` | *Cooling down · 5,703 of 8,957 faces* |
+| `Waiting` | `PowerSaver` | *Waiting for Battery Saver to turn off · …* |
+| `Waiting` | `BatteryLow` | *Battery is low · …* |
+| `Waiting` | `Storage` | *Waiting for free space · …* |
+| `Waiting` | `DeviceInUse` | *Waiting until the phone is idle · …* |
+| `Waiting` | `Model` | *Waiting for the face model · …* |
+| `Waiting` | `Consent` | *Waiting for permission · …* |
+| `Paused` | (none) | *Face scanning paused* / *Face learning paused · …* with **Resume** |
+| `Running`/`FinishingNow` | (none) | the normal *Finding faces* / *Learning faces* line |
+
+Only the active stage's real counts are shown, so a waiting screen still carries the found/learned
+numbers. A wait received while the runtime has a reason that does not affect the reported stage is
+ignored: once the face work is finished, another space waiting for a charger is not People's
+business (the up-to-date line wins). A `Waiting` phase with no reason is shown as the normal line
+rather than guessing. The determinate ring keeps its last real fraction (counts cannot advance while
+held) and switches to `LumaProgressTone.Held`, a muted token, so it never reads as success or
+movement. Pausing from People writes the real pause through `IndexingControl`; the status re-emits
+as `Paused`, and resuming clears it. If the runtime reports `Complete` while a few faces ended
+without a vector (a quality-gate skip), People does not claim an endless "Learning faces" stage.
+
+Tests: `model/PeopleStagesTest` covers charger and thermal holds, pause, resume, a missing reason,
+a finished face stage during another space's wait, and a resolved index with unvectorised faces;
+`ui/PeopleStatusLineTest` renders the charger, pause and thermal lines at font scale 2.0, checks
+the counts, and asserts the inline Resume invokes the host.
+
+Device evidence (connected Pixel 9, 13 November 2026): the root showed *Finding faces · 5,953 of
+23,477 photos* with *8,957 faces found · 8,957 learned*; Pause changed it to *Face scanning paused ·
+5,953 of 23,477 photos* with Resume and kept both counts; resuming from the overflow menu cleared
+the pause and the runtime logged `bulk loop start face.embed`. The reorder-under-finger case cannot
+be reproduced on demand, so its fix is covered by the ordering unit tests rather than a tap.
