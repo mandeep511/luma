@@ -52,13 +52,42 @@ internal sealed interface CoverageLine {
                 visual.indexed >= coverage.total -> Done(coverage.total)
                 visual.indexed == 0 &&
                     visual.queued > 0 &&
-                    visual.model == SearchModelState.OnDisk ->
-                    Queued(visual.queued, coverage.total)
+                    visual.model == SearchModelState.OnDisk -> Queued(visual.queued, coverage.total)
                 else -> Learning(visual.indexed, coverage.total)
             }
         }
     }
 }
+
+/**
+ * What the end of the results grid may honestly say. Semantic results only ever come from committed
+ * image vectors, so a partial index means the list is bounded by [partial], never by the library: a
+ * query can look "exhausted" after a few tiles when 97% of the photos were never embedded.
+ */
+@Immutable
+internal sealed interface ResultsEnd {
+    /** Nothing to say: the results are literal/metadata hits, or readiness is unknown. */
+    data object None : ResultsEnd
+
+    /** Every searchable photo was considered; the list ended on relevance, not on coverage. */
+    data object Complete : ResultsEnd
+
+    /** The semantic list came from [searchable] of [total] photos. */
+    data class Partial(val searchable: Int, val total: Int) : ResultsEnd
+}
+
+/**
+ * [line] is the same Visual-only coverage the status slot shows. A semantic list under a partial
+ * index must say so at its end; a literal list has no coverage claim to make.
+ */
+internal fun resultsEnd(line: CoverageLine, hasVisualResults: Boolean): ResultsEnd =
+    if (!hasVisualResults) ResultsEnd.None
+    else
+        when (line) {
+            is CoverageLine.Learning -> ResultsEnd.Partial(line.searchable, line.total)
+            is CoverageLine.Done -> ResultsEnd.Complete
+            else -> ResultsEnd.None
+        }
 
 /** The three spaces the Coverage sheet shows, in display order. */
 @Immutable
@@ -187,8 +216,7 @@ internal fun coverageRow(space: CoverageSpace, s: SearchSpaceCoverage): Coverage
             s.queued > 0 -> CoverageRowState.Indexing(s.indexed, s.queued)
             s.model == SearchModelState.OnDisk &&
                 s.skippedForMissingModel > 0 &&
-                s.indexed < s.total ->
-                CoverageRowState.Resuming
+                s.indexed < s.total -> CoverageRowState.Resuming
             s.scheduled && s.indexed < s.total -> CoverageRowState.Resolved(s.indexed)
             s.failed > 0 && s.indexed == 0 -> CoverageRowState.Failed(s.failed)
             s.indexed > 0 -> CoverageRowState.Partial(s.indexed)

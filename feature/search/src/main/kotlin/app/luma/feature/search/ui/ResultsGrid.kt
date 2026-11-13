@@ -7,34 +7,49 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.ThumbnailResult
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
+import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
 import app.luma.designsystem.component.LumaTileState
+import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaSprings
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.search.R
+import app.luma.feature.search.state.CoverageLine
+import app.luma.feature.search.state.ResultsEnd
 import app.luma.feature.search.state.SearchController
+import app.luma.feature.search.state.resultsEnd
 
 /**
  * Behaviour shared by every result cell: one instance per screen, never per item. Click handlers
@@ -141,6 +156,57 @@ internal fun ResultsGrid(
                     ),
             )
         }
+        // The list ends at the relevance floor, not at the library boundary. When the visual index
+        // is partial (the common case on a 23k-photo device), say so here, where the user actually
+        // stops scrolling. This item reads coverage itself, so a coverage tick never recomposes
+        // the grid or its cells.
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = END_NOTE) {
+            ResultsEndNote(controller)
+        }
+    }
+}
+
+private const val END_NOTE = 1
+
+/**
+ * One line under the last tile: "Strongest matches among 601 of 23,477 photos searchable" plus the
+ * Coverage action. Nothing is shown for a literal/metadata list: those did search the catalog.
+ */
+@Composable
+private fun ResultsEndNote(controller: SearchController) {
+    val line by
+        remember(controller) {
+            derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailable) }
+        }
+    val hasVisual by remember(controller) { derivedStateOf { controller.hasVisualResults } }
+    val formatter = rememberCountFormat()
+    val end = resultsEnd(line, hasVisual)
+    if (end == ResultsEnd.None) return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LumaText(
+            text =
+                when (end) {
+                    is ResultsEnd.Partial ->
+                        stringResource(
+                            R.string.search_results_end_partial,
+                            formatter.format(end.searchable),
+                            formatter.format(end.total),
+                        )
+                    else -> stringResource(R.string.search_results_end_complete)
+                },
+            modifier = Modifier.weight(1f),
+            style = LumaTheme.typography.caption,
+            color = LumaTheme.colors.contentSecondary,
+        )
+        if (end is ResultsEnd.Partial)
+            LumaLinkButton(
+                stringResource(R.string.search_coverage),
+                onClick = { controller.coverageOpen = true },
+                quiet = true,
+            )
     }
 }
 
