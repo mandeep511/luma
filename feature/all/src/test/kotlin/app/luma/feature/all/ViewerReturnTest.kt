@@ -34,6 +34,15 @@ class ViewerReturnTest {
     }
 
     @Test
+    fun theReturnRestLandsBelowTheStatusBarWithARevealMargin() {
+        // 56px status bar, 12px reveal margin: the row's top is 68px below the viewport top.
+        assertEquals(-68, viewerReturnScrollOffset(statusBarPx = 56, revealMarginPx = 12))
+        // A zero/negative measurement can never pull the grid upward.
+        assertEquals(0, viewerReturnScrollOffset(statusBarPx = 0, revealMarginPx = 0))
+        assertEquals(-12, viewerReturnScrollOffset(statusBarPx = -8, revealMarginPx = 12))
+    }
+
+    @Test
     fun theOrdinalMapsThroughTheLayoutToTheGridIndex() {
         // Two days of media: [title][header d0][d0 items][header d1][d1 items].
         val layout =

@@ -14,7 +14,8 @@ Package `app.luma.designsystem` in `core/designsystem/src/main/kotlin/app/luma/d
 | `LumaMediaTile` | `component/LumaMediaTile.kt` | One-node grid cell: selection, badges, states, `alpha`/`hidden` hooks. |
 | `LumaRootDock(orientation)` | `component/LumaDock.kt` | Bottom dock or start-edge rail + AI Search circle. |
 | `LumaScaffold`, `LumaChildScaffold` | `component/LumaScaffold.kt` | Child-task chrome: a `topBar` laid out above content, bottom bar above the navigation inset, snackbar and overlays last. |
-| `LumaRootScaffold`, `LumaRootInsets`, `rememberLumaRootInsets` | `component/LumaRootScaffold.kt` | Root chrome with the floating dock: the only place that measures the dock clearance and safe horizontal/navigation insets. |
+| `LumaRootScaffold`, `LumaRootInsets`, `rememberLumaRootInsets` | `component/LumaRootScaffold.kt` | Root chrome with the floating dock: the only place that measures the dock clearance, safe horizontal/navigation insets and the status-bar inset. Hosts the optional root swipe and the quiet status-bar fade over scrolling grids. |
+| `RootPaging`, `RootSwipe`, `RootPageGesture`, `Modifier.rootPageSwipe` | `component/LumaRootPaging.kt` | The gated All/Folders/Explore swipe: pure axis/edge/commit decisions (tested) plus the recogniser. |
 | `LumaSegmentedControl`, `LumaSwitch`, `LumaCheckbox`, `LumaRadioCard` | `LumaSegmentedControl.kt`, `LumaSelectionControls.kt` | Local switches and toggles. |
 | `LumaListRow`, `LumaStatusRow` | `component/LumaRows.kt` | 56/72dp rows. |
 | `LumaBottomSheet`, `LumaDialog`, `LumaSnackbarHost` | `component/LumaOverlays.kt` | Predictive back, carry springs, 6s Undo. |
@@ -56,6 +57,8 @@ Wrap with `motion.spatial(spec)` (snap when reduced) or `motion.opacity(spec)` (
 | Edge-to-edge (viewer, editor) | nothing | Deliberate full-bleed; its own chrome. |
 
 No `statusBarsPadding()` plus a second status-bar inset, no `padding(top = 56.dp)` standing in for a bar, no per-screen `dock.contentClearance`. If a list needs to start below a fixed bar, make the bar a Column sibling (or consume its measured height); do not guess.
+
+The full three-class policy (immersive media / root browsing / reading surfaces), toast and snackbar rules, and the gesture gates are written down in [interaction polish, 14 November 2026](../development/interaction-polish-2026-11-14.md). `LumaRootInsets.statusBar` exists so a scrolling root can compute a reveal/return offset without re-measuring.
 
 
 ## 4. Decisions & why

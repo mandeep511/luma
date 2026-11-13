@@ -301,3 +301,14 @@ Tapping is unchanged: `applySuggestion` still reads kind, query and label.
 Tests: `ui/SuggestionRowTest.sameLabelSuggestionsRenderWithTheirOwnKeys` composes `ScopeRow` with two
 `Person/Sam` suggestions that have different ids and asserts both chips exist.
 
+
+## 14 November 2026 - Documents pages, Explore uses the root scaffold
+
+Opening a photo in the Documents space used to reach the viewer as `ViewerOrigin.Single` because
+`:app` did not map `DocumentsRoute`; swiping did nothing. It now opens `ViewerOrigin.Documents`, a
+durable catalog scope (current-revision document labels, in timeline order), so the viewer pages
+exactly the documents the grid showed. Relevance-ranked text search and Things stay single: they
+have no durable ordered context (a frozen result order belongs to the search pipeline).
+`ExploreContent` no longer reads `WindowInsets.navigationBars` or places the dock itself; it uses
+`LumaRootScaffold` (dock, clearance, safe horizontal insets) like All and Folders, which also gives
+it the active-tab reselect and the shared root swipe.

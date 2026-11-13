@@ -96,8 +96,10 @@ import app.luma.feature.viewer.chrome.ViewerActionColumn
 import app.luma.feature.viewer.chrome.ViewerBottomBar
 import app.luma.feature.viewer.chrome.ViewerCornerCaption
 import app.luma.feature.viewer.chrome.ViewerFloatingActions
+import app.luma.feature.viewer.chrome.ViewerBottomScrim
 import app.luma.feature.viewer.chrome.ViewerSelectionPill
 import app.luma.feature.viewer.chrome.ViewerTopBar
+import app.luma.feature.viewer.chrome.ViewerTopScrim
 import app.luma.feature.viewer.details.DetailsActions
 import app.luma.feature.viewer.details.MediaDetails
 import app.luma.feature.viewer.details.ViewerDetailsLayer
@@ -608,6 +610,11 @@ fun ViewerContent(
                         )
                     }
                 }
+                // A constant, theme-owned fade under the chrome: the date/Back and the action bar
+                // stay legible on white skies, documents and panoramas in both viewer themes. It
+                // rides the chrome alpha, so hiding chrome hides the scrim with it.
+                ViewerTopScrim(chromeAlpha, Modifier.align(Alignment.TopCenter))
+                ViewerBottomScrim(chromeAlpha, Modifier.align(Alignment.BottomCenter))
                 when (viewerLayout) {
                     ViewerLayout.Portrait -> {
                         ViewerTopBar(

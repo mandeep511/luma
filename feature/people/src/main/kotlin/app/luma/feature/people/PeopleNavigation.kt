@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,6 +129,7 @@ fun PeopleScreen(
     val vm = viewModel
     var stack by rememberSaveable(stateSaver = PageStackSaver) { mutableStateOf(emptyList<Page>()) }
     var selectedId by rememberSaveable { mutableStateOf(NO_SELECTION) }
+    val holder = rememberSaveableStateHolder()
     val push: (Page) -> Unit = { stack = stack + it }
     val pop: () -> Unit = { stack = stack.dropLast(1) }
     BackHandler(enabled = stack.isNotEmpty()) { pop() }
@@ -189,59 +191,75 @@ fun PeopleScreen(
                     )
                 }
 
-            when (val top = stack.lastOrNull()) {
-                is Page.Review -> ReviewPane(vm, top.personId, onBack = pop)
-                Page.ChooseMe -> ChooseMePane(vm, onDone = pop)
-                is Page.Person ->
-                    PersonPane(
-                        vm,
-                        top.id,
-                        DetailActions(
-                            onBack = pop,
-                            onOpenMedia = onOpenMedia,
-                            onReview = { openReview(top.id) },
-                            onGone = pop,
-                        ),
-                    )
-                null ->
-                    if (listDetail) {
-                        val list by vm.root.list.collectAsStateWithLifecycle()
-                        // Default selection is the first person; a selection the user made is
-                        // never replaced by another person just because the list changed (a merge,
-                        // a hide or a refresh). If that person is gone, the page reports it and
-                        // clears the selection; substituting list.first would open someone else.
-                        val fallback = list.people.firstOrNull()?.key ?: NO_SELECTION
-                        val shown = if (selectedId != NO_SELECTION) selectedId else fallback
-                        Row(Modifier.fillMaxSize()) {
-                            RootPane(
-                                vm,
-                                rootActions,
-                                Modifier.width(listWidth).fillMaxHeight(),
-                                selectedId = shown,
-                            )
-                            Box(
-                                Modifier.width(1.dp)
-                                    .fillMaxHeight()
-                                    .background(LumaTheme.colors.divider)
-                            )
-                            Box(Modifier.weight(1f).fillMaxHeight()) {
-                                if (shown != NO_SELECTION) {
-                                    PersonPane(
-                                        vm,
-                                        shown,
-                                        DetailActions(
-                                            onBack = null,
-                                            onOpenMedia = onOpenMedia,
-                                            onReview = { openReview(shown) },
-                                            onGone = { selectedId = NO_SELECTION },
-                                        ),
-                                    )
+            val top = stack.lastOrNull()
+            // The in-place person/review pages replace the root in one composition slot. A
+            // SaveableStateHolder keeps the root's saveable state (LazyGridState scroll, search
+            // query, hidden filter, selection) alive across the push/pop, rotation and process
+            // death, exactly like a navigation entry would. Without it the grid restarts at row 0
+            // every time a person page closes.
+            holder.SaveableStateProvider(
+                when (top) {
+                    is Page.Person -> "person:${top.id}"
+                    is Page.Review -> "review:${top.personId}"
+                    Page.ChooseMe -> "choose-me"
+                    null -> if (listDetail) "root-list-detail" else "root"
+                }
+            ) {
+                when (top) {
+                    is Page.Review -> ReviewPane(vm, top.personId, onBack = pop)
+                    Page.ChooseMe -> ChooseMePane(vm, onDone = pop)
+                    is Page.Person ->
+                        PersonPane(
+                            vm,
+                            top.id,
+                            DetailActions(
+                                onBack = pop,
+                                onOpenMedia = onOpenMedia,
+                                onReview = { openReview(top.id) },
+                                onGone = pop,
+                            ),
+                        )
+                    null ->
+                        if (listDetail) {
+                            val list by vm.root.list.collectAsStateWithLifecycle()
+                            // Default selection is the first person; a selection the user made is
+                            // never replaced by another person just because the list changed (a
+                            // merge, a hide or a refresh). If that person is gone, the page reports
+                            // it and clears the selection; substituting list.first would open
+                            // someone else.
+                            val fallback = list.people.firstOrNull()?.key ?: NO_SELECTION
+                            val shown = if (selectedId != NO_SELECTION) selectedId else fallback
+                            Row(Modifier.fillMaxSize()) {
+                                RootPane(
+                                    vm,
+                                    rootActions,
+                                    Modifier.width(listWidth).fillMaxHeight(),
+                                    selectedId = shown,
+                                )
+                                Box(
+                                    Modifier.width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(LumaTheme.colors.divider)
+                                )
+                                Box(Modifier.weight(1f).fillMaxHeight()) {
+                                    if (shown != NO_SELECTION) {
+                                        PersonPane(
+                                            vm,
+                                            shown,
+                                            DetailActions(
+                                                onBack = null,
+                                                onOpenMedia = onOpenMedia,
+                                                onReview = { openReview(shown) },
+                                                onGone = { selectedId = NO_SELECTION },
+                                            ),
+                                        )
+                                    }
                                 }
                             }
+                        } else {
+                            RootPane(vm, rootActions, Modifier.fillMaxSize(), selectedId = null)
                         }
-                    } else {
-                        RootPane(vm, rootActions, Modifier.fillMaxSize(), selectedId = null)
-                    }
+                }
             }
         }
     }

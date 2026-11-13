@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +70,7 @@ import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
 import app.luma.designsystem.component.LumaStatusLineDefaults
+import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -108,6 +111,11 @@ public fun FoldersScreen(
     onOpenAppSettings: (() -> Unit)? = null,
     initialScope: FoldersScope = FoldersScope.Folders,
     onScopeChange: (FoldersScope) -> Unit = {},
+    /** A tap on the active Folders tab: animate the visible tab's list to the top. */
+    reselectToken: Long = 0L,
+    onReselectHandled: () -> Unit = {},
+    /** The host's All / Folders / Explore swipe; null on non-root hosts. */
+    paging: RootPaging? = null,
 ) {
     val vm = viewModel
     val state by vm.state.collectAsStateWithLifecycle()
@@ -127,6 +135,17 @@ public fun FoldersScreen(
     var tab by rememberSaveable { mutableIntStateOf(initialScope.tabIndex) }
     val selected = rememberSaveable { mutableLongStateOf(0L) }
     val overlays = remember { FolderOverlays() }
+    // One scroll state per tab, hoisted so reselect can animate the visible one and so switching
+    // Folders ⇄ Collections never lands at the other tab's row. Both are saveable.
+    val foldersGrid = rememberLazyGridState()
+    val collectionsGrid = rememberLazyGridState()
+    val activeGrid = if (tab == 0) foldersGrid else collectionsGrid
+    val overlaysOpen = overlays.anyVisible()
+    LaunchedEffect(reselectToken) {
+        if (reselectToken == 0L) return@LaunchedEffect
+        if (!overlaysOpen) activeGrid.animateScrollToItem(0)
+        onReselectHandled()
+    }
     val currentOnScopeChange by rememberUpdatedState(onScopeChange)
     val onTab: (Int) -> Unit = remember {
         { index ->
@@ -177,6 +196,8 @@ public fun FoldersScreen(
         dock = dock,
         dockVisible = !expanded,
         snackbar = snackbar,
+        // A sheet/dialog owns the surface; list-detail has two panes, so the gesture stays off there.
+        swipe = paging?.swipe(!expanded && !overlaysOpen, activeGrid.isScrollInProgress),
         overlays = {
             FoldersOverlays(
                 state = state,
@@ -219,6 +240,8 @@ public fun FoldersScreen(
                 overlays = overlays,
                 insets = insets,
                 bottomInset = bottomInset,
+                foldersGrid = foldersGrid,
+                collectionsGrid = collectionsGrid,
                 onOpenRecentlyDeleted = onOpenRecentlyDeleted,
                 onOpenSettings = openSettings,
                 onOpenAppSettings = onOpenAppSettings,
@@ -253,6 +276,18 @@ internal class FolderOverlays {
     var showExcluded: Boolean by mutableStateOf(false)
     var showNewCollection: Boolean by mutableStateOf(false)
     var showNoMedia: Boolean by mutableStateOf(false)
+
+    /** A sheet or dialog owns the surface: root reselect and swipe must not move the list. */
+    fun anyVisible(): Boolean =
+        actionsId != 0L ||
+            renameId != 0L ||
+            inspectId != 0L ||
+            collectionActionsId != 0L ||
+            deleteCollectionId != 0L ||
+            showMore ||
+            showExcluded ||
+            showNewCollection ||
+            showNoMedia
 }
 
 private const val T_SECTION = 2
@@ -293,6 +328,8 @@ private fun FoldersGrid(
     overlays: FolderOverlays,
     insets: LumaRootInsets,
     bottomInset: Dp,
+    foldersGrid: LazyGridState,
+    collectionsGrid: LazyGridState,
     onOpenRecentlyDeleted: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAppSettings: (() -> Unit)? = null,
@@ -319,10 +356,7 @@ private fun FoldersGrid(
                 bottom = bottomInset,
             )
         }
-    // One scroll state per tab: switching Folders ⇄ Collections must not land at the other
-    // tab's row. Both are saveable and composed unconditionally, so each keeps its own position.
-    val foldersGrid = rememberLazyGridState()
-    val collectionsGrid = rememberLazyGridState()
+    // One scroll state per tab, hoisted by FoldersScreen so reselect can animate the visible one.
     val lazy = if (tab == 0) foldersGrid else collectionsGrid
     Column(modifier) {
         FoldersHeader(

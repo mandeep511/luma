@@ -255,10 +255,11 @@ private fun LumaDockBar(selectedIndex: Int, onSelect: (Int) -> Unit, items: List
                             interactionSource = null,
                             indication = LumaIndication.Pill,
                             onClick = {
-                                if (!selected) {
+                                // A tap on the active destination is the reselect gesture: the host
+                                // animates that root's list to the top. It is never a no-op tap.
+                                if (!selected)
                                     view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
-                                    onSelect(index)
-                                }
+                                onSelect(index)
                             },
                         )
                         .padding(horizontal = 10.dp),
@@ -335,10 +336,10 @@ private fun LumaDockRail(selectedIndex: Int, onSelect: (Int) -> Unit, items: Lis
                             interactionSource = null,
                             indication = indication,
                             onClick = {
-                                if (!selected) {
+                                // See the horizontal dock: an active-tab tap is a reselect.
+                                if (!selected)
                                     view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
-                                    onSelect(index)
-                                }
+                                onSelect(index)
                             },
                         )
                         .then(

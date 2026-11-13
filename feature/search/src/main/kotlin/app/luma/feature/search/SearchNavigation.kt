@@ -10,6 +10,7 @@ import app.luma.core.model.ImageQuery
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
 import app.luma.core.model.SearchScope
+import app.luma.designsystem.component.RootPaging
 import app.luma.feature.search.explore.ExploreContent
 import app.luma.feature.search.state.SearchEntry
 import app.luma.feature.search.ui.SearchContent
@@ -171,6 +172,9 @@ fun ExploreScreen(
     onSetupSpace: (ExploreSpaceKind) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
+    reselectToken: Long = 0L,
+    onReselectHandled: () -> Unit = {},
+    paging: RootPaging? = null,
 ) {
     val controller = viewModel.controller
     LaunchedEffect(controller) { controller.start() }
@@ -183,5 +187,8 @@ fun ExploreScreen(
         onSetupSpace = onSetupSpace,
         onOpenSettings = onOpenSettings,
         onOpenSearch = onOpenSearch,
+        reselectToken = reselectToken,
+        onReselectHandled = onReselectHandled,
+        paging = paging,
     )
 }

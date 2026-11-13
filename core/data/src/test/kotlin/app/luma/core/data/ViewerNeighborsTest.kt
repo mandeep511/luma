@@ -46,6 +46,60 @@ class ViewerNeighborsTest {
         }
     }
 
+    @Test fun documentsAndAPersonPageThroughTheirRealCatalogOrder() = runBlocking {
+        catalog.seed(20)
+        val media = catalog.db.mediaDao()
+        val repo = CatalogViewerNeighborsRepository(catalog.db, Dispatchers.IO)
+        val docIds = listOf(2L, 7L, 13L)
+        val rows = media.byIds(docIds)
+        rows.forEach { row ->
+            catalog.db.searchDao().upsertDocument(
+                app.luma.core.database.model.MediaDocumentEntity(
+                    mediaId = row.id,
+                    revision = row.revision,
+                    score = 0.9f,
+                    margin = 0.4f,
+                    model = "test@1",
+                    updatedAtMillis = TestCatalog.NOW,
+                )
+            )
+        }
+        val ordered = rows.sortedWith(compareByDescending<app.luma.core.database.model.MediaEntity> { it.sortTakenMillis }.thenByDescending { it.id })
+        val anchor = MediaId(ordered[1].id)
+        assertEquals(listOf(ordered[0].id), repo.neighbours(ViewerOrigin.Documents, anchor, true, 24).map { it.id.value })
+        assertEquals(listOf(ordered[2].id), repo.neighbours(ViewerOrigin.Documents, anchor, false, 24).map { it.id.value })
+
+        // A person's photos are a durable set too; two faces in one photo still page it once.
+        val person = 77L
+        for (id in docIds) {
+            repeat(2) {
+                catalog.db.peopleDao().insertFace(
+                    app.luma.core.database.model.FaceEntity(
+                        mediaId = id,
+                        boxLeft = 0.1f,
+                        boxTop = 0.1f,
+                        boxRight = 0.4f,
+                        boxBottom = 0.4f,
+                        quality = 0.8f,
+                        sizePx = 120,
+                        frontal = true,
+                        sharp = true,
+                        occluded = false,
+                        personId = person,
+                        clusterId = null,
+                        assignment = 1,
+                        ambiguous = false,
+                        sortKey = 0L,
+                        embedding = null,
+                        createdAtMillis = TestCatalog.NOW,
+                    )
+                )
+            }
+        }
+        assertEquals(listOf(ordered[0].id), repo.neighbours(ViewerOrigin.Person(person), anchor, true, 24).map { it.id.value })
+        assertEquals(listOf(ordered[2].id), repo.neighbours(ViewerOrigin.Person(person), anchor, false, 24).map { it.id.value })
+    }
+
     @Test fun manualCollectionMembershipAndRevokedAccessBoundTheWindow() = runBlocking {
         catalog.seed(30)
         val dao = catalog.db.libraryDao()

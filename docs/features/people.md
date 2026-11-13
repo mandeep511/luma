@@ -236,3 +236,15 @@ Device evidence (connected Pixel 9, 13 November 2026): the root showed *Finding 
 5,953 of 23,477 photos* with Resume and kept both counts; resuming from the overflow menu cleared
 the pause and the runtime logged `bulk loop start face.embed`. The reorder-under-finger case cannot
 be reproduced on demand, so its fix is covered by the ordering unit tests rather than a tap.
+
+## 14 November 2026 - in-place state survives push/pop and process death
+
+The person page, review and Choose me open in place on a small internal stack inside `PeopleScreen`
+(they are not Navigation entries on compact windows). That stack used to replace the root in one
+composition slot, so the root's `rememberLazyGridState` was forgotten when the person page opened
+and the cover grid restarted at row 0 on Back. The page slot is now a
+`rememberSaveableStateHolder` keyed by page identity (`root`, `person:<id>`, `review:<id>`,
+`choose-me`). Scroll position, search query, hidden filter and cover selection are saved on push and
+restored on pop, rotation and process death; list-detail already keeps the root composed and is
+unchanged. `PeopleRootScrollRestoreTest` pins the mechanism (scroll to row 12, push, pop, row 12 is
+still visible).

@@ -3,6 +3,7 @@ package app.luma.feature.onboarding.ai
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -232,5 +233,5 @@ internal fun AiConsentFeedback(controller: AiAwakeningController, modifier: Modi
             )
         }
     }
-    LumaSnackbarHost(host, modifier)
+    LumaSnackbarHost(host, modifier.navigationBarsPadding())
 }

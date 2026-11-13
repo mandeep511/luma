@@ -340,6 +340,10 @@ class ViewerMotion(
             }
             else -> writeHeld(fit, viewW, viewH, zoom).also { out.set(held) }
         }
+
+
+
+
         scope.transformOrigin = TransformOrigin(0f, 0f)
         scope.scaleX = out.scale
         scope.scaleY = out.scale

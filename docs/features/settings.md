@@ -231,3 +231,11 @@ and asserts the matching host action; the full-access case asserts the row is di
 Manage-access link is gone. Device/emulator check still needed for the SAF result and the app
 settings round trip.
 
+## 14 November 2026 - message host was anchored to the top
+
+`SettingsOverlays` wrapped the snackbar host in a `fillMaxWidth`-only Box, so it laid out at the
+parent's top-start: the About Version taps ("4 more taps to open Labs") and every other Settings
+message appeared over the status bar. The host is now a full-size Box with the snackbar at
+`BottomCenter`, `navigationBarsPadding()` and the existing 72dp clearance. Toasts/snackbars never
+cross the system bars anywhere in the app; the editor and onboarding hosts were audited in the same
+pass.

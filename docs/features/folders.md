@@ -223,3 +223,12 @@ selection saver across rotation.
 Walked but accepted (not changed): selection counts include unloaded items by spec (select-all is
 inverted), root folder cards have no selection (only list-detail has a single selected row), and
 the viewer origin for folders already pages through `ViewerOrigin.Folder(folderId, sort)`.
+
+## 14 November 2026 - active-tab reselect and root swipe
+
+Tapping the already-active Folders dock item now animates the visible tab's grid to the top instead
+of doing nothing. The two `LazyGridState`s are hoisted to `FoldersScreen` (still one per tab, still
+saveable) so the reselect token can animate the active one; a sheet or dialog consumes the request
+without moving the list, and list-detail suppresses the root swipe because it has two panes. The
+scaffold also hosts the All/Folders/Explore swipe (`paging?.swipe(…)`) with the shared
+`RootPageGesture` gate. See [interaction polish](../development/interaction-polish-2026-11-14.md).

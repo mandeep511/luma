@@ -10,14 +10,19 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -29,15 +34,17 @@ import app.luma.designsystem.theme.LumaTheme
  * Window geometry for a root screen whose chrome floats above edge-to-edge content.
  *
  * [start] and [end] are the safe-drawing insets (display cutout, or a side navigation bar in
- * landscape); [navigationBar] is the bottom gesture/three-button inset; [contentBottom] is
- * [navigationBar] plus the floating dock's clearance, or just [navigationBar] when the dock is a
- * start-edge rail. Screens add their own grid inset with [contentPadding]; nobody reads
- * `WindowInsets.navigationBars` or hardcodes the dock's clearance themselves.
+ * landscape); [statusBar] is the top system-bar inset (read by a scrolling grid's return/reselect
+ * maths so it rests below the bar); [navigationBar] is the bottom gesture/three-button inset;
+ * [contentBottom] is [navigationBar] plus the floating dock's clearance, or just [navigationBar]
+ * when the dock is a start-edge rail. Screens add their own grid inset with [contentPadding];
+ * nobody reads `WindowInsets.navigationBars` or hardcodes the dock's clearance themselves.
  */
 @Immutable
 data class LumaRootInsets(
     val start: Dp,
     val end: Dp,
+    val statusBar: Dp,
     val navigationBar: Dp,
     val contentBottom: Dp,
 ) {
@@ -67,12 +74,14 @@ fun rememberLumaRootInsets(): LumaRootInsets {
             WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
         )
     val padding = safe.asPaddingValues()
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigationBar = with(density) { safe.getBottom(this).toDp() }
     val dockClearance =
         if (horizontalDock) LumaTheme.layout.dock.contentClearance else 0.dp
     return LumaRootInsets(
         start = padding.calculateStartPadding(direction),
         end = padding.calculateEndPadding(direction),
+        statusBar = statusBar,
         navigationBar = navigationBar,
         contentBottom = navigationBar + dockClearance,
     )
@@ -98,6 +107,12 @@ fun LumaRootScaffold(
     dock: @Composable () -> Unit = {},
     dockVisible: Boolean = true,
     snackbar: LumaSnackbarHostState? = null,
+    /**
+     * The root-level All / Folders / Explore swipe, when this screen is a root that may hand the
+     * gesture to the host. Null disables it (child tasks, pickers, selection, sheets). The gesture
+     * itself is gated by [RootPageGesture]; see `LumaRootPaging.kt`.
+     */
+    swipe: RootSwipe? = null,
     overlays: @Composable BoxScope.() -> Unit = {},
     content: @Composable BoxScope.(LumaRootInsets) -> Unit,
 ) {
@@ -110,8 +125,17 @@ fun LumaRootScaffold(
                 WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
             )
         )
-    Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .then(if (swipe == null) Modifier else Modifier.rootPageSwipe(swipe))
+            .background(LumaTheme.colors.canvas)
+    ) {
         content(insets)
+        // Root grids may scroll under the status bar; the fade makes that deliberate instead of a
+        // hard cut through the header. It is canvas-coloured, so it is invisible while the header
+        // rests below the bar and only shows the content dissolving into the surface as it passes.
+        StatusBarFade()
         if (horizontalDock && dockVisible) {
             Box(
                 Modifier.align(Alignment.BottomCenter)
@@ -131,4 +155,28 @@ fun LumaRootScaffold(
         }
         overlays()
     }
+}
+
+/**
+ * A quiet canvas fade over the status-bar strip for root grids that scroll under it. The gradient
+ * is the surface's own colour, never a new overlay: at rest the header sits below the bar and the
+ * fade is invisible; while scrolling, content dissolves into the canvas instead of being cut by the
+ * system icons. Same idea as the viewer's chrome scrim, at root volume.
+ */
+@Composable
+private fun BoxScope.StatusBarFade() {
+    val canvas = LumaTheme.colors.canvas
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        Modifier.align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .height(statusBar + 14.dp)
+            .background(
+                Brush.verticalGradient(
+                    0f to canvas,
+                    0.62f to canvas.copy(alpha = 0.72f),
+                    1f to Color.Transparent,
+                )
+            )
+    )
 }

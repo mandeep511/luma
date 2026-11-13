@@ -24,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +65,7 @@ import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDockOrientation
 import app.luma.designsystem.component.LumaRootDock
+import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.foundation.LocalLumaWindowInfo
 import app.luma.designsystem.foundation.rememberLumaWindowInfo
 import app.luma.designsystem.theme.LumaDurations
@@ -170,12 +172,17 @@ private fun RootDock(
  * selection and ViewModel survive every trip), a root already in the stack is reused by trimming
  * whatever sits above it, and a root that is not in the stack is pushed on top of the roots already
  * there, so switching Folders -> Explore keeps Folders (and its tab) alive. Selecting the current
- * root is a no-op, so a root never appears twice because of repeated taps.
+ * root calls [onReselect] instead of doing nothing, so a root never appears twice because of
+ * repeated taps and the host can animate that root's list to the top.
  *
  * [index] is the dock position: 0 All, 1 Folders, 2 Explore. [foldersScope] only applies when the
  * Folders root has to be created; an existing entry keeps the scope and state it already owns.
  */
-internal fun MutableList<NavKey>.selectRoot(index: Int, foldersScope: FoldersScope) {
+internal fun MutableList<NavKey>.selectRoot(
+    index: Int,
+    foldersScope: FoldersScope,
+    onReselect: (Int) -> Unit = {},
+) {
     val route: NavKey =
         when (index) {
             0 -> AllRoute
@@ -183,7 +190,10 @@ internal fun MutableList<NavKey>.selectRoot(index: Int, foldersScope: FoldersSco
             2 -> ExploreRoute
             else -> return
         }
-    if (lastOrNull() == route) return
+    if (lastOrNull()?.isRootAt(index) == true) {
+        onReselect(index)
+        return
+    }
     // All is pinned at index 0, so it is always "present"; selecting it returns home.
     val existing = if (index == 0) 0 else indexOfLast { it.isRootAt(index) }
     if (existing >= 0) {
@@ -221,17 +231,24 @@ private fun NavKey.isRootAt(index: Int): Boolean =
         else -> this is ExploreRoute
     }
 
+/** A tap on the already-active root. [token] makes each tap distinct; 0 means "none". */
+internal data class RootReselect(val index: Int, val token: Long)
+
 /**
  * The collection the viewer pages through, from the entry the user opened it from. A surface with
  * no durable order (a search result, a wardrobe item) gets [ViewerOrigin.Single]: the pager must
  * not invent neighbours it cannot page back to.
  */
-private fun List<NavKey>.viewerOrigin(): ViewerOrigin =
+internal fun List<NavKey>.viewerOrigin(): ViewerOrigin =
     when (val entry = lastOrNull()) {
         is AllRoute -> ViewerOrigin.All()
         is FolderDetailRoute -> ViewerOrigin.Folder(entry.folderId)
         is CollectionRoute -> ViewerOrigin.Collection(entry.collectionId)
         is PersonRoute -> ViewerOrigin.Person(entry.personId)
+        // The Documents space is a real catalog scope with a durable timeline order, so the viewer
+        // pages through exactly the photos the grid showed. Relevance-ranked text search, Things and
+        // a wardrobe item have no durable ordered context here and stay single on purpose.
+        is DocumentsRoute -> ViewerOrigin.Documents
         else -> ViewerOrigin.Single
     }
 
@@ -338,11 +355,34 @@ fun LumaNavDisplay(
     // stack is reused rather than rebuilt, so its tab, scroll and selection come back with it;
     // repeated taps therefore never add a second entry for the same root.
     var foldersScope by rememberSaveable { mutableIntStateOf(FoldersScope.Folders.tabIndex) }
+    // A tap on the already-active root is a reselect: the token changes only for that root so it
+    // scrolls once, and a normal switch never leaves a stale token on the destination.
+    var reselect by remember { mutableStateOf<RootReselect?>(null) }
+    var reselectToken by remember { mutableLongStateOf(0L) }
     val selectRoot: (Int) -> Unit =
         remember(backStack) {
             // The delegate read sees the latest remembered scope; the lambda itself is stable.
-            { index -> backStack.selectRoot(index, FoldersScope.ofTab(foldersScope)) }
+            { index ->
+                backStack.selectRoot(index, FoldersScope.ofTab(foldersScope)) {
+                    reselectToken += 1L
+                    reselect = RootReselect(index, reselectToken)
+                }
+            }
         }
+    // A root that is no longer the top entry can no longer honour its reselect: clear it rather
+    // than scroll a root the user left before the frame that would have handled it.
+    LaunchedEffect(backStack.lastOrNull()) {
+        val pending = reselect ?: return@LaunchedEffect
+        val topIndex =
+            when (backStack.lastOrNull()) {
+                is AllRoute -> 0
+                is FoldersRoute -> 1
+                is ExploreRoute -> 2
+                else -> -1
+            }
+        if (pending.index != topIndex) reselect = null
+    }
+    val consumeReselect: () -> Unit = remember { { reselect = null } }
     val noteFoldersScope: (FoldersScope) -> Unit = remember {
         { scope -> foldersScope = scope.tabIndex }
     }
@@ -453,6 +493,10 @@ fun LumaNavDisplay(
                                     selection = selection,
                                     viewerReturn = viewerReturn,
                                     onViewerReturnHandled = { viewerReturn = null },
+                                    reselectToken =
+                                        reselect?.let { if (it.index == 0) it.token else 0L } ?: 0L,
+                                    onReselectHandled = consumeReselect,
+                                    paging = RootPaging(0, selectRoot),
                                     onPrefetch = prefetch,
                                     onFirstGrid = receiveFirstGrid,
                                     firstGridGhost = ghost,
@@ -531,6 +575,10 @@ fun LumaNavDisplay(
                                 onOpenSources = { backStack.add(SourcesRoute) },
                                 onOpenAppSettings = { backStack.openRootSettings(key, "Folders") },
                                 onOpenMedia = openMedia,
+                                reselectToken =
+                                    reselect?.let { if (it.index == 1) it.token else 0L } ?: 0L,
+                                onReselectHandled = consumeReselect,
+                                paging = RootPaging(1, selectRoot),
                                 dock = { if (!rail) RootDock(1, selectRoot, openSearch) },
                             )
                         }
@@ -594,6 +642,10 @@ fun LumaNavDisplay(
                                     }
                                 },
                                 modifier = rootModifier,
+                                reselectToken =
+                                    reselect?.let { if (it.index == 2) it.token else 0L } ?: 0L,
+                                onReselectHandled = consumeReselect,
+                                paging = RootPaging(2, selectRoot),
                                 dock = { if (!rail) RootDock(2, selectRoot, openSearch) },
                                 onOpenSpace = { space ->
                                     when (space.kind) {
@@ -617,13 +669,25 @@ fun LumaNavDisplay(
                             val requestReturn: (Long) -> Unit =
                                 remember(backStack, key.mediaId) {
                                     { settled ->
-                                        // Only the All grid can honour this: All must be the
-                                        // entry directly under the viewer (its origin is All).
-                                        if (
+                                        // With the All grid composed under the viewer, the settle-only
+                                        // follow has already put that tile at its final resting
+                                        // position (reveal margin included), and the close flight
+                                        // reads it. Scrolling again at close would invalidate the
+                                        // rect the flight is aiming at, so the return request is
+                                        // only for the fallback with no grid handle (a fade).
+                                        val underAll =
                                             backStack.size >= 2 &&
                                                 backStack[backStack.lastIndex - 1] is AllRoute
-                                        ) {
-                                            viewerReturn = ViewerReturnRequest(key.mediaId, settled)
+                                        if (underAll) {
+                                            // The follow will already have the tile at its resting
+                                            // position when a grid handle exists; only the fade
+                                            // fallback (no handle) needs to move the grid at close.
+                                            viewerReturn =
+                                                ViewerReturnRequest(
+                                                    key.mediaId,
+                                                    settled,
+                                                    moveGrid = firstGrid == null,
+                                                )
                                         }
                                     }
                                 }

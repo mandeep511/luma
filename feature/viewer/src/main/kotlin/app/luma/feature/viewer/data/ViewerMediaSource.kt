@@ -21,8 +21,7 @@ interface ViewerMediaSource {
     suspend fun neighbours(id: MediaId, direction: ViewerDirection, count: Int): List<MediaItem>
 
     suspend fun neighbours(origin: ViewerOrigin, id: MediaId, direction: ViewerDirection, count: Int): List<MediaItem> =
-        if (origin == ViewerOrigin.Single || origin is ViewerOrigin.Person) emptyList()
-        else neighbours(id, direction, count)
+        if (origin == ViewerOrigin.Single) emptyList() else neighbours(id, direction, count)
 
     /**
      * Emits once after committed catalog changes that updated, re-dated, hid or removed rows (not

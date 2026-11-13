@@ -69,8 +69,14 @@ class CatalogViewerNeighborsRepository(private val db: LumaDatabase, @Dispatcher
             is ViewerOrigin.All -> Shape("SELECT $cells, $key AS sort_key, $day AS day FROM media m WHERE m.accessible = 1 AND m.hidden = 0", key, day, true)
             is ViewerOrigin.Folder -> Shape("SELECT $cells, $key AS sort_key, $day AS day FROM media m WHERE m.folder_id = ? AND m.accessible = 1 AND (m.hidden & 1) = 0", key, day, owner = origin.id)
             is ViewerOrigin.Collection -> Shape("SELECT $cells, cm.sort_key AS sort_key, m.day_taken AS day FROM collection_members cm JOIN media m ON m.id = cm.media_id JOIN collections c ON c.id = cm.collection_id WHERE cm.collection_id = ? AND c.kind = 0 AND m.accessible = 1 AND m.hidden = 0", "cm.sort_key", "m.day_taken", owner = origin.id)
-            // Live collections / search require a durable frozen result-order context.
-            is ViewerOrigin.Person, ViewerOrigin.Single -> null
+            // A person page's photos keep the timeline's order; one photo with several faces of the
+            // same person still appears once through IN, never once per face row.
+            is ViewerOrigin.Person -> Shape("SELECT $cells, $key AS sort_key, $day AS day FROM media m WHERE m.id IN (SELECT f.media_id FROM faces f WHERE f.person_id = ? AND f.assignment IN (1, 2, 3)) AND m.accessible = 1 AND m.hidden = 0", key, day, true, owner = origin.id)
+            // The Documents space is a durable catalog filter (the current revision's label), not a
+            // relevance list: paging it in timeline order is the same set the grid showed.
+            ViewerOrigin.Documents -> Shape("SELECT $cells, $key AS sort_key, $day AS day FROM media m WHERE m.id IN (SELECT d.media_id FROM media_documents d WHERE d.revision = m.revision) AND m.accessible = 1 AND m.hidden = 0", key, day, true)
+            // Live/relevance search results require a durable frozen result-order context.
+            ViewerOrigin.Single -> null
         }
     }
 }

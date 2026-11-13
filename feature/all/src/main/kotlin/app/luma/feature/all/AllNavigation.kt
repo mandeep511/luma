@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
@@ -70,6 +71,8 @@ import app.luma.designsystem.component.LumaRootScaffold
 import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaToolbarAction
+import app.luma.designsystem.component.RootPaging
+import app.luma.designsystem.component.rememberLumaRootInsets
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
@@ -129,6 +132,15 @@ fun AllScreen(
     viewerReturn: ViewerReturnRequest? = null,
     onViewerReturnHandled: () -> Unit = {},
     /**
+     * A tap on the already-active All tab. A non-zero token asks this root to animate its list to
+     * the top; [onReselectHandled] consumes it. Sheets, dialogs, selection and picker tasks swallow
+     * the request (they are not the list's surface) but still consume it.
+     */
+    reselectToken: Long = 0L,
+    onReselectHandled: () -> Unit = {},
+    /** The host's All / Folders / Explore swipe; null on picker tasks and non-root hosts. */
+    paging: RootPaging? = null,
+    /**
      * A tile is about to open the viewer: warm its preview decode (one shot, off Main) so it can
      * land during the open flight. Never called for a selection toggle or a long press, and null on
      * surfaces without a viewer. `:app` supplies it; All only knows the item.
@@ -155,10 +167,21 @@ fun AllScreen(
         rememberSaveable(saver = ScreenMemory.saver(grid, window, { vm.sort })) { ScreenMemory() }
     LaunchedEffect(vm) { vm.onScreenStart(memory.sort, memory.anchor) }
     // The viewer's close hand-off: one scroll, while its fade still covers the grid, so the grid is
-    // already on the last-read photo when it becomes visible. Never per swipe.
+    // already on the last-read photo when it becomes visible. Never per swipe. The row lands below
+    // the status bar with a reveal margin, not flush against it. The same offset is used by the
+    // settle-only follow while the viewer covers the grid, so the close flight's tile rect is
+    // already the final resting rect (a scroll at close would invalidate that target).
+    val windowInsets = rememberLumaRootInsets()
+    val returnOffsetPx =
+        with(LocalDensity.current) {
+            viewerReturnScrollOffset(
+                windowInsets.statusBar.roundToPx(),
+                LumaTheme.spacing.m.roundToPx(),
+            )
+        }
     LaunchedEffect(viewerReturn) {
         val request = viewerReturn ?: return@LaunchedEffect
-        vm.revealOnReturn(request)
+        vm.revealOnReturn(request, returnOffsetPx)
         onViewerReturnHandled()
     }
 
@@ -173,8 +196,10 @@ fun AllScreen(
     }
     val pipeline = vm.thumbnails
     val firstGrid =
-        remember(grid, window, pipeline, vm) {
-            AllFirstGridState(grid, window, pipeline, vm::followSettled)
+        remember(grid, window, pipeline, vm, returnOffsetPx) {
+            AllFirstGridState(grid, window, pipeline) { id ->
+                vm.followSettled(id, returnOffsetPx)
+            }
         }
     DisposableEffect(firstGrid, onFirstGrid) {
         onFirstGrid?.invoke(firstGrid)
@@ -292,9 +317,23 @@ fun AllScreen(
     LaunchedEffect(selection.active) {
         if (!selection.active) pendingTrash = null
     }
+    // Reselect: animate to the top, but never move a list under a sheet, dialog, picker or batch
+    // selection. The token is consumed either way, so it cannot fire later on a different surface.
+    LaunchedEffect(reselectToken) {
+        if (reselectToken == 0L) return@LaunchedEffect
+        val blocked =
+            picker != null ||
+                selection.active ||
+                showViewOptions ||
+                showDatePicker ||
+                pendingTrash != null
+        if (!blocked) grid.animateScrollToItem(0)
+        onReselectHandled()
+    }
 
     // Geometry: cell size from the grid width, recomputed only on rotation or density change.
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     var gridWidth by remember { mutableIntStateOf(0) }
     val cellPx =
         remember(gridWidth, columns, density) {
@@ -351,11 +390,20 @@ fun AllScreen(
     // Root chrome: the dock, its clearance and every window inset come from LumaRootScaffold. A
     // selection or the photo picker replaces the dock with its action bar; the top bar is a Column
     // sibling above the grid, so the first row can never slide under it.
+    // Root swipe gate: no picker task, no batch selection, no sheet/dialog; a grid drag or fling
+    // already owns the pointer (the recognizer locks vertical), and the dock is the visual bridge.
+    val pagingEnabled =
+        picker == null &&
+            !selection.active &&
+            !showViewOptions &&
+            !showDatePicker &&
+            pendingTrash == null
     LumaRootScaffold(
         modifier = modifier,
         dock = dock,
         dockVisible = picker == null && !selection.active,
         snackbar = snackbar,
+        swipe = paging?.swipe(pagingEnabled, grid.isScrollInProgress),
         overlays = {
             ViewOptionsSheet(
                 visible = showViewOptions,
@@ -502,6 +550,23 @@ fun AllScreen(
                                             .then(
                                                 Modifier.onGloballyPositioned {
                                                     firstGrid.rootOffset = it.positionInRoot()
+                                                    // Item offsets exclude the grid's content
+                                                    // padding; the flight needs the real tile.
+                                                    firstGrid.contentStart =
+                                                        Offset(
+                                                            with(density) {
+                                                                contentPadding
+                                                                    .calculateLeftPadding(
+                                                                        layoutDirection
+                                                                    )
+                                                                    .toPx()
+                                                            },
+                                                            with(density) {
+                                                                contentPadding
+                                                                    .calculateTopPadding()
+                                                                    .toPx()
+                                                            },
+                                                        )
                                                     firstGrid.cellPx = cellPx
                                                 }
                                             )

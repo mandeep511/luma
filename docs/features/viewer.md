@@ -27,6 +27,7 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 ```
 - `ViewerWindow` is an immutable, bounded slice of the collection: at most 240 items, loaded 24 at a time, keyed by media id.
 - `ViewerMotion` holds the open/close progress, dismiss drag, predictive back and chrome alpha. `ViewerZoomState` is per page. `ViewerDetailsProgress` is the sheet's `p`.
+- **Chrome scrim (14 November 2026).** The date, Back and More sit over the edge-to-edge photo. A constant canvas fade under the top chrome (`ViewerTopScrim`) and a lighter one under the bottom action bar (`ViewerBottomScrim`) keep them legible on white skies, document scans, panoramas and dark photos in both viewer themes. The gradient uses `colors.canvas` (Umber night → a dark scrim; light viewer → an ivory veil), so it is the surface's own material, not a new overlay colour. It rides `chromeAlpha`: shown only while chrome is shown, reduced motion snaps with it. No blur and no per-photo sampling.
 - `details/DetailsMapper.kt` is a pure mapping from repository facts to the sheet model, and `DetailsCopy` writes every sentence.
 - **Things and text** come from the catalog, not fixtures: `CatalogMediaDetailsRepository` joins
   `media_objects` and `media_text` on the media row's current revision, so the sheet only shows
@@ -239,7 +240,7 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - **Device qualification:** no physical-device image-inference or model-quality claim is made here. Missing consent and an unverified pack (including a complete `.part`) route to Settings; the action must not be used to imply the search pack is installed.
 
 - **Theme:** when Viewer background is "dark" (the default) and the app theme is light, the whole viewer, chrome included, switches to Umber night.
-- **Paging:** bounded origin paging supports All sort, physical folders and manual collections. Person/Single and live or task results without a durable ordered context remain single-photo contexts; broader result-order continuity remains open.
+- **Paging:** bounded origin paging supports All sort, physical folders, manual collections, a person's photos and the Documents scope (14 November 2026). `ViewerOrigin.Documents` is the current-revision document filter in timeline order; `ViewerOrigin.Person` is the face-membership set, deduplicated by media. Relevance-ranked text search, Things, Find similar and a wardrobe item have no durable ordered context and remain single-photo contexts; broader result-order continuity remains open.
 - **TODO, no API yet:**
   - point-to-find (Find similar / Add to wardrobe)
   - things, text and similar-shot data

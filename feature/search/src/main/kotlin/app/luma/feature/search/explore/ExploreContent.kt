@@ -6,14 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,11 +44,13 @@ import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaPersonAvatar
 import app.luma.designsystem.component.LumaRootHeader
+import app.luma.designsystem.component.LumaRootScaffold
 import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSpaceCard
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatePlacement
+import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
@@ -83,19 +82,36 @@ internal fun ExploreContent(
     onSetupSpace: (ExploreSpaceKind) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
+    /** A tap on the active Explore tab: animate the list to the top (unless a sheet/Edit owns it). */
+    reselectToken: Long = 0L,
+    onReselectHandled: () -> Unit = {},
+    /** The host's All / Folders / Explore swipe; null on non-root hosts. */
+    paging: RootPaging? = null,
 ) {
-    val dockSpec = LumaTheme.layout.dock
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // Bottom inset lets the final row scroll above the dock (spec screen 05).
-    val padding =
-        remember(navBottom, dockSpec) {
-            PaddingValues(bottom = navBottom + dockSpec.contentClearance + 8.dp)
-        }
     val side = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin)
     val list = rememberLazyListState()
     val editing = controller.editing
     val rows = controller.rows
-    Box(modifier.fillMaxSize()) {
+    // Edit mode and a sheet own the surface: reselect and the root swipe are inert there.
+    val blocked = editing || controller.addSheetOpen || controller.explaining != null
+    LaunchedEffect(reselectToken) {
+        if (reselectToken == 0L) return@LaunchedEffect
+        if (!blocked && rows.isNotEmpty()) list.animateScrollToItem(0)
+        onReselectHandled()
+    }
+    // Root chrome (dock, its clearance, safe horizontal/bottom insets) comes from the central
+    // scaffold; Explore used to read WindowInsets.navigationBars itself.
+    LumaRootScaffold(
+        modifier = modifier,
+        dock = dock,
+        swipe = paging?.swipe(enabled = !blocked, scrolling = list.isScrollInProgress),
+        overlays = {
+            AddSpaceSheet(controller, onSetupSpace, onOpenSpace)
+            PlacesSheet(controller, onOpenSearch)
+        },
+    ) { insets ->
+        // Bottom inset lets the final row scroll above the dock (spec screen 05).
+        val padding = remember(insets) { PaddingValues(bottom = insets.contentBottom + 8.dp) }
         if (controller.loaded && rows.isEmpty()) {
             Column(Modifier.fillMaxSize()) {
                 ExploreHeader(controller, editing, onOpenSettings)
@@ -169,15 +185,6 @@ internal fun ExploreContent(
                 }
             }
         }
-        Box(
-            Modifier.align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = dockSpec.bottomOffset)
-        ) {
-            dock()
-        }
-        AddSpaceSheet(controller, onSetupSpace, onOpenSpace)
-        PlacesSheet(controller, onOpenSearch)
     }
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -168,7 +169,14 @@ fun SettingsOverlays(c: SettingsController) {
             details = d.details,
         )
     }
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 72.dp)) {
-        LumaSnackbarHost(c.snackbar, Modifier.align(Alignment.BottomCenter))
+    // The host must be a full-size Box: a fillMaxWidth-only wrapper is placed at the parent's
+    // top-start, which put every Settings message (About's Labs taps included) over the status bar.
+    Box(Modifier.fillMaxSize()) {
+        LumaSnackbarHost(
+            c.snackbar,
+            Modifier.align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 72.dp),
+        )
     }
 }

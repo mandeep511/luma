@@ -165,7 +165,7 @@ class AllViewModel(
      * scrolls nowhere, and the close cancels whatever is still resolving so a late follow can never
      * move the grid out from under the landing.
      */
-    fun followSettled(mediaId: Long) {
+    fun followSettled(mediaId: Long, revealOffsetPx: Int = 0) {
         followJob?.cancel()
         followJob = viewModelScope.launch {
             val layout = window.layout
@@ -173,7 +173,9 @@ class AllViewModel(
             val anchor = timeline.anchorOf(MediaId(mediaId), sort) ?: return@launch
             val ordinal = timeline.ordinalOf(layout, anchor) ?: return@launch
             val index = FIRST_TIMELINE_INDEX + layout.itemIndexOfOrdinal(ordinal)
-            controller?.scrollTo(index, 0)
+            // Same reveal margin as the close: the tile is being positioned while the viewer covers
+            // it, so the close flight can read a rect that is already its final resting rect.
+            controller?.scrollTo(index, revealOffsetPx)
         }
     }
 
@@ -186,11 +188,14 @@ class AllViewModel(
      * A photo that left the catalog leaves the grid where it is; a photo whose day changed lands on
      * its nearest surviving neighbour through [TimelineRepository.ordinalOf].
      */
-    fun revealOnReturn(request: ViewerReturnRequest) {
+    fun revealOnReturn(request: ViewerReturnRequest, revealOffsetPx: Int = 0) {
         // The close owns the grid's position from here: a follow still resolving for an earlier
-        // settle must not land after this scroll.
+        // settle must not land after this scroll or after the close flight read its target.
         followJob?.cancel()
         followJob = null
+        // With a flight target the grid is already at the follow's reveal position; moving it now
+        // would break the shared-element landing. The cancellation above is the work.
+        if (!request.moveGrid) return
         viewModelScope.launch {
             val layout = window.layout
             if (layout.mediaCount == 0) return@launch
@@ -200,7 +205,7 @@ class AllViewModel(
                 viewerReturnOrdinal(request.openedId, request.settledId, ordinal) ?: return@launch
             val index = FIRST_TIMELINE_INDEX + layout.itemIndexOfOrdinal(target)
             val c = controller
-            if (c != null) c.scrollTo(index, 0) else pendingScroll = index to 0
+            if (c != null) c.scrollTo(index, revealOffsetPx) else pendingScroll = index to revealOffsetPx
         }
     }
 

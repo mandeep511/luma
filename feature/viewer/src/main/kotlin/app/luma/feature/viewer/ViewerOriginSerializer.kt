@@ -19,6 +19,7 @@ object ViewerOriginSerializer : KSerializer<ViewerOrigin> {
             is ViewerOrigin.Folder -> Wire("folder", value.id, value.sort.ordinal)
             is ViewerOrigin.Collection -> Wire("collection", value.id)
             is ViewerOrigin.Person -> Wire("person", value.id)
+            ViewerOrigin.Documents -> Wire("documents")
             ViewerOrigin.Single -> Wire("single")
         }
         encoder.encodeSerializableValue(Wire.serializer(), wire)
@@ -31,6 +32,7 @@ object ViewerOriginSerializer : KSerializer<ViewerOrigin> {
             "folder" -> ViewerOrigin.Folder(wire.id, sort)
             "collection" -> ViewerOrigin.Collection(wire.id)
             "person" -> ViewerOrigin.Person(wire.id)
+            "documents" -> ViewerOrigin.Documents
             "single" -> ViewerOrigin.Single
             else -> throw SerializationException("Unknown viewer origin")
         }

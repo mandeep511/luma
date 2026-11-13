@@ -72,6 +72,13 @@ internal class AllFirstGridState(
 ) : AllFirstGrid {
     var rootOffset = Offset.Zero
     var cellPx = 1
+    /**
+     * The grid's own content padding (outer inset + safe start, and any top inset) in px.
+     * `LazyGridItemInfo.offset` is measured from the content start, excluding that padding, so a
+     * tile's real rect is `rootOffset + contentStart + info.offset`. Missing this was the opening
+     * photo's sideways pre-shift (the flight started 8dp left of the tile it was meant to cover).
+     */
+    var contentStart = Offset.Zero
     var touchTime: Long? = null
     private val readyState = MutableStateFlow(0)
     override val ready: StateFlow<Int> = readyState
@@ -99,8 +106,8 @@ internal class AllFirstGridState(
         if (position !in 0 until minOf(8, window.layout.mediaCount)) return null
         val index = window.layout.itemIndexOfOrdinal(position) + 1
         val info = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return null
-        val left = rootOffset.x + info.offset.x
-        val top = rootOffset.y + info.offset.y
+        val left = rootOffset.x + contentStart.x + info.offset.x
+        val top = rootOffset.y + contentStart.y + info.offset.y
         return Rect(left, top, left + info.size.width, top + info.size.height)
     }
 
@@ -123,8 +130,8 @@ internal class AllFirstGridState(
             // the window exactly like the tile is.
             if (
                 !tileIsOnScreen(
-                    info.offset.x,
-                    info.offset.y,
+                    (contentStart.x + info.offset.x).toInt(),
+                    (contentStart.y + info.offset.y).toInt(),
                     info.size.width,
                     info.size.height,
                     viewport.width,
@@ -132,8 +139,8 @@ internal class AllFirstGridState(
                 )
             )
                 return null
-            val left = rootOffset.x + info.offset.x
-            val top = rootOffset.y + info.offset.y
+            val left = rootOffset.x + contentStart.x + info.offset.x
+            val top = rootOffset.y + contentStart.y + info.offset.y
             return Rect(left, top, left + info.size.width, top + info.size.height)
         }
         return null

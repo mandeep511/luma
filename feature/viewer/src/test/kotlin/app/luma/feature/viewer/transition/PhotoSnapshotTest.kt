@@ -74,4 +74,54 @@ class PhotoSnapshotTest {
         assertEquals(-10f, DismissMath.progressVelocity(0f, 99999f, 0f, 500f), 0f)
         assertEquals(0f, DismissMath.progressVelocity(0f, 1000f, 0f, 0f), 0f)
     }
+
+    @Test
+    fun theFlightStartsOnTheTileCentreAndEndsOnTheFitCentre() {
+        val fit = Rect(135f, 480f, 945f, 1920f) // 3:4 photo centred on 1080 x 2400
+        val tile = Rect(390f, 1050f, 690f, 1350f) // middle column, centred on the fit centre
+        val start = PhotoSnapshot().apply { setTile(fit, tile, 10f) }
+        val end = PhotoSnapshot().apply { setFit(fit) }
+        assertEquals(
+            "the first frame is the tile, centre included",
+            tile.center,
+            androidx.compose.ui.geometry.Offset(start.centreX(fit), start.centreY(fit)),
+        )
+        assertEquals(
+            "the last frame is the fit rect, centre included",
+            fit.center,
+            androidx.compose.ui.geometry.Offset(end.centreX(fit), end.centreY(fit)),
+        )
+        // A centred target is a pure grow: the centre must not drift at any p.
+        val out = PhotoSnapshot()
+        for (i in 0..100) {
+            out.lerp(start, end, i / 100f)
+            assertEquals("centre x at p=$i", 540f, out.centreX(fit), 1f)
+            assertEquals("centre y at p=$i", 1200f, out.centreY(fit), 1f)
+        }
+    }
+
+    @Test
+    fun anOffCentreTileMovesMonotonicallyToTheFitCentre() {
+        val fit = Rect(135f, 480f, 945f, 1920f)
+        val tile = Rect(21f, 700f, 321f, 1000f) // left column: its centre is left of the fit centre
+        val start = PhotoSnapshot().apply { setTile(fit, tile, 10f) }
+        val end = PhotoSnapshot().apply { setFit(fit) }
+        val out = PhotoSnapshot()
+        var previousX = start.centreX(fit)
+        var previousY = start.centreY(fit)
+        assertEquals(tile.center.x, previousX, 0.01f)
+        assertEquals(tile.center.y, previousY, 0.01f)
+        for (i in 1..100) {
+            out.lerp(start, end, i / 100f)
+            val x = out.centreX(fit)
+            val y = out.centreY(fit)
+            // No pre-shift: the centre only ever moves toward the fit centre.
+            assertTrue("x reversed at p=$i", x >= previousX - 0.01f)
+            assertTrue("y reversed at p=$i", y >= previousY - 0.01f)
+            previousX = x
+            previousY = y
+        }
+        assertEquals(fit.center.x, previousX, 0.01f)
+        assertEquals(fit.center.y, previousY, 0.01f)
+    }
 }

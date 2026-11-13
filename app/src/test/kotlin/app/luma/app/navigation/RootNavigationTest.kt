@@ -1,10 +1,14 @@
 package app.luma.app.navigation
 
 import androidx.navigation3.runtime.NavKey
+import app.luma.core.model.ViewerOrigin
 import app.luma.feature.all.AllRoute
+import app.luma.feature.folders.CollectionRoute
 import app.luma.feature.folders.FolderDetailRoute
 import app.luma.feature.folders.FoldersRoute
 import app.luma.feature.folders.FoldersScope
+import app.luma.feature.people.PersonRoute
+import app.luma.feature.search.DocumentsRoute
 import app.luma.feature.search.ExploreRoute
 import app.luma.feature.viewer.ViewerRoute
 import org.junit.Assert.assertEquals
@@ -41,6 +45,44 @@ class RootNavigationTest {
         stack.selectRoot(1, FoldersScope.Collections)
         // The live entry owns its tab, so the stale remembered scope adds no second entry.
         assertEquals(listOf<NavKey>(AllRoute, FoldersRoute(FoldersScope.Folders)), stack)
+    }
+
+    @Test
+    fun everyDurableBrowsingSurfaceOpensAPageableOrigin() {
+        assertEquals(ViewerOrigin.All(), listOf<NavKey>(AllRoute).viewerOrigin())
+        assertEquals(
+            ViewerOrigin.Folder(9),
+            listOf<NavKey>(AllRoute, FolderDetailRoute(9)).viewerOrigin(),
+        )
+        assertEquals(
+            ViewerOrigin.Collection(4),
+            listOf<NavKey>(AllRoute, CollectionRoute(4)).viewerOrigin(),
+        )
+        assertEquals(
+            ViewerOrigin.Person(3),
+            listOf<NavKey>(AllRoute, PersonRoute(3)).viewerOrigin(),
+        )
+        // Documents is a real ordered catalog scope: swiping pages the documents, not one photo.
+        assertEquals(
+            ViewerOrigin.Documents,
+            listOf<NavKey>(AllRoute, ExploreRoute, DocumentsRoute).viewerOrigin(),
+        )
+        // Relevance-ranked or task surfaces have no durable order: they stay single on purpose.
+        assertEquals(ViewerOrigin.Single, listOf<NavKey>(AllRoute, ExploreRoute).viewerOrigin())
+    }
+
+    @Test
+    fun tappingTheActiveRootIsAReselectNotADeadTap() {
+        val stack = stack(AllRoute, FoldersRoute(FoldersScope.Folders))
+        val reselected = mutableListOf<Int>()
+        stack.selectRoot(1, FoldersScope.Collections) { reselected += it }
+        assertEquals(listOf(1), reselected)
+        assertEquals(2, stack.size)
+
+        val switched = mutableListOf<Int>()
+        stack.selectRoot(2, FoldersScope.Collections) { switched += it }
+        assertEquals("a different root navigates, it does not reselect", emptyList<Int>(), switched)
+        assertEquals(ExploreRoute, stack.last())
     }
 
     @Test
