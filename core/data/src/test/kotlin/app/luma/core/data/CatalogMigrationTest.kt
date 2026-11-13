@@ -99,6 +99,14 @@ class CatalogMigrationTest {
                 count("SELECT COUNT(*) FROM memory_buckets WHERE kind=1 AND day=1 AND count=1"),
             )
             assertEquals(0, count("SELECT COUNT(*) FROM memory_stories"))
+            assertEquals(0, count("SELECT COUNT(*) FROM memory_place_blocks"))
+            assertEquals(
+                1,
+                count(
+                    "SELECT COUNT(*) FROM pragma_table_info('memory_stories') " +
+                        "WHERE name='detail_json'"
+                ),
+            )
             database.useWriterConnection {
                 it.usePrepared("UPDATE media SET hidden=1 WHERE id=42") { statement ->
                     statement.step()

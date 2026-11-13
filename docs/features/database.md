@@ -8,9 +8,9 @@ keep the derived summaries exact, so no read ever scans the library.
 ## 2. Entry points
 | Symbol | File |
 |---|---|
-| `LumaDatabase` (v5), `DatabaseProviders` (Metro) | `LumaDatabase.kt` |
+| `LumaDatabase` (v6), `DatabaseProviders` (Metro) | `LumaDatabase.kt` |
 | `LumaDatabase.configure(builder)`: driver, migrations, triggers; **every builder uses it** | `LumaDatabase.kt` |
-| `Migrations.MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5` | `Migrations.kt` |
+| `Migrations.MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5`, `MIGRATION_5_6` | `Migrations.kt` |
 | `CatalogTriggers` | `CatalogTriggers.kt` |
 | DAOs: `MediaDao`, `SourceDao`, `FolderDao`, `LibraryDao`, `DetailsDao`, `SearchDao`, `PeopleDao`, `WardrobeDao`, `MemoriesDao` | `dao/` |
 | `TimelineSql` (raw keyset/seek statements for All) | `dao/TimelineSql.kt` |
@@ -26,7 +26,7 @@ Tables by area (entities in `model/`):
 | Search | `media_text` (OCR, stamped with the source revision), `media_objects` (COCO labels per revision), `media_documents` (semantic paper labels per revision), `media_vectors`, `vector_spaces`, `search_recent`, `explore_spaces`, `kv_state` |
 | People | `persons`, `faces`, `face_clusters`, `face_constraints` |
 | Wardrobe | `cutouts`, `wardrobe_items`, `wardrobe_views`, `garment_observations`, `wardrobe_scans`, `outfits`, `outfit_pieces`, `outfit_previews`, `reference_photos` |
-| Memories | `memory_stories`, `memory_items`, `memory_read_items`, `memory_story_state`, `memory_hidden_ranges`, `memory_hidden_refs`, `memory_type_prefs`, `memory_person_blocks`, `memory_subjects`, `memory_surface_log`, `memory_selection_cache`, `memory_buckets` |
+| Memories | `memory_stories` (+ `detail_json`), `memory_items`, `memory_read_items`, `memory_story_state`, `memory_hidden_ranges`, `memory_hidden_refs`, `memory_type_prefs`, `memory_person_blocks`, `memory_place_blocks`, `memory_subjects`, `memory_surface_log`, `memory_selection_cache`, `memory_buckets` |
 
 Key `media` columns and indices:
 - Ids are AUTOINCREMENT, so `id` doubles as the ingest sequence (timeline snapshots hold back `id > S`).
@@ -85,8 +85,9 @@ media INSERT/UPDATE/DELETE + favorites ─▶ memory_buckets (per kind/day count
 Convention plugin `luma.android.room` (KSP Room compiler, schema dir `core/database/schemas`).
 
 ## 8. Gotchas & TODOs
-- `1.json`–`3.json` are historical exports; `4.json` (semantic document labels) and `5.json`
-  (memories) are compiler generated and match `Migrations.MIGRATION_3_4`/`MIGRATION_4_5`.
+- `1.json`–`3.json` are historical exports; `4.json` (semantic document labels), `5.json`
+  (memories) and `6.json` (provider detail + blocked places) are compiler generated and match
+  `Migrations.MIGRATION_3_4`/`MIGRATION_4_5`/`MIGRATION_5_6`.
   `media_analysis_revision` deletes text, objects and document labels in the same transaction, so
   old contents never answer after a file change. Run `CatalogMigrationTest` against every migration
   before shipping.

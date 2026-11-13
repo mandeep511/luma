@@ -2,6 +2,7 @@ package app.luma.core.data.memories
 
 import app.luma.core.model.MemoriesPolicy
 import app.luma.core.model.MemoryCoverMode
+import app.luma.core.model.MemoryDetail
 import app.luma.core.model.MemoryHideMode
 import app.luma.core.model.MemoryTitleSource
 import app.luma.core.model.MemoryType
@@ -43,6 +44,12 @@ internal data class Candidate(
     val items: List<CandidateItem>,
     val subjects: List<Long> = emptyList(),
     val coverMode: MemoryCoverMode = MemoryCoverMode.Whole,
+    /** Optional computed cover (e.g. a burst best shot); user overrides still win. */
+    val coverId: Long? = null,
+    /** Stable event identity for caps beyond one-per-day (theme, place, trip, year). */
+    val eventKey: String? = null,
+    /** Structured provider detail persisted for the UI. */
+    val detail: MemoryDetail? = null,
 )
 
 internal data class Selected(val candidate: Candidate, val ranking: Int)
@@ -61,6 +68,8 @@ internal data class Exposure(
     val dismissedByStory: Map<String, Long> = emptyMap(),
     val mediaCardCounts: Map<Long, Int> = emptyMap(),
     val personStoryCounts: Map<Long, Int> = emptyMap(),
+    val placeStoryCounts: Map<String, Int> = emptyMap(),
+    val themeStoryCounts: Map<String, Int> = emptyMap(),
 )
 
 /**
@@ -73,6 +82,8 @@ internal data class SelectionPolicy(
     val rollingWindowMs: Long = TimeUnit.DAYS.toMillis(7),
     val personCapPerWeek: Int = 2,
     val mediaCardCapPerWeek: Int = 2,
+    val placeCapPerWeek: Int = 1,
+    val themeCapPerWeek: Int = 1,
     val showLessPenalty: Int = 300,
     val minItems: Map<MemoryType, Int> =
         mapOf(
@@ -80,9 +91,11 @@ internal data class SelectionPolicy(
             MemoryType.RecentWeek to 3,
             MemoryType.RecentMonth to 3,
             MemoryType.PersonOverYears to 3,
-            MemoryType.Trip to 2,
-            MemoryType.Place to 2,
+            MemoryType.Trip to 3,
+            MemoryType.Place to 6,
             MemoryType.SimilarShots to 2,
+            MemoryType.AnnualRecap to 1,
+            MemoryType.Themed to 4,
         ),
     val impressionCooldownMs: Map<MemoryType, Long> =
         mapOf(
@@ -90,9 +103,11 @@ internal data class SelectionPolicy(
             MemoryType.RecentWeek to TimeUnit.DAYS.toMillis(3),
             MemoryType.RecentMonth to TimeUnit.DAYS.toMillis(7),
             MemoryType.PersonOverYears to TimeUnit.DAYS.toMillis(5),
-            MemoryType.Trip to TimeUnit.DAYS.toMillis(5),
-            MemoryType.Place to TimeUnit.DAYS.toMillis(7),
+            MemoryType.Trip to TimeUnit.DAYS.toMillis(7),
+            MemoryType.Place to TimeUnit.DAYS.toMillis(14),
             MemoryType.SimilarShots to TimeUnit.DAYS.toMillis(7),
+            MemoryType.AnnualRecap to TimeUnit.DAYS.toMillis(30),
+            MemoryType.Themed to TimeUnit.DAYS.toMillis(14),
         ),
     val dismissalMs: Map<MemoryType, Long> =
         mapOf(
@@ -100,9 +115,11 @@ internal data class SelectionPolicy(
             MemoryType.RecentWeek to TimeUnit.DAYS.toMillis(7),
             MemoryType.RecentMonth to TimeUnit.DAYS.toMillis(14),
             MemoryType.PersonOverYears to TimeUnit.DAYS.toMillis(30),
-            MemoryType.Trip to TimeUnit.DAYS.toMillis(14),
-            MemoryType.Place to TimeUnit.DAYS.toMillis(14),
+            MemoryType.Trip to TimeUnit.DAYS.toMillis(30),
+            MemoryType.Place to TimeUnit.DAYS.toMillis(30),
             MemoryType.SimilarShots to TimeUnit.DAYS.toMillis(14),
+            MemoryType.AnnualRecap to TimeUnit.DAYS.toMillis(60),
+            MemoryType.Themed to TimeUnit.DAYS.toMillis(30),
         ),
 ) {
     fun minimum(type: MemoryType): Int = minItems[type] ?: 1
@@ -121,7 +138,8 @@ internal data class SelectionPolicy(
  * Deterministic for a fixed input, which is what the determinism test asserts.
  *
  * Order of checks (first rejection wins, so the debug reason is stable): type, dismissal, cooldown,
- * blocked people, media cap, minimum size, person cap, one-per-day, event cap, balance, feed cap.
+ * blocked people, minimum size, media cap, person cap, place/theme cap, one-per-day, event cap,
+ * balance, feed cap.
  */
 internal object MemorySelection {
     fun select(
@@ -194,11 +212,29 @@ internal object MemorySelection {
             }
 
             // Per-person cap: count distinct recent stories per subject, not impressions.
-            val overCap = visibleSubjects.any {
-                (exposure.personStoryCounts[it] ?: 0) >= rules.personCapPerWeek
-            }
+            val overCap =
+                candidate.type == MemoryType.PersonOverYears &&
+                    visibleSubjects.any {
+                        (exposure.personStoryCounts[it] ?: 0) >= rules.personCapPerWeek
+                    }
             if (overCap) {
                 rejected += Rejected(candidate, MemoryReason.PersonCap)
+                continue
+            }
+            val placeKey = candidate.detail?.geo?.key
+            if (
+                placeKey != null &&
+                    (exposure.placeStoryCounts[placeKey] ?: 0) >= rules.placeCapPerWeek
+            ) {
+                rejected += Rejected(candidate, MemoryReason.PlaceCap)
+                continue
+            }
+            val themeId = candidate.detail?.theme?.id
+            if (
+                themeId != null &&
+                    (exposure.themeStoryCounts[themeId] ?: 0) >= rules.themeCapPerWeek
+            ) {
+                rejected += Rejected(candidate, MemoryReason.ThemeCap)
                 continue
             }
 
@@ -254,7 +290,8 @@ internal object MemorySelection {
     }
 
     /**
-     * One card per recap window (week, month, trip), even if two providers propose the same one.
+     * One card per stable event: recap window, trip, place, theme or year, even if two providers
+     * propose the same one.
      */
     private fun onePerEvent(
         sorted: List<Selected>,
@@ -264,15 +301,16 @@ internal object MemorySelection {
         val seen = HashMap<String, Selected>()
         for (candidate in sorted) {
             val key =
-                when (candidate.candidate.windowKind) {
-                    MemoryWindowKind.Week,
-                    MemoryWindowKind.Month,
-                    MemoryWindowKind.Trip ->
-                        "${candidate.candidate.windowKind.name}:" +
-                            "${candidate.candidate.windowStartDay}:" +
-                            "${candidate.candidate.windowEndDay}"
-                    else -> null
-                }
+                candidate.candidate.eventKey
+                    ?: when (candidate.candidate.windowKind) {
+                        MemoryWindowKind.Week,
+                        MemoryWindowKind.Month,
+                        MemoryWindowKind.Trip ->
+                            "${candidate.candidate.windowKind.name}:" +
+                                "${candidate.candidate.windowStartDay}:" +
+                                "${candidate.candidate.windowEndDay}"
+                        else -> null
+                    }
             if (key == null) {
                 out += candidate
                 continue

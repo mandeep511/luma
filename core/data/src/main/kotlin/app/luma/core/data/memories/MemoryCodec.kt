@@ -23,6 +23,8 @@ internal fun MemoryType.storageId(): Int =
         MemoryType.Trip -> 5
         MemoryType.Place -> 6
         MemoryType.SimilarShots -> 7
+        MemoryType.AnnualRecap -> 8
+        MemoryType.Themed -> 9
     }
 
 internal fun memoryTypeOf(id: Int): MemoryType? =
@@ -34,6 +36,8 @@ internal fun memoryTypeOf(id: Int): MemoryType? =
         5 -> MemoryType.Trip
         6 -> MemoryType.Place
         7 -> MemoryType.SimilarShots
+        8 -> MemoryType.AnnualRecap
+        9 -> MemoryType.Themed
         else -> null
     }
 
@@ -45,6 +49,8 @@ internal fun MemoryWindowKind.storageId(): Int =
         MemoryWindowKind.Month -> 3
         MemoryWindowKind.Years -> 4
         MemoryWindowKind.Trip -> 5
+        MemoryWindowKind.Year -> 6
+        MemoryWindowKind.Moment -> 7
     }
 
 internal fun windowKindOf(id: Int): MemoryWindowKind =
@@ -57,6 +63,7 @@ internal fun MemoryTitleSource.storageId(): Int =
         MemoryTitleSource.Place -> 2
         MemoryTitleSource.Fallback -> 3
         MemoryTitleSource.User -> 4
+        MemoryTitleSource.Theme -> 5
     }
 
 internal fun titleSourceOf(id: Int): MemoryTitleSource =
@@ -131,4 +138,6 @@ internal enum class MemoryReason(val code: Int) {
     DateHidden(10),
     FeedCap(11),
     EventCap(12),
+    PlaceCap(13),
+    ThemeCap(14),
 }

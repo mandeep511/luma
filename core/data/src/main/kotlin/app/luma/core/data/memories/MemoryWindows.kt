@@ -51,6 +51,12 @@ internal object MemoryWindows {
 
     fun dateOf(day: Int): LocalDate = LocalDate.ofEpochDay(day.toLong())
 
+    /** `year * 12 + (month - 1)` for a real capture day. */
+    fun monthOf(day: Int): Int {
+        val date = dateOf(day)
+        return date.year * 12 + date.monthValue - 1
+    }
+
     fun today(nowMillis: Long, zone: ZoneId): LocalDate =
         Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
 
@@ -194,7 +200,12 @@ internal object MemoryWindows {
             MemoryType.PersonOverYears,
             MemoryType.Trip,
             MemoryType.Place,
-            MemoryType.SimilarShots -> "A memory from your library"
+            MemoryType.SimilarShots,
+            MemoryType.Themed -> "A memory from your library"
+            MemoryType.AnnualRecap -> {
+                val year = itemDays.firstOrNull()?.let { dateOf(it).year }
+                if (year == null) "A memory from your library" else "A memory from $year"
+            }
             MemoryType.OnThisDay -> {
                 val years = itemDays.map { dateOf(it).year }.distinct().sorted()
                 when {

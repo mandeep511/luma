@@ -45,6 +45,7 @@ import app.luma.core.database.model.MemoryHiddenRangeEntity
 import app.luma.core.database.model.MemoryHiddenRefEntity
 import app.luma.core.database.model.MemoryItemEntity
 import app.luma.core.database.model.MemoryPersonBlockEntity
+import app.luma.core.database.model.MemoryPlaceBlockEntity
 import app.luma.core.database.model.MemoryReadItemEntity
 import app.luma.core.database.model.MemorySelectionCacheEntity
 import app.luma.core.database.model.MemoryStoryEntity
@@ -130,12 +131,13 @@ import kotlinx.coroutines.CoroutineDispatcher
             MemoryHiddenRefEntity::class,
             MemoryTypePrefEntity::class,
             MemoryPersonBlockEntity::class,
+            MemoryPlaceBlockEntity::class,
             MemorySubjectEntity::class,
             MemorySurfaceLogEntity::class,
             MemorySelectionCacheEntity::class,
             MemoryBucketEntity::class,
         ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {

@@ -3,15 +3,24 @@ package app.luma.core.data.memories
 import androidx.room3.Room
 import app.luma.core.common.Outcome
 import app.luma.core.data.api.PeopleConsentSource
+import app.luma.core.data.api.PerceptualHash
+import app.luma.core.data.api.PerceptualHasher
 import app.luma.core.data.util.Clock
 import app.luma.core.data.util.UndoRegistry
 import app.luma.core.data.util.ZoneSource
 import app.luma.core.database.LumaDatabase
 import app.luma.core.database.model.FaceEntity
+import app.luma.core.database.model.MediaDocumentEntity
 import app.luma.core.database.model.MediaEntity
+import app.luma.core.database.model.MediaMetadataEntity
+import app.luma.core.database.model.MediaObjectEntity
+import app.luma.core.database.model.MediaVectorEntity
 import app.luma.core.database.model.PersonEntity
 import app.luma.core.database.model.SourceEntity
+import app.luma.core.database.model.VectorSpaceEntity
 import app.luma.core.model.MemoriesFeed
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -37,6 +46,7 @@ internal class MemoriesFixture(
     val clock = Clock { now }
     val undo = UndoRegistry()
     var consent = false
+    var hashes: Map<String, PerceptualHash> = emptyMap()
 
     val repo =
         CatalogMemoriesRepository(
@@ -44,12 +54,15 @@ internal class MemoriesFixture(
             clock = clock,
             zoneSource = ZoneSource { zone },
             peopleConsent = PeopleConsentSource { consent },
+            perceptualHasher = PerceptualHasher { uri, _ -> hashes[uri] },
             undo = undo,
             io = Dispatchers.IO,
         )
 
     private var source: Long? = null
     private var key = 0L
+    private var vectorSeq = 0L
+    var sourceAccess: Int = 0
 
     suspend fun photo(
         date: LocalDate,
@@ -58,9 +71,15 @@ internal class MemoriesFixture(
         hidden: Int = 0,
         width: Int = 4000,
         height: Int = 3000,
+        timeSeconds: Int = 12 * 60 * 60,
     ): Long {
         val sourceId = source ?: insertSource()
-        val millis = date.atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val millis =
+            date
+                .atStartOfDay()
+                .plusSeconds(timeSeconds.toLong())
+                .toInstant(ZoneOffset.UTC)
+                .toEpochMilli()
         val day = date.toEpochDay().toInt()
         key += 1
         db.mediaDao()
@@ -142,6 +161,131 @@ internal class MemoriesFixture(
         return id
     }
 
+    suspend fun addMetadata(
+        mediaId: Long,
+        latitude: Double,
+        longitude: Double,
+        placeName: String? = null,
+        accuracy: Float? = null,
+    ) {
+        db.detailsDao()
+            .upsertMetadata(
+                MediaMetadataEntity(
+                    mediaId = mediaId,
+                    revision = 1,
+                    readAtMillis = now,
+                    ok = true,
+                    make = null,
+                    model = null,
+                    lens = null,
+                    focalLengthMm = null,
+                    focalLength35mm = null,
+                    fNumber = null,
+                    exposureSeconds = null,
+                    iso = null,
+                    bias = null,
+                    flash = null,
+                    whiteBalance = null,
+                    software = null,
+                    takenMillis = null,
+                    takenHasOffset = false,
+                    utcOffsetSeconds = null,
+                    fileMetadataMillis = null,
+                    latitude = latitude,
+                    longitude = longitude,
+                    altitude = null,
+                    accuracy = accuracy,
+                    colorSpace = null,
+                    ultraHdr = false,
+                    motionPhoto = false,
+                    hasExif = true,
+                    truncatedReadableBytes = null,
+                    placeName = placeName,
+                )
+            )
+    }
+
+    suspend fun addObject(mediaId: Long, label: String, score: Float, count: Int = 1) {
+        db.objectDao()
+            .upsert(
+                listOf(
+                    MediaObjectEntity(
+                        mediaId = mediaId,
+                        revision = 1,
+                        label = label,
+                        classId = 0,
+                        count = count,
+                        bestScore = score,
+                        version = "test",
+                        updatedAtMillis = now,
+                    )
+                )
+            )
+    }
+
+    suspend fun addDocument(mediaId: Long, score: Float = 0.8f) {
+        db.searchDao()
+            .upsertDocument(
+                MediaDocumentEntity(
+                    mediaId = mediaId,
+                    revision = 1,
+                    score = score,
+                    margin = 0.5f,
+                    model = "test-doc",
+                    updatedAtMillis = now,
+                )
+            )
+    }
+
+    /**
+     * A deterministic 256-bit stand-in vector; equal seeds are identical, differences are Hamming.
+     */
+    suspend fun addVector(mediaId: Long, seed: Long = 0L, bit: Int = 0) {
+        vectorSeq += 1
+        db.searchDao()
+            .upsertSpace(
+                VectorSpaceEntity(
+                    space = "image",
+                    model = "test-vector",
+                    dims = 256,
+                    scales = ByteArray(256 * 4),
+                    active = true,
+                )
+            )
+        db.searchDao()
+            .putKv(
+                app.luma.core.database.model.KvEntity(
+                    "ml.image.identity:$mediaId",
+                    "test-vector:1",
+                )
+            )
+        val bytes = ByteArray(32)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putLong(0, seed)
+        if (bit in 0 until 256) {
+            val index = bit / 8
+            bytes[index] = (bytes[index].toInt() or (1 shl (bit % 8))).toByte()
+        }
+        db.searchDao()
+            .upsertVectors(
+                listOf(
+                    MediaVectorEntity(
+                        mediaId = mediaId,
+                        space = "image",
+                        model = "test-vector",
+                        seq = vectorSeq,
+                        bits = bytes,
+                        quant = ByteArray(256),
+                        updatedAtMillis = now,
+                    )
+                )
+            )
+    }
+
+    suspend fun setSourceAccess(access: Int) {
+        sourceAccess = access
+        for (row in db.sourceDao().all()) db.sourceDao().update(row.copy(access = access))
+    }
+
     suspend fun grantPeopleConsent() {
         consent = true
     }
@@ -167,7 +311,7 @@ internal class MemoriesFixture(
                         kind = 3,
                         locator = "memories-fixture",
                         displayName = "Fixture",
-                        access = 0,
+                        access = sourceAccess,
                         removable = false,
                         syncVersion = null,
                         syncGeneration = -1,

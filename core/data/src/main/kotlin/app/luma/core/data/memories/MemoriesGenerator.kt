@@ -1,8 +1,11 @@
 package app.luma.core.data.memories
 
+import app.luma.core.data.api.PerceptualHasher
 import app.luma.core.database.dao.MemoriesDao
 import app.luma.core.database.dao.MemoryBucketCountRow
 import app.luma.core.database.dao.MemoryMediaRow
+import app.luma.core.database.dao.SearchDao
+import app.luma.core.database.dao.SourceDao
 import app.luma.core.database.model.MemoryBucketEntity
 import app.luma.core.model.MemoriesPolicy
 import app.luma.core.model.MemoryCoverMode
@@ -30,11 +33,18 @@ internal data class Generated(
  */
 internal class MemoriesGenerator(
     private val dao: MemoriesDao,
+    private val sources: SourceDao,
+    private val vectors: SearchDao,
+    private val hasher: PerceptualHasher,
     private val consentGranted: suspend () -> Boolean,
 ) {
     suspend fun generate(today: LocalDate, policy: MemoriesPolicy): Generated {
-        val notes = ArrayList<String>(4)
-        val candidates = ArrayList<Candidate>(12)
+        if (policy.disabledTypes.containsAll(MemoryType.entries)) {
+            return Generated(emptyList(), listOf("all-disabled"))
+        }
+        val notes = ArrayList<String>(8)
+        val candidates = ArrayList<Candidate>(24)
+        val consent = consentGranted()
 
         onThisDay(today, policy)?.let {
             candidates += it
@@ -48,9 +58,46 @@ internal class MemoriesGenerator(
             candidates += it
             notes += "month=1"
         } ?: run { notes += "month=0" }
-        val people = peopleOverYears(policy)
+        val people =
+            if (policy.isTypeEnabled(MemoryType.PersonOverYears)) {
+                peopleOverYears(policy, consent)
+            } else {
+                emptyList()
+            }
         candidates += people
         notes += "people=${people.size}"
+        val annual =
+            if (policy.isTypeEnabled(MemoryType.AnnualRecap)) {
+                AnnualRecapProvider(dao, sources).candidate(today, policy, consent)
+            } else {
+                null
+            }
+        annual?.let { candidates += it }
+        notes += "annual=${if (annual == null) 0 else 1}"
+        val places =
+            if (policy.isTypeEnabled(MemoryType.Trip) || policy.isTypeEnabled(MemoryType.Place)) {
+                PlaceProvider(dao).candidates(today, policy)
+            } else {
+                emptyList()
+            }
+        candidates += places
+        notes += "places=${places.size}"
+        val similar =
+            if (policy.isTypeEnabled(MemoryType.SimilarShots)) {
+                SimilarShotsProvider(dao, vectors, hasher).candidates(today)
+            } else {
+                emptyList()
+            }
+        candidates += similar
+        notes += "similar=${similar.size}"
+        val themed =
+            if (policy.isTypeEnabled(MemoryType.Themed)) {
+                ThemedProvider(dao).candidates(today, policy)
+            } else {
+                emptyList()
+            }
+        candidates += themed
+        notes += "themed=${themed.size}"
 
         return Generated(candidates, notes)
     }
@@ -173,10 +220,13 @@ internal class MemoriesGenerator(
         )
     }
 
-    // ---- people over years (P1) --------------------------------------------------------------
+    // ---- people over years ----------------------------------------------------------------
 
-    private suspend fun peopleOverYears(policy: MemoriesPolicy): List<Candidate> {
-        if (!consentGranted()) return emptyList()
+    private suspend fun peopleOverYears(
+        policy: MemoriesPolicy,
+        consent: Boolean,
+    ): List<Candidate> {
+        if (!consent) return emptyList()
         val people = dao.namedPeople(MAX_PEOPLE)
         if (people.isEmpty()) return emptyList()
         val out = ArrayList<Candidate>(people.size)
