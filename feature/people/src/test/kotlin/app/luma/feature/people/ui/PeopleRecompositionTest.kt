@@ -4,9 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.IndexingPhase
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.people.data.FaceIndexProgress
 import app.luma.feature.people.model.PeopleList
+import app.luma.feature.people.model.PeopleStage
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -37,7 +39,8 @@ class PeopleRecompositionTest {
     @Test
     fun progressTicksDoNotRecomposeTheGrid() {
         PeopleProbe.listener = { name -> counts.merge(name, 1, Int::plus) }
-        val progress = mutableStateOf(FaceIndexProgress(100, 8_240, running = true, paused = false))
+        val progress = mutableStateOf(FaceIndexProgress(100, 8_240, phase = IndexingPhase.Running))
+        val stages = mutableStateOf(PeopleStage.Scanning(100, 8_240, 9_000, 5_000))
         val list = PeopleList(MockPeople.toImmutableList(), persistentListOf(), loaded = true)
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
@@ -46,6 +49,7 @@ class PeopleRecompositionTest {
                     list,
                     4,
                     progress,
+                    stages,
                     FakeFaceImageLoader(),
                     NoRootActions,
                 )

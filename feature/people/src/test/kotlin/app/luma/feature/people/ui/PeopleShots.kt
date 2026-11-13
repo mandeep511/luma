@@ -24,8 +24,10 @@ import app.luma.designsystem.theme.LumaFonts
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.people.data.FaceCropKey
 import app.luma.feature.people.data.FaceImageLoader
+import app.luma.feature.people.data.FaceIndexProgress
 import app.luma.feature.people.data.FaceRef
 import app.luma.feature.people.data.SyntheticPeople
+import app.luma.feature.people.model.PeopleStage
 import app.luma.feature.people.model.PersonCard
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.util.concurrent.ConcurrentHashMap
@@ -95,6 +97,20 @@ fun photos(n: Int, base: Long = 10_000): List<TimelineItem> =
     (0 until n).map { i ->
         val id = base + n - i
         TimelineItem(MediaId(id), SyntheticPeople.uri(id), MediaKind.Image, 0L, 1L, 0, id, 0)
+    }
+
+/** Deterministic two-stage status for a screenshot progress fixture (real-shaped counts only). */
+@Composable
+fun stagesOf(
+    progress: androidx.compose.runtime.State<FaceIndexProgress>
+): androidx.compose.runtime.State<PeopleStage> =
+    androidx.compose.runtime.remember(progress) {
+        androidx.compose.runtime.mutableStateOf(
+            app.luma.feature.people.model.peopleStage(
+                progress.value,
+                app.luma.core.model.FaceLearning(8_957, 5_703),
+            )
+        )
     }
 
 /**

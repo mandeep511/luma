@@ -40,12 +40,35 @@
     <string name="people_none_body">A group forms when someone is in at least 3 photos. You can also name a face yourself.</string>
     <string name="people_name_a_face">Name a face</string>
     <string name="people_settings">People settings</string>
-    <string name="people_clustering_prefix">Grouping faces · </string>
-    <string name="people_clustering_paused_prefix">Face grouping paused · </string>
-    <plurals name="people_clustering_count">
+    <!-- Two-stage status: detection (photos scanned) is not learning (identity vectors). -->
+    <string name="people_stage_scanning_prefix">Finding faces · </string>
+    <string name="people_stage_scanning_paused_prefix">Face scanning paused · </string>
+    <plurals name="people_stage_scanning_count">
         <item quantity="one">%1$s of %2$s photo</item>
         <item quantity="other">%1$s of %2$s photos</item>
     </plurals>
+    <string name="people_stage_learning_prefix">Learning faces · </string>
+    <string name="people_stage_learning_paused_prefix">Face learning paused · </string>
+    <plurals name="people_stage_learning_count">
+        <item quantity="one">%1$s of %2$s face</item>
+        <item quantity="other">%1$s of %2$s faces</item>
+    </plurals>
+    <plurals name="people_stage_faces_so_far">
+        <item quantity="one">%1$s face found · %2$s learned</item>
+        <item quantity="other">%1$s faces found · %2$s learned</item>
+    </plurals>
+    <string name="people_stage_partial">Groups appear as faces are learned, so this list can still fill in.</string>
+    <string name="people_stage_up_to_date">People are up to date</string>
+    <string name="people_stage_model_missing">Faces can\'t be learned until the face model is downloaded. Settings › AI &amp; search.</string>
+    <!-- Real runtime waits (IndexingStatus.waitingFor), never invented by People. -->
+    <string name="people_stage_wait_charger_prefix">Waiting for a charger · </string>
+    <string name="people_stage_wait_battery_prefix">Battery is low · </string>
+    <string name="people_stage_wait_power_saver_prefix">Waiting for Battery Saver to turn off · </string>
+    <string name="people_stage_wait_thermal_prefix">Cooling down · </string>
+    <string name="people_stage_wait_device_in_use_prefix">Waiting until the phone is idle · </string>
+    <string name="people_stage_wait_model_prefix">Waiting for the face model · </string>
+    <string name="people_stage_wait_consent_prefix">Waiting for permission · </string>
+    <string name="people_stage_wait_storage_prefix">Waiting for free space · </string>
     <string name="people_clustering_first_title">Finding faces</string>
     <string name="people_clustering_first_body">The first groups appear after a few hundred photos.</string>
     <string name="people_pause">Pause</string>

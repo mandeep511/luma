@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,9 +107,27 @@ internal class DetailCommands(
     val loadMore: () -> Unit,
 )
 
-/** A person page bound to its model. */
+/**
+ * A person page bound to its model. The whole page is one keyed composition per person: the
+ * collected header, suggestions and "others" start from this model's state, and the page's own
+ * selection/sheets/scroll are not shared with the person shown before. The key is also what keeps a
+ * previous person's one-frame state out of the new page when both are cached.
+ */
 @Composable
 internal fun PersonDetailPane(
+    model: PersonDetailModel,
+    images: FaceImageLoader,
+    thumbnails: ThumbnailPipeline,
+    actions: DetailActions,
+    modifier: Modifier = Modifier,
+) {
+    key(model.id.value) {
+        PersonDetailContent(model, images, thumbnails, actions, modifier)
+    }
+}
+
+@Composable
+private fun PersonDetailContent(
     model: PersonDetailModel,
     images: FaceImageLoader,
     thumbnails: ThumbnailPipeline,

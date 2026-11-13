@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -205,11 +206,12 @@ fun PeopleScreen(
                 null ->
                     if (listDetail) {
                         val list by vm.root.list.collectAsStateWithLifecycle()
-                        // Default selection: the first person; a vanished one falls back the same
-                        // way.
+                        // Default selection is the first person; a selection the user made is
+                        // never replaced by another person just because the list changed (a merge,
+                        // a hide or a refresh). If that person is gone, the page reports it and
+                        // clears the selection; substituting list.first would open someone else.
                         val fallback = list.people.firstOrNull()?.key ?: NO_SELECTION
-                        val shown =
-                            if (list.people.any { it.key == selectedId }) selectedId else fallback
+                        val shown = if (selectedId != NO_SELECTION) selectedId else fallback
                         Row(Modifier.fillMaxSize()) {
                             RootPane(
                                 vm,
@@ -365,11 +367,13 @@ private fun RootPane(
     val reviewCount by vm.root.reviewCount.collectAsStateWithLifecycle()
     // Passed as State and read only in the status line's leaves.
     val progress = vm.root.progress.collectAsStateWithLifecycle()
+    val stages = vm.root.stages.collectAsStateWithLifecycle()
     PeopleRootContent(
         consent = consent,
         list = list,
         reviewCount = reviewCount,
         progress = progress,
+        stages = stages,
         images = vm.faces,
         actions = actions,
         modifier = modifier,
@@ -385,6 +389,15 @@ private fun PersonPane(vm: PeopleViewModel, id: Long, actions: DetailActions) {
 
 @Composable
 private fun ReviewPane(vm: PeopleViewModel, personId: Long, onBack: () -> Unit) {
+    // Keyed like the person pane: a new review scope must never render the previous queue's item
+    // while its own flow starts.
+    key(personId) {
+        ReviewPaneContent(vm, personId, onBack)
+    }
+}
+
+@Composable
+private fun ReviewPaneContent(vm: PeopleViewModel, personId: Long, onBack: () -> Unit) {
     val model =
         remember(vm, personId) {
             vm.review(if (personId == PeopleReviewRoute.ALL_PEOPLE) null else PersonId(personId))

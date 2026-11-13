@@ -44,6 +44,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.WaitReason
 import app.luma.designsystem.component.LumaBanner
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
@@ -61,6 +62,7 @@ import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
 import app.luma.designsystem.component.LumaStatusLineDefaults
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
@@ -68,7 +70,13 @@ import app.luma.feature.people.R
 import app.luma.feature.people.data.FaceImageLoader
 import app.luma.feature.people.data.FaceIndexProgress
 import app.luma.feature.people.model.PeopleList
+import app.luma.feature.people.model.PeopleStage
+import app.luma.feature.people.model.PeopleWait
 import app.luma.feature.people.model.PersonCard
+import app.luma.feature.people.model.fraction
+import app.luma.feature.people.model.inProgress
+import app.luma.feature.people.model.stablePeopleOrder
+import app.luma.feature.people.model.wait
 import java.text.NumberFormat
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.PersistentSet
@@ -117,6 +125,7 @@ internal fun PeopleRootContent(
     list: PeopleList,
     reviewCount: Int,
     progress: State<FaceIndexProgress>,
+    stages: State<PeopleStage>,
     images: FaceImageLoader,
     actions: RootActions,
     modifier: Modifier = Modifier,
@@ -150,12 +159,18 @@ internal fun PeopleRootContent(
 
     val clustering by remember(progress) { derivedStateOf { !progress.value.complete } }
     val source = if (showHidden) list.hidden else list.people
-    val shown: ImmutableList<PersonCard> =
+    val filtered: ImmutableList<PersonCard> =
         remember(source, query, searching) {
             val q = query.trim()
             if (!searching || q.isEmpty()) source
             else source.filter { it.name?.contains(q, ignoreCase = true) == true }.toImmutableList()
         }
+    // Freeze the unnamed order for this visit: background count ticks must not move a card under
+    // the finger between pointer-down and pointer-up. Named people stay first; new groups append.
+    var lastOrder by remember { mutableStateOf<List<Long>>(emptyList()) }
+    val shown =
+        remember(filtered, lastOrder) { stablePeopleOrder(lastOrder, filtered).toImmutableList() }
+    LaunchedEffect(shown) { lastOrder = shown.map { it.key } }
     val selectionMode = selection.isNotEmpty()
 
     BackHandler(enabled = selectionMode || searching || showHidden) {
@@ -258,8 +273,9 @@ internal fun PeopleRootContent(
                             shown = shown,
                             showReview = !showHidden && !searching && reviewCount > 0,
                             reviewCount = reviewCount,
-                            showStatus = clustering && !showHidden && !searching,
+                            showStatus = !showHidden && !searching,
                             progress = progress,
+                            stages = stages,
                             images = images,
                             grid = grid,
                             selection = selection,
@@ -267,14 +283,18 @@ internal fun PeopleRootContent(
                             absorbing = absorbing,
                             landing = landing,
                             onOpen = { card ->
-                                if (selectionMode) {
-                                    selection = selection.toggle(card.key)
-                                    haptics.perform(
-                                        view,
-                                        if (card.key in selection) LumaHapticEvent.SelectionOn
-                                        else LumaHapticEvent.SelectionOff,
-                                    )
-                                } else actions.onOpenPerson(card)
+                                // A cover that is mid-merge is already being folded away; a tap
+                                // there must not open a group that is about to disappear.
+                                if (card.key !in absorbing) {
+                                    if (selectionMode) {
+                                        selection = selection.toggle(card.key)
+                                        haptics.perform(
+                                            view,
+                                            if (card.key in selection) LumaHapticEvent.SelectionOn
+                                            else LumaHapticEvent.SelectionOff,
+                                        )
+                                    } else actions.onOpenPerson(card)
+                                }
                             },
                             onLongPress = { card ->
                                 if (!selectionMode)
@@ -512,6 +532,7 @@ private fun PeopleGrid(
     reviewCount: Int,
     showStatus: Boolean,
     progress: State<FaceIndexProgress>,
+    stages: State<PeopleStage>,
     images: FaceImageLoader,
     grid: LazyGridState,
     selection: PersistentSet<Long>,
@@ -552,13 +573,13 @@ private fun PeopleGrid(
             horizontalArrangement = Arrangement.spacedBy(spec.gutter),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            if (showStatus) {
+            if (showStatus && stages.value != PeopleStage.Nothing) {
                 item(
                     key = KEY_STATUS,
                     span = { GridItemSpan(maxLineSpan) },
                     contentType = TYPE_STATUS,
                 ) {
-                    ClusteringLine(progress, onPause, onResume, Modifier.animateItem())
+                    PeopleStatusLine(progress, stages, onPause, onResume, Modifier.animateItem())
                 }
             }
             if (showReview) {
@@ -612,12 +633,19 @@ private fun PeopleGrid(
 }
 
 /**
- * `people_clustering`: Grouping faces · **2,180 of 8,240** photos. The ring and the text read
- * [progress] in their own leaves (draw for the ring), so a tick never recomposes the grid.
+ * `people_clustering`: the honest two-stage status. Detection (photos scanned) and learning
+ * (identity vectors) are different stages, so they get different numbers and only the active one
+ * gets the determinate ring. While detection runs, the second line states both real counts; while
+ * learning runs, it explains why groups already exist. Both complete is a quiet check line, never a
+ * full bar.
+ *
+ * Recomposition: [progress] and [stages] are passed as `State` and read only in this item's derived
+ * text/lead; a tick never recomposes the grid.
  */
 @Composable
-internal fun ClusteringLine(
+internal fun PeopleStatusLine(
     progress: State<FaceIndexProgress>,
+    stages: State<PeopleStage>,
     onPause: () -> Unit,
     onResume: () -> Unit,
     modifier: Modifier = Modifier,
@@ -627,47 +655,150 @@ internal fun ClusteringLine(
     val colors = LumaTheme.colors
     val emphasis = remember(colors) { LumaStatusLineDefaults.emphasis(colors) }
     val format = remember { NumberFormat.getIntegerInstance() }
+
+    val stage = stages.value
+    if (stage == PeopleStage.Nothing) return
+
+    if (!stage.inProgress()) {
+        val text =
+            remember(stage, resources) {
+                AnnotatedString(
+                    resources.getString(
+                        when (stage) {
+                            is PeopleStage.ModelMissing -> R.string.people_stage_model_missing
+                            else -> R.string.people_stage_up_to_date
+                        }
+                    )
+                )
+            }
+        val lead =
+            remember(stage) {
+                if (stage is PeopleStage.ModelMissing) LumaStatusLead.ErrorGlyph(LumaIcons.Alert)
+                else LumaStatusLead.Glyph(LumaIcons.Check)
+            }
+        LumaStatusLine(text = text, lead = lead, modifier = modifier.fillMaxWidth())
+        return
+    }
+
     val text: State<AnnotatedString> =
-        remember(progress, resources, emphasis) {
+        remember(stages, resources, emphasis) {
             derivedStateOf {
-                val p = progress.value
+                val s = stages.value
+                val hold = s.wait()
                 buildAnnotatedString {
                     append(
                         resources.getString(
-                            if (p.paused) R.string.people_clustering_paused_prefix
-                            else R.string.people_clustering_prefix
+                            when (hold) {
+                                null ->
+                                    if (s is PeopleStage.Scanning)
+                                        R.string.people_stage_scanning_prefix
+                                    else R.string.people_stage_learning_prefix
+                                else -> waitPrefix(hold, scanning = s is PeopleStage.Scanning)
+                            }
                         )
                     )
                     withStyle(emphasis) {
-                        append(
-                            resources.getQuantityString(
-                                R.plurals.people_clustering_count,
-                                p.total,
-                                format.format(p.done),
-                                format.format(p.total),
-                            )
-                        )
+                        when (s) {
+                            is PeopleStage.Scanning ->
+                                append(
+                                    resources.getQuantityString(
+                                        R.plurals.people_stage_scanning_count,
+                                        s.photos,
+                                        format.format(s.scanned),
+                                        format.format(s.photos),
+                                    )
+                                )
+                            is PeopleStage.Learning ->
+                                append(
+                                    resources.getQuantityString(
+                                        R.plurals.people_stage_learning_count,
+                                        s.detected,
+                                        format.format(s.learned),
+                                        format.format(s.detected),
+                                    )
+                                )
+                            else -> Unit
+                        }
                     }
                 }
             }
         }
+    // A held stage (waiting for a device condition or paused) keeps its real fraction but drops
+    // the success tone: the ring is a position, not a promise that it is moving. Keyed on the
+    // hold, so a running/wait transition rebuilds the lead while progress ticks do not.
+    val hold = stage.wait()
     val lead =
-        remember(progress) {
-            LumaStatusLead.Progress({ progress.value.fraction }, LumaProgressTone.Learning)
+        remember(stages, hold) {
+            LumaStatusLead.Progress(
+                { stages.value.fraction() },
+                if (hold != null) LumaProgressTone.Held else LumaProgressTone.Learning,
+            )
         }
     val paused by remember(progress) { derivedStateOf { progress.value.paused } }
-    LumaStatusLine(
-        text = { text.value },
-        lead = lead,
-        modifier = modifier.fillMaxWidth(),
-        action = {
-            LumaLinkButton(
-                stringResource(if (paused) R.string.people_resume else R.string.people_pause),
-                onClick = if (paused) onResume else onPause,
+
+    Column(modifier.fillMaxWidth()) {
+        LumaStatusLine(
+            text = { text.value },
+            lead = lead,
+            modifier = Modifier.fillMaxWidth(),
+            action = {
+                LumaLinkButton(
+                    stringResource(if (paused) R.string.people_resume else R.string.people_pause),
+                    onClick = if (paused) onResume else onPause,
+                )
+            },
+        )
+        val supporting: State<AnnotatedString?> =
+            remember(stages, resources, emphasis) {
+                derivedStateOf {
+                    when (val s = stages.value) {
+                        is PeopleStage.Scanning ->
+                            AnnotatedString(
+                                resources.getQuantityString(
+                                    R.plurals.people_stage_faces_so_far,
+                                    s.found,
+                                    format.format(s.found),
+                                    format.format(s.learned),
+                                )
+                            )
+                        is PeopleStage.Learning ->
+                            AnnotatedString(resources.getString(R.string.people_stage_partial))
+                        else -> null
+                    }
+                }
+            }
+        supporting.value?.let {
+            LumaText(
+                it,
+                style = LumaTheme.typography.bodyNumeric,
+                color = LumaTheme.colors.contentSecondary,
+                modifier = Modifier.padding(start = 28.dp, end = 16.dp, bottom = 4.dp),
             )
-        },
-    )
+        }
+    }
 }
+
+/**
+ * The wait prefix names the runtime's real reason, not a generic "grouping". [scanning] only picks
+ * the paused wording: the counts after the prefix already say which stage is held.
+ */
+private fun waitPrefix(wait: PeopleWait, scanning: Boolean): Int =
+    when (wait) {
+        PeopleWait.Paused ->
+            if (scanning) R.string.people_stage_scanning_paused_prefix
+            else R.string.people_stage_learning_paused_prefix
+        is PeopleWait.Waiting ->
+            when (wait.reason) {
+                WaitReason.Charger -> R.string.people_stage_wait_charger_prefix
+                WaitReason.BatteryLow -> R.string.people_stage_wait_battery_prefix
+                WaitReason.PowerSaver -> R.string.people_stage_wait_power_saver_prefix
+                WaitReason.Thermal -> R.string.people_stage_wait_thermal_prefix
+                WaitReason.DeviceInUse -> R.string.people_stage_wait_device_in_use_prefix
+                WaitReason.Model -> R.string.people_stage_wait_model_prefix
+                WaitReason.Consent -> R.string.people_stage_wait_consent_prefix
+                WaitReason.Storage -> R.string.people_stage_wait_storage_prefix
+            }
+    }
 
 private fun PersistentSet<Long>.toggle(id: Long): PersistentSet<Long> =
     if (id in this) remove(id) else add(id)

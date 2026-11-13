@@ -9,6 +9,7 @@ import app.luma.core.model.FaceCluster
 import app.luma.core.model.FaceClusterId
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FaceId
+import app.luma.core.model.FaceLearning
 import app.luma.core.model.FaceReviewCandidate
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
@@ -138,6 +139,23 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
     override fun observeMe(): Flow<Person?> =
         state
             .map { w -> if (w.granted) w.persons().firstOrNull { it.isMe } else null }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
+    /**
+     * The fixture has no identity vectors: a face that is not "not a face" is also groupable, so
+     * learned == detected. Stage tests drive the mapper directly; screenshots only need a complete
+     * stage.
+     */
+    override fun observeFaceLearning(): Flow<FaceLearning> =
+        state
+            .map { w ->
+                if (!w.granted) FaceLearning(0, 0)
+                else {
+                    val detected = w.faces.values.count { it.assignment != FaceAssignment.NotAFace }
+                    FaceLearning(detected, detected)
+                }
+            }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 

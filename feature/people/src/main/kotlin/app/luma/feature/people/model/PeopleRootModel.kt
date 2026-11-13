@@ -16,6 +16,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -66,6 +67,16 @@ class PeopleRootModel(
     /** Coarse already (contract); read it in a leaf only. */
     val progress: StateFlow<FaceIndexProgress>
         get() = indexing.faces
+
+    /**
+     * The two-stage status (detection vs learning), from the runtime's photo coverage and the
+     * catalog's real face counts. Recomputed at the runtime's coarse tick, never per frame.
+     */
+    val stages: StateFlow<PeopleStage> =
+        combine(indexing.faces, repo.observeFaceLearning()) { p, faces -> peopleStage(p, faces) }
+            .distinctUntilChanged()
+            .flowOn(cpu)
+            .stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), PeopleStage.Nothing)
 
     fun turnOn() = commands.launch { repo.setConsent(FaceGroupingConsent.Granted) }
 

@@ -6,6 +6,7 @@ import app.luma.core.data.api.IndexingControl
 import app.luma.core.data.api.IndexingStatusSource
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
+import app.luma.core.model.WaitReason
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -20,25 +21,43 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * Face pass progress for the `people_clustering` status line. Coarse by contract (whole photos, at
- * most about 4 Hz), so a leaf can read it directly.
+ * Face pass progress for the People status line, copied from the one `IndexingStatus` the
+ * notification and Settings also read. Coarse by contract (whole photos, at most about 4 Hz), so a
+ * leaf can read it directly.
  */
 @Immutable
 data class FaceIndexProgress(
     val done: Int,
     val total: Int,
-    val running: Boolean,
-    val paused: Boolean,
+    /**
+     * The runtime's real phase. Kept rather than collapsed to a boolean: "Waiting" and "Paused" are
+     * different facts and must not be shown as running work.
+     */
+    val phase: IndexingPhase = IndexingPhase.Idle,
+    /** The runtime's real wait reason while [phase] is [IndexingPhase.Waiting]. */
+    val waitingFor: WaitReason? = null,
+    /**
+     * The face model is verifiably absent, so the next stage (learning identity vectors) cannot
+     * run. `null` is "the runtime has not said" - never treated as missing.
+     */
+    val modelMissing: Boolean? = null,
 ) {
     /** True when nothing is left to analyse (or there is nothing to analyse at all). */
     val complete: Boolean
         get() = total <= 0 || done >= total
 
+    /** Work is moving right now. A waiting or paused runtime is not running. */
+    val running: Boolean
+        get() = phase == IndexingPhase.Running || phase == IndexingPhase.FinishingNow
+
+    val paused: Boolean
+        get() = phase == IndexingPhase.Paused
+
     val fraction: Float
         get() = if (total <= 0) 1f else (done.toFloat() / total).coerceIn(0f, 1f)
 
     companion object {
-        val Complete = FaceIndexProgress(0, 0, running = false, paused = false)
+        val Complete = FaceIndexProgress(0, 0)
     }
 }
 
@@ -70,9 +89,9 @@ class StatusPeopleIndexing(
                 FaceIndexProgress(
                     done = space?.done ?: 0,
                     total = space?.total ?: 0,
-                    running =
-                        s.phase == IndexingPhase.Running || s.phase == IndexingPhase.FinishingNow,
-                    paused = s.phase == IndexingPhase.Paused,
+                    phase = s.phase,
+                    waitingFor = if (s.phase == IndexingPhase.Waiting) s.waitingFor else null,
+                    modelMissing = space?.modelMissing,
                 )
             }
             .distinctUntilChanged()
@@ -97,13 +116,17 @@ class FakePeopleIndexing : PeopleIndexing {
     override val faces: StateFlow<FaceIndexProgress> = progress.asStateFlow()
 
     override suspend fun pause(): Outcome<Unit> {
-        progress.value = progress.value.copy(running = false, paused = true)
+        progress.value = progress.value.copy(phase = IndexingPhase.Paused, waitingFor = null)
         return Outcome.Success(Unit)
     }
 
     override suspend fun resume(): Outcome<Unit> {
         val p = progress.value
-        progress.value = p.copy(running = !p.complete, paused = false)
+        progress.value =
+            p.copy(
+                phase = if (p.complete) IndexingPhase.Complete else IndexingPhase.Running,
+                waitingFor = null,
+            )
         return Outcome.Success(Unit)
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.IndexingPhase
 import app.luma.feature.people.data.FaceIndexProgress
 import app.luma.feature.people.data.SyntheticPeople
 import app.luma.feature.people.model.MergeSuggestion
@@ -92,6 +93,7 @@ class PeopleScreenshotTest {
                     loaded,
                     4,
                     complete,
+                    stagesOf(complete),
                     images,
                     NoRootActions,
                 )
@@ -103,7 +105,7 @@ class PeopleScreenshotTest {
     fun states() {
         val shots = PeopleSnapshotter(rule)
         val clustering =
-            mutableStateOf(FaceIndexProgress(2_180, 8_240, running = true, paused = false))
+            mutableStateOf(FaceIndexProgress(2_180, 8_240, phase = IndexingPhase.Running))
         val empty = PeopleList(persistentListOf(), persistentListOf(), true)
         for ((dark, suffix) in Themes) {
             shots.screen("people_faces_off_$suffix", dark) {
@@ -112,6 +114,7 @@ class PeopleScreenshotTest {
                     empty,
                     0,
                     complete,
+                    stagesOf(complete),
                     images,
                     NoRootActions,
                 )
@@ -122,6 +125,7 @@ class PeopleScreenshotTest {
                     loaded,
                     4,
                     clustering,
+                    stagesOf(clustering),
                     images,
                     NoRootActions,
                 )
@@ -132,6 +136,7 @@ class PeopleScreenshotTest {
                     empty,
                     0,
                     clustering,
+                    stagesOf(clustering),
                     images,
                     NoRootActions,
                 )
@@ -142,6 +147,7 @@ class PeopleScreenshotTest {
                     empty,
                     0,
                     complete,
+                    stagesOf(complete),
                     images,
                     NoRootActions,
                 )
@@ -213,7 +219,8 @@ class PeopleScreenshotTest {
             shots.screen("people_review_$suffix", dark) {
                 ReviewContent(state, people, images, NoReviewCommands, onBack = {})
             }
-            // No suggestion: "Who is this?" with Choose a person / Someone I don't know / Not a face.
+            // No suggestion: "Who is this?" with Choose a person / Someone I don't know / Not a
+            // face.
             shots.screen("people_review_new_face_$suffix", dark) {
                 ReviewContent(
                     state.copy(current = item.copy(faceId = 78, suggested = null)),
@@ -276,6 +283,7 @@ class PeopleScreenshotTest {
                         loaded,
                         4,
                         complete,
+                        stagesOf(complete),
                         images,
                         NoRootActions,
                         Modifier.width(400.dp).fillMaxHeight(),
