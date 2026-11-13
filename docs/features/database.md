@@ -8,11 +8,11 @@ keep the derived summaries exact, so no read ever scans the library.
 ## 2. Entry points
 | Symbol | File |
 |---|---|
-| `LumaDatabase` (v4), `DatabaseProviders` (Metro) | `LumaDatabase.kt` |
+| `LumaDatabase` (v5), `DatabaseProviders` (Metro) | `LumaDatabase.kt` |
 | `LumaDatabase.configure(builder)`: driver, migrations, triggers; **every builder uses it** | `LumaDatabase.kt` |
-| `Migrations.MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4` | `Migrations.kt` |
+| `Migrations.MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5` | `Migrations.kt` |
 | `CatalogTriggers` | `CatalogTriggers.kt` |
-| DAOs: `MediaDao`, `SourceDao`, `FolderDao`, `LibraryDao`, `DetailsDao`, `SearchDao`, `PeopleDao`, `WardrobeDao` | `dao/` |
+| DAOs: `MediaDao`, `SourceDao`, `FolderDao`, `LibraryDao`, `DetailsDao`, `SearchDao`, `PeopleDao`, `WardrobeDao`, `MemoriesDao` | `dao/` |
 | `TimelineSql` (raw keyset/seek statements for All) | `dao/TimelineSql.kt` |
 | Entities | `model/*Entities.kt`, `MediaEntity.kt`, `FolderEntity.kt`, `MediaFtsEntity.kt` |
 
@@ -26,6 +26,7 @@ Tables by area (entities in `model/`):
 | Search | `media_text` (OCR, stamped with the source revision), `media_objects` (COCO labels per revision), `media_documents` (semantic paper labels per revision), `media_vectors`, `vector_spaces`, `search_recent`, `explore_spaces`, `kv_state` |
 | People | `persons`, `faces`, `face_clusters`, `face_constraints` |
 | Wardrobe | `cutouts`, `wardrobe_items`, `wardrobe_views`, `garment_observations`, `wardrobe_scans`, `outfits`, `outfit_pieces`, `outfit_previews`, `reference_photos` |
+| Memories | `memory_stories`, `memory_items`, `memory_read_items`, `memory_story_state`, `memory_hidden_ranges`, `memory_hidden_refs`, `memory_type_prefs`, `memory_person_blocks`, `memory_subjects`, `memory_surface_log`, `memory_selection_cache`, `memory_buckets` |
 
 Key `media` columns and indices:
 - Ids are AUTOINCREMENT, so `id` doubles as the ingest sequence (timeline snapshots hold back `id > S`).
@@ -42,8 +43,9 @@ media INSERT/UPDATE/DELETE ─▶ date_buckets (3 counters/day, visible rows)
                            ─▶ media_fts (name, path)
                            ─▶ collections.item_count (visibility flips), mirrored sort keys
 media DELETE ─▶ cascade: members, favorites, trash, metadata, overrides, OCR, vectors,
-                provenance, edits, faces (+constraints), candidate observations
+                provenance, edits, faces (+constraints), candidate observations, memory items/reads/hidden refs
 collection_members INSERT/DELETE ─▶ collections.item_count
+media INSERT/UPDATE/DELETE + favorites ─▶ memory_buckets (per kind/day counts)
 ```
 
 ## 4. Decisions & why
@@ -83,10 +85,14 @@ collection_members INSERT/DELETE ─▶ collections.item_count
 Convention plugin `luma.android.room` (KSP Room compiler, schema dir `core/database/schemas`).
 
 ## 8. Gotchas & TODOs
-- `1.json`–`3.json` are historical exports; `4.json` (semantic document labels) is compiler
-  generated and matches `Migrations.MIGRATION_3_4`. `media_analysis_revision` deletes text, objects
-  and document labels in the same transaction, so old contents never answer after a file change.
-  Run `CatalogMigrationTest` against every migration before shipping.
+- `1.json`–`3.json` are historical exports; `4.json` (semantic document labels) and `5.json`
+  (memories) are compiler generated and match `Migrations.MIGRATION_3_4`/`MIGRATION_4_5`.
+  `media_analysis_revision` deletes text, objects and document labels in the same transaction, so
+  old contents never answer after a file change. Run `CatalogMigrationTest` against every migration
+  before shipping.
+- Memories keep their bucket index exact with triggers; changing a `memory_bucket_*` body requires
+  dropping it in a migration. `memory_hidden_refs` is a relation, not a counter: overlaps compose,
+  and the read gate also checks range days so later imports are covered.
 - Room `@Update` rewrites every column. That fires `UPDATE OF` triggers, so every trigger has
   a `WHEN` that tests real changes.
 - `kv_state.key` and `cutouts.key` are keywords; quote them with backticks in SQL.

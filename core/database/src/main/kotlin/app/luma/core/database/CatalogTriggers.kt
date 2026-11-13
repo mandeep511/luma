@@ -77,6 +77,33 @@ internal object CatalogTriggers {
 
     private const val BUCKET_WATCHED = "accessible, hidden, day_taken, day_added, day_modified"
 
+    /** Media eligibility class used by the flashback bucket index. */
+    private const val BUCKET_ELIGIBLE = 1
+
+    private const val BUCKET_VIDEO = 2
+
+    private const val BUCKET_FAVORITE = 3
+
+    private fun bucketAdd(kind: Int, row: String) =
+        """
+        INSERT INTO memory_buckets(kind, day, count) VALUES ($kind, $row.day_taken, 1)
+        ON CONFLICT(kind, day) DO UPDATE SET count = count + 1;
+        """
+
+    private fun bucketRemove(kind: Int, row: String) =
+        """
+        UPDATE memory_buckets SET count = count - 1 WHERE kind = $kind AND day = $row.day_taken;
+        DELETE FROM memory_buckets WHERE kind = $kind AND day = $row.day_taken AND count <= 0;
+        """
+
+    private const val MEMORY_MEDIA_MOVED =
+        "(OLD.accessible IS NOT NEW.accessible OR OLD.hidden IS NOT NEW.hidden " +
+            "OR OLD.day_taken IS NOT NEW.day_taken)"
+
+    private const val MEMORY_VIDEO_MOVED =
+        "(OLD.accessible IS NOT NEW.accessible OR OLD.hidden IS NOT NEW.hidden " +
+            "OR OLD.day_taken IS NOT NEW.day_taken OR OLD.kind IS NOT NEW.kind)"
+
     /**
      * Room's @Update rewrites every column, so UPDATE OF fires even when nothing that affects the
      * buckets changed (a revision-only update). Only real moves touch the bucket table.
@@ -110,6 +137,19 @@ internal object CatalogTriggers {
             "media_analysis_revision",
             "collection_member_insert",
             "collection_member_delete",
+            "memory_bucket_eligible_insert",
+            "memory_bucket_eligible_delete",
+            "memory_bucket_eligible_moved_old",
+            "memory_bucket_eligible_moved_new",
+            "memory_bucket_video_insert",
+            "memory_bucket_video_delete",
+            "memory_bucket_video_moved_old",
+            "memory_bucket_video_moved_new",
+            "memory_bucket_favorite_insert",
+            "memory_bucket_favorite_moved_old",
+            "memory_bucket_favorite_moved_new",
+            "memory_bucket_favorite_add",
+            "memory_bucket_favorite_remove",
         )
 
     val statements: List<String> =
@@ -193,6 +233,13 @@ internal object CatalogTriggers {
                   AND id IN (SELECT collection_id FROM collection_members WHERE media_id = OLD.id);
               DELETE FROM collection_members WHERE media_id = OLD.id;
               DELETE FROM media_fts WHERE rowid = OLD.id;
+              UPDATE memory_buckets SET count = count - 1
+                WHERE kind = $BUCKET_FAVORITE AND day = OLD.day_taken AND ${visible("OLD")}
+                  AND EXISTS (SELECT 1 FROM favorites WHERE media_id = OLD.id);
+              DELETE FROM memory_buckets
+                WHERE kind = $BUCKET_FAVORITE AND day = OLD.day_taken AND count <= 0
+                  AND ${visible("OLD")}
+                  AND EXISTS (SELECT 1 FROM favorites WHERE media_id = OLD.id);
               DELETE FROM favorites WHERE media_id = OLD.id;
               DELETE FROM trash WHERE media_id = OLD.id;
               DELETE FROM media_metadata WHERE media_id = OLD.id;
@@ -205,13 +252,18 @@ internal object CatalogTriggers {
               DELETE FROM edit_recipes WHERE media_id = OLD.id;
               DELETE FROM wardrobe_scans WHERE media_id = OLD.id;
               DELETE FROM garment_observations WHERE media_id = OLD.id AND status = 0;
+              DELETE FROM memory_items WHERE media_id = OLD.id;
+              DELETE FROM memory_read_items WHERE media_id = OLD.id;
+              DELETE FROM memory_hidden_refs WHERE media_id = OLD.id;
+              UPDATE memory_stories SET cover_media_id = NULL, cover_pinned = 0
+                WHERE cover_media_id = OLD.id;
               DELETE FROM face_constraints
                 WHERE face_id IN (SELECT id FROM faces WHERE media_id = OLD.id);
               DELETE FROM faces WHERE media_id = OLD.id;
             END
             """,
-            // A changed file invalidates derived text and objects in the same transaction, so an old
-            // revision is never searchable while its replacement is being analysed.
+            // A changed file invalidates derived text and objects in the same transaction, so an
+            // old revision is never searchable while its replacement is being analysed.
             """
             CREATE TRIGGER IF NOT EXISTS media_analysis_revision AFTER UPDATE OF revision ON media
             WHEN OLD.revision IS NOT NEW.revision BEGIN
@@ -235,6 +287,89 @@ internal object CatalogTriggers {
             WHEN EXISTS (SELECT 1 FROM media WHERE id = OLD.media_id AND accessible = 1 AND hidden = 0)
             BEGIN
               UPDATE collections SET item_count = MAX(0, item_count - 1) WHERE id = OLD.collection_id;
+            END
+            """,
+            // Flashback candidate buckets: one (kind, local day) row per eligibility class. Kept by
+            // triggers so an anniversary is always a point lookup and the index can never drift.
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_eligible_insert AFTER INSERT ON media
+            WHEN ${visible("NEW")} BEGIN ${bucketAdd(BUCKET_ELIGIBLE, "NEW")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_eligible_delete AFTER DELETE ON media
+            WHEN ${visible("OLD")} BEGIN ${bucketRemove(BUCKET_ELIGIBLE, "OLD")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_eligible_moved_old
+            AFTER UPDATE OF accessible, hidden, day_taken ON media
+            WHEN ${visible("OLD")} AND $MEMORY_MEDIA_MOVED
+            BEGIN ${bucketRemove(BUCKET_ELIGIBLE, "OLD")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_eligible_moved_new
+            AFTER UPDATE OF accessible, hidden, day_taken ON media
+            WHEN ${visible("NEW")} AND $MEMORY_MEDIA_MOVED
+            BEGIN ${bucketAdd(BUCKET_ELIGIBLE, "NEW")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_video_insert AFTER INSERT ON media
+            WHEN ${visible("NEW")} AND NEW.kind = 1 BEGIN ${bucketAdd(BUCKET_VIDEO, "NEW")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_video_delete AFTER DELETE ON media
+            WHEN ${visible("OLD")} AND OLD.kind = 1 BEGIN ${bucketRemove(BUCKET_VIDEO, "OLD")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_video_moved_old
+            AFTER UPDATE OF accessible, hidden, day_taken, kind ON media
+            WHEN ${visible("OLD")} AND OLD.kind = 1 AND $MEMORY_VIDEO_MOVED
+            BEGIN ${bucketRemove(BUCKET_VIDEO, "OLD")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_video_moved_new
+            AFTER UPDATE OF accessible, hidden, day_taken, kind ON media
+            WHEN ${visible("NEW")} AND NEW.kind = 1 AND $MEMORY_VIDEO_MOVED
+            BEGIN ${bucketAdd(BUCKET_VIDEO, "NEW")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_favorite_insert AFTER INSERT ON media
+            WHEN ${visible("NEW")}
+              AND EXISTS (SELECT 1 FROM favorites WHERE media_id = NEW.id)
+            BEGIN ${bucketAdd(BUCKET_FAVORITE, "NEW")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_favorite_moved_old
+            AFTER UPDATE OF accessible, hidden, day_taken ON media
+            WHEN ${visible("OLD")} AND $MEMORY_MEDIA_MOVED
+              AND EXISTS (SELECT 1 FROM favorites WHERE media_id = OLD.id)
+            BEGIN ${bucketRemove(BUCKET_FAVORITE, "OLD")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_favorite_moved_new
+            AFTER UPDATE OF accessible, hidden, day_taken ON media
+            WHEN ${visible("NEW")} AND $MEMORY_MEDIA_MOVED
+              AND EXISTS (SELECT 1 FROM favorites WHERE media_id = NEW.id)
+            BEGIN ${bucketAdd(BUCKET_FAVORITE, "NEW")} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_favorite_add AFTER INSERT ON favorites
+            WHEN EXISTS (SELECT 1 FROM media WHERE id = NEW.media_id AND accessible = 1 AND hidden = 0)
+            BEGIN
+              INSERT INTO memory_buckets(kind, day, count)
+              VALUES ($BUCKET_FAVORITE, (SELECT day_taken FROM media WHERE id = NEW.media_id), 1)
+              ON CONFLICT(kind, day) DO UPDATE SET count = count + 1;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS memory_bucket_favorite_remove AFTER DELETE ON favorites
+            WHEN EXISTS (SELECT 1 FROM media WHERE id = OLD.media_id AND accessible = 1 AND hidden = 0)
+            BEGIN
+              UPDATE memory_buckets SET count = count - 1
+              WHERE kind = $BUCKET_FAVORITE
+                AND day = (SELECT day_taken FROM media WHERE id = OLD.media_id);
+              DELETE FROM memory_buckets
+              WHERE kind = $BUCKET_FAVORITE AND count <= 0
+                AND day = (SELECT day_taken FROM media WHERE id = OLD.media_id);
             END
             """,
         )
