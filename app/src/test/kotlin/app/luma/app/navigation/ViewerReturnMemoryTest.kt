@@ -15,7 +15,7 @@ class ViewerReturnMemoryTest {
     @Test
     fun swipingRecordsTheSettledPhotoWithoutAskingTheGridToMove() {
         val requests = mutableListOf<Long>()
-        val memory = ViewerReturnMemory(openedId = 1, onRequest = { requests += it })
+        val memory = ViewerReturnMemory(openedId = 1, onRequest = { id, _ -> requests += id })
 
         memory.onSettled(2)
         memory.onSettled(3)
@@ -28,14 +28,14 @@ class ViewerReturnMemoryTest {
     @Test
     fun closingAsksForTheLastSettledPhotoExactlyOnce() {
         val requests = mutableListOf<Long>()
-        val memory = ViewerReturnMemory(openedId = 1, onRequest = { requests += it })
+        val memory = ViewerReturnMemory(openedId = 1, onRequest = { id, _ -> requests += id })
         memory.onSettled(2)
         memory.onSettled(9)
 
-        memory.onClosing()
+        memory.onClosing(false)
         // Predictive back, drag-to-dismiss and the pop all funnel into the same close: the second
         // call must not request a second scroll.
-        memory.onClosing()
+        memory.onClosing(false)
 
         assertEquals(listOf(9L), requests)
     }
@@ -43,9 +43,9 @@ class ViewerReturnMemoryTest {
     @Test
     fun aViewerThatNeverSettledAsksForNothing() {
         val requests = mutableListOf<Long>()
-        val memory = ViewerReturnMemory(openedId = 7, onRequest = { requests += it })
+        val memory = ViewerReturnMemory(openedId = 7, onRequest = { id, _ -> requests += id })
 
-        memory.onClosing()
+        memory.onClosing(false)
 
         assertTrue(requests.isEmpty())
         assertNull(memory.settledId)
@@ -54,28 +54,38 @@ class ViewerReturnMemoryTest {
     @Test
     fun twoStackedViewersKeepTheirOwnSettledPhoto() {
         val requests = mutableListOf<Long>()
-        val first = ViewerReturnMemory(openedId = 1, onRequest = { requests += it })
-        val second = ViewerReturnMemory(openedId = 2, onRequest = { requests += it })
+        val first = ViewerReturnMemory(openedId = 1, onRequest = { id, _ -> requests += id })
+        val second = ViewerReturnMemory(openedId = 2, onRequest = { id, _ -> requests += id })
         first.onSettled(11)
         second.onSettled(22)
 
-        second.onClosing()
-        first.onClosing()
+        second.onClosing(false)
+        first.onClosing(false)
 
         assertEquals(listOf(22L, 11L), requests)
     }
 
     @Test
+    fun theCloseHandsBackWhetherTheGridMustMove() {
+        val requests = mutableListOf<Pair<Long, Boolean>>()
+        val memory =
+            ViewerReturnMemory(openedId = 1) { id, moveGrid -> requests += id to moveGrid }
+        memory.onSettled(5)
+        memory.onClosing(moveGrid = true)
+        assertEquals(listOf(5L to true), requests)
+    }
+
+    @Test
     fun aSavedSettleSurvivesRestore() {
         val requests = mutableListOf<Long>()
-        val saver = ViewerReturnMemory.saver(openedId = 1) { requests += it }
-        val memory = ViewerReturnMemory(openedId = 1) { requests += it }
+        val saver = ViewerReturnMemory.saver(openedId = 1) { id, _ -> requests += id }
+        val memory = ViewerReturnMemory(openedId = 1) { id, _ -> requests += id }
         memory.onSettled(5)
 
         val scope = SaverScope { true }
         val saved = with(scope) { saver.run { save(memory) } }
         val restored = requireNotNull(saver.restore(requireNotNull(saved)))
-        restored.onClosing()
+        restored.onClosing(false)
 
         assertEquals(listOf(5L), requests)
     }

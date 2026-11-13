@@ -70,7 +70,7 @@ fun ViewerScreen(
     returnTarget: ViewerReturnTarget? = null,
     openDetails: Boolean = false,
     onCurrentChanged: (MediaId) -> Unit = {},
-    onCloseStarted: () -> Unit = {},
+    onCloseStarted: (moveGrid: Boolean) -> Unit = {},
     onOpenAiSetup: () -> Unit = {},
     viewModel: ViewerViewModel = metroViewModel(),
     origin: ViewerOrigin = ViewerOrigin.All(),

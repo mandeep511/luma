@@ -105,7 +105,7 @@ class ViewerMotion(
      * put the grid under the viewer into its final position while it is still covered. Every close
      * path (back, predictive back commit, drag-to-dismiss, Escape) runs through [close].
      */
-    var onClosing: () -> Unit = {}
+    var onClosing: (moveGrid: Boolean) -> Unit = {}
 
     /**
      * Start the open from [tileBounds] (root px), or fade in when null / reduced motion.
@@ -230,7 +230,17 @@ class ViewerMotion(
     fun endDrag(vx: Float, vy: Float, fit: Rect, zoom: ViewerZoomState?, target: () -> Rect?) {
         dragging = false
         if (DismissMath.shouldDismiss(dragY, vy, density)) {
-            close(fit, viewW, viewH, zoom, target(), vx, vy)
+            val home = target()
+            close(
+                fit = fit,
+                viewportW = viewW,
+                viewportH = viewH,
+                zoom = zoom,
+                target = home,
+                vx = vx,
+                vy = vy,
+                moveGrid = home == null,
+            )
         } else {
             job?.cancel()
             val x0 = dragX
@@ -285,9 +295,11 @@ class ViewerMotion(
         vx: Float = 0f,
         vy: Float = 0f,
         tileCornerPx: Float = 4f * density,
+        /** The viewer is fading and the host must position the grid underneath the close. */
+        moveGrid: Boolean = false,
     ) {
         if (phase == ViewerPhase.Closing) return
-        onClosing()
+        onClosing(moveGrid)
         job?.cancel()
         setChrome(false)
         writeHeld(fit, viewportW, viewportH, zoom)

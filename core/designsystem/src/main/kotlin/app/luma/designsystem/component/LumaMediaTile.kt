@@ -246,8 +246,10 @@ private fun defaultStateDescription(state: LumaTileState): String? =
  *   default [LumaTileOpaque] is shared.
  * @param hidden the shared-element hole (motion.md 8a): while true the tile draws nothing (no
  *   image, badges or wash) but keeps its layout, semantics and click, so the grid never reflows and
- *   the tile is tappable from the frame the photo lands. Read in draw only, like [alpha]; for
- *   example `hidden = { viewerState.flyingId == id }` remembered per id. Default [LumaTileShown].
+ *   the tile is tappable from the frame the photo lands. The value is read in draw; because this
+ *   node disables automatic draw invalidation for performance, the grid also keys the tile's hidden
+ *   lambda on the hole value in composition, so clearing the hole always redraws the tile. Default
+ *   [LumaTileShown].
  * @param selectionRevealDelayMillis delay before this tile's empty selection ring fades in when
  *   selection mode starts, so focus spreads outward from the finger
  *   ([app.luma.designsystem.theme.LumaLens.rippleDelayMillis] of the tile's distance from the
@@ -534,8 +536,9 @@ private class MediaTileNode(
     }
 
     override fun ContentDrawScope.draw() {
-        // Whole-tile alpha hook (shared-element hand-off, ghost tiles): read here only, so a
-        // changing value invalidates draw and nothing else.
+        // Whole-tile alpha hook (onboarding ghost tiles) is draw-read. The shared-element hole is
+        // also draw-read, but the grid re-keys this lambda when the hole changes (this node disables
+        // automatic invalidation).
         val tileAlpha = if (hidden()) 0f else alpha().coerceIn(0f, 1f)
         if (tileAlpha <= 0.001f) {
             justReset = false

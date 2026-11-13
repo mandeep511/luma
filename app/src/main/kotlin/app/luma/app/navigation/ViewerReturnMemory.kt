@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
 @Stable
 internal class ViewerReturnMemory(
     val openedId: Long,
-    private val onRequest: (Long) -> Unit,
+    private val onRequest: (Long, Boolean) -> Unit,
 ) {
     var settledId: Long? by mutableStateOf(null)
         private set
@@ -31,11 +31,14 @@ internal class ViewerReturnMemory(
         settledId = id
     }
 
-    /** The close animation started: hand the host the id to reveal, at most once per entry. */
-    fun onClosing() {
+    /**
+     * The close animation started: hand the host the id to reveal and whether the viewer is fading
+     * (so the grid must be positioned) or flying to an already-at-rest tile.
+     */
+    fun onClosing(moveGrid: Boolean) {
         if (requested) return
         requested = true
-        settledId?.let(onRequest)
+        settledId?.let { onRequest(it, moveGrid) }
     }
 
     companion object {
@@ -43,7 +46,7 @@ internal class ViewerReturnMemory(
          * [onRequest] is host wiring, not state: it is rebuilt with the entry on restore, while the
          * settled id itself rides in the saved bundle.
          */
-        fun saver(openedId: Long, onRequest: (Long) -> Unit): Saver<ViewerReturnMemory, Long> =
+        fun saver(openedId: Long, onRequest: (Long, Boolean) -> Unit): Saver<ViewerReturnMemory, Long> =
             Saver(
                 save = { it.settledId ?: NO_SETTLE },
                 restore = { saved ->

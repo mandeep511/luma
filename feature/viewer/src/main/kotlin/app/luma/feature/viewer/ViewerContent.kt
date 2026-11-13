@@ -187,7 +187,7 @@ fun ViewerContent(
      * The close animation is starting (before the canvas fades). The host uses it to put the grid
      * it is covering into its final position, so the return never shows a jump.
      */
-    onCloseStarted: () -> Unit = {},
+    onCloseStarted: (moveGrid: Boolean) -> Unit = {},
     startWithDetails: Boolean = false,
     animateOpen: Boolean = true,
     detailsActions: DetailsActions = DetailsActions.None,
@@ -255,7 +255,7 @@ fun ViewerContent(
         hole.clear()
         currentBack?.invoke()
     }
-    motion.onClosing = { currentCloseStarted() }
+    motion.onClosing = { moveGrid -> currentCloseStarted(moveGrid) }
     motion.onArmedChanged = { armed ->
         if (armed) haptics.perform(view, LumaHapticEvent.ScrubEnter)
     }
@@ -396,7 +396,12 @@ fun ViewerContent(
         // grid with the reveal margin: a flight to a stale rect would land on the wrong row.
         val target = landingTarget(item)
         prepareHole(item, target)
-        motion.close(fit = fit, zoom = zooms[item.id.value], target = target)
+        motion.close(
+            fit = fit,
+            zoom = zooms[item.id.value],
+            target = target,
+            moveGrid = target == null,
+        )
     }
 
     PredictiveBackHandler(enabled = onBack != null && motion.phase != ViewerPhase.Closing) { events

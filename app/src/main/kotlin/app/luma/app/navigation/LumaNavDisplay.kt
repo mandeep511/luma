@@ -666,32 +666,22 @@ fun LumaNavDisplay(
                         entry<ViewerRoute>(metadata = mapOf(VIEWER_OVERLAY to true)) { key ->
                             // One memory per viewer entry: the entry's saveable state is keyed by
                             // the entry, so two stacked viewers cannot share a settled photo.
-                            val requestReturn: (Long) -> Unit =
+                            val requestReturn: (Long, Boolean) -> Unit =
                                 remember(backStack, key.mediaId) {
-                                    { settled ->
-                                        // With the All grid composed under the viewer, the settle-only
-                                        // follow has already put that tile at its final resting
-                                        // position (reveal margin included), and the close flight
-                                        // reads it. Scrolling again at close would invalidate the
-                                        // rect the flight is aiming at, so the return request is
-                                        // only for the fallback with no grid handle (a fade).
+                                    { settled, moveGrid ->
+                                        // The viewer decides whether it can fly (the settled tile
+                                        // is at the reveal line or is the opened photo). If it
+                                        // fades, the grid is positioned underneath; if it flies,
+                                        // moving the grid would invalidate the flight target.
                                         val underAll =
                                             backStack.size >= 2 &&
                                                 backStack[backStack.lastIndex - 1] is AllRoute
                                         if (underAll) {
-                                            // The viewer flies only when the tile is already at
-                                            // its reveal line (or is the opened photo). In every
-                                            // other case it fades and this request scrolls the
-                                            // grid underneath: one deterministic landing, no stale
-                                            // flight target and no blank/half-scrolled result.
-                                            val atRest =
-                                                settled == key.mediaId ||
-                                                    firstGrid?.isAtRest(settled) == true
                                             viewerReturn =
                                                 ViewerReturnRequest(
                                                     key.mediaId,
                                                     settled,
-                                                    moveGrid = !atRest,
+                                                    moveGrid = moveGrid,
                                                 )
                                         }
                                     }
