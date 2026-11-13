@@ -99,7 +99,12 @@ class MlIndexingStatusSource(
             else understandingEnabled
         }
         val coverage = enabled.map { (space, p) ->
-            SpaceCoverage(space, (p?.done ?: 0).coerceAtMost(total), p?.total ?: total)
+            SpaceCoverage(
+                space,
+                (p?.done ?: 0).coerceAtMost(total),
+                p?.total ?: total,
+                p?.modelMissing,
+            )
         }
         val understood = if (coverage.isEmpty()) 0 else coverage.minOf { it.done }
         val percent =

@@ -10,6 +10,7 @@ import app.luma.core.ml.api.ImageVectorPage
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
+import app.luma.core.ml.api.ModelPresence
 import app.luma.core.ml.api.Priority
 import app.luma.core.ml.api.SupersessionKey
 import app.luma.core.ml.models.ModelCatalog
@@ -302,7 +303,20 @@ open class CoreMlGateway(
     override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
 
     override fun coverage(space: IndexSpace): Flow<SpaceProgress> =
-        ml.coverage(space).map { SpaceProgress(it.done, it.total) }.distinctUntilChanged()
+        ml.coverage(space)
+            .map {
+                SpaceProgress(
+                    done = it.done,
+                    total = it.total,
+                    modelMissing =
+                        when (it.model) {
+                            ModelPresence.Missing -> true
+                            ModelPresence.OnDisk -> false
+                            ModelPresence.Unknown -> null
+                        },
+                )
+            }
+            .distinctUntilChanged()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun imageVectorUpdates(): Flow<List<VectorUpdate>> = kotlinx.coroutines.flow.flow {

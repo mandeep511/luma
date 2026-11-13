@@ -5,6 +5,7 @@ import app.luma.core.model.Face
 import app.luma.core.model.FaceCluster
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FaceId
+import app.luma.core.model.FaceLearning
 import app.luma.core.model.FaceReviewCandidate
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
@@ -54,6 +55,12 @@ interface PeopleRepository {
 
     /** Keyset page of a person's photos, newest first. */
     suspend fun mediaPage(person: PersonId, after: TimelineItem?, limit: Int): List<TimelineItem>
+
+    /**
+     * Faces detected vs faces that can be grouped (have an identity vector, or are user tags), as
+     * real catalog counts. Observes the face table, so a running pass updates it.
+     */
+    fun observeFaceLearning(): Flow<FaceLearning>
 
     suspend fun rename(person: PersonId, name: String?): Outcome<UndoToken>
 

@@ -28,6 +28,7 @@ import app.luma.core.model.FaceCluster
 import app.luma.core.model.FaceClusterId
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FaceId
+import app.luma.core.model.FaceLearning
 import app.luma.core.model.FaceQuality
 import app.luma.core.model.FaceReviewCandidate
 import app.luma.core.model.MediaId
@@ -135,6 +136,12 @@ class CatalogPeopleRepository(
 
     override fun observeMe(): Flow<Person?> =
         gated<Person?>(null) { dao.observeMe().map { it?.toModel() } }.flowOn(io)
+
+    override fun observeFaceLearning(): Flow<FaceLearning> =
+        gated(FaceLearning(0, 0)) {
+                dao.observeFaceLearning().map { FaceLearning(it.detected, it.learned) }
+            }
+            .flowOn(io)
 
     override fun observeFacesIn(mediaId: MediaId): Flow<List<Face>> =
         gated(emptyList<Face>()) {

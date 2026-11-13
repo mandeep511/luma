@@ -27,6 +27,14 @@ data class PersonRow(
     @ColumnInfo(name = "pending_review") val pendingReview: Int,
 )
 
+/** Two-stage face pipeline counts: faces the detector found, and how many can be grouped. */
+data class FaceLearningRow(
+    /** Real observations excluding "Not a face" (assignment 5). */
+    val detected: Int,
+    /** Observations with an identity vector, plus manual tags (assignment 3), which need none. */
+    val learned: Int,
+)
+
 /** A review candidate: the face plus the cell fields of its photo. */
 data class ReviewRow(
     val id: Long,
@@ -65,6 +73,19 @@ interface PeopleDao {
     fun observePeople(includeHidden: Boolean): Flow<List<PersonRow>>
 
     @Query("$PERSON_SELECT WHERE p.id = :id") fun observePerson(id: Long): Flow<PersonRow?>
+
+    /**
+     * Faces found vs faces with an identity vector, for the People screen's two-stage status. One
+     * aggregate over the same table the person pages page; no estimation. "Not a face" is
+     * assignment 5 and manual tags are assignment 3 (see `FaceAssignment` ordinals).
+     */
+    @Query(
+        """SELECT COUNT(*) AS detected,
+                  IFNULL(SUM(CASE WHEN embedding IS NOT NULL OR assignment = 3 THEN 1 ELSE 0 END), 0)
+                      AS learned
+           FROM faces WHERE assignment != 5"""
+    )
+    fun observeFaceLearning(): Flow<FaceLearningRow>
 
     @Query("$PERSON_SELECT WHERE p.is_me = 1 LIMIT 1") fun observeMe(): Flow<PersonRow?>
 

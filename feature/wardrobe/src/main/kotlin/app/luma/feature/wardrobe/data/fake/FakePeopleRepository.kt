@@ -7,6 +7,7 @@ import app.luma.core.model.Face
 import app.luma.core.model.FaceCluster
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.FaceId
+import app.luma.core.model.FaceLearning
 import app.luma.core.model.FaceReviewCandidate
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
@@ -50,6 +51,9 @@ class FakePeopleRepository(
 
     override fun observeMe(): Flow<Person?> =
         observePeople(true).map { list -> list.firstOrNull { it.isMe } }.distinctUntilChanged()
+
+    override fun observeFaceLearning(): Flow<FaceLearning> =
+        flowOf(FaceLearning(detected = 0, learned = 0))
 
     override fun observeFacesIn(mediaId: MediaId): Flow<List<Face>> = flowOf(emptyList())
 

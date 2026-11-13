@@ -50,6 +50,11 @@ enum class LumaProgressTone {
     Learning,
     /** `accent`: downloads, sync, loading. */
     Acquiring,
+    /**
+     * The stage is held (waiting for a charger/battery/headroom/space, or paused). The ring still
+     * shows the real position, but muted so it never reads as work in progress.
+     */
+    Held,
 }
 
 /** Leading mark of a [LumaStatusLine]. */
@@ -212,6 +217,8 @@ private fun LumaProgressTone.color(colors: LumaColors) =
     when (this) {
         LumaProgressTone.Learning -> colors.success
         LumaProgressTone.Acquiring -> colors.accent
+        // Muted, not success: a held stage has a position but is not moving.
+        LumaProgressTone.Held -> colors.contentSecondary
     }
 
 @Composable

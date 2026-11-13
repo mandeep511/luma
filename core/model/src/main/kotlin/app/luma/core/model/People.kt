@@ -17,6 +17,19 @@ public data class FaceQuality(
     val occluded: Boolean,
 )
 
+/**
+ * Faces in the catalog, split by the two face-pipeline stages the People screen reports: [detected]
+ * is every real face observation the detector found, [learned] is the subset that has an identity
+ * vector (or was tagged by the user, which needs none) and can therefore be grouped.
+ *
+ * Real catalog counts, never estimates. A manual tag counts as learned because its identity is
+ * user-provided; "not a face" observations are excluded from both.
+ */
+public data class FaceLearning(val detected: Int, val learned: Int) {
+    public val complete: Boolean
+        get() = detected <= 0 || learned >= detected
+}
+
 /** How a face came to belong (or not) to a person. User decisions always win over clustering. */
 public enum class FaceAssignment {
     /** Unassigned observation. */

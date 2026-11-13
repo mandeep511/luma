@@ -142,7 +142,15 @@ sealed interface Embedding {
     data class Unavailable(val reason: SearchUnavailable) : Embedding
 }
 
-data class SpaceProgress(val done: Int, val total: Int)
+data class SpaceProgress(
+    val done: Int,
+    val total: Int,
+    /**
+     * True when the space's model is verifiably absent, false when it is on disk, null when the
+     * runtime has not proven either way (never treated as missing).
+     */
+    val modelMissing: Boolean? = null,
+)
 
 data class RuntimeSnapshot(
     val phase: IndexingPhase,

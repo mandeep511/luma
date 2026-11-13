@@ -16,7 +16,16 @@ public enum class IndexSpace {
     Garments,
 }
 
-public data class SpaceCoverage(val space: IndexSpace, val done: Int, val total: Int) {
+public data class SpaceCoverage(
+    val space: IndexSpace,
+    val done: Int,
+    val total: Int,
+    /**
+     * The space's model is verifiably absent (not downloaded/verified). `null` when the runtime has
+     * not answered yet or cannot prove either way.
+     */
+    val modelMissing: Boolean? = null,
+) {
     public val complete: Boolean
         get() = done >= total
 }
