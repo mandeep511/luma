@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.WaitReason
@@ -14,6 +15,7 @@ import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.people.data.FaceIndexProgress
 import app.luma.feature.people.model.PeopleStage
 import app.luma.feature.people.model.PeopleWait
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,7 +56,8 @@ class PeopleStatusLineTest {
     }
 
     @Test
-    fun aPausedPassSaysPausedAndOffersResume() {
+    fun aPausedPassSaysPausedAndResumeClearsIt() {
+        var resumed = false
         show(
             FaceIndexProgress(23_057, 23_057, phase = IndexingPhase.Paused),
             PeopleStage.Learning(
@@ -62,10 +65,12 @@ class PeopleStatusLineTest {
                 8_957,
                 wait = PeopleWait.Paused,
             ),
+            onResume = { resumed = true },
         )
 
         rule.onNodeWithText("Face learning paused", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Resume").assertIsDisplayed()
+        rule.onNodeWithText("Resume").assertIsDisplayed().performClick()
+        rule.runOnIdle { assertTrue("the inline Resume must call the host", resumed) }
     }
 
     @Test
@@ -88,7 +93,11 @@ class PeopleStatusLineTest {
         rule.onNodeWithText("5,703 of 8,957 faces", substring = true).assertIsDisplayed()
     }
 
-    private fun show(progress: FaceIndexProgress, stage: PeopleStage) {
+    private fun show(
+        progress: FaceIndexProgress,
+        stage: PeopleStage,
+        onResume: () -> Unit = {},
+    ) {
         val progressState = mutableStateOf(progress)
         val stageState = mutableStateOf(stage)
         rule.setContent {
@@ -100,7 +109,7 @@ class PeopleStatusLineTest {
                         progressState,
                         stageState,
                         onPause = {},
-                        onResume = {},
+                        onResume = onResume,
                     )
                 }
             }
