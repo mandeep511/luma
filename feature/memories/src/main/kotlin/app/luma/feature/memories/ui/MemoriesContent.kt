@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -60,6 +61,7 @@ internal fun MemoriesContent(
     modifier: Modifier = Modifier,
     onOpenReminders: (Boolean) -> Unit = {},
     onOpenPeople: (() -> Unit)? = null,
+    notice: Boolean = false,
 ) {
     val snackbar = remember { LumaSnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -78,6 +80,7 @@ internal fun MemoriesContent(
     var settings by remember { mutableStateOf(false) }
     var how by remember { mutableStateOf(false) }
     var sheetCard by remember { mutableStateOf<MemoryCardCopy?>(null) }
+    var showNotice by rememberSaveable(notice) { mutableStateOf(notice) }
 
     LumaChildScaffold(
         title = "Memories",
@@ -125,53 +128,65 @@ internal fun MemoriesContent(
             }
         },
     ) {
-        when (state) {
-            is MemoriesPageState.Loading -> LoadingBody(state.forDate)
-            is MemoriesPageState.Ready ->
-                MemoryList(
-                    cards = state.cards,
-                    refreshing = state.refreshing,
-                    thumbnails = thumbnails,
-                    controller = controller,
-                    onOpenStory = onOpenStory,
-                    onOpenPerson = onOpenPerson,
-                    onMore = { sheetCard = it },
-                    onHow = { how = true },
-                    onOpenAll = onOpenAll,
-                )
-            MemoriesPageState.EmptyToday ->
-                StateBody(
-                    kind = LumaStateKind.Empty,
-                    title = "Nothing from today, yet.",
-                    body =
-                        "Photos from earlier years appear here on their date. " +
-                            "Today's photos will be here next year.",
-                    primary = "Open All" to onOpenAll,
-                    secondary = "How memories work" to { how = true },
-                )
-            MemoriesPageState.Disabled ->
-                StateBody(
-                    kind = LumaStateKind.Empty,
-                    title = "On this day is off.",
-                    body = "You can turn it back on any time.",
-                    primary =
-                        "Turn on On this day" to
-                            {
-                                controller.setTypeEnabled(
-                                    app.luma.core.model.MemoryType.OnThisDay,
-                                    true,
-                                )
-                            },
-                    secondary = "Memories settings" to { settings = true },
-                )
-            MemoriesPageState.Failed ->
-                StateBody(
-                    kind = LumaStateKind.Error,
-                    title = "Gallery couldn't read your memories just now.",
-                    body = "Your photos are unchanged. Dates and folders still work.",
-                    primary = "Try again" to controller::refresh,
-                    secondary = "How memories work" to { how = true },
-                )
+        if (showNotice) {
+            StateBody(
+                kind = LumaStateKind.Empty,
+                title = "This memory isn't here now.",
+                body =
+                    "It may have been hidden, or its photos moved. " +
+                        "Other memories are in Memories.",
+                primary = "Open Memories" to { showNotice = false },
+                secondary = "Open All" to onOpenAll,
+            )
+        } else {
+            when (state) {
+                is MemoriesPageState.Loading -> LoadingBody(state.forDate)
+                is MemoriesPageState.Ready ->
+                    MemoryList(
+                        cards = state.cards,
+                        refreshing = state.refreshing,
+                        thumbnails = thumbnails,
+                        controller = controller,
+                        onOpenStory = onOpenStory,
+                        onOpenPerson = onOpenPerson,
+                        onMore = { sheetCard = it },
+                        onHow = { how = true },
+                        onOpenAll = onOpenAll,
+                    )
+                MemoriesPageState.EmptyToday ->
+                    StateBody(
+                        kind = LumaStateKind.Empty,
+                        title = "Nothing from today, yet.",
+                        body =
+                            "Photos from earlier years appear here on their date. " +
+                                "Today's photos will be here next year.",
+                        primary = "Open All" to onOpenAll,
+                        secondary = "How memories work" to { how = true },
+                    )
+                MemoriesPageState.Disabled ->
+                    StateBody(
+                        kind = LumaStateKind.Empty,
+                        title = "On this day is off.",
+                        body = "You can turn it back on any time.",
+                        primary =
+                            "Turn on On this day" to
+                                {
+                                    controller.setTypeEnabled(
+                                        app.luma.core.model.MemoryType.OnThisDay,
+                                        true,
+                                    )
+                                },
+                        secondary = "Memories settings" to { settings = true },
+                    )
+                MemoriesPageState.Failed ->
+                    StateBody(
+                        kind = LumaStateKind.Error,
+                        title = "Gallery couldn't read your memories just now.",
+                        body = "Your photos are unchanged. Dates and folders still work.",
+                        primary = "Try again" to controller::refresh,
+                        secondary = "How memories work" to { how = true },
+                    )
+            }
         }
     }
 }

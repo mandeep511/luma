@@ -97,7 +97,10 @@ import app.luma.feature.folders.RecentlyDeletedScreen
 import app.luma.feature.folders.SourcesRoute
 import app.luma.feature.folders.SourcesScreen
 import app.luma.feature.memories.AllMemoriesLine
+import app.luma.feature.memories.MemoriesDeepLinks
 import app.luma.feature.memories.MemoriesExploreCard
+import app.luma.feature.memories.MemoriesLink
+import app.luma.feature.memories.MemoriesLinkTarget
 import app.luma.feature.memories.MemoriesPersonRoute
 import app.luma.feature.memories.MemoriesPersonScreen
 import app.luma.feature.memories.MemoriesRoute
@@ -283,6 +286,8 @@ fun LumaNavDisplay(
     fixtures: LibrarySync? = null,
     destination: String? = null,
     onDestinationConsumed: () -> Unit = {},
+    memoriesLink: MemoriesLink? = null,
+    onMemoriesLinkConsumed: () -> Unit = {},
 ) {
     val backStack = rememberNavBackStack(AllRoute)
     LaunchedEffect(destination) {
@@ -295,18 +300,35 @@ fun LumaNavDisplay(
                 onDestinationConsumed()
             }
             destination == "memories" -> {
-                if (backStack.lastOrNull() !is MemoriesRoute) backStack.add(MemoriesRoute)
+                if (backStack.lastOrNull() !is MemoriesRoute) backStack.add(MemoriesRoute())
                 onDestinationConsumed()
             }
             destination?.startsWith("memories:") == true -> {
                 val storyId = destination.substringAfter(':')
-                if (backStack.lastOrNull() !is MemoriesRoute) backStack.add(MemoriesRoute)
+                if (backStack.lastOrNull() !is MemoriesRoute) backStack.add(MemoriesRoute())
                 backStack.add(MemoriesStoryRoute(storyId))
                 onDestinationConsumed()
             }
         }
     }
     val context = LocalContext.current
+    LaunchedEffect(memoriesLink) {
+        val link = memoriesLink ?: return@LaunchedEffect
+        val repository =
+            (context.applicationContext as? LumaApplication)?.graph?.memoriesRepository
+                ?: return@LaunchedEffect
+        val target = MemoriesDeepLinks.resolve(link, repository)
+        val routes = MemoriesDeepLinks.routesFor(target)
+        val pageOnTop = backStack.lastOrNull() is MemoriesRoute
+        when {
+            target == MemoriesLinkTarget.Page && pageOnTop -> Unit
+            target == MemoriesLinkTarget.Neutral && pageOnTop ->
+                backStack[backStack.lastIndex] = MemoriesRoute(notice = true)
+            pageOnTop -> backStack.addAll(routes.drop(1))
+            else -> backStack.addAll(routes)
+        }
+        onMemoriesLinkConsumed()
+    }
     val hang = remember { FrameHangController() }
     var firstGrid by remember { mutableStateOf<AllFirstGrid?>(null) }
     // The All grid's selection lives here so the viewer above it can read and toggle the same
@@ -691,13 +713,14 @@ fun LumaNavDisplay(
                                     }
                                 },
                                 memoriesCard = {
-                                    MemoriesExploreCard(onOpen = { backStack.add(MemoriesRoute) })
+                                    MemoriesExploreCard(onOpen = { backStack.add(MemoriesRoute()) })
                                 },
                             )
                         }
-                        entry<MemoriesRoute> {
+                        entry<MemoriesRoute> { key ->
                             MemoriesScreen(
                                 onBack = back,
+                                notice = key.notice,
                                 onOpenStory = { id, bounds ->
                                     backStack.add(
                                         MemoriesStoryRoute(

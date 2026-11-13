@@ -145,6 +145,25 @@ class MemoriesScreenshotTest {
     }
 
     @Composable
+    private fun Notice() {
+        val scope = rememberCoroutineScope()
+        val repo = remember { FakeMemoriesRepository() }
+        val controller =
+            remember(repo) {
+                MemoriesController(repo, MutableStateFlow(true), {}, scope).apply { start() }
+            }
+        MemoriesContent(
+            controller = controller,
+            thumbnails = pipeline,
+            onBack = {},
+            onOpenStory = { _, _ -> },
+            onOpenPerson = {},
+            onOpenAll = {},
+            notice = true,
+        )
+    }
+
+    @Composable
     private fun Settings() {
         val scope = rememberCoroutineScope()
         val repo = remember { FakeMemoriesRepository() }
@@ -184,6 +203,12 @@ class MemoriesScreenshotTest {
     fun settings() {
         val snap = Snapshotter(rule)
         for ((dark, theme) in Themes) snap.screen("memories/settings_$theme", dark) { Settings() }
+    }
+
+    @Test
+    fun neutralNotice() {
+        val snap = Snapshotter(rule)
+        for ((dark, theme) in Themes) snap.screen("memories/neutral_$theme", dark) { Notice() }
     }
 
     @Test

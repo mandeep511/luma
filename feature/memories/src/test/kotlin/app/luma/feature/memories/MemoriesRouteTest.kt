@@ -26,6 +26,6 @@ class MemoriesRouteTest {
 
     @Test
     fun pageRoute_isItsOwnTask() {
-        assertTrue(MemoriesRoute != MemoriesStoryRoute("x"))
+        assertTrue(MemoriesRoute() != MemoriesStoryRoute("x"))
     }
 }

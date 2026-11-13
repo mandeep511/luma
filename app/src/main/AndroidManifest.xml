@@ -42,6 +42,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gallery" android:host="memories" />
+            </intent-filter>
         </activity>
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -50,13 +56,6 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/reference_paths" />
         </provider>
-        <receiver
-            android:name=".memories.MemoriesNotificationReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="app.luma.memories.OPEN" />
-            </intent-filter>
-        </receiver>
         <receiver
             android:name=".memories.MemoriesWidgetProvider"
             android:exported="false">

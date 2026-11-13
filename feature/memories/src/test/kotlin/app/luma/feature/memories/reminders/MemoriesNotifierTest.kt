@@ -84,6 +84,11 @@ class MemoriesNotifierTest {
         assertNotNull(notification.publicVersion)
         val text = notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
         assertTrue(text.contains("photos"))
+        val saved = shadowOf(notification.contentIntent).savedIntent
+        assertEquals(
+            "gallery://memories/story/on_this_day%3A2026-11-14",
+            saved.data.toString(),
+        )
     }
 
     @Test

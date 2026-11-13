@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import app.luma.core.data.api.MemoriesRepository
 import app.luma.core.model.MemoriesState
@@ -31,13 +32,12 @@ import kotlinx.coroutines.flow.first
  */
 object MemoriesNotifier {
     const val CHANNEL_ID: String = "memories"
-    const val ACTION_OPEN_MEMORY: String = "app.luma.memories.OPEN"
-    const val EXTRA_STORY_ID: String = "app.luma.memories.story_id"
 
     private const val QUIET_FROM_HOUR = 9
     private const val QUIET_TO_HOUR = 20
     private const val WEEK_MILLIS = 7L * 24 * 60 * 60 * 1000
     private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+    private const val MEMORIES_URI = "gallery://memories/story/"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -102,12 +102,15 @@ object MemoriesNotifier {
         val count = ready.card.itemCount
         val text = if (count == 1) "1 photo from $date." else "$count photos from $date."
         val open =
-            PendingIntent.getBroadcast(
+            PendingIntent.getActivity(
                 context,
                 0,
-                Intent(ACTION_OPEN_MEMORY)
+                Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse(MEMORIES_URI + Uri.encode(ready.card.id.value)),
+                    )
                     .setPackage(context.packageName)
-                    .putExtra(EXTRA_STORY_ID, ready.card.id.value),
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val publicVersion =

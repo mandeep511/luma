@@ -123,8 +123,10 @@ The surface is its own feature module, not part of `feature:search`: Search owns
 Host wiring:
 - Explore receives `MemoriesExploreCard` as a slot (`memoriesCard`) from `:app`; Explore never imports the feature. The card shows up to three covers and the reason or an honest "No memories yet".
 - All receives `AllMemoriesLine` as the `memoriesLine` slot inside its scrolling title item. It appears only for an exact On this day story and only while the stored toggle is on; a tap opens that story directly, with no source rect.
-- A notification tap arrives as `EXTRA_DESTINATION = "memories:<storyId>"`; `:app` opens the page and the story. The app receiver re-resolves at tap time and opens the neutral page if the story is no longer ready.
-- The All line opens the story without an origin, so the plate fades in place. A card passes its root bounds in the route, so the plate flies from the card.
+- `MainActivity` owns the manifest filters for `gallery://memories` (page), `gallery://memories/story/{storyId}` and `gallery://memories/person/{personId}`. It parses the URI into a `MemoriesLink` and hands it to `:app`, which resolves before pushing any route.
+- `MemoriesDeepLinks` is the one parser/resolver for deep links, notification taps and widget taps. It returns ready/neutral; suppressed, expired and missing all produce the neutral page notice with no title, reason or name. `routesFor` puts a story or person above the page so Back lands on the page.
+- A notification tap is a `gallery://memories/story/{storyId}` `PendingIntent`, so it uses exactly the same resolver as an external link. A widget tap opens the page.
+- The old `EXTRA_DESTINATION = "memories:<storyId>"` route remains accepted for compatibility, but the notifier no longer uses it.
 
 ## 11. UI contract
 
@@ -162,6 +164,6 @@ The UI is written against the engine types, so a provider that lands later rende
 
 ## 14. Testing
 
-- Unit: copy/kicker/meta, state mapping, resume, controller edits/undo, route origin/start item, notification opt-in/quiet hours/weekly cap/channel privacy.
+- Unit: copy/kicker/meta, state mapping, resume, controller edits/undo, route origin/start item, notification opt-in/quiet hours/weekly cap/channel privacy, deep-link parse/resolve (page, story, person, suppressed/expired/missing → neutral), and notification-tap resolver reuse.
 - Robolectric/Compose: page/story/person states, TalkBack semantics, settings rows, light/dark goldens in `feature/memories/src/test/snapshots/memories/`.
 - Device: not run in this worktree; no install on the owner's phone. Performance claims wait for a benchmark build on a physical device.

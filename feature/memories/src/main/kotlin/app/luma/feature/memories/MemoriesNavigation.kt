@@ -12,8 +12,11 @@ import app.luma.feature.memories.ui.MemoriesStoryContent
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.serialization.Serializable
 
-/** The finite reading list. A child task above Explore, never a fourth root. */
-@Serializable data object MemoriesRoute : NavKey
+/**
+ * The finite reading list. A child task above Explore, never a fourth root. [notice] is a deep link
+ * that could not resolve to a ready story; the page shows the neutral copy, not a title.
+ */
+@Serializable data class MemoriesRoute(val notice: Boolean = false) : NavKey
 
 /** A person's chronology: one representative photo per year, not a pager of every photo. */
 @Serializable data class MemoriesPersonRoute(val storyId: String) : NavKey
@@ -49,6 +52,7 @@ fun MemoriesScreen(
     onOpenPerson: (MemoryId) -> Unit,
     onOpenAll: () -> Unit,
     modifier: Modifier = Modifier,
+    notice: Boolean = false,
     onOpenReminders: (Boolean) -> Unit = {},
     onOpenPeople: (() -> Unit)? = null,
     viewModel: MemoriesViewModel = metroViewModel(),
@@ -64,6 +68,7 @@ fun MemoriesScreen(
         onOpenAll = onOpenAll,
         onOpenReminders = onOpenReminders,
         onOpenPeople = onOpenPeople,
+        notice = notice,
         modifier = modifier,
     )
 }

@@ -22,12 +22,15 @@ import app.luma.core.ml.work.IndexScheduler
 import app.luma.core.model.IndexSpace
 import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.memories.MemoriesDeepLinks
+import app.luma.feature.memories.MemoriesLink
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import kotlinx.coroutines.launch
 
 /** Single activity. Edge-to-edge; predictive back is enabled in the manifest. */
 class MainActivity : ComponentActivity() {
     private val notificationDestination = mutableStateOf<String?>(null)
+    private val memoriesLink = mutableStateOf<MemoriesLink?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -36,6 +39,7 @@ class MainActivity : ComponentActivity() {
         DebugHooks.onActivityCreate(this)
 
         notificationDestination.value = intent.getStringExtra(IndexScheduler.EXTRA_DESTINATION)
+        memoriesLink.value = MemoriesDeepLinks.parse(intent.dataString)
         val graph = (application as LumaApplication).graph
         if (savedInstanceState == null && FixtureHooks.enabled) {
             // Benchmarks and manual testing: `adb shell am start ... --ei luma.seedSynthetic
@@ -64,6 +68,8 @@ class MainActivity : ComponentActivity() {
                             fixtures = if (FixtureHooks.enabled) graph.librarySync else null,
                             destination = notificationDestination.value,
                             onDestinationConsumed = { notificationDestination.value = null },
+                            memoriesLink = memoriesLink.value,
+                            onMemoriesLinkConsumed = { memoriesLink.value = null },
                         )
                     }
                 }
@@ -75,6 +81,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         notificationDestination.value = intent.getStringExtra(IndexScheduler.EXTRA_DESTINATION)
+        memoriesLink.value = MemoriesDeepLinks.parse(intent.dataString)
     }
 
     /**
@@ -86,10 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         val app = application as LumaApplication
-        val understanding =
-            app.graph.settingsStore
-                .observe(SettingKeys.AiUnderstandEnabled)
-                .value
+        val understanding = app.graph.settingsStore.observe(SettingKeys.AiUnderstandEnabled).value
         if (understanding) {
             // Only hold a foreground service while there is actually work left; otherwise the
             // quiet progress notification would outlive the index.
