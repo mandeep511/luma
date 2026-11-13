@@ -36,6 +36,8 @@ interface AppGraph : ViewModelGraph {
 
     val librarySync: LibrarySync
 
+    val memoriesRepository: app.luma.core.data.api.MemoriesRepository
+
     val thumbnailPipeline: ThumbnailPipeline
 
     /**

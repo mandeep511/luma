@@ -50,6 +50,7 @@ include(
     ":feature:diagnostics",
     ":feature:editor",
     ":feature:folders",
+    ":feature:memories",
     ":feature:people",
     ":feature:onboarding",
     ":feature:search",

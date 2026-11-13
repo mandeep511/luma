@@ -213,6 +213,13 @@ public data class MemoryCard(
     val subtitle: String?,
     val ranking: Int,
     val coverMediaId: MediaId?,
+    /**
+     * Cover file details, resolved with the same policy gate as the cover id. Optional so a card
+     * can be described without a story read; the page binds the cover from one snapshot.
+     */
+    val coverUri: String? = null,
+    val coverRevision: Long = 0,
+    val coverRotationDegrees: Int = 0,
     val coverMode: MemoryCoverMode,
     val itemCount: Int,
     val seenCount: Int,
@@ -232,6 +239,11 @@ public data class MemoryCard(
     val theme: MemoryThemeInfo? = null,
     /** Full basis size when [itemCount] is a bounded sample (trip/place/theme). */
     val totalItemCount: Int? = null,
+    /**
+     * Distinct capture years among the post-policy members, newest first. Empty when unknown. A
+     * card title may name one year; this is what a multi-year card states honestly.
+     */
+    val years: List<Int> = emptyList(),
 )
 
 /** A card plus its ordered, policy-filtered members. */

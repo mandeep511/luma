@@ -2,24 +2,24 @@
 
 Ranked by user value per unit of data risk, not by what is easy to build. A feature moves up only when its basis is already trustworthy. Every row links to the research mechanics; this page does not restate them.
 
-Phase key: **First slice** is the first shippable slice; **P1** completes the section; **P2** needs a model, a surface or a seasonal window.
+Phase key: **Now** is built in this section; **P1** extends it with a provider or surface already designed; **P2** needs a qualified model, experiment or seasonal window. Nothing is faked while it waits.
 
 ## Ranked catalogue
 
 | # | Feature | What the user gets | Data dependency | Phase |
 |---|---|---|---|---|
-| 1 | **On this day** | The same date in an earlier year, with the photos from it | Capture-local day (`day_taken`, `date_source`), eligibility, one story per day | First slice |
-| 2 | **Person over the years** | One quiet chronology of a named person across years | Face clusters, user names and corrections, per-year confidence | P1 |
-| 3 | **Weekend, month and year recaps** | The weekend just had, a month closing, a year in one place | Day buckets, self-validating windows, ≥3 members | P1 |
+| 1 | **On this day** | The same date in an earlier year, with the photos from it | Capture-local day (`day_taken`, `date_source`), eligibility, one story per day | Now |
+| 2 | **Person over the years** | One quiet chronology of a named person across years | Face clusters, user names and corrections, per-year confidence | Now |
+| 3 | **Weekend, month and year recaps** | The weekend just had, a month closing, a year in one place | Day buckets, self-validating windows, ≥3 members | Now |
 | 4 | **Places and trips** | A place you return to; the shape of a few days away | EXIF coordinates, offline gazetteer (`place_name`), time gap and coarse distance | P1 |
 | 5 | **Then and now** | Two years of one place, compared by hand | Resolved place name, two eligible years, optional coordinates | P1 |
 | 6 | **Annual recap** | A year made finite: counts you can check | Dated media, coverage, named people and places | P2 |
 | 7 | **Themed memories** | A recurring pleasure you never labelled | Image labels or embeddings, a memories-only safety verdict, closed vocabulary | P2 |
-| 8 | **Similar shots / best shot** | Four frames of one moment; choose the one that holds it | Burst relation, bounded decode, semantic edges kept separate | P2 |
+| 8 | **Similar shots / best shot** | Four frames of one moment; choose the one that holds it | Burst relation, bounded decode, semantic edges kept separate | P1 |
 | 9 | **Pets** | The same animal, different years | Pet detector and pet clusters; a user-given name | P2 |
 | 10 | **Two-person moments** | The two of you, across years | "This is me", one named person, both eligible | P2 |
-| 11 | **Home-screen widget** | One memory on the home screen, not a slot machine | A selected story, daily refresh | P2 |
-| 12 | **Notifications** | One quiet reminder, then silence | Opt-in, quiet hours, one candidate, re-check at tap | P2 |
+| 11 | **Home-screen widget** | One memory on the home screen, not a slot machine | A selected story, daily refresh | Now |
+| 12 | **Notifications** | One quiet reminder, then silence | Opt-in, quiet hours, one candidate, re-check at tap | Now |
 
 ---
 
@@ -29,7 +29,7 @@ Phase key: **First slice** is the first shippable slice; **P1** completes the se
 
 **Card.** Hero. Kicker "On this day", title "14 November 2021", meta "3 photos · Goa". One card per calendar day, deterministic tie-break; no "nearby date" filler.
 
-**Depends on.** Capture-local day stored at ingest, never recomputed from the current zone. A photo with no capture date never appears. Feb 29 matches Feb 29 only; a nearby 28 February/1 March day is shown only as a labelled nearby state, never as an anniversary. Mechanics: [`on-this-day.md`](../../research/memories/features/on-this-day.md).
+**Depends on.** Capture-local day stored at ingest, never recomputed from the current zone. A photo with no capture date never appears. Feb 29 matches Feb 29 only; no 28 February substitution. Mechanics: [`on-this-day.md`](../../research/memories/features/on-this-day.md).
 
 **Empty.** "Nothing from today, yet." Body: "Photos from earlier years appear here on their date. Today's photos will be here next year."
 

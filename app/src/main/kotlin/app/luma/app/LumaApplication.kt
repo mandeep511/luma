@@ -18,6 +18,7 @@ import app.luma.core.common.traceSection
 import app.luma.core.telemetry_android.AndroidTelemetry
 import app.luma.core.telemetry_android.TelemetryOptions
 import dev.zacsweers.metro.createGraphFactory
+import kotlinx.coroutines.launch
 
 class LumaApplication : Application(), androidx.work.Configuration.Provider {
     override val workManagerConfiguration: androidx.work.Configuration
@@ -98,6 +99,16 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         searchSetup.start()
+        onboardingScope.launch {
+            val reminders =
+                app.luma.feature.memories.state.MemoriesReminderSettings(this@LumaApplication)
+            if (reminders.isEnabled()) {
+                app.luma.app.memories.MemoriesReminderScheduler.sync(
+                    this@LumaApplication,
+                    enabled = true,
+                )
+            }
+        }
         graph.thisIsMeSync.start()
         AndroidTelemetry.install(
             this,

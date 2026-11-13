@@ -243,6 +243,15 @@ interface MemoriesDao {
     @Query("SELECT * FROM memory_read_items WHERE story_id IN (:storyIds)")
     suspend fun readItemsFor(storyIds: List<String>): List<MemoryReadItemEntity>
 
+    /** "Clear what you've seen": read convenience only; photos and rules are untouched. */
+    @Query("DELETE FROM memory_read_items") suspend fun clearReadItems()
+
+    /** Reset rank-based resume along with read rows. */
+    @Query(
+        "UPDATE memory_story_state SET furthest_rank = -1, last_rank = -1, last_viewed_at_ms = NULL"
+    )
+    suspend fun clearStoryProgress()
+
     @Query("SELECT * FROM memory_story_state WHERE story_id = :storyId")
     suspend fun storyState(storyId: String): MemoryStoryStateEntity?
 

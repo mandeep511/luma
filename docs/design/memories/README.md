@@ -1,6 +1,6 @@
 # Memories
 
-Status: design proposal, 14 November 2026. The metadata-first memories engine and repository are implemented in :core:data/:core:database; the surfaces in this folder are not. This folder extends [`docs/spec.md`](../../spec.md); the spec wins every conflict. Research base: [`docs/research/memories/`](../../research/memories/README.md). Voice and states: [`empty-edge-states.md`](../empty-edge-states.md). Motion: [`motion.md`](../motion.md). Layout: [`adaptive-layouts.md`](../adaptive-layouts.md).
+Status: production scope, 14 November 2026. The metadata surface (page, story, person chronology, editing, settings, quiet reminder, widget) is implemented in `:feature:memories` and wired from `:app`; provider-dependent types remain behind their engine work. This folder extends [`docs/spec.md`](../../spec.md); the spec wins every conflict. Research base: [`docs/research/memories/`](../../research/memories/README.md). Voice and states: [`empty-edge-states.md`](../empty-edge-states.md). Motion: [`motion.md`](../motion.md). Layout: [`adaptive-layouts.md`](../adaptive-layouts.md).
 
 ## Why this exists
 
@@ -78,11 +78,11 @@ For the theme row, "Why this" reads "Grouped by what is in the photos", not "You
 | [`motion.md`](motion.md) | Only the transitions that carry meaning, on existing tokens |
 | [`copy.md`](copy.md) | Every string, and the words we do not use |
 | [`privacy.md`](privacy.md) | Hiding, cooldowns, lock screen, vault, what is never resurfaced |
-| [`first-slice.md`](first-slice.md) | The smallest slice, acceptance criteria, build order |
+| [`scope.md`](scope.md) | The production scope, acceptance criteria, build order |
 
 ## Limits of this design
 
 - The research recovered **mechanics, not ranking**. No formula, cooldown, threshold or taxonomy is claimed as parity with Google Photos or Snapchat.
 - Every number in this folder is a proposal to tune against real libraries and people, not a measurement.
-- Person stories use the existing consented, user-named people groups; without consent or names the section remains honest with date-led stories.
+- Person stories depend on the face model and on user corrections. Until those are trustworthy, the section is honest with date memories only.
 - Notifications are the one place this design amends an existing doc: [`notifications.md`](../notifications.md) §5.8 says memories are never posted. [`privacy.md`](privacy.md) proposes an opt-in, off-by-default exception. Until that is accepted, ship without memory notifications; the section is complete without them.

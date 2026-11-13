@@ -119,3 +119,62 @@ Call order for the home surface:
 9. Debug: `dump()` returns every candidate with its selection reason plus `render()`, which omits titles, names, coordinates and paths.
 
 `MemoryCard.approximateDate` must change the label (`Near this day`). `MemoryCard.geo` supplies trip/place coordinates, the stable block key and any existing place name; `stats` supplies annual counts/coverage; `theme` supplies the closed theme id, label and confidence; `totalItemCount` is the full basis when `itemCount` is a bounded sample. `itemCount`/`seenCount` are post-policy: do not recompute them from cached items.
+`MemoryCard.approximateDate` must change the label (`Near this day`), and `itemCount`/`seenCount` are already post-policy: do not recompute them from cached items. `ranking` and `subtitle` are ours and explainable, not a parity claim.
+
+## 10. UI module and routes (`:feature:memories`)
+
+The surface is its own feature module, not part of `feature:search`: Search owns finding, Memories owns rediscovery, and features may not depend on each other. `:app` owns the back stack and the cross-feature callbacks.
+
+| Route | Screen | Placement |
+|---|---|---|
+| `MemoriesRoute` | `MemoriesScreen` | Child task above Explore |
+| `MemoriesPersonRoute(storyId)` | `MemoriesPersonScreen` | Child task above the page; a chronology, not a pager |
+| `MemoriesStoryRoute(storyId, origin…, startAtItemId)` | `MemoriesStoryScreen` | Overlay above the page/person; the page stays composed |
+
+Host wiring:
+- Explore receives `MemoriesExploreCard` as a slot (`memoriesCard`) from `:app`; Explore never imports the feature. The card shows up to three covers and the reason or an honest "No memories yet".
+- All receives `AllMemoriesLine` as the `memoriesLine` slot inside its scrolling title item. It appears only for an exact On this day story and only while the stored toggle is on; a tap opens that story directly, with no source rect.
+- `MainActivity` owns the manifest filters for `gallery://memories` (page), `gallery://memories/story/{storyId}` and `gallery://memories/person/{personId}`. It parses the URI into a `MemoriesLink` and hands it to `:app`, which resolves before pushing any route.
+- `MemoriesDeepLinks` is the one parser/resolver for deep links, notification taps and widget taps. It returns ready/neutral; suppressed, expired and missing all produce the neutral page notice with no title, reason or name. `routesFor` puts a story or person above the page so Back lands on the page.
+- A notification tap is a `gallery://memories/story/{storyId}` `PendingIntent`, so it uses exactly the same resolver as an external link. A widget tap opens the page.
+- The old `EXTRA_DESTINATION = "memories:<storyId>"` route remains accepted for compatibility, but the notifier no longer uses it.
+
+## 11. UI contract
+
+**Page.** One task app bar ("Memories", overflow). Cards sit on canvas with no surface, elevation or gradient. Kicker (caption, muted), cover, title (serif headline for the hero, section for the rest), meta (body, muted), part-seen 2dp hairline. Hero 4:5 is reserved for an exact On this day; person is 1:1; everything else 3:2. The engine's twelve-card cap is authoritative. No "See all", no feed, no placeholder card.
+
+**Card copy.** `MemoryCopy` is the one formatter: kicker is the reason (On this day / Near this day / This week / Month / Over the years / Trip / Place / Similar shots; Theme/Annual when their provider adds a type), title is the date/name from structured fields, meta is real post-policy counts plus years when the story spans years. A generic "Memory" kicker is the honest fallback for a type the UI does not yet know. The whole card is one TalkBack node: reason, title, meta, "Partly seen" when 0 < seen < total, "Opens this memory"; "More actions" is a custom action.
+
+**Story.** Plate fit on canvas, caption below, pager with an end page, filmstrip, chrome toggle, counter, overflow. No scrim, no type on the photo, no full-bleed player. Resume is `resumeMediaId`/`resumeRank`; `startAtItemId` from a chronology row wins when present. Seen is written after a one-second settle and on close. End card offers Open All and Done; there is no date-scoped All jump yet, so the action is named "Open All", not a fabricated exact destination.
+
+**Editing.** Story overflow: Why this (inline reason), Start over, Change cover, Edit title, Remove this photo, Hide this memory, Not now, Hide these dates. Every mutation calls the engine and offers Undo for the reversible ones; title saves silently. The card sheet carries Why this, Hide, Not now and Memories settings.
+
+**Why this.** The reason is repeated verbatim in the sheet and story; it names only the window, person, place or theme the engine holds. No ranking explanation.
+
+**Settings.** Until Settings › Library › Memories ships as a room, the same controls live in a page sheet: Show on All, type switches, hidden dates with Show, Hidden people (opens People, one list), Reminders (opt-in, quiet hours), Clear what you've seen (confirmed, not undoable), How memories work. Hidden counts are never shown.
+
+**States.** Loading (`NotReady`, never "no memories") uses an indeterminate status line and the reference date. A persisted list refreshing shows the partial status line. Empty today, disabled, error/retry, and the neutral unavailable story are distinct. Suppressed, expired and not-found deliberately share the neutral page answer and reveal neither title nor reason. A story that shrinks below its minimum shows "This memory has changed." and closes. Model/consent gaps are stated in How memories work and Settings, never as a fake card.
+
+**Adaptive/accessibility.** One column, 16–24dp margins, content beside the rail via `rootModifier`; 48dp every target; font 2.0 wraps titles and grows the caption while the plate shrinks; both themes; RTL uses start/end; reduced motion removes travel and settle but keeps direct paging and 120ms fades.
+
+**Performance.** Cards bind covers through `ThumbnailPainter` in draw; a cover landing invalidates that card's draw only. Stable `story_id`/`media_id` keys and constant content types. One persisted feed read; no per-card query. The story pager changes one caption leaf and the filmstrip's selected ring. No main-thread I/O.
+
+## 12. Notifications and widget
+
+- **Notifications:** opt-in, off by default. The `memories` channel is created only when the user turns the reminder on: `IMPORTANCE_LOW`, no sound, no vibration, no badge, `VISIBILITY_PRIVATE`. `POST_NOTIFICATIONS` is requested in context, not at launch. At most one anniversary a week, only 09:00–20:00, On this day only; person/place stories are never notified. The public version is "A memory from 2021" / "Tap to look." and carries no cover, name, place or count. The tap is a broadcast that re-resolves at tap time, cancels the notification and opens the story only if it still resolves to ready; otherwise the neutral page. WorkManager is only the clock; it runs daily and the notifier owns every suppression rule.
+- **Widget:** a home-screen-only provider (never keyguard). It shows the cover, kicker, date and real count for an exact On this day, or "No memory today." / "Reading today's photos…" with tap-through to Memories. It does not rotate during the day, does not show a person name, and uses the same persisted feed. The provider never fabricates a sample cover.
+
+## 13. Provider gaps (honest unavailable, not fake)
+
+The UI is written against the engine types, so a provider that lands later renders through the same card/story/settings path. Current gaps:
+- **Trips/places:** `MemoryType.Trip`/`Place` exist; their generator and place-name resolver are parallel work. Until it lands no trip card is created; a trip without a resolved name keeps a neutral date title.
+- **Similar shots:** `MemoryType.SimilarShots` exists; the burst provider is parallel. The card/story already handle its frames.
+- **Themes and annual recap:** no `MemoryType` exists yet. When the engine adds them, map the new ids in `MemoryCopy` (the generic "Memory" fallback is intentional) and keep the stat counts post-policy. No disabled theme tab, no "coming soon" card.
+- **Pet recognition, map/place database, cross-year face merge, LLM titles, rendered highlight with music, social/shared memories:** experiment- or model-gated. They have no control in this build; How memories work says so rather than drawing a dead switch.
+- **Person chronology:** built from the engine's sampled years. A "See all photos" action opens People; there is no second person directory. Cross-year merging and aging are never presented.
+
+## 14. Testing
+
+- Unit: copy/kicker/meta, state mapping, resume, controller edits/undo, route origin/start item, notification opt-in/quiet hours/weekly cap/channel privacy, deep-link parse/resolve (page, story, person, suppressed/expired/missing → neutral), and notification-tap resolver reuse.
+- Robolectric/Compose: page/story/person states, TalkBack semantics, settings rows, light/dark goldens in `feature/memories/src/test/snapshots/memories/`.
+- Device: not run in this worktree; no install on the owner's phone. Performance claims wait for a benchmark build on a physical device.

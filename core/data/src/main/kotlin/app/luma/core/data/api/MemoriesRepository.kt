@@ -69,6 +69,12 @@ interface MemoriesRepository {
     /** Reverses [dismiss]. */
     suspend fun restore(storyId: MemoryId): Outcome<Unit>
 
+    /**
+     * Clears read state and rank progress. Stories then open from the start again; photos and
+     * policy rules are unchanged. Not undoable by design: it removes convenience, not content.
+     */
+    suspend fun clearSeen(): Outcome<Unit>
+
     /** Explicit cover override. Re-validated on every read; a suppressed cover falls back. */
     suspend fun setCover(storyId: MemoryId, cover: MediaId?): Outcome<UndoToken>
 

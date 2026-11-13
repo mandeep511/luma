@@ -67,6 +67,7 @@ dependencies {
     implementation(projects.feature.diagnostics)
     implementation(projects.feature.editor)
     implementation(projects.feature.folders)
+    implementation(projects.feature.memories)
     implementation(projects.feature.people)
     implementation(projects.feature.search)
     implementation(projects.feature.viewer)

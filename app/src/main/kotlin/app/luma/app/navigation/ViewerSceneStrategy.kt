@@ -12,6 +12,7 @@ import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
 
 internal const val VIEWER_OVERLAY = "luma.viewer.overlay"
+internal const val MEMORIES_STORY_OVERLAY = "luma.memories.story.overlay"
 
 /** Keeps the originating grid composed beneath the viewer for its return animation. */
 internal class ViewerSceneStrategy : SceneStrategy<NavKey> {
@@ -19,7 +20,9 @@ internal class ViewerSceneStrategy : SceneStrategy<NavKey> {
         entries: List<NavEntry<NavKey>>
     ): Scene<NavKey>? {
         val entry = entries.lastOrNull() ?: return null
-        if (entry.metadata[VIEWER_OVERLAY] != true || entries.size < 2) return null
+        val overlay =
+            entry.metadata[VIEWER_OVERLAY] == true || entry.metadata[MEMORIES_STORY_OVERLAY] == true
+        if (!overlay || entries.size < 2) return null
         return ViewerScene(entry.contentKey, entries.dropLast(1), entry)
     }
 }

@@ -1,8 +1,16 @@
+<<<<<<<< HEAD:docs/design/memories/first-slice.md
 # Memories: first slice
 
 The first slice that is genuinely useful and cannot lie: **On this day**, from photo dates alone, on a page that knows when to be empty.
 
 No ML, no network, no notification, no widget, no video, no music. The engine already produces on-this-day, recaps, person chronologies, trips/places, similar shots, annual recaps and themes from local metadata; this page defines the first surface, not the limit of the repository.
+========
+# Memories: build scope
+
+The section is complete when it can honestly say what it knows, keep quiet when it knows nothing, and never invent a life event. This page is the **scope and build order** for the production section: what ships now, what waits for a provider or a qualified model, and what is deliberately absent.
+
+No model is required for the metadata path. Providers and models extend the section; they never gate its first useful surface.
+>>>>>>>> memories-ui:docs/design/memories/scope.md
 
 ## 1. The cut
 
@@ -13,15 +21,21 @@ The engine repository already produces recaps, person chronologies, trips/places
 | Memories page in Explore, with the task app bar | A fourth root destination |
 | One All header line, when a today story exists, switchable off | Any shelf, card or feed on All |
 | On this day: one story per calendar day, capture-local | Recaps, years, people, places, themes, annual, similar, pets, two-person |
-| Hero card (the only card variant in this slice) | The standard, portrait and split variants |
+| Hero card reserved for today; standard, portrait and split variants | The split comparison until a place provider exists |
 | Story: plate, pager, caption, filmstrip, end card | Play, video, related shelf |
 | Resume: first unseen item, part-seen hairline | Unread counts, badges |
 | Cover, title, remove photo, hide story, not now, Why this | Chapters, reorder, multi-select |
-| Hidden dates, type off, Clear what you've seen | Hidden photos set, per-person blocks (no person stories yet) |
-| Empty, partial, error, unavailable, expired states | ML readiness beyond the metadata path |
-| Both themes, font 2.0, TalkBack, RTL, reduced motion | — |
+| Hidden dates, hidden people, type off, Clear what you've seen | Hidden photos set until the hidden-media set exists |
+| On this day, week and month recaps, person over years, trips, similar shots | Themes and annual recap until their provider lands; then the same card/story contract |
+| Opt-in quiet reminder, off by default; home-screen widget | Lock-screen photo, badges, sound, generated video, LLM narration |
+| Empty, partial, error, unavailable, expired, consent/model states | ML readiness beyond the metadata path |
+| Both themes, font 2.0, TalkBack, RTL, reduced motion | - |
 
+<<<<<<<< HEAD:docs/design/memories/first-slice.md
 Starting with one story type is not a limitation to apologise for. It is the one that works with every dated library and needs no model, no permission beyond photo access, and no inference. The rest of the engine can be surfaced later without changing the persisted story record.
+========
+The metadata path works on every dated library with no model, no permission beyond photo access and no inference. Providers add types; the page, story, policy and settings do not change shape when they do.
+>>>>>>>> memories-ui:docs/design/memories/scope.md
 
 ## 2. Acceptance criteria
 
@@ -46,7 +60,7 @@ Each line is a test, not an intention.
 | 15 | Font scale 2.0, RTL and both themes render without clipped text, overlapping chrome, or an action below the fold. The story plate shrinks as the caption grows; nothing clips. |
 | 16 | Reduced motion removes travel and settle, keeps 120ms fades, and never alters direct paging. |
 | 17 | A cover landing recomposes no card; a card list scroll composes each item at most twice; no query runs on Main; the page reads one persisted snapshot. |
-| 18 | The section works in airplane mode and makes no network request. No notification permission is requested and no notification is posted. |
+| 18 | The section works in airplane mode and makes no network request. No notification permission is requested until the user opts in; before that no channel exists and nothing is posted. |
 | 19 | Deep links resolve to ready / expired / suppressed / not found. Suppressed and expired land on the neutral page copy; neither reveals what was hidden. |
 | 20 | The All header line appears only when a story exists, can be turned off, and is absent in the photo-picker task. |
 
@@ -64,20 +78,31 @@ Do these in order. Each step ends with something reviewable and testable; later 
 | 5 | **Actions**: card sheet, Why this, cover picker, title editor, remove, hide, not now, undo. | Every edit persists, undoes exactly, and survives restart. |
 | 6 | **Settings**: Library › Memories, type switch, hidden dates, Clear what you've seen, How memories work. | A hidden range changes the page on return; the type switch empties it honestly. |
 | 7 | **States and access**: first build, partial, empty today, empty all, source unavailable, error, revoked, expired link. | All five states in §2 row 12, plus revocation, look distinct and have one working action. |
-| 8 | **Accessibility and polish**: TalkBack, 48dp, 2.0, RTL, both themes, focus/hover, reduced motion, screenshot goldens. | The §2 rows 14–16 pass on the benchmark build and in goldens. |
+| 8 | **Accessibility and polish**: TalkBack, 48dp, 2.0, RTL, both themes, focus/hover, reduced motion, screenshot goldens. | The §2 rows 14-16 pass on the benchmark build and in goldens. |
 | 9 | **Host wiring**: Explore, All line, deep links, Back, process restoration. | The whole route works from a cold launch, from Explore, from All and from a link. |
-| 10 | **Device walk** on a physical Pixel 9, release/benchmark build. | The report states device, build, workload and what remains unverified. |
+| 10 | **Person chronology**: year rows, representative photo per year, one-hop story at a year, People hand-off. | A person card opens a timeline, not a pager of every photo. |
+| 11 | **Quiet reminder**: opt-in off, channel created on opt-in, permission in context, quiet hours, weekly cap, private lock screen, tap re-resolution. | No channel and no permission request before opt-in; tap after suppression lands on neutral copy. |
+| 12 | **Widget**: home-screen only, cover + date or honest empty, tap to Memories. | The widget draws no sample media and never names a person. |
+| 13 | **Provider hand-off**: trips/places, similar shots, themes, annual recap, stats. | A provider that lands later uses the same card/story/policy path; no placeholder control before it does. |
+| 14 | **Device walk** on a physical Pixel 9, release/benchmark build. | The report states device, build, workload and what remains unverified. |
 
 Parallel builders, if used: (a) policy + database, (b) feature UI, (c) host wiring and deep links, (d) independent accessibility/golden review. Freeze the repository interface after step 1. One Gradle invocation at a time on the shared host.
 
 ## 4. What to stub, and what not to fake
 
-- **No ML stubs that look alive.** The page must be complete with zero models. Do not show disabled person cards, "coming soon" themes or greyed tabs.
+- **No fake controls for an unready provider.** Themes and the annual recap appear only after their provider returns a credible card; until then their type switches are absent, not greyed. A trip without a resolved place keeps a neutral date title.
 - **No fake counts.** Do not invent "12 memories". The only numbers are real counts from the snapshot.
 - **No demo media.** Empty states do not use sample photos.
+<<<<<<<< HEAD:docs/design/memories/first-slice.md
 - **No notification channel** in the first slice. Do not create one "for later"; a channel created and never used appears in system settings as a promise.
 - **No widget**. Do not register a provider that only shows a placeholder.
 - **No video.** Video files are excluded from the first slice candidates; the story is photos only. State it in How memories work.
+========
+- **No channel before opt-in.** The `memories` channel is created when the user turns the quiet reminder on, never at first launch. A channel created and never used appears in system settings as a promise.
+- **No placeholder widget.** The provider draws a real date or the honest "No memory today."; it never draws a sample photo.
+- **No video.** Video files are excluded from candidates; the story is photos only. State it in How memories work.
+- **Experiment-gated work is honestly unavailable**, not a disabled fake: rendered highlight with music, LLM narration, pet recognition, map/place database, cross-year face merge and social memories.
+>>>>>>>> memories-ui:docs/design/memories/scope.md
 
 ## 5. Fixtures and tests
 
@@ -105,17 +130,28 @@ Test tiers: unit (policy, windows, resume, selection), Robolectric (states, Talk
 |---|---|
 | `day_taken` semantics | Confirm it is the ingest-zone capture day, immutable; never recompute from the current zone. If it is not, fix the date resolver first. |
 | Feb 29 | Exact-day only, no substitution. Document in How memories work. |
+<<<<<<<< HEAD:docs/design/memories/first-slice.md
 | Tie-break | One story per day; the first slice has one type, so the tie-break is only between duplicate candidates of the same type. Use the highest-ranked eligible member set, then the earliest capture instant, documented. |
 | Minimum members | On this day allows 1. Every other type later requires 3, except Then and now, which needs exactly the two years it compares. |
 | Single-photo story | Allowed. The filmstrip is absent; the plate and caption carry it. |
 | Cover mode | Fill with a stored focal point only. No crop studio in the first slice. |
+========
+| Tie-break | One story per day; use the highest-ranked eligible member set, then the earliest capture instant, documented. |
+| Minimum members | On this day allows 1. Every other type later requires 3, except Then and now, which needs exactly the two years it compares. |
+| Single-photo story | Allowed. The filmstrip is absent; the plate and caption carry it. |
+| Cover mode | Fill with a stored focal point only. No crop studio in this build. |
+>>>>>>>> memories-ui:docs/design/memories/scope.md
 | All header line | It must not push the first photo below the fold more than the existing header already does. If a device walk shows it does, drop the line, not the grid. |
 | Explore empty card | The Memories space is pinned by default. If the library has no memories, the card says so honestly rather than disappearing; revisit after the Explore empty-space audit. |
 | Story open from a 4:5 card to a fit plate | The crop expands; verify it does not feel like a jump. If it does, open from a 3:2 cover on the card instead. |
 | "Remove this photo" | It must read as an edit, not a delete. Copy and Undo are the whole defence; no trash glyph. |
 | Deep-link suppression | The neutral copy must not say "hidden"; test the four resolver states. |
 
+<<<<<<<< HEAD:docs/design/memories/first-slice.md
 ## 7. What this first slice does not claim
+========
+## 7. What this section does not claim
+>>>>>>>> memories-ui:docs/design/memories/scope.md
 
 - No parity with Google Photos or Snapchat, in features or quality.
 - No ranking formula, cooldown or threshold from either app; the numbers here are ours.
