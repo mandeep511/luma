@@ -3,4 +3,9 @@
     <!-- Window/splash only (pre-Compose frames). Compose colours come from :core:designsystem. -->
     <color name="luma_canvas">#FFF6F2EB</color>
     <color name="luma_bronze">#FF7A542E</color>
+
+    <!-- Home-screen widget only; values-night carries the Umber pair. -->
+    <color name="widget_memories_bg">#FFF7F2E9</color>
+    <color name="widget_memories_ink">#FF2B2622</color>
+    <color name="widget_memories_muted">#FF6F665C</color>
 </resources>

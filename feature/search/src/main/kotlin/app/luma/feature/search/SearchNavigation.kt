@@ -175,6 +175,8 @@ fun ExploreScreen(
     reselectToken: Long = 0L,
     onReselectHandled: () -> Unit = {},
     paging: RootPaging? = null,
+    /** The Memories space, supplied by `:app` so Explore never depends on the feature module. */
+    memoriesCard: (@Composable () -> Unit)? = null,
 ) {
     val controller = viewModel.controller
     LaunchedEffect(controller) { controller.start() }
@@ -190,5 +192,6 @@ fun ExploreScreen(
         reselectToken = reselectToken,
         onReselectHandled = onReselectHandled,
         paging = paging,
+        memoriesCard = memoriesCard,
     )
 }

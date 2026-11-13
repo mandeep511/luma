@@ -44,6 +44,7 @@ internal sealed interface ExploreRow {
         const val TYPE_TWIN = 1
         const val TYPE_ADD = 2
         const val TYPE_HEADER = 3
+        const val TYPE_MEMORIES = 4
 
         fun isFullWidth(kind: ExploreSpaceKind): Boolean =
             kind == ExploreSpaceKind.People ||

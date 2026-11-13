@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- A quiet four-point memory mark, not a brand glyph. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2.2l2.7,7.1l7.1,2.7l-7.1,2.7L12,21.8l-2.7,-7.1L2.2,12l7.1,-2.7z" />
+</vector>

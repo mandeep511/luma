@@ -13,7 +13,7 @@
         android:maxSdkVersion="32" />
     <!-- Unredacted EXIF location for photos the user can see. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
-    <!-- Network and ML foreground permissions merge from their feature modules. -->
+    <!-- Network, ML foreground and notification permissions merge from their feature modules. -->
 
     <!--
       allowBackup=false: the catalog is re-derivable and derived data (faces, vectors, OCR)
@@ -50,6 +50,23 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/reference_paths" />
         </provider>
+        <receiver
+            android:name=".memories.MemoriesNotificationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="app.luma.memories.OPEN" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".memories.MemoriesWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/memories_widget_info" />
+        </receiver>
         <provider android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup" tools:node="merge">
             <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />

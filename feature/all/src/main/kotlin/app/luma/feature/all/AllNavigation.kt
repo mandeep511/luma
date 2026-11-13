@@ -155,6 +155,8 @@ fun AllScreen(
         (@Composable
         (access: MediaAccessLevel, onResult: (MediaAccessLevel) -> Unit) -> Unit)? =
         null,
+    /** The Memories line in the scrolling header; `:app` supplies it only on the root All task. */
+    memoriesLine: (@Composable () -> Unit)? = null,
 ) {
     val vm = viewModel
     val window = vm.window
@@ -600,6 +602,7 @@ fun AllScreen(
                                                     onOpenSettings.takeUnless { selection.active },
                                                 columns = columns,
                                                 showDiscovery = mode,
+                                                memoriesLine = memoriesLine,
                                             )
                                         }
                                     },
@@ -762,6 +765,7 @@ private fun TitleBlock(
     onOpenSettings: (() -> Unit)?,
     columns: Int,
     showDiscovery: ContentMode,
+    memoriesLine: (@Composable () -> Unit)? = null,
 ) {
     val status by vm.status.collectAsStateWithLifecycle()
     androidx.compose.foundation.layout.Column {
@@ -772,6 +776,7 @@ private fun TitleBlock(
             onChooseMore = onChooseMore,
             onOpenSettings = onOpenSettings,
         )
+        memoriesLine?.invoke()
         when (showDiscovery) {
             ContentMode.Discovering -> DiscoveringPlaceholder(columns)
             ContentMode.Empty ->

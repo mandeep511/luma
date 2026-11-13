@@ -51,6 +51,7 @@ import androidx.navigation3.ui.defaultPopTransitionSpec
 import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import androidx.navigation3.ui.defaultTransitionSpec
 import app.luma.app.LumaApplication
+import app.luma.app.memories.MemoriesReminderScheduler
 import app.luma.core.data.LibrarySync
 import app.luma.core.ml.work.IndexScheduler
 import app.luma.core.model.CollectionId
@@ -95,6 +96,14 @@ import app.luma.feature.folders.RecentlyDeletedRoute
 import app.luma.feature.folders.RecentlyDeletedScreen
 import app.luma.feature.folders.SourcesRoute
 import app.luma.feature.folders.SourcesScreen
+import app.luma.feature.memories.AllMemoriesLine
+import app.luma.feature.memories.MemoriesExploreCard
+import app.luma.feature.memories.MemoriesPersonRoute
+import app.luma.feature.memories.MemoriesPersonScreen
+import app.luma.feature.memories.MemoriesRoute
+import app.luma.feature.memories.MemoriesScreen
+import app.luma.feature.memories.MemoriesStoryRoute
+import app.luma.feature.memories.MemoriesStoryScreen
 import app.luma.feature.onboarding.access.AccessPanelHost
 import app.luma.feature.onboarding.access.openAppSettings
 import app.luma.feature.onboarding.access.rememberAccessRecovery
@@ -246,7 +255,8 @@ internal fun List<NavKey>.viewerOrigin(): ViewerOrigin =
         is CollectionRoute -> ViewerOrigin.Collection(entry.collectionId)
         is PersonRoute -> ViewerOrigin.Person(entry.personId)
         // The Documents space is a real catalog scope with a durable timeline order, so the viewer
-        // pages through exactly the photos the grid showed. Relevance-ranked text search, Things and
+        // pages through exactly the photos the grid showed. Relevance-ranked text search, Things
+        // and
         // a wardrobe item have no durable ordered context here and stay single on purpose.
         is DocumentsRoute -> ViewerOrigin.Documents
         else -> ViewerOrigin.Single
@@ -276,12 +286,24 @@ fun LumaNavDisplay(
 ) {
     val backStack = rememberNavBackStack(AllRoute)
     LaunchedEffect(destination) {
-        if (destination == IndexScheduler.DESTINATION_INDEXING) {
-            val top = backStack.lastOrNull()
-            if ((top as? SettingsRoute)?.highlightKey != "ai.status") {
-                backStack.add(SettingsRoute(highlightKey = "ai.status", from = "Notification"))
+        when {
+            destination == IndexScheduler.DESTINATION_INDEXING -> {
+                val top = backStack.lastOrNull()
+                if ((top as? SettingsRoute)?.highlightKey != "ai.status") {
+                    backStack.add(SettingsRoute(highlightKey = "ai.status", from = "Notification"))
+                }
+                onDestinationConsumed()
             }
-            onDestinationConsumed()
+            destination == "memories" -> {
+                if (backStack.lastOrNull() !is MemoriesRoute) backStack.add(MemoriesRoute)
+                onDestinationConsumed()
+            }
+            destination?.startsWith("memories:") == true -> {
+                val storyId = destination.substringAfter(':')
+                if (backStack.lastOrNull() !is MemoriesRoute) backStack.add(MemoriesRoute)
+                backStack.add(MemoriesStoryRoute(storyId))
+                onDestinationConsumed()
+            }
         }
     }
     val context = LocalContext.current
@@ -543,6 +565,13 @@ fun LumaNavDisplay(
                                             AccessPanelHost(kind, recovery)
                                         }
                                     },
+                                    memoriesLine = {
+                                        AllMemoriesLine(
+                                            onOpen = { id ->
+                                                backStack.add(MemoriesStoryRoute(id.value))
+                                            }
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -661,6 +690,59 @@ fun LumaNavDisplay(
                                         else -> backStack.add(SearchQueryRoute(space.title))
                                     }
                                 },
+                                memoriesCard = {
+                                    MemoriesExploreCard(onOpen = { backStack.add(MemoriesRoute) })
+                                },
+                            )
+                        }
+                        entry<MemoriesRoute> {
+                            MemoriesScreen(
+                                onBack = back,
+                                onOpenStory = { id, bounds ->
+                                    backStack.add(
+                                        MemoriesStoryRoute(
+                                            storyId = id.value,
+                                            originLeft = bounds?.getOrNull(0) ?: -1f,
+                                            originTop = bounds?.getOrNull(1) ?: -1f,
+                                            originRight = bounds?.getOrNull(2) ?: -1f,
+                                            originBottom = bounds?.getOrNull(3) ?: -1f,
+                                        )
+                                    )
+                                },
+                                onOpenPerson = { id ->
+                                    backStack.add(MemoriesPersonRoute(id.value))
+                                },
+                                onOpenAll = { selectRoot(0) },
+                                onOpenReminders = { enabled ->
+                                    MemoriesReminderScheduler.sync(context, enabled)
+                                },
+                                onOpenPeople = { backStack.add(PeopleRoute) },
+                            )
+                        }
+                        entry<MemoriesPersonRoute> { key ->
+                            MemoriesPersonScreen(
+                                route = key,
+                                onBack = back,
+                                onOpenStory = { id, itemId ->
+                                    backStack.add(
+                                        MemoriesStoryRoute(
+                                            storyId = id.value,
+                                            startAtItemId = itemId,
+                                        )
+                                    )
+                                },
+                                onOpenPeople = { person ->
+                                    backStack.add(PersonRoute(person.value))
+                                },
+                            )
+                        }
+                        entry<MemoriesStoryRoute>(
+                            metadata = mapOf(MEMORIES_STORY_OVERLAY to true)
+                        ) { key ->
+                            MemoriesStoryScreen(
+                                route = key,
+                                onBack = back,
+                                onOpenAll = { selectRoot(0) },
                             )
                         }
                         entry<ViewerRoute>(metadata = mapOf(VIEWER_OVERLAY to true)) { key ->
@@ -669,7 +751,8 @@ fun LumaNavDisplay(
                             val requestReturn: (Long) -> Unit =
                                 remember(backStack, key.mediaId) {
                                     { settled ->
-                                        // With the All grid composed under the viewer, the settle-only
+                                        // With the All grid composed under the viewer, the
+                                        // settle-only
                                         // follow has already put that tile at its final resting
                                         // position (reveal margin included), and the close flight
                                         // reads it. Scrolling again at close would invalidate the

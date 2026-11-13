@@ -1,6 +1,6 @@
 # Memories
 
-Status: design proposal, 14 November 2026. Docs only; nothing here is implemented. This folder extends [`docs/spec.md`](../../spec.md); the spec wins every conflict. Research base: [`docs/research/memories/`](../../research/memories/README.md). Voice and states: [`empty-edge-states.md`](../empty-edge-states.md). Motion: [`motion.md`](../motion.md). Layout: [`adaptive-layouts.md`](../adaptive-layouts.md).
+Status: production scope, 14 November 2026. The metadata surface (page, story, person chronology, editing, settings, quiet reminder, widget) is implemented in `:feature:memories` and wired from `:app`; provider-dependent types remain behind their engine work. This folder extends [`docs/spec.md`](../../spec.md); the spec wins every conflict. Research base: [`docs/research/memories/`](../../research/memories/README.md). Voice and states: [`empty-edge-states.md`](../empty-edge-states.md). Motion: [`motion.md`](../motion.md). Layout: [`adaptive-layouts.md`](../adaptive-layouts.md).
 
 ## Why this exists
 
@@ -78,7 +78,7 @@ For the theme row, "Why this" reads "Grouped by what is in the photos", not "You
 | [`motion.md`](motion.md) | Only the transitions that carry meaning, on existing tokens |
 | [`copy.md`](copy.md) | Every string, and the words we do not use |
 | [`privacy.md`](privacy.md) | Hiding, cooldowns, lock screen, vault, what is never resurfaced |
-| [`mvp.md`](mvp.md) | The smallest slice, acceptance criteria, build order |
+| [`scope.md`](scope.md) | The production scope, acceptance criteria, build order |
 
 ## Limits of this design
 

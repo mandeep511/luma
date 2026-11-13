@@ -63,6 +63,7 @@ import app.luma.feature.search.ui.rememberCountFormat
 internal const val EXPLORE_LIST_TAG = "explore-spaces"
 private const val ADD_KEY = "add-space"
 private const val HEADER_KEY = "header"
+private const val MEMORIES_KEY = "memories-space"
 
 /**
  * Explore root (spec screen 05, mock 05): the serif "Explore" title with Edit, the user's pinned
@@ -82,11 +83,15 @@ internal fun ExploreContent(
     onSetupSpace: (ExploreSpaceKind) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
-    /** A tap on the active Explore tab: animate the list to the top (unless a sheet/Edit owns it). */
+    /**
+     * A tap on the active Explore tab: animate the list to the top (unless a sheet/Edit owns it).
+     */
     reselectToken: Long = 0L,
     onReselectHandled: () -> Unit = {},
     /** The host's All / Folders / Explore swipe; null on non-root hosts. */
     paging: RootPaging? = null,
+    /** The Memories space card, supplied by `:app`; follows Explore's normal row geometry. */
+    memoriesCard: (@Composable () -> Unit)? = null,
 ) {
     val side = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin)
     val list = rememberLazyListState()
@@ -112,7 +117,7 @@ internal fun ExploreContent(
     ) { insets ->
         // Bottom inset lets the final row scroll above the dock (spec screen 05).
         val padding = remember(insets) { PaddingValues(bottom = insets.contentBottom + 8.dp) }
-        if (controller.loaded && rows.isEmpty()) {
+        if (controller.loaded && rows.isEmpty() && memoriesCard == null) {
             Column(Modifier.fillMaxSize()) {
                 ExploreHeader(controller, editing, onOpenSettings)
                 LumaStatePanel(
@@ -141,6 +146,11 @@ internal fun ExploreContent(
             ) {
                 item(key = HEADER_KEY, contentType = ExploreRow.TYPE_HEADER) {
                     ExploreHeader(controller, editing, onOpenSettings)
+                }
+                if (memoriesCard != null) {
+                    item(key = MEMORIES_KEY, contentType = ExploreRow.TYPE_MEMORIES) {
+                        Box(side) { memoriesCard() }
+                    }
                 }
                 items(rows, key = { it.key }, contentType = { rowType(it) }) { row ->
                     when (row) {
@@ -452,9 +462,7 @@ private fun AddSpaceSheet(
     ) {
         val kinds = controller.addable
         Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 24.dp)
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)
         ) {
             if (kinds.isEmpty()) {
                 LumaText(

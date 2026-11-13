@@ -137,7 +137,7 @@ Not a second Viewer. The story is a sequence of **plates** on canvas, so chrome 
 | Caption band | The story's reason line, then the **item's** date (or the person and year for a chronology), then the item's place and the story count. For a single-day anniversary the item date and story date coincide. Content-driven height; at font scale 2.0 the plate shrinks, nothing clips. |
 | Filmstrip | 32dp thumbnails, current with a 2dp sand ring. Tap jumps. Hidden when chrome is hidden. |
 | Paging | Horizontal 1:1, neighbours at ±(width + 24dp), release on `carry`. The filmstrip is the explicit next/previous path; TalkBack also exposes "Next photo" and "Previous photo" actions. Tap never pages: tap toggles chrome. |
-| Play | P1. Manual only in MVP. When offered: 4s per photo, 180ms crossfade, determinate hairline in the caption band, pause on touch, no music, no Ken Burns. |
+| Play | P1. Manual only; a rendered highlight with music is deliberately not built. When offered: 4s per photo, 180ms crossfade, determinate hairline in the caption band, pause on touch, no music, no Ken Burns. |
 | Video | P1. A still with a 12dp play badge; tap plays inline, bounded decoder, no autoplay and no audio until the user asks. |
 | End | "That's all 12." + "Open 14 November 2021 in All" + "Done". No share, no export, no rating. |
 | Related shelf | 3–5 cards under "More from 2021" or "More in Goa", 148×185, horizontal. Tapping pushes another story; Back returns to this story's end, then to the page. **One hop only:** a story opened from a related shelf shows no related shelf of its own, so a chain cannot become a feed. |

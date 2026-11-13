@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_memories_bg">#FF1E1A17</color>
+    <color name="widget_memories_ink">#FFF1EAE0</color>
+    <color name="widget_memories_muted">#FFB8ADA0</color>
+</resources>
