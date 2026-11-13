@@ -11,6 +11,7 @@ import app.luma.core.database.dao.DetailsDao
 import app.luma.core.database.dao.FolderDao
 import app.luma.core.database.dao.LibraryDao
 import app.luma.core.database.dao.MediaDao
+import app.luma.core.database.dao.MemoriesDao
 import app.luma.core.database.dao.ObjectDao
 import app.luma.core.database.dao.PeopleDao
 import app.luma.core.database.dao.SearchDao
@@ -39,6 +40,18 @@ import app.luma.core.database.model.MediaObjectEntity
 import app.luma.core.database.model.MediaOverrideEntity
 import app.luma.core.database.model.MediaTextEntity
 import app.luma.core.database.model.MediaVectorEntity
+import app.luma.core.database.model.MemoryBucketEntity
+import app.luma.core.database.model.MemoryHiddenRangeEntity
+import app.luma.core.database.model.MemoryHiddenRefEntity
+import app.luma.core.database.model.MemoryItemEntity
+import app.luma.core.database.model.MemoryPersonBlockEntity
+import app.luma.core.database.model.MemoryReadItemEntity
+import app.luma.core.database.model.MemorySelectionCacheEntity
+import app.luma.core.database.model.MemoryStoryEntity
+import app.luma.core.database.model.MemoryStoryStateEntity
+import app.luma.core.database.model.MemorySubjectEntity
+import app.luma.core.database.model.MemorySurfaceLogEntity
+import app.luma.core.database.model.MemoryTypePrefEntity
 import app.luma.core.database.model.MoveItemEntity
 import app.luma.core.database.model.MoveOpEntity
 import app.luma.core.database.model.OutfitEntity
@@ -109,8 +122,20 @@ import kotlinx.coroutines.CoroutineDispatcher
             OutfitPieceEntity::class,
             OutfitPreviewEntity::class,
             ReferencePhotoEntity::class,
+            MemoryStoryEntity::class,
+            MemoryItemEntity::class,
+            MemoryReadItemEntity::class,
+            MemoryStoryStateEntity::class,
+            MemoryHiddenRangeEntity::class,
+            MemoryHiddenRefEntity::class,
+            MemoryTypePrefEntity::class,
+            MemoryPersonBlockEntity::class,
+            MemorySubjectEntity::class,
+            MemorySurfaceLogEntity::class,
+            MemorySelectionCacheEntity::class,
+            MemoryBucketEntity::class,
         ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {
@@ -131,6 +156,8 @@ abstract class LumaDatabase : RoomDatabase() {
     abstract fun peopleDao(): PeopleDao
 
     abstract fun wardrobeDao(): WardrobeDao
+
+    abstract fun memoriesDao(): MemoriesDao
 
     companion object {
         /**
@@ -177,4 +204,6 @@ object DatabaseProviders {
     @Provides fun providePeopleDao(db: LumaDatabase): PeopleDao = db.peopleDao()
 
     @Provides fun provideWardrobeDao(db: LumaDatabase): WardrobeDao = db.wardrobeDao()
+
+    @Provides fun provideMemoriesDao(db: LumaDatabase): MemoriesDao = db.memoriesDao()
 }

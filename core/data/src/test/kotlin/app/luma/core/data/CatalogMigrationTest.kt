@@ -93,6 +93,12 @@ class CatalogMigrationTest {
                 count("SELECT COUNT(*) FROM folders WHERE id=9 AND has_nomedia=0 AND item_count=1"),
             )
             assertEquals(1, count("SELECT COUNT(*) FROM media_fts WHERE media_fts MATCH 'holiday'"))
+            // v5 seeds the flashback bucket index from the existing catalog without scanning twice.
+            assertEquals(
+                1,
+                count("SELECT COUNT(*) FROM memory_buckets WHERE kind=1 AND day=1 AND count=1"),
+            )
+            assertEquals(0, count("SELECT COUNT(*) FROM memory_stories"))
             database.useWriterConnection {
                 it.usePrepared("UPDATE media SET hidden=1 WHERE id=42") { statement ->
                     statement.step()

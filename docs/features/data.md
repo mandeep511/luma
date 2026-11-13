@@ -17,6 +17,7 @@ The only layer features talk to. It implements the contracts in `app.luma.core.d
 | `MediaDetailsRepository`, `EditRepository` | `details/CatalogMediaDetailsRepository.kt`, `details/CatalogEditRepository.kt` |
 | `SearchRepository`, `ExploreRepository` | `search/CatalogSearchRepository.kt` (core in `SearchEngine`, `FlatVectorIndex`), `search/CatalogExploreRepository.kt` |
 | `PeopleRepository` | `people/CatalogPeopleRepository.kt` |
+| `MemoriesRepository` | `memories/CatalogMemoriesRepository.kt` (+ `MemoriesGenerator`, `MemorySelection`, `MemoryWindows`) |
 | `WardrobeRepository`, `ReferencePhotoStore` | `wardrobe/CatalogWardrobeRepository.kt`, `wardrobe/EncryptedReferencePhotoStore.kt` |
 | `ProvenanceRepository` | `provenance/CatalogProvenanceRepository.kt` (+ `ProvenanceIndexer`) |
 | `IndexingStatusSource`, `IndexingControl` | `indexing/MlIndexing.kt` |
@@ -48,6 +49,11 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
   rerank, after the visibility/scope bitmap.
 - **Moves.** Journaled in `move_items` before each effect. Same volume: rewrite `RELATIVE_PATH`.
   Otherwise: pending copy, verify, publish, then delete the source. `recover()` runs on sync start.
+- **Memories.** `CatalogMemoriesRepository` builds date-anchored candidates from bounded day/range
+  lookups and the trigger-maintained `memory_buckets`, applies one policy gate, selects with
+  deterministic caps/cooldowns, and persists the ordered list (`memory_selection_cache`). Feed reads
+  never scan `media`; `materialize` is checkpointed by catalog/people stamp, policy revision, local
+  day and consent. See [memories](memories.md).
 
 ## 4. Decisions & why
 | Decision | Why | Rejected |

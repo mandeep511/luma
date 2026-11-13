@@ -53,7 +53,20 @@ object Migrations {
             }
         }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    /**
+     * v4 -> v5: memories. Story records, ordered membership, read state, suppression policy,
+     * surface logs, the persisted selection list and the flashback bucket index. Existing photos
+     * are bucketed by their already-resolved capture day; nothing in `media` changes.
+     */
+    val MIGRATION_4_5: Migration =
+        object : Migration(4, 5) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                CatalogTriggers.dropAll(connection)
+                V5.forEach { connection.execSQL(it) }
+            }
+        }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"
 
@@ -336,5 +349,108 @@ object Migrations {
             ),
             index("media_documents", "media_id"),
             index("media_documents", "score"),
+        )
+
+    private val V5: List<String> =
+        listOf(
+            table(
+                "memory_stories",
+                "`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `subtype` INTEGER NOT NULL, " +
+                    "`window_start_day` INTEGER NOT NULL, `window_end_day` INTEGER NOT NULL, " +
+                    "`window_kind` INTEGER NOT NULL, `anchor_year` INTEGER, `title` TEXT NOT NULL, " +
+                    "`title_source` INTEGER NOT NULL, `subtitle` TEXT, " +
+                    "`ranking_value` INTEGER NOT NULL, `cover_media_id` INTEGER, " +
+                    "`cover_mode` INTEGER NOT NULL, `cover_pinned` INTEGER NOT NULL, " +
+                    "`read_state_key` TEXT NOT NULL, `generation_revision` INTEGER NOT NULL, " +
+                    "`catalog_revision` INTEGER NOT NULL, `policy_revision` INTEGER NOT NULL, " +
+                    "`model_revision` INTEGER NOT NULL, `regeneration_state` INTEGER NOT NULL, " +
+                    "`user_edited_fields` INTEGER NOT NULL, `is_deleted` INTEGER NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`)",
+            ),
+            index("memory_stories", "type", "window_start_day"),
+            index("memory_stories", "window_start_day"),
+            index("memory_stories", "is_deleted", "window_start_day"),
+            table(
+                "memory_items",
+                "`story_id` TEXT NOT NULL, `media_id` INTEGER NOT NULL, " +
+                    "`position` INTEGER NOT NULL, `role` INTEGER NOT NULL, " +
+                    "`duration_ms` INTEGER NOT NULL, `added_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`story_id`, `media_id`)",
+            ),
+            index("memory_items", "media_id"),
+            index("memory_items", "story_id", "position"),
+            table(
+                "memory_read_items",
+                "`story_id` TEXT NOT NULL, `media_id` INTEGER NOT NULL, " +
+                    "`seen_at_ms` INTEGER NOT NULL, `item_revision` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`story_id`, `media_id`)",
+            ),
+            table(
+                "memory_story_state",
+                "`story_id` TEXT NOT NULL, `furthest_rank` INTEGER NOT NULL, " +
+                    "`last_rank` INTEGER NOT NULL, `last_viewed_at_ms` INTEGER, " +
+                    "`impression_count` INTEGER NOT NULL, `last_impression_at_ms` INTEGER, " +
+                    "`dismissed_at_ms` INTEGER, `completed_at_ms` INTEGER, " +
+                    "PRIMARY KEY(`story_id`)",
+            ),
+            table(
+                "memory_hidden_ranges",
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `start_day` INTEGER NOT NULL, " +
+                    "`end_day` INTEGER NOT NULL, `source` INTEGER NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL",
+            ),
+            index("memory_hidden_ranges", "start_day", "end_day"),
+            table(
+                "memory_hidden_refs",
+                "`media_id` INTEGER NOT NULL, `range_id` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`media_id`, `range_id`)",
+            ),
+            index("memory_hidden_refs", "range_id"),
+            table(
+                "memory_type_prefs",
+                "`type` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, PRIMARY KEY(`type`)",
+            ),
+            table(
+                "memory_person_blocks",
+                "`person_id` INTEGER NOT NULL, `mode` INTEGER NOT NULL, PRIMARY KEY(`person_id`)",
+            ),
+            table(
+                "memory_subjects",
+                "`story_id` TEXT NOT NULL, `person_id` INTEGER NOT NULL, " +
+                    "`role` INTEGER NOT NULL, PRIMARY KEY(`story_id`, `person_id`)",
+            ),
+            index("memory_subjects", "person_id"),
+            table(
+                "memory_surface_log",
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `story_id` TEXT NOT NULL, " +
+                    "`surface` INTEGER NOT NULL, `shown_at_ms` INTEGER NOT NULL, " +
+                    "`reason_code` INTEGER NOT NULL",
+            ),
+            index("memory_surface_log", "shown_at_ms"),
+            index("memory_surface_log", "story_id", "shown_at_ms"),
+            table(
+                "memory_selection_cache",
+                "`surface` INTEGER NOT NULL, `snapshot_revision` INTEGER NOT NULL, " +
+                    "`story_ids` TEXT NOT NULL, `generated_at_ms` INTEGER NOT NULL, " +
+                    "`state` INTEGER NOT NULL, PRIMARY KEY(`surface`, `snapshot_revision`)",
+            ),
+            table(
+                "memory_buckets",
+                "`kind` INTEGER NOT NULL, `day` INTEGER NOT NULL, `count` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`kind`, `day`)",
+            ),
+            // Seed the bucket index from the existing catalog. Only index ranges over `media`,
+            // grouped by the day column the timeline already maintains.
+            "INSERT OR IGNORE INTO `memory_buckets`(`kind`, `day`, `count`) " +
+                "SELECT 1, `day_taken`, COUNT(*) FROM `media` " +
+                "WHERE `accessible` = 1 AND `hidden` = 0 GROUP BY `day_taken`",
+            "INSERT OR IGNORE INTO `memory_buckets`(`kind`, `day`, `count`) " +
+                "SELECT 2, `day_taken`, COUNT(*) FROM `media` " +
+                "WHERE `accessible` = 1 AND `hidden` = 0 AND `kind` = 1 GROUP BY `day_taken`",
+            "INSERT OR IGNORE INTO `memory_buckets`(`kind`, `day`, `count`) " +
+                "SELECT 3, m.`day_taken`, COUNT(*) FROM `media` m " +
+                "JOIN `favorites` f ON f.`media_id` = m.`id` " +
+                "WHERE m.`accessible` = 1 AND m.`hidden` = 0 GROUP BY m.`day_taken`",
         )
 }
