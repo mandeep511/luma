@@ -70,7 +70,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The memories engine. Metadata-first: dates, visibility, favorites and consented people groups are
- * enough for every MVP story; no ML pass is required.
+ * enough for every metadata story; no ML pass is required.
  *
  * Work is checkpointed by a combined catalog stamp, policy revision and local day. Materialization
  * is cancellable and idempotent; the selection list is persisted, so [observeFeed] is a read of
@@ -426,6 +426,8 @@ class CatalogMemoriesRepository(
                 entity.title
             }
         val cover = resolveCover(entity, visible, members, policy)
+        val coverRow = cover?.let { id -> members.firstOrNull { it.mediaId == id.value } }
+        val years = visible.map { MemoryWindows.dateOf(it.day).year }.distinct().sortedDescending()
         val card =
             MemoryCard(
                 id = MemoryId(entity.id),
@@ -439,6 +441,9 @@ class CatalogMemoriesRepository(
                 subtitle = subtitleFor(entity, type, visible, approximate),
                 ranking = entity.rankingValue,
                 coverMediaId = cover,
+                coverUri = coverRow?.uri,
+                coverRevision = coverRow?.revision ?: 0,
+                coverRotationDegrees = coverRow?.orientationDegrees ?: 0,
                 coverMode = coverModeOf(entity.coverMode),
                 itemCount = visible.size,
                 seenCount = visible.count { it.isSeen },
@@ -448,6 +453,7 @@ class CatalogMemoriesRepository(
                 approximateDate = approximate,
                 isDismissed = state?.dismissedAtMillis != null,
                 subjects = visibleSubjects.map(::PersonId),
+                years = years,
             )
         return BuiltStory(
             story =
@@ -705,6 +711,18 @@ class CatalogMemoriesRepository(
             guarded {
                 dao.restoreStory(storyId.value)
                 writeCheckpoint(0)
+                invalidation.value = invalidation.value + 1
+                Unit
+            }
+        }
+
+    override suspend fun clearSeen(): Outcome<Unit> =
+        withContext(io) {
+            guarded {
+                db.withWriteTransaction {
+                    dao.clearReadItems()
+                    dao.clearStoryProgress()
+                }
                 invalidation.value = invalidation.value + 1
                 Unit
             }
