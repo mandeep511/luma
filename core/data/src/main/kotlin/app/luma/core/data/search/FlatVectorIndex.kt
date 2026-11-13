@@ -7,8 +7,8 @@ import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.traceSection
 import app.luma.core.data.util.Clock
 import app.luma.core.database.LumaDatabase
-import app.luma.core.database.model.MediaVectorEntity
 import app.luma.core.database.model.KvEntity
+import app.luma.core.database.model.MediaVectorEntity
 import app.luma.core.database.model.VectorSpaceEntity
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -74,7 +74,9 @@ class FlatVectorIndex(
 
     init {
         scope.launch {
-            db.invalidationTracker.createFlow("media", "media_vectors", "kv_state", "vector_spaces").collect { visibilityDirty = true }
+            db.invalidationTracker
+                .createFlow("media", "media_vectors", "kv_state", "vector_spaces")
+                .collect { visibilityDirty = true }
         }
     }
 
@@ -115,7 +117,8 @@ class FlatVectorIndex(
                 // their last row can disappear. Keep this independent of resident lifetime.
                 db.withWriteTransaction {
                     val persisted = dao.kv(SEQUENCE_KEY)?.toLongOrNull() ?: 0L
-                    if (loadedSeq > persisted) dao.putKv(KvEntity(SEQUENCE_KEY, loadedSeq.toString()))
+                    if (loadedSeq > persisted)
+                        dao.putKv(KvEntity(SEQUENCE_KEY, loadedSeq.toString()))
                 }
             }
             true
@@ -166,17 +169,25 @@ class FlatVectorIndex(
         if (!refreshLocked()) return@withLock emptyList()
         if (count == 0 || query.size < DIMS) return@withLock emptyList()
         val visible = visibleLocked()
-        val hits = withContext(compute) {
-            traceSection("Search.vectorScan") { scanLocked(query, visible, allowed, k, coarse) }
-        }
+        val hits =
+            withContext(compute) {
+                traceSection("Search.vectorScan") { scanLocked(query, visible, allowed, k, coarse) }
+            }
         val activeModel = model ?: return@withLock emptyList()
         // Room invalidations are asynchronous. Validate only ranked candidates before exposing
         // them, so a just-revised or revoked source cannot leak through the cached bitmap.
-        val current = withContext(io) {
-            hits.chunked(256).flatMap { page -> dao.currentImageVectors(activeModel, page.map { it.mediaId }) }
-                .associate { it.mediaId to it.seq }
+        val current =
+            withContext(io) {
+                hits
+                    .chunked(256)
+                    .flatMap { page ->
+                        dao.currentImageVectors(activeModel, page.map { it.mediaId })
+                    }
+                    .associate { it.mediaId to it.seq }
+            }
+        hits.filter { hit ->
+            slotOf[hit.mediaId]?.let { current[hit.mediaId] == sequences[it] } == true
         }
-        hits.filter { hit -> slotOf[hit.mediaId]?.let { current[hit.mediaId] == sequences[it] } == true }
     }
 
     /** The stored vector of [mediaId], dequantized and normalized (example-image queries). */
@@ -184,7 +195,8 @@ class FlatVectorIndex(
         if (!refreshLocked()) return@withLock null
         val activeModel = model ?: return@withLock null
         val slot = slotOf[mediaId] ?: return@withLock null
-        if (withContext(io) { dao.currentImageSequence(activeModel, mediaId) } != sequences[slot]) return@withLock null
+        if (withContext(io) { dao.currentImageSequence(activeModel, mediaId) } != sequences[slot])
+            return@withLock null
         val out = FloatArray(DIMS)
         var norm = 0f
         for (d in 0 until DIMS) {
@@ -204,6 +216,16 @@ class FlatVectorIndex(
         visibilityDirty = true
     }
 
+    /**
+     * Candidate count for stage A. Small corpora are reranked exactly: the sign-bit prefilter is
+     * only an optimization, and dropping candidates from a few hundred committed vectors silently
+     * removed real matches (up to 6 of the exact top 20 on the owner's 627-vector index). Above
+     * [EXACT_SCAN_MAX] the prefilter stays bounded and scales with the requested result count.
+     */
+    private fun prefilterK(k: Int): Int =
+        if (count <= EXACT_SCAN_MAX) count
+        else minOf(count, maxOf(PREFILTER_K, k * PREFILTER_PER_RESULT))
+
     private fun scanLocked(
         query: FloatArray,
         visible: BitSet,
@@ -217,7 +239,7 @@ class FlatVectorIndex(
             if (query[d] > 0f) queryBits[d ushr 6] = queryBits[d ushr 6] or (1L shl (d and 63))
             weights[d] = query[d] * scales[d]
         }
-        val kPre = minOf(PREFILTER_K, count)
+        val kPre = prefilterK(k)
         if (heapDist.size < kPre) {
             heapDist = IntArray(kPre)
             heapSlot = IntArray(kPre)
@@ -307,7 +329,11 @@ class FlatVectorIndex(
      * of a new model fixes the space's scales (corpus max |x| / 127, with headroom); later values
      * beyond the range clamp. A new model replaces the old space's vectors.
      */
-    suspend fun put(model: String, updates: List<Pair<Long, FloatArray>>, replaceIdentities: Set<Long> = emptySet()) {
+    suspend fun put(
+        model: String,
+        updates: List<Pair<Long, FloatArray>>,
+        replaceIdentities: Set<Long> = emptySet(),
+    ) {
         if (updates.isEmpty()) return
         withContext(io) {
             db.withWriteTransaction {
@@ -340,7 +366,12 @@ class FlatVectorIndex(
                         }
                         for (w in words) b.putLong(w)
                         val old = dao.vectorOf(mediaId)
-                        if (mediaId !in replaceIdentities && old != null && old.bits.contentEquals(b.array()) && old.quant.contentEquals(q))
+                        if (
+                            mediaId !in replaceIdentities &&
+                                old != null &&
+                                old.bits.contentEquals(b.array()) &&
+                                old.quant.contentEquals(q)
+                        )
                             return@mapNotNull null
                         check(seq < Long.MAX_VALUE) { "Image vector sequence exhausted" }
                         MediaVectorEntity(mediaId, SPACE, model, ++seq, b.array(), q, now)
@@ -357,6 +388,12 @@ class FlatVectorIndex(
         internal const val SEQUENCE_KEY = "ml.image.sequence"
         private const val WORDS = DIMS / 64
         const val PREFILTER_K = 500
+
+        /** At or below this many resident vectors, stage B reranks every candidate exactly. */
+        private const val EXACT_SCAN_MAX = 8_192
+
+        /** Above [EXACT_SCAN_MAX], the prefilter is never narrower than this many per result. */
+        private const val PREFILTER_PER_RESULT = 8
         private const val INITIAL = 1024
         private const val PAGE = 4_096
         private const val VISIBILITY_PAGE = 20_000
