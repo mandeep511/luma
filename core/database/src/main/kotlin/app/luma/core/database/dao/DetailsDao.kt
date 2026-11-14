@@ -63,6 +63,7 @@ data class DetailsCatalogRow(
 data class OcrDetailsRow(
     @ColumnInfo(name = "ocr_text") val text: String,
     @ColumnInfo(name = "ocr_version") val version: String,
+    @ColumnInfo(name = "ocr_lines") val lines: String = "",
 )
 
 /** One detected label for the viewer's details. */
@@ -125,7 +126,7 @@ interface DetailsDao {
 
     @Query(
         """
-        SELECT t.ocr_text AS ocr_text, t.version AS ocr_version
+        SELECT t.ocr_text AS ocr_text, t.version AS ocr_version, t.lines AS ocr_lines
         FROM media m JOIN media_text t ON t.media_id = m.id AND t.revision = m.revision
         WHERE m.id = :id AND m.accessible = 1 AND m.hidden = 0
         """

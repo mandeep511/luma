@@ -153,6 +153,12 @@ public data class MediaDetails(
     val ocrText: String? = null,
     /** Producer version of [ocrText] (see [AnalysisVersions.Ocr]), for honest provenance. */
     val ocrVersion: String? = null,
+    /**
+     * Per-line geometry for the current revision's committed OCR read. Empty when the producer
+     * stored only the combined string (legacy rows) or no read exists; the viewer then offers no
+     * on-photo selection rather than inventing boxes.
+     */
+    val ocrLines: List<OcrLine> = emptyList(),
     /** Detected objects for the current revision, best confidence first. */
     val objects: List<ObjectLabel> = emptyList(),
 )

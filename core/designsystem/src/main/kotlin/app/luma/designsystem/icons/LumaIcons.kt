@@ -880,6 +880,53 @@ object LumaIcons {
             }
         }
     }
+
+    /** Copy: two offset sheets, the standard clipboard meaning. */
+    val Copy by lazy {
+        icon("Copy") {
+            stroke {
+                roundRect(9f, 9f, 11f, 11f, 2f)
+                moveTo(15f, 6.5f)
+                verticalLineTo(5.6f)
+                arcTo(1.6f, 1.6f, 0f, false, true, 13.4f, 4f)
+                horizontalLineTo(5.6f)
+                arcTo(1.6f, 1.6f, 0f, false, true, 4f, 5.6f)
+                verticalLineTo(13.4f)
+                arcTo(1.6f, 1.6f, 0f, false, true, 5.6f, 15f)
+                horizontalLineTo(6.5f)
+            }
+        }
+    }
+
+    /** Select text: a letter T inside selection brackets. */
+    val TextSelect by lazy {
+        icon("TextSelect") {
+            stroke {
+                moveTo(8f, 6f)
+                horizontalLineTo(16f)
+                moveTo(12f, 6f)
+                verticalLineTo(18f)
+                moveTo(9.5f, 18f)
+                horizontalLineTo(14.5f)
+                moveTo(4f, 8f)
+                verticalLineTo(5.6f)
+                arcTo(1.6f, 1.6f, 0f, false, true, 5.6f, 4f)
+                horizontalLineTo(8f)
+                moveTo(16f, 4f)
+                horizontalLineTo(18.4f)
+                arcTo(1.6f, 1.6f, 0f, false, true, 20f, 5.6f)
+                verticalLineTo(8f)
+                moveTo(20f, 16f)
+                verticalLineTo(18.4f)
+                arcTo(1.6f, 1.6f, 0f, false, true, 18.4f, 20f)
+                horizontalLineTo(16f)
+                moveTo(8f, 20f)
+                horizontalLineTo(5.6f)
+                arcTo(1.6f, 1.6f, 0f, false, true, 4f, 18.4f)
+                verticalLineTo(16f)
+            }
+        }
+    }
 }
 
 // Builders

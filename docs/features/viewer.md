@@ -14,6 +14,8 @@ Full-screen photo/video viewer ([spec 09](../spec.md)). It pages through the ope
 | `ViewerContent(...)` (stateless, used by previews and tests), `ViewerLayout` | `ViewerContent.kt` |
 | `ViewerReturnTarget` (grid tile bounds by id) | `transition/ViewerMotion.kt` |
 | `ViewerDetailsSource`, `DetailsActions`, `ViewerDetailsLayer`, `ViewerDetailsPane` | `details/` |
+| `CutoutController`, `CutoutUi`, `CutoutPhase` (subject cutout) | `cutout/CutoutController.kt` |
+| `TextSelectionController`, `TextUi` (on-photo text selection) | `text/TextSelectionController.kt` |
 | Fakes: `FakeViewerMediaSource`, `FakeFavoritesRepository`, `FakeDetailsActions`, `FakeViewerDetailsSource` | `fake/`, `details/ViewerDetailsSource.kt` |
 
 ## 3. How it works
@@ -33,6 +35,21 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   `media_objects` and `media_text` on the media row's current revision, so the sheet only shows
   labels and OCR the photo really has right now. `OcrEvidence` marks card/email/phone-like
   substrings for the cautious note; nothing is redacted or hidden automatically.
+- **Subject cutout (14 November 2026):** a long-press maps the touch through the fit + zoom
+  transform and asks `MlGateway.segmentSubject` for one positive point prompt (encoder prepare then
+  one decoder call). The contour is drawn inside the photo box, so it inherits fit/zoom/orientation;
+  the photo lifts 1.02 on a carry spring and stays opaque. Actions are Copy, Share, Save
+  (`Pictures/Luma`), Add to collection and Edit. Tap/scrim/Back/page-scroll cancels; the ML job is
+  cancelled with the overlay. `CutoutController` caches one mask per photo **and revision**. Details:
+  [cutout.md](cutout.md).
+- **Text selection (14 November 2026):** Details › Text and More › Select text open an overlay over
+  the committed OCR line boxes (`media_text.lines`, schema v6). It maps boxes through the same fit
+  and zoom on every frame, selects whole lines, and offers Copy and Search. It never runs OCR and
+  states the difference between “no text”, “not read” and “legacy row without boxes”. Words and
+  translation are gated. Details: [text-selection.md](text-selection.md).
+- **More › Select text** replaces the old disabled “Copy text” row; the row only exists for stills,
+  and the overlay itself explains a missing or legacy read. The sheet’s Text section offers the same
+  action next to “Copy text”.
 - **Index this photo for search** (`DetailsActions.understandNow`, labelled "Index this photo for search" in the People panel; formerly "Understand this photo now") is whole-image understanding, not face analysis. `ViewerViewModel` owns `PhotoUnderstandingController`, which asks `MlGateway.understandImage` for one `IndexSpace.Visual` item at the supported viewport (C1) priority. It never reads the People/faces switch: understanding works with face grouping off. The sheet renders `Idle / Queued / Working / Done / Failed(reason) / NeedsConsent / NeedsModel`. Queueing is never "understood"; `Done` appears only when `MlGateway.observeImageIndexed` sees the committed `model:revision` identity in the catalog.
 - The settled-photo callback cancels the previous photo's observation. Swiping, leaving the viewer or revoking understanding consent stops observation; a durable plan already in the ledger is not deleted, and its eventual completion can only appear when that photo is observed again.
 - `NeedsConsent` / `NeedsModel` show a snackbar with **Open AI settings** and an inline chip in the People panel. `:app` pushes `SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")` over the Viewer entry; Back restores the same entry and the settled photo (`pager.currentId`), not the route's opening id.
@@ -270,6 +287,8 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `pager/ViewerPagerControllerTest`, `ViewerWindowTest` | Window loading and trimming; favourites, including optimistic flips and failures; deletion and refresh |
 | `details/DetailsMapperTest`, `CatalogDetailsTest`, `DetailsCopyTest` | Repository-to-story mapping and the sentence rules |
 | `details/PhotoUnderstandingControllerTest`, `UnderstandingCopyTest` | Accepted waits for committed identity before Done; consent/model/runtime failures; consent revocation; switching photo cancels the old observation; copy never claims understanding while queued |
+| `cutout/CutoutControllerTest`, `cutout/CutoutOverlayTest` | Point cutout state/caching, failure mapping, video, suggestion gating (calibration, score, opt-out, one-shot, expiry), bar actions |
+| `text/TextSelectionControllerTest` | All-lines default, tap/handle ranges, NoBoxes vs NotRead, video, close |
 | `app/navigation/ViewerAiSetupNavigationTest` | Settings is pushed over the exact Viewer entry; Back restores that same entry |
 | `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
 | `image/ThumbPlacementTest` | The placeholder is the whole frame, contain-fitted and centred; a disagreeing aspect is letterboxed, never stretched |

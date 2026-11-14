@@ -24,6 +24,8 @@ dependencies {
     implementation(projects.core.preferences)
     // PredictiveBackHandler / BackHandler.
     implementation(libs.androidx.activity.compose)
+    // FileProvider for cutout staging (share/copy use a read-only cache URI).
+    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.compose.ui.util)
     // Video: one shared ExoPlayer and the Compose PlayerSurface.

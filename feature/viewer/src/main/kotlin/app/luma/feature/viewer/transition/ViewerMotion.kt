@@ -29,9 +29,9 @@ interface ViewerReturnTarget {
     fun boundsOf(mediaId: Long): Rect?
 
     /**
-     * True when [mediaId]'s tile is already at the return's resting position (its top on the
-     * reveal line). The close then flies; otherwise it fades and the grid is scrolled underneath.
-     * A target without this notion answers false (the safe, scroll-first path).
+     * True when [mediaId]'s tile is already at the return's resting position (its top on the reveal
+     * line). The close then flies; otherwise it fades and the grid is scrolled underneath. A target
+     * without this notion answers false (the safe, scroll-first path).
      */
     fun isAtRest(mediaId: Long): Boolean = false
 
@@ -347,7 +347,12 @@ class ViewerMotion(
      * Applies the current page's photo snapshot to its fit box layer. Called inside graphicsLayer
      * so every read is draw-phase only. [zoom] is the page's zoom (null for video).
      */
-    fun applyPhoto(scope: GraphicsLayerScope, fit: Rect, zoom: ViewerZoomState?) {
+    fun applyPhoto(
+        scope: GraphicsLayerScope,
+        fit: Rect,
+        zoom: ViewerZoomState?,
+        lift: Float = 1f,
+    ) {
         val p = progress
         when {
             phase == ViewerPhase.Closing -> {
@@ -360,14 +365,11 @@ class ViewerMotion(
             else -> writeHeld(fit, viewW, viewH, zoom).also { out.set(held) }
         }
 
-
-
-
         scope.transformOrigin = TransformOrigin(0f, 0f)
-        scope.scaleX = out.scale
-        scope.scaleY = out.scale
-        scope.translationX = out.tx
-        scope.translationY = out.ty
+        scope.scaleX = out.scale * lift
+        scope.scaleY = out.scale * lift
+        scope.translationX = out.tx - out.scale * (lift - 1f) * fit.width / 2f
+        scope.translationY = out.ty - out.scale * (lift - 1f) * fit.height / 2f
         val flying = phase != ViewerPhase.Open || dragging || dragY != 0f || backProgress > 0f
         if (flying || (zoom != null && zoom.scale > 1.001f)) {
             scope.shape = clips.next(out)

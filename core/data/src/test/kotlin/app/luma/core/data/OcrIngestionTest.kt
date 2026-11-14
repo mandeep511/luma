@@ -25,7 +25,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** OCR commits: current revision, idempotent replay, empty reads clear instead of writing blanks. */
+/**
+ * OCR commits: current revision, idempotent replay, empty reads clear instead of writing blanks.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class OcrIngestionTest {
@@ -74,6 +76,63 @@ class OcrIngestionTest {
     }
 
     @Test
+    fun committedLinesAreStoredForTheOverlayAndReplaysAreIdempotent() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        TestCatalog().use { c ->
+            try {
+                c.seed(1)
+                val settings = settings(scope, understanding = true, readText = true)
+                val bridge = bridge(c, scope, settings)
+                val dao = c.db.searchDao()
+                val revision = c.db.mediaDao().visibleRows(listOf(1)).single().revision
+                val lines =
+                    listOf(
+                        app.luma.core.model.OcrLine(
+                            "PNR K7QZ2M",
+                            app.luma.core.model.NormBox(0.1f, 0.2f, 0.5f, 0.28f),
+                            0.94f,
+                        ),
+                        app.luma.core.model.OcrLine(
+                            "Gate 14",
+                            app.luma.core.model.NormBox(0.1f, 0.3f, 0.4f, 0.38f),
+                            0.91f,
+                        ),
+                    )
+                bridge.writeOcr(
+                    listOf(
+                        OcrUpdate(
+                            MediaId(1),
+                            "PNR K7QZ2M\nGate 14",
+                            "ocr.test@1",
+                            revision,
+                            lines,
+                        )
+                    )
+                )
+                val decoded = app.luma.core.model.OcrLineCodec.decode(dao.text(1)!!.lines)
+                assertEquals(lines, decoded)
+
+                // Replaying the identical read (with the same geometry) does not bump updated_at.
+                val at = dao.text(1)!!.updatedAtMillis
+                bridge.writeOcr(
+                    listOf(
+                        OcrUpdate(
+                            MediaId(1),
+                            "PNR K7QZ2M\nGate 14",
+                            "ocr.test@1",
+                            revision,
+                            lines,
+                        )
+                    )
+                )
+                assertEquals(at, dao.text(1)!!.updatedAtMillis)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
     fun textConsentOffCommitsNothing() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         TestCatalog().use { c ->
@@ -107,7 +166,10 @@ class OcrIngestionTest {
 
                 c.db.mediaDao().update(listOf(row.copy(revision = row.revision + 1)))
 
-                assertNull("A changed file is no longer described by its old text", c.db.searchDao().text(1))
+                assertNull(
+                    "A changed file is no longer described by its old text",
+                    c.db.searchDao().text(1),
+                )
                 assertEquals("cleared", ftsOcr(c, 1))
             } finally {
                 scope.cancel()
@@ -117,33 +179,39 @@ class OcrIngestionTest {
 
     /** `media_fts.ocr` for one row: the text, `""` after a clear, or "missing". */
     private suspend fun ftsOcr(c: TestCatalog, mediaId: Long): String =
-        c.db.mediaDao().count(
-            RoomRawQuery("SELECT COUNT(*) FROM media_fts WHERE rowid = $mediaId")
-        ).let { present ->
-            if (present == 0) "missing"
-            else if (
-                c.db.mediaDao().count(
-                    RoomRawQuery("SELECT COUNT(*) FROM media_fts WHERE rowid = $mediaId AND ocr = ''")
-                ) == 0
-            )
-                "text"
-            else "cleared"
-        }
+        c.db
+            .mediaDao()
+            .count(RoomRawQuery("SELECT COUNT(*) FROM media_fts WHERE rowid = $mediaId"))
+            .let { present ->
+                if (present == 0) "missing"
+                else if (
+                    c.db
+                        .mediaDao()
+                        .count(
+                            RoomRawQuery(
+                                "SELECT COUNT(*) FROM media_fts WHERE rowid = $mediaId AND ocr = ''"
+                            )
+                        ) == 0
+                )
+                    "text"
+                else "cleared"
+            }
 
     private suspend fun settings(
         scope: CoroutineScope,
         understanding: Boolean,
         readText: Boolean,
-    ) = SourceSettingsStore(
-            InMemorySettingsSource(
-                mapOf(
-                    SettingKeys.AiUnderstandEnabled.id to understanding.toString(),
-                    SettingKeys.AiReadText.id to readText.toString(),
-                )
-            ),
-            scope,
-        )
-        .also { it.awaitLoaded() }
+    ) =
+        SourceSettingsStore(
+                InMemorySettingsSource(
+                    mapOf(
+                        SettingKeys.AiUnderstandEnabled.id to understanding.toString(),
+                        SettingKeys.AiReadText.id to readText.toString(),
+                    )
+                ),
+                scope,
+            )
+            .also { it.awaitLoaded() }
 
     private fun bridge(
         c: TestCatalog,
@@ -153,7 +221,8 @@ class OcrIngestionTest {
         val clock = Clock { TestCatalog.NOW }
         val ml = UnavailableMlGateway()
         val index = FlatVectorIndex(c.db, clock, scope, Dispatchers.IO, Dispatchers.Default)
-        val people = CatalogPeopleRepository(c.db, ml, UndoRegistry(), clock, Dispatchers.IO, settings)
+        val people =
+            CatalogPeopleRepository(c.db, ml, UndoRegistry(), clock, Dispatchers.IO, settings)
         return MlResultsBridge(c.db, ml, index, people, clock, scope, Dispatchers.IO, settings)
     }
 }

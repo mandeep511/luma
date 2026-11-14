@@ -137,7 +137,7 @@ import kotlinx.coroutines.CoroutineDispatcher
             MemorySelectionCacheEntity::class,
             MemoryBucketEntity::class,
         ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {

@@ -87,6 +87,7 @@ Convention plugin `luma.android.room` (KSP Room compiler, schema dir `core/datab
 ## 8. Gotchas & TODOs
 - `1.json`–`3.json` are historical exports; `4.json` (semantic document labels), `5.json`
   (memories) and `6.json` (provider detail + blocked places) are compiler generated and match
+  (memories) and `6.json` (`media_text.lines` for OCR line boxes) are compiler generated and match
   `Migrations.MIGRATION_3_4`/`MIGRATION_4_5`/`MIGRATION_5_6`.
   `media_analysis_revision` deletes text, objects and document labels in the same transaction, so
   old contents never answer after a file change. Run `CatalogMigrationTest` against every migration

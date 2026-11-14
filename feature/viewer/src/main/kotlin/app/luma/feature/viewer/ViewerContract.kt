@@ -36,6 +36,9 @@ sealed interface ViewerDestination {
     /** "Add to collection". */
     data class AddToCollection(val mediaId: MediaId) : ViewerDestination
 
+    /** "Search" from the on-photo text overlay: the selected lines become a Luma text query. */
+    data class SearchText(val query: String) : ViewerDestination
+
     /** A generated preview's "View source items". */
     data class SourceItems(val mediaId: MediaId) : ViewerDestination
 }

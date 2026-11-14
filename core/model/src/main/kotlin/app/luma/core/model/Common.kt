@@ -32,6 +32,12 @@ public data class NormBox(val left: Float, val top: Float, val right: Float, val
     }
 }
 
+/**
+ * One point in normalized coordinates of the *displayed* (EXIF-oriented) image: 0..1 on each axis,
+ * origin top-left. A tap or a segmentation prompt, never a stored pixel coordinate.
+ */
+public data class NormPoint(val x: Float, val y: Float)
+
 /** Inclusive epoch-millis range (UTC). Either end may be open (null). */
 public data class TimeRange(val fromMillis: Long?, val toMillis: Long?)
 

@@ -4,6 +4,7 @@ import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
+import app.luma.core.model.NormPoint
 import app.luma.core.model.ObjectRecord
 import app.luma.core.model.OcrLine
 import app.luma.core.model.SearchUnavailable
@@ -36,8 +37,8 @@ interface MlGateway {
 
     /**
      * Whole-image understanding for one photo: asks the runtime for the Visual space at the
-     * supported interactive (viewport/C1) priority. Consent, a verified model pack and a
-     * connected runtime are checked before anything is queued; faces are not required.
+     * supported interactive (viewport/C1) priority. Consent, a verified model pack and a connected
+     * runtime are checked before anything is queued; faces are not required.
      *
      * [UnderstandImageResult.Accepted] only means exactly one durable item was queued. It never
      * means downloaded, loaded, inferred or indexed; use [observeImageIndexed] for that.
@@ -56,6 +57,29 @@ interface MlGateway {
 
     /** Garment observations in one photo, Bulk priority unless [visible]. */
     suspend fun detectGarments(mediaId: MediaId, visible: Boolean): List<GarmentDetection>?
+
+    /**
+     * Interactive subject cutout for one visible still.
+     *
+     * [point] is a tap in normalized *displayed* coordinates: the runtime prepares the SAM-style
+     * encoder once and runs one positive point prompt. Null asks for an automatic subject matte
+     * instead (no prompt). The call is cancellable at every step: the caller's coroutine cancels
+     * the runtime job, and [supersedeKey] cancels an older cutout for the same photo.
+     *
+     * The mask never leaves the UI process: [SubjectCutoutResult.Ok] carries alpha at the model's
+     * output resolution plus the normalized bbox and coverage the overlay needs. [score] is the
+     * producer's own number; [calibrated] is false on this build unless the slot reports a
+     * calibrated confidence, so the suggestion path never treats an uncalibrated score as proof.
+     */
+    suspend fun segmentSubject(
+        mediaId: MediaId,
+        point: NormPoint?,
+        supersedeKey: String? = null,
+    ): SubjectCutoutResult = SubjectCutoutResult.Failure(SubjectCutoutFailure.RuntimeUnavailable)
+
+    /** Automatic subject matte for one still (the suggestion path); no prompt is sent. */
+    suspend fun segmentAll(mediaId: MediaId): SubjectCutoutResult =
+        segmentSubject(mediaId, point = null, supersedeKey = null)
 
     /** Embedding for a garment region (wardrobe retrieval); null when unavailable. */
     suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray?
@@ -76,7 +100,9 @@ interface MlGateway {
     /** Screen interactive state; Background and ScreenOff have different bulk caps. */
     fun setScreenOn(on: Boolean) {}
 
-    /** Re-arm durable indexing when the app is hidden; a completed foreground window is not done. */
+    /**
+     * Re-arm durable indexing when the app is hidden; a completed foreground window is not done.
+     */
     fun resumeBackgroundIndexing() {}
 
     /** Durable library indexing for every enabled space. Idempotent. */
@@ -93,10 +119,10 @@ interface MlGateway {
     fun imageVectorUpdates(): Flow<List<VectorUpdate>> = emptyFlow()
 
     /**
-     * OCR text committed by bulk indexing, in producer cursor order. Replays are possible (a process
-     * restart restarts the cursor); [MlResultsBridge] makes committing idempotent. A committed empty
-     * read is delivered as an empty [OcrUpdate.text] so stale text can be cleared; skipped work is
-     * never delivered at all.
+     * OCR text committed by bulk indexing, in producer cursor order. Replays are possible (a
+     * process restart restarts the cursor); [MlResultsBridge] makes committing idempotent. A
+     * committed empty read is delivered as an empty [OcrUpdate.text] so stale text can be cleared;
+     * skipped work is never delivered at all.
      */
     fun ocrUpdates(): Flow<List<OcrUpdate>> = emptyFlow()
 
@@ -113,8 +139,8 @@ interface MlGateway {
 }
 
 /**
- * Why a user-started whole-image understanding request did not start, or that it was queued.
- * These are setup/eligibility facts, not inference results.
+ * Why a user-started whole-image understanding request did not start, or that it was queued. These
+ * are setup/eligibility facts, not inference results.
  */
 sealed interface UnderstandImageResult {
     /** Exactly one viewport item for the Visual space was handed to the durable ledger. */
@@ -184,7 +210,85 @@ class GarmentDetection(
     val vector: FloatArray?,
 )
 
-class VectorUpdate(val mediaId: MediaId, val model: String, val vector: FloatArray, val revision: Long? = null)
+/** Where a subject mask came from; the UI never lifts a subject it did not ask for. */
+enum class SubjectCutoutSource {
+    /** The user long-pressed a point. */
+    Point,
+
+    /** The runtime offered a subject on its own (suggestion path). */
+    Automatic,
+}
+
+/** Why a subject cutout did not produce a mask. Every case has honest copy in the viewer. */
+enum class SubjectCutoutFailure {
+    /** No verified segmenter/matte pack on disk. */
+    ModelMissing,
+
+    /** `:ml` is not connected (restarting, disabled or not built). */
+    RuntimeUnavailable,
+
+    /** The mask was empty, the whole frame, or did not include the tapped point. */
+    NoSubject,
+
+    /** Not a visible still this build can read (video, hidden, revoked, remote-only). */
+    OutOfScope,
+
+    /** A video: the cutout pipeline is for stills only. */
+    Video,
+
+    /**
+     * Pixel count above the bounded cutout budget; no silent downscale is claimed as full quality.
+     */
+    TooLarge,
+
+    /** Thermal or power policy refused the work right now. */
+    Throttled,
+
+    /** The caller's coroutine was cancelled or a newer prompt superseded this one. */
+    Cancelled,
+
+    /**
+     * The prepared encoder session vanished (process restart or trim) between prepare and prompt.
+     */
+    SessionLost,
+
+    /** No implementation for this task on this build. */
+    Unsupported,
+
+    /** The runtime reported an internal failure. */
+    Failed,
+}
+
+/**
+ * One subject mask at the model's output resolution. [alpha] is row-major 8-bit (0 background, 255
+ * subject). [bbox] and [coverage] are derived here, off the main thread, so the overlay never scans
+ * a megabyte per frame. [calibrated] is the only thing the suggestion path may trust.
+ */
+sealed interface SubjectCutoutResult {
+    class Ok(
+        val mediaId: MediaId,
+        val revision: Long,
+        val width: Int,
+        val height: Int,
+        val alpha: ByteArray,
+        val bbox: NormBox?,
+        /** Closed normalized polyline `[x0,y0,...]`, already traced off the UI thread. */
+        val contour: FloatArray,
+        val coverage: Float,
+        val score: Float,
+        val calibrated: Boolean,
+        val source: SubjectCutoutSource,
+    ) : SubjectCutoutResult
+
+    data class Failure(val reason: SubjectCutoutFailure) : SubjectCutoutResult
+}
+
+class VectorUpdate(
+    val mediaId: MediaId,
+    val model: String,
+    val vector: FloatArray,
+    val revision: Long? = null,
+)
 
 /**
  * One committed OCR read. [revision] is the source revision the runtime analysed (null only for
@@ -209,7 +313,7 @@ class FaceAnalysis(
 )
 
 /** A gateway for tests and for builds where the ML runtime is not wired yet. */
-class UnavailableMlGateway : MlGateway {
+open class UnavailableMlGateway : MlGateway {
     override suspend fun embedText(text: String, supersede: String?): Embedding =
         Embedding.Unavailable(SearchUnavailable.ModelMissing)
 
@@ -233,6 +337,15 @@ class UnavailableMlGateway : MlGateway {
         visible: Boolean,
     ): List<GarmentDetection>? = null
 
+    open override suspend fun segmentSubject(
+        mediaId: MediaId,
+        point: NormPoint?,
+        supersedeKey: String?,
+    ): SubjectCutoutResult = SubjectCutoutResult.Failure(SubjectCutoutFailure.RuntimeUnavailable)
+
+    open override suspend fun segmentAll(mediaId: MediaId): SubjectCutoutResult =
+        SubjectCutoutResult.Failure(SubjectCutoutFailure.RuntimeUnavailable)
+
     override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
 
     override fun coverage(space: IndexSpace): Flow<SpaceProgress> = emptyFlow()
@@ -248,4 +361,3 @@ class UnavailableMlGateway : MlGateway {
 
     override suspend fun resume(): Boolean = false
 }
-

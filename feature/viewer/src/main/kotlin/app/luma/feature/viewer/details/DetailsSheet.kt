@@ -300,7 +300,8 @@ internal fun DetailsSheet(
         state = listState,
         modifier =
             sheetModifier
-                // Inside the sheet's draw node: the paper covers the inset, the viewport ends above it.
+                // Inside the sheet's draw node: the paper covers the inset, the viewport ends above
+                // it.
                 .padding(bottom = bottomInset)
                 .semantics { customActions = a11yActions }
                 .testTag("details-list"),
@@ -372,7 +373,7 @@ internal fun DetailsSheet(
                         )
                             scope.launch { listState.animateScrollToItem(0) }
                     }
-                Keys.THINGS -> ThingsBlock(details!!, copy, state)
+                Keys.THINGS -> ThingsBlock(details!!, copy, state, item.id, actions)
                 Keys.MISSING -> QuietLine(copy.missingLine(details!!)!!)
                 Keys.SIMILAR ->
                     SimilarRow(details!!.similar!!, copy, state, item, photo, onNavigate)
@@ -719,8 +720,7 @@ private fun PeopleBlock(
     val styles = LocalDetailsStyles.current
     val list = (people as? PeopleFacts.Found)?.people
     val understanding by
-        remember(actions, item.id) { actions.understanding(item.id) }
-            .collectAsStateWithLifecycle()
+        remember(actions, item.id) { actions.understanding(item.id) }.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth().padding(top = 28.dp)) {
         DetailsSectionHeader(
             LumaIcons.People,
@@ -799,8 +799,8 @@ private fun PeopleBlock(
 }
 
 /**
- * One honest line under the action plus, when setup is the blocker, the route to Settings.
- * Queueing never reads as "understood"; only a committed catalog identity says Done.
+ * One honest line under the action plus, when setup is the blocker, the route to Settings. Queueing
+ * never reads as "understood"; only a committed catalog identity says Done.
  */
 @Composable
 private fun UnderstandingNote(
@@ -957,7 +957,13 @@ private fun Modifier.coverCrop(imageW: Int, imageH: Int): Modifier = layout { m,
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThingsBlock(d: MediaDetails, copy: DetailsCopy, state: DetailsSheetState) {
+private fun ThingsBlock(
+    d: MediaDetails,
+    copy: DetailsCopy,
+    state: DetailsSheetState,
+    itemId: app.luma.core.model.MediaId,
+    actions: DetailsActions,
+) {
     val context = LocalContext.current
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
@@ -1033,8 +1039,14 @@ private fun ThingsBlock(d: MediaDetails, copy: DetailsCopy, state: DetailsSheetS
                     stringResource(R.string.details_copy_text),
                     onClick = { copyToClipboard(context, "Text", text.text) },
                 )
-                // TODO(ocr): "Select text" (on-photo selection) and "Share safely" (private share
-                //  redaction) land with their features.
+                if (d.text != null) {
+                    DetailsChipButton(
+                        stringResource(R.string.details_select_text),
+                        onClick = { actions.selectText(itemId) },
+                        outline = true,
+                    )
+                }
+                // TODO(ocr): "Share safely" (private share redaction) lands with its feature.
             }
         }
     }

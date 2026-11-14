@@ -19,6 +19,11 @@ data class MediaTextEntity(
     @ColumnInfo(name = "updated_at") val updatedAtMillis: Long,
     /** Source revision the OCR pass ran against; 0 only for legacy rows. */
     @ColumnInfo(name = "revision", defaultValue = "0") val revision: Long = 0,
+    /**
+     * Line geometry for on-photo text selection ([app.luma.core.model.OcrLineCodec]); empty for
+     * legacy rows that only stored the combined string.
+     */
+    @ColumnInfo(name = "lines", defaultValue = "") val lines: String = "",
 )
 
 /**

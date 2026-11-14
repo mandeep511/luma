@@ -73,16 +73,24 @@ class ViewerViewModel(
     private val ml: MlGateway,
     val images: ViewerImageLoader,
     val details: ViewerDetailsSource,
+    val collections: app.luma.core.data.api.CollectionsRepository,
     @Dispatcher(LumaDispatcher.Default) private val default: CoroutineDispatcher,
 ) : ViewModel(), DetailsActions {
     private val noticeChannel = Channel<ViewerNotice>(Channel.BUFFERED)
+    private val textChannel = Channel<MediaId>(Channel.CONFLATED)
 
     /** Snackbars, consumed once by the screen. */
     val notices: Flow<ViewerNotice> = noticeChannel.receiveAsFlow()
 
+    /** "Select text" requests from the details sheet; conflated, consumed once by the viewer. */
+    override fun textSelectionRequests(): Flow<MediaId> = textChannel.receiveAsFlow()
+
     /** Whole-image understanding for the photo the pager settled on. */
     private val understandingController =
         PhotoUnderstandingController(ml, settings, viewModelScope, ::notify)
+
+    /** Subject cutout state. ViewModel-owned so a rotation keeps the mask and its actions. */
+    val cutouts = app.luma.feature.viewer.cutout.CutoutController(ml, settings, viewModelScope)
 
     val pager =
         ViewerPagerController(
@@ -189,6 +197,10 @@ class ViewerViewModel(
 
     override fun recheck(id: MediaId) {
         command { provenance.recheck(id).failed() }
+    }
+
+    override fun selectText(id: MediaId) {
+        textChannel.trySend(id)
     }
 
     override fun peopleChoices(): Flow<ImmutableList<PersonChoice>> =

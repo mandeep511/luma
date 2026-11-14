@@ -837,6 +837,8 @@ fun LumaNavDisplay(
                                                 FolderDetailRoute(destination.folderId.value)
                                             )
                                         ViewerDestination.Sources -> backStack.add(SourcesRoute)
+                                        is ViewerDestination.SearchText ->
+                                            backStack.add(SearchQueryRoute(destination.query))
                                         is ViewerDestination.SourceItems ->
                                             backStack.add(WardrobeRoute)
                                         else -> Unit // Dedicated compare / copies / add-collection

@@ -53,14 +53,23 @@ class MlResultsBridge(
             try {
                 db.withWriteTransaction<Unit> {
                     if (!understandingEnabled()) throw ConsentRevoked()
-                    val rows = db.mediaDao().visibleRows(page.map { it.mediaId.value }).associateBy { it.id }
-                    val accepted = page.filter { update ->
-                        val row = rows[update.mediaId.value]
-                        row != null && row.kind == 0 && update.revision == row.revision &&
-                            update.model == app.luma.core.ml.api.ImageVectorPage.MODEL &&
-                            update.vector.size == FlatVectorIndex.DIMS && update.vector.all { it.isFinite() } &&
-                            update.vector.any { it != 0f }
-                    }.distinctBy { it.mediaId.value }
+                    val rows =
+                        db.mediaDao().visibleRows(page.map { it.mediaId.value }).associateBy {
+                            it.id
+                        }
+                    val accepted =
+                        page
+                            .filter { update ->
+                                val row = rows[update.mediaId.value]
+                                row != null &&
+                                    row.kind == 0 &&
+                                    update.revision == row.revision &&
+                                    update.model == app.luma.core.ml.api.ImageVectorPage.MODEL &&
+                                    update.vector.size == FlatVectorIndex.DIMS &&
+                                    update.vector.all { it.isFinite() } &&
+                                    update.vector.any { it != 0f }
+                            }
+                            .distinctBy { it.mediaId.value }
                     val dao = db.searchDao()
                     val changed = HashSet<Long>()
                     for (update in accepted) {
@@ -71,11 +80,17 @@ class MlResultsBridge(
                             dao.putKv(app.luma.core.database.model.KvEntity(key, identity))
                         }
                     }
-                    if (accepted.isNotEmpty()) index.put(app.luma.core.ml.api.ImageVectorPage.MODEL,
-                        accepted.map { it.mediaId.value to it.vector }, changed)
+                    if (accepted.isNotEmpty())
+                        index.put(
+                            app.luma.core.ml.api.ImageVectorPage.MODEL,
+                            accepted.map { it.mediaId.value to it.vector },
+                            changed,
+                        )
                     if (!understandingEnabled()) throw ConsentRevoked()
                 }
-            } catch (_: ConsentRevoked) { return }
+            } catch (_: ConsentRevoked) {
+                return
+            }
             // Outside the vector transaction: three text probes are computed once, then only cheap
             // dot products are needed per photo. No extra image decode or inference.
             documents.label(page.map { it.mediaId.value }, clock.now())
@@ -99,7 +114,9 @@ class MlResultsBridge(
             db.withWriteTransaction {
                 val ids = keys.mapNotNull { it.removePrefix("ml.image.identity:").toLongOrNull() }
                 val alive = db.mediaDao().byIds(ids).map { it.id }.toSet()
-                val dead = keys.filter { it.removePrefix("ml.image.identity:").toLongOrNull() !in alive }
+                val dead = keys.filter {
+                    it.removePrefix("ml.image.identity:").toLongOrNull() !in alive
+                }
                 if (dead.isNotEmpty()) dao.deleteIdentityKeys(dead)
             }
             after = keys.last()
@@ -132,27 +149,42 @@ class MlResultsBridge(
         scope.launch(io) {
             ml.imageVectorUpdates().collect { batch ->
                 while (true) {
-                    try { writeImages(batch); break }
-                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (_: Exception) { kotlinx.coroutines.delay(1_000) }
+                    try {
+                        writeImages(batch)
+                        break
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        kotlinx.coroutines.delay(1_000)
+                    }
                 }
             }
         }
         scope.launch(io) {
             ml.ocrUpdates().collect { batch ->
                 while (true) {
-                    try { writeOcr(batch); break }
-                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (_: Exception) { kotlinx.coroutines.delay(1_000) }
+                    try {
+                        writeOcr(batch)
+                        break
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        kotlinx.coroutines.delay(1_000)
+                    }
                 }
             }
         }
         scope.launch(io) {
             ml.objectUpdates().collect { batch ->
                 while (true) {
-                    try { writeObjects(batch); break }
-                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (_: Exception) { kotlinx.coroutines.delay(1_000) }
+                    try {
+                        writeObjects(batch)
+                        break
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        kotlinx.coroutines.delay(1_000)
+                    }
                 }
             }
         }
@@ -195,14 +227,18 @@ class MlResultsBridge(
         val now = clock.now()
         db.withWriteTransaction {
             val dao = db.searchDao()
-            val rows = db.mediaDao().visibleRows(batch.map { it.mediaId.value }.distinct())
-                .associateBy { it.id }
+            val rows =
+                db.mediaDao().visibleRows(batch.map { it.mediaId.value }.distinct()).associateBy {
+                    it.id
+                }
             for (u in batch) {
                 val row = rows[u.mediaId.value] ?: continue
                 if (row.kind != 0) continue
                 if (u.revision != null && u.revision != row.revision) continue
-                if (u.version.isBlank() || u.version.length > AnalysisVersions.MaxVersionChars) continue
+                if (u.version.isBlank() || u.version.length > AnalysisVersions.MaxVersionChars)
+                    continue
                 val existing = dao.text(row.id)
+                val encodedLines = app.luma.core.model.OcrLineCodec.encode(u.lines)
                 if (u.text.isBlank()) {
                     if (existing != null) {
                         dao.deleteText(row.id)
@@ -214,10 +250,13 @@ class MlResultsBridge(
                     existing != null &&
                         existing.version == u.version &&
                         existing.ocrText == u.text &&
-                        existing.revision == row.revision
+                        existing.revision == row.revision &&
+                        existing.lines == encodedLines
                 )
                     continue
-                dao.upsertText(MediaTextEntity(row.id, u.text, u.version, now, row.revision))
+                dao.upsertText(
+                    MediaTextEntity(row.id, u.text, u.version, now, row.revision, encodedLines)
+                )
                 dao.setFtsOcr(row.id, u.text)
             }
         }
@@ -238,8 +277,10 @@ class MlResultsBridge(
                 db.withWriteTransaction<Unit> {
                     if (!understandingEnabled()) throw ConsentRevoked()
                     val dao = db.objectDao()
-                    val rows = db.mediaDao().visibleRows(portion.map { it.assetId }.distinct())
-                        .associateBy { it.id }
+                    val rows =
+                        db.mediaDao()
+                            .visibleRows(portion.map { it.assetId }.distinct())
+                            .associateBy { it.id }
                     for (record in portion) {
                         val row = rows[record.assetId] ?: continue
                         if (row.kind != 0 || record.revision != row.revision) continue

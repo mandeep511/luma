@@ -1,10 +1,13 @@
 package app.luma.feature.viewer
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -78,11 +81,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.flowWithLifecycle
+import app.luma.core.data.api.CollectionsRepository
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
 import app.luma.core.model.MediaKind
+import app.luma.core.model.NormPoint
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSnackbarHost
@@ -94,12 +100,20 @@ import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.chrome.ViewerActionColumn
 import app.luma.feature.viewer.chrome.ViewerBottomBar
+import app.luma.feature.viewer.chrome.ViewerBottomScrim
 import app.luma.feature.viewer.chrome.ViewerCornerCaption
 import app.luma.feature.viewer.chrome.ViewerFloatingActions
-import app.luma.feature.viewer.chrome.ViewerBottomScrim
 import app.luma.feature.viewer.chrome.ViewerSelectionPill
 import app.luma.feature.viewer.chrome.ViewerTopBar
 import app.luma.feature.viewer.chrome.ViewerTopScrim
+import app.luma.feature.viewer.cutout.CutoutActionBar
+import app.luma.feature.viewer.cutout.CutoutActions
+import app.luma.feature.viewer.cutout.CutoutCollectionSheet
+import app.luma.feature.viewer.cutout.CutoutContour
+import app.luma.feature.viewer.cutout.CutoutController
+import app.luma.feature.viewer.cutout.CutoutPhase
+import app.luma.feature.viewer.cutout.CutoutRender
+import app.luma.feature.viewer.cutout.CutoutUi
 import app.luma.feature.viewer.details.DetailsActions
 import app.luma.feature.viewer.details.MediaDetails
 import app.luma.feature.viewer.details.ViewerDetailsLayer
@@ -112,6 +126,9 @@ import app.luma.feature.viewer.pager.ViewerPageGestureHandler
 import app.luma.feature.viewer.pager.ViewerPagerAnchor
 import app.luma.feature.viewer.pager.ViewerWindow
 import app.luma.feature.viewer.pager.viewerPageGestures
+import app.luma.feature.viewer.text.TextSelectionController
+import app.luma.feature.viewer.text.TextSelectionOverlay
+import app.luma.feature.viewer.text.TextUi
 import app.luma.feature.viewer.transition.ViewerFlight
 import app.luma.feature.viewer.transition.ViewerHole
 import app.luma.feature.viewer.transition.ViewerMotion
@@ -196,11 +213,16 @@ fun ViewerContent(
     layoutOverride: ViewerLayout? = null,
     selecting: Boolean = false,
     selection: ViewerSelection? = null,
+    /** Subject cutout state machine (ViewModel-owned). Null in previews: the gesture is inert. */
+    cutout: CutoutController? = null,
+    /** Collection repository for the cutout's "Add to collection" sheet. */
+    collections: CollectionsRepository? = null,
 ) {
     val density = LocalDensity.current
     val reduced = LumaTheme.motion.reduced
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    val context = LocalContext.current
     val haptics = LumaTheme.haptics
     val motion = remember { ViewerMotion(density.density, reduced, scope) }
     // What the grid under the viewer is asked for: hide a tile only for a real flight, follow a
@@ -234,7 +256,63 @@ fun ViewerContent(
     // the main thread only, and it must not recompose anything.
     val reanchoring = remember { booleanArrayOf(false) }
     val player = rememberViewerPlayer()
+    val cutoutState =
+        remember(cutout) {
+            cutout?.state ?: kotlinx.coroutines.flow.MutableStateFlow(CutoutUi())
+        }
+    val cutoutUi by cutoutState.collectAsStateWithLifecycle(CutoutUi())
+    val textController = remember { TextSelectionController(scope) }
+    val textUi by textController.state.collectAsStateWithLifecycle(TextUi.Idle)
+    var collectionOpen by remember { mutableStateOf(false) }
+    // One file-side action at a time: a double tap must not write two PNGs or open two choosers.
+    var cutoutBusy by remember { mutableStateOf(false) }
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    // The carried photo lifts by 2% when a mask lands; read only in graphicsLayer, snapped under
+    // reduced motion. The photo stays opaque: no wash, no dim.
+    val lift = remember { Animatable(1f) }
+    LaunchedEffect(cutoutUi.phase) {
+        val target = if (cutoutUi.phase == CutoutPhase.Ready) 1.02f else 1f
+        if (reduced) lift.snapTo(target)
+        else lift.animateTo(target, spring(Spring.DampingRatioNoBouncy, ViewerMotion.CARRY))
+    }
+    val cutoutActive =
+        cutoutUi.phase == CutoutPhase.Working ||
+            cutoutUi.phase == CutoutPhase.Ready ||
+            cutoutUi.phase == CutoutPhase.Suggestion ||
+            cutoutUi.phase == CutoutPhase.Failed
+    val textActive = textUi !is TextUi.Idle
 
+    DisposableEffect(cutout, view) {
+        cutout?.onDetected = { haptics.perform(view, LumaHapticEvent.Detent) }
+        onDispose { cutout?.onDetected = null }
+    }
+    // Suggestions are quiet: never on a zoomed/paging page, never over details, never while a
+    // selection is being made. The controller re-checks on its own before asking the runtime.
+    LaunchedEffect(cutout, details.isOpen, paneOpen, selecting, motion.phase) {
+        val open = details.isOpen || paneOpen
+        cutout?.suggestionsAllowed =
+            !open && !selecting && !reduced && motion.phase == ViewerPhase.Open
+        if (open || selecting || reduced) cutout?.suppressSuggestions()
+    }
+    // Details › Text › Select text. The overlay reads the same source, then the sheet gets out of
+    // the way so the boxes sit on the photo.
+    LaunchedEffect(detailsActions, detailsSource) {
+        detailsActions.textSelectionRequests().collect { id ->
+            val item = currentWindow.items.firstOrNull { it.id == id } ?: return@collect
+            if (paneOpen) paneOpen = false else details.snapTo(0f)
+            textController.open(item, detailsSource)
+        }
+    }
+    // A page drag ends any cutout or text overlay; both are about the photo under them.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress }
+            .collect { scrolling ->
+                if (scrolling) {
+                    cutout?.dismiss()
+                    textController.close()
+                }
+            }
+    }
     // Layout class from the window: derived, so a resize inside one class emits nothing.
     val windowInfo = LocalWindowInfo.current
     val windowLayout by
@@ -250,6 +328,10 @@ fun ViewerContent(
     val current: MediaItem? =
         window.items.getOrNull(window.indexOf(currentId))
             ?: ViewerPagerAnchor.replacement(window, pagerState.currentPage)
+
+    LaunchedEffect(current?.id) {
+        current?.let { cutout?.onSettled(it) }
+    }
 
     motion.onClosed = {
         hole.clear()
@@ -297,9 +379,12 @@ fun ViewerContent(
                     first = false
                     if (next.id == currentId) return@collect
                     zooms[currentId.value]?.reset(null, animated = false)
+                    cutout?.dismiss()
+                    textController.close()
                     currentId = next.id
                     currentSettled(next.id)
                     flight.onSettle(next.id.value)?.let { returnTarget?.ensureVisible(it) }
+                    cutout?.onSettled(next)
                     return@collect
                 }
                 if (windowChanged) {
@@ -327,11 +412,16 @@ fun ViewerContent(
                 if (!adopt) return@collect
                 val item = window.items.getOrNull(page) ?: return@collect
                 zooms[currentId.value]?.reset(null, animated = false)
+                if (item.id != currentId) {
+                    cutout?.dismiss()
+                    textController.close()
+                }
                 currentId = item.id
                 currentSettled(item.id)
                 // One follow per settled page: the grid brings this tile into its laid-out window
                 // while it is covered, so the close flight has a rect to land on. Never per drag.
                 flight.onSettle(item.id.value)?.let { returnTarget?.ensureVisible(it) }
+                cutout?.onSettled(item)
             }
     }
     // The open: grow from the tile in the frame the viewport is known.
@@ -389,6 +479,8 @@ fun ViewerContent(
     }
 
     fun close() {
+        if (textActive) return textController.close()
+        if (cutoutActive) return cutout?.dismiss() ?: Unit
         val item = current ?: return currentBack?.invoke() ?: Unit
         val fit = fitRect(viewport, item)
         // Land on the tile only when it is already at the return's resting line (or this is the
@@ -404,8 +496,10 @@ fun ViewerContent(
         )
     }
 
-    PredictiveBackHandler(enabled = onBack != null && motion.phase != ViewerPhase.Closing) { events
-        ->
+    PredictiveBackHandler(
+        enabled =
+            onBack != null && motion.phase != ViewerPhase.Closing && !cutoutActive && !textActive
+    ) { events ->
         val closingPane = paneOpen
         val closingDetails = !closingPane && details.isOpen
         try {
@@ -430,6 +524,15 @@ fun ViewerContent(
                 else -> motion.backCancelled()
             }
             throw e
+        }
+    }
+
+    // The overlay owns Back while it is up; the viewer's own back (and its predictive animation)
+    // resumes as soon as it is gone. This is composed after the predictive handler on purpose.
+    BackHandler(enabled = cutoutActive || textActive) {
+        when {
+            textActive -> textController.close()
+            else -> cutout?.dismiss()
         }
     }
 
@@ -563,6 +666,12 @@ fun ViewerContent(
                         canDismiss = onBack != null,
                         onOpenInfo = { openInfo() },
                         onPreviewLanded = { id -> previewLanded.value = id.value },
+                        cutoutUi = if (cutoutUi.cutout?.mediaId == item.id) cutoutUi else null,
+                        lift = { lift.value },
+                        onCutoutPoint = { point ->
+                            if (cutout != null && !details.isOpen && !paneOpen && !selecting)
+                                cutout.request(item, point)
+                        },
                         onDismiss = { vx, vy, zoom ->
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
@@ -574,6 +683,16 @@ fun ViewerContent(
                         },
                     )
                 }
+            }
+
+            // Cutout scrim: a tap anywhere outside the action bar cancels. It is above the pager
+            // and below the bar, so paging and zoom are paused while the subject is lifted.
+            if (cutoutActive && current != null && !details.isOpen && !paneOpen) {
+                Box(
+                    Modifier.matchParentSize().pointerInput(cutoutUi.generation) {
+                        detectTapGestures(onTap = { cutout?.dismiss() })
+                    }
+                )
             }
 
             if (detailsEngaged && current != null && !viewerLayout.usesPane) {
@@ -637,7 +756,10 @@ fun ViewerContent(
                 // stay legible on white skies, documents and panoramas in both viewer themes. It
                 // rides the chrome alpha, so hiding chrome hides the scrim with it.
                 ViewerTopScrim(chromeAlpha, Modifier.align(Alignment.TopCenter))
-                ViewerBottomScrim(chromeAlpha, Modifier.align(Alignment.BottomCenter))
+                ViewerBottomScrim(
+                    if (cutoutActive) ({ 0f }) else chromeAlpha,
+                    Modifier.align(Alignment.BottomCenter),
+                )
                 when (viewerLayout) {
                     ViewerLayout.Portrait -> {
                         ViewerTopBar(
@@ -650,18 +772,20 @@ fun ViewerContent(
                             onMore = { moreOpen = true },
                             modifier = Modifier.align(Alignment.TopCenter),
                         )
-                        ViewerBottomBar(
-                            favourite = favourite,
-                            alpha = chromeAlpha,
-                            interactive = interactive,
-                            canEdit = canEdit,
-                            onShare = onShare,
-                            onEdit = onEdit,
-                            onFavourite = onFavourite,
-                            onMore = { moreOpen = true },
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                            above = videoControls,
-                        )
+                        if (!cutoutActive) {
+                            ViewerBottomBar(
+                                favourite = favourite,
+                                alpha = chromeAlpha,
+                                interactive = interactive,
+                                canEdit = canEdit,
+                                onShare = onShare,
+                                onEdit = onEdit,
+                                onFavourite = onFavourite,
+                                onMore = { moreOpen = true },
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                                above = videoControls,
+                            )
+                        }
                     }
                     ViewerLayout.Landscape -> {
                         // Back top-start; the date bottom-start; actions down the end edge.
@@ -691,18 +815,20 @@ fun ViewerContent(
                                 onClick = { openInfo() },
                             )
                         }
-                        ViewerActionColumn(
-                            favourite = favourite,
-                            alpha = chromeAlpha,
-                            interactive = interactive,
-                            canEdit = canEdit,
-                            onShare = onShare,
-                            onEdit = onEdit,
-                            onFavourite = onFavourite,
-                            onInfo = { toggleInfo() },
-                            onMore = { moreOpen = true },
-                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                        )
+                        if (!cutoutActive) {
+                            ViewerActionColumn(
+                                favourite = favourite,
+                                alpha = chromeAlpha,
+                                interactive = interactive,
+                                canEdit = canEdit,
+                                onShare = onShare,
+                                onEdit = onEdit,
+                                onFavourite = onFavourite,
+                                onInfo = { toggleInfo() },
+                                onMore = { moreOpen = true },
+                                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                            )
+                        }
                     }
                     ViewerLayout.Expanded -> {
                         ViewerTopBar(
@@ -715,19 +841,21 @@ fun ViewerContent(
                             onMore = { moreOpen = true },
                             modifier = Modifier.align(Alignment.TopCenter),
                         )
-                        ViewerFloatingActions(
-                            favourite = favourite,
-                            alpha = chromeAlpha,
-                            interactive = interactive,
-                            canEdit = canEdit,
-                            onShare = onShare,
-                            onEdit = onEdit,
-                            onFavourite = onFavourite,
-                            onInfo = { toggleInfo() },
-                            onMore = { moreOpen = true },
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                            above = videoControls,
-                        )
+                        if (!cutoutActive) {
+                            ViewerFloatingActions(
+                                favourite = favourite,
+                                alpha = chromeAlpha,
+                                interactive = interactive,
+                                canEdit = canEdit,
+                                onShare = onShare,
+                                onEdit = onEdit,
+                                onFavourite = onFavourite,
+                                onInfo = { toggleInfo() },
+                                onMore = { moreOpen = true },
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                                above = videoControls,
+                            )
+                        }
                     }
                 }
             }
@@ -773,6 +901,142 @@ fun ViewerContent(
             }
         }
 
+        // Cutout actions: above the pager, below the details and More surfaces. The photo is not
+        // dimmed here; the small bar is the intent.
+        if (current != null && cutoutActive) {
+            val item = current
+            cutout?.let { controller ->
+                val render: suspend () -> android.graphics.Bitmap? = {
+                    val cut = cutoutUi.cutout
+                    if (cut == null) null else CutoutRender.render(cut, item, images)
+                }
+                val runFileAction: (suspend () -> Unit) -> Unit = { action ->
+                    if (!cutoutBusy) {
+                        cutoutBusy = true
+                        scope.launch {
+                            try {
+                                action()
+                            } finally {
+                                cutoutBusy = false
+                            }
+                        }
+                    }
+                }
+                CutoutActionBar(
+                    ui = cutoutUi,
+                    item = item,
+                    onCopy = {
+                        runFileAction {
+                            val bitmap = render() ?: return@runFileAction
+                            val file = CutoutActions.stage(context, item, bitmap)
+                            bitmap.recycle()
+                            if (file != null && CutoutActions.copy(context, file)) {
+                                snackbar.show(context.getString(R.string.cutout_copied))
+                            } else {
+                                snackbar.show(context.getString(R.string.cutout_copy_failed))
+                            }
+                        }
+                    },
+                    onShare = {
+                        runFileAction {
+                            val bitmap = render() ?: return@runFileAction
+                            val file = CutoutActions.stage(context, item, bitmap)
+                            bitmap.recycle()
+                            if (
+                                file == null ||
+                                    !CutoutActions.share(
+                                        context,
+                                        file,
+                                        context.getString(R.string.cutout_share_chooser),
+                                    )
+                            ) {
+                                snackbar.show(context.getString(R.string.cutout_failed))
+                            }
+                        }
+                    },
+                    onSave = {
+                        runFileAction {
+                            val bitmap = render() ?: return@runFileAction
+                            val saved =
+                                CutoutActions.saveToPictures(
+                                    context,
+                                    bitmap,
+                                    CutoutRender.fileName(item, item.revision),
+                                )
+                            bitmap.recycle()
+                            snackbar.show(
+                                context.getString(
+                                    if (saved) R.string.cutout_saved
+                                    else R.string.cutout_save_failed
+                                )
+                            )
+                        }
+                    },
+                    onCollection = { collectionOpen = true },
+                    onEdit = {
+                        controller.dismiss()
+                        onNavigate(ViewerDestination.Editor(item.id))
+                    },
+                    onLift = { controller.liftSuggestion() },
+                    onCancel = { controller.dismiss() },
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(bottom = 20.dp),
+                )
+            }
+        }
+
+        if (current != null) {
+            CutoutCollectionSheet(
+                visible = collectionOpen,
+                item = current,
+                collections = collections,
+                onDismiss = { collectionOpen = false },
+                onAdded = { name ->
+                    scope.launch {
+                        snackbar.show(context.getString(R.string.cutout_collection_added, name))
+                    }
+                },
+                onFailed = {
+                    scope.launch {
+                        snackbar.show(context.getString(R.string.cutout_collection_failed))
+                    }
+                },
+            )
+        }
+
+        if (current != null && textActive) {
+            TextSelectionOverlay(
+                ui = textUi,
+                item = current,
+                zoom = zooms[current.id.value],
+                viewport = viewport,
+                onTapLine = textController::tapLine,
+                onDragHandle = { start, line ->
+                    if (start) textController.dragStart(line) else textController.dragEnd(line)
+                },
+                onSelectAll = textController::selectAll,
+                onCopy = {
+                    val text = textController.copyText()
+                    if (text.isNotBlank()) {
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Text", text))
+                        scope.launch {
+                            snackbar.show(context.getString(R.string.text_select_copied))
+                        }
+                    }
+                },
+                onSearch = {
+                    val query = textController.query()
+                    if (query.isNotBlank()) {
+                        textController.close()
+                        onNavigate(ViewerDestination.SearchText(query))
+                    }
+                },
+                onClose = { textController.close() },
+            )
+        }
+
         if (current != null) {
             MoreSheet(
                 visible = moreOpen,
@@ -781,6 +1045,10 @@ fun ViewerContent(
                 onDetails = {
                     moreOpen = false
                     openInfo()
+                },
+                onSelectText = {
+                    moreOpen = false
+                    detailsActions.selectText(current.id)
                 },
             )
             // Above the details sheet, the pane and More, so an Undo from a details action is
@@ -838,6 +1106,9 @@ private fun ViewerPage(
     canDismiss: Boolean,
     onOpenInfo: () -> Unit,
     onPreviewLanded: (MediaId) -> Unit,
+    cutoutUi: CutoutUi?,
+    lift: () -> Float,
+    onCutoutPoint: (NormPoint) -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -945,6 +1216,7 @@ private fun ViewerPage(
     val zoomed = zoom.isZoomed
     val zoomedLabel = stringResource(R.string.viewer_zoomed)
     val openInfo by rememberUpdatedState(onOpenInfo)
+    val cutoutPoint by rememberUpdatedState(onCutoutPoint)
 
     Box(
         Modifier.fillMaxSize()
@@ -953,6 +1225,22 @@ private fun ViewerPage(
                 detectTapGestures(
                     onTap = { motion.toggleChrome() },
                     onDoubleTap = { if (!isVideo) zoom.doubleTap(scope, it.x, it.y) },
+                    onLongPress = { offset ->
+                        // Long-press is a cutout prompt only on a settled, unzoomed-by-gesture,
+                        // fully open page. detectTapGestures cancels on touch slop, and the pager
+                        // check keeps a page drag from turning into a prompt.
+                        if (
+                            !isVideo &&
+                                currentFlag &&
+                                !pagerState.isScrollInProgress &&
+                                motion.phase == ViewerPhase.Open
+                        ) {
+                            val out = FloatArray(2)
+                            if (zoom.imagePoint(offset.x, offset.y, out)) {
+                                cutoutPoint(NormPoint(out[0], out[1]))
+                            }
+                        }
+                    },
                 )
             }
             .semantics {
@@ -1011,25 +1299,45 @@ private fun ViewerPage(
         val box =
             Modifier.fitBox(fit).graphicsLayer {
                 if (isCurrent) {
-                    motion.applyPhoto(this, fit, if (isVideo) null else zoom)
+                    motion.applyPhoto(this, fit, if (isVideo) null else zoom, lift())
                     // Details draws the print from the same pixels; hide ours while it is engaged.
                     if (details.value > 0f) alpha = 0f
                 }
             }
-        if (isVideo) {
-            ViewerVideoSurface(item, player, images, active = isCurrent, modifier = box)
-        } else {
-            ViewerPhoto(
-                item,
-                images,
-                zoom,
-                active = isCurrent,
-                modifier = box,
-                displayLongPx = displayLongPx,
-                // Only the settled page's first framed image may release the open's hold at the
-                // tile.
-                onPreview = if (isCurrent) ({ onPreviewLanded(item.id) }) else null,
-            )
+        // The photo and its contour share one transform: fit, zoom, pan, orientation, dismiss and
+        // the 1.02 carry lift. The photo itself stays opaque.
+        Box(box) {
+            if (isVideo) {
+                ViewerVideoSurface(
+                    item,
+                    player,
+                    images,
+                    active = isCurrent,
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else {
+                ViewerPhoto(
+                    item,
+                    images,
+                    zoom,
+                    active = isCurrent,
+                    modifier = Modifier.matchParentSize(),
+                    displayLongPx = displayLongPx,
+                    // Only the settled page's first framed image may release the open's hold at
+                    // the tile.
+                    onPreview = if (isCurrent) ({ onPreviewLanded(item.id) }) else null,
+                )
+            }
+            val cut = cutoutUi?.cutout
+            if (isCurrent && cut != null) {
+                CutoutContour(
+                    cutout = cut,
+                    zoom = zoom,
+                    suggestion = cutoutUi.phase == CutoutPhase.Suggestion,
+                    reducedMotion = reduced,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
         }
     }
 }
@@ -1051,6 +1359,7 @@ private fun MoreSheet(
     item: MediaItem,
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
+    onSelectText: () -> Unit,
 ) {
     val context = LocalContext.current
     Box(Modifier.fillMaxSize()) {
@@ -1083,7 +1392,7 @@ private fun MoreSheet(
                         },
                     )
                 }
-                // TODO(more): copy text, document tools, compare burst, slideshow and file actions
+                // TODO(more): document tools, compare burst, slideshow and file actions
                 //  (spec 09 "More") arrive with their features; listed disabled so the menu's
                 //  shape is stable.
                 val later = stringResource(R.string.viewer_coming_later)
@@ -1093,12 +1402,13 @@ private fun MoreSheet(
                     leading = { LumaIcon(LumaIcons.Play, null) },
                     enabled = false,
                 )
-                LumaListRow(
-                    stringResource(R.string.viewer_copy_text),
-                    supporting = later,
-                    leading = { LumaIcon(LumaIcons.Markup, null) },
-                    enabled = false,
-                )
+                if (item.kind == MediaKind.Image) {
+                    LumaListRow(
+                        stringResource(R.string.details_select_text),
+                        leading = { LumaIcon(LumaIcons.TextSelect, null) },
+                        onClick = onSelectText,
+                    )
+                }
             }
         }
     }
