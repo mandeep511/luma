@@ -232,6 +232,12 @@ internal class FakeMemoriesRepository(
         return Outcome.Success(Unit)
     }
 
+    override suspend fun setPlaceBlocked(placeKey: String, blocked: Boolean): Outcome<Unit> =
+        Outcome.Success(Unit)
+
+    override suspend fun unstack(storyId: MemoryId): Outcome<UndoToken> =
+        Outcome.Success(UndoToken(14))
+
     override suspend fun setPersonBlocked(
         personId: app.luma.core.model.PersonId,
         mode: app.luma.core.model.MemoryHideMode?,

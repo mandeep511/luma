@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,6 +43,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -100,6 +103,14 @@ import kotlinx.coroutines.launch
 private fun smooth(value: Float, from: Float, to: Float): Float =
     ((value - from) / (to - from)).coerceIn(0f, 1f)
 
+/** Pure lifecycle of the cover layer: it exists only while a sourced flight is still running. */
+internal fun coverOverlayVisible(hasOrigin: Boolean, flight: Float): Boolean =
+    hasOrigin && flight < 0.999f
+
+/** A restored composition that already flew must not replay stale card bounds. */
+internal fun flightOriginFor(origin: FloatArray?, hasFlown: Boolean): FloatArray? =
+    if (hasFlown) null else origin
+
 /**
  * A story is a sequence of plates on canvas: no scrim, no type over the photo, no auto-advance. One
  * progress value owns the open/close flight; the plate lands on the card's bounds and the page
@@ -119,8 +130,21 @@ internal fun MemoriesStoryContent(
     val state = MemoriesStateMapping.story(controller.story, controller.loaded)
     val snackbar = remember { LumaSnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val flight = remember { Animatable(if (origin == null || motion.reduced) 1f else 0f) }
-    val enter = remember { Animatable(if (origin == null && !motion.reduced) 0f else 1f) }
+    // The first composition owns the flight. A configuration change or process restore must not
+    // replay it from bounds measured in the old window; it settles directly on the plate instead.
+    var hasFlown by rememberSaveable { mutableStateOf(false) }
+    val flightOrigin = remember { flightOriginFor(origin, hasFlown) }
+    val flight =
+        remember {
+            Animatable(if (flightOrigin == null || motion.reduced) 1f else 0f)
+        }
+    val enter =
+        remember {
+            Animatable(if (flightOrigin == null && !motion.reduced) 0f else 1f)
+        }
+    LaunchedEffect(Unit) {
+        if (flightOrigin != null) hasFlown = true
+    }
     var hadStory by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
 
@@ -128,7 +152,7 @@ internal fun MemoriesStoryContent(
         if (closing) return
         closing = true
         scope.launch {
-            if (origin != null && !motion.reduced) {
+            if (flightOrigin != null && !motion.reduced) {
                 flight.animateTo(0f, motion.sharedBounds())
             } else if (!motion.reduced) {
                 enter.animateTo(0f, tween(LumaDurations.CROSSFADE, easing = LumaEasing.Standard))
@@ -138,11 +162,23 @@ internal fun MemoriesStoryContent(
     }
 
     LaunchedEffect(Unit) {
-        if (origin == null && !motion.reduced) {
+        if (flightOrigin == null && !motion.reduced) {
             enter.animateTo(
                 1f,
                 tween(LumaDurations.CROSSFADE, easing = LumaEasing.Standard),
             )
+        }
+    }
+    // The open flight starts as soon as the story is ready, not when the cover bounds happen to be
+    // measured. If the plate is measured a frame later, the overlay still joins it; if it is never
+    // measured, the plate is fully visible and the cover is already gone.
+    LaunchedEffect(state, flightOrigin, closing) {
+        if (!closing &&
+            state is MemoryStoryState.Ready &&
+            flightOrigin != null &&
+            !motion.reduced
+        ) {
+            flight.animateTo(1f, motion.sharedBounds())
         }
     }
     LaunchedEffect(controller) {
@@ -172,8 +208,8 @@ internal fun MemoriesStoryContent(
         overlays = {},
     ) {
         Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                if (origin == null) alpha = enter.value else alpha = 1f
+            Modifier.fillMaxSize().background(LumaTheme.colors.canvas).graphicsLayer {
+                if (flightOrigin == null) alpha = enter.value else alpha = 1f
             }
         ) {
             when (state) {
@@ -202,8 +238,8 @@ internal fun MemoriesStoryContent(
                             thumbnails = thumbnails,
                             controller = controller,
                             flight = flight,
-                            hasOrigin = origin != null,
-                            origin = origin,
+                            hasOrigin = flightOrigin != null,
+                            origin = flightOrigin,
                             startAtItemId = startAtItemId,
                             onClose = ::close,
                             onOpenAll = onOpenAll,
@@ -245,7 +281,6 @@ private fun StoryPager(
     var plateRect by remember { mutableStateOf<Rect?>(null) }
     val chromeAlpha by
         animateFloatAsState(if (chrome) 1f else 0f, LumaTheme.motion.fade, label = "chrome")
-    val motion = LumaTheme.motion
 
     // Seen: previous pages immediately, the settled page after a second. One leaf per settle.
     LaunchedEffect(pager.settledPage) {
@@ -262,7 +297,7 @@ private fun StoryPager(
         if (pager.currentPage > items.size) pager.scrollToPage(items.size)
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         StoryTopBar(
             pager = pager,
             total = items.size,
@@ -342,16 +377,28 @@ private fun StoryPager(
     // Flight layer: a cover crop that grows from the card into the plate, fading out as the real
     // fitted plate fades in. Only transform and alpha animate; layout is fixed at the destination.
     val coverId = card.coverMediaId
-    if (hasOrigin && origin != null && coverId != null) {
-        val rect = plateRect
-        if (rect != null && rect.width > 0f && rect.height > 0f) {
+    // Once p reaches 1 the cover layer is removed from composition, not merely left at alpha 0.
+    // Reading p here is a short 300ms subscription; steady state does not recompose.
+    if (hasOrigin &&
+        origin != null &&
+        coverId != null &&
+        coverOverlayVisible(hasOrigin, flight.value)
+    ) {
+        // Before the plate has measured, start exactly on the card so no frame is blank. Once the
+        // plate reports its bounds the same progress carries the cover into it.
+        val rect =
+            plateRect?.takeIf { it.width > 0f && it.height > 0f }
+                ?: Rect(origin[0], origin[1], origin[2], origin[3])
+        if (rect.width > 0f && rect.height > 0f) {
             val density = LocalDensity.current
             val widthDp = with(density) { rect.width.toDp() }
             val heightDp = with(density) { rect.height.toDp() }
             val painter = remember(coverId) { ThumbnailPainter() }
             val sizePx = with(density) { rect.width.coerceAtLeast(rect.height).roundToInt() }
             Box(
-                Modifier.offsetPx(rect.left, rect.top).size(widthDp, heightDp).graphicsLayer {
+                Modifier.offsetPx(rect.left, rect.top).size(widthDp, heightDp)
+                    .testTag("memory-cover-overlay")
+                    .graphicsLayer {
                     val p = flight.value
                     val left = lerp(origin[0], rect.left, p)
                     val top = lerp(origin[1], rect.top, p)

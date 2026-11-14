@@ -159,9 +159,9 @@ internal fun MemoriesContent(
                         title = "Nothing from today, yet.",
                         body =
                             "Photos from earlier years appear here on their date. " +
-                                "Today's photos will be here next year.",
-                        primary = "Open All" to onOpenAll,
-                        secondary = "How memories work" to { how = true },
+                                "If a memory is resting, it will come back; check again.",
+                        primary = "Check again" to controller::refresh,
+                        secondary = "Open All" to onOpenAll,
                     )
                 MemoriesPageState.Disabled ->
                     StateBody(
