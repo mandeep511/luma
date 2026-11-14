@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Rect
@@ -14,6 +15,7 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
 import android.util.Size
+import androidx.exifinterface.media.ExifInterface
 import app.luma.core.common.cancellableBlocking
 import app.luma.core.common.traceSection
 import java.io.File
@@ -53,11 +55,13 @@ interface ThumbnailDecoder {
 /**
  * Platform decoder.
  *
- * - **Source:** `ContentResolver.loadThumbnail`, which uses MediaStore's own thumbnail cache, works
- *   for photos and videos alike (poster frame), honours EXIF orientation and is cancellable through
- *   its `CancellationSignal`. It is asked for twice the cell size, then the **whole frame** is
- *   scaled so its short side is the cell size ([ThumbnailFrame]): the grid's centre crop is exactly
- *   as sharp as the old square crop, and the viewer gets the full picture for its placeholder.
+ * - **Photos:** decoded from the source with `ImageDecoder` (EXIF orientation applied, no
+ *   front-camera mirror), sampled toward twice the cell size. This is deliberate: some providers'
+ *   `loadThumbnail` output is mirrored for certain camera files (confirmed on media 1422: EXIF
+ *   orientation 1, yet the provider thumbnail was left/right flipped while the full-image decoder
+ *   was not). The whole-frame sizing and disk format stay the same.
+ * - **Videos:** `ContentResolver.loadThumbnail` for the poster frame; it is the provider's only
+ *   efficient video path and its orientation/mirror behaviour is the platform's poster contract.
  * - **Pooled scratch:** resizes and disk decodes land in recycled software bitmaps (`inBitmap`), so
  *   steady-state scrolling allocates no pixel memory on the Java/native heap for intermediates.
  * - **Hardware display copies:** the scratch is uploaded once, on this decode thread, into a
@@ -79,13 +83,115 @@ class PlatformThumbnailDecoder(context: Context, private val pool: BitmapPool) :
             traceSection("Thumb.synthetic") { SyntheticThumbnails.paint(uri, scratch) }
             return finish(scratch)
         }
+        val parsed = Uri.parse(uri)
+        // `loadThumbnail` is the poster path for videos; photos must not depend on a provider
+        // thumbnail that can be mirrored. Unknown MIME types try the image decoder and fall back.
+        val mime = runCatching { resolver.getType(parsed) }.getOrNull()
+        val video = mime?.startsWith("video/") == true
+        if (!video) {
+            try {
+                return decodeImage(parsed, sizePx)
+            } catch (e: ThumbnailDecodeException) {
+                // An unknown type may still be a video with no MIME row: fall back only then.
+                // A file URI is never a provider video poster.
+                if (mime != null || parsed.scheme == "file") throw e
+            }
+        }
+        return decodeProvider(parsed, sizePx)
+    }
+
+    /** Photos: BitmapFactory sampled decode plus the EXIF transform, never the provider poster. */
+    private fun decodeImage(parsed: Uri, sizePx: Int): DecodedThumbnail {
+        val decoded =
+            try {
+                val bounds =
+                    BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                    }
+                resolver.openInputStream(parsed)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw ThumbnailDecodeException(ThumbnailResult.Failed.Reason.Corrupt)
+                }
+                val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                val wanted = (sizePx * 2).coerceAtLeast(1)
+                var sample = 1
+                while (longest / (sample * 2) >= wanted) sample *= 2
+                val options =
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                resolver.openInputStream(parsed)?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                } ?: throw ThumbnailDecodeException(ThumbnailResult.Failed.Reason.NotFound)
+            } catch (e: FileNotFoundException) {
+                throw ThumbnailDecodeException(ThumbnailResult.Failed.Reason.NotFound, e)
+            } catch (e: SecurityException) {
+                throw ThumbnailDecodeException(ThumbnailResult.Failed.Reason.AccessRevoked, e)
+            } catch (e: IllegalArgumentException) {
+                throw ThumbnailDecodeException(ThumbnailResult.Failed.Reason.SourceUnavailable, e)
+            } catch (e: IOException) {
+                throw ThumbnailDecodeException(ThumbnailResult.Failed.Reason.Corrupt, e)
+            }
+        val orientation =
+            try {
+                resolver.openInputStream(parsed)?.use {
+                    ExifInterface(it)
+                        .getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL,
+                        )
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (_: IOException) {
+                ExifInterface.ORIENTATION_NORMAL
+            } catch (_: SecurityException) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+        val source = applyExif(decoded, orientation)
+        val size = ThumbnailFrame.sizeFor(source.width, source.height, sizePx)
+        val scratch = pool.acquire(size.width, size.height)
+        traceSection("Thumb.fit") { fitInto(source, scratch) }
+        source.recycle()
+        return finish(scratch)
+    }
+
+    /** Applies the EXIF orientation exactly once; the provider poster path is what mirrored. */
+    private fun applyExif(source: Bitmap, orientation: Int): Bitmap {
+        val matrix =
+            when (orientation) {
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Matrix().apply { setScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_180 -> Matrix().apply { setRotate(180f) }
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> Matrix().apply { setScale(1f, -1f) }
+                ExifInterface.ORIENTATION_TRANSPOSE ->
+                    Matrix().apply {
+                        setRotate(90f)
+                        postScale(-1f, 1f)
+                    }
+                ExifInterface.ORIENTATION_ROTATE_90 -> Matrix().apply { setRotate(90f) }
+                ExifInterface.ORIENTATION_TRANSVERSE ->
+                    Matrix().apply {
+                        setRotate(-90f)
+                        postScale(-1f, 1f)
+                    }
+                ExifInterface.ORIENTATION_ROTATE_270 -> Matrix().apply { setRotate(-90f) }
+                else -> return source
+            }
+        val oriented = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+        if (oriented !== source) source.recycle()
+        return oriented
+    }
+
+    /** Videos (and unknown-type fallback): the provider's poster. */
+    private suspend fun decodeProvider(parsed: Uri, sizePx: Int): DecodedThumbnail {
         val signal = CancellationSignal()
         val raw =
             try {
                 cancellableBlocking(onCancel = signal::cancel) {
                     traceSection("Thumb.loadThumbnail") {
                         resolver.loadThumbnail(
-                            Uri.parse(uri),
+                            parsed,
                             Size(sizePx * 2, sizePx * 2),
                             signal,
                         )
@@ -157,7 +263,9 @@ class PlatformThumbnailDecoder(context: Context, private val pool: BitmapPool) :
     override fun release(scratch: Bitmap) = pool.release(scratch)
 
     private fun finish(scratch: Bitmap): DecodedThumbnail {
-        val hardware = traceSection("Thumb.upload") { scratch.copy(Bitmap.Config.HARDWARE, false) }
+        val hardware = runCatching {
+            traceSection("Thumb.upload") { scratch.copy(Bitmap.Config.HARDWARE, false) }
+        }.getOrNull()
         return if (hardware != null) DecodedThumbnail(hardware, scratch)
         else DecodedThumbnail(scratch, null) // keep the software bitmap; it leaves the pool
     }

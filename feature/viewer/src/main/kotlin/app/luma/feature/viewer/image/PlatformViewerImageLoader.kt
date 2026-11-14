@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.exifinterface.media.ExifInterface
 import app.luma.core.common.ApplicationScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
@@ -181,6 +182,19 @@ class PlatformViewerImageLoader(
                         resolver.openFileDescriptor(Uri.parse(item.uri), "r")
                             ?: return@traceSection null
                     currentCoroutineContext().ensureActive()
+                    // Full-res tiles rotate by the catalog's MediaStore orientation degrees, which
+                    // cannot express an EXIF mirror flip (orientations 2/4/5/7). The ImageDecoder
+                    // preview honours the full tag, so skipping the tile path on those rare assets
+                    // keeps zoom from silently mirroring the preview.
+                    val exif = runCatching {
+                        ExifInterface(pfd.fileDescriptor)
+                            .getAttributeInt(
+                                ExifInterface.TAG_ORIENTATION,
+                                ExifInterface.ORIENTATION_NORMAL,
+                            )
+                    }
+                        .getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+                    if (exifOrientationIsMirrored(exif)) return@traceSection null
                     // The descriptor variant reads lazily from the file; the InputStream variant
                     // copies the whole file into memory first.
                     val decoder =
@@ -203,6 +217,13 @@ class PlatformViewerImageLoader(
     }
 
     internal companion object {
+        /** EXIF orientations whose correct display needs a horizontal/vertical mirror. */
+        fun exifOrientationIsMirrored(orientation: Int): Boolean =
+            orientation == ExifInterface.ORIENTATION_FLIP_HORIZONTAL ||
+                orientation == ExifInterface.ORIENTATION_FLIP_VERTICAL ||
+                orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+                orientation == ExifInterface.ORIENTATION_TRANSVERSE
+
         fun isRegionDecodable(mimeType: String): Boolean =
             when (mimeType.lowercase()) {
                 "image/jpeg",

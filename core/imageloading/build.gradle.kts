@@ -9,6 +9,7 @@ plugins {
 dependencies {
     api(projects.core.model)
     implementation(projects.core.common)
+    implementation(libs.androidx.exifinterface)
     implementation(platform(libs.androidx.compose.bom))
     api(libs.androidx.compose.ui)
     implementation(libs.kotlinx.coroutines.android)

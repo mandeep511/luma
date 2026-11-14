@@ -26,6 +26,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     // FileProvider for cutout staging (share/copy use a read-only cache URI).
     implementation(libs.androidx.core.ktx)
+    // EXIF orientation on the full-res tile path (mirror tags it cannot express).
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.compose.ui.util)
     // Video: one shared ExoPlayer and the Compose PlayerSurface.
@@ -33,6 +35,7 @@ dependencies {
     implementation(libs.androidx.media3.ui.compose)
 
     testImplementation(libs.junit4)
+    testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)

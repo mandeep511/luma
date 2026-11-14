@@ -131,12 +131,12 @@ class ThumbnailDiskCache(private val directory: File, private val maxBytes: Long
 
     companion object {
         /**
-         * Bumped when the stored bitmap's shape changes. v2 keeps the whole frame (aspect ratio
-         * preserved); v1 entries were centre-cropped squares, and decoding one as a whole frame
-         * would stretch the wrong content. A new tag simply stops looking them up, so old files age
-         * out of the LRU instead of being misread.
+         * Bumped when the stored bitmap's shape or pixel meaning changes. v2 keeps the whole frame
+         * (aspect ratio preserved; v1 entries were centre-cropped squares). v3 retires
+         * provider-mirrored photo thumbnails and writes ImageDecoder output instead. A new tag
+         * simply stops looking old entries up, so they age out of the LRU rather than being served.
          */
-        private const val FORMAT = 2
+        private const val FORMAT = 3
 
         /** Stable file name for a key at a size bucket (64-bit mix, hex). */
         fun nameFor(key: ThumbnailKey, sizePx: Int): String {
