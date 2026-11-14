@@ -246,7 +246,8 @@ internal fun List<NavKey>.viewerOrigin(): ViewerOrigin =
         is CollectionRoute -> ViewerOrigin.Collection(entry.collectionId)
         is PersonRoute -> ViewerOrigin.Person(entry.personId)
         // The Documents space is a real catalog scope with a durable timeline order, so the viewer
-        // pages through exactly the photos the grid showed. Relevance-ranked text search, Things and
+        // pages through exactly the photos the grid showed. Relevance-ranked text search, Things
+        // and
         // a wardrobe item have no durable ordered context here and stay single on purpose.
         is DocumentsRoute -> ViewerOrigin.Documents
         else -> ViewerOrigin.Single
@@ -732,6 +733,8 @@ fun LumaNavDisplay(
                                                 FolderDetailRoute(destination.folderId.value)
                                             )
                                         ViewerDestination.Sources -> backStack.add(SourcesRoute)
+                                        is ViewerDestination.SearchText ->
+                                            backStack.add(SearchQueryRoute(destination.query))
                                         is ViewerDestination.SourceItems ->
                                             backStack.add(WardrobeRoute)
                                         else -> Unit // Dedicated compare / copies / add-collection

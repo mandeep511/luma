@@ -75,6 +75,10 @@ class CatalogMediaDetailsRepository(
                     // Both queries already require the current media revision; never invent text.
                     ocrText = ocr?.text?.takeIf { it.isNotBlank() },
                     ocrVersion = ocr?.version?.takeIf { it.isNotBlank() },
+                    ocrLines =
+                        ocr?.lines
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.let(app.luma.core.model.OcrLineCodec::decode) ?: emptyList(),
                     objects =
                         objects.map {
                             ObjectLabel(it.label, it.classId, it.count, it.bestScore)
@@ -84,33 +88,33 @@ class CatalogMediaDetailsRepository(
             .distinctUntilChanged()
             .flowOn(io)
 
-    /** Catalog row + cached EXIF only; text/objects are joined separately (they change less often). */
+    /**
+     * Catalog row + cached EXIF only; text/objects are joined separately (they change less often).
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun catalogFacts(id: MediaId): Flow<MediaDetails?> =
-        dao.observeCatalog(id.value)
-            .distinctUntilChanged()
-            .transformLatest { row ->
-                if (row == null || !visible(row)) {
-                    emit(null)
-                    return@transformLatest
-                }
-                val offline = row.sourceAccess >= SourceAccess.Revoked.ordinal
-                val generatedAt = dao.generatedFor(row.id)?.createdAtMillis
-                val cached = dao.metadata(row.id)
-                if (cached != null && (cached.revision == row.revision || offline)) {
-                    emit(build(row, cached, loaded = true, generatedAt = generatedAt))
-                    return@transformLatest
-                }
-                emit(build(row, null, loaded = false, generatedAt = generatedAt))
-                if (offline) {
-                    emit(build(row, null, loaded = true, generatedAt = generatedAt))
-                    return@transformLatest
-                }
-                val snapshot = metadata.read(row.uri, row.mimeType, video = row.kind == 1)
-                val entity = toEntity(row.id, row.revision, snapshot)
-                dao.upsertMetadata(entity)
-                emit(build(row, entity, loaded = true, generatedAt = generatedAt))
+        dao.observeCatalog(id.value).distinctUntilChanged().transformLatest { row ->
+            if (row == null || !visible(row)) {
+                emit(null)
+                return@transformLatest
             }
+            val offline = row.sourceAccess >= SourceAccess.Revoked.ordinal
+            val generatedAt = dao.generatedFor(row.id)?.createdAtMillis
+            val cached = dao.metadata(row.id)
+            if (cached != null && (cached.revision == row.revision || offline)) {
+                emit(build(row, cached, loaded = true, generatedAt = generatedAt))
+                return@transformLatest
+            }
+            emit(build(row, null, loaded = false, generatedAt = generatedAt))
+            if (offline) {
+                emit(build(row, null, loaded = true, generatedAt = generatedAt))
+                return@transformLatest
+            }
+            val snapshot = metadata.read(row.uri, row.mimeType, video = row.kind == 1)
+            val entity = toEntity(row.id, row.revision, snapshot)
+            dao.upsertMetadata(entity)
+            emit(build(row, entity, loaded = true, generatedAt = generatedAt))
+        }
 
     override suspend fun setDateOverride(
         id: MediaId,

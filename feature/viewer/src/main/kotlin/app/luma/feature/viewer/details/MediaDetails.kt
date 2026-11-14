@@ -26,6 +26,12 @@ data class MediaDetails(
     /** Detected things, highest confidence first (§5.7). */
     val things: ImmutableList<String> = persistentListOf(),
     val text: OcrText? = null,
+    /**
+     * Line boxes for the on-photo text overlay, in displayed-image coordinates. Empty means the
+     * geometry was not stored (legacy OCR rows) or no read exists; the sheet then hides the "Select
+     * text" affordance instead of drawing guessed boxes.
+     */
+    val textLines: ImmutableList<TextLine> = persistentListOf(),
     val camera: CameraSpec,
     val ai: AiInfo,
     val similar: SimilarFacts? = null,
@@ -222,6 +228,17 @@ data class OcrText(
     val text: String,
     val marks: ImmutableList<String> = persistentListOf(),
     val sensitive: SensitiveKind? = null,
+)
+
+/** One OCR line with its box in the displayed image (0..1), for on-photo selection. */
+@Immutable
+data class TextLine(
+    val text: String,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val confidence: Float,
 )
 
 enum class CaptureKind {

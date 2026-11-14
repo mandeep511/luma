@@ -8,9 +8,9 @@ keep the derived summaries exact, so no read ever scans the library.
 ## 2. Entry points
 | Symbol | File |
 |---|---|
-| `LumaDatabase` (v5), `DatabaseProviders` (Metro) | `LumaDatabase.kt` |
+| `LumaDatabase` (v6), `DatabaseProviders` (Metro) | `LumaDatabase.kt` |
 | `LumaDatabase.configure(builder)`: driver, migrations, triggers; **every builder uses it** | `LumaDatabase.kt` |
-| `Migrations.MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5` | `Migrations.kt` |
+| `Migrations.MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5`, `MIGRATION_5_6` | `Migrations.kt` |
 | `CatalogTriggers` | `CatalogTriggers.kt` |
 | DAOs: `MediaDao`, `SourceDao`, `FolderDao`, `LibraryDao`, `DetailsDao`, `SearchDao`, `PeopleDao`, `WardrobeDao`, `MemoriesDao` | `dao/` |
 | `TimelineSql` (raw keyset/seek statements for All) | `dao/TimelineSql.kt` |
@@ -85,8 +85,9 @@ media INSERT/UPDATE/DELETE + favorites ─▶ memory_buckets (per kind/day count
 Convention plugin `luma.android.room` (KSP Room compiler, schema dir `core/database/schemas`).
 
 ## 8. Gotchas & TODOs
-- `1.json`–`3.json` are historical exports; `4.json` (semantic document labels) and `5.json`
-  (memories) are compiler generated and match `Migrations.MIGRATION_3_4`/`MIGRATION_4_5`.
+- `1.json`–`3.json` are historical exports; `4.json` (semantic document labels), `5.json`
+  (memories) and `6.json` (`media_text.lines` for OCR line boxes) are compiler generated and match
+  `Migrations.MIGRATION_3_4`/`MIGRATION_4_5`/`MIGRATION_5_6`.
   `media_analysis_revision` deletes text, objects and document labels in the same transaction, so
   old contents never answer after a file change. Run `CatalogMigrationTest` against every migration
   before shipping.

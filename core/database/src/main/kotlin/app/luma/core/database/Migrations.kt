@@ -66,7 +66,23 @@ object Migrations {
             }
         }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    /**
+     * v5 -> v6: OCR line geometry for the viewer's on-photo text selection. Existing rows keep
+     * their combined text and get an empty geometry string, so they stay searchable and the overlay
+     * says "boxes aren't available" instead of inventing them. New reads write the box list
+     * ([app.luma.core.model.OcrLineCodec]).
+     */
+    val MIGRATION_5_6: Migration =
+        object : Migration(5, 6) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "ALTER TABLE `media_text` ADD COLUMN `lines` TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
+    val ALL: Array<Migration> =
+        arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"
 

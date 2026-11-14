@@ -92,6 +92,15 @@ interface DetailsActions {
     /** Banner "Try again": re-reads metadata and provenance for this item. */
     fun recheck(id: MediaId)
 
+    /**
+     * Opens the on-photo text selection overlay for [id]. The viewer collects
+     * [textSelectionRequests] and owns the overlay; the sheet only expresses the intent.
+     */
+    fun selectText(id: MediaId) = Unit
+
+    /** One-shot requests from details ("Select text"). Empty in previews and fakes. */
+    fun textSelectionRequests(): Flow<MediaId> = flowOf()
+
     /** Named people for the move/merge pickers, best first. Cold; collected only while shown. */
     fun peopleChoices(): Flow<ImmutableList<PersonChoice>>
 

@@ -161,6 +161,8 @@ fun ViewerScreen(
                     snackbar = snackbar,
                     selecting = selecting,
                     selection = selection,
+                    cutout = viewModel.cutouts,
+                    collections = viewModel.collections,
                 )
         }
     }

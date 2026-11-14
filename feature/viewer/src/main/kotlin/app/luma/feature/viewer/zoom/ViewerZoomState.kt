@@ -96,6 +96,19 @@ class ViewerZoomState(private val reducedMotion: Boolean = false) : ViewerZoomRe
         out.bottom = pair[1]
     }
 
+    /**
+     * A screen point in normalized photo coordinates, through the same fit + zoom transform the
+     * draw uses. False when the point is outside the photo. Writes `[x, y]` into [out].
+     */
+    fun imagePoint(x: Float, y: Float, out: FloatArray): Boolean {
+        if (fitW <= 0f || fitH <= 0f || scaleState <= 0f) return false
+        val nx = (x - fitCx - offsetXState) / (fitW * scaleState) + 0.5f
+        val ny = (y - fitCy - offsetYState) / (fitH * scaleState) + 0.5f
+        out[0] = nx
+        out[1] = ny
+        return nx in 0f..1f && ny in 0f..1f
+    }
+
     /** Stops any running settle; the transform stays where it is. */
     fun stop() {
         animation?.cancel()

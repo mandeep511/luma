@@ -148,6 +148,7 @@ class RepositoryViewerDetailsSource(
                             removeLocationDefault = extra.second,
                             ocrText = d.ocrText,
                             ocrVersion = d.ocrVersion,
+                            ocrLines = d.ocrLines,
                             objects = d.objects,
                         ),
                         ZoneId.systemDefault(),

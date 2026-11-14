@@ -1,5 +1,7 @@
 package app.luma.core.data.ml
 
+import app.luma.core.data.analysis.AnalysisPaging
+import app.luma.core.data.cutout.CutoutGeometry
 import app.luma.core.ml.api.AssetId
 import app.luma.core.ml.api.BulkItem
 import app.luma.core.ml.api.BulkOrigin
@@ -13,30 +15,32 @@ import app.luma.core.ml.api.MlTask
 import app.luma.core.ml.api.ModelPresence
 import app.luma.core.ml.api.Priority
 import app.luma.core.ml.api.SupersessionKey
+import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
-import app.luma.core.data.analysis.AnalysisPaging
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
+import app.luma.core.model.NormPoint
 import app.luma.core.model.SearchUnavailable
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -182,8 +186,9 @@ open class CoreMlGateway(
                 ?: return UnderstandImageResult.OutOfScope
         if (row.accessible != 1 || row.hidden != 0 || row.kind != 0)
             return UnderstandImageResult.OutOfScope
-        val ref = refs.resolve(listOf(AssetId(mediaId.value))).firstOrNull()
-            ?: return UnderstandImageResult.OutOfScope
+        val ref =
+            refs.resolve(listOf(AssetId(mediaId.value))).firstOrNull()
+                ?: return UnderstandImageResult.OutOfScope
         return try {
             ml.enqueueBulk(
                 BulkPlan(
@@ -206,7 +211,8 @@ open class CoreMlGateway(
      */
     override fun observeImageIndexed(mediaId: MediaId): Flow<Boolean> {
         val key = MlResultsBridge.identityKey(mediaId.value)
-        return search.observeKv(key)
+        return search
+            .observeKv(key)
             .map { identity ->
                 if (identity == null) false
                 else {
@@ -302,6 +308,152 @@ open class CoreMlGateway(
 
     override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
 
+    /**
+     * Interactive cutout. Catalog scope and bounds are checked off the main thread, then exactly
+     * one encoder prepare and one prompt (or one automatic matte). The alpha is copied out of the
+     * read-only mask buffer on IO and the bbox/coverage are measured there; nothing scans a mask on
+     * the UI thread.
+     *
+     * No consent gate: this is a direct, on-device action on a photo the user is looking at, and
+     * the original file is untouched. Model presence is still authoritative: a missing pack is
+     * [SubjectCutoutFailure.ModelMissing], never a fabricated mask.
+     */
+    override suspend fun segmentSubject(
+        mediaId: MediaId,
+        point: NormPoint?,
+        supersedeKey: String?,
+    ): SubjectCutoutResult {
+        if (!ml.state.value.connected)
+            return SubjectCutoutResult.Failure(SubjectCutoutFailure.RuntimeUnavailable)
+        val row =
+            withContext(Dispatchers.IO) { dao.byId(mediaId.value) }
+                ?: return SubjectCutoutResult.Failure(SubjectCutoutFailure.OutOfScope)
+        if (row.accessible != 1 || row.hidden != 0)
+            return SubjectCutoutResult.Failure(SubjectCutoutFailure.OutOfScope)
+        if (row.kind != 0) return SubjectCutoutResult.Failure(SubjectCutoutFailure.Video)
+        if (row.widthPx <= 0 || row.heightPx <= 0)
+            return SubjectCutoutResult.Failure(SubjectCutoutFailure.OutOfScope)
+        if (row.widthPx.toLong() * row.heightPx > MAX_CUTOUT_SOURCE_PIXELS)
+            return SubjectCutoutResult.Failure(SubjectCutoutFailure.TooLarge)
+        val key = supersedeKey?.let(::SupersessionKey)
+        val asset = AssetId(mediaId.value)
+        val mask: app.luma.core.ml.api.Mask?
+        val source: SubjectCutoutSource
+        if (point == null) {
+            source = SubjectCutoutSource.Automatic
+            mask =
+                when (
+                    val r =
+                        ml.run(
+                            MlTask.SubjectMatte(asset),
+                            priority = Priority.Interactive,
+                            deadline = CUTOUT_DEADLINE,
+                        )
+                ) {
+                    is MlResult.Ok -> r.value
+                    is MlResult.Unavailable -> return unavailable(r.reason)
+                    is MlResult.Failed ->
+                        return SubjectCutoutResult.Failure(SubjectCutoutFailure.Failed)
+                }
+        } else {
+            source = SubjectCutoutSource.Point
+            val prepare =
+                when (
+                    val r =
+                        ml.run(
+                            MlTask.SegmentPrepare(asset),
+                            priority = Priority.Interactive,
+                            deadline = CUTOUT_DEADLINE,
+                            supersede = key,
+                        )
+                ) {
+                    is MlResult.Ok -> r.value
+                    is MlResult.Unavailable -> return unavailable(r.reason)
+                    is MlResult.Failed ->
+                        return SubjectCutoutResult.Failure(SubjectCutoutFailure.Failed)
+                }
+            mask =
+                when (
+                    val r =
+                        ml.run(
+                            MlTask.SegmentPoint(
+                                prepare,
+                                listOf(
+                                    app.luma.core.ml.api.Prompt.Point(
+                                        point.x.coerceIn(0f, 1f),
+                                        point.y.coerceIn(0f, 1f),
+                                        positive = true,
+                                    )
+                                ),
+                            ),
+                            priority = Priority.Interactive,
+                            deadline = CUTOUT_DEADLINE,
+                            supersede = key,
+                        )
+                ) {
+                    is MlResult.Ok -> r.value
+                    is MlResult.Unavailable ->
+                        return when (r.reason) {
+                            UnavailableReason.NotIndexed ->
+                                SubjectCutoutResult.Failure(SubjectCutoutFailure.SessionLost)
+                            else -> unavailable(r.reason)
+                        }
+                    is MlResult.Failed ->
+                        return SubjectCutoutResult.Failure(SubjectCutoutFailure.Failed)
+                }
+        }
+        return withContext(Dispatchers.Default) {
+            val width = mask.width
+            val height = mask.height
+            if (width <= 0 || height <= 0 || width * height > MAX_MASK_PIXELS)
+                return@withContext SubjectCutoutResult.Failure(SubjectCutoutFailure.TooLarge)
+            val alpha = ByteArray(width * height)
+            mask.alpha.duplicate().get(alpha)
+            val coverage = CutoutGeometry.coverage(alpha, width, height)
+            val bbox = CutoutGeometry.boundingBox(alpha, width, height)
+            if (
+                bbox == null ||
+                    coverage < MIN_SUBJECT_COVERAGE ||
+                    coverage > MAX_SUBJECT_COVERAGE ||
+                    bbox.width * bbox.height < MIN_SUBJECT_BBOX_AREA
+            )
+                return@withContext SubjectCutoutResult.Failure(SubjectCutoutFailure.NoSubject)
+            if (point != null && !CutoutGeometry.contains(alpha, width, height, point))
+                return@withContext SubjectCutoutResult.Failure(SubjectCutoutFailure.NoSubject)
+            SubjectCutoutResult.Ok(
+                mediaId = mediaId,
+                revision = row.revision,
+                width = width,
+                height = height,
+                alpha = alpha,
+                bbox = bbox,
+                contour = CutoutGeometry.contour(alpha, width, height),
+                coverage = coverage,
+                score = mask.score,
+                // No slot on this build reports a calibrated confidence. The suggestion path checks
+                // this flag, so a hardcoded 1f matte score is never presented as certainty.
+                calibrated = false,
+                source = source,
+            )
+        }
+    }
+
+    private fun unavailable(reason: UnavailableReason): SubjectCutoutResult =
+        SubjectCutoutResult.Failure(
+            when (reason) {
+                UnavailableReason.ModelAbsent,
+                UnavailableReason.ModelDownloading,
+                UnavailableReason.NotSupported -> SubjectCutoutFailure.ModelMissing
+                UnavailableReason.OutOfScope -> SubjectCutoutFailure.OutOfScope
+                UnavailableReason.DeviceUnsupported,
+                UnavailableReason.Restarting,
+                UnavailableReason.Disabled -> SubjectCutoutFailure.RuntimeUnavailable
+                UnavailableReason.Throttled -> SubjectCutoutFailure.Throttled
+                UnavailableReason.Superseded -> SubjectCutoutFailure.Cancelled
+                UnavailableReason.NotIndexed -> SubjectCutoutFailure.SessionLost
+            }
+        )
+
     override fun coverage(space: IndexSpace): Flow<SpaceProgress> =
         ml.coverage(space)
             .map {
@@ -319,51 +471,101 @@ open class CoreMlGateway(
             .distinctUntilChanged()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    override fun imageVectorUpdates(): Flow<List<VectorUpdate>> = kotlinx.coroutines.flow.flow {
-        settings.awaitLoaded()
-        emitAll(
-            combine(settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled), dao.observeVisibleCount()) { enabled, _ -> enabled }
-                .flatMapLatest { enabled ->
-                    if (!enabled) kotlinx.coroutines.flow.emptyFlow()
-                    else kotlinx.coroutines.flow.flow {
-                        var cursor = app.luma.core.ml.api.ImageVectorCursor()
-                        // Binder traffic is a battery/lifecycle cost: Android killed this app for
-                        // "excessive binder traffic during cached" when this loop drained pages as
-                        // fast as the runtime produced them. Idle backs off to 10 s; a delivered
-                        // page still yields briefly so the service is never hammered.
-                        var idleMs = 1_000L
-                        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                            // While hidden, ingestion is catch-up only: the runtime ledger is
-                            // durable and the worker's notification reads runtime coverage, not
-                            // the catalog. Touching binder from a cached process gets both
-                            // processes killed on Android 16.
-                            if (!app.luma.core.model.AppVisibility.visible) {
-                                kotlinx.coroutines.delay(15_000L)
-                                continue
-                            }
-                            val page = ml.imageVectorPage(cursor)
-                            if (page == null || page.cursor == cursor) {
-                                kotlinx.coroutines.delay(idleMs)
-                                idleMs = (idleMs * 2).coerceAtMost(10_000L)
-                                continue
-                            }
-                            idleMs = 1_000L
-                            check(page.cursor.sequence > cursor.sequence ||
-                                (page.cursor.sequence == cursor.sequence && page.cursor.asset > cursor.asset))
-                            check(page.records.size <= app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
-                            if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value) break
-                            if (page.model == app.luma.core.ml.api.ImageVectorPage.MODEL && page.records.isNotEmpty())
-                                emit(page.records.map { VectorUpdate(MediaId(it.asset.value), page.model, it.vector, it.revision) })
-                            // Process/consent restart replays from zero, so a transport handoff is never an acknowledgement.
-                            cursor = page.cursor
-                            // Never drain a backlog as fast as the runtime can produce it: that
-                            // burst is what Android called "excessive binder traffic during cached".
-                            kotlinx.coroutines.delay(if (page.records.isEmpty()) 500L else 150L)
+    override fun imageVectorUpdates(): Flow<List<VectorUpdate>> =
+        kotlinx.coroutines.flow
+            .flow {
+                settings.awaitLoaded()
+                emitAll(
+                    combine(
+                            settings.observe(
+                                app.luma.core.preferences.SettingKeys.AiUnderstandEnabled
+                            ),
+                            dao.observeVisibleCount(),
+                        ) { enabled, _ ->
+                            enabled
                         }
-                    }
-                }
-        )
-    }.flowOn(kotlinx.coroutines.Dispatchers.IO).buffer(0)
+                        .flatMapLatest { enabled ->
+                            if (!enabled) kotlinx.coroutines.flow.emptyFlow()
+                            else
+                                kotlinx.coroutines.flow.flow {
+                                    var cursor = app.luma.core.ml.api.ImageVectorCursor()
+                                    // Binder traffic is a battery/lifecycle cost: Android killed
+                                    // this app for
+                                    // "excessive binder traffic during cached" when this loop
+                                    // drained pages as
+                                    // fast as the runtime produced them. Idle backs off to 10 s; a
+                                    // delivered
+                                    // page still yields briefly so the service is never hammered.
+                                    var idleMs = 1_000L
+                                    while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                                        // While hidden, ingestion is catch-up only: the runtime
+                                        // ledger is
+                                        // durable and the worker's notification reads runtime
+                                        // coverage, not
+                                        // the catalog. Touching binder from a cached process gets
+                                        // both
+                                        // processes killed on Android 16.
+                                        if (!app.luma.core.model.AppVisibility.visible) {
+                                            kotlinx.coroutines.delay(15_000L)
+                                            continue
+                                        }
+                                        val page = ml.imageVectorPage(cursor)
+                                        if (page == null || page.cursor == cursor) {
+                                            kotlinx.coroutines.delay(idleMs)
+                                            idleMs = (idleMs * 2).coerceAtMost(10_000L)
+                                            continue
+                                        }
+                                        idleMs = 1_000L
+                                        check(
+                                            page.cursor.sequence > cursor.sequence ||
+                                                (page.cursor.sequence == cursor.sequence &&
+                                                    page.cursor.asset > cursor.asset)
+                                        )
+                                        check(
+                                            page.records.size <=
+                                                app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS
+                                        )
+                                        if (
+                                            !settings
+                                                .observe(
+                                                    app.luma.core.preferences.SettingKeys
+                                                        .AiUnderstandEnabled
+                                                )
+                                                .value
+                                        )
+                                            break
+                                        if (
+                                            page.model ==
+                                                app.luma.core.ml.api.ImageVectorPage.MODEL &&
+                                                page.records.isNotEmpty()
+                                        )
+                                            emit(
+                                                page.records.map {
+                                                    VectorUpdate(
+                                                        MediaId(it.asset.value),
+                                                        page.model,
+                                                        it.vector,
+                                                        it.revision,
+                                                    )
+                                                }
+                                            )
+                                        // Process/consent restart replays from zero, so a transport
+                                        // handoff is never an acknowledgement.
+                                        cursor = page.cursor
+                                        // Never drain a backlog as fast as the runtime can produce
+                                        // it: that
+                                        // burst is what Android called "excessive binder traffic
+                                        // during cached".
+                                        kotlinx.coroutines.delay(
+                                            if (page.records.isEmpty()) 500L else 150L
+                                        )
+                                    }
+                                }
+                        }
+                )
+            }
+            .flowOn(kotlinx.coroutines.Dispatchers.IO)
+            .buffer(0)
 
     /**
      * OCR results the runtime committed. Gated by the same master consent as indexing plus the
@@ -371,30 +573,40 @@ open class CoreMlGateway(
      * written (existing text is kept, it is the user's own data).
      *
      * TODO(policy): `AiTextLanguages` has no script mapping in the page contract yet, so it is not
-     * applied here. Do not pretend partial language support.
+     *   applied here. Do not pretend partial language support.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    override fun ocrUpdates(): Flow<List<OcrUpdate>> = kotlinx.coroutines.flow.flow {
-        settings.awaitLoaded()
-        emitAll(
-            combine(
-                    settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled),
-                    settings.observe(app.luma.core.preferences.SettingKeys.AiReadText),
-                ) { understanding, readText -> understanding && readText }
-                .flatMapLatest { enabled ->
-                    if (!enabled) kotlinx.coroutines.flow.emptyFlow()
-                    else AnalysisPaging.ocr { cursor -> ml.ocrPage(cursor) }
-                }
-        )
-    }.flowOn(kotlinx.coroutines.Dispatchers.IO).buffer(0)
+    override fun ocrUpdates(): Flow<List<OcrUpdate>> =
+        kotlinx.coroutines.flow
+            .flow {
+                settings.awaitLoaded()
+                emitAll(
+                    combine(
+                            settings.observe(
+                                app.luma.core.preferences.SettingKeys.AiUnderstandEnabled
+                            ),
+                            settings.observe(app.luma.core.preferences.SettingKeys.AiReadText),
+                        ) { understanding, readText ->
+                            understanding && readText
+                        }
+                        .flatMapLatest { enabled ->
+                            if (!enabled) kotlinx.coroutines.flow.emptyFlow()
+                            else AnalysisPaging.ocr { cursor -> ml.ocrPage(cursor) }
+                        }
+                )
+            }
+            .flowOn(kotlinx.coroutines.Dispatchers.IO)
+            .buffer(0)
 
     /**
      * Object labels the runtime committed. Objects are part of the one understanding consent (there
-     * is no separate object switch); a consent change restarts the cursor, and replay is idempotent.
+     * is no separate object switch); a consent change restarts the cursor, and replay is
+     * idempotent.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun objectUpdates(): Flow<List<app.luma.core.model.ObjectRecord>> =
-        kotlinx.coroutines.flow.flow {
+        kotlinx.coroutines.flow
+            .flow {
                 settings.awaitLoaded()
                 emitAll(
                     settings
@@ -414,13 +626,19 @@ open class CoreMlGateway(
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun faceUpdates(): Flow<List<FaceAnalysis>> =
-        kotlinx.coroutines.flow.flow {
+        kotlinx.coroutines.flow
+            .flow {
                 settings.awaitLoaded()
                 emitAll(
-                    kotlinx.coroutines.flow.combine(
-                        settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled),
-                        settings.observe(app.luma.core.preferences.SettingKeys.AiFaces),
-                    ) { understanding, faces -> understanding && faces }
+                    kotlinx.coroutines.flow
+                        .combine(
+                            settings.observe(
+                                app.luma.core.preferences.SettingKeys.AiUnderstandEnabled
+                            ),
+                            settings.observe(app.luma.core.preferences.SettingKeys.AiFaces),
+                        ) { understanding, faces ->
+                            understanding && faces
+                        }
                         .flatMapLatest { enabled ->
                             if (!enabled) kotlinx.coroutines.flow.emptyFlow()
                             else AnalysisPaging.faces { cursor -> ml.facePage(cursor) }
@@ -483,7 +701,8 @@ open class CoreMlGateway(
                                 // The runtime only seeds DAG roots for spaces named here, so OCR is
                                 // produced only while the user allows reading text in photos.
                                 if (
-                                    settings.observe(app.luma.core.preferences.SettingKeys.AiReadText)
+                                    settings
+                                        .observe(app.luma.core.preferences.SettingKeys.AiReadText)
                                         .value
                                 )
                                     add(IndexSpace.Text)
@@ -541,11 +760,35 @@ open class CoreMlGateway(
         const val DIMS = 256
         const val MODEL_TEXT = app.luma.core.ml.api.ImageVectorPage.MODEL
 
-        /** A whole-library plan is ~45 paced binder pages; never let one slow plan stall the chain. */
+        /**
+         * A whole-library plan is ~45 paced binder pages; never let one slow plan stall the chain.
+         */
         const val PLAN_TIMEOUT_MS = 180_000L
 
         /** Bigger pages halve the binder call count; the delay keeps the rate civil. */
         const val PLAN_PAGE = 512
         const val PLAN_PAGE_DELAY_MS = 150L
+
+        /**
+         * A cutout is one interactive job, but encoder prepare can pay a cold model load. Eight
+         * seconds is long enough for the first tap on a cold pack and short enough to fail
+         * honestly.
+         */
+        val CUTOUT_DEADLINE: kotlin.time.Duration = 8.seconds
+
+        /** Above this a decoded still is not cut out: the viewer says so instead of OOM-ing. */
+        const val MAX_CUTOUT_SOURCE_PIXELS = 60_000_000L
+
+        /** Defensive cap for an upsample; the shipped decoder is 1024 x 1024. */
+        const val MAX_MASK_PIXELS = 4_194_304
+
+        /** Below this, a mask is stray speckle rather than a subject. */
+        const val MIN_SUBJECT_COVERAGE = 0.0015f
+
+        /** Above this, the model selected the frame, not an object. */
+        const val MAX_SUBJECT_COVERAGE = 0.97f
+
+        /** A subject smaller than a fiftieth of the frame in either axis is not liftable. */
+        const val MIN_SUBJECT_BBOX_AREA = 0.0008f
     }
 }

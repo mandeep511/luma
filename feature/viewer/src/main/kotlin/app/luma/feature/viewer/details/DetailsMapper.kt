@@ -51,9 +51,9 @@ internal class DetailsInputs(
     /** The people referenced by [faces], by id. */
     val people: Map<PersonId, Person>,
     /**
-     * Face-space coverage. This is the People scan, not photo understanding: never label it
-     * "photos understood" — that phrase belongs to the single canonical Visual coverage used by
-     * Search, Settings and the background notification.
+     * Face-space coverage. This is the People scan, not photo understanding: never label it "photos
+     * understood" — that phrase belongs to the single canonical Visual coverage used by Search,
+     * Settings and the background notification.
      */
     val faceCoverage: SpaceCoverage?,
     val recipe: RecipeState,
@@ -67,6 +67,8 @@ internal class DetailsInputs(
     val ocrText: String? = null,
     /** Producer version of [ocrText], for an honest "read by" line. */
     val ocrVersion: String? = null,
+    /** Committed line geometry, empty when the read predates line storage. */
+    val ocrLines: List<app.luma.core.model.OcrLine> = emptyList(),
     /** Detected labels for the current revision, best confidence first. */
     val objects: List<ObjectLabel> = emptyList(),
 )
@@ -219,12 +221,21 @@ internal fun storyDetails(input: DetailsInputs, zone: ZoneId, now: Instant): Med
         place = place,
         noLocation = noLocation,
         people = peopleFacts(input, d),
-        things =
-            input.objects
-                .map { sentenceCase(it.label) }
-                .distinct()
-                .toImmutableList(),
+        things = input.objects.map { sentenceCase(it.label) }.distinct().toImmutableList(),
         text = input.ocrText?.let(::ocrTextFacts),
+        textLines =
+            input.ocrLines
+                .map { line ->
+                    TextLine(
+                        text = line.text,
+                        left = line.box.left,
+                        top = line.box.top,
+                        right = line.box.right,
+                        bottom = line.box.bottom,
+                        confidence = line.confidence,
+                    )
+                }
+                .toImmutableList(),
         camera = spec,
         ai = aiInfo(provenance, zone, now),
         storage = storage,
