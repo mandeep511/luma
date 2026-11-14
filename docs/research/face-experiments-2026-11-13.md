@@ -1,0 +1,74 @@
+# Face recognition: local consistency experiment, 13 November 2026
+
+## What was measured
+
+A local CPU experiment ran the current pinned buffalo_l recognition graph and the older buffalo_s graph on **one** public test face: `skimage.data.asstronaut`, an image of astronaut Eileen Collins distributed with scikit-image. No gallery images were read or uploaded. YuNet detected a face at approximately (178.17, 62.91, 89.90, 113.33) in the 512 × 512 sample. OpenCV fitted the five landmarks to the ArcFace template and produced a 112 × 112 RGB crop. The script compares normalized embeddings of that crop to altered copies. This is a preprocessing sensitivity smoke test; it is **not identity accuracy**, clustering quality, app/device parity, a representative sample, or a model ranking. It does not test missed faces, poses, age, lookalikes, demographics, or production Android bitmap resampling.
+
+| Cosine to unmodified crop | buffalo_s | buffalo_l |
+| --- | ---: | ---: |
+| Horizontal flip | 0.966445 | 0.952053 |
+| 5 × 5 Gaussian blur, sigma 1 | 0.949922 | 0.942468 |
+| Red/blue swap | 0.968133 | 0.976802 |
+| Shift 3 pixels right, zero padding | 0.921875 | 0.948850 |
+
+Both returned finite, normalized 512-dimensional vectors. These individual values do not show that changing alignment, blur or channel order improves recognition. In particular, the high channel-swap cosine for this single image does not invalidate the existing RGB correction or establish cross-person discrimination. The different models inhabit separate vector spaces: always regenerate and recalibrate; do not compare their raw vectors or reuse thresholds without evaluation. Timing in the JSON is five cold-inclusive desktop invocations for debugging, **not** a benchmark or Pixel performance evidence.
+
+Reproduce with `python ml/experiments/face_accuracy_20261113/probe.py` from the repository root after placing the model files listed below in the experiment directory. `results.json` records hashes and observations. Python packages used: OpenCV 4.11.0, NumPy 2.4.2, ONNX Runtime 1.20.1, scikit-image 0.25.0. The 188 MB model files were removed after the run and are not included in the repository. Verify downloaded hashes before running:
+
+- `buffalo_s.onnx`: [immich-app/buffalo_s recognition graph](https://huggingface.co/immich-app/buffalo_s/blob/main/recognition/model.onnx), SHA-256 `9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f` (the moving `main` URL must match this hash).
+- `buffalo_l.onnx`: [app-pinned recognition graph](https://huggingface.co/immich-app/buffalo_l/resolve/d09715916a0778919a770c343533641e250b8699/recognition/model.onnx), SHA-256 `4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43`.
+- `yunet.onnx`: [OpenCV Zoo 2023mar graph](https://github.com/opencv/opencv_zoo/raw/refs/heads/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx), SHA-256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`.
+
+No AuraFace or EdgeFace graph was executed in this run; their inputs, numerical parity and phone performance remain unverified. The workspace had no identity-labeled dataset or local model binaries before the scoped downloads. Nothing here demonstrates a gain in recognition accuracy.
+
+## Model choices and limits
+
+- [InsightFace's model zoo](https://github.com/deepinsight/insightface/blob/master/model_zoo/README.md) reports MR-ALL 71.87 for buffalo_s and 91.25 for buffalo_l, under its evaluation. Those figures support testing the already selected R50 baseline, but are not Gallery clustering accuracy. InsightFace states its pretrained models are **non-commercial research only**. Personal use alone does not resolve the research-only condition; review authorization and distribution before shipping.
+- [AuraFace-v1's publisher card](https://huggingface.co/fal/AuraFace-v1) declares Apache-2.0 and provides an ONNX model. It is a candidate for a rights-conscious comparison, not a proven replacement: review artifact and training-data provenance, run the exact graph, calibrate independently, and measure its larger model on the target phone.
+- [EdgeFace's paper](https://arxiv.org/abs/2307.01838) reports competitive verification results for a compact architecture; its 1.77M-parameter result is not necessarily the same checkpoint as EdgeFace-Base. The [Base checkpoint card](https://huggingface.co/Idiap/EdgeFace-Base) declares CC BY-NC-SA 4.0, distinct from the [repository code license](https://github.com/otroshi/edgeface/blob/main/LICENSE). Verify checkpoint-specific weights and data terms and export parity. Neither paper metrics nor architecture prove faster or more accurate Gallery grouping.
+- An [Immich community discussion](https://www.reddit.com/r/immich/comments/1xempfx/improvements_to_people_facial_recognition/) describes difficulty correcting results even with buffalo_l; it is anecdote, not a controlled comparison. X discovery did not yield a verifiable superior model claim.
+
+## Concrete next experiments
+
+1. Build a consented local evaluation set with identity labels, negatives, detections missed entirely, small faces, profiles, family resemblance, age changes, occlusions and long gaps. Split calibration and held-out testing **by person**, prevent duplicate leakage, freeze model-specific thresholds before testing, and bootstrap by person. Keep photos local.
+2. Measure detector precision/recall by original face size, correct inverse coordinates, and aligned-crop parity against production Android for aspect ratios and EXIF orientations. The live `AndroidTaskExecutor` passes a decoded bitmap through square tensor resizing; test aspect-preserving letterbox with correct inverse landmark mapping before adopting it. A well-formed landmark inverse does not itself establish detector recall.
+3. Compare s/l/AuraFace/EdgeFace under their own documented preprocessing with verification TAR at fixed low FAR, plus pairwise and B-cubed clustering precision/recall, fragmentation, contamination and corrections per 1,000 faces. Include detection failures in end-to-end metrics. Validate numerical equivalence for each conversion/runtime and reindex each embedding space.
+4. Test ambiguity quarantine. `OnlineFaceClusterer.kt` computes `ambiguous` and then unconditionally adds the matched embedding to the selected prototype. This establishes a possible contamination path, not its frequency or net effect. A controlled sequence with two close prototypes should verify the competing outcomes with and without quarantine, followed by held-out gallery evaluation; preserve user constraints.
+5. Measure full sustained indexing, memory, battery/thermal and frame impact on benchmark builds of target Pixel devices. Do not infer phone latency from the desktop timing or model size alone. Evaluate exemplar selection, detector coverage and quality gates separately so a model swap is not credited for unrelated changes.
+
+## Follow-up: small public labeled identity sanity set
+
+A second local CPU run uses four original test images from [`ageitgey/face_recognition`'s own tests](https://github.com/ageitgey/face_recognition/blob/master/tests/test_face_recognition.py): `obama.jpg`, `obama2.jpg`, `obama3.jpg`, and `biden.jpg`. That upstream test explicitly checks Obama images as matching and Biden as different. A fifth `obama_partial_face2.jpg` is labeled Obama by its filename and is a related partial crop, not an independent photograph. The sample manifest, source URLs, hashes, detector counts, selected boxes and all pair scores are in `ml/experiments/face_accuracy_20261113/labeled_results.json`. These are public images; no user photographs were used. YuNet found one face per image at confidence 0.7, with the longest dimension capped at 1280 before detection, followed by five-point OpenCV alignment and RGB inference as in the preceding probe. These OpenCV operations do not prove production Android parity.
+
+For the four original images there are three dependent same-person pairs and three dependent different-person pairs, drawn from **only two identities**. Treating cosine >= 0.57 or >= 0.66 as a pair match gave:
+
+| Model | Same-person cosine range | Different-person cosine range | Pair false splits at 0.57 / 0.66 | Pair false merges at 0.57 / 0.66 |
+| --- | --- | --- | --- | --- |
+| buffalo_s | 0.675838–0.727615 | -0.009444–0.093554 | 0/3 / 0/3 | 0/3 / 0/3 |
+| buffalo_l | 0.738523–0.772368 | -0.059062–-0.030445 | 0/3 / 0/3 | 0/3 / 0/3 |
+
+Including the partial crop creates six same-person and four different-person pairs, with no pair threshold errors at either threshold for either model. These pairs are correlated and the crop duplicates much of an existing portrait. This tiny set has easy, public-figure subjects and is neither a held-out benchmark nor representative of family galleries. It cannot establish accuracy, robustness, a low false-merge rate, or which model is better. Thresholds were not tuned on this set. The app's 0.57 compares to a cluster centroid; 0.66 is a stricter exemplar rescue also requiring separation and constraints. The table applies both to isolated pairs for illustration and does **not** test the app's clustering algorithm or imply an actual cluster error rate.
+
+Reproduce from repository root with `python ml/experiments/face_accuracy_20261113/fetch.py` and then `python ml/experiments/face_accuracy_20261113/labeled_probe.py`. `fetch.py` downloads the two recognition graphs, YuNet, and the five upstream images to the ignored `ml/models/face_accuracy_20261113/` cache. Its moving sample and buffalo_s URLs must be checked against the recorded SHA-256 hashes in `labeled_results.json`; the buffalo_l URL is pinned to the app revision. The sample hashes are evidence of the actual inputs, not independent proof of person identity. The cached binaries and images are not included in the repository.
+
+## Follow-up: current geometry and preprocessing ablations
+
+The Gallery Go / Google Gallery APK described during this session has a small, quantized FaceNet-family artifact with a different 128 × 128 input. Its size or input shape alone does not establish its accuracy, preprocessing contract, landmark template, or suitability for the current ArcFace embedding space. **Do not apply the ArcFace 112 template to that model without establishing its own input and alignment contract.** No inference with that APK or its model was performed here.
+
+The current code reads a 1280-long-side decode, square-stretches it to 640 × 640 for YuNet, divides the resulting x and y coordinates separately by 640, then multiplies those normalized x/y values by the independently decoded 1600-long-side bitmap dimensions before alignment. Under the resize model these axis-specific operations are the correct inverse of a square stretch. Stretching can still distort the face **seen by the detector**, changing its detection and landmark estimates; that is a testable quality concern, not proof of an inverse-coordinate bug. EXIF handling, thumbnail consistency, Android decoding and rounding require device parity tests.
+
+`Geometry.similarity` solves the least-squares orientation-preserving similarity mapping of five source points to the 112-pixel ArcFace reference template. The template is the one used by [InsightFace's alignment reference](https://github.com/deepinsight/insightface/blob/master/python-package/insightface/utils/face_align.py), which estimates a similarity transform and uses OpenCV `warpAffine`. The [recognition reference](https://github.com/deepinsight/insightface/blob/master/python-package/insightface/model_zoo/arcface_onnx.py) uses channel swapping in its BGR-image blob path. Current `Tensors.alignedFace` uses the same template and RGB normalization for this ArcFace graph. On the actual landmarks in this small run, a direct translation of the Kotlin formula agreed with scikit-image's `SimilarityTransform` matrix within 1.8e-13 in double precision. Kotlin rounds to float and Android Canvas is not OpenCV, so this tests the equation, not pixel-level Android parity.
+
+Reproduce with `python ml/experiments/face_accuracy_20261113/alignment_ablation.py` after the preceding fetch command. `alignment_results.json` stores individual pair scores and input hashes. This is a desktop approximation using OpenCV's YuNet implementation, OpenCV resizing/warping and ONNX Runtime CPU; it is **not** the Android runtime or a qualification benchmark. It used the same four upstream-labeled images, two identities, and three dependent pairs in each class. Both detector variants found all four faces. The letterbox branch used gray padding and inverted its actual resized width/height independently. It is not asserted to be byte-equivalent to any existing Android helper. Values below are cosine ranges; all are buffalo_l.
+
+| Detector input and alignment | Same-person pairs | Different-person pairs | Pair errors at 0.57 |
+| --- | --- | --- | --- |
+| Square stretch, current landmark order, RGB | 0.6993–0.7346 | -0.0461–-0.0173 | 0 splits, 0 merges |
+| Letterbox, current landmark order, RGB | 0.7406–0.7613 | -0.0314–-0.0010 | 0 splits, 0 merges |
+| Square stretch, **swapped eyes and mouth corners**, RGB | 0.3747–0.7000 | 0.4302–0.8500 | 2 splits, 2 merges |
+| Square stretch, current landmarks, **BGR** | 0.6645–0.6849 | -0.0672–-0.0166 | 0 splits, 0 merges |
+| Square stretch, current landmarks, RGB, **+0.5 pixel destination translation** | 0.7052–0.7577 | -0.0434–0.0064 | 0 splits, 0 merges |
+
+The deliberate landmark swap reproduces a severe failure mode and supports keeping the **already corrected** YuNet point order; it is not a newly discovered defect in current code. The letterbox result is worth evaluating on a much larger labeled set and missed detections, but three correlated positive pairs cannot establish it as an improvement. The BGR ablation confirms scores change, but this tiny set does not establish the magnitude of the color bug in other images. The +0.5 pixel shift is an artificial sensitivity probe, **not a measurement or correction of Android Canvas pixel centers**. Do not change production alignment or thresholds based on it. Pair errors are isolated-pair decisions, not production clustering errors.
+
+Highest-value next check is an Android-generated golden test: persist the exact decoded pixels, 640 detector tensor, raw face landmarks, normalized mapped coordinates, 112 crop pixels, and ArcFace tensor for public landscape, portrait, EXIF-rotated, border, small-face and repeated-identity samples. Compare each stage against a pinned OpenCV/InsightFace reference using explicit interpolation and coordinate conventions. Then assess letterbox versus stretch on held-out identity-labeled cases and missed-face labels, including physical-device runtime cost. This distinguishes a present implementation error from a legitimate detector tradeoff and avoids transplanting a different model's preprocessing.
