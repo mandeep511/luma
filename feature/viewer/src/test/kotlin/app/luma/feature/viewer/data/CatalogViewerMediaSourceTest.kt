@@ -74,8 +74,13 @@ class CatalogViewerMediaSourceTest {
             evidence = listOf(SearchEvidence.Visual(app.luma.core.model.MatchStrength.Good)),
         )
 
-    private inner class FakeSearch(var hits: List<SearchHit>) : SearchRepository {
+    private inner class FakeSearch(
+        var hits: List<SearchHit>,
+        var snapshot: List<SearchHit>? = null,
+    ) : SearchRepository {
         val asked = mutableListOf<SearchQuery>()
+
+        override fun lastResult(query: SearchQuery): List<SearchHit>? = snapshot
 
         override fun search(query: SearchQuery): Flow<SearchResult> = flow {
             asked += query
@@ -176,6 +181,22 @@ class CatalogViewerMediaSourceTest {
                 .neighbours(ViewerOrigin.Search(query), MediaId(9), ViewerDirection.After, 8)
                 .map { it.id.value },
         )
+    }
+
+    @Test
+    fun pagingUsesTheDisplayedFinalSnapshotInsteadOfAReplay() = runTest {
+        val ranked = listOf(hit(5, 0.9f), hit(1, 0.8f), hit(9, 0.7f))
+        // A replay would return a different (degraded) list; the pager must not switch orders.
+        val search = FakeSearch(hits = listOf(hit(1, 0.1f)), snapshot = ranked)
+        val (source, _, _) = source(listOf(1, 5, 9), ranked, search)
+
+        assertEquals(
+            listOf(5L, 1L),
+            source
+                .neighbours(ViewerOrigin.Search(query), MediaId(9), ViewerDirection.Before, 8)
+                .map { it.id.value },
+        )
+        assertTrue("the displayed snapshot avoids a replay", search.asked.isEmpty())
     }
 
     @Test

@@ -206,6 +206,13 @@ public enum class SearchUnavailable {
     ModelMissing,
     IndexNotStarted,
     DeviceUnsupported,
+
+    /**
+     * The embedding runtime was busy (bulk indexing, a reload or a long image invoke) past the
+     * query deadline. Exact text/OCR/metadata results are still complete; visual refinement is
+     * simply absent for this list. This is transient, not a missing model or a first run.
+     */
+    RuntimeBusy,
 }
 
 public enum class SuggestionKind {

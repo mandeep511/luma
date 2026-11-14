@@ -133,6 +133,7 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
     val off = stringResource(R.string.search_coverage_off)
     val missing = stringResource(R.string.search_coverage_model_missing)
     val unsupported = stringResource(R.string.search_coverage_unsupported)
+    val busy = stringResource(R.string.search_coverage_busy)
     CoverageStatusRow(
         state = state,
         fraction = {
@@ -153,6 +154,7 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
                         SearchUnavailable.ModelMissing -> missing
                         SearchUnavailable.DeviceUnsupported -> unsupported
                         SearchUnavailable.IndexNotStarted -> off
+                        SearchUnavailable.RuntimeBusy -> busy
                     }
                 CoverageLine.Unknown -> ""
             }

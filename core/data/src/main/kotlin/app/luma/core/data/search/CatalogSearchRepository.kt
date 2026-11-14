@@ -1,9 +1,11 @@
 package app.luma.core.data.search
 
+import android.util.Log
 import app.luma.core.common.ApplicationScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.Outcome
+import app.luma.core.data.LibrarySync
 import app.luma.core.data.api.SearchRepository
 import app.luma.core.data.json.SearchQueryCodec
 import app.luma.core.data.ml.MlGateway
@@ -64,6 +66,7 @@ class CatalogSearchRepository(
     private val ml: MlGateway,
     private val runtime: app.luma.core.ml.api.Ml,
     private val settings: SettingsStore,
+    private val sync: LibrarySync,
     private val clock: Clock,
     @ApplicationScope private val scope: CoroutineScope,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
@@ -73,8 +76,27 @@ class CatalogSearchRepository(
     private val objectDao = db.objectDao()
     private val warming = AtomicBoolean(false)
 
+    private data class LastFinal(
+        val query: SearchQuery,
+        val mutation: Long,
+        val hits: List<SearchHit>,
+    )
+
+    @Volatile private var lastFinal: LastFinal? = null
+
+    /**
+     * Snapshot for the viewer pager. Keyed by the library mutation (not the embedding stamp) so
+     * background vector writes do not invalidate the order the grid just showed. A media change
+     * still forces a replay.
+     */
+    override fun lastResult(query: SearchQuery): List<SearchHit>? {
+        val mutation = sync.version.value.lastMutation
+        return lastFinal?.takeIf { it.query == query && it.mutation == mutation }?.hits
+    }
+
     override fun search(query: SearchQuery): Flow<SearchResult> = flow {
         if (query.isEmpty && query.scope == SearchScope()) {
+            lastFinal = null
             emit(
                 SearchResult(
                     query,
@@ -87,6 +109,7 @@ class CatalogSearchRepository(
             )
             return@flow
         }
+        val started = System.nanoTime()
         val coverage = coverageNow()
         val partial = coverage.visualIndexed < coverage.total
         val plan = engine.plan(query)
@@ -98,6 +121,11 @@ class CatalogSearchRepository(
                 engine.semanticHits(plan, coarse = true).first
             else emptyList()
         val coarse = merge(merge(literal, filtered), coarseVisual)
+        Log.i(
+            "LumaSearch",
+            "exact q=\"${query.text}\" fts=${plan.fts} hits=${coarse.size} " +
+                "ms=${(System.nanoTime() - started) / 1_000_000}",
+        )
         emit(SearchResult(query, SearchPhase.Coarse, coarse, coverage, partial, null))
         val coarseAt = clock.now()
         if (plan.filterOnly) {
@@ -105,11 +133,18 @@ class CatalogSearchRepository(
             emit(SearchResult(query, SearchPhase.Final, coarse, coverage, partial, null))
             return@flow
         }
+        val semanticStarted = System.nanoTime()
         val (semantic, unavailable) = engine.semanticHits(plan, coarse = false)
+        Log.i(
+            "LumaSearch",
+            "semantic q=\"${query.text}\" hits=${semantic.size} unavailable=$unavailable " +
+                "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
+        )
         val final =
             if (query.image != null) merge(merge(literal, filtered), semantic)
             else merge(coarse, semantic)
         pace(coarseAt)
+        lastFinal = LastFinal(query, sync.version.value.lastMutation, final)
         emit(SearchResult(query, SearchPhase.Final, final, coverage, partial, unavailable))
     }
         .flowOn(io)

@@ -73,6 +73,12 @@ class CatalogViewerMediaSource(
     @Volatile private var searchPage: SearchPage? = null
 
     private suspend fun searchHits(query: SearchQuery): List<SearchHit> {
+        // Prefer the exact final snapshot the grid displayed. Replaying a semantic query after a
+        // deadline can legitimately degrade to a different list; a swipe must not silently switch
+        // orders under the user. The repository invalidates this on a media mutation.
+        search.lastResult(query)?.let {
+            return it
+        }
         val mutation = sync.version.value.lastMutation
         searchPage
             ?.takeIf { it.query == query && it.mutation == mutation }

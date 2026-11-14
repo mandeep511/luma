@@ -344,3 +344,59 @@ have no durable ordered context (a frozen result order belongs to the search pip
 `ExploreContent` no longer reads `WindowInsets.navigationBars` or places the dock itself; it uses
 `LumaRootScaffold` (dock, clearance, safe horizontal insets) like All and Folders, which also gives
 it the active-tab reselect and the shared root swipe.
+
+## 14 November 2026 — bounded semantics, exact-first, colour+garment
+
+The 14 November device pass found two separate failures behind one "search is broken" report.
+
+**Exact results were already immediate; the final phase held the surface.** `aadhar` has two
+accessible filename matches (`aadhar_1.jpg`, `aadhar_2.jpg`) and they render as soon as the coarse
+phase runs. The status slot kept saying "Looking through 23,499 photos" only because the final
+semantic phase was waiting behind the embedding runtime: logcat showed continuous 64 KB image
+embeddings of 6.4–8.5 s each and a 6.7 s text invoke while the bulk index stream was active. The
+Documents scope also hid the exact hits because those files are not in `media_documents`.
+
+Fixes:
+
+1. `SearchEngine.semanticHits` wraps the final phase in a **2.5 s deadline**. A timeout returns the
+   coarse hits plus `SearchUnavailable.RuntimeBusy`, so the status says "Visual search is busy.
+   Showing exact matches now" instead of spinning forever. `CoreMlGateway` maps `Superseded`,
+   `Restarting` and `Throttled` to the same transient reason; a real missing pack stays
+   `ModelMissing`.
+2. `textHits` runs the exact FTS query **without the Documents scope filter**. A file named
+   `aadhar_1.jpg` is evidence a human can inspect even when the semantic document classifier did
+   not label it. Semantic/object hits still honour the scope.
+3. The embedding request remains `Priority.Interactive`; the remaining wait is one non-interruptible
+   native image invoke, not scheduler starvation. The deadline bounds the user-visible effect.
+
+**`black tshirt` over-matches because one embedding does not bind colour to garment.** On the
+owner's 1,050-vector index the top full-phrase scores are nearly tied (0.7267 … 0.6881). Scoring the
+same stored vectors against `black` and `t-shirt` separately separates them:
+
+| evidence | full | black ratio | t-shirt ratio | kept |
+|---|---|---|---|---|
+| black t-shirt (964) | 0.7267 | 0.921 | 0.944 | yes |
+| black t-shirt (992) | 0.7242 | 0.920 | 0.925 | yes |
+| teal t-shirt (1012) | 0.7011 | 0.858 | 0.998 | no |
+| black object (602) | 0.6881 | 1.000 | 0.856 | no |
+| yellow/teal (547) | 0.6907 | 0.856 | 0.923 | no |
+
+`SearchAttributes` conservatively parses one colour + one garment (`black tshirt`, `black t-shirt`,
+`red dress`, `white t shirt`); ambiguous phrases (`black and white shirt`, `shirt and jeans`) stay
+on the single-embedding path. `AttributeRanker` normalizes each attribute against its own best
+candidate, requires **both** ratios ≥ 0.90, and ranks by the minimum ratio. Hybrid hits carry
+`Visual` plus `Metadata("Matched", "black t-shirt")` evidence. The candidate set is the full-phrase
+top 600, still resident-only; there is no catalog-wide scan.
+
+The viewer pager uses `SearchRepository.lastResult`: the exact final ordered hits the grid just
+displayed, keyed by the library mutation. A replay after a deadline can legitimately degrade to a
+different list, so a swipe must not silently switch orders; a media change still invalidates the
+snapshot and replays.
+
+The debug `SEARCH_PROBE` now writes the query dimension/norm, active space model, and the component
+ratios for the top 20 candidates. Device evidence is in `validation/search-2026-11-14/` and
+[search-device-2026-11-14.md](../development/search-device-2026-11-14.md).
+
+Remaining known quality limit: screenshots and chat images still enter the visual ranker because
+the indexer's `texty` fact does not reach the catalog; a screenshot of a black t-shirt can therefore
+rank alongside the photo.

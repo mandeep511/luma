@@ -6,6 +6,7 @@ import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.MediaId
 import app.luma.core.model.ObjectLabel
 import app.luma.core.model.SearchCoverage
+import app.luma.core.model.SearchHit
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchResult
 import app.luma.core.model.SearchSuggestion
@@ -28,6 +29,14 @@ import kotlinx.coroutines.flow.Flow
  */
 interface SearchRepository {
     fun search(query: SearchQuery): Flow<SearchResult>
+
+    /**
+     * The exact final ordered hits this repository last delivered for [query], while the catalog
+     * revision still matches. The viewer pages this snapshot so a swipe follows the order the user
+     * actually saw; it must not re-run a semantic query whose deadline could degrade to a different
+     * list. Implementations without a snapshot return null and replay [search].
+     */
+    fun lastResult(query: SearchQuery): List<SearchHit>? = null
 
     /** Suggestions for the query field as the user types; cheap (catalog/name lookups only). */
     fun suggestions(prefix: String): Flow<List<SearchSuggestion>>

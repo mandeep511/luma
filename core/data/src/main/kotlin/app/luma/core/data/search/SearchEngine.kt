@@ -1,5 +1,6 @@
 package app.luma.core.data.search
 
+import android.util.Log
 import androidx.room3.RoomRawQuery
 import app.luma.core.common.ApplicationScope
 import app.luma.core.common.Dispatcher
@@ -32,8 +33,10 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * A query after interpretation: which parts go to FTS, which become filters, which go to the
@@ -134,7 +137,11 @@ class SearchEngine(
     suspend fun textHits(plan: SearchPlan, limit: Int = TEXT_LIMIT): List<SearchHit> =
         withContext(io) {
             val fts = plan.fts ?: return@withContext emptyList()
-            val filter = ScopeSql.build(plan.scope, "m")
+            // An exact term is evidence a human can inspect: a file named `aadhar_1.jpg` is a
+            // document even when the semantic classifier did not label it. The Documents scope
+            // must not hide the very filename/OCR hit that proves the match; semantic and object
+            // hits remain document-filtered below.
+            val filter = ScopeSql.build(plan.scope, "m", includeTextScope = false)
             val sql =
                 "SELECT m.id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees, " +
                     "m.display_name, m.relative_path, media_fts.place AS place, " +
@@ -189,6 +196,28 @@ class SearchEngine(
         coarse: Boolean,
         limit: Int = SEMANTIC_LIMIT,
     ): Pair<List<SearchHit>, SearchUnavailable?> {
+        // A text query must never hold the result surface hostage to a busy embedding runtime.
+        // Exact/OCR/metadata hits are already on screen from the coarse phase; the final phase
+        // either lands inside the deadline or says honestly that visual refinement was skipped.
+        if (coarse) return semanticHitsBody(plan, coarse = true, limit = limit)
+        return try {
+            withTimeout(SEMANTIC_DEADLINE_MS) {
+                semanticHitsBody(plan, coarse = false, limit = limit)
+            }
+        } catch (e: TimeoutCancellationException) {
+            Log.i(
+                "LumaSearch",
+                "semantic deadline ${SEMANTIC_DEADLINE_MS}ms reached; exact results kept",
+            )
+            emptyList<SearchHit>() to SearchUnavailable.RuntimeBusy
+        }
+    }
+
+    private suspend fun semanticHitsBody(
+        plan: SearchPlan,
+        coarse: Boolean,
+        limit: Int,
+    ): Pair<List<SearchHit>, SearchUnavailable?> {
         val query = plan.query
         val vector: FloatArray =
             when {
@@ -215,22 +244,79 @@ class SearchEngine(
         val q = refine(FlatVectorIndex.normalized(vector), query.moreLike, query.lessLike)
         val allowed = allowedSet(plan)
         val exclude = query.image?.mediaId?.value
+        // A colour+garment query needs a wider candidate set than the visible list so the
+        // independent attribute bands can see enough of the corpus. Still bounded; the exact
+        // cosine scan is over resident vectors only.
+        val attributes =
+            if (coarse) null else plan.semanticText?.let(SearchAttributes::parse)
+        val wanted = if (attributes != null) maxOf(limit + 1, HYBRID_CANDIDATES) else limit + 1
         val scored =
-            index.search(q, allowed, limit + 1, coarse).filter { it.mediaId != exclude }.take(limit)
+            index.search(q, allowed, wanted, coarse).filter { it.mediaId != exclude }.take(wanted)
         if (scored.isEmpty())
             return emptyList<SearchHit>() to
                 (if (index.size == 0) SearchUnavailable.IndexNotStarted else null)
-        val cells = cells(scored.map { it.mediaId })
+        if (attributes != null) return attributeHits(attributes, q, scored, limit)
+        val cells = cells(scored.take(limit).map { it.mediaId })
         val top = scored.first().score.coerceAtLeast(1e-3f)
         // A fixed floor cannot work in this space: the owner's 627-vector index has a median
         // pairwise cosine of 0.64, so an absolute 0.08 kept all 200 hits for every query,
         // including "dog" and "sunset". The list ended in a noise tail that looked random while
         // scrolling. Keep the Strong band relative to the query's own best score instead.
         val floor = semanticFloor(top)
-        val hits = scored.mapNotNull { s ->
+        val hits = scored.take(limit).mapNotNull { s ->
             val c = cells[s.mediaId] ?: return@mapNotNull null
             if (s.score < floor) return@mapNotNull null
             c.toHit(s.score, listOf(SearchEvidence.Visual(strength(s.score, top))))
+        }
+        return hits to null
+    }
+
+    /**
+     * Colour + garment path. The full phrase alone cannot separate "black t-shirt" from a teal
+     * t-shirt or a black object; the independent attribute scores can. Both attributes must be in
+     * their own strong band, and the hit says which two signals were required.
+     */
+    private suspend fun attributeHits(
+        attributes: SearchAttributes,
+        full: FloatArray,
+        scored: List<ScoredId>,
+        limit: Int,
+    ): Pair<List<SearchHit>, SearchUnavailable?> {
+        val colour =
+            when (val e = ml.embedText(attributes.colour, SUPERSEDE)) {
+                is Embedding.Ok -> e.vector
+                is Embedding.Unavailable -> return emptyList<SearchHit>() to e.reason
+            }
+        val item =
+            when (val e = ml.embedText(attributes.item, SUPERSEDE)) {
+                is Embedding.Ok -> e.vector
+                is Embedding.Unavailable -> return emptyList<SearchHit>() to e.reason
+            }
+        val vectors = index.vectorsFor(scored.map { it.mediaId })
+        val ranked =
+            AttributeRanker.rank(
+                candidates = scored,
+                vectors = vectors,
+                full = full,
+                colour = FlatVectorIndex.normalized(colour),
+                item = FlatVectorIndex.normalized(item),
+                limit = limit,
+            )
+        Log.i(
+            "LumaSearch",
+            "attributes=${attributes.label} candidates=${scored.size} kept=${ranked.size}",
+        )
+        if (ranked.isEmpty()) return emptyList<SearchHit>() to null
+        val cells = cells(ranked.map { it.mediaId })
+        val hits = ranked.mapNotNull { r ->
+            val c = cells[r.mediaId] ?: return@mapNotNull null
+            c.toHit(
+                r.score,
+                listOf(
+                    SearchEvidence.Visual(strength(r.score, 1f)),
+                    SearchEvidence.Metadata("Matched", attributes.label),
+                ),
+            )
         }
         return hits to null
     }
@@ -390,6 +476,12 @@ class SearchEngine(
         private const val SEMANTIC_LIMIT = 200
         private const val OBJECT_LIMIT = 200
         private const val LIVE_LIMIT = 10_000
+
+        /** Final-phase hard cap; exact results stay on screen and the state says why. */
+        private const val SEMANTIC_DEADLINE_MS = 2_500L
+
+        /** Full-phrase candidates the attribute reranker can consider (bounded, resident only). */
+        private const val HYBRID_CANDIDATES = 600
         private const val MAX_OBJECT_LABEL_CHARS = 64
 
         /**
@@ -463,7 +555,7 @@ class SearchEngine(
 internal object ScopeSql {
     class Fragment(val sql: String, val args: List<Long>)
 
-    fun build(scope: SearchScope, m: String): Fragment {
+    fun build(scope: SearchScope, m: String, includeTextScope: Boolean = true): Fragment {
         val sql = StringBuilder()
         val args = ArrayList<Long>()
         scope.time?.let { t ->
@@ -483,7 +575,7 @@ internal object ScopeSql {
         if (scope.kinds.isNotEmpty() && scope.kinds.size < MediaKind.entries.size) {
             inList(sql, args, "$m.kind", scope.kinds.map { if (it == MediaKind.Video) 1L else 0L })
         }
-        if (scope.hasText) {
+        if (scope.hasText && includeTextScope) {
             // Documents are semantic labels from the image embedding, not "any photo with OCR".
             sql.append(
                 " AND $m.id IN (SELECT d.media_id FROM media_documents d" +

@@ -152,8 +152,19 @@ open class CoreMlGateway(
                     )
             ) {
                 is MlResult.Ok -> Embedding.Ok(r.value.toFloatArray(), MODEL_TEXT)
-                is MlResult.Unavailable -> Embedding.Unavailable(SearchUnavailable.ModelMissing)
-                is MlResult.Failed -> Embedding.Unavailable(SearchUnavailable.ModelMissing)
+                is MlResult.Unavailable ->
+                    Embedding.Unavailable(
+                        when (r.reason) {
+                            UnavailableReason.Restarting,
+                            UnavailableReason.Superseded,
+                            UnavailableReason.Throttled -> SearchUnavailable.RuntimeBusy
+                            UnavailableReason.DeviceUnsupported ->
+                                SearchUnavailable.DeviceUnsupported
+                            UnavailableReason.Disabled -> SearchUnavailable.IndexNotStarted
+                            else -> SearchUnavailable.ModelMissing
+                        }
+                    )
+                is MlResult.Failed -> Embedding.Unavailable(SearchUnavailable.RuntimeBusy)
             }
 
     override suspend fun embedRegion(

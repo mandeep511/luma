@@ -9,6 +9,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import app.luma.core.data.ml.Embedding
 import app.luma.core.data.search.FlatVectorIndex
+import app.luma.core.data.search.SearchAttributes
 import app.luma.core.ml.client.AssetRefResolver
 import app.luma.core.ml.client.MlClient
 import app.luma.core.ml.models.ModelCatalog
@@ -20,6 +21,7 @@ import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.SearchQuery
 import app.luma.core.preferences.SettingKeys
 import java.io.File
+import kotlin.math.sqrt
 import kotlinx.coroutines.launch
 
 /**
@@ -132,10 +134,16 @@ class DebugIndexReceiver : BroadcastReceiver() {
                         out.appendLine("fts=${plan.fts}")
                         out.appendLine("semantic=${plan.semanticText}")
                         out.appendLine("indexSize=${index.size}")
+                        out.appendLine("spaceModel=${index.modelName()}")
+                        out.appendLine("exact=${engine.textHits(plan).size}")
                         when (val e = app.graph.mlGateway.embedText(q, "debug.probe")) {
                             is Embedding.Ok -> {
                                 val v = FlatVectorIndex.normalized(e.vector)
                                 out.appendLine("model=${e.model}")
+                                out.appendLine("dim=${v.size}")
+                                out.appendLine(
+                                    "norm=" + sqrt(v.sumOf { (it * it).toDouble() })
+                                )
                                 out.appendLine("vector=" + v.joinToString(","))
                                 // Raw ranked list, no floor and no UI cut, so the caller can see
                                 // the real score distribution rather than only surviving hits.
@@ -145,6 +153,63 @@ class DebugIndexReceiver : BroadcastReceiver() {
                                 val ui = engine.semanticHits(plan, coarse = false).first
                                 out.appendLine("ui=${ui.size}")
                                 for (h in ui) out.appendLine("uihit=${h.mediaId.value},${h.score}")
+                                // Component evidence: the same corpus scored against colour and
+                                // garment queries separately, with the hybrid band applied.
+                                val attributes = SearchAttributes.parse(q)
+                                out.appendLine("attributes=${attributes?.label ?: "none"}")
+                                if (attributes != null) {
+                                    val colour =
+                                        when (
+                                            val c =
+                                                app.graph.mlGateway.embedText(
+                                                    attributes.colour,
+                                                    "debug.probe.colour",
+                                                )
+                                        ) {
+                                            is Embedding.Ok -> FlatVectorIndex.normalized(c.vector)
+                                            is Embedding.Unavailable -> null
+                                        }
+                                    val item =
+                                        when (
+                                            val t =
+                                                app.graph.mlGateway.embedText(
+                                                    attributes.item,
+                                                    "debug.probe.item",
+                                                )
+                                        ) {
+                                            is Embedding.Ok -> FlatVectorIndex.normalized(t.vector)
+                                            is Embedding.Unavailable -> null
+                                        }
+                                    if (colour != null && item != null) {
+                                        val stored = index.vectorsFor(scanned.map { it.mediaId })
+                                        val rows =
+                                            scanned.mapNotNull { candidate ->
+                                                val vector =
+                                                    stored[candidate.mediaId]
+                                                        ?: return@mapNotNull null
+                                                doubleArrayOf(
+                                                    candidate.mediaId.toDouble(),
+                                                    dot(v, vector).toDouble(),
+                                                    dot(colour, vector).toDouble(),
+                                                    dot(item, vector).toDouble(),
+                                                )
+                                            }
+                                        val topFull = rows.maxOf { it[1] }.coerceAtLeast(1e-3)
+                                        val topColour = rows.maxOf { it[2] }.coerceAtLeast(1e-3)
+                                        val topItem = rows.maxOf { it[3] }.coerceAtLeast(1e-3)
+                                        out.appendLine(
+                                            "componentTop full=$topFull colour=$topColour item=$topItem"
+                                        )
+                                        rows.sortedByDescending { it[1] }.take(20).forEach { r ->
+                                            val cRatio = r[2] / topColour
+                                            val iRatio = r[3] / topItem
+                                            val pass = cRatio >= 0.90 && iRatio >= 0.90
+                                            out.appendLine(
+                                                "component=${r[0].toLong()},${r[1]},${cRatio},${iRatio},$pass"
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             is Embedding.Unavailable -> out.appendLine("unavailable=${e.reason}")
                         }
@@ -185,6 +250,13 @@ class DebugIndexReceiver : BroadcastReceiver() {
                 }
             }
         }
+    }
+
+    private fun dot(a: FloatArray, b: FloatArray): Float {
+        val n = minOf(a.size, b.size)
+        var acc = 0f
+        for (i in 0 until n) acc += a[i] * b[i]
+        return acc
     }
 
     companion object {

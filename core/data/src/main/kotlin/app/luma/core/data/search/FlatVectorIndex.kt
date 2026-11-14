@@ -58,7 +58,7 @@ class FlatVectorIndex(
     private val dao = db.searchDao()
     private val lock = Mutex()
 
-    private var model: String? = null
+    @Volatile private var model: String? = null
     private var scales = FloatArray(DIMS)
     private var count = 0
     private var ids = LongArray(INITIAL)
@@ -90,6 +90,9 @@ class FlatVectorIndex(
 
     val size: Int
         get() = count
+
+    /** Active model id of the resident vector space; diagnostics only. */
+    fun modelName(): String? = model
 
     /** Brings resident vectors up to date (cheap no-op when nothing new). Main-safe. */
     suspend fun refresh(): Boolean = lock.withLock { refreshLocked() }
@@ -221,6 +224,36 @@ class FlatVectorIndex(
         }
         val inv = if (norm > 0f) 1f / sqrt(norm) else 0f
         for (d in 0 until DIMS) out[d] *= inv
+        out
+    }
+
+    /**
+     * Normalized stored vectors for [ids], validated against the current revision in one page per
+     * 256 ids. Used by the attribute reranker after a full-phrase search has already validated the
+     * candidates; it never scans or retrieves unrelated vectors.
+     */
+    suspend fun vectorsFor(ids: Collection<Long>): Map<Long, FloatArray> = lock.withLock {
+        if (!refreshLocked()) return@withLock emptyMap()
+        val activeModel = model ?: return@withLock emptyMap()
+        val wanted = ids.filter { it > 0L }.distinct()
+        if (wanted.isEmpty()) return@withLock emptyMap()
+        val current =
+            withContext(io) {
+                wanted
+                    .chunked(256)
+                    .flatMap { page -> dao.currentImageVectors(activeModel, page) }
+                    .associate { it.mediaId to it.seq }
+            }
+        val out = HashMap<Long, FloatArray>(wanted.size * 2)
+        for (id in wanted) {
+            val slot = slotOf[id] ?: continue
+            if (current[id] != sequences[slot]) continue
+            val inv = inverseNorm[slot]
+            val vector = FloatArray(DIMS)
+            val base = slot * DIMS
+            for (d in 0 until DIMS) vector[d] = quant[base + d] * scales[d] * inv
+            out[id] = vector
+        }
         out
     }
 
