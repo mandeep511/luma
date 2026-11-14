@@ -7,6 +7,7 @@ import app.luma.core.model.MemoryHideMode
 import app.luma.core.model.MemoryId
 import app.luma.core.model.MemoryNotification
 import app.luma.core.model.MemorySuppression
+import app.luma.core.model.MemorySurface
 import app.luma.core.model.MemoryTitleSource
 import app.luma.core.model.MemoryType
 import app.luma.core.model.MemoryWindowKind
@@ -404,6 +405,62 @@ class MemoriesEngineTest {
             fixture.repo.resolveNotification(MemoryId("missing")) is MemoryNotification.NotFound
         )
         assertNotNull(fixture.db.mediaDao().byId(media))
+    }
+
+    // ---- exposure and stale cache -----------------------------------------------------------
+
+    @Test
+    fun renderedCardsSurviveTheImpressionsTheyRecord() = runBlocking {
+        fixture.photo(date(2024, 11, 14))
+        fixture.photo(date(2026, 11, 12))
+        fixture.photo(date(2026, 11, 13))
+        fixture.photo(date(2026, 11, 14))
+        val first = fixture.materialize()
+        assertTrue("expected several stories, got ${first.cards}", first.cards.size >= 3)
+        for (card in first.cards) {
+            assertTrue(fixture.repo.recordImpression(card.id) is Outcome.Success)
+        }
+
+        // The old code cleared the checkpoint here, then the cooldowns emptied the feed. Force the
+        // same re-selection and assert the current surface survives its own impressions.
+        fixture.db.searchDao().putKv(KvEntity("memories.checkpoint", "0:0"))
+        val second = fixture.materialize()
+        assertEquals(MemoriesState.Ready, second.state)
+        assertEquals(first.cards.map { it.id }, second.cards.map { it.id })
+    }
+
+    @Test
+    fun previousDayImpressionCoolsARecapAndOnThisDayStillShows() = runBlocking {
+        fixture.photo(date(2024, 11, 14))
+        fixture.photo(date(2026, 11, 12))
+        fixture.photo(date(2026, 11, 13))
+        fixture.photo(date(2026, 11, 14))
+        val first = fixture.materialize()
+        val week = first.cards.single { it.type == MemoryType.RecentWeek }
+        for (card in first.cards) fixture.repo.recordImpression(card.id)
+
+        fixture.now = date(2026, 11, 15).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        fixture.db.searchDao().putKv(KvEntity("memories.checkpoint", "0:0"))
+        val second = fixture.materialize()
+        assertEquals(MemoriesState.Ready, second.state)
+        assertNull(second.cards.firstOrNull { it.id == week.id })
+        // OnThisDay is date-driven; yesterday's impression must not bury today's anniversary.
+        assertNotNull(second.cards.firstOrNull { it.type == MemoryType.OnThisDay })
+    }
+
+    @Test
+    fun staleEmptySelectionCacheIsRebuiltInsteadOfReproduced() = runBlocking {
+        fixture.photo(date(2024, 11, 14))
+        fixture.materialize()
+        val dao = fixture.db.memoriesDao()
+        val home = MemorySurface.Home.storageId()
+        val cached = dao.selection(home)!!
+        dao.putSelection(cached.copy(storyIds = "", state = MemoriesState.Empty.storageId()))
+
+        val rebuilt = fixture.materialize()
+        assertEquals(MemoriesState.Ready, rebuilt.state)
+        assertTrue(rebuilt.cards.isNotEmpty())
+        assertTrue(dao.selection(home)!!.storyIds.isNotEmpty())
     }
 
     // ---- checkpoint and determinism ---------------------------------------------------------

@@ -49,12 +49,15 @@ observeFeed / observeStory ── small-table reads, never recompute on rotation
 - **Cover** is the pinned override if it passes the gate, else a computed provider cover (burst best shot) if eligible, else the best passing member. A suppressed cover falls back; it never fails the story. User removal is kept as an `EXCLUDED` item.
 - **Counts and subtitles** are computed from post-policy items on every read. Annual stats are the one intentional exception: they are precomputed from the same gate at materialization so the year counts are exact; a policy change rematerializes them. `MemoryDetail.totalItems` exposes the full basis when the reader shows a bounded sample.
 - **Policy application**: candidate queries exclude hidden ranges inline; reads re-check scope, trash, hidden refs/ranges and the range itself; person blocks remove the subject and mask the title; place blocks drop the whole trip/place card; notifications resolve again at post and tap time.
+- **Exposure and cooldowns**: `recordImpression` records one surface-log row and one story-state impression when a card becomes visible. Selection compares **local epoch days**, never raw timestamps: a same-day impression never rejects a card, because those cards are still the current surface. Only an impression from an earlier local day starts a type cooldown (rounded up to whole days); `OnThisDay` ignores type cooldowns entirely because its basis changes with the calendar date. Media/person/place/theme caps likewise count previous-day impressions only, so rendering the current feed cannot cap the current feed. A dismissal is separate and always applies.
+- **No exposure-only empty feed**: if normal selection is empty and every rejection was exposure-derived (cooldown or a cap), `MemorySelection` retries once with those maps cleared and puts the on-this-day card first. Policy, dismissals, minimum size, one-per-day/event, balance and the feed cap still apply. `recordImpression` no longer clears the checkpoint (same-day impressions do not change selection); the snapshot contains the local day, so the next day rematerializes.
+- **Stale-empty cache guard**: if `memory_selection_cache.story_ids` is empty while live `memory_stories` rows exist, `materialize` ignores the matching checkpoint/cache and rebuilds instead of reproducing the empty list.
 
 ### States the UI must distinguish
 | Result | Meaning |
 |---|---|
 | `MemoriesFeed.state = NotReady` | no materialization for this catalog/policy/day yet; never render "no memories" |
-| `Empty` | materialization ran, nothing eligible |
+| `Empty` | materialization ran, nothing eligible (never produced by exposure-only rejection; see the fallback rule) |
 | `Ready` | ordered persisted list |
 | `Disabled` | every creation type is off |
 | `MemoryNotification.Suppressed(reason)` | type disabled, blocked person/place, date-hidden, dismissed or empty after policy |
@@ -75,13 +78,15 @@ observeFeed / observeStory ── small-table reads, never recompute on rotation
 | Annual counts precomputed at materialization | Exact year totals survive a bounded member sample | Recomputing counts from the 12 displayed months |
 | Themes from object labels + document veto | Credible existing signal; no fabricated theme from a colour | A new classifier or unlabelled guesses |
 | Our own ranking/cooldown constants | Proprietary weights were not recovered (G7-G19, S10); transparency beats a fake parity claim | Pretending a formula is Google's/Snapchat's |
+| Impressions cool only on a later local day | The surface records every rendered card; rejecting them on the same day emptied the feed while the cards were still on screen | Wall-clock cooldowns that apply to the current surface |
+| Exposure-only empty selection retries without cooldowns/caps | Keeps an existing candidate set and the on-this-day card; dismissals and all non-exposure rules still win | Persisting `Empty`, or disabling cooldowns globally |
 | People from existing `persons`/`faces` | No parallel identity system; corrections and blocks win | Auto-merging across years |
 
 ## 5. Performance contracts
 - Never scans `media` on open. Reads are point/range lookups: `(accessible, hidden, day_taken, …)`, bucket `(kind, day)`, story/member ids, small policy tables.
 - Bounded work per materialization: 30 anniversary years, 6 anniversary years, 4 nearby years, 24-48 frames/story; 240-600 recap rows; 12 people × 400 face rows; 3,000 located rows over 2 years for trips and 4,000 over 6 years for places; 1,200 burst images over 1 year; 1,000 year members; 1,500 object rows over 6 years.
 - Buckets are trigger-maintained; an anniversary is a point lookup. The checkpoint also includes a cheap feature stamp (`media_objects` max rowid, `media_vectors` max seq, `media_metadata` max read time, `media_documents` max update) so new labels/vectors/coordinates trigger a rebuild without a full media scan on every feed read.
-- `materialize` is cancellable, idempotent and checkpointed by `(catalog stamp, feature stamp, people stamp, policy revision, local day, consent)`. An unchanged open reuses the persisted list.
+- `materialize` is cancellable, idempotent and checkpointed by `(catalog stamp, feature stamp, people stamp, policy revision, local day, consent)`. An unchanged open reuses the persisted list, except when the cached `story_ids` is empty while live stories exist: that stale-empty cache is rebuilt rather than reproduced.
 - All DB work is on `@Dispatcher(IO)`; flows emit complete immutable snapshots and do **not** write. The dHash decodes only tight-burst thumbnails, at most 8 per candidate.
 - Soft-deletes only: short-lived date stories older than 120 days are `is_deleted=1`; long-window stories (person/trip/place/annual/theme) are kept. Originals and read state are untouched.
 
@@ -97,14 +102,14 @@ observeFeed / observeStory ── small-table reads, never recompute on rotation
 
 ## 8. Gotchas & TODOs
 - Titles are deterministic English date/place/theme labels. The UI may localise from the structured fields or override with `setTitle`.
-- `recordImpression` is a UI responsibility: call it when a card actually becomes visible. Recap cooldowns are per type; person cooldowns per person; place/theme caps are per stable key.
+- `recordImpression` is a UI responsibility: call it when a card actually becomes visible. A same-day impression never removes a card from the current surface; it only starts a cooldown on the next local day. Recap cooldowns are per type; person cooldowns per person; place/theme caps are per stable key; `OnThisDay` ignores impression cooldowns. `recordImpression` does not invalidate the checkpoint.
 - `materialize` must run when the home surface opens and after a sync; a changed catalog reports `NotReady` until it does.
 - Trips/places expose coordinates; never render them as a guessed city. A catalog `place_name` is the only allowed name, and `setPlaceBlocked(geo.key)` drops the card.
 - Similar-shot thresholds and sharpness are our heuristics; do not present them as objective quality. `unstack` is reversible, never deletes.
 - Only genuinely blocked work remains: pets need a separate pet detector; notifications/widget/secondary-screen delivery need product sign-off and a scheduling policy; cinematic export needs a renderer and licensed audio. None of these is stubbed as if alive.
 
 ## 9. Tests
-`core/data/src/test/.../memories/`: `MemoryWindowsTest` (Feb 29, nearby, week/month bounds, labels), `MemorySelectionTest` (one-per-day, event/place/theme/person/media caps, cooldowns, balance, determinism, feed cap), `MemoriesEngineTest` (anniversary, Feb 29, sparse, recaps, hidden-range overlap + originals, type disable, post-policy counts, cover fallback, rank resume insert/delete, dismiss/restore, consent/block/show-less, notification states, checkpoint, dump, buckets, remove/undo), `MemoriesProvidersTest` (trips/places + blocks, vector and pHash bursts, best-shot cover, unstack/undo, annual counts/partial/season/blocks, themes/document veto/low confidence, feature-stamp rebuild, trip resume), `MemoryThemesTest` (closed vocabulary and geo-cell stability). `CatalogMigrationTest` covers v1→v6, the seeded buckets, the detail column and place-block table. Run `.\gradlew.bat :core:data:testDebugUnitTest --tests "app.luma.core.data.memories.*" --tests "app.luma.core.data.CatalogMigrationTest"`.
+`core/data/src/test/.../memories/`: `MemoryWindowsTest` (Feb 29, nearby, week/month bounds, labels), `MemorySelectionTest` (one-per-day, event/place/theme/person/media caps, same-day vs previous-day impressions, exposure fallback, dismissals, balance, determinism, feed cap), `MemoriesEngineTest` (anniversary, Feb 29, sparse, recaps, hidden-range overlap + originals, type disable, post-policy counts, cover fallback, rank resume insert/delete, dismiss/restore, consent/block/show-less, notification states, checkpoint, stale-empty cache rebuild, rendered-card impressions, cross-day cooldown, dump, buckets, remove/undo), `MemoriesProvidersTest` (trips/places + blocks, vector and pHash bursts, best-shot cover, unstack/undo, annual counts/partial/season/blocks, themes/document veto/low confidence, feature-stamp rebuild, trip resume), `MemoryThemesTest` (closed vocabulary and geo-cell stability). `CatalogMigrationTest` covers v1→v6, the seeded buckets, the detail column and place-block table. Run `.\gradlew.bat :core:data:testDebugUnitTest --tests "app.luma.core.data.memories.*" --tests "app.luma.core.data.CatalogMigrationTest"`.
 
 ## Implementation notes for the UI agent
 Call order for the home surface:

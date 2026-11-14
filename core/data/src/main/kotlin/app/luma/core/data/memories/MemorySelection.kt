@@ -61,10 +61,16 @@ internal data class SelectionResult(
     val rejected: List<Rejected>,
 )
 
-/** Persisted/derived evidence the selector may use. All maps are small and loaded in one pass. */
+/**
+ * Persisted/derived evidence the selector may use. All maps are small and loaded in one pass.
+ *
+ * Impressions are expressed as **local epoch days**, never raw timestamps: a cooldown decision is a
+ * day-boundary decision, and the selector must not re-derive the device zone. Caps carry only
+ * evidence from previous local days; same-day impressions never count against them.
+ */
 internal data class Exposure(
-    val lastImpressionByType: Map<MemoryType, Long> = emptyMap(),
-    val lastImpressionByStory: Map<String, Long> = emptyMap(),
+    val lastImpressionDayByType: Map<MemoryType, Int> = emptyMap(),
+    val lastImpressionDayByStory: Map<String, Int> = emptyMap(),
     val dismissedByStory: Map<String, Long> = emptyMap(),
     val mediaCardCounts: Map<Long, Int> = emptyMap(),
     val personStoryCounts: Map<Long, Int> = emptyMap(),
@@ -140,6 +146,17 @@ internal data class SelectionPolicy(
  * Order of checks (first rejection wins, so the debug reason is stable): type, dismissal, cooldown,
  * blocked people, minimum size, media cap, person cap, place/theme cap, one-per-day, event cap,
  * balance, feed cap.
+ *
+ * **Cooldown rule.** A same-day impression never rejects a card: the page records an impression for
+ * every card it renders, and those cards are still the current surface. An impression cools only
+ * when its local day is before today, for the length of the type's cooldown. `OnThisDay` ignores
+ * type cooldowns entirely because its basis changes with the calendar date; a dismissal still hides
+ * it. Caps (media, person, place, theme) likewise count previous-day evidence only.
+ *
+ * **Fallback rule.** If normal selection is empty and every rejection was exposure-derived
+ * (cooldown or cap), selection is retried once with those maps cleared. Policy, dismissals,
+ * size/event rules and the feed cap still apply, so an existing candidate set can never persist an
+ * empty feed; the on-this-day card is placed first.
  */
 internal object MemorySelection {
     fun select(
@@ -149,6 +166,36 @@ internal object MemorySelection {
         nowMillis: Long,
         todayDay: Int,
         rules: SelectionPolicy = SelectionPolicy(),
+    ): SelectionResult {
+        val primary = selectOnce(candidates, policy, exposure, nowMillis, todayDay, rules)
+        if (primary.selected.isNotEmpty()) return primary
+        if (primary.rejected.isEmpty() || primary.rejected.any { it.reason !in EXPOSURE_REASONS }) {
+            return primary
+        }
+        val fallback =
+            selectOnce(candidates, policy, exposure.withoutExposure(), nowMillis, todayDay, rules)
+        if (fallback.selected.isEmpty()) return primary
+        val onThisDay = fallback.selected.firstOrNull { it.candidate.type == MemoryType.OnThisDay }
+        val ordered =
+            if (onThisDay == null) {
+                fallback.selected
+            } else {
+                listOf(onThisDay) + fallback.selected.filter { it !== onThisDay }
+            }
+        val selectedIds = ordered.mapTo(HashSet()) { it.candidate.id }
+        return SelectionResult(
+            ordered,
+            (primary.rejected + fallback.rejected).filterNot { it.candidate.id in selectedIds },
+        )
+    }
+
+    private fun selectOnce(
+        candidates: List<Candidate>,
+        policy: MemoriesPolicy,
+        exposure: Exposure,
+        nowMillis: Long,
+        todayDay: Int,
+        rules: SelectionPolicy,
     ): SelectionResult {
         val rejected = ArrayList<Rejected>()
         val viable = ArrayList<Selected>(candidates.size)
@@ -163,18 +210,16 @@ internal object MemorySelection {
                 rejected += Rejected(candidate, MemoryReason.Dismissed)
                 continue
             }
-            val lastOfType = exposure.lastImpressionByType[candidate.type]
-            // Recaps cool down per type (avoid the same set); a person story cools down per person,
-            // so seeing Ada's story does not bury Ben's for five days.
-            val lastShown =
+            val lastShownDay =
                 if (candidate.type == MemoryType.PersonOverYears) {
-                    exposure.lastImpressionByStory[candidate.id]
+                    exposure.lastImpressionDayByStory[candidate.id]
                 } else {
-                    lastOfType
+                    exposure.lastImpressionDayByType[candidate.type]
                 }
             if (
-                lastShown != null &&
-                    nowMillis - lastShown < rules.impressionCooldown(candidate.type)
+                candidate.type != MemoryType.OnThisDay &&
+                    lastShownDay != null &&
+                    coolsDown(lastShownDay, todayDay, rules.impressionCooldown(candidate.type))
             ) {
                 rejected += Rejected(candidate, MemoryReason.Cooldown)
                 continue
@@ -290,6 +335,27 @@ internal object MemorySelection {
     }
 
     /**
+     * An impression cools only on a later local day. Rounded up, so a three-day cooldown means the
+     * next three local days. Same-day impressions describe the surface currently on screen.
+     */
+    private fun coolsDown(lastDay: Int, todayDay: Int, cooldownMs: Long): Boolean {
+        if (cooldownMs <= 0L || lastDay >= todayDay) return false
+        val cooldownDays = ((cooldownMs + DAY_MS - 1) / DAY_MS).toInt()
+        return todayDay - lastDay < cooldownDays
+    }
+
+    /** Fallback copy: forget exposure memory, keep dismissals and every non-exposure rule. */
+    private fun Exposure.withoutExposure(): Exposure =
+        copy(
+            lastImpressionDayByType = emptyMap(),
+            lastImpressionDayByStory = emptyMap(),
+            mediaCardCounts = emptyMap(),
+            personStoryCounts = emptyMap(),
+            placeStoryCounts = emptyMap(),
+            themeStoryCounts = emptyMap(),
+        )
+
+    /**
      * One card per stable event: recap window, trip, place, theme or year, even if two providers
      * propose the same one.
      */
@@ -378,4 +444,16 @@ internal object MemorySelection {
 
     private fun newestDay(candidate: Candidate): Int =
         candidate.items.maxOfOrNull { it.dayTaken } ?: candidate.windowEndDay
+
+    private const val DAY_MS = 24L * 60 * 60 * 1000
+
+    /** Rejections that an empty primary selection may legitimately retry without exposure. */
+    private val EXPOSURE_REASONS =
+        setOf(
+            MemoryReason.Cooldown,
+            MemoryReason.MediaCap,
+            MemoryReason.PersonCap,
+            MemoryReason.PlaceCap,
+            MemoryReason.ThemeCap,
+        )
 }

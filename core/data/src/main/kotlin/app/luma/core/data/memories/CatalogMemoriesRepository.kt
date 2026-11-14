@@ -60,6 +60,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,18 +124,23 @@ class CatalogMemoriesRepository(
         val ctx = context(now, withFeature = true)
         val existing = dao.selection(MemorySurface.Home.storageId())
         val checkpoint = readCheckpoint()
+        // A cache that names no stories while live stories exist is stale, not an empty feed:
+        // the persisted list must be rebuilt rather than reproduced.
+        val staleEmpty =
+            existing != null && parseIds(existing.storyIds).isEmpty() && dao.storyCount() > 0
         if (
             checkpoint != null &&
                 checkpoint.first == ctx.snapshot &&
                 checkpoint.second == ctx.feature &&
-                existing?.snapshotRevision == ctx.snapshot
+                existing?.snapshotRevision == ctx.snapshot &&
+                !staleEmpty
         ) {
             invalidation.value = invalidation.value + 1
             return@guarded loadFeed(ctx)
         }
         val generator = MemoriesGenerator(dao, sources, kv, perceptualHasher) { consentGranted() }
         val generated = generator.generate(ctx.today, ctx.policy)
-        val exposure = loadExposure(now)
+        val exposure = loadExposure(now, ctx.todayDay, ctx.zone)
         val selection =
             MemorySelection.select(
                 candidates = generated.candidates,
@@ -745,8 +751,8 @@ class CatalogMemoriesRepository(
                         reasonCode = MemoryReason.Selected.code,
                     )
                 )
-                // Cooldowns are part of selection, so the next materialize must run.
-                clearCheckpoint()
+                // Same-day impressions never change today's selection, so the checkpoint stays
+                // valid. The snapshot includes the local day, so tomorrow's open rematerializes.
                 invalidation.value = invalidation.value + 1
                 Unit
             }
@@ -1071,7 +1077,7 @@ class CatalogMemoriesRepository(
                 MemorySelection.select(
                     generated.candidates,
                     ctx.policy,
-                    loadExposure(now),
+                    loadExposure(now, ctx.todayDay, ctx.zone),
                     now,
                     ctx.todayDay,
                 )
@@ -1166,6 +1172,7 @@ class CatalogMemoriesRepository(
         val nowMillis: Long,
         val today: LocalDate,
         val todayDay: Int,
+        val zone: ZoneId,
         val stamp: Long,
         val feature: Long,
         val policy: MemoriesPolicy,
@@ -1188,6 +1195,7 @@ class CatalogMemoriesRepository(
             nowMillis = now,
             today = today,
             todayDay = todayDay,
+            zone = zone,
             stamp = stamp,
             feature = feature,
             policy = policy,
@@ -1233,27 +1241,34 @@ class CatalogMemoriesRepository(
             false
         }
 
-    private suspend fun loadExposure(now: Long): Exposure {
+    /**
+     * Exposure is expressed in **local days**. A same-day impression is evidence that the card is
+     * on the current surface, not that it should cool; only impressions from earlier local days
+     * feed cooldowns and the media/person/place/theme caps. Dismissals keep their full window.
+     */
+    private suspend fun loadExposure(now: Long, todayDay: Int, zone: ZoneId): Exposure {
         val since = now - rules.rollingWindowMs
+        val todayStart = MemoryWindows.startOfDayMillis(todayDay, zone)
         // Dismissals can outlive the rolling week; keep their full window so a 30-day person
         // dismissal is not forgotten on day eight.
         val statesSince = now - maxOf(rules.rollingWindowMs, rules.maxDismissalMs)
         val recent = dao.recentStates(statesSince)
         val ids = recent.map { it.storyId }
-        val recentWeekIds =
-            recent.mapNotNullTo(HashSet()) { row ->
-                row.storyId.takeIf { (row.lastImpressionAtMillis ?: 0) >= since }
-            }
+        val cappedIds = HashSet<String>()
+        for (row in recent) {
+            val at = row.lastImpressionAtMillis ?: continue
+            if (at >= since && at < todayStart) cappedIds += row.storyId
+        }
         val types = HashMap<String, MemoryType>()
-        val impressionByType = HashMap<MemoryType, Long>()
-        val impressionByStory = HashMap<String, Long>()
+        val impressionDayByType = HashMap<MemoryType, Int>()
+        val impressionDayByStory = HashMap<String, Int>()
         val placeCounts = HashMap<String, Int>()
         val themeCounts = HashMap<String, Int>()
         if (ids.isNotEmpty()) {
             for (chunk in ids.chunked(800)) {
                 for (story in dao.stories(chunk)) {
                     memoryTypeOf(story.type)?.let { types[story.id] = it }
-                    if (story.id in recentWeekIds) {
+                    if (story.id in cappedIds) {
                         val detail = MemoryDetailCodec.decode(story.detailJson)
                         detail?.geo?.key?.let { placeCounts[it] = (placeCounts[it] ?: 0) + 1 }
                         detail?.theme?.id?.let { themeCounts[it] = (themeCounts[it] ?: 0) + 1 }
@@ -1263,9 +1278,10 @@ class CatalogMemoriesRepository(
         }
         for (row in recent) {
             val at = row.lastImpressionAtMillis ?: continue
-            impressionByStory[row.storyId] = at
+            val day = MemoryWindows.dayAt(at, zone)
+            impressionDayByStory[row.storyId] = day
             val type = types[row.storyId] ?: continue
-            impressionByType[type] = maxOf(impressionByType[type] ?: 0, at)
+            impressionDayByType[type] = maxOf(impressionDayByType[type] ?: Int.MIN_VALUE, day)
         }
         val dismissed =
             recent
@@ -1273,11 +1289,13 @@ class CatalogMemoriesRepository(
                     row.dismissedAtMillis?.let { row.storyId to it }
                 }
                 .toMap()
-        val mediaCounts = dao.mediaCardCounts(since).associate { it.entityKey to it.count }
-        val personCounts = dao.personStoryCounts(since).associate { it.entityKey to it.count }
+        val mediaCounts =
+            dao.mediaCardCounts(since, todayStart).associate { it.entityKey to it.count }
+        val personCounts =
+            dao.personStoryCounts(since, todayStart).associate { it.entityKey to it.count }
         return Exposure(
-            lastImpressionByType = impressionByType,
-            lastImpressionByStory = impressionByStory,
+            lastImpressionDayByType = impressionDayByType,
+            lastImpressionDayByStory = impressionDayByStory,
             dismissedByStory = dismissed,
             mediaCardCounts = mediaCounts,
             personStoryCounts = personCounts,

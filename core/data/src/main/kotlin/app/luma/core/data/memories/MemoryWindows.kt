@@ -60,6 +60,13 @@ internal object MemoryWindows {
     fun today(nowMillis: Long, zone: ZoneId): LocalDate =
         Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
 
+    /** The local epoch day of an instant, used for impression evidence. */
+    fun dayAt(nowMillis: Long, zone: ZoneId): Int = today(nowMillis, zone).toEpochDay().toInt()
+
+    /** First millisecond of a local epoch day; a same-day impression is >= this value. */
+    fun startOfDayMillis(day: Int, zone: ZoneId): Long =
+        dateOf(day).atStartOfDay(zone).toInstant().toEpochMilli()
+
     /**
      * Exact same-month/day days in previous years, most recent first. Feb 29 exists only in leap
      * years, so it simply has fewer exact entries; it is never silently mapped to Feb 28.

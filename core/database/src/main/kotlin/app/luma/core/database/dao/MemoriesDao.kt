@@ -222,16 +222,18 @@ interface MemoriesDao {
     @Query(
         "SELECT i.media_id AS entity_key, COUNT(*) AS count FROM memory_items i " +
             "JOIN memory_story_state s ON s.story_id = i.story_id " +
-            "WHERE s.last_impression_at_ms >= :since GROUP BY i.media_id"
+            "WHERE s.last_impression_at_ms >= :since AND s.last_impression_at_ms < :before " +
+            "GROUP BY i.media_id"
     )
-    suspend fun mediaCardCounts(since: Long): List<MemoryCountRow>
+    suspend fun mediaCardCounts(since: Long, before: Long): List<MemoryCountRow>
 
     @Query(
         "SELECT sub.person_id AS entity_key, COUNT(*) AS count FROM memory_subjects sub " +
             "JOIN memory_story_state s ON s.story_id = sub.story_id " +
-            "WHERE s.last_impression_at_ms >= :since GROUP BY sub.person_id"
+            "WHERE s.last_impression_at_ms >= :since AND s.last_impression_at_ms < :before " +
+            "GROUP BY sub.person_id"
     )
-    suspend fun personStoryCounts(since: Long): List<MemoryCountRow>
+    suspend fun personStoryCounts(since: Long, before: Long): List<MemoryCountRow>
 
     // ---- read state ----
 

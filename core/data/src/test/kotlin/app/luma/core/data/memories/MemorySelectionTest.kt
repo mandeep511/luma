@@ -86,26 +86,94 @@ class MemorySelectionTest {
     }
 
     @Test
-    fun impressionCooldownIsPerType() {
+    fun sameDayImpressionsNeverEmptyTheCurrentSurface() {
+        // The page records one impression per rendered card. Those cards are still on screen, so a
+        // cooldown must not reject them on the same local day.
         val exposure =
             Exposure(
-                lastImpressionByType =
-                    mapOf(MemoryType.OnThisDay to now - TimeUnit.HOURS.toMillis(1))
+                lastImpressionDayByType =
+                    mapOf(
+                        MemoryType.OnThisDay to todayDay,
+                        MemoryType.RecentWeek to todayDay,
+                    )
             )
         val result =
             MemorySelection.select(
-                listOf(candidate("a", MemoryType.OnThisDay, todayDay, 1_000)),
+                listOf(
+                    candidate("d", MemoryType.OnThisDay, todayDay, 1_000),
+                    candidate(
+                        "w",
+                        MemoryType.RecentWeek,
+                        todayDay - 3,
+                        500,
+                        media = listOf(1, 2, 3),
+                    ),
+                ),
                 MemoriesPolicy.Empty,
                 exposure,
                 now,
                 todayDay,
             )
+        assertEquals(listOf("d", "w"), result.selected.map { it.candidate.id })
+        assertTrue(result.rejected.isEmpty())
+    }
+
+    @Test
+    fun previousDayImpressionCoolsARecapButNotOnThisDay() {
+        val exposure =
+            Exposure(
+                lastImpressionDayByType =
+                    mapOf(
+                        MemoryType.OnThisDay to todayDay - 1,
+                        MemoryType.RecentWeek to todayDay - 1,
+                    )
+            )
+        val anniversary = candidate("d", MemoryType.OnThisDay, todayDay, 1_000)
+        val week = candidate("w", MemoryType.RecentWeek, todayDay - 3, 500, media = listOf(1, 2, 3))
+        val result =
+            MemorySelection.select(
+                listOf(anniversary, week),
+                MemoriesPolicy.Empty,
+                exposure,
+                now,
+                todayDay,
+            )
+        // OnThisDay is driven by the calendar date, so an impression never buries it.
+        assertEquals(listOf("d"), result.selected.map { it.candidate.id })
         assertEquals(MemoryReason.Cooldown, result.rejected.single().reason)
+        assertEquals("w", result.rejected.single().candidate.id)
+    }
+
+    @Test
+    fun exposureOnlyEmptySelectionFallsBackWithOnThisDayFirst() {
+        val anniversary = candidate("d", MemoryType.OnThisDay, todayDay, 1_000, media = listOf(1))
+        val week =
+            candidate("w", MemoryType.RecentWeek, todayDay - 3, 2_000, media = listOf(2, 3, 4))
+        val exposure =
+            Exposure(
+                lastImpressionDayByType = mapOf(MemoryType.RecentWeek to todayDay - 1),
+                mediaCardCounts = mapOf(1L to 2),
+            )
+        val result =
+            MemorySelection.select(
+                listOf(anniversary, week),
+                MemoriesPolicy.Empty,
+                exposure,
+                now,
+                todayDay,
+            )
+        // Both were exposure-rejected (cooldown and media cap); the fallback keeps the feed.
+        assertEquals(listOf("d", "w"), result.selected.map { it.candidate.id })
+        assertTrue(result.rejected.none { it.reason == MemoryReason.Cooldown })
     }
 
     @Test
     fun dismissalIsStrongerThanAnImpression() {
-        val exposure = Exposure(dismissedByStory = mapOf("a" to now - TimeUnit.DAYS.toMillis(1)))
+        val exposure =
+            Exposure(
+                lastImpressionDayByType = mapOf(MemoryType.OnThisDay to todayDay - 1),
+                dismissedByStory = mapOf("a" to now - TimeUnit.DAYS.toMillis(1)),
+            )
         val result =
             MemorySelection.select(
                 listOf(candidate("a", MemoryType.OnThisDay, todayDay, 1_000)),
@@ -114,6 +182,8 @@ class MemorySelectionTest {
                 now,
                 todayDay,
             )
+        // A dismissal is never rescued by the exposure fallback.
+        assertTrue(result.selected.isEmpty())
         assertEquals(MemoryReason.Dismissed, result.rejected.single().reason)
     }
 
@@ -152,6 +222,7 @@ class MemorySelectionTest {
         val result =
             MemorySelection.select(
                 listOf(
+                    candidate("d", MemoryType.OnThisDay, todayDay, 1_000),
                     candidate(
                         "p",
                         MemoryType.PersonOverYears,
@@ -159,13 +230,14 @@ class MemorySelectionTest {
                         900,
                         media = listOf(1, 2, 3),
                         subjects = listOf(7),
-                    )
+                    ),
                 ),
                 MemoriesPolicy.Empty,
                 exposure,
                 now,
                 todayDay,
             )
+        assertEquals(listOf("d"), result.selected.map { it.candidate.id })
         assertEquals(MemoryReason.PersonCap, result.rejected.single().reason)
     }
 
@@ -174,9 +246,19 @@ class MemorySelectionTest {
         val exposure = Exposure(mediaCardCounts = mapOf(1L to 2))
         val recap =
             candidate("w", MemoryType.RecentWeek, todayDay - 3, 500, media = listOf(1L, 2L, 3L))
-        val result =
-            MemorySelection.select(listOf(recap), MemoriesPolicy.Empty, exposure, now, todayDay)
-        assertEquals(MemoryReason.MediaCap, result.rejected.single().reason)
+        val withDate =
+            MemorySelection.select(
+                listOf(
+                    candidate("d", MemoryType.OnThisDay, todayDay, 1_000, media = listOf(9L)),
+                    recap,
+                ),
+                MemoriesPolicy.Empty,
+                exposure,
+                now,
+                todayDay,
+            )
+        assertEquals(listOf("d"), withDate.selected.map { it.candidate.id })
+        assertEquals(MemoryReason.MediaCap, withDate.rejected.single().reason)
 
         // An anniversary only needs one real frame, so the same two surviving frames are enough.
         val anniversary =
@@ -225,9 +307,8 @@ class MemorySelectionTest {
     fun personCooldownIsPerPersonNotPerType() {
         val exposure =
             Exposure(
-                lastImpressionByType =
-                    mapOf(MemoryType.PersonOverYears to now - TimeUnit.HOURS.toMillis(1)),
-                lastImpressionByStory = mapOf("person:1" to now - TimeUnit.HOURS.toMillis(1)),
+                lastImpressionDayByType = mapOf(MemoryType.PersonOverYears to todayDay - 1),
+                lastImpressionDayByStory = mapOf("person:1" to todayDay - 1),
             )
         val seen =
             candidate(
@@ -290,7 +371,7 @@ class MemorySelectionTest {
                 .copy(detail = MemoryDetail(geo = MemoryGeo("trip:1:geo:10.0/10.0", 10.0, 10.0)))
         val placeResult =
             MemorySelection.select(
-                listOf(place),
+                listOf(candidate("d", MemoryType.OnThisDay, todayDay, 1_000), place),
                 MemoriesPolicy.Empty,
                 Exposure(placeStoryCounts = mapOf("trip:1:geo:10.0/10.0" to 1)),
                 now,
@@ -315,7 +396,7 @@ class MemorySelectionTest {
                 )
         val themeResult =
             MemorySelection.select(
-                listOf(theme),
+                listOf(candidate("d", MemoryType.OnThisDay, todayDay, 1_000), theme),
                 MemoriesPolicy.Empty,
                 Exposure(themeStoryCounts = mapOf("water" to 1)),
                 now,
@@ -338,14 +419,18 @@ class MemorySelectionTest {
         assertEquals(1, selected.selected.size)
         assertEquals(1_200, selected.selected.single().ranking)
 
+        // Pair it with an always-available date card so the feed is not empty and the fallback does
+        // not legitimately rescue the cooled annual story.
+        val anniversary = candidate("d", MemoryType.OnThisDay, todayDay, 1_000)
         val cooled =
             MemorySelection.select(
-                listOf(annual),
+                listOf(annual, anniversary),
                 MemoriesPolicy.Empty,
-                Exposure(lastImpressionByType = mapOf(MemoryType.AnnualRecap to now - 1)),
+                Exposure(lastImpressionDayByType = mapOf(MemoryType.AnnualRecap to todayDay - 1)),
                 now,
                 todayDay,
             )
+        assertEquals(listOf("d"), cooled.selected.map { it.candidate.id })
         assertEquals(MemoryReason.Cooldown, cooled.rejected.single().reason)
     }
 
