@@ -153,6 +153,10 @@
     <string name="search_tile_document">Document</string>
     <string name="search_tile_evidence">Why this matched</string>
 
+    <!-- End of a semantic result list: what was actually searched, never a claim about the library -->
+    <string name="search_results_end_complete">End of the strongest matches</string>
+    <string name="search_results_end_partial">Strongest matches among %1$s of %2$s photos searchable</string>
+
     <!-- Documents space -->
     <string name="documents_empty_looking_title">Looking for documents</string>
     <string name="documents_empty_looking_body">Gallery is still learning your photos. Documents appear here as it finds them.</string>

@@ -28,6 +28,14 @@ interface AppGraph : ViewModelGraph {
     val photoPicker: CatalogPhotoPickerBroker
     val mlGateway: app.luma.core.data.ml.MlGateway
 
+    /**
+     * Search internals, exposed on the root graph so the debug-only `SEARCH_PROBE` receiver can
+     * dump the real query vector and the full ranked list without duplicating the scoring path.
+     * Release builds never call these accessors; the bindings themselves are the production ones.
+     */
+    val searchEngine: app.luma.core.data.search.SearchEngine
+    val searchIndex: app.luma.core.data.search.FlatVectorIndex
+
     val wardrobeImages: RepositoryWardrobeImages
 
     val generationWorkerFactory: GenerationWorkerFactory

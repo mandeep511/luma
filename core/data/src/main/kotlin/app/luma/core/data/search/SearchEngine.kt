@@ -222,9 +222,14 @@ class SearchEngine(
                 (if (index.size == 0) SearchUnavailable.IndexNotStarted else null)
         val cells = cells(scored.map { it.mediaId })
         val top = scored.first().score.coerceAtLeast(1e-3f)
+        // A fixed floor cannot work in this space: the owner's 627-vector index has a median
+        // pairwise cosine of 0.64, so an absolute 0.08 kept all 200 hits for every query,
+        // including "dog" and "sunset". The list ended in a noise tail that looked random while
+        // scrolling. Keep the Strong band relative to the query's own best score instead.
+        val floor = semanticFloor(top)
         val hits = scored.mapNotNull { s ->
             val c = cells[s.mediaId] ?: return@mapNotNull null
-            if (s.score < MIN_SCORE) return@mapNotNull null
+            if (s.score < floor) return@mapNotNull null
             c.toHit(s.score, listOf(SearchEvidence.Visual(strength(s.score, top))))
         }
         return hits to null
@@ -233,8 +238,8 @@ class SearchEngine(
     /**
      * Literal object-label matches. Only labels the photo really has count: the query text is
      * compared with `media_objects.label` (case-insensitive, plus a conservative singular form), so
-     * "dog" never matches a photo whose only animal is a "hot dog" detection and a photo without the
-     * label is never borrowed from semantic similarity. Evidence is [SearchEvidence.Thing].
+     * "dog" never matches a photo whose only animal is a "hot dog" detection and a photo without
+     * the label is never borrowed from semantic similarity. Evidence is [SearchEvidence.Thing].
      */
     suspend fun objectHits(plan: SearchPlan, limit: Int = OBJECT_LIMIT): List<SearchHit> =
         withContext(io) {
@@ -247,7 +252,8 @@ class SearchEngine(
                     "o.label, o.best_score " +
                     "FROM media_objects o " +
                     "JOIN media m ON m.id = o.media_id AND m.revision = o.revision " +
-                    // Labels are stored lowercase, so this is an index probe on media_objects.label.
+                    // Labels are stored lowercase, so this is an index probe on
+                    // media_objects.label.
                     "WHERE o.label IN ($marks) AND m.accessible = 1 AND m.hidden = 0 " +
                     "AND m.kind = 0${filter.sql} " +
                     "ORDER BY o.best_score DESC, m.sort_taken DESC, m.id DESC LIMIT ?"
@@ -261,18 +267,20 @@ class SearchEngine(
                     }
                 )
             val n = rows.size.coerceAtLeast(1)
-            rows.distinctBy { it.id }.mapIndexed { rank, r ->
-                SearchHit(
-                    mediaId = MediaId(r.id),
-                    uri = r.uri,
-                    kind = MediaKind.Image,
-                    revision = r.revision,
-                    orientationDegrees = r.orientationDegrees,
-                    durationMillis = r.durationMillis ?: 0L,
-                    score = 1f - rank / (n * 2f),
-                    evidence = listOf(SearchEvidence.Thing(r.label, null)),
-                )
-            }
+            rows
+                .distinctBy { it.id }
+                .mapIndexed { rank, r ->
+                    SearchHit(
+                        mediaId = MediaId(r.id),
+                        uri = r.uri,
+                        kind = MediaKind.Image,
+                        revision = r.revision,
+                        orientationDegrees = r.orientationDegrees,
+                        durationMillis = r.durationMillis ?: 0L,
+                        score = 1f - rank / (n * 2f),
+                        evidence = listOf(SearchEvidence.Thing(r.label, null)),
+                    )
+                }
         }
 
     /** One-shot evaluation for live collections: literal + filter + semantic, de-duplicated. */
@@ -402,6 +410,16 @@ class SearchEngine(
 
         /** Uncalibrated floor for unit vectors; tune with the eval set (IMPLEMENTATION_NOTES). */
         private const val MIN_SCORE = 0.08f
+
+        /**
+         * The visible list stops at the same boundary the evidence calls [MatchStrength.Strong].
+         * Measured on the owner's 627-vector index: at 0.92 the "dog" query keeps 2 of 627 and
+         * "black tshirt" 62 of 627, instead of always padding to the 200-hit cap.
+         */
+        internal const val STRONG_FLOOR_RATIO = 0.92f
+
+        /** Score floor for a semantic hit list whose best score is [top]. */
+        internal fun semanticFloor(top: Float): Float = maxOf(MIN_SCORE, top * STRONG_FLOOR_RATIO)
 
         private val AI_PHRASES =
             setOf("ai", "ai images", "ai photos", "ai generated", "ai-generated", "made with ai")

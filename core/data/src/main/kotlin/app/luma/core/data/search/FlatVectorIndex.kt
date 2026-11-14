@@ -7,8 +7,8 @@ import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.traceSection
 import app.luma.core.data.util.Clock
 import app.luma.core.database.LumaDatabase
-import app.luma.core.database.model.MediaVectorEntity
 import app.luma.core.database.model.KvEntity
+import app.luma.core.database.model.MediaVectorEntity
 import app.luma.core.database.model.VectorSpaceEntity
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -30,9 +30,14 @@ import kotlinx.coroutines.withContext
 class ScoredId(val mediaId: Long, val score: Float)
 
 /**
- * Tiered flat scan over resident vectors (ml-runtime.md §6.2, §15 D4): 256 sign bits (4 longs) for
- * a Hamming prefilter to [PREFILTER_K] candidates, then an int8 dot product rerank with the space's
- * per-dimension scales folded into the query. 288 bytes per item; 50k items ≈ 14 MB resident.
+ * Flat cosine scan over resident int8 vectors, with per-dimension scales folded into the query and
+ * decoded-vector norms cached at refresh. Sign-only Hamming ranking is reserved for the explicitly
+ * coarse image-query phase: tiny opposite coordinates must not discard cosine winners. The final
+ * scan keeps only a bounded top-K heap, without allocating objects for every photo.
+ *
+ * A small corpus is never sampled: the old 500-candidate sign-bit prefilter silently dropped real
+ * matches (127 of the owner's 627 vectors, up to 6 of the exact top 20). At 256 dimensions even the
+ * full 23k-vector scan is a few million multiply-adds, so correctness wins.
  *
  * Privacy is exact: the visibility bitmap (accessible, not trashed, not excluded) and any scope
  * filter are tested *before* a vector is scored, so hidden items never rank, not even as a side
@@ -60,6 +65,7 @@ class FlatVectorIndex(
     private var sequences = LongArray(INITIAL)
     private var bits = LongArray(INITIAL * WORDS)
     private var quant = ByteArray(INITIAL * DIMS)
+    private var inverseNorm = FloatArray(INITIAL)
     private val slotOf = HashMap<Long, Int>()
     private var loadedSeq = 0L
 
@@ -71,10 +77,14 @@ class FlatVectorIndex(
     private var heapSlot = IntArray(PREFILTER_K)
     private val weights = FloatArray(DIMS)
     private val queryBits = LongArray(WORDS)
+    private var rankedScores = FloatArray(256)
+    private var rankedSlots = IntArray(256)
 
     init {
         scope.launch {
-            db.invalidationTracker.createFlow("media", "media_vectors", "kv_state", "vector_spaces").collect { visibilityDirty = true }
+            db.invalidationTracker
+                .createFlow("media", "media_vectors", "kv_state", "vector_spaces")
+                .collect { visibilityDirty = true }
         }
     }
 
@@ -106,6 +116,12 @@ class FlatVectorIndex(
                     val b = ByteBuffer.wrap(row.bits).order(ByteOrder.LITTLE_ENDIAN)
                     for (w in 0 until WORDS) bits[slot * WORDS + w] = b.getLong(w * 8)
                     System.arraycopy(row.quant, 0, quant, slot * DIMS, DIMS)
+                    var normSquared = 0f
+                    for (d in 0 until DIMS) {
+                        val value = row.quant[d] * scales[d]
+                        normSquared += value * value
+                    }
+                    inverseNorm[slot] = if (normSquared > 0f) 1f / sqrt(normSquared) else 0f
                 }
                 loadedSeq = page.last().seq
                 visibilityDirty = true
@@ -115,7 +131,8 @@ class FlatVectorIndex(
                 // their last row can disappear. Keep this independent of resident lifetime.
                 db.withWriteTransaction {
                     val persisted = dao.kv(SEQUENCE_KEY)?.toLongOrNull() ?: 0L
-                    if (loadedSeq > persisted) dao.putKv(KvEntity(SEQUENCE_KEY, loadedSeq.toString()))
+                    if (loadedSeq > persisted)
+                        dao.putKv(KvEntity(SEQUENCE_KEY, loadedSeq.toString()))
                 }
             }
             true
@@ -128,6 +145,7 @@ class FlatVectorIndex(
             sequences = sequences.copyOf(n)
             bits = bits.copyOf(n * WORDS)
             quant = quant.copyOf(n * DIMS)
+            inverseNorm = inverseNorm.copyOf(n)
         }
         val slot = count++
         ids[slot] = mediaId
@@ -164,19 +182,27 @@ class FlatVectorIndex(
         coarse: Boolean = false,
     ): List<ScoredId> = lock.withLock {
         if (!refreshLocked()) return@withLock emptyList()
-        if (count == 0 || query.size < DIMS) return@withLock emptyList()
+        if (count == 0 || query.size < DIMS || k <= 0) return@withLock emptyList()
         val visible = visibleLocked()
-        val hits = withContext(compute) {
-            traceSection("Search.vectorScan") { scanLocked(query, visible, allowed, k, coarse) }
-        }
+        val hits =
+            withContext(compute) {
+                traceSection("Search.vectorScan") { scanLocked(query, visible, allowed, k, coarse) }
+            }
         val activeModel = model ?: return@withLock emptyList()
         // Room invalidations are asynchronous. Validate only ranked candidates before exposing
         // them, so a just-revised or revoked source cannot leak through the cached bitmap.
-        val current = withContext(io) {
-            hits.chunked(256).flatMap { page -> dao.currentImageVectors(activeModel, page.map { it.mediaId }) }
-                .associate { it.mediaId to it.seq }
+        val current =
+            withContext(io) {
+                hits
+                    .chunked(256)
+                    .flatMap { page ->
+                        dao.currentImageVectors(activeModel, page.map { it.mediaId })
+                    }
+                    .associate { it.mediaId to it.seq }
+            }
+        hits.filter { hit ->
+            slotOf[hit.mediaId]?.let { current[hit.mediaId] == sequences[it] } == true
         }
-        hits.filter { hit -> slotOf[hit.mediaId]?.let { current[hit.mediaId] == sequences[it] } == true }
     }
 
     /** The stored vector of [mediaId], dequantized and normalized (example-image queries). */
@@ -184,7 +210,8 @@ class FlatVectorIndex(
         if (!refreshLocked()) return@withLock null
         val activeModel = model ?: return@withLock null
         val slot = slotOf[mediaId] ?: return@withLock null
-        if (withContext(io) { dao.currentImageSequence(activeModel, mediaId) } != sequences[slot]) return@withLock null
+        if (withContext(io) { dao.currentImageSequence(activeModel, mediaId) } != sequences[slot])
+            return@withLock null
         val out = FloatArray(DIMS)
         var norm = 0f
         for (d in 0 until DIMS) {
@@ -217,6 +244,9 @@ class FlatVectorIndex(
             if (query[d] > 0f) queryBits[d ushr 6] = queryBits[d ushr 6] or (1L shl (d and 63))
             weights[d] = query[d] * scales[d]
         }
+        // Final ranking never samples: a 256-D cosine over every visible resident vector is cheap,
+        // and a sign-bit prefilter is not allowed to drop real winners. Coarse is a preview only.
+        if (!coarse) return cosineScanLocked(visible, allowed, k)
         val kPre = minOf(PREFILTER_K, count)
         if (heapDist.size < kPre) {
             heapDist = IntArray(kPre)
@@ -252,22 +282,84 @@ class FlatVectorIndex(
             }
         }
         if (heapSize == 0) return emptyList()
-        // Stage B: int8 rerank of the candidates (or Hamming order for a coarse pass).
+        // This bounded sign-only order is a preview, never the final candidate set. Short-circuit
+        // the arithmetic: the caller is already on the compute dispatcher.
         val scores = FloatArray(heapSize)
         for (c in 0 until heapSize) {
-            val slot = heapSlot[c]
-            scores[c] =
-                if (coarse) 1f - heapDist[c] / DIMS.toFloat() * 2f
-                else {
-                    var acc = 0f
-                    val base = slot * DIMS
-                    for (d in 0 until DIMS) acc += quant[base + d] * weights[d]
-                    acc
-                }
+            scores[c] = 1f - heapDist[c] / DIMS.toFloat() * 2f
         }
         val order = (0 until heapSize).sortedByDescending { scores[it] }
         val n = minOf(k, order.size)
         return List(n) { r -> ScoredId(ids[heapSlot[order[r]]], scores[order[r]]) }
+    }
+
+    /**
+     * Exact cosine over every visible resident vector, keeping only the requested top-K. Scores are
+     * normalized against each vector's cached decoded norm, so they match [vectorOf] and example
+     * search; equal scores keep ascending media-ID order for a deterministic list.
+     */
+    private fun cosineScanLocked(visible: BitSet, allowed: BitSet?, requested: Int): List<ScoredId> {
+        val k = minOf(requested, count)
+        if (rankedScores.size < k) {
+            rankedScores = FloatArray(k)
+            rankedSlots = IntArray(k)
+        }
+        // Min-heap at the root: the root is the worst score currently retained.
+        var size = 0
+        for (slot in 0 until count) {
+            val id = ids[slot]
+            if (id > Int.MAX_VALUE || !visible.get(id.toInt())) continue
+            if (allowed != null && !allowed.get(id.toInt())) continue
+            var score = 0f
+            val base = slot * DIMS
+            for (d in 0 until DIMS) score += quant[base + d] * weights[d]
+            score = (score * inverseNorm[slot]).coerceIn(-1f, 1f)
+            if (size < k) {
+                rankedScores[size] = score
+                rankedSlots[size] = slot
+                var child = size++
+                while (child > 0) {
+                    val parent = (child - 1) ushr 1
+                    if (!rankedWorse(child, parent)) break
+                    swapRanked(child, parent)
+                    child = parent
+                }
+            } else if (score > rankedScores[0] ||
+                (score == rankedScores[0] && id < ids[rankedSlots[0]])
+            ) {
+                rankedScores[0] = score
+                rankedSlots[0] = slot
+                var parent = 0
+                while (true) {
+                    val left = parent * 2 + 1
+                    if (left >= size) break
+                    val right = left + 1
+                    val child = if (right < size && rankedWorse(right, left)) right else left
+                    if (!rankedWorse(child, parent)) break
+                    swapRanked(child, parent)
+                    parent = child
+                }
+            }
+        }
+        val order =
+            (0 until size).sortedWith(
+                compareByDescending<Int> { rankedScores[it] }.thenBy { ids[rankedSlots[it]] }
+            )
+        return order.map { ScoredId(ids[rankedSlots[it]], rankedScores[it]) }
+    }
+
+    /** Worst candidate at the root; equal scores retain ascending media-ID order. */
+    private fun rankedWorse(a: Int, b: Int): Boolean =
+        rankedScores[a] < rankedScores[b] ||
+            (rankedScores[a] == rankedScores[b] && ids[rankedSlots[a]] > ids[rankedSlots[b]])
+
+    private fun swapRanked(a: Int, b: Int) {
+        val score = rankedScores[a]
+        rankedScores[a] = rankedScores[b]
+        rankedScores[b] = score
+        val slot = rankedSlots[a]
+        rankedSlots[a] = rankedSlots[b]
+        rankedSlots[b] = slot
     }
 
     private fun siftUp(start: Int) {
@@ -307,7 +399,11 @@ class FlatVectorIndex(
      * of a new model fixes the space's scales (corpus max |x| / 127, with headroom); later values
      * beyond the range clamp. A new model replaces the old space's vectors.
      */
-    suspend fun put(model: String, updates: List<Pair<Long, FloatArray>>, replaceIdentities: Set<Long> = emptySet()) {
+    suspend fun put(
+        model: String,
+        updates: List<Pair<Long, FloatArray>>,
+        replaceIdentities: Set<Long> = emptySet(),
+    ) {
         if (updates.isEmpty()) return
         withContext(io) {
             db.withWriteTransaction {
@@ -340,7 +436,12 @@ class FlatVectorIndex(
                         }
                         for (w in words) b.putLong(w)
                         val old = dao.vectorOf(mediaId)
-                        if (mediaId !in replaceIdentities && old != null && old.bits.contentEquals(b.array()) && old.quant.contentEquals(q))
+                        if (
+                            mediaId !in replaceIdentities &&
+                                old != null &&
+                                old.bits.contentEquals(b.array()) &&
+                                old.quant.contentEquals(q)
+                        )
                             return@mapNotNull null
                         check(seq < Long.MAX_VALUE) { "Image vector sequence exhausted" }
                         MediaVectorEntity(mediaId, SPACE, model, ++seq, b.array(), q, now)
@@ -356,6 +457,7 @@ class FlatVectorIndex(
         const val DIMS = 256
         internal const val SEQUENCE_KEY = "ml.image.sequence"
         private const val WORDS = DIMS / 64
+        /** Candidate cap for the coarse image-query preview only; final ranking is exhaustive. */
         const val PREFILTER_K = 500
         private const val INITIAL = 1024
         private const val PAGE = 4_096

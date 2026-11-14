@@ -207,6 +207,40 @@ class CoverageLineTest {
     }
 }
 
+class ResultsEndTest {
+    @Test
+    fun literalListsMakeNoCoverageClaim() {
+        assertEquals(ResultsEnd.None, resultsEnd(CoverageLine.Learning(601, 23_477), false))
+        assertEquals(ResultsEnd.None, resultsEnd(CoverageLine.Done(23_477), false))
+    }
+
+    @Test
+    fun partialIndexStatesWhatWasActuallySearched() {
+        assertEquals(
+            ResultsEnd.Partial(601, 23_477),
+            resultsEnd(CoverageLine.Learning(601, 23_477), true),
+        )
+    }
+
+    @Test
+    fun completeIndexEndsOnRelevance() {
+        assertEquals(ResultsEnd.Complete, resultsEnd(CoverageLine.Done(23_477), true))
+    }
+
+    @Test
+    fun unknownOrUnavailableSaysNothing() {
+        assertEquals(ResultsEnd.None, resultsEnd(CoverageLine.Unknown, true))
+        assertEquals(
+            ResultsEnd.None,
+            resultsEnd(CoverageLine.Queued(22_350, 23_477), true),
+        )
+        assertEquals(
+            ResultsEnd.None,
+            resultsEnd(CoverageLine.DescribeUnavailable(SearchUnavailable.IndexNotStarted), true),
+        )
+    }
+}
+
 class CoverageRowTest {
     private fun coverage(
         visual: SearchSpaceCoverage,

@@ -545,8 +545,22 @@ internal constructor(
     }
 
     companion object {
-        /** Task prefixes from the LiteRT-LM embedding guide; trim input before prefixing. */
-        const val QUERY_PREFIX = "task: search query | text: "
+        /**
+         * Task prefixes from the model card (`google/embeddinggemma-2`, "Task Instruction
+         * Prefixes"). Retrieval is asymmetric: a query uses the query instruction and corpus items
+         * use the document instruction; images are passed with no prefix at all.
+         *
+         * The previous query text was `task: search query | text: …`, which is not a documented
+         * instruction. On the owner's library the corrected prefix widened the text-space
+         * separation (query/query cosine for "black tshirt" vs "blue tshirt" fell 0.888 -> 0.835;
+         * "dog" vs "sunset" 0.790 -> 0.728).
+         */
+        const val QUERY_PREFIX = "task: search result | query: "
+
+        /**
+         * Document-side instruction. Only the `texty` gate uses it today; the threshold was
+         * calibrated against the old string, so changing it needs a re-measured gate first.
+         */
         const val DOCUMENT_PREFIX = "task: search result | text: "
 
         /** First image invoke includes vision-graph and shader setup. */

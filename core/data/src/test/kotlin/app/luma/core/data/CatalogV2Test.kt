@@ -1,6 +1,7 @@
 package app.luma.core.data
 
 import androidx.room3.RoomRawQuery
+import androidx.room3.withWriteTransaction
 import app.luma.core.common.Outcome
 import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.library.CatalogCollectionsRepository
@@ -197,5 +198,57 @@ class CatalogV2Test {
         index.invalidateVisibility()
         val after = index.search(FlatVectorIndex.normalized(axis(1)), allowed = null, k = 3)
         assertTrue(after.none { it.mediaId == 2L })
+    }
+
+    /**
+     * The 500-candidate sign-bit prefilter used to drop 127 of the owner's 627 vectors, and up to 6
+     * of the exact top 20. A corpus this small must be reranked exactly, and the returned list must
+     * be one global descending order (the grid has no second page to reorder).
+     */
+    @Test
+    fun smallCorpusIsRerankedExactlyWithoutPrefilterLoss() = runBlocking {
+        catalog.seed(600)
+        // About 1 in 12 synthetic items is a video; only images can hold a visual vector.
+        val imageIds =
+            (1L..620L)
+                .mapNotNull { db.mediaDao().byId(it) }
+                .filter { it.kind == 0 && it.accessible == 1 && it.hidden == 0 }
+                .map { it.id }
+        assertTrue(imageIds.size > 500)
+        val updates = imageIds.mapIndexed { n, id ->
+            val axis = n % 256
+            id to FloatArray(256) { d -> if (d == axis) 1f else 0.001f }
+        }
+        index.put("test", updates)
+        db.withWriteTransaction<Unit> {
+            for (id in imageIds) {
+                val revision = db.mediaDao().byId(id)!!.revision
+                db.searchDao()
+                    .putKv(
+                        app.luma.core.database.model.KvEntity(
+                            "ml.image.identity:$id",
+                            "test:$revision",
+                        )
+                    )
+            }
+        }
+        val q = FlatVectorIndex.normalized(FloatArray(256) { if (it == 5) 1f else 0f })
+        val hits = index.search(q, allowed = null, k = 600)
+        // Every resident vector is a candidate; the sign-bit prefilter must not drop any of them.
+        assertEquals(imageIds.size, hits.size)
+        assertTrue(hits.first().score > 0.9f)
+        assertTrue(hits.zipWithNext().all { (a, b) -> a.score >= b.score })
+    }
+
+    @Test
+    fun semanticFloorKeepsTheStrongBandNotAFixedCutoff() {
+        // Relative to the query's own best score: 0.7 keeps >= 0.644, not everything above 0.08.
+        assertEquals(
+            0.7f * SearchEngine.STRONG_FLOOR_RATIO,
+            SearchEngine.semanticFloor(0.7f),
+            1e-6f,
+        )
+        assertEquals(0.08f, SearchEngine.semanticFloor(0.01f), 1e-6f)
+        assertTrue(SearchEngine.semanticFloor(0.7f) > 0.6f)
     }
 }

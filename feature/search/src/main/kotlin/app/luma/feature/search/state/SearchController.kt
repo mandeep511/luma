@@ -15,6 +15,7 @@ import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
 import app.luma.core.model.PersonId
 import app.luma.core.model.SearchCoverage
+import app.luma.core.model.SearchEvidence
 import app.luma.core.model.SearchHit
 import app.luma.core.model.SearchPhase
 import app.luma.core.model.SearchQuery
@@ -136,6 +137,14 @@ internal constructor(
         private set
 
     var unavailable: SearchUnavailable? by mutableStateOf(null)
+        private set
+
+    /**
+     * True when the current result set contains at least one semantic (vector) hit. The results
+     * footer uses it to state that the list is bounded by what is searchable; it is recomputed once
+     * per delivered phase, never in composition.
+     */
+    var hasVisualResults: Boolean by mutableStateOf(false)
         private set
 
     /** A refined order is waiting because the results were touched ("Show refined results"). */
@@ -455,6 +464,7 @@ internal constructor(
             phase = null
             running = false
             partial = false
+            hasVisualResults = false
             return
         }
         phase = null
@@ -476,6 +486,8 @@ internal constructor(
             phase = r.phase
             partial = r.partial
             unavailable = r.unavailableReason
+            hasVisualResults =
+                r.hits.any { hit -> hit.evidence.any { it is SearchEvidence.Visual } }
             if (r.phase == SearchPhase.Final) {
                 running = false
                 if (r.hits.isNotEmpty()) glint++ else reformulate(q)
