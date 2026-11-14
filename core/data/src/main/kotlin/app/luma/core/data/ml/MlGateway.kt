@@ -32,8 +32,24 @@ interface MlGateway {
      */
     suspend fun embedRegion(mediaId: MediaId, region: NormBox?, supersede: String?): Embedding
 
-    /** "Search is likely" (press-down on the search circle). Cheap, idempotent. */
+    /** "Search is likely" (search circle press-down or Search gaining focus). Cheap, idempotent. */
     fun hintSearchLikely()
+
+    /**
+     * Whether a text encode can run now without paying a model load. The search deadline bounds
+     * encode + ANN only: a first load is infrastructure and must never be cancelled by it.
+     * Implementations that cannot tell return [TextEncoderState.Ready]; the encode then reports its
+     * own honest reason.
+     */
+    fun textEncoderState(): TextEncoderState = TextEncoderState.Ready
+
+    /**
+     * Start (or keep alive) the semantic text encoder warm for a likely query. Idempotent,
+     * non-blocking and detached: the load outlives the call, so the query that arrives next finds a
+     * hot encoder instead of restarting the climb. A hinted warm never forces a load over the
+     * memory budget.
+     */
+    fun warmTextEncoder() {}
 
     /**
      * Whole-image understanding for one photo: asks the runtime for the Visual space at the
@@ -166,6 +182,24 @@ sealed interface Embedding {
     class Ok(val vector: FloatArray, val model: String) : Embedding
 
     data class Unavailable(val reason: SearchUnavailable) : Embedding
+}
+
+/**
+ * Residency of the semantic text encoder as the query path needs to know it. [Preparing] is honest
+ * and transient: a load is running and the query should wait for it (bounded) or say so calmly. It
+ * is never an error and never "busy", which is reserved for genuine contention.
+ */
+enum class TextEncoderState {
+    /** An encode now pays no model load. */
+    Ready,
+
+    /** The encoder is loading (or the runtime is still coming up). */
+    Preparing,
+
+    /**
+     * No consent or no verified pack: retrying the warm cannot help; report the encode's reason.
+     */
+    Missing,
 }
 
 data class SpaceProgress(
@@ -324,6 +358,8 @@ open class UnavailableMlGateway : MlGateway {
     ): Embedding = Embedding.Unavailable(SearchUnavailable.ModelMissing)
 
     override fun hintSearchLikely() = Unit
+
+    override fun textEncoderState(): TextEncoderState = TextEncoderState.Missing
 
     override suspend fun understandImage(mediaId: MediaId): UnderstandImageResult =
         UnderstandImageResult.RuntimeUnavailable

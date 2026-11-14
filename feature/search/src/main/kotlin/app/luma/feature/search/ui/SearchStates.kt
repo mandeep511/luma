@@ -29,6 +29,7 @@ import app.luma.core.model.MediaKind
 import app.luma.core.model.SearchHit
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchScope
+import app.luma.core.model.SearchUnavailable
 import app.luma.designsystem.component.LumaFilterChip
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaStateKind
@@ -165,15 +166,27 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
     val bodyFormat = stringResource(R.string.search_not_ready_body)
     val generic = stringResource(R.string.search_no_results_generic)
     val off = stringResource(R.string.search_coverage_off)
+    val preparing = stringResource(R.string.search_coverage_preparing)
     val similarTitle = stringResource(R.string.search_similar_none_title)
     val similarBody = stringResource(R.string.search_similar_none_body)
     val copy by
-        remember(controller, formatter, titleFormat, bodyFormat, generic, off, similarTitle) {
+        remember(
+            controller,
+            formatter,
+            titleFormat,
+            bodyFormat,
+            generic,
+            off,
+            preparing,
+            similarTitle,
+        ) {
             derivedStateOf {
                 val c = controller.coverage
                 val similar = controller.image != null && controller.text.isBlank()
                 when {
                     similar -> similarTitle to similarBody
+                    // A first encoder load is not "no such photo": say what is happening.
+                    controller.unavailable == SearchUnavailable.Preparing -> preparing to off
                     controller.unavailable != null || c.total <= 0 -> generic to off
                     else ->
                         titleFormat.format(formatter.format(c.visualIndexed)) to

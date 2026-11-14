@@ -52,6 +52,7 @@
     <string name="search_coverage_model_missing">Visual search needs a download. Dates, places and text work now</string>
     <string name="search_coverage_unsupported">Describe-to-find isn\'t available on this phone. Dates, places and text work</string>
     <string name="search_coverage_busy">Visual search is busy. Showing exact matches now</string>
+    <string name="search_coverage_preparing">Preparing visual search</string>
     <string name="search_coverage_indexed">Indexed photos</string>
 
     <!-- Coverage sheet -->

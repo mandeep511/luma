@@ -669,6 +669,10 @@ public class MlRuntime(
                                         residencyHost(model, cur)
                                     }
                                     residency.commitUp(model, next)
+                                    // Residency is part of RuntimeState: publish the level change
+                                    // so a gateway can tell a ready encoder from a loading one
+                                    // without waiting for unrelated work to dirty the state.
+                                    dirty.value++
                                 }
                                 Reservation.Absent -> {
                                     lease.close()

@@ -8,16 +8,19 @@ import app.luma.core.ml.api.BulkOrigin
 import app.luma.core.ml.api.BulkPlan
 import app.luma.core.ml.api.DetectKind
 import app.luma.core.ml.api.Hint
+import app.luma.core.ml.api.HintLease
 import app.luma.core.ml.api.ImageVectorPage
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
 import app.luma.core.ml.api.ModelPresence
 import app.luma.core.ml.api.Priority
+import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.api.SupersessionKey
 import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
+import app.luma.core.ml.models.SlotIds
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
@@ -63,6 +66,15 @@ open class CoreMlGateway(
     private val settings: app.luma.core.preferences.SettingsStore,
     @app.luma.core.common.ApplicationScope private val scope: kotlinx.coroutines.CoroutineScope,
 ) : MlGateway {
+    /**
+     * The lease of the last SearchLikely warm. `Ml.hint`'s default lease is short (3 s); a cold
+     * engine init has been measured at ~1.7 s on CPU after a focus warm, but a cold GPU path can
+     * take much longer, and cancelling the load halfway is exactly the "never embeds" failure.
+     */
+    private val searchWarmLock = Any()
+    private var searchWarm: HintLease? = null
+    private var searchWarmUntilNanos = 0L
+
     init {
         scope.launch {
             settings.awaitLoaded()
@@ -175,10 +187,47 @@ open class CoreMlGateway(
         // No region-embedding task in the §8 sketch yet; whole-image queries use stored vectors.
         Embedding.Unavailable(SearchUnavailable.ModelMissing)
 
-    override fun hintSearchLikely() {
-        // The lease expires on its own ttl (§8: never forces work over budget).
-        if (settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
-            ml.hint(Hint.SearchLikely)
+    /**
+     * SearchLikely is a residency hint, not a task: it raises P(use) for the text encoder and
+     * starts the load. The lease is kept (and renewed while Search stays open) so the load is not
+     * cancelled by a 3 s expiry in the middle of a cold engine init; closing/renewing is the only
+     * thing that ends a hinted load early.
+     */
+    override fun hintSearchLikely() = warmTextEncoder()
+
+    override fun warmTextEncoder() {
+        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
+            return
+        synchronized(searchWarmLock) {
+            val now = System.nanoTime()
+            val live = searchWarm
+            if (live != null && now < searchWarmUntilNanos) {
+                // A second focus event while Search is open must not start a second climb.
+                runCatching { live.renew(SEARCH_WARM_TTL) }
+            } else {
+                runCatching { live?.close() }
+                searchWarm = ml.hint(Hint.SearchLikely, SEARCH_WARM_TTL)
+            }
+            searchWarmUntilNanos = now + SEARCH_WARM_TTL.inWholeNanoseconds
+        }
+    }
+
+    override fun textEncoderState(): TextEncoderState {
+        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
+            return TextEncoderState.Missing
+        val state = ml.state.value
+        // A disconnected runtime is restarting, not loading: let the encode report that reason
+        // (RuntimeBusy is reserved for exactly this kind of genuine contention).
+        if (!state.connected) return TextEncoderState.Missing
+        val residency =
+            state.residency.firstOrNull { it.slot == SEMANTIC_SLOT }
+                // Connected but no published snapshot yet: loading is the honest state.
+                ?: return TextEncoderState.Preparing
+        return when {
+            residency.level.ordinal >= ResidencyLevel.Hot.ordinal -> TextEncoderState.Ready
+            residency.level == ResidencyLevel.Absent -> TextEncoderState.Missing
+            else -> TextEncoderState.Preparing
+        }
     }
 
     /**
@@ -775,6 +824,12 @@ open class CoreMlGateway(
          * A whole-library plan is ~45 paced binder pages; never let one slow plan stall the chain.
          */
         const val PLAN_TIMEOUT_MS = 180_000L
+
+        /** How long a SearchLikely warm stays open. Covers a cold CPU load with room to spare. */
+        val SEARCH_WARM_TTL: kotlin.time.Duration = 30.seconds
+
+        /** Residency is published per slot; this is the encoder a text query embeds with. */
+        val SEMANTIC_SLOT = SlotIds.Semantic.value
 
         /** Bigger pages halve the binder call count; the delay keeps the rate civil. */
         const val PLAN_PAGE = 512

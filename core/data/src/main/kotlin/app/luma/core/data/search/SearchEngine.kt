@@ -7,6 +7,7 @@ import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.data.ml.Embedding
 import app.luma.core.data.ml.MlGateway
+import app.luma.core.data.ml.TextEncoderState
 import app.luma.core.data.util.bindChunks
 import app.luma.core.database.LumaDatabase
 import app.luma.core.database.dao.FuzzyRow
@@ -34,13 +35,16 @@ import java.time.ZoneId
 import java.util.BitSet
 import java.util.LinkedHashMap
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A query after interpretation: which parts go to FTS, which become filters, which go to the
@@ -73,12 +77,26 @@ class SearchEngine(
     private val db: LumaDatabase,
     private val index: FlatVectorIndex,
     private val ml: MlGateway,
-    @ApplicationScope scope: CoroutineScope,
+    @ApplicationScope private val scope: CoroutineScope,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
     private val dao = db.searchDao()
     private val objects = db.objectDao()
     private val stamp = AtomicLong()
+
+    /**
+     * Normalized query text to its unit vector. Encode is ~300 ms p50, but reformulation and a
+     * retyped query are the same work; a repeat never crosses the binder again. Access-ordered and
+     * bounded, so scrolling through suggestions cannot grow it without limit.
+     */
+    private val queryVectors =
+        object : LinkedHashMap<String, FloatArray>(MAX_QUERY_VECTORS, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) =
+                size > MAX_QUERY_VECTORS
+        }
+
+    /** One detached first encode per model load; a burst of keystrokes must not repeat it. */
+    private val warmingText = AtomicBoolean(false)
 
     init {
         scope.launch {
@@ -263,6 +281,12 @@ class SearchEngine(
         // Exact/OCR/metadata hits are already on screen from the coarse phase; the final phase
         // either lands inside the deadline or says honestly that visual refinement was skipped.
         if (coarse) return semanticHitsBody(plan, coarse = true, limit = limit)
+        // Residency first, encode second. The deadline below bounds the text encode and the ANN
+        // query; it must never run over a first model load. Cancelling a load used to leave the
+        // next query to start it again, so the owner never got a single semantic result. A load
+        // in progress is a calm [Preparing], and a warm already running gets a bounded chance to
+        // finish rather than failing this query.
+        prepareText(plan)?.let { return emptyList<SearchHit>() to it }
         return try {
             withTimeout(SEMANTIC_DEADLINE_MS) {
                 semanticHitsBody(plan, coarse = false, limit = limit)
@@ -273,6 +297,88 @@ class SearchEngine(
                 "semantic deadline ${SEMANTIC_DEADLINE_MS}ms reached; exact results kept",
             )
             emptyList<SearchHit>() to SearchUnavailable.RuntimeBusy
+        }
+    }
+
+    /**
+     * Gate the semantic phase on encoder residency. Returns null when the query may encode inside
+     * the deadline, or the honest transient reason when it may not.
+     *
+     * A cold encoder starts a detached first encode (the same work the query will need) on the
+     * application scope, so no query deadline and no newer keystroke can cancel the load. The
+     * caller then waits a bounded slice of a warm that is already running; a load longer than that
+     * reports [SearchUnavailable.Preparing] instead of abandoning it.
+     */
+    private suspend fun prepareText(plan: SearchPlan): SearchUnavailable? {
+        val text = plan.semanticText ?: return null
+        if (cachedQuery(text) != null) return null
+        if (ml.textEncoderState() != TextEncoderState.Preparing) return null
+        // Both are idempotent and detached: the focus/press-down hint, and this query's own encode
+        // (which is also what makes a build with anticipation hints switched off converge).
+        ml.warmTextEncoder()
+        warmDetached(text)
+        val ready =
+            withTimeoutOrNull(PREPARE_WAIT_MS) {
+                while (
+                    cachedQuery(text) == null &&
+                        ml.textEncoderState() == TextEncoderState.Preparing
+                )
+                    delay(PREPARE_POLL_MS)
+                true
+            }
+        return if (ready == true) null else SearchUnavailable.Preparing
+    }
+
+    /** Cache key: case, diacritics and repeated whitespace do not change the embedding. */
+    private fun queryKey(text: String): String =
+        Normalizer.normalize(text, Normalizer.Form.NFD)
+            .replace(DIACRITICS, "")
+            .lowercase(Locale.ROOT)
+            .replace(WHITESPACE, " ")
+            .trim()
+
+    private fun cachedQuery(text: String): FloatArray? =
+        synchronized(queryVectors) { queryVectors[queryKey(text)] }
+
+    private fun rememberQuery(text: String, vector: FloatArray) {
+        synchronized(queryVectors) { queryVectors[queryKey(text)] = vector }
+    }
+
+    /**
+     * The query's own encode on the application scope. No supersession key: this is the useful
+     * first encode (and the load it pays), not a type-ahead to cancel. At most one runs at a time;
+     * a burst of keystrokes shares the same model load.
+     */
+    private fun warmDetached(text: String) {
+        if (!warmingText.compareAndSet(false, true)) return
+        scope.launch(io) {
+            try {
+                when (val e = ml.embedText(text, supersede = null)) {
+                    is Embedding.Ok -> rememberQuery(text, e.vector)
+                    is Embedding.Unavailable -> Unit
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                // The next query retries; never let a background warm take the process down.
+                Log.i("LumaSearch", "detached query encode failed: ${t.javaClass.simpleName}")
+            } finally {
+                warmingText.set(false)
+            }
+        }
+    }
+
+    /** Unit query vector for [text], from the LRU or the encoder. Null vector carries the reason. */
+    private suspend fun queryVector(text: String): Pair<FloatArray?, SearchUnavailable?> {
+        cachedQuery(text)?.let {
+            return it to null
+        }
+        return when (val e = ml.embedText(text, SUPERSEDE)) {
+            is Embedding.Ok -> {
+                rememberQuery(text, e.vector)
+                e.vector to null
+            }
+            is Embedding.Unavailable -> null to e.reason
         }
     }
 
@@ -295,11 +401,11 @@ class SearchEngine(
                         is Embedding.Ok -> e.vector
                         is Embedding.Unavailable -> return emptyList<SearchHit>() to e.reason
                     }
-                plan.semanticText != null ->
-                    when (val e = ml.embedText(plan.semanticText, SUPERSEDE)) {
-                        is Embedding.Ok -> e.vector
-                        is Embedding.Unavailable -> return emptyList<SearchHit>() to e.reason
-                    }
+                plan.semanticText != null -> {
+                    val (textVector, reason) = queryVector(plan.semanticText)
+                    if (textVector == null) return emptyList<SearchHit>() to reason
+                    textVector
+                }
                 else -> return emptyList<SearchHit>() to null
             }
         if (index.size == 0 && !index.refresh())
@@ -345,16 +451,10 @@ class SearchEngine(
         scored: List<ScoredId>,
         limit: Int,
     ): Pair<List<SearchHit>, SearchUnavailable?> {
-        val colour =
-            when (val e = ml.embedText(attributes.colour, SUPERSEDE)) {
-                is Embedding.Ok -> e.vector
-                is Embedding.Unavailable -> return emptyList<SearchHit>() to e.reason
-            }
-        val item =
-            when (val e = ml.embedText(attributes.item, SUPERSEDE)) {
-                is Embedding.Ok -> e.vector
-                is Embedding.Unavailable -> return emptyList<SearchHit>() to e.reason
-            }
+        val (colour, colourReason) = queryVector(attributes.colour)
+        if (colour == null) return emptyList<SearchHit>() to colourReason
+        val (item, itemReason) = queryVector(attributes.item)
+        if (item == null) return emptyList<SearchHit>() to itemReason
         val vectors = index.vectorsFor(scored.map { it.mediaId })
         val ranked =
             AttributeRanker.rank(
@@ -967,6 +1067,17 @@ class SearchEngine(
 
         /** Final-phase hard cap; exact results stay on screen and the state says why. */
         private const val SEMANTIC_DEADLINE_MS = 2_500L
+
+        /**
+         * How long a query waits behind an encoder load that is already running. Long enough for a
+         * focus-started CPU load to land (~1.7 s cold), short enough that the status line turns to
+         * "preparing" instead of freezing the final phase.
+         */
+        private const val PREPARE_WAIT_MS = 1_800L
+        private const val PREPARE_POLL_MS = 50L
+
+        /** Bounded LRU of normalized query text to unit vector; a repeat never re-encodes. */
+        private const val MAX_QUERY_VECTORS = 64
 
         /** Full-phrase candidates the attribute reranker can consider (bounded, resident only). */
         private const val HYBRID_CANDIDATES = 600

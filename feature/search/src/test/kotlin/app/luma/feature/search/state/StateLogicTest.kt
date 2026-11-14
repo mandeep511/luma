@@ -115,6 +115,11 @@ class CoverageLineTest {
             CoverageLine.DescribeUnavailable(SearchUnavailable.ModelMissing),
             CoverageLine.of(SearchCoverage(8240, 0, 8240, 0), SearchUnavailable.ModelMissing),
         )
+        // A first encoder load is a calm transient state, not the error line.
+        assertEquals(
+            CoverageLine.DescribeUnavailable(SearchUnavailable.Preparing),
+            CoverageLine.of(SearchCoverage.Empty, SearchUnavailable.Preparing),
+        )
     }
 
     @Test

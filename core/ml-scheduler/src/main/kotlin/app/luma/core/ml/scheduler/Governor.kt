@@ -323,12 +323,24 @@ public class Governor(
      * Model loading is infrastructure, not a user-visible quantum: admit it whenever a bulk window
      * is open (or the app is hidden), independent of the 30 ms interactive cap. Otherwise a load
      * request submitted just before a window opens can sit forever and starve the queue.
+     *
+     * A load that a user-visible request needs is also infrastructure *outside* a window. Search on
+     * a foreground phone opens no bulk window, so gating every load on one meant the text encoder
+     * could never be loaded: the SearchLikely warm stayed on disk and a text query waited for a
+     * model that was only admitted while indexing, until its deadline cancelled it. Interactive
+     * (C0), visible (C1) and hinted loads are admitted on their own; bulk loads still wait for a
+     * window, so background work cannot pull models in whenever it likes.
      */
-    public fun admitsLoad(lane: Lane): Boolean {
+    public fun admitsLoad(
+        lane: Lane,
+        cls: JobClass = JobClass.C3,
+        hinted: Boolean = false,
+    ): Boolean {
         if (lane != Lane.Net && lane != Lane.Decode && !finishingNow && laneBanned[lane.ordinal])
             return false
         if (thermalSevere) return false
-        return bulkWindowOpenNow() || !visible
+        if (bulkWindowOpenNow() || !visible) return true
+        return hinted || cls.ordinal <= JobClass.C1.ordinal
     }
 
     public fun admits(

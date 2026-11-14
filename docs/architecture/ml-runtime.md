@@ -236,6 +236,14 @@ These are the hints features emit, and what each one warms:
 
 The API is `ml.hint(Hint.X)`, which returns an `AutoCloseable` lease with a TTL (default 3 s, renewable). A hint only ever *raises* P(use). It never forces a load that would break the budget.
 
+**Load admission (15 November 2026).** Model loads are infrastructure, not user-visible quanta, so
+the governor admits them whenever a bulk window is open or the app is hidden — *and* whenever the
+job needing them is interactive (C0), visible (C1) or started by a hint. Gating every load on a bulk
+window deadlocked Search: a foreground query opens no window, so the text encoder could never climb
+past `OnDisk`, the query waited until its deadline, and cancel/retype repeated forever. Bulk loads
+still wait for a window. Keep this asymmetry: a load that a visible request is waiting on must be
+admissible on its own, or the feature simply never runs.
+
 ---
 
 ## 3. Per-asset analysis DAG
