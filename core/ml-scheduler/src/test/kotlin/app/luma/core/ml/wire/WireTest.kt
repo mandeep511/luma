@@ -79,6 +79,7 @@ class WireTest {
             true,
             4032,
             3024,
+            likelyText = true,
         )
 
     @Test

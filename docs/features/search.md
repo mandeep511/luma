@@ -400,3 +400,44 @@ ratios for the top 20 candidates. Device evidence is in `validation/search-2026-
 Remaining known quality limit: screenshots and chat images still enter the visual ranker because
 the indexer's `texty` fact does not reach the catalog; a screenshot of a black t-shirt can therefore
 rank alongside the photo.
+
+## 15 November 2026 — hybrid lexical + semantic ranker
+
+Search is now a fusion of independent candidate sources, not a literal list with vectors appended.
+
+**Sources and trust.** File name `1.0`, exact OCR `0.9` (`1.0` when the item is a document),
+metadata `0.8` (document labels, collection names and their ordered members, object labels, place,
+filter-only rows), path `0.35`, semantic `0.8`. Exact matches
+use the source weight, prefixes `0.85×`, fuzzy `0.6×`. Path-only hits can never outrank a name or
+OCR hit; generic path tokens (`DCIM`, `Camera`, `Pictures`, `WhatsApp`, `Scan`, `Exports`, …) are
+ignored.
+
+**Fusion.** `HybridRanker` uses weighted reciprocal-rank fusion:
+`score = Σ weight × kindFactor / (60 + rank)`, multiplied by `0.5 + 0.5 × tokenCoverage`. It never
+sums raw bm25/cosine scores. Exact lexical rows get a small additive boost, and the final order is
+score desc, media id asc. That makes pagination stable and lets the viewer page the exact final
+snapshot (`SearchRepository.lastResult`).
+
+**Fuzzy.** Only tokens of at least 5 characters participate. Exact → prefix → fuzzy; fuzzy allows
+edit distance 1 below 9 characters and 2 at 9 or more. A bounded candidate query uses the first four
+characters as a `LIKE` anchor over file name, path and OCR text, verifies the edit distance in
+Kotlin, and runs only when the exact/prefix phase found fewer than 5 rows. Results are cached per
+(token, scope) with the catalog stamp, capped at 32 entries and 200 candidates; there is no
+per-keystroke catalog scan. Fuzzy hits carry `Spelling: fuzzy match` evidence and rank below exact.
+
+**OCR eligibility.** `AssetRef.likelyText` is set from specific file-name/path tokens (`scan`,
+`aadhar`, `aadhaar`, `receipt`, `invoice`, `certificate`, `document`, …), travels over the wire and
+through the durable `ml_asset` ledger (ml DB v3, additive migration), and admits OCR even when the
+visual `texty` probe is below its cosine threshold. Generic camera/chat paths stay on the probe.
+The printed "Aadhaar" text then reaches `media_text`/`media_fts` and the exact OCR source.
+
+**Evidence.** Name → `File name`, OCR → `Text in photo` (snippet + ranges), path → `Folder`,
+metadata → `Thing`/`Place`/`Metadata`, fuzzy → `Spelling`, semantic → `Visual` (+ `Matched` for the
+colour/garment hybrid). A hit can carry several sources; fusion keeps all evidence.
+
+Tests: `HybridRankerTest` (source order, coverage, ties, semantic merge),
+`HybridSearchTest` (`aadhaar` → single-a filename and OCR, exact first, Documents scope,
+no broad `harprertaadhar` false positive, path below name, collection-name and document-label
+sources), `TextHintsTest` (scan OCR admission, camera/chat rejection). `:core:data`, `:feature:search`, `:feature:viewer` and `:app` pass. The
+`:core:ml-scheduler` `ConductorSimulationTest` has five pre-existing timing failures on this host,
+reproduced on the clean base commit; `WireTest` passes with the new field.

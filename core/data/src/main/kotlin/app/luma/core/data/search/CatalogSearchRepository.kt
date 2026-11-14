@@ -113,23 +113,24 @@ class CatalogSearchRepository(
         val coverage = coverageNow()
         val partial = coverage.visualIndexed < coverage.total
         val plan = engine.plan(query)
-        // Literal text and object labels share the fast phase: both are catalog facts.
-        val literal = merge(engine.textHits(plan), engine.objectHits(plan))
-        val filtered = if (plan.filterOnly) engine.filterHits(plan) else emptyList()
+        // Every catalog fact is a ranked source: file name, OCR, metadata (objects/places/filter)
+        // and path. They are fused with RRF, never with raw incomparable scores.
+        val lexical = engine.lexicalHits(plan)
         val coarseVisual =
             if (query.image != null && query.image!!.region == null)
                 engine.semanticHits(plan, coarse = true).first
             else emptyList()
-        val coarse = merge(merge(literal, filtered), coarseVisual)
+        val coarse = HybridRanker.fuse(lexical, coarseVisual, RESULT_LIMIT)
         Log.i(
             "LumaSearch",
-            "exact q=\"${query.text}\" fts=${plan.fts} hits=${coarse.size} " +
-                "ms=${(System.nanoTime() - started) / 1_000_000}",
+            "exact q=\"${query.text}\" fts=${plan.fts} sources=${lexical.size} " +
+                "hits=${coarse.size} ms=${(System.nanoTime() - started) / 1_000_000}",
         )
         emit(SearchResult(query, SearchPhase.Coarse, coarse, coverage, partial, null))
         val coarseAt = clock.now()
         if (plan.filterOnly) {
             pace(coarseAt)
+            lastFinal = LastFinal(query, sync.version.value.lastMutation, coarse)
             emit(SearchResult(query, SearchPhase.Final, coarse, coverage, partial, null))
             return@flow
         }
@@ -140,9 +141,7 @@ class CatalogSearchRepository(
             "semantic q=\"${query.text}\" hits=${semantic.size} unavailable=$unavailable " +
                 "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
         )
-        val final =
-            if (query.image != null) merge(merge(literal, filtered), semantic)
-            else merge(coarse, semantic)
+        val final = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
         pace(coarseAt)
         lastFinal = LastFinal(query, sync.version.value.lastMutation, final)
         emit(SearchResult(query, SearchPhase.Final, final, coverage, partial, unavailable))
@@ -153,28 +152,6 @@ class CatalogSearchRepository(
     private suspend fun pace(since: Long) {
         val wait = MIN_PHASE_GAP_MS - (clock.now() - since)
         if (wait > 0) delay(wait)
-    }
-
-    /**
-     * [first] keeps its order; [second] adds evidence to matching hits and appends the rest in its
-     * own order.
-     */
-    private fun merge(first: List<SearchHit>, second: List<SearchHit>): List<SearchHit> {
-        if (second.isEmpty()) return first
-        if (first.isEmpty()) return second
-        val extra = HashMap<Long, SearchHit>(second.size * 2)
-        for (h in second) extra[h.mediaId.value] = h
-        val out = ArrayList<SearchHit>(first.size + second.size)
-        val seen = HashSet<Long>(first.size * 2)
-        for (h in first) {
-            seen += h.mediaId.value
-            val other = extra[h.mediaId.value]
-            out +=
-                if (other == null) h
-                else h.copy(evidence = h.evidence + other.evidence.filter { it !in h.evidence })
-        }
-        for (h in second) if (h.mediaId.value !in seen) out += h
-        return out
     }
 
     private suspend fun coverageNow(): SearchCoverage =
@@ -457,6 +434,9 @@ class CatalogSearchRepository(
     private companion object {
         const val MIN_PHASE_GAP_MS = 250L
         const val COVERAGE_PERIOD_MS = 1_000L
+
+        /** Final fused list cap; RRF already ordered it, so this is a stable first page. */
+        const val RESULT_LIMIT = 200
         const val RECENT_KEEP = 20
         const val MAX_SUGGESTIONS = 8
     }

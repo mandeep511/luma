@@ -310,6 +310,11 @@ public data class AssetRef(
     val isScreenshot: Boolean,
     val width: Int,
     val height: Int,
+    /**
+     * The catalog says this looks like a document/scan by file name or path. OCR is admitted even
+     * when the visual texty probe is below its threshold; the probe is only a hint, not a veto.
+     */
+    val likelyText: Boolean = false,
 )
 
 public enum class BulkOrigin {

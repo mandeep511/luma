@@ -327,6 +327,7 @@ private fun AssetRef.toEntity(rank: Int, fp: String?, fpLease: Long) =
         screenshot = isScreenshot,
         width = width,
         height = height,
+        likelyText = likelyText,
         rank = rank,
         fp = fp,
         fpLeaseUntil = fpLease,
@@ -345,6 +346,7 @@ private fun MlAssetEntity.toRef() =
         screenshot,
         width,
         height,
+        likelyText,
     )
 
 private fun WorkItemEntity.toItem() =

@@ -31,6 +31,40 @@ data class TextHitRow(
     val snippet: String?,
 )
 
+/**
+ * One exact/prefix FTS row with a snippet per indexed column, so the ranker can tell whether the
+ * match was the file name, OCR text, place or path instead of treating every match alike.
+ */
+data class LexicalRow(
+    val id: Long,
+    val uri: String,
+    val kind: Int,
+    @ColumnInfo(name = "duration_ms") val durationMillis: Long?,
+    val revision: Long,
+    @ColumnInfo(name = "orientation_degrees") val orientationDegrees: Int,
+    @ColumnInfo(name = "display_name") val displayName: String,
+    @ColumnInfo(name = "relative_path") val relativePath: String?,
+    val place: String?,
+    @ColumnInfo(name = "name_snippet") val nameSnippet: String?,
+    @ColumnInfo(name = "folder_snippet") val folderSnippet: String?,
+    @ColumnInfo(name = "place_snippet") val placeSnippet: String?,
+    @ColumnInfo(name = "ocr_snippet") val ocrSnippet: String?,
+    @ColumnInfo(name = "ocr_text") val ocrText: String?,
+)
+
+/** Candidate rows for the bounded fuzzy fallback; verified in Kotlin before ranking. */
+data class FuzzyRow(
+    val id: Long,
+    val uri: String,
+    val kind: Int,
+    @ColumnInfo(name = "duration_ms") val durationMillis: Long?,
+    val revision: Long,
+    @ColumnInfo(name = "orientation_degrees") val orientationDegrees: Int,
+    @ColumnInfo(name = "display_name") val displayName: String,
+    @ColumnInfo(name = "relative_path") val relativePath: String?,
+    @ColumnInfo(name = "ocr_text") val ocrText: String?,
+)
+
 /** A cell for a ranked hit (vector or filter-only), fetched by id. */
 data class HitCellRow(
     val id: Long,
@@ -50,13 +84,31 @@ data class VectorRow(
 
 data class LabelRow(val label: String, val n: Int)
 
+data class CollectionNameRow(val id: Long, val name: String)
+
 data class CurrentImageVectorRow(@ColumnInfo(name = "media_id") val mediaId: Long, val seq: Long)
 
 @Dao
 interface SearchDao {
     @RawQuery suspend fun textHits(query: RoomRawQuery): List<TextHitRow>
 
+    @RawQuery suspend fun lexicalRows(query: RoomRawQuery): List<LexicalRow>
+
+    @RawQuery suspend fun fuzzyRows(query: RoomRawQuery): List<FuzzyRow>
+
     @RawQuery suspend fun ids(query: RoomRawQuery): List<Long>
+
+    @Query("SELECT media_id FROM media_documents WHERE media_id IN (:ids)")
+    suspend fun documentIds(ids: List<Long>): List<Long>
+
+    @Query("SELECT id, name FROM collections")
+    suspend fun collectionNames(): List<CollectionNameRow>
+
+    @Query(
+        "SELECT media_id FROM collection_members WHERE collection_id = :id " +
+            "ORDER BY sort_key DESC, media_id DESC LIMIT :limit"
+    )
+    suspend fun collectionMembers(id: Long, limit: Int): List<Long>
 
     @Query(
         """

@@ -799,6 +799,7 @@ internal class WireWriter(initial: Int = 128) {
         bool(r.isScreenshot)
         int(r.width)
         int(r.height)
+        bool(r.likelyText)
     }
 
     fun session(s: SegSession) {
@@ -1046,6 +1047,7 @@ internal class WireReader(src: ByteBuffer) {
             isScreenshot = bool(),
             width = int(),
             height = int(),
+            likelyText = bool(),
         )
 
     fun session(): SegSession = SegSession(long(), AssetId(long()), long(), int(), int())

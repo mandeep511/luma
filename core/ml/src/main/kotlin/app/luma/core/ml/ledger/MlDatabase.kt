@@ -30,7 +30,7 @@ import kotlinx.coroutines.Dispatchers
  */
 @Database(
     entities = [MlAssetEntity::class, WorkItemEntity::class, OcrResultEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class MlDatabase : RoomDatabase() {
@@ -91,7 +91,20 @@ object MlMigrations {
             }
         }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * v2 -> v3: `ml_asset` remembers the catalog's document/scan hint so an OCR admission survives
+     * ledger rehydration. Derived data; existing rows default to false and are re-planned normally.
+     */
+    val MIGRATION_2_3: Migration =
+        object : Migration(2, 3) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "ALTER TABLE `ml_asset` ADD COLUMN `likely_text` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }
 
 /** One asset the ledger knows, with what the `:ml` process needs to read it itself. */
@@ -113,6 +126,7 @@ data class MlAssetEntity(
     /** Content fingerprint hex; null until fingerprinted (or after a revision change). */
     val fp: String?,
     @ColumnInfo(name = "fp_lease_until") val fpLeaseUntil: Long,
+    @ColumnInfo(name = "likely_text", defaultValue = "0") val likelyText: Boolean = false,
 )
 
 /** `ml_work_item`: one row per (content fingerprint, DAG node). */

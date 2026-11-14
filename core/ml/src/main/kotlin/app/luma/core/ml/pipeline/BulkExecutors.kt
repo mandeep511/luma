@@ -186,7 +186,10 @@ internal constructor(
                         val seq = index.append(item.assetIds, v)
                         var cos = 0f
                         for (d in v.indices) cos += v[d] * probe[d]
-                        val texty = item.asset.isScreenshot || cos > TEXT_PROBE_THRESHOLD
+                        val texty =
+                            item.asset.isScreenshot ||
+                                item.asset.likelyText ||
+                                cos > TEXT_PROBE_THRESHOLD
                         val digest = digestOf { md ->
                             for (x in v) md.update((x * 127f).toInt().toByte())
                         }

@@ -49,5 +49,22 @@ ratio is 0.856, while real black t-shirts sit at 0.92/0.94.
 
 ## Fix build verification
 
-Not yet run. The fix adds the 2.5 s semantic deadline, exact results under the Documents scope, and
-the colour+garment hybrid. The next pass must repeat all four checks on the fix APK.
+The 2.5 s semantic deadline, exact results under the Documents scope, and the colour+garment hybrid
+were built and installed once (`4a71caf`; `lastUpdateTime=2026-11-15 01:10:02`). The owner was using
+the phone and then testing manually, so the automated pass was not run on that artifact.
+
+## 15 November hybrid build
+
+The hybrid commit on `main` adds the lexical+semantic ranker (weighted RRF), fuzzy name/OCR/path, and
+the `likelyText` OCR admission with the ml DB v3 migration. The clean build produced a universal
+APK (354,436,994 bytes); an arm64-only repack (only `lib/arm64-v8a`, debug keystore) is:
+
+- `validation/search-2026-11-14/app-debug-arm64-hybrid.apk`
+- 157,537,431 bytes
+- sha256 `2C72C5088C55F9CD71C5855EA091B96A1990354B7CF8ED58DEFE19FDF648B9F7`
+
+It is **not installed and not device-verified** yet. Tests on the clean worktree: `:core:data`,
+`:feature:search`, `:feature:viewer`, `:app` pass; `:core:ml-scheduler` has five pre-existing
+`ConductorSimulationTest` timing failures reproduced on the base commit. `WireTest` passes with the
+new `likelyText` field. The manual pass must check:
+`aadhaar` (double a) with Documents on/off, `black tshirt`, swipe/Back, and media 1422.

@@ -9,7 +9,9 @@ import app.luma.core.data.ml.Embedding
 import app.luma.core.data.ml.MlGateway
 import app.luma.core.data.util.bindChunks
 import app.luma.core.database.LumaDatabase
+import app.luma.core.database.dao.FuzzyRow
 import app.luma.core.database.dao.HitCellRow
+import app.luma.core.database.dao.LexicalRow
 import app.luma.core.database.dao.TextHitRow
 import app.luma.core.model.AiFilter
 import app.luma.core.model.AiInfoState
@@ -26,9 +28,11 @@ import app.luma.core.model.TimeRange
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.BitSet
+import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
@@ -160,6 +164,65 @@ class SearchEngine(
                 )
             val n = rows.size.coerceAtLeast(1)
             rows.mapIndexed { rank, r -> r.toHit(score = 1f - rank / (n * 2f), plan) }
+        }
+
+    /**
+     * Semantic document labels are metadata: a query that asks for a document/scan/receipt should
+     * include the classifier's positive rows even when the word is not in a file name or OCR text.
+     */
+    private suspend fun documentHits(plan: SearchPlan): List<SearchHit> = withContext(io) {
+        val text = plan.semanticText?.lowercase(Locale.ROOT)?.trim().orEmpty()
+        if (DOCUMENT_LABEL_WORDS.none { word -> text == word || text.contains(word) })
+            return@withContext emptyList()
+        val filter = ScopeSql.build(plan.scope, "m", includeTextScope = false)
+        val sql =
+            "SELECT m.id FROM media_documents d " +
+                "JOIN media m ON m.id = d.media_id AND m.revision = d.revision " +
+                "WHERE m.accessible = 1 AND m.hidden = 0" +
+                filter.sql +
+                " ORDER BY d.score DESC LIMIT ?"
+        val ids =
+            dao.ids(
+                RoomRawQuery(sql) { st ->
+                    var i = 1
+                    for (a in filter.args) st.bindLong(i++, a)
+                    st.bindLong(i, DOCUMENT_SOURCE_LIMIT.toLong())
+                }
+            )
+        val cells = cells(ids)
+        ids.mapNotNull { id ->
+            cells[id]?.toHit(0f, listOf(SearchEvidence.Metadata("Document", "Detected document")))
+        }
+    }
+
+    /**
+     * FTS rows with a per-column snippet. The short `…` window keeps evidence bounded; the column
+     * markers tell the ranker whether the hit was the name, OCR, place or path.
+     */
+    private suspend fun lexicalRows(plan: SearchPlan, limit: Int): List<LexicalRow> =
+        withContext(io) {
+            val fts = plan.fts ?: return@withContext emptyList()
+            val filter = ScopeSql.build(plan.scope, "m", includeTextScope = false)
+            val sql =
+                "SELECT m.id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees, " +
+                    "m.display_name, m.relative_path, media_fts.place AS place, " +
+                    "snippet(media_fts, 0, char(1), char(2), '…', 10) AS name_snippet, " +
+                    "snippet(media_fts, 1, char(1), char(2), '…', 10) AS folder_snippet, " +
+                    "snippet(media_fts, 2, char(1), char(2), '…', 10) AS place_snippet, " +
+                    "snippet(media_fts, 3, char(1), char(2), '…', 10) AS ocr_snippet, " +
+                    "media_fts.ocr AS ocr_text " +
+                    "FROM media_fts JOIN media m ON m.id = media_fts.rowid " +
+                    "WHERE media_fts MATCH ? AND m.accessible = 1 AND m.hidden = 0" +
+                    filter.sql +
+                    " ORDER BY bm25(media_fts, 2.0, 1.0, 1.5, 1.0), m.sort_taken DESC LIMIT ?"
+            dao.lexicalRows(
+                RoomRawQuery(sql) { st ->
+                    st.bindText(1, fts)
+                    var i = 2
+                    for (a in filter.args) st.bindLong(i++, a)
+                    st.bindLong(i, limit.toLong())
+                }
+            )
         }
 
     /** Filter-only results (date, person, AI, favorites, kinds...), newest first. */
@@ -369,6 +432,371 @@ class SearchEngine(
                 }
         }
 
+    /**
+     * Lexical source lists for the hybrid ranker: file name, OCR, metadata (objects/places/filter)
+     * and path, each separately ranked. Fuzzy name/OCR/path only runs when the exact FTS phase
+     * found fewer than [FUZZY_EXACT_BELOW] rows, and is cached per token so typing cannot scan the
+     * catalog on every keystroke.
+     */
+    internal suspend fun lexicalHits(plan: SearchPlan, limit: Int = LEXICAL_LIMIT): List<SourceList> {
+        val queryTokens = queryTokens(plan.semanticText)
+        val filtered = if (plan.filterOnly) filterHits(plan, FILTER_LIMIT) else emptyList()
+        if (queryTokens.isEmpty()) {
+            return if (filtered.isEmpty()) emptyList()
+            else listOf(SourceList(LexicalSource.Metadata, MatchKind.Exact, filtered))
+        }
+        val rows = lexicalRows(plan, limit)
+        val documents =
+            if (rows.isEmpty()) emptySet()
+            else withContext(io) { dao.documentIds(rows.map { it.id }.distinct()).toSet() }
+        val groups = LinkedHashMap<Pair<LexicalSource, MatchKind>, MutableSource>()
+        for (row in rows) {
+            if (hasMarker(row.nameSnippet)) {
+                val (kind, matched) = columnMatch(queryTokens, row.displayName) ?: continue
+                groups
+                    .source(LexicalSource.Name, kind, queryTokens.size)
+                    .add(row.toHit(listOf(SearchEvidence.Metadata("File name", row.displayName))), matched)
+            }
+            if (hasMarker(row.ocrSnippet)) {
+                val text = row.ocrText.orEmpty()
+                val (kind, matched) = columnMatch(queryTokens, text) ?: continue
+                val evidence = mutableListOf<SearchEvidence>(snippetEvidence(row.ocrSnippet))
+                val isDocument = row.id in documents
+                if (isDocument) evidence += SearchEvidence.Metadata("Document", "Detected document")
+                val source = if (isDocument) LexicalSource.OcrDocument else LexicalSource.Ocr
+                groups.source(source, kind, queryTokens.size).add(row.toHit(evidence), matched)
+            }
+            val place = row.place
+            if (hasMarker(row.placeSnippet) && place != null) {
+                val (kind, matched) = columnMatch(queryTokens, place) ?: continue
+                groups
+                    .source(LexicalSource.Metadata, kind, queryTokens.size)
+                    .add(row.toHit(listOf(SearchEvidence.Place(place))), matched)
+            }
+            val path = row.relativePath
+            if (hasMarker(row.folderSnippet) && !path.isNullOrBlank()) {
+                val (kind, matched) =
+                    columnMatch(queryTokens, path, ignoreGenericPath = true) ?: continue
+                groups
+                    .source(LexicalSource.Path, kind, queryTokens.size)
+                    .add(
+                        row.toHit(
+                            listOf(
+                                SearchEvidence.Metadata(
+                                    "Folder",
+                                    path.trimEnd('/'),
+                                )
+                            )
+                        ),
+                        matched,
+                    )
+            }
+        }
+        val objects = objectHits(plan, OBJECT_LIMIT)
+        if (objects.isNotEmpty())
+            groups.source(LexicalSource.Metadata, MatchKind.Exact, queryTokens.size).addAll(objects)
+        if (filtered.isNotEmpty())
+            groups.source(LexicalSource.Metadata, MatchKind.Exact, queryTokens.size).addAll(filtered)
+
+        // Collection names are metadata, not folder paths: membership is explicit and ordered.
+        val collections =
+            withContext(io) { dao.collectionNames() }
+                .mapNotNull { c -> columnMatch(queryTokens, c.name)?.let { c to it } }
+                .take(MAX_COLLECTIONS)
+        for ((collection, match) in collections) {
+            val (kind, matched) = match
+            val members = withContext(io) { dao.collectionMembers(collection.id, COLLECTION_MEMBERS) }
+            val memberCells = cells(members)
+            for (id in members) {
+                val cell = memberCells[id] ?: continue
+                groups
+                    .source(LexicalSource.Metadata, kind, queryTokens.size)
+                    .add(
+                        cell.toHit(
+                            0f,
+                            listOf(SearchEvidence.Metadata("Collection", collection.name)),
+                        ),
+                        matched,
+                    )
+            }
+        }
+        val documentLabelHits = documentHits(plan)
+        if (documentLabelHits.isNotEmpty())
+            groups
+                .source(LexicalSource.Metadata, MatchKind.Exact, queryTokens.size)
+                .addAll(documentLabelHits)
+
+        val exact = groups.values.map { it.toList() }
+        val exactCount = exact.sumOf { it.hits.size }
+        val exactIds = groups.values.flatMap { it.ids() }.toSet()
+        val fuzzy =
+            if (exactCount >= FUZZY_EXACT_BELOW) emptyList()
+            else fuzzySources(plan, queryTokens, documents, limit, exactIds)
+        return exact + fuzzy
+    }
+
+    private class MutableSource(
+        private val source: LexicalSource,
+        private val kind: MatchKind,
+        private val tokenCount: Int,
+    ) {
+        private val seen = HashSet<Long>()
+        private val hits = ArrayList<SearchHit>()
+        private val coverage = ArrayList<Float>()
+
+        fun add(hit: SearchHit, matchedTokens: Int) {
+            if (!seen.add(hit.mediaId.value)) return
+            hits += hit
+            coverage +=
+                (matchedTokens.toFloat() / tokenCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+        }
+
+        fun addAll(other: List<SearchHit>) {
+            other.forEach { add(it, tokenCount) }
+        }
+
+        fun toList(): SourceList = SourceList(source, kind, hits, coverage)
+
+        fun ids(): Set<Long> = seen
+    }
+
+    private fun LinkedHashMap<Pair<LexicalSource, MatchKind>, MutableSource>.source(
+        source: LexicalSource,
+        kind: MatchKind,
+        tokenCount: Int,
+    ): MutableSource = getOrPut(source to kind) { MutableSource(source, kind, tokenCount) }
+
+    /**
+     * Matched-token count for a column. Exact means every query token is a whole token there;
+     * otherwise the match is a prefix.
+     */
+    private fun columnMatch(
+        queryTokens: List<String>,
+        text: String?,
+        ignoreGenericPath: Boolean = false,
+    ): Pair<MatchKind, Int>? {
+        if (text.isNullOrBlank()) return null
+        val column =
+            tokens(text).filterNot { ignoreGenericPath && it in GENERIC_PATH_TOKENS }.toSet()
+        val matched = queryTokens.filter { q -> column.any { c -> c == q || c.startsWith(q) } }
+        if (matched.isEmpty()) return null
+        val exact = matched.size == queryTokens.size && matched.all { q -> column.contains(q) }
+        return (if (exact) MatchKind.Exact else MatchKind.Prefix) to matched.size
+    }
+
+    private fun hasMarker(snippet: String?): Boolean = snippet?.contains('\u0001') == true
+
+    private fun queryTokens(text: String?): List<String> =
+        tokens(text).distinct().take(MAX_QUERY_TOKENS)
+
+    private fun tokens(text: String?): List<String> {
+        if (text.isNullOrBlank()) return emptyList()
+        val normalized =
+            Normalizer.normalize(text, Normalizer.Form.NFD)
+                .replace(DIACRITICS, "")
+                .lowercase(Locale.ROOT)
+        return WORD.findAll(normalized).map { it.value }.filter { it.isNotEmpty() }.toList()
+    }
+
+    private fun LexicalRow.toHit(evidence: List<SearchEvidence>): SearchHit =
+        SearchHit(
+            mediaId = MediaId(id),
+            uri = uri,
+            kind = if (kind == 1) MediaKind.Video else MediaKind.Image,
+            revision = revision,
+            orientationDegrees = orientationDegrees,
+            durationMillis = durationMillis ?: 0L,
+            score = 0f,
+            evidence = evidence,
+        )
+
+    private data class FuzzyMatch(
+        val row: FuzzyRow,
+        val name: Boolean,
+        val ocr: Boolean,
+        val path: Boolean,
+        val matched: LinkedHashSet<String>,
+    )
+
+    private suspend fun fuzzySources(
+        plan: SearchPlan,
+        queryTokens: List<String>,
+        documents: Set<Long>,
+        limit: Int,
+        exactIds: Set<Long>,
+    ): List<SourceList> {
+        val eligible = queryTokens.filter { it.length >= MIN_FUZZY_TOKEN }.take(MAX_FUZZY_TOKENS)
+        if (eligible.isEmpty()) return emptyList()
+        val candidates = LinkedHashMap<Long, FuzzyMatch>()
+        for (token in eligible) {
+            for (row in fuzzyRowsFor(plan, token)) {
+                if (row.id in exactIds) continue
+                val inName = fuzzyIn(token, row.displayName)
+                val inOcr = fuzzyIn(token, row.ocrText)
+                val inPath = fuzzyIn(token, row.relativePath, ignoreGenericPath = true)
+                if (!inName && !inOcr && !inPath) continue
+                val match =
+                    candidates.getOrPut(row.id) {
+                        FuzzyMatch(row, name = false, ocr = false, path = false, LinkedHashSet())
+                    }
+                match.matched += token
+                candidates[row.id] =
+                    match.copy(
+                        name = match.name || inName,
+                        ocr = match.ocr || inOcr,
+                        path = match.path || inPath,
+                    )
+            }
+        }
+        if (candidates.isEmpty()) return emptyList()
+        val total = queryTokens.size.coerceAtLeast(1)
+        val groups = LinkedHashMap<LexicalSource, MutableList<Pair<SearchHit, Float>>>()
+        for (candidate in candidates.values.sortedWith(
+            compareByDescending<FuzzyMatch> { it.matched.size }
+                .thenBy { sourcePriority(it, documents) }
+                .thenBy { it.row.id }
+        )) {
+            val source = sourceOf(candidate, documents)
+            val evidence = ArrayList<SearchEvidence>()
+            if (candidate.name)
+                evidence += SearchEvidence.Metadata("File name", candidate.row.displayName)
+            if (candidate.ocr) {
+                val token = candidate.matched.firstOrNull { fuzzyIn(it, candidate.row.ocrText) }
+                if (token != null) evidence += fuzzyTextEvidence(candidate.row.ocrText, token)
+            }
+            if (candidate.path)
+                evidence +=
+                    SearchEvidence.Metadata(
+                        "Folder",
+                        candidate.row.relativePath.orEmpty().trimEnd('/'),
+                    )
+            evidence += SearchEvidence.Metadata("Spelling", "fuzzy match")
+            if (candidate.row.id in documents)
+                evidence += SearchEvidence.Metadata("Document", "Detected document")
+            val hit =
+                SearchHit(
+                    mediaId = MediaId(candidate.row.id),
+                    uri = candidate.row.uri,
+                    kind = if (candidate.row.kind == 1) MediaKind.Video else MediaKind.Image,
+                    revision = candidate.row.revision,
+                    orientationDegrees = candidate.row.orientationDegrees,
+                    durationMillis = candidate.row.durationMillis ?: 0L,
+                    score = 0f,
+                    evidence = evidence,
+                )
+            groups.getOrPut(source) { ArrayList() } +=
+                hit to (candidate.matched.size.toFloat() / total).coerceIn(0f, 1f)
+        }
+        return groups.map { (source, rows) ->
+            SourceList(
+                source,
+                MatchKind.Fuzzy,
+                rows.map { it.first }.take(limit),
+                rows.map { it.second }.take(limit),
+            )
+        }
+    }
+
+    private fun sourceOf(candidate: FuzzyMatch, documents: Set<Long>): LexicalSource =
+        when {
+            candidate.name -> LexicalSource.Name
+            candidate.ocr && candidate.row.id in documents -> LexicalSource.OcrDocument
+            candidate.ocr -> LexicalSource.Ocr
+            else -> LexicalSource.Path
+        }
+
+    private fun sourcePriority(candidate: FuzzyMatch, documents: Set<Long>): Int =
+        sourceOf(candidate, documents).priority
+
+    private val fuzzyCache =
+        object : LinkedHashMap<String, CachedFuzzy>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedFuzzy>?) =
+                size > MAX_FUZZY_CACHE
+        }
+
+    private data class CachedFuzzy(val stamp: Long, val rows: List<FuzzyRow>)
+
+    private suspend fun fuzzyRowsFor(plan: SearchPlan, token: String): List<FuzzyRow> {
+        val now = stamp.get()
+        val key = "$token|${plan.scope}"
+        synchronized(fuzzyCache) {
+            fuzzyCache[key]?.takeIf { it.stamp == now }?.let {
+                return it.rows
+            }
+        }
+        val anchor = token.take(4)
+        val filter = ScopeSql.build(plan.scope, "m", includeTextScope = false)
+        val sql =
+            "SELECT m.id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees, " +
+                "m.display_name, m.relative_path, t.ocr_text AS ocr_text " +
+                "FROM media m LEFT JOIN media_text t " +
+                "ON t.media_id = m.id AND t.revision = m.revision " +
+                "WHERE m.accessible = 1 AND m.hidden = 0 " +
+                "AND (m.display_name LIKE ? OR m.relative_path LIKE ? OR t.ocr_text LIKE ?)" +
+                filter.sql +
+                " LIMIT ?"
+        val rows =
+            dao.fuzzyRows(
+                RoomRawQuery(sql) { st ->
+                    val pattern = "%$anchor%"
+                    st.bindText(1, pattern)
+                    st.bindText(2, pattern)
+                    st.bindText(3, pattern)
+                    var i = 4
+                    for (a in filter.args) st.bindLong(i++, a)
+                    st.bindLong(i, FUZZY_SCAN_LIMIT.toLong())
+                }
+            )
+        synchronized(fuzzyCache) { fuzzyCache[key] = CachedFuzzy(now, rows) }
+        return rows
+    }
+
+    private fun fuzzyIn(
+        query: String,
+        text: String?,
+        ignoreGenericPath: Boolean = false,
+    ): Boolean =
+        tokens(text).any {
+            (!ignoreGenericPath || it !in GENERIC_PATH_TOKENS) && withinEdits(query, it)
+        }
+
+    private fun withinEdits(a: String, b: String): Boolean {
+        val shorter = minOf(a.length, b.length)
+        if (shorter < MIN_FUZZY_TOKEN) return false
+        val max = if (shorter >= 9) 2 else 1
+        return editDistanceAtMost(a, b, max)
+    }
+
+    private fun editDistanceAtMost(a: String, b: String, max: Int): Boolean {
+        if (kotlin.math.abs(a.length - b.length) > max) return false
+        var previous = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val current = IntArray(b.length + 1)
+            current[0] = i
+            var rowMin = current[0]
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                current[j] =
+                    minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+                if (current[j] < rowMin) rowMin = current[j]
+            }
+            if (rowMin > max) return false
+            previous = current
+        }
+        return previous[b.length] <= max
+    }
+
+    private fun fuzzyTextEvidence(text: String?, token: String): SearchEvidence.Text {
+        val source = text.orEmpty()
+        val match = WORD.findAll(source).firstOrNull { withinEdits(token, it.value.lowercase()) }
+        if (match == null) return SearchEvidence.Text(source.take(120), emptyList())
+        val start = (match.range.first - 30).coerceAtLeast(0)
+        val end = (match.range.last + 31).coerceAtMost(source.length)
+        val highlightStart = match.range.first - start
+        val highlightEnd = match.range.last - start + 1
+        return SearchEvidence.Text(source.substring(start, end), listOf(highlightStart until highlightEnd))
+    }
+
     /** One-shot evaluation for live collections: literal + filter + semantic, de-duplicated. */
     suspend fun evaluateIds(query: SearchQuery): List<Long> {
         if (query.isEmpty && query.scope == SearchScope()) return emptyList()
@@ -476,6 +904,66 @@ class SearchEngine(
         private const val SEMANTIC_LIMIT = 200
         private const val OBJECT_LIMIT = 200
         private const val LIVE_LIMIT = 10_000
+
+        /** Per-source lexical rows before fusion; enough for a deep first page, not a full scan. */
+        private const val LEXICAL_LIMIT = 300
+
+        /** Fuzzy only when exact/prefix found little; avoids a LIKE scan on every common word. */
+        private const val FUZZY_EXACT_BELOW = 5
+        private const val MIN_FUZZY_TOKEN = 5
+        private const val MAX_FUZZY_TOKENS = 3
+        private const val MAX_QUERY_TOKENS = 8
+        private const val FUZZY_SCAN_LIMIT = 200
+        private const val MAX_FUZZY_CACHE = 32
+        private const val MAX_COLLECTIONS = 3
+        private const val COLLECTION_MEMBERS = 50
+        private const val DOCUMENT_SOURCE_LIMIT = 50
+
+        private val DOCUMENT_LABEL_WORDS =
+            setOf(
+                "document",
+                "documents",
+                "scan",
+                "scans",
+                "receipt",
+                "receipts",
+                "paper",
+                "papers",
+                "certificate",
+                "certificates",
+                "invoice",
+                "invoices",
+                "form",
+                "forms",
+            )
+
+        private val WORD = Regex("[\\p{L}\\p{N}]+")
+        private val DIACRITICS = Regex("\\p{M}+")
+        private val GENERIC_PATH_TOKENS =
+            setOf(
+                "dcim",
+                "camera",
+                "pictures",
+                "picture",
+                "internal",
+                "storage",
+                "sdcard",
+                "android",
+                "media",
+                "whatsapp",
+                "images",
+                "image",
+                "video",
+                "videos",
+                "download",
+                "downloads",
+                "documents",
+                "document",
+                "scan",
+                "scans",
+                "export",
+                "exports",
+            )
 
         /** Final-phase hard cap; exact results stay on screen and the state says why. */
         private const val SEMANTIC_DEADLINE_MS = 2_500L
