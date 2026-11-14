@@ -95,9 +95,12 @@ it can never scroll a root the user already left.
   though the route was correct.
 - **Fix:** `ViewerOrigin.Documents` (durable catalog scope: current-revision document labels, in
   timeline order) and a real `Person` shape in `ViewerNeighborsRepository` (faces with assignment
-  1–3, deduplicated by media via `IN`). Reverse-ranked text search, Things, Find similar and a
-  wardrobe item have no durable order and remain `Single` on purpose. Relevance ordering needs a
-  frozen result context owned by the search pipeline, not a catalog query invented here.
+  1–3, deduplicated by media via `IN`). At the time, reverse-ranked text search, Things, Find similar
+  and a wardrobe item were left `Single` because relevance ordering needed a frozen result context
+  owned by the search pipeline. That follow-up landed on 14 November: search, Things, Find similar,
+  in-place People/Folders/Collections and collection sort now page their own order. See
+  [`viewer-paging-matrix-2026-11-14.md`](viewer-paging-matrix-2026-11-14.md); wardrobe and
+  single-item tasks remain deliberately single.
 - **Test:** `RootNavigationTest.everyDurableBrowsingSurfaceOpensAPageableOrigin`,
   `ViewerNeighborsTest.documentsAndAPersonPageThroughTheirRealCatalogOrder` (documents and a person
   with two faces in one photo page once, in timeline order).
