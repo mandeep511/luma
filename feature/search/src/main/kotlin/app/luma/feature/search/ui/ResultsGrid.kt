@@ -28,6 +28,7 @@ import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
+import app.luma.core.model.SearchQuery
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
 import app.luma.designsystem.component.LumaTileState
@@ -45,14 +46,14 @@ import app.luma.feature.search.state.SearchController
 internal class ResultActions(
     val controller: SearchController,
     val pipeline: ThumbnailPipeline,
-    val onOpen: (MediaId) -> Unit,
+    val onOpen: (MediaId, SearchQuery) -> Unit,
     val photoLabel: String,
     val videoLabel: String,
     val evidenceLabel: String,
 ) {
     fun open(id: Long) {
-        controller.onOpenResult()
-        onOpen(MediaId(id))
+        controller.onOpenResult(id)
+        onOpen(MediaId(id), controller.viewerQuery(id))
     }
 
     fun evidence(id: Long) {

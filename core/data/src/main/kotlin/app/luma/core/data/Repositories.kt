@@ -81,6 +81,9 @@ interface TimelineRepository {
 interface MediaRepository {
     suspend fun item(id: MediaId): MediaItem?
 
+    /** Items for [ids] in the same order, skipping ids that are gone or no longer visible. */
+    suspend fun items(ids: List<MediaId>): List<MediaItem> = ids.mapNotNull { item(it) }
+
     /** Content URIs of accessible items, for share. Unknown or hidden ids are skipped. */
     suspend fun uris(ids: Collection<MediaId>): List<String>
 }

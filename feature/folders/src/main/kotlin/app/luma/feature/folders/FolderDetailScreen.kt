@@ -124,13 +124,17 @@ public fun CollectionScreen(
     onBack: (() -> Unit)?,
     onOpenMedia: (MediaId) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenMediaWithSort: ((MediaId, MediaSort) -> Unit)? = null,
     viewModel: FolderDetailViewModel = metroViewModel(),
     grid: LazyGridState = rememberLazyGridState(),
 ) {
     MediaGridScreen(
         source = GridSource.OfCollection(collectionId),
         onBack = onBack,
-        onOpenMedia = onOpenMedia,
+        onOpenMedia = { id ->
+            if (onOpenMediaWithSort != null) onOpenMediaWithSort(id, viewModel.sort)
+            else onOpenMedia(id)
+        },
         onOpenSources = {},
         onAddPhotosHere = null,
         modifier = modifier,

@@ -9,6 +9,7 @@ import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.ImageQuery
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
+import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchScope
 import app.luma.designsystem.component.RootPaging
 import app.luma.feature.search.explore.ExploreContent
@@ -76,7 +77,7 @@ data class FindSimilarRoute(
  */
 @Composable
 fun SearchScreen(
-    onOpenMedia: (MediaId) -> Unit,
+    onOpenMedia: (MediaId, SearchQuery) -> Unit,
     modifier: Modifier = Modifier,
     entry: SearchEntry = SearchEntry.Blank,
     onBack: (() -> Unit)? = null,
@@ -122,7 +123,7 @@ fun DocumentsScreen(
     SearchContent(
         controller = controller,
         thumbnails = viewModel.thumbnails,
-        onOpenMedia = onOpenMedia,
+        onOpenMedia = { id, _ -> onOpenMedia(id) },
         onClose = onBack,
         onImageQuery = onImageQuery,
         origin = null,

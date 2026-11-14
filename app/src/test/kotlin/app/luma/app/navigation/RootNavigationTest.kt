@@ -10,6 +10,7 @@ import app.luma.feature.folders.FoldersScope
 import app.luma.feature.people.PersonRoute
 import app.luma.feature.search.DocumentsRoute
 import app.luma.feature.search.ExploreRoute
+import app.luma.feature.search.SearchRoute
 import app.luma.feature.viewer.ViewerRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,8 +24,7 @@ import org.junit.Test
  * scope as its own entry so Back returns to the caller.
  */
 class RootNavigationTest {
-    private fun stack(vararg keys: NavKey): MutableList<NavKey> =
-        mutableListOf(*keys)
+    private fun stack(vararg keys: NavKey): MutableList<NavKey> = mutableListOf(*keys)
 
     @Test
     fun theDockFoldersTabStillMeansThePhysicalFolderGrid() {
@@ -67,7 +67,13 @@ class RootNavigationTest {
             ViewerOrigin.Documents,
             listOf<NavKey>(AllRoute, ExploreRoute, DocumentsRoute).viewerOrigin(),
         )
-        // Relevance-ranked or task surfaces have no durable order: they stay single on purpose.
+        // A search route is not itself an origin: the screen passes the exact ranked query
+        // explicitly, so a bare route (process-death fixture) must never pretend to be paged.
+        assertEquals(
+            ViewerOrigin.Single,
+            listOf<NavKey>(AllRoute, ExploreRoute, SearchRoute).viewerOrigin(),
+        )
+        // Task surfaces have no durable order: they stay single on purpose.
         assertEquals(ViewerOrigin.Single, listOf<NavKey>(AllRoute, ExploreRoute).viewerOrigin())
     }
 

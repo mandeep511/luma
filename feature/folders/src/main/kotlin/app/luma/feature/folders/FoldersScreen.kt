@@ -50,6 +50,7 @@ import app.luma.core.model.FolderSummary
 import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaCollection
 import app.luma.core.model.MediaId
+import app.luma.core.model.ViewerOrigin
 import app.luma.designsystem.component.FrameShape
 import app.luma.designsystem.component.LumaAddTile
 import app.luma.designsystem.component.LumaButton
@@ -105,6 +106,11 @@ public fun FoldersScreen(
     onOpenRecentlyDeleted: () -> Unit = {},
     onOpenSources: () -> Unit = {},
     onOpenMedia: (MediaId) -> Unit = {},
+    /**
+     * The in-place folder/collection grid at Expanded width: its viewer must page in that grid's
+     * order. Null falls back to [onOpenMedia] (single, for hosts without a viewer).
+     */
+    onOpenMediaWithOrigin: ((MediaId, ViewerOrigin) -> Unit)? = null,
     splitAt: Dp? = null,
     viewModel: FoldersViewModel = metroViewModel(),
     detailViewModel: @Composable () -> FolderDetailViewModel = { metroViewModel() },
@@ -196,7 +202,8 @@ public fun FoldersScreen(
         dock = dock,
         dockVisible = !expanded,
         snackbar = snackbar,
-        // A sheet/dialog owns the surface; list-detail has two panes, so the gesture stays off there.
+        // A sheet/dialog owns the surface; list-detail has two panes, so the gesture stays off
+        // there.
         swipe = paging?.swipe(!expanded && !overlaysOpen, activeGrid.isScrollInProgress),
         overlays = {
             FoldersOverlays(
@@ -224,6 +231,7 @@ public fun FoldersScreen(
                 onOpenRecentlyDeleted = onOpenRecentlyDeleted,
                 onOpenSources = onOpenSources,
                 onOpenMedia = onOpenMedia,
+                onOpenMediaWithOrigin = onOpenMediaWithOrigin,
                 onOpenSettings = openSettings,
                 onOpenAppSettings = onOpenAppSettings,
                 detailViewModel = detailViewModel,

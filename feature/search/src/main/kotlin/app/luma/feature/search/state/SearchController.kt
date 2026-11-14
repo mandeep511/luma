@@ -200,6 +200,8 @@ internal constructor(
     private val localNames = HashMap<PersonId, String>()
     private var directoryNames: Map<PersonId, String> = emptyMap()
     private var pendingHits: List<SearchHit>? = null
+    /** The query that produced the hits currently shown (the live field may already be ahead). */
+    private var shownQuery: SearchQuery = SearchQuery()
     private var started = false
 
     /** Set on the first gesture over the results; plain field, read only by the merge. */
@@ -375,8 +377,29 @@ internal constructor(
         evidence = null
     }
 
-    /** Opening a result commits the query to Recent. */
-    fun onOpenResult() = onSubmit()
+    /**
+     * The exact ranked-result identity a viewer opened from this surface must page.
+     *
+     * It is the query that produced the *displayed* hits, not the live field text: while a new
+     * query is running the previous results stay on screen, and tapping one must page the set the
+     * user actually saw. A Closest-strip hit pages that reformulation's own ranked query.
+     */
+    fun viewerQuery(id: Long? = null): SearchQuery {
+        if (id == null) return shownQuery
+        if (hits.any { it.mediaId.value == id }) return shownQuery
+        reformulations
+            .firstOrNull { r -> r.top.any { it.mediaId.value == id } }
+            ?.let {
+                return it.reformulation.query
+            }
+        return shownQuery
+    }
+
+    /** Opening a result commits the ranked query that produced it to Recent. */
+    fun onOpenResult(id: Long) {
+        val q = viewerQuery(id)
+        if (!q.isBlank()) coroutineScope.launch { repository.recordRecent(q) }
+    }
 
     fun clearRecent() {
         coroutineScope.launch { repository.clearRecent() }
@@ -427,6 +450,7 @@ internal constructor(
         reformulations = emptyList()
         reformulated = false
         if (q.isBlank()) {
+            shownQuery = q
             hits = emptyList()
             phase = null
             running = false
@@ -445,6 +469,7 @@ internal constructor(
                 } else MergeOutcome(r.hits, null)
             if (first) epoch++
             first = false
+            shownQuery = q
             hits = outcome.shown
             pendingHits = outcome.pending
             refinedPending = outcome.pending != null

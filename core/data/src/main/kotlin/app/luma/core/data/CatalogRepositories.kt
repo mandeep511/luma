@@ -146,6 +146,12 @@ class CatalogTimelineRepository(
 class CatalogMediaRepository(private val dao: MediaDao) : MediaRepository {
     override suspend fun item(id: MediaId): MediaItem? = dao.byId(id.value)?.toModel()
 
+    override suspend fun items(ids: List<MediaId>): List<MediaItem> {
+        if (ids.isEmpty()) return emptyList()
+        val rows = dao.byIds(ids.map { it.value }).associateBy { it.id }
+        return ids.mapNotNull { rows[it.value]?.toModel() }
+    }
+
     override suspend fun uris(ids: Collection<MediaId>): List<String> =
         ids.map { it.value }.chunked(900).flatMap { dao.urisOf(it) }
 }

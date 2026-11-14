@@ -116,7 +116,7 @@ private val PageStackSaver: Saver<List<Page>, LongArray> =
  */
 @Composable
 fun PeopleScreen(
-    onOpenMedia: (MediaId) -> Unit,
+    onOpenMedia: (MediaId, PersonId) -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     onOpenPerson: ((PersonId) -> Unit)? = null,
@@ -214,7 +214,7 @@ fun PeopleScreen(
                             top.id,
                             DetailActions(
                                 onBack = pop,
-                                onOpenMedia = onOpenMedia,
+                                onOpenMedia = { media -> onOpenMedia(media, PersonId(top.id)) },
                                 onReview = { openReview(top.id) },
                                 onGone = pop,
                             ),
@@ -248,7 +248,9 @@ fun PeopleScreen(
                                             shown,
                                             DetailActions(
                                                 onBack = null,
-                                                onOpenMedia = onOpenMedia,
+                                                onOpenMedia = { media ->
+                                                    onOpenMedia(media, PersonId(shown))
+                                                },
                                                 onReview = { openReview(shown) },
                                                 onGone = { selectedId = NO_SELECTION },
                                             ),
@@ -270,7 +272,7 @@ fun PeopleScreen(
 fun PersonScreen(
     personId: PersonId,
     onBack: () -> Unit,
-    onOpenMedia: (MediaId) -> Unit,
+    onOpenMedia: (MediaId, PersonId) -> Unit,
     modifier: Modifier = Modifier,
     onOpenReview: ((PersonId) -> Unit)? = null,
     viewModel: PeopleViewModel = metroViewModel(),
@@ -286,7 +288,7 @@ fun PersonScreen(
                 personId.value,
                 DetailActions(
                     onBack = onBack,
-                    onOpenMedia = onOpenMedia,
+                    onOpenMedia = { media -> onOpenMedia(media, personId) },
                     onReview = { onOpenReview?.invoke(personId) ?: run { reviewing = true } },
                     onGone = onBack,
                 ),

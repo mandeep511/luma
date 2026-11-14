@@ -65,7 +65,7 @@ class SearchRecompositionTest {
                 SearchContent(
                     controller = controller,
                     thumbnails = remember { FakePipeline() },
-                    onOpenMedia = {},
+                    onOpenMedia = { _, _ -> },
                     onClose = null,
                     onImageQuery = null,
                     origin = null,
@@ -117,7 +117,7 @@ class SearchRecompositionTest {
                 SearchContent(
                     controller = controller,
                     thumbnails = remember { FakePipeline() },
-                    onOpenMedia = {},
+                    onOpenMedia = { _, _ -> },
                     onClose = null,
                     onImageQuery = null,
                     origin = null,

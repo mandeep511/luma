@@ -41,6 +41,7 @@ import app.luma.core.model.FolderId
 import app.luma.core.model.FolderSummary
 import app.luma.core.model.MediaCollection
 import app.luma.core.model.MediaId
+import app.luma.core.model.ViewerOrigin
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaIconButton
@@ -78,6 +79,7 @@ internal fun FoldersListDetail(
     onOpenRecentlyDeleted: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenMedia: (MediaId) -> Unit,
+    onOpenMediaWithOrigin: ((MediaId, ViewerOrigin) -> Unit)? = null,
     onOpenSettings: () -> Unit,
     detailViewModel: @Composable () -> FolderDetailViewModel,
     onOpenAppSettings: (() -> Unit)? = null,
@@ -135,6 +137,7 @@ internal fun FoldersListDetail(
                 selected = selected,
                 firstId = firstId,
                 onOpenMedia = onOpenMedia,
+                onOpenMediaWithOrigin = onOpenMediaWithOrigin,
                 onOpenSources = onOpenSources,
                 detailViewModel = detailViewModel,
                 gridFor = gridFor,
@@ -148,6 +151,7 @@ private fun DetailSlot(
     selected: MutableLongState,
     firstId: Long,
     onOpenMedia: (MediaId) -> Unit,
+    onOpenMediaWithOrigin: ((MediaId, ViewerOrigin) -> Unit)?,
     onOpenSources: () -> Unit,
     detailViewModel: @Composable () -> FolderDetailViewModel,
     gridFor: (Long) -> LazyGridState,
@@ -162,6 +166,10 @@ private fun DetailSlot(
                     onBack = null,
                     onOpenMedia = onOpenMedia,
                     onOpenSources = onOpenSources,
+                    onOpenMediaWithSort =
+                        onOpenMediaWithOrigin?.let { open ->
+                            { media, sort -> open(media, ViewerOrigin.Folder(id, sort)) }
+                        },
                     viewModel = detailViewModel(),
                     grid = gridFor(id),
                 )
@@ -172,6 +180,10 @@ private fun DetailSlot(
                     collectionId = CollectionId(-id),
                     onBack = null,
                     onOpenMedia = onOpenMedia,
+                    onOpenMediaWithSort =
+                        onOpenMediaWithOrigin?.let { open ->
+                            { media, sort -> open(media, ViewerOrigin.Collection(-id, sort)) }
+                        },
                     viewModel = detailViewModel(),
                     grid = gridFor(id),
                 )

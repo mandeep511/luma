@@ -247,9 +247,11 @@ private fun NavKey.isRootAt(index: Int): Boolean =
 internal data class RootReselect(val index: Int, val token: Long)
 
 /**
- * The collection the viewer pages through, from the entry the user opened it from. A surface with
- * no durable order (a search result, a wardrobe item) gets [ViewerOrigin.Single]: the pager must
- * not invent neighbours it cannot page back to.
+ * The collection the viewer pages through, from the entry the user opened it from. Surfaces whose
+ * order is not a durable catalog/ranked order (a wardrobe item, a single-item picker task) get
+ * [ViewerOrigin.Single]: the pager must not invent neighbours it cannot page back to. Ranked search
+ * passes its query explicitly ([ViewerOrigin.Search]) because it is not a route-shaped order;
+ * in-place folder/collection grids pass their own origin for the same reason.
  */
 internal fun List<NavKey>.viewerOrigin(): ViewerOrigin =
     when (val entry = lastOrNull()) {
@@ -258,9 +260,8 @@ internal fun List<NavKey>.viewerOrigin(): ViewerOrigin =
         is CollectionRoute -> ViewerOrigin.Collection(entry.collectionId)
         is PersonRoute -> ViewerOrigin.Person(entry.personId)
         // The Documents space is a real catalog scope with a durable timeline order, so the viewer
-        // pages through exactly the photos the grid showed. Relevance-ranked text search, Things
-        // and
-        // a wardrobe item have no durable ordered context here and stay single on purpose.
+        // pages through exactly the photos the grid showed. Things feeds a typed query (Search),
+        // and a wardrobe item has no ordered browsing context here, so it stays single on purpose.
         is DocumentsRoute -> ViewerOrigin.Documents
         else -> ViewerOrigin.Single
     }
@@ -379,6 +380,13 @@ fun LumaNavDisplay(
     val openMedia: (MediaId) -> Unit =
         remember(backStack) {
             { id -> backStack.add(ViewerRoute(id.value, origin = backStack.viewerOrigin())) }
+        }
+    // A ranked result set is paged by its exact query identity, never by a catalog/date fallback.
+    val openSearchMedia: (MediaId, app.luma.core.model.SearchQuery) -> Unit =
+        remember(backStack) {
+            { id, query ->
+                backStack.add(ViewerRoute(id.value, origin = ViewerOrigin.Search(query)))
+            }
         }
     // Opened from a selected tile's expand affordance: same origin, but the viewer keeps the
     // selection control and Back returns to the grid still selecting.
@@ -626,6 +634,12 @@ fun LumaNavDisplay(
                                 onOpenSources = { backStack.add(SourcesRoute) },
                                 onOpenAppSettings = { backStack.openRootSettings(key, "Folders") },
                                 onOpenMedia = openMedia,
+                                // The in-place folder/collection grid at Expanded width owns its
+                                // own order; the viewer must page it instead of falling back to
+                                // Single just because the route is Folders.
+                                onOpenMediaWithOrigin = { id, origin ->
+                                    backStack.add(ViewerRoute(id.value, origin = origin))
+                                },
                                 reselectToken =
                                     reselect?.let { if (it.index == 1) it.token else 0L } ?: 0L,
                                 onReselectHandled = consumeReselect,
@@ -654,6 +668,14 @@ fun LumaNavDisplay(
                                 CollectionId(it.collectionId),
                                 onBack = back,
                                 onOpenMedia = openMedia,
+                                onOpenMediaWithSort = { id, sort ->
+                                    backStack.add(
+                                        ViewerRoute(
+                                            id.value,
+                                            origin = ViewerOrigin.Collection(it.collectionId, sort),
+                                        )
+                                    )
+                                },
                             )
                         }
                         entry<RecentlyDeletedRoute> {
@@ -861,7 +883,7 @@ fun LumaNavDisplay(
                         }
                         entry<SearchRoute> {
                             SearchScreen(
-                                onOpenMedia = openMedia,
+                                onOpenMedia = openSearchMedia,
                                 onBack = back,
                                 onImageQuery = openImageQuery,
                                 onOpenSettings = {
@@ -876,7 +898,7 @@ fun LumaNavDisplay(
                         }
                         entry<SearchQueryRoute> {
                             SearchScreen(
-                                onOpenMedia = openMedia,
+                                onOpenMedia = openSearchMedia,
                                 entry = SearchEntry.Text(it.text),
                                 onBack = back,
                                 onImageQuery = openImageQuery,
@@ -892,7 +914,7 @@ fun LumaNavDisplay(
                         }
                         entry<FindSimilarRoute> {
                             SearchScreen(
-                                onOpenMedia = openMedia,
+                                onOpenMedia = openSearchMedia,
                                 entry = it.entry,
                                 onBack = back,
                                 onImageQuery = openImageQuery,
@@ -929,7 +951,14 @@ fun LumaNavDisplay(
                         }
                         entry<PeopleRoute> {
                             PeopleScreen(
-                                onOpenMedia = openMedia,
+                                onOpenMedia = { id, person ->
+                                    backStack.add(
+                                        ViewerRoute(
+                                            id.value,
+                                            origin = ViewerOrigin.Person(person.value),
+                                        )
+                                    )
+                                },
                                 onBack = back,
                                 onOpenSettings = {
                                     backStack.add(
@@ -958,7 +987,14 @@ fun LumaNavDisplay(
                             PersonScreen(
                                 PersonId(it.personId),
                                 onBack = back,
-                                onOpenMedia = openMedia,
+                                onOpenMedia = { id, person ->
+                                    backStack.add(
+                                        ViewerRoute(
+                                            id.value,
+                                            origin = ViewerOrigin.Person(person.value),
+                                        )
+                                    )
+                                },
                             )
                         }
                         entry<WardrobeRoute> {

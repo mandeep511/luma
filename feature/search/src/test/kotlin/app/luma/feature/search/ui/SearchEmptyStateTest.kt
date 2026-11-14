@@ -24,8 +24,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * A search with no hits must be the state panel and nothing else. On the emulator walk
- * (12 November 2026) nine blank frames dominated the screen and the real message sat under the
+ * A search with no hits must be the state panel and nothing else. On the emulator walk (12
+ * November 2026) nine blank frames dominated the screen and the real message sat under the
  * keyboard, which read as "still loading".
  */
 @RunWith(RobolectricTestRunner::class)
@@ -56,22 +56,22 @@ class SearchEmptyStateTest {
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
                 val scope = rememberCoroutineScope()
-                val controller =
-                    remember {
-                        SearchController(
+                val controller = remember {
+                    SearchController(
                             repo,
                             FakeSearchPeopleDirectory(),
                             scope,
                             EmptyCoroutineContext,
-                        ).apply {
+                        )
+                        .apply {
                             start()
                             onTextChange("beach")
                         }
-                    }
+                }
                 SearchContent(
                     controller = controller,
                     thumbnails = remember { FakePipeline() },
-                    onOpenMedia = {},
+                    onOpenMedia = { _, _ -> },
                     onClose = null,
                     onImageQuery = null,
                     origin = null,

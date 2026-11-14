@@ -79,7 +79,7 @@ class SearchScreenshotTest {
         SearchContent(
             controller = controller,
             thumbnails = pipeline,
-            onOpenMedia = {},
+            onOpenMedia = { _, _ -> },
             onClose = {},
             onImageQuery = {},
             origin = null,

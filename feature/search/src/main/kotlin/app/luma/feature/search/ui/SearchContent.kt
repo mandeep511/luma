@@ -45,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
+import app.luma.core.model.SearchQuery
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaSprings
 import app.luma.designsystem.theme.LumaTheme
@@ -106,7 +107,7 @@ private class MorphGeometry {
 internal fun SearchContent(
     controller: SearchController,
     thumbnails: ThumbnailPipeline,
-    onOpenMedia: (MediaId) -> Unit,
+    onOpenMedia: (MediaId, SearchQuery) -> Unit,
     onClose: (() -> Unit)?,
     onImageQuery: (() -> Unit)?,
     origin: SearchOrigin?,
@@ -179,12 +180,10 @@ internal fun SearchContent(
         }
     val panelPadding = remember(navBottom) { PaddingValues(bottom = navBottom) }
     // The Documents chip is removable; the tile label follows the real scope, not the host.
-    val documentsScope by
-        remember(controller) { derivedStateOf { controller.scope.hasText } }
+    val documentsScope by remember(controller) { derivedStateOf { controller.scope.hasText } }
     val photoLabel =
         stringResource(
-            if (surface == SearchSurface.Documents && documentsScope)
-                R.string.search_tile_document
+            if (surface == SearchSurface.Documents && documentsScope) R.string.search_tile_document
             else R.string.search_tile_photo
         )
     val videoLabel = stringResource(R.string.search_tile_video)
@@ -247,11 +246,7 @@ internal fun SearchContent(
     ) {
         // The IME inset shrinks the body, so a no-result/not-ready message is never under the
         // keyboard while the user is still typing (emulator 12 November 2026).
-        Column(
-            Modifier.fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .imePadding()
-        ) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).imePadding()) {
             QueryField(
                 controller = controller,
                 focusRequester = focus,
