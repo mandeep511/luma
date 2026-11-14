@@ -235,9 +235,13 @@ public class FakeBulkExecutor(
     public val processed: MutableList<ContentFp> =
         java.util.Collections.synchronizedList(ArrayList())
 
+    /** Batch size of every claim this executor ran (proves the loop's claim policy). */
+    public val batches: MutableList<Int> = java.util.Collections.synchronizedList(ArrayList())
+
     override fun predictedNanos(batch: Int): Long = perItemNanos * batch
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
+        batches += items.size
         val lease = model?.let { scope.acquire(it) }
         try {
             scope.quantum(

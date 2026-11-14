@@ -15,6 +15,7 @@ import app.luma.core.ml.scheduler.BulkOutcome
 import app.luma.core.ml.scheduler.CheckpointRequested
 import app.luma.core.ml.scheduler.ClaimedItem
 import app.luma.core.ml.scheduler.CostModel
+import app.luma.core.ml.scheduler.CpuStages
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.LaneCost
 import app.luma.core.ml.scheduler.NodeKeys
@@ -23,6 +24,7 @@ import app.luma.core.ml.scheduler.QuantumKind
 import app.luma.core.ml.scheduler.QuantumScope
 import app.luma.core.ml.scheduler.QuantumSpec
 import app.luma.core.ml.scheduler.SkipReasons
+import app.luma.core.ml.scheduler.prefetchEach
 import app.luma.core.ml.vector.VectorIndex
 import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
@@ -140,20 +142,14 @@ internal constructor(
                     throw t
                 }
             val out = ArrayList<BulkOutcome>(items.size)
-            for (item in items) {
+            prefetchEach(
+                items,
+                decode = { item -> decodeForEmbedding(scope, item) },
+            ) { _, item, decoded ->
+                val itemStart = System.nanoTime()
                 out +=
                     outcome(item) {
-                        val bytes =
-                            scope.quantum(
-                                QuantumSpec.single(
-                                    QuantumKind.Decode,
-                                    Lane.Decode,
-                                    Priors.DECODE,
-                                    "decode.embed",
-                                )
-                            ) {
-                                images.encodedForEmbedding(item.asset)
-                            }
+                        val bytes = decoded.getOrThrow()
                         val lanes = visionLanes()
                         val raw =
                             try {
@@ -167,11 +163,16 @@ internal constructor(
                                 ) {
                                     flight?.mark(item.fp.hex, "embed.image")
                                     android.util.Log.i("LumaIndex", "EmbedImage invoke ${item.asset.id.value}")
-                                    synchronized(model) { model.embedImage(bytes) }
-                                        .also {
-                                            android.util.Log.i("LumaIndex", "EmbedImage done ${item.asset.id.value} dims=${it.size}")
-                                            flight?.clear()
-                                        }
+                                    val started = System.nanoTime()
+                                    val v = synchronized(model) { model.embedImage(bytes) }
+                                    CpuStages.record(
+                                        "embed.image.invoke",
+                                        System.nanoTime() - started,
+                                    )
+                                    v.also {
+                                        android.util.Log.i("LumaIndex", "EmbedImage done ${item.asset.id.value} dims=${it.size}")
+                                        flight?.clear()
+                                    }
                                 }
                             } catch (t: EmbeddingInvokeTimeout) {
                                 throw CheckpointRequested()
@@ -180,6 +181,7 @@ internal constructor(
                                     throw CheckpointRequested()
                                 throw t
                             }
+                        val appendStart = System.nanoTime()
                         val v =
                             app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims)
                                 .toFloatArray()
@@ -193,6 +195,7 @@ internal constructor(
                         val digest = digestOf { md ->
                             for (x in v) md.update((x * 127f).toInt().toByte())
                         }
+                        CpuStages.record("embed.image.append", System.nanoTime() - appendStart)
                         BulkOutcome.Done(
                             item.fp,
                             NodeOutput(
@@ -202,6 +205,7 @@ internal constructor(
                             ),
                         )
                     }
+                CpuStages.record("embed.image.item", System.nanoTime() - itemStart)
             }
             // WAL before commit: one fsync per batch.
             scope.quantum(
@@ -212,6 +216,30 @@ internal constructor(
             return out
         } finally {
             lease.close()
+        }
+    }
+
+    /**
+     * One bounded Decode-lane quantum for one asset: grid-thumbnail bytes when present, else a
+     * 512-px JPEG re-encode. Issued one item ahead of the invoke ([prefetchEach]) so the read sits
+     * under the vision call instead of in front of it; the bytes and the result are identical
+     * either way.
+     */
+    private suspend fun decodeForEmbedding(scope: QuantumScope, item: ClaimedItem): ByteArray {
+        val started = System.nanoTime()
+        try {
+            return scope.quantum(
+                QuantumSpec.single(
+                    QuantumKind.Decode,
+                    Lane.Decode,
+                    Priors.DECODE,
+                    "decode.embed",
+                )
+            ) {
+                images.encodedForEmbedding(item.asset)
+            }
+        } finally {
+            CpuStages.record("embed.image.decode", System.nanoTime() - started)
         }
     }
 
