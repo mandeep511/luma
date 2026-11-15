@@ -340,65 +340,6 @@ internal constructor(
     }
 }
 
-/** detect.obj: letterbox 640 (decode lane) -> YOLO26n invoke -> boxes blob. */
-class DetectObjectsExecutor(
-    private val images: ImageSource,
-    private val model: ObjectDetector,
-    private val blobs: BlobStore,
-    private val costs: CostModel,
-) : BulkNodeExecutor {
-    override val node: String = AnalysisDag.DETECT_OBJECTS
-
-    override fun predictedNanos(batch: Int): Long =
-        costs.p95("detect.obj.bulk", Priors.DETECT * 2) * batch
-            scope.quantum(
-                QuantumSpec.single(QuantumKind.Commit, Lane.Decode, 3_000_000L, "vec.flush")
-            ) {
-                index.flush()
-            }
-            if (q.yielded) {
-                android.util.Log.i(
-                    "LumaIndex",
-                    "EmbedImage yielded after ${out.size}/${items.size} items; " +
-                        "${items.size - out.size} stay pending",
-                )
-            }
-            return out
-        } finally {
-            lease.close()
-        }
-    }
-
-    private suspend fun computeProbe(scope: QuantumScope): FloatArray {
-        // A gate heuristic (is this photo a screenshot/document?), not a ranked query. It runs on
-        // the index engine's text stage so a batch never pays a role switch per photo; its cosine is
-        // compared with a fixed threshold below, never used to order results.
-        val raw =
-            scope.quantum(
-                QuantumSpec(
-                    QuantumKind.Invoke,
-                    textLanes(),
-                    "embed.text",
-                    costKey = "embed.text",
-                )
-            ) {
-                model.embedText(
-                    EmbeddingGemmaSlot.DOCUMENT_PREFIX + TEXT_PROBE,
-                    EmbeddingRole.Index,
-                )
-            }
-        return app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims).toFloatArray()
-    }
-
-    private companion object {
-        const val TEXT_PROBE = "a screenshot or document with lots of text"
-        /** Gate for OCR (section 3.1 "texty?"); tune on the eval set. */
-        const val TEXT_PROBE_THRESHOLD = 0.32f
-
-        /** A paused (accelerator-lost) space is re-checked at this cadence, not on every claim. */
-        const val SPACE_PAUSED_BACKOFF_MILLIS = 30_000L
-    }
-}
 
 /** detect.obj: letterbox 640 (decode lane) -> YOLO26n invoke -> boxes blob. */
 class DetectObjectsExecutor(

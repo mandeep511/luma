@@ -139,6 +139,7 @@ class EmbeddingConfigTest {
                     )
                 },
             runtimeNpuProbe = null,
+            qualifications = app.luma.core.ml.AllQualified,
             log = {},
         )
 

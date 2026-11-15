@@ -108,5 +108,7 @@ internal fun gpuCapableResolver(): EmbeddingBackendResolver =
                 )
             },
         runtimeNpuProbe = null,
+        // Merged qualification contract: Auto uses an accelerator only after a parity pass.
+        qualifications = app.luma.core.ml.AllQualified,
         log = {},
     )

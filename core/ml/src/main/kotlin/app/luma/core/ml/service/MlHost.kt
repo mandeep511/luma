@@ -1249,6 +1249,8 @@ class MlHost private constructor(private val context: Context) {
         if (sorted.isEmpty()) return 0
         val rank = kotlin.math.ceil(fraction * sorted.size).toInt() - 1
         return sorted[rank.coerceIn(0, sorted.size - 1)]
+    }
+
     /** `text`/`vision` extra for the engine-shape override; null when absent or unknown. */
     private fun resolveBackendExtra(intent: Intent, key: String): ResolvedBackend? {
         val raw = intent.getStringExtra(key) ?: return null

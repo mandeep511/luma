@@ -291,11 +291,10 @@ class SearchEngine(
         coarse: Boolean,
         limit: Int = SEMANTIC_LIMIT,
     ): Pair<List<SearchHit>, SearchUnavailable?> {
-        if (!ml.semanticSearchEnabled())
-            return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
         // The one non-negotiable: never rank while the corpus is being rebuilt, and never mix two
         // spaces. Exact/OCR/metadata hits are already on screen; the status line reports
-        // "rebuilding" instead of an empty result that looks like "no match".
+        // "rebuilding" instead of an empty result that looks like "no match". This fail-closed
+        // space check comes before consent so a damaged record is never reported as "not started".
         val space = ml.semanticSpace()
         // Only an unknown/unreadable space refuses. `Rebuilding` and `Paused` rank against the
         // *active* space: its rows are complete and untouched, and the query encoder follows that
@@ -308,6 +307,8 @@ class SearchEngine(
             spaceToken = space.token
             synchronized(queryVectors) { queryVectors.clear() }
         }
+        if (!ml.semanticSearchEnabled())
+            return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
         // A text query must never hold the result surface hostage to a busy embedding runtime.
         // Exact/OCR/metadata hits are already on screen from the coarse phase; the final phase
         // either lands inside the deadline or says honestly that visual refinement was skipped.
@@ -349,11 +350,6 @@ class SearchEngine(
     }
 
     /**
-     * Gate the semantic phase on encoder residency. Returns null when the query may encode inside
-     * the deadline, or the honest transient reason when it may not.
-     *
-
-    /**
      * Keep the current query subscribed to its detached preparation. Preparing is an intermediate
      * result; completion refines the same query once, without requiring another keystroke. The
      * caller owns only this wait, never the application-scoped model load.
@@ -383,16 +379,18 @@ class SearchEngine(
     private suspend fun prepareText(plan: SearchPlan): SearchUnavailable? {
         val text = plan.semanticText ?: return null
         if (cachedQuery(text) != null) return null
-        // Missing can mean the binder/service has not published its first residency yet. Only a
-        // positively hot encoder may enter the encode deadline; startup/load stays detached.
-        // A truly missing pack or restart returns its own completed unavailable result below.
-        if (ml.textEncoderState() == TextEncoderState.Ready) return null
+        // Only a positively *loading* encoder gets the bounded preparation wait. Missing means the
+        // encode itself pays the load (or reports its own unavailable reason): waiting would put
+        // service startup and a cold load back inside the encode deadline.
+        if (ml.textEncoderState() != TextEncoderState.Preparing) return null
         // Both are idempotent and detached: the focus/press-down hint, and this query's own encode
         // (which is also what makes a build with anticipation hints switched off converge).
         ml.warmTextEncoder()
-        // Awaiting a detached Deferred does not cancel its application-scoped load when this
-        // caller times out. Its failure is a completed result, not more preparation to poll.
-        return when (val result = withTimeoutOrNull(PREPARE_WAIT_MS) { warmDetached(text).await() }) {
+        // Awaiting a detached Deferred returns a completed failure immediately and does not cancel
+        // the application-scoped load when this caller times out.
+        return when (
+            val result = withTimeoutOrNull(PREPARE_WAIT_MS) { warmDetached(text).await() }
+        ) {
             is Embedding.Ok -> null
             is Embedding.Unavailable -> result.reason
             null -> SearchUnavailable.Preparing

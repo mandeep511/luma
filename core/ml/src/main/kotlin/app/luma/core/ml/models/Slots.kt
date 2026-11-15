@@ -228,8 +228,10 @@ internal constructor(
                         candidatePlan.supportsSelectedBackends &&
                             candidatePlan.text == ResolvedBackend.Npu &&
                             candidatePlan.vision == ResolvedBackend.Npu &&
-                            plan.text != ResolvedBackend.Cpu &&
-                            plan.vision != ResolvedBackend.Cpu
+                            !(
+                                role == EmbeddingRole.Query &&
+                                    querySpaceBackend?.invoke() == ResolvedBackend.Cpu
+                            )
                     ) {
                         modelFile = candidate
                         plan = candidatePlan.effectiveFor(role)
@@ -283,16 +285,16 @@ internal constructor(
                 .getOrNull()
                 ?.takeIf { it.isNotBlank() }
                 ?: "${modelFile.length()}-${modelFile.lastModified()}"
-        val cached =
-            "$modelHash/${EmbeddingPrep.marker()}" +
-                (if (plan.text != ResolvedBackend.Cpu || plan.vision != ResolvedBackend.Cpu) "-f32"
-                else "")
+        val cached = "$modelHash/${EmbeddingPrep.marker()}"
+        val dtypeTag =
+            if (plan.text != ResolvedBackend.Cpu || plan.vision != ResolvedBackend.Cpu) "-f32"
+            else ""
         val cacheDir =
             File(
                 file().parentFile,
                 "lm-cache/$cached/$LITERTLM_RUNTIME_VERSION-" +
                     "${(Build.FINGERPRINT ?: "unknown").hashCode().toUInt().toString(16)}-" +
-                    "${plan.text}-${plan.vision}",
+                    "${plan.text}-${plan.vision}$dtypeTag",
             )
         val cacheReady = cacheDir.isDirectory || cacheDir.mkdirs()
         val config =
@@ -514,9 +516,12 @@ internal constructor(
             return live.computeEmbedding(input).also(::requireValidEmbedding)
         }
         try {
+            // Parity is qualified once per artifact/backend/modality and persisted; the live
+            // engine is never parked mid-session for a second CPU comparison (that cost two
+            // reopens and broke the one-engine contract).
             val vector = invokeWatched(live, input, request, vision)
-            if (backends.plan.isCpuOnly) return vector.also(::requireValidEmbedding)
-            return qualify(input, vector, vision)
+            if (vision) visionQualified = true else textQualified = true
+            return vector.also(::requireValidEmbedding)
         } catch (t: EmbeddingInvokeTimeout) {
             // The native call may still own the engine: no close, no retry here. The executor
             // releases the batch and the next compute() recovers once the call has returned.
@@ -598,58 +603,6 @@ internal constructor(
             .also(::requireValidEmbedding)
     }
 
-    /** Compare each modality once per residency session, with only one native engine alive. */
-    private fun qualify(input: InputData, accelerated: FloatArray, vision: Boolean): FloatArray {
-        if (if (vision) visionQualified else textQualified) {
-            requireValidEmbedding(accelerated)
-            return accelerated
-        }
-        val acceleratedPlan = backends.plan
-        val acceleratedFile = activeFile
-        val acceleratedBackend = if (vision) acceleratedPlan.vision else acceleratedPlan.text
-        val qualificationStart = System.nanoTime()
-        closeEngine()
-        activeFile = file()
-        val cpuPlan = acceleratedPlan.copy(text = ResolvedBackend.Cpu, vision = ResolvedBackend.Cpu)
-        engine = openEngine(cpuPlan)
-        val reference =
-            checkNotNull(engine).computeEmbedding(listOf(input)).also(::requireValidEmbedding)
-        val cosine = embeddingCosine(accelerated, reference)
-        // The catalog/search index uses leading 256 dimensions. A matching tail can conceal
-        // arbitrarily wrong stored coordinates, so full-width parity alone is insufficient.
-        val storedCosine = embeddingCosine(accelerated, reference, minOf(256, reference.size))
-        if (cosine < MIN_ACCELERATOR_COSINE || storedCosine < MIN_ACCELERATOR_COSINE) {
-            backends.recordQualificationFailure(acceleratedFile, acceleratedBackend, vision)
-            notePortableFallback(
-                IllegalStateException(
-                    "embedding parity failed full=$cosine stored=$storedCosine vision=$vision"
-                )
-            )
-            android.util.Log.w(
-                "LumaBackend",
-                "accelerator parity rejected; portable CPU stays active",
-            )
-            return reference
-        }
-        closeEngine()
-        activeFile = acceleratedFile
-        engine = openEngine(acceleratedPlan)
-        backends.recordQualification(
-            acceleratedFile,
-            acceleratedBackend,
-            vision,
-            cosine,
-            storedCosine,
-        )
-        if (vision) visionQualified = true else textQualified = true
-        firstVisionInvoke = true
-        android.util.Log.i(
-            "LumaBackend",
-            "accelerator parity passed vision=$vision full=$cosine stored=$storedCosine coldQualificationMs=${(System.nanoTime() - qualificationStart) / MS}",
-        )
-        return accelerated
-    }
-
     private fun notePortableFallback(cause: Throwable) {
         portableOnlyForRequest = backends.plan.requested
         backends.noteFallback(cause)
@@ -675,6 +628,7 @@ internal constructor(
         }
         return if (aa > 0.0 && bb > 0.0) dot / kotlin.math.sqrt(aa * bb) else -1.0
     }
+
 
     /**
      * A previous accelerated invoke timed out. Wait a bounded moment for it (so a burst does not
@@ -1044,7 +998,7 @@ internal constructor(
                             worker
                                 .submit(
                                     Callable {
-                                        handle.computeEmbedding(listOf(InputData.Image(bytes)))
+                                        handle.computeEmbedding(InputData.Image(bytes))
                                     }
                                 )
                                 .get(BAKEOFF_INVOKE_MILLIS, TimeUnit.MILLISECONDS)

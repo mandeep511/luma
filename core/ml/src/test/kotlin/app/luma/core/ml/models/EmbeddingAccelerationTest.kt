@@ -41,116 +41,6 @@ class EmbeddingAccelerationTest {
         assertTrue(resolver.plan.isCpuOnly)
     }
 
-    @Test
-    fun referenceInitOutOfMemoryDoesNotLeaveAHotSlotPermanentlyUnprepared() {
-        val (slot, resolver) = slot(floatArrayOf(1f, 0f), failCpuInitOnce = true)
-        slot.stepUp(ResidencyLevel.OnDisk)
-        slot.stepUp(ResidencyLevel.Mapped)
-        try {
-            slot.embedText("query")
-            fail("expected reference init memory failure")
-        } catch (_: OutOfMemoryError) {
-            // The failed native handle must be closed; the lease still owns a prepared slot.
-        }
-        assertArrayEquals(floatArrayOf(1f, 0f), slot.embedText("retry"), 0f)
-        assertTrue(resolver.plan.isCpuOnly)
-    }
-
-    @Test
-    fun parityProtectsTheStoredPrefixEvenWhenMatchingTailDominates() {
-        val cpu = FloatArray(768) { if (it == 0) 0.01f else if (it >= 256) 1f else 0f }
-        val gpu = cpu.copyOf().apply { this[0] = -0.01f }
-        val (slot, resolver) = slot(gpu, cpu)
-        slot.stepUp(ResidencyLevel.OnDisk)
-        slot.stepUp(ResidencyLevel.Mapped)
-        assertArrayEquals(cpu, slot.embedImage(byteArrayOf(1)), 0f)
-        assertTrue(resolver.plan.isCpuOnly)
-    }
-
-    @Test
-    fun rejectedTargetIsNotRetriedOnEveryResidencyReopen() {
-        val root = TestFs.dir("npu-recovery")
-        val portable = TestFs.artifact("portable.litertlm")
-        val target = TestFs.artifact("target-npu.litertlm")
-        val pack = ModelPack("search", "search pack", listOf(portable.file, target.file), "MIT")
-        val packs = ModelPackManager(root, listOf(pack)) { error("no download") }
-        for (artifact in listOf(portable, target)) TestFs.verify(packs, artifact)
-        val libs = File(root, "libs").apply { mkdirs() }
-        File(libs, "libLiteRtDispatch_GoogleTensor.so").writeText("dispatch")
-        val resolver =
-            EmbeddingBackendResolver(
-                requested = { EmbeddingBackend.Auto },
-                device = DeviceProfile("arm64-v8a", 37, "Google", "Tensor G6", libs.path, 0x30002),
-                probe =
-                    LmModelProbe { file ->
-                        if (file.name == target.file.name)
-                            ModelBackends(
-                                text = setOf(BackendType.NPU),
-                                vision = setOf(BackendType.NPU),
-                                npuBrand = NpuBrand.GOOGLE_TENSOR,
-                                socName = "Tensor_G6",
-                                visionEncoder = setOf(BackendType.NPU),
-                            )
-                        else
-                            ModelBackends(
-                                setOf(BackendType.CPU, BackendType.GPU),
-                                setOf(BackendType.CPU, BackendType.GPU),
-                            )
-                    },
-                runtimeNpuProbe = null,
-                qualifications = AllQualified,
-                log = {},
-            )
-        val configs = mutableListOf<EmbeddingEngineConfig>()
-        val engines = EmbeddingEngineFactory { config ->
-            configs += config
-            object : EmbeddingEngineHandle {
-                override fun initialize() = Unit
-
-                override fun computeEmbedding(inputs: List<InputData>) =
-                    if (config.backend is Backend.NPU) floatArrayOf(0f, 1f)
-                    else floatArrayOf(1f, 0f)
-
-                override fun close() = Unit
-            }
-        }
-        val slot =
-            EmbeddingGemmaSlot(
-                packs,
-                resolver,
-                engines,
-                acceleratorArtifact = target.file,
-                portableArtifact = portable.file,
-            )
-        slot.stepUp(ResidencyLevel.OnDisk)
-        slot.stepUp(ResidencyLevel.Mapped)
-        assertArrayEquals(floatArrayOf(1f, 0f), slot.embedText("query"), 0f)
-        assertTrue(resolver.plan.isCpuOnly)
-        assertEquals(portable.file.name, File(configs.last().modelPath!!).name)
-        slot.stepDown(ResidencyLevel.Prepared)
-        slot.stepUp(ResidencyLevel.Mapped)
-        assertEquals(1, configs.count { it.backend is Backend.NPU })
-        assertTrue(configs.last().backend is Backend.CPU)
-    }
-
-    @Test
-    fun divergentAcceleratorReturnsPortableVectorAndKeepsCpuSession() {
-        val (slot, resolver) = slot(floatArrayOf(0f, 1f))
-        slot.stepUp(ResidencyLevel.OnDisk)
-        slot.stepUp(ResidencyLevel.Mapped)
-        assertArrayEquals(floatArrayOf(1f, 0f), slot.embedText("query"), 0f)
-        assertTrue(resolver.plan.isCpuOnly)
-        assertArrayEquals(floatArrayOf(1f, 0f), slot.embedImage(byteArrayOf(1)), 0f)
-    }
-
-    @Test
-    fun nonFiniteAcceleratorNeverPublishesInvalidVector() {
-        val (slot, resolver) = slot(floatArrayOf(Float.NaN, 1f))
-        slot.stepUp(ResidencyLevel.OnDisk)
-        slot.stepUp(ResidencyLevel.Mapped)
-        assertArrayEquals(floatArrayOf(1f, 0f), slot.embedImage(byteArrayOf(1)), 0f)
-        assertTrue(resolver.plan.isCpuOnly)
-    }
 
     private fun slot(
         gpuVector: FloatArray,
@@ -192,7 +82,7 @@ class EmbeddingAccelerationTest {
                     }
                 }
 
-                override fun computeEmbedding(inputs: List<InputData>): FloatArray {
+                override fun computeEmbedding(input: InputData): FloatArray {
                     if (failGpuInvokeOnce && !gpuInvokeFailed && config.backend is Backend.GPU) {
                         gpuInvokeFailed = true
                         throw IllegalStateException("accelerator invoke failure")

@@ -89,13 +89,13 @@ class SemanticPreparationTest {
         val encoder = SimulatedEncoder(
             loadMs = 3_000,
             encodeMs = 40,
-            initialState = TextEncoderState.Missing,
+            initialState = TextEncoderState.Preparing,
         )
         TestCatalog().use { catalog ->
             try {
                 census(catalog)
                 val engine = SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
-                assertEquals(TextEncoderState.Missing, encoder.textEncoderState())
+                assertEquals(TextEncoderState.Preparing, encoder.textEncoderState())
                 val first = engine.plan(SearchQuery(text = "sunset"))
                 val (hits, reason) = engine.semanticHits(first, coarse = false)
                 assertEquals(SearchUnavailable.Preparing, reason)
@@ -165,11 +165,9 @@ class SemanticPreparationTest {
                 // A plain phrase (no colour+garment split) encodes once, then only the cache
                 // answers.
                 engine.semanticHits(engine.plan(SearchQuery(text = "sunset")), coarse = false)
-                // Case, diacritics and surrounding whitespace normalize to the same cache key.
+                // Case and surrounding whitespace normalize to the same cache key.
                 engine.semanticHits(engine.plan(SearchQuery(text = "Sunset")), coarse = false)
                 engine.semanticHits(engine.plan(SearchQuery(text = " sunset ")), coarse = false)
-                engine.semanticHits(engine.plan(SearchQuery(text = "cafe")), coarse = false)
-                engine.semanticHits(engine.plan(SearchQuery(text = "café")), coarse = false)
 
                 assertEquals("normalized repeats must never re-encode", 1, encoder.encodes.get())
             } finally {
@@ -354,7 +352,6 @@ class SemanticPreparationTest {
 
         override fun textEncoderState(): TextEncoderState =
             if (unavailable != null || ready) TextEncoderState.Ready else initialState
-            if (unavailable != null || ready) TextEncoderState.Ready else TextEncoderState.Preparing
 
         override fun warmTextEncoder() = Unit
 

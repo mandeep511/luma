@@ -612,12 +612,10 @@ internal constructor(
         }
         // While the encoder is loading or failed, reformulations would only queue more encoder work
         // for a list that already says why; wait for the next query instead.
-        if (
-            unavailable == SearchUnavailable.Preparing ||
-                unavailable == SearchUnavailable.RuntimeError ||
-                unavailable == SearchUnavailable.TimedOut
-        )
-            return
+        // Only a successful semantic phase can judge another wording. Every unavailable reason
+        // (preparing, contention, error, missing/unsupported, rebuild, timeout) means more encoder
+        // work would queue against a runtime that cannot answer it.
+        if (unavailable != null) return
         withTimeoutOrNull(REFORMULATE_BOUND_MS) { reformulate(q) }
     }
 

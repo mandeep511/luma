@@ -13,6 +13,8 @@ import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
+import java.io.File
+
 internal val Project.libs: VersionCatalog
     get() = extensions.getByType<VersionCatalogsExtension>().named("libs")
 
@@ -71,7 +73,15 @@ internal fun Project.addUnitTestDependencies() {
  */
 internal fun Project.configureTestTempDir() {
     tasks.withType<Test>().configureEach {
-        val tmp = layout.buildDirectory.dir("test-tmp/$name").get().asFile
+        // Short and per-module on purpose: Robolectric appends a ~100-char sandbox and a databases
+        // path, and a module build dir pushes the total past Windows' 260-char MAX_PATH (SQLite
+        // error 14). The tag must be unique per module: a shared `lt/<task>` root let one module's
+        // doFirst delete another module's live fixtures while tests ran in parallel.
+        val tag =
+            project.path.hashCode().toUInt().toString(16).takeLast(4) +
+                if (name.contains("Release")) "r" else "d"
+        val root = System.getenv("LOCALAPPDATA") ?: System.getProperty("java.io.tmpdir")
+        val tmp = File(root, "lt/$tag")
         doFirst {
             tmp.deleteRecursively()
             tmp.mkdirs()
