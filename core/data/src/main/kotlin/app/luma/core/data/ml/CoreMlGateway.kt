@@ -9,7 +9,6 @@ import app.luma.core.ml.api.BulkPlan
 import app.luma.core.ml.api.DetectKind
 import app.luma.core.ml.api.Hint
 import app.luma.core.ml.api.HintLease
-import app.luma.core.ml.api.ImageVectorPage
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
@@ -21,6 +20,9 @@ import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.models.SlotIds
+import app.luma.core.ml.space.FileSpaceJournal
+import app.luma.core.ml.space.SpaceState
+import app.luma.core.ml.space.VectorSpaceStore
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
@@ -74,6 +76,18 @@ open class CoreMlGateway(
     private val searchWarmLock = Any()
     private var searchWarm: HintLease? = null
     private var searchWarmUntilNanos = 0L
+
+    /**
+     * The space publication record, written by the `:ml` process under `noBackupFilesDir`. Both
+     * processes share the file, so the catalog side reads the same durable boundary instead of
+     * carrying a second copy of "which space is live". Reads are cached for one second: a query
+     * asks on every semantic phase, and the record changes at most a few times per migration.
+     */
+    private val spaceJournal = FileSpaceJournal.under(context.noBackupFilesDir)
+
+    @Volatile private var cachedSpace: SemanticSpace = SemanticSpace.Unknown
+
+    @Volatile private var cachedSpaceAtNanos: Long = Long.MIN_VALUE
 
     init {
         scope.launch {
@@ -154,7 +168,11 @@ open class CoreMlGateway(
     override suspend fun embedText(text: String, supersede: String?): Embedding =
         if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
             Embedding.Unavailable(SearchUnavailable.ModelMissing)
-        else
+        else if (semanticSpace().state != SemanticSpaceState.Active) {
+            // Never pay an engine open for a query that cannot be ranked (a migration is draining or
+            // the accelerator-backed space is paused). Lexical results are unaffected.
+            Embedding.Unavailable(SearchUnavailable.Rebuilding)
+        } else
             when (
                 val r =
                     ml.run(
@@ -170,6 +188,7 @@ open class CoreMlGateway(
                             UnavailableReason.Restarting,
                             UnavailableReason.Superseded,
                             UnavailableReason.Throttled -> SearchUnavailable.RuntimeBusy
+                            UnavailableReason.Rebuilding -> SearchUnavailable.Rebuilding
                             UnavailableReason.DeviceUnsupported ->
                                 SearchUnavailable.DeviceUnsupported
                             UnavailableReason.Disabled -> SearchUnavailable.IndexNotStarted
@@ -198,6 +217,8 @@ open class CoreMlGateway(
     override fun warmTextEncoder() {
         if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
             return
+        // A warm that opens an engine the query cannot use is a 24 s GPU open for nothing.
+        if (semanticSpace().state != SemanticSpaceState.Active) return
         synchronized(searchWarmLock) {
             val now = System.nanoTime()
             val live = searchWarm
@@ -231,11 +252,55 @@ open class CoreMlGateway(
     }
 
     /**
+     * The durable space publication record. Fail closed: an unreadable record is [Rebuilding], never
+     * "active with an unknown space" — that would let a query rank against whatever is warm.
+     */
+    override fun semanticSpace(): SemanticSpace {
+        val now = System.nanoTime()
+        if (now - cachedSpaceAtNanos < SPACE_CACHE_NANOS) return cachedSpace
+        val next =
+            try {
+                val record = spaceJournal.read()
+                if (record == null) {
+                    // No record yet (fresh install, or a runtime that predates the space model).
+                    SemanticSpace.Unknown
+                } else {
+                    SemanticSpace(
+                        state =
+                            if (record.state == SpaceState.Active) SemanticSpaceState.Active
+                            else SemanticSpaceState.Rebuilding,
+                        storeId = VectorSpaceStore.id(record.writeSpace),
+                        token = "${record.state}|${record.active.marker()}|" +
+                            record.writeSpace.marker(),
+                    )
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("LumaSpace", "space record unreadable; refusing semantics", t)
+                SemanticSpace(SemanticSpaceState.Rebuilding, null, "unreadable")
+            }
+        cachedSpace = next
+        cachedSpaceAtNanos = now
+        return next
+    }
+
+    override fun semanticSpaceUpdates(): Flow<SemanticSpace> =
+        kotlinx.coroutines.flow
+            .flow {
+                while (true) {
+                    emit(semanticSpace())
+                    kotlinx.coroutines.delay(SPACE_POLL_MILLIS)
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
+    /**
      * One photo, one Visual item, viewport (C1) origin. Consent and verified model presence are
      * checked first; the faces switch is deliberately not consulted, so whole-image understanding
      * stays independent of People. [UnderstandImageResult.Accepted] is a queue fact only.
      */
     override suspend fun understandImage(mediaId: MediaId): UnderstandImageResult {
+
         // Authoritative read: the UI cache may still hold the value from before a Settings change.
         if (!settings.read(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled))
             return UnderstandImageResult.ConsentOff
@@ -277,11 +342,14 @@ open class CoreMlGateway(
                 if (identity == null) false
                 else {
                     val row = dao.byId(mediaId.value)
+                    // The identity is written with the space's store id, so a vector from a space
+                    // that is no longer active does not count as "indexed" for this photo.
+                    val storeId = semanticSpace().storeId ?: app.luma.core.ml.api.ImageVectorPage.MODEL
                     row != null &&
                         row.accessible == 1 &&
                         row.hidden == 0 &&
                         row.kind == 0 &&
-                        identity == "${ImageVectorPage.MODEL}:${row.revision}"
+                        identity == "$storeId:${row.revision}"
                 }
             }
             .distinctUntilChanged()
@@ -511,6 +579,7 @@ open class CoreMlGateway(
                 UnavailableReason.Throttled -> SubjectCutoutFailure.Throttled
                 UnavailableReason.Superseded -> SubjectCutoutFailure.Cancelled
                 UnavailableReason.NotIndexed -> SubjectCutoutFailure.SessionLost
+                UnavailableReason.Rebuilding -> SubjectCutoutFailure.RuntimeUnavailable
             }
         )
 
@@ -595,8 +664,9 @@ open class CoreMlGateway(
                                         )
                                             break
                                         if (
-                                            page.model ==
-                                                app.luma.core.ml.api.ImageVectorPage.MODEL &&
+                                            app.luma.core.ml.api.ImageVectorPage.isSupportedStoreId(
+                                                page.model
+                                            ) &&
                                                 page.records.isNotEmpty()
                                         )
                                             emit(
@@ -819,6 +889,10 @@ open class CoreMlGateway(
     private companion object {
         const val DIMS = 256
         const val MODEL_TEXT = app.luma.core.ml.api.ImageVectorPage.MODEL
+
+        /** The publication record is a small file; one second is far below any human-relevant lag. */
+        const val SPACE_CACHE_NANOS = 1_000_000_000L
+        const val SPACE_POLL_MILLIS = 2_000L
 
         /**
          * A whole-library plan is ~45 paced binder pages; never let one slow plan stall the chain.

@@ -457,6 +457,62 @@ Why not the alternatives:
 - **Progressive results:** the API streams stage A → B → C results as successive `Partial` emissions. A preview grid can paint from stage B within one frame and then settle quietly. Following the spec, tiles under the finger are never reordered after interaction has started.
 - **Faces:** a separate space with an online nearest-centroid assignment (C1/C3) that honours cannot-link constraints. A full constrained re-cluster (HDBSCAN / Chinese-whispers class) runs in C4 and is shown as a *staged* proposal, never a silent reshuffle.
 
+### 6.4 Space identity, roles and migration (15 November 2026)
+
+A vector is only meaningful with its producer. `VectorSpace` (`core/ml-scheduler/.../space/VectorSpace.kt`)
+records `producer | backend | model | prep | dims`; the same map with a different backend or prep
+budget is a different space. On device, CPU↔GPU is deterministic drift (zero sign flips, L2 norm
+exactly 1.000000) and **mixing spaces moves top-k boundary results at rank 6–7 without an error**.
+
+Wiring:
+
+| Concern | Where |
+|---|---|
+| Identity type, record, transitions, guard, journal | `app.luma.core.ml.space` (`VectorSpace.kt`, `SpaceGate.kt`, `SpaceJournal.kt`, `VectorSpaceStore.kt`) |
+| Durable record | `<noBackupFilesDir>/space/space.txt`, atomic temp+fsync+rename, read by **both** processes |
+| Index header | `<index dir>/space.marker`, written before the first row; a mismatched append throws `MixedSpaceException` |
+| Executors | `EmbedImageExecutor` (index role, vision-only engine) and `AndroidTaskExecutor` (query role, text-only engine) |
+| Catalog | `media_vectors.model` is the space's store id; the adopted CPU space keeps the legacy id `embeddinggemma2-e301f74d-256`, every other space is `…@<marker>` |
+
+**Role split.** `EmbeddingGemmaSlot` parks the live engine and reopens it under the other role: Index
+is `text=Cpu, vision=<accel>` (~0.88 GiB), Query is `text=<accel>, vision=Cpu`. A switch never closes
+an engine with a native invoke in flight (the `abandoned`/`releasePending` machinery waits first) and
+never opens two engines (the handle is closed before the replacement is created). Indexing also runs
+one text probe per process in the Index role, which is why the probe does not switch engines.
+
+**Refusals.** Semantic ranking is allowed only when the record is `Active` *and* the active space
+equals the space the query vector belongs to. A CPU text vector under a GPU corpus, a region query
+whose vision is pinned to CPU, or a `Rebuilding`/`Paused` record all return
+`UnavailableReason.Rebuilding`, which the catalog maps to `SearchUnavailable.Rebuilding` — the UI
+says "rebuilding", never "no results". Lexical, file-name and OCR search ignore this record.
+
+**Migration.** `SPACE_MIGRATE` (debug) persists `Rebuilding` + target *before* the index header is
+re-tagged, then bumps the semantic node key (the space marker is part of `versionOf`) so the ledger
+re-seeds every asset under the new key. The re-seed is the ledger's own (`WorkLedger.reseedRoots`,
+asset-ordered, bounded pages), so the drain starts even if no app-issued plan arrives. Batches drain in
+ledger order; the migration cursor advances only after the batch's vectors and ledger row are durable
+(`MlRuntime.onBulkCommitted`), so a crash replays one batch instead of skipping it and a re-embedded
+asset tombstones its previous row instead of duplicating. Rows are written to the catalog tagged with
+the target store id but **inactive**, so the old space stays complete and searchable-on-rollback;
+`SPACE_COMPLETE` flips the active store id in one write and the catalog activates it. `SPACE_UNDO`
+returns to the old space; `SPACE_DROP_OLD` (`FlatVectorIndex.deleteInactive()`) is the separate,
+explicit drop of the old rows.
+
+One honest cost: the image node's output digest changes with its vectors, so downstream nodes keyed on
+it (OCR, objects) are re-seeded too. Their work is idempotent and unchanged in content, but it is
+recomputed once per space migration and must be counted in the drain estimate.
+
+**Accelerator loss.** If the index backend disappears (invoke watchdog, init failure, fallback), the
+slot reports the role that owned it, the host persists `Paused`, and indexing stops: no CPU reopen
+appends to the same space. Resume happens only after a fresh probe shows the same backend available.
+
+**Prep budgets are part of the identity:** `maxInputLength=128`, `visionTokensPerImage=70`,
+`activationDataType=null`, marker `prep-v2-txt128-img70`, which is also in the LiteRT-LM compiled
+cache path. Changing either budget changes the marker, the node key and the space — never a silent
+reuse of old kernels or old vectors.
+
+*Device status: unbuilt/unmeasured on this branch. Gradle and the phone are owned by another agent.*
+
 ---
 
 ## 7. Observability

@@ -171,6 +171,9 @@ interface SearchDao {
     @Query("SELECT * FROM vector_spaces WHERE space = :space AND active = 1 LIMIT 1")
     suspend fun activeSpace(space: String): VectorSpaceEntity?
 
+    @Query("SELECT * FROM vector_spaces WHERE space = :space AND model = :model LIMIT 1")
+    suspend fun spaceRow(space: String, model: String): VectorSpaceEntity?
+
     @Upsert suspend fun upsertSpace(row: VectorSpaceEntity)
 
     @Query("UPDATE vector_spaces SET active = 0 WHERE space = :space AND model != :model")
@@ -191,8 +194,8 @@ interface SearchDao {
         limit: Int,
     ): List<VectorRow>
 
-    @Query("SELECT media_id, seq, bits, quant FROM media_vectors WHERE media_id = :mediaId")
-    suspend fun vectorOf(mediaId: Long): VectorRow?
+    @Query("SELECT media_id, seq, bits, quant FROM media_vectors WHERE media_id = :mediaId AND model = :model")
+    suspend fun vectorOf(mediaId: Long, model: String): VectorRow?
 
     /** Only exact current image identities are eligible; legacy rows require reindexing. */
     @Query("""
@@ -226,8 +229,12 @@ interface SearchDao {
 
     @Upsert suspend fun upsertVectors(rows: List<MediaVectorEntity>)
 
+    /** Explicit rollback cleanup only; returns the number of dropped rows. */
     @Query("DELETE FROM media_vectors WHERE space = :space AND model != :model")
-    suspend fun deleteOtherModelVectors(space: String, model: String)
+    suspend fun deleteOtherModelVectors(space: String, model: String): Int
+
+    @Query("DELETE FROM vector_spaces WHERE space = :space AND model != :model")
+    suspend fun deleteOtherModelSpaces(space: String, model: String): Int
 
     @Query("SELECT COUNT(*) FROM media_vectors") fun observeVectorCount(): Flow<Int>
 

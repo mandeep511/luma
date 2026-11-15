@@ -5,10 +5,12 @@ import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.EmbeddingInvokeTimeout
 import app.luma.core.ml.models.EmbeddingModel
+import app.luma.core.ml.models.EmbeddingRole
 import app.luma.core.ml.models.FaceEmbedder
 import app.luma.core.ml.models.ObjectDetector
 import app.luma.core.ml.models.ResolvedBackend
 import app.luma.core.ml.models.SlotIds
+import app.luma.core.ml.models.spaceFor
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.BulkNodeExecutor
 import app.luma.core.ml.scheduler.BulkOutcome
@@ -23,6 +25,10 @@ import app.luma.core.ml.scheduler.QuantumKind
 import app.luma.core.ml.scheduler.QuantumScope
 import app.luma.core.ml.scheduler.QuantumSpec
 import app.luma.core.ml.scheduler.SkipReasons
+import app.luma.core.ml.space.MixedSpaceException
+import app.luma.core.ml.space.SpaceGate
+import app.luma.core.ml.space.SpacePausedException
+import app.luma.core.ml.space.SpaceState
 import app.luma.core.ml.vector.VectorIndex
 import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
@@ -68,6 +74,8 @@ internal constructor(
     private val costs: CostModel,
     private val flight: app.luma.core.ml.service.FlightRecorder?,
     private val backends: EmbeddingBackendResolver,
+    /** Space identity + guards; null only in tests that exercise the executor without a corpus. */
+    private val space: SpaceGate? = null,
 ) : BulkNodeExecutor {
     override val node: String = AnalysisDag.EMBED_IMAGE
 
@@ -116,6 +124,14 @@ internal constructor(
     override fun predictedNanos(batch: Int): Long = itemNanos() * batch
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
+        // A paused space claims nothing: release the batch, wait, and let the loop retry later. The
+        // rows stay Queued (no attempt is burned) and nothing is appended on another backend.
+        if (space?.state() == SpaceState.Paused) {
+            kotlinx.coroutines.delay(SPACE_PAUSED_BACKOFF_MILLIS)
+            throw CheckpointRequested()
+        }
+        // Role first: the residency open must build a vision-only engine, not a both-encoder one.
+        model.requestRole(EmbeddingRole.Index)
         android.util.Log.i("LumaIndex", "EmbedImage.run items=${items.size}")
         val lease =
             scope.acquire(SlotIds.Semantic)
@@ -166,10 +182,19 @@ internal constructor(
                                     )
                                 ) {
                                     flight?.mark(item.fp.hex, "embed.image")
-                                    android.util.Log.i("LumaIndex", "EmbedImage invoke ${item.asset.id.value}")
-                                    synchronized(model) { model.embedImage(bytes) }
+                                    android.util.Log.i(
+                                        "LumaIndex",
+                                        "EmbedImage invoke ${item.asset.id.value}",
+                                    )
+                                    synchronized(model) {
+                                        model.embedImage(bytes, EmbeddingRole.Index)
+                                    }
                                         .also {
-                                            android.util.Log.i("LumaIndex", "EmbedImage done ${item.asset.id.value} dims=${it.size}")
+                                            android.util.Log.i(
+                                                "LumaIndex",
+                                                "EmbedImage done ${item.asset.id.value} " +
+                                                    "dims=${it.size}",
+                                            )
                                             flight?.clear()
                                         }
                                 }
@@ -183,7 +208,43 @@ internal constructor(
                         val v =
                             app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims)
                                 .toFloatArray()
-                        val seq = index.append(item.assetIds, v)
+                        // Recompute the space *after* the invoke: a mid-batch accelerator fallback
+                        // changes the live plan, and a CPU vector must never be tagged with the
+                        // GPU space it was promised for.
+                        val produced =
+                            try {
+                                space?.let { gate ->
+                                    backends.plan
+                                        .spaceFor(EmbeddingRole.Index, vision = true, index.dims)
+                                        .also { gate.requireAppend(it) }
+                                }
+                            } catch (paused: SpacePausedException) {
+                                throw CheckpointRequested()
+                            } catch (mixed: MixedSpaceException) {
+                                // The live plan no longer produces the write space (a CPU fallback,
+                                // or a backend preference that disagrees with the active corpus).
+                                // Pause durably and release the batch; never fail the asset.
+                                space?.pause()
+                                android.util.Log.w(
+                                    "LumaBackend",
+                                    "embed.image space mismatch; space paused: ${mixed.message}",
+                                )
+                                throw CheckpointRequested()
+                            }
+                        val seq =
+                            try {
+                                index.append(item.assetIds, v, produced)
+                            } catch (mixed: MixedSpaceException) {
+                                // The index header belongs to another space. Pause durably and
+                                // release the batch; never write into a corpus we cannot produce.
+                                space?.pause()
+                                android.util.Log.w(
+                                    "LumaBackend",
+                                    "embed.image refusing a mixed append; space paused: " +
+                                        mixed.message,
+                                )
+                                throw CheckpointRequested()
+                            }
                         var cos = 0f
                         for (d in v.indices) cos += v[d] * probe[d]
                         val texty =
@@ -216,6 +277,9 @@ internal constructor(
     }
 
     private suspend fun computeProbe(scope: QuantumScope): FloatArray {
+        // A gate heuristic (is this photo a screenshot/document?), not a ranked query. It runs on
+        // the index engine's CPU text graph so a batch never pays a role switch per photo; its
+        // cosine is compared with a fixed threshold below, never used to order results.
         val raw =
             scope.quantum(
                 QuantumSpec(
@@ -226,7 +290,10 @@ internal constructor(
                 )
             ) {
                 synchronized(model) {
-                    model.embedText(EmbeddingGemmaSlot.DOCUMENT_PREFIX + TEXT_PROBE)
+                    model.embedText(
+                        EmbeddingGemmaSlot.DOCUMENT_PREFIX + TEXT_PROBE,
+                        EmbeddingRole.Index,
+                    )
                 }
             }
         return app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims).toFloatArray()
@@ -236,6 +303,9 @@ internal constructor(
         const val TEXT_PROBE = "a screenshot or document with lots of text"
         /** Gate for OCR (section 3.1 "texty?"); tune on the eval set. */
         const val TEXT_PROBE_THRESHOLD = 0.32f
+
+        /** A paused (accelerator-lost) space is re-checked at this cadence, not on every claim. */
+        const val SPACE_PAUSED_BACKOFF_MILLIS = 30_000L
     }
 }
 

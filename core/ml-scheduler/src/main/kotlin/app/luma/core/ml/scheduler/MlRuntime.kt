@@ -87,6 +87,12 @@ public class MlRuntime(
     /** Spaces seeded when no plan has named any yet (Faces needs consent, so it is not here). */
     defaultSpaces: Set<IndexSpace> = setOf(IndexSpace.Visual, IndexSpace.Objects),
     private val publishIntervalMillis: Long = 250,
+    /**
+     * Called after a bulk batch's completions are durably committed (the vector WAL is already
+     * fsynced). The space migration cursor advances here so the cursor and the vectors become
+     * durable in the same step; a crash before this call replays the batch instead of skipping it.
+     */
+    private val onBulkCommitted: ((node: String, items: Int) -> Unit)? = null,
 ) : Ml, MlControl {
     private val governor = Governor(clock, governorConfig)
     internal val conductor =
@@ -810,7 +816,10 @@ public class MlRuntime(
                 is BulkOutcome.Fail -> ledger.fail(o.fp, node, o.crashAttributed)
             }
         }
-        if (completions.isNotEmpty()) ledger.complete(completions)
+        if (completions.isNotEmpty()) {
+            ledger.complete(completions)
+            onBulkCommitted?.invoke(node, completions.size)
+        }
         var seeded = false
         for (o in outcomes) {
             if (o !is BulkOutcome.Done) continue

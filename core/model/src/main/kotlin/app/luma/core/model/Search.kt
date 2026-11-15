@@ -220,6 +220,13 @@ public enum class SearchUnavailable {
      * simply absent for this list. This is transient, not a missing model or a first run.
      */
     RuntimeBusy,
+
+    /**
+     * The visual index is being rebuilt into a new embedding space (or its accelerator went away and
+     * the stream is paused). Visual ranking is withheld on purpose so two spaces are never compared;
+     * exact text/OCR/metadata/file-name results are complete and still shown.
+     */
+    Rebuilding,
 }
 
 public enum class SuggestionKind {

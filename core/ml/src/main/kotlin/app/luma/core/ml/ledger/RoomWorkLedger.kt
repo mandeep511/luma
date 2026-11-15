@@ -204,6 +204,11 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
 
     override suspend fun assetsFor(fp: ContentFp): List<Long> = dao.assetsFor(fp.hex)
 
+    override suspend fun fingerprintedAfter(after: Long, limit: Int): List<FingerprintedAsset> =
+        dao.fingerprintedAfter(after, limit).map {
+            FingerprintedAsset(it.assetId, ContentFp(requireNotNull(it.fp)), it.rank)
+        }
+
     override suspend fun pendingCount(node: String): Int = dao.pending(node)
 
     override suspend fun unfingerprintedCount(): Int = dao.unfingerprintedCount()

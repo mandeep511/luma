@@ -96,6 +96,22 @@ internal constructor(
     private val lock = Any()
     @Volatile private var engine: EmbeddingEngineHandle? = null
 
+    /**
+     * The role the next open must use. Index opens `vision=<accel>, text=Cpu` (vision only, ~0.88
+     * GiB); Query opens `text=<accel>, vision=Cpu` (text only). Set by whoever is about to acquire
+     * the slot, so the residency-driven [open] never has to guess.
+     */
+    @Volatile private var role: EmbeddingRole = EmbeddingRole.Index
+
+    /** The role the live engine was opened with; null while closed. */
+    @Volatile private var openRole: EmbeddingRole? = null
+
+    /**
+     * The backend a batch was supposed to use went away (invoke watchdog, init failure, fallback).
+     * The host persists `Paused` so the space is never continued on another backend.
+     */
+    @Volatile internal var onAcceleratorLost: ((EmbeddingRole, Throwable) -> Unit)? = null
+
     /** An accelerated invoke that outlived its watchdog; its engine must stay open until it ends. */
     private var abandoned: Future<FloatArray>? = null
 
@@ -121,6 +137,18 @@ internal constructor(
     internal val activePlan: BackendPlan
         get() = backends.plan
 
+    /** The role the live engine was opened with (null while closed); diagnostics/tests. */
+    internal val activeRole: EmbeddingRole?
+        get() = openRole
+
+    /**
+     * Declare the role the caller is about to use. Cheap and idempotent; the actual park+reopen
+     * happens in [open] or on the next invoke, so this never closes an engine by itself.
+     */
+    internal fun requestRole(role: EmbeddingRole) {
+        this.role = role
+    }
+
     override fun open() {
         synchronized(lock) {
             check(!bakeOffActive) { "embedding bake-off in progress" }
@@ -129,10 +157,11 @@ internal constructor(
             closeEngine()
             releasePending = false
             needsRecovery = false
-            val plan = backends.resolve(file())
+            val plan = backends.resolve(file()).pinnedTo(role)
             android.util.Log.i(
                 "LumaIndex",
-                "EmbeddingGemma.open text=${plan.text} vision=${plan.vision} (${plan.reason})",
+                "EmbeddingGemma.open role=$role text=${plan.text} vision=${plan.vision} " +
+                    "(${plan.reason})",
             )
             engine =
                 runCatching { openEngine(plan) }
@@ -145,8 +174,9 @@ internal constructor(
                             error,
                         )
                         backends.noteFallback(error)
-                        openEngine(backends.plan)
-                    }
+                        onAcceleratorLost?.invoke(role, error)
+                        openEngine(backends.plan.pinnedTo(role))
+                    }.also { openRole = role }
             firstVisionInvoke = true
         }
     }
@@ -184,6 +214,7 @@ internal constructor(
     private fun closeEngine() {
         runCatching { engine?.close() }
         engine = null
+        openRole = null
     }
 
     override fun release() {
@@ -212,15 +243,24 @@ internal constructor(
         android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp done")
     }
 
-    override fun embedText(text: String): FloatArray = compute(InputData.Text(text), vision = false)
+    override fun requestRole(role: EmbeddingRole) {
+        this.role = role
+    }
 
-    override fun embedImage(encoded: ByteArray): FloatArray =
-        compute(InputData.Image(encoded), vision = true)
+    override fun embedText(text: String, role: EmbeddingRole): FloatArray =
+        compute(InputData.Text(text), role, vision = false)
 
-    private fun compute(input: InputData, vision: Boolean): FloatArray =
-        synchronized(lock) { computeLocked(input, vision) }
+    override fun embedImage(encoded: ByteArray, role: EmbeddingRole): FloatArray =
+        compute(InputData.Image(encoded), role, vision = true)
 
-    private fun computeLocked(input: InputData, vision: Boolean): FloatArray {
+    private fun compute(input: InputData, request: EmbeddingRole, vision: Boolean): FloatArray =
+        synchronized(lock) { computeLocked(input, request, vision) }
+
+    private fun computeLocked(
+        input: InputData,
+        request: EmbeddingRole,
+        vision: Boolean,
+    ): FloatArray {
         if (bakeOffActive) {
             // The debug bake-off owns the model. Wait a little, then let the executor release the
             // batch (no attempt is burned, and the 50 ms claim/release loop cannot disturb the
@@ -228,15 +268,20 @@ internal constructor(
             Thread.sleep(BAKEOFF_WAIT_MILLIS)
             throw EmbeddingInvokeTimeout("debug bake-off in progress")
         }
-        recoverIfSettled()
+        recoverIfSettled(request)
         if (needsRecovery) {
             // A previous reopen failed after the old engine was closed. Retry that reopen on the
             // next item rather than surfacing `not prepared` forever.
             needsRecovery = true
-            engine = openEngine(backends.plan)
+            closeEngine()
+            engine = openEngine(backends.plan.pinnedTo(request)).also { openRole = request }
             needsRecovery = false
             firstVisionInvoke = true
         }
+        ensureRole(request)
+        // Modality, not role: the index-role text probe runs on the pinned CPU text graph, and a
+        // query-role image embed runs on the pinned CPU vision graph — neither is an accelerated
+        // call, so neither gets the watchdog or the fallback attribution.
         val backend = if (vision) backends.plan.vision else backends.plan.text
         val current = checkNotNull(engine) { "not prepared" }
         if (backend == ResolvedBackend.Cpu) {
@@ -244,7 +289,7 @@ internal constructor(
             return current.computeEmbedding(listOf(input))
         }
         try {
-            return invokeWatched(current, input, vision)
+            return invokeWatched(current, input, request, vision)
         } catch (t: EmbeddingInvokeTimeout) {
             // The native call may still own the engine: no close, no retry here. The executor
             // releases the batch and the next compute() recovers once the call has returned.
@@ -257,16 +302,49 @@ internal constructor(
                 "embedding $what invoke failed on $backend; restarting on CPU",
                 t,
             )
-            return fallbackToCpu(t, input)
+            return fallbackToCpu(t, input, request)
         }
     }
 
+    /**
+     * Park and reopen when the residency kept an engine open for the other role. Both roles are
+     * sequential by construction: this closes the live handle *before* opening its replacement, so
+     * two engines never exist, and it runs under [lock] so no invoke is in flight (an abandoned
+     * watchdog call was already awaited by [recoverIfSettled]).
+     */
+    private fun ensureRole(request: EmbeddingRole) {
+        role = request
+        if (engine == null || openRole == request) return
+        check(abandoned?.isDone != false) { "accelerator invoke still in flight" }
+        abandoned = null
+        closeEngine()
+        android.util.Log.i("LumaIndex", "EmbeddingGemma.role switch -> $request")
+        engine =
+            try {
+                openEngine(backends.plan.pinnedTo(request)).also { openRole = request }
+            } catch (t: Throwable) {
+                if (t is OutOfMemoryError) throw t
+                // A failed role switch is infrastructure, not a bad asset: mark recovery so the
+                // next item retries the open, and report it in the shape the executors checkpoint on.
+                needsRecovery = true
+                throw IllegalStateException("not prepared: role switch failed", t)
+            }
+        firstVisionInvoke = true
+    }
+
     /** Close the accelerator engine, record the fallback and retry this input on CPU. */
-    private fun fallbackToCpu(cause: Throwable, input: InputData): FloatArray {
+    private fun fallbackToCpu(
+        cause: Throwable,
+        input: InputData,
+        request: EmbeddingRole,
+    ): FloatArray {
         closeEngine()
         backends.noteFallback(cause)
+        // The space a batch was promised in just became unproducible. The host persists `Paused`
+        // (and the append guard rejects the CPU vector) instead of continuing the corpus on CPU.
+        onAcceleratorLost?.invoke(request, cause)
         needsRecovery = true
-        engine = openEngine(backends.plan)
+        engine = openEngine(backends.plan.pinnedTo(request)).also { openRole = request }
         needsRecovery = false
         firstVisionInvoke = true
         return checkNotNull(engine) { "not prepared" }.computeEmbedding(listOf(input))
@@ -276,7 +354,7 @@ internal constructor(
      * A previous accelerated invoke timed out. Wait a bounded moment for it (so a burst does not
      * fail every item), then either recover to CPU or fail fast: a hang is never a silent stall.
      */
-    private fun recoverIfSettled() {
+    private fun recoverIfSettled(request: EmbeddingRole) {
         val pending = abandoned ?: return
         if (!pending.isDone) {
             runCatching { pending.get(RECOVERY_WAIT_MILLIS, TimeUnit.MILLISECONDS) }
@@ -291,7 +369,7 @@ internal constructor(
         closeEngine()
         if (!releasePending) {
             needsRecovery = true
-            engine = openEngine(backends.plan)
+            engine = openEngine(backends.plan.pinnedTo(request)).also { openRole = request }
             needsRecovery = false
             firstVisionInvoke = true
         }
@@ -301,6 +379,7 @@ internal constructor(
     private fun invokeWatched(
         current: EmbeddingEngineHandle,
         input: InputData,
+        request: EmbeddingRole,
         vision: Boolean,
     ): FloatArray {
         val timeout =
@@ -325,12 +404,14 @@ internal constructor(
                     val cause = EmbeddingInvokeTimeout("accelerator invoke exceeded $timeout ms")
                     android.util.Log.w("LumaBackend", "embedding invoke watchdog: ${cause.message}")
                     backends.noteFallback(cause)
+                    onAcceleratorLost?.invoke(request, cause)
                     throw cause
                 }
                 // It returned inside the grace: the engine is safe to close and retry on CPU.
                 return fallbackToCpu(
                     EmbeddingInvokeTimeout("accelerator invoke exceeded $timeout ms (late)"),
                     input,
+                    request,
                 )
             } catch (e: ExecutionException) {
                 throw e.cause ?: e
@@ -453,7 +534,8 @@ internal constructor(
                 // Only restore an engine the residency lifecycle believed was open; opening one
                 // it never asked for would leak past the next stepDown (FileSlot tracks `opened`).
                 if (!hung && !releasePending && wasOpen) {
-                    engine = runCatching { openEngine(backends.plan) }.getOrNull()
+                    engine = runCatching { openEngine(backends.plan.pinnedTo(role)) }.getOrNull()
+                    openRole = if (engine != null) role else null
                     firstVisionInvoke = true
                 }
                 releasePending = false

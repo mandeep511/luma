@@ -281,6 +281,12 @@ public enum class UnavailableReason {
     NotSupported,
     /** A newer job with the same supersession key replaced this one. */
     Superseded,
+    /**
+     * Semantic ranking is withheld because the vector space is not the active one: a migration is
+     * draining, the stream is paused after accelerator loss, or this query would be produced in a
+     * different space than the index. Lexical/file-name/OCR search is unaffected.
+     */
+    Rebuilding,
 }
 
 public data class MlError(val code: Code, val message: String? = null) {

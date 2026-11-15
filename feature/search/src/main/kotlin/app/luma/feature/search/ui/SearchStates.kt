@@ -167,6 +167,7 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
     val generic = stringResource(R.string.search_no_results_generic)
     val off = stringResource(R.string.search_coverage_off)
     val preparing = stringResource(R.string.search_coverage_preparing)
+    val rebuilding = stringResource(R.string.search_coverage_rebuilding)
     val similarTitle = stringResource(R.string.search_similar_none_title)
     val similarBody = stringResource(R.string.search_similar_none_body)
     val copy by
@@ -178,6 +179,7 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
             generic,
             off,
             preparing,
+            rebuilding,
             similarTitle,
         ) {
             derivedStateOf {
@@ -187,6 +189,9 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
                     similar -> similarTitle to similarBody
                     // A first encoder load is not "no such photo": say what is happening.
                     controller.unavailable == SearchUnavailable.Preparing -> preparing to off
+                    // The corpus is being rebuilt into another space (or is paused): visual ranking
+                    // is withheld on purpose, so this is never "no matching photo".
+                    controller.unavailable == SearchUnavailable.Rebuilding -> rebuilding to off
                     controller.unavailable != null || c.total <= 0 -> generic to off
                     else ->
                         titleFormat.format(formatter.format(c.visualIndexed)) to

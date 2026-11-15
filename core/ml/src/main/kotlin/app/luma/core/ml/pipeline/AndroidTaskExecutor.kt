@@ -20,6 +20,7 @@ import app.luma.core.ml.api.Vector
 import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.EmbeddingModel
+import app.luma.core.ml.models.EmbeddingRole
 import app.luma.core.ml.models.FaceDetector
 import app.luma.core.ml.models.ObjectDetector
 import app.luma.core.ml.models.OcrTextDetector
@@ -29,6 +30,7 @@ import app.luma.core.ml.models.Segmenter
 import app.luma.core.ml.models.SlotIds
 import app.luma.core.ml.models.RfDetrNanoDetector
 import app.luma.core.ml.models.SubjectMatte
+import app.luma.core.ml.models.spaceFor
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.HintPlan
 import app.luma.core.ml.scheduler.JobClass
@@ -42,6 +44,9 @@ import app.luma.core.ml.scheduler.ResultKey
 import app.luma.core.ml.scheduler.StreamId
 import app.luma.core.ml.scheduler.TaskExecutor
 import app.luma.core.ml.scheduler.TrimLevel
+import app.luma.core.ml.space.MixedSpaceException
+import app.luma.core.ml.space.SpaceGate
+import app.luma.core.ml.space.SpacePausedException
 import app.luma.core.ml.vector.VectorIndex
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormRect
@@ -97,6 +102,8 @@ internal constructor(
     private val sessions: SegSessions = SegSessions(),
     /** Resolved text/vision backends; drives the accelerator lane preference. */
     private val backends: EmbeddingBackendResolver,
+    /** Space identity + guards. Null only in tests that exercise the executor without a corpus. */
+    private val space: SpaceGate? = null,
 ) : TaskExecutor {
     private val queryCache =
         object : LinkedHashMap<String, Vector>(64, 0.75f, true) {
@@ -117,11 +124,16 @@ internal constructor(
 
     override fun hintPlan(hint: Hint): HintPlan =
         when (hint) {
-            Hint.SearchLikely ->
+            Hint.SearchLikely -> {
+                // The warm exists to make the *query* encode cheap, so it must open the text-only
+                // engine; otherwise the hint pays for a vision engine that the query immediately
+                // parks again.
+                (slots[SlotIds.Semantic] as? EmbeddingModel)?.requestRole(EmbeddingRole.Query)
                 HintPlan(
                     warm = listOf(SlotIds.Semantic to ResidencyLevel.Hot),
                     warmClass = JobClass.C1,
                 )
+            }
             is Hint.ViewerDwell ->
                 HintPlan(speculative = listOf(MlTask.Detect(hint.asset, DetectKind.Objects)))
             is Hint.EditorLikely ->
@@ -210,7 +222,11 @@ internal constructor(
         }
 
     private suspend fun embedText(scope: QuantumScope, text: String, dims: Int): MlResult<Vector> {
-        val key = "$dims:${text.trim()}"
+        val produced = backends.plan.spaceFor(EmbeddingRole.Query, vision = false, dims)
+        // Refuse before paying an engine open: a query produced in another space (a CPU fallback
+        // under a GPU corpus, or a rebuild that has not been published) is never ranked.
+        if (!semanticAllowed(produced)) return MlResult.Unavailable(UnavailableReason.Rebuilding)
+        val key = "${produced.marker()}|$dims:${text.trim()}"
         synchronized(queryCache) { queryCache[key] }
             ?.let {
                 return MlResult.Ok(it)
@@ -218,6 +234,7 @@ internal constructor(
         val model =
             slot<EmbeddingModel>(SlotIds.Semantic)
                 ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
+        model.requestRole(EmbeddingRole.Query)
         val lease =
             scope.acquire(SlotIds.Semantic)
                 ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
@@ -232,10 +249,16 @@ internal constructor(
                     )
                 ) {
                     synchronized(model) {
-                        model.embedText(EmbeddingGemmaSlot.QUERY_PREFIX + text.trim())
+                        model.embedText(
+                            EmbeddingGemmaSlot.QUERY_PREFIX + text.trim(),
+                            EmbeddingRole.Query,
+                        )
                     }
                 }
             val v = Vector.truncateNormalized(raw, dims)
+            // The engine may have fallen back mid-invoke; the vector that came back is then not in
+            // the space this query promised. Never cache or rank it.
+            if (!semanticAllowed(produced)) return MlResult.Unavailable(UnavailableReason.Rebuilding)
             synchronized(queryCache) { queryCache[key] = v }
             return MlResult.Ok(v)
         } finally {
@@ -243,8 +266,26 @@ internal constructor(
         }
     }
 
+    /** True when [space] may be ranked right now; logs why not, once per refusal. */
+    private fun semanticAllowed(request: app.luma.core.ml.space.VectorSpace): Boolean {
+        val gate = space ?: return true
+        return try {
+            gate.requireSemantic(request)
+            true
+        } catch (mixed: MixedSpaceException) {
+            android.util.Log.i("LumaSpace", "semantic refused: ${mixed.message}")
+            false
+        } catch (paused: SpacePausedException) {
+            android.util.Log.i("LumaSpace", "semantic refused: ${paused.message}")
+            false
+        }
+    }
+
     private suspend fun embedImage(scope: QuantumScope, ref: AssetRef, region: NormRect?): Vector? {
         val model = slot<EmbeddingModel>(SlotIds.Semantic) ?: return null
+        // A region query embeds through the query role (vision pinned to CPU), so its vector is a
+        // `cpu`-space vector; the caller refuses to rank it against an accelerated corpus.
+        model.requestRole(EmbeddingRole.Query)
         val bytes =
             scope.quantum(
                 QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.embed")
@@ -262,7 +303,7 @@ internal constructor(
                         costKey = "embed.image.c0",
                     )
                 ) {
-                    synchronized(model) { model.embedImage(bytes) }
+                    synchronized(model) { model.embedImage(bytes, EmbeddingRole.Query) }
                 }
             return Vector.truncateNormalized(raw, semanticIndex.dims)
         } finally {
@@ -325,8 +366,27 @@ internal constructor(
                         is MlResult.Unavailable -> return r
                         is MlResult.Failed -> return r
                     }
-                is Query.Embedding -> q.vector to Long.MIN_VALUE
+                is Query.Embedding -> {
+                    // A caller-supplied vector (cached chip) still has to be the active space's.
+                    val produced =
+                        backends.plan.spaceFor(
+                            EmbeddingRole.Query,
+                            vision = false,
+                            dims = semanticIndex.dims,
+                        )
+                    if (!semanticAllowed(produced)) {
+                        return MlResult.Unavailable(UnavailableReason.Rebuilding)
+                    }
+                    q.vector to Long.MIN_VALUE
+                }
                 is Query.Image -> {
+                    // A stored whole-frame vector belongs to the **index** space; a region crop is
+                    // embedded through the query role (CPU vision) and is its own space.
+                    val gateSpace =
+                        if (q.region == null) space?.record()?.active
+                        else backends.plan.spaceFor(EmbeddingRole.Query, true, semanticIndex.dims)
+                    if (gateSpace != null && !semanticAllowed(gateSpace))
+                        return MlResult.Unavailable(UnavailableReason.Rebuilding)
                     val stored =
                         if (q.region == null)
                             semanticIndex.vectorOf(q.asset.value)?.let {
@@ -340,11 +400,28 @@ internal constructor(
                     v to q.asset.value
                 }
             }
+        val active = space?.record()?.active
+        if (active != null) {
+            // The mmap index must be the published space too; a stale header (a crashed migration,
+            // a rollback) refuses the scan instead of ranking two corpora together.
+            try {
+                semanticIndex.requireSpace(active)
+            } catch (mixed: MixedSpaceException) {
+                android.util.Log.i("LumaSpace", "scan refused: ${mixed.message}")
+                return MlResult.Unavailable(UnavailableReason.Rebuilding)
+            }
+        }
         val q = FloatArray(semanticIndex.dims).also { vector.copyInto(it) }
         return MlResult.Ok(scan(scope, q, task.scope, task.k, exclude, emit))
     }
 
     private suspend fun similar(scope: QuantumScope, task: MlTask.Similar): MlResult<RankedHits> {
+        val gateSpace =
+            if (task.region == null) space?.record()?.active
+            else backends.plan.spaceFor(EmbeddingRole.Query, vision = true, semanticIndex.dims)
+        if (gateSpace != null && !semanticAllowed(gateSpace)) {
+            return MlResult.Unavailable(UnavailableReason.Rebuilding)
+        }
         // Indexed photo, whole frame: a vector lookup, zero inference (section 10.1).
         val v =
             (if (task.region == null)
@@ -354,6 +431,15 @@ internal constructor(
             else null)
                 ?: refs.get(task.asset)?.let { embedImage(scope, it, task.region) }
                 ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
+        val active = space?.record()?.active
+        if (active != null) {
+            try {
+                semanticIndex.requireSpace(active)
+            } catch (mixed: MixedSpaceException) {
+                android.util.Log.i("LumaSpace", "similar refused: ${mixed.message}")
+                return MlResult.Unavailable(UnavailableReason.Rebuilding)
+            }
+        }
         val q = FloatArray(semanticIndex.dims).also { v.copyInto(it) }
         return MlResult.Ok(scan(scope, q, task.scope, 200, task.asset.value, null))
     }

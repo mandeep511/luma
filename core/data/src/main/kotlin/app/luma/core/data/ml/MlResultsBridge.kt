@@ -64,12 +64,18 @@ class MlResultsBridge(
                                 row != null &&
                                     row.kind == 0 &&
                                     update.revision == row.revision &&
-                                    update.model == app.luma.core.ml.api.ImageVectorPage.MODEL &&
+                                    app.luma.core.ml.api.ImageVectorPage.isSupportedStoreId(
+                                        update.model
+                                    ) &&
                                     update.vector.size == FlatVectorIndex.DIMS &&
                                     update.vector.all { it.isFinite() } &&
                                     update.vector.any { it != 0f }
                             }
                             .distinctBy { it.mediaId.value }
+                    // One page belongs to one space. A mixed page is a producer bug: refuse it
+                    // rather than tag half a batch with the wrong corpus identity.
+                    val storeId = accepted.map { it.model }.distinct().singleOrNull()
+                    if (accepted.isNotEmpty() && storeId == null) return@withWriteTransaction
                     val dao = db.searchDao()
                     val changed = HashSet<Long>()
                     for (update in accepted) {
@@ -80,11 +86,12 @@ class MlResultsBridge(
                             dao.putKv(app.luma.core.database.model.KvEntity(key, identity))
                         }
                     }
-                    if (accepted.isNotEmpty())
+                    if (storeId != null && accepted.isNotEmpty())
                         index.put(
-                            app.luma.core.ml.api.ImageVectorPage.MODEL,
+                            storeId,
                             accepted.map { it.mediaId.value to it.vector },
                             changed,
+                            activate = isPublished(storeId),
                         )
                     if (!understandingEnabled()) throw ConsentRevoked()
                 }
@@ -99,6 +106,17 @@ class MlResultsBridge(
 
     private fun understandingEnabled() =
         settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value
+
+    /**
+     * Is [storeId] the published corpus? No record at all is the legacy path (the runtime is the
+     * only writer and always names the model it wrote); a migration target is written inactive and
+     * becomes searchable only at the publication boundary.
+     */
+    private fun isPublished(storeId: String): Boolean {
+        val space = ml.semanticSpace()
+        val published = space.storeId ?: return true
+        return space.state == SemanticSpaceState.Active && published == storeId
+    }
 
     private fun readTextEnabled() =
         settings.observe(app.luma.core.preferences.SettingKeys.AiReadText).value
@@ -157,6 +175,19 @@ class MlResultsBridge(
                     } catch (_: Exception) {
                         kotlinx.coroutines.delay(1_000)
                     }
+                }
+            }
+        }
+        // The publication boundary: a completed migration flips the active store id, and only then
+        // do the target's rows become searchable. Rows were written tagged all along.
+        scope.launch(io) {
+            ml.semanticSpaceUpdates().collect { space ->
+                val storeId = space.storeId
+                if (space.state == SemanticSpaceState.Active && storeId != null) {
+                    runCatching { index.publish(storeId) }
+                        .onFailure {
+                            android.util.Log.w("LumaSpace", "publish $storeId failed", it)
+                        }
                 }
             }
         }

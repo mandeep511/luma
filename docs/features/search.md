@@ -498,3 +498,39 @@ fix.
 Not verifiable on this host: the real cold-load timing on a Pixel 9 and whether the focus warm lands
 before the first keystroke in practice. The device log to check is the search probe plus
 `EmbeddingGemma.open`; the expected sequence is `Preparing` at most once, then a semantic `hits>0`.
+
+## 15 November 2026 - one pinned vector space, and honest "rebuilding"
+
+Semantic ranking can now be withheld on purpose. The corpus has a persisted identity
+(`producer|backend|model|prep|dims`) in `<noBackupFilesDir>/space/space.txt`; while it is
+`Rebuilding` (a migration into the GPU space is draining) or `Paused` (the accelerator went away),
+**no semantic phase runs at all** - exact text, OCR, file-name and metadata results are complete and
+still shown. Two spaces are never ranked together, in either direction: the query vector must belong
+to the active space, and the mmap index header must match it.
+
+What the user sees:
+
+- `SearchUnavailable.Rebuilding` -> the status slot says "Rebuilding the visual index. Dates, places
+  and text work now" with the calm working ring (not the alert mark), and the not-ready panel repeats
+  it instead of claiming there is no such photo. `Preparing` (cold encoder) and `RuntimeBusy`
+  (genuine contention) keep their existing copy and precedence.
+- Nothing else changed: lexical results are still first, semantic hits still append below the
+  existing list, and a superseded or timed-out query still leaves the exact list untouched.
+
+Internals worth knowing when touching this path:
+
+- Query-vector caches (the runtime's and `SearchEngine`'s 64-entry LRU) are keyed by the space
+  marker and cleared when it changes, so a CPU-space vector can never be reused against a GPU corpus.
+- `media_vectors` now has one row per `(media_id, model)` (schema v8, migration 7 -> 8). The adopted
+  CPU space keeps the legacy store id, so the ~1,051 existing vectors stay searchable until the GPU
+  space is published; after publication they remain on disk, tagged, as rollback insurance. Dropping
+  them is the explicit `FlatVectorIndex.deleteInactive()`, never a side effect.
+- `CoreMlGateway.semanticSpace()` reads that record (1 s cache, fail-closed to `Rebuilding` on a
+  corrupt file) and `semanticSpaceUpdates()` lets `MlResultsBridge` activate a completed migration.
+
+Tests (same commit): `VectorSpaceTest`, `SpaceGateTest`, `MigrationProgressTest`,
+`SpaceJournalFileTest`, `VectorSpaceStoreTest`, `LedgerReseedTest` (`:core:ml-scheduler`),
+`EmbeddingRoleSwitchTest`, `VectorIndexSpaceTest`, `SpacePausedOnAcceleratorLossTest` (`:core:ml`),
+`VectorSpaceTaggingTest` (`:core:data`). **Not yet run on this branch:** Gradle and the device are
+owned by another agent, so these are written and reviewed, not executed. Device verification of the
+drain itself (recall gate, GPU-loss pause, role-switch memory) is still pending.

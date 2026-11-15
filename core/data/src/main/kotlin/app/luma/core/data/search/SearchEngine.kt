@@ -7,6 +7,7 @@ import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.data.ml.Embedding
 import app.luma.core.data.ml.MlGateway
+import app.luma.core.data.ml.SemanticSpaceState
 import app.luma.core.data.ml.TextEncoderState
 import app.luma.core.data.util.bindChunks
 import app.luma.core.database.LumaDatabase
@@ -97,6 +98,12 @@ class SearchEngine(
 
     /** One detached first encode per model load; a burst of keystrokes must not repeat it. */
     private val warmingText = AtomicBoolean(false)
+
+    /**
+     * The space token the cached query vectors belong to. A migration or a resumed backend changes
+     * it, and the cache is dropped: a CPU-space vector must never be ranked against a GPU corpus.
+     */
+    @Volatile private var spaceToken: String = ""
 
     init {
         scope.launch {
@@ -277,6 +284,17 @@ class SearchEngine(
         coarse: Boolean,
         limit: Int = SEMANTIC_LIMIT,
     ): Pair<List<SearchHit>, SearchUnavailable?> {
+        // The one non-negotiable: never rank while the corpus is being rebuilt, and never mix two
+        // spaces. Exact/OCR/metadata hits are already on screen; the status line reports
+        // "rebuilding" instead of an empty result that looks like "no match".
+        val space = ml.semanticSpace()
+        if (space.state != SemanticSpaceState.Active) {
+            return emptyList<SearchHit>() to SearchUnavailable.Rebuilding
+        }
+        if (space.token != spaceToken) {
+            spaceToken = space.token
+            synchronized(queryVectors) { queryVectors.clear() }
+        }
         // A text query must never hold the result surface hostage to a busy embedding runtime.
         // Exact/OCR/metadata hits are already on screen from the coarse phase; the final phase
         // either lands inside the deadline or says honestly that visual refinement was skipped.

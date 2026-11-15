@@ -2,6 +2,8 @@ package app.luma.core.ml.vector
 
 import app.luma.core.ml.api.RankedHits
 import app.luma.core.ml.api.Scope
+import app.luma.core.ml.space.MixedSpaceException
+import app.luma.core.ml.space.VectorSpace
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -130,14 +132,68 @@ public class VectorIndex(
     public val size: Int
         get() = count
 
+    // ------------------------------------------------------------------ space identity
+
+    private val spaceFile = File(dir, SPACE_HEADER)
+
+    @Volatile private var declaredSpace: VectorSpace? = null
+
+    /**
+     * The identity this index was written in, or null before the first append. Persisted beside the
+     * segments, so a restart compares the *durable* identity, not a memory copy.
+     */
+    public fun space(): VectorSpace? {
+        declaredSpace?.let { return it }
+        if (!spaceFile.exists()) return null
+        val marker = runCatching { spaceFile.readText() }.getOrNull()?.trim().orEmpty()
+        if (marker.isEmpty()) return null
+        return VectorSpace.parse(marker).also { declaredSpace = it }
+    }
+
+    /**
+     * Persist [space] as this index's identity. Written atomically (temp + fsync + rename) and
+     * always before the first row of the batch, so a crash can leave an empty index with an
+     * identity — never rows with no identity.
+     *
+     * [force] is only for publishing a migration target whose record was already persisted; a plain
+     * append must never relabel a corpus.
+     */
+    public fun declareSpace(space: VectorSpace, force: Boolean = false) {
+        synchronized(lock) {
+            val current = space()
+            if (current == space) return
+            if (current != null && !force) throw MixedSpaceException(current, space)
+            dir.mkdirs()
+            val tmp = File(dir, "$SPACE_HEADER.tmp")
+            RandomAccessFile(tmp, "rw").use { raf ->
+                raf.setLength(0)
+                raf.write(space.marker().toByteArray(Charsets.UTF_8))
+                raf.fd.sync()
+            }
+            check(tmp.renameTo(spaceFile)) { "could not publish $SPACE_HEADER" }
+            declaredSpace = space
+        }
+    }
+
+    /** Refuse to rank a query from a space this index was not written in. */
+    public fun requireSpace(expected: VectorSpace) {
+        val current = space()
+        if (current != null && current != expected) throw MixedSpaceException(current, expected)
+    }
+
     // ------------------------------------------------------------------ writes (bulk lane)
 
     /**
      * Appends one row per asset id ([vector] is L2-normalized fp32, length >= [dims]). Older rows
      * of the same asset are tombstoned (re-embedding). Returns the seq of the last row written. Not
      * visible to the ledger until [flush] and the ledger commit.
+     *
+     * When [space] is given the batch identity is checked against (or written to) the index header
+     * before a single row lands, so a CPU fallback mid-migration is rejected instead of mixing a
+     * second space into the corpus.
      */
-    public fun append(assetIds: List<Long>, vector: FloatArray): Long {
+    public fun append(assetIds: List<Long>, vector: FloatArray, space: VectorSpace? = null): Long {
+        if (space != null) declareSpace(space)
         synchronized(lock) {
             var last = -1L
             for (id in assetIds) {
@@ -419,6 +475,7 @@ public class VectorIndex(
         public const val DEFAULT_CLIP: Float = 0.35f
         private const val HIDDEN = "hidden.ids"
         private const val DEAD = "dead.bits"
+        private const val SPACE_HEADER = "space.marker"
     }
 }
 

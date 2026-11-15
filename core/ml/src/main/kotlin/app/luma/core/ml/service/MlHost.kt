@@ -17,6 +17,8 @@ import app.luma.core.ml.models.EdgeTamSegmenter
 import app.luma.core.ml.models.EmbeddingBackend
 import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
+import app.luma.core.ml.models.EmbeddingPrep
+import app.luma.core.ml.models.EmbeddingRole
 import app.luma.core.ml.models.MagicTouchSegmenter
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
@@ -28,6 +30,7 @@ import app.luma.core.ml.models.SlotHost
 import app.luma.core.ml.models.SlotIds
 import app.luma.core.ml.models.TextPackSlot
 import app.luma.core.ml.models.YuNetFaceDetector
+import app.luma.core.ml.models.spaceFor
 import app.luma.core.ml.pipeline.AndroidTaskExecutor
 import app.luma.core.ml.pipeline.BlobStore
 import app.luma.core.ml.pipeline.BulkOcrExecutor
@@ -45,6 +48,7 @@ import app.luma.core.ml.scheduler.CostModel
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.MemoryBudget
 import app.luma.core.ml.scheduler.MemoryReading
+import app.luma.core.ml.scheduler.ModelId
 import app.luma.core.ml.scheduler.NodeKeys
 import app.luma.core.ml.scheduler.MlRuntime
 import app.luma.core.ml.scheduler.MonoClock
@@ -52,6 +56,11 @@ import app.luma.core.ml.scheduler.ResidencyManager
 import app.luma.core.ml.scheduler.RuntimePrefs
 import app.luma.core.ml.scheduler.UsePredictor
 import app.luma.core.ml.scheduler.WallClock
+import app.luma.core.ml.space.FileSpaceJournal
+import app.luma.core.ml.space.MigrationProgress
+import app.luma.core.ml.space.SpaceGate
+import app.luma.core.ml.space.SpaceState
+import app.luma.core.ml.space.VectorSpaceStore
 import app.luma.core.ml.vector.VectorIndex
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -91,7 +100,39 @@ class MlHost private constructor(private val context: Context) {
             requested = { readEmbeddingBackendPreference(context) },
             device = DeviceProfile.current(context),
         )
+
+    /**
+     * The persisted vector-space identity. `noBackupFilesDir` is shared by every process of the app,
+     * so the catalog data layer reads this same record as the publication boundary — there is no
+     * second copy of "which space is live" that could disagree.
+     */
+    private val spaceJournal = FileSpaceJournal.under(dataDir)
+
+    /**
+     * Adopted once during construction (a ~1 KB atomic write, like the Room open next to it). The
+     * adopted space is the CPU corpus this device already has, so its ~1,051 vectors stay searchable
+     * instead of going dark until the first GPU drain.
+     */
+    private val spaceGate =
+        SpaceGate(spaceJournal) { message -> android.util.Log.i("LumaSpace", message) }.also {
+            it.adopt(EmbeddingPrep.space(backend = "cpu", dims = semanticIndex.dims))
+        }
+
+    private val migration = MigrationProgress(spaceGate)
+
     private val embedding = EmbeddingGemmaSlot(packs, embeddingBackends)
+
+    init {
+        embedding.onAcceleratorLost = { role, cause ->
+            // Only the corpus producer can invalidate the space. A query-side fallback merely makes
+            // queries unproducible, and the space guard already refuses them by comparing spaces;
+            // pausing indexing for it would stop a healthy drain.
+            if (role == EmbeddingRole.Index) {
+                spaceGate.pause()
+                android.util.Log.w("LumaSpace", "index backend lost; space paused", cause)
+            }
+        }
+    }
     private val textPack = TextPackSlot(packs)
     private val ocrDetector = PpOcrDetectorSlot(packs)
     private val ocrRecognizer = PpOcrRecognizerSlot(packs)
@@ -135,6 +176,7 @@ class MlHost private constructor(private val context: Context) {
             faceIndex,
             slotMap,
             backends = embeddingBackends,
+            space = spaceGate,
         )
 
     val runtime: MlRuntime =
@@ -160,6 +202,7 @@ class MlHost private constructor(private val context: Context) {
                         costs,
                         flight,
                         backends = embeddingBackends,
+                        space = spaceGate,
                     ),
                     RfDetrObjectsExecutor(
                         ImageSource(context.contentResolver),
@@ -191,6 +234,12 @@ class MlHost private constructor(private val context: Context) {
             costs = costs,
             prefs = runtimePrefs,
             tracer = AndroidMlTracer,
+            versionOf = ::spaceVersionOf,
+            onBulkCommitted = { node, items ->
+                // The batch's vectors and ledger row are already durable; advancing the migration
+                // cursor here keeps the two in the same step (a crash replays, never skips).
+                if (node == AnalysisDag.EMBED_IMAGE) migration.onBatchCommitted(items)
+            },
         )
 
     private val monitor =
@@ -209,6 +258,52 @@ class MlHost private constructor(private val context: Context) {
             info.threshold,
             if (exits.lmkRecently) 0.7f else 1f,
         )
+    }
+
+    /**
+     * Node keys for the semantic node include the space being written. A migration therefore makes
+     * every old CPU row stale in one step, so the ledger re-seeds the whole corpus under the new key
+     * instead of treating a GPU vector as "already done" because a CPU row exists.
+     */
+    private fun spaceVersionOf(id: ModelId): String? {
+        val base = residency.descriptor(id)?.version ?: return null
+        return if (id == SlotIds.Semantic) "$base#${spaceGate.writeToken()}" else base
+    }
+
+    /**
+     * Put the mmap index header in the space the ledger is writing, and (re)arm a migration that was
+     * interrupted. Runs off the main thread; call after [MlRuntime.start] so seeded rows have loops.
+     *
+     * The record is the publication boundary. A header that disagrees with it can only be a crash
+     * between two writes (or a rollback), and the uncommitted WAL is disposable — the catalog holds
+     * the searchable vectors.
+     */
+    private suspend fun resumeSpace() {
+        val record = spaceGate.record() ?: return
+        val writing = record.writeSpace
+        val header = semanticIndex.space()
+        if (header == null) {
+            semanticIndex.declareSpace(writing)
+        } else if (header != writing) {
+            android.util.Log.w(
+                "LumaSpace",
+                "index header ${header.marker()} != write space ${writing.marker()}; " +
+                    "re-tagging (state=${record.state})",
+            )
+            semanticIndex.declareSpace(writing, force = true)
+        }
+        if (record.state != SpaceState.Active) {
+            android.util.Log.i(
+                "LumaSpace",
+                "resuming space state=${record.state} write=${writing.marker()} " +
+                    "batches=${record.completedBatches}",
+            )
+            // Re-arm the roots under the (possibly new) key; `seed` is idempotent, so replaying a
+            // resumed drain re-queues nothing that is already done.
+            ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
+            ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
+            runtime.notifyWorkQueued()
+        }
     }
 
     private fun start() {
@@ -235,6 +330,7 @@ class MlHost private constructor(private val context: Context) {
             }
             flight.clear()
             runtime.start()
+            resumeSpace()
             monitor.start(scope) { true }
             ready.complete(Unit)
         }
@@ -244,8 +340,14 @@ class MlHost private constructor(private val context: Context) {
     suspend fun imageVectorPage(after: app.luma.core.ml.api.ImageVectorCursor): app.luma.core.ml.api.ImageVectorPage? {
         ready.await()
         if (!runtimePrefs.indexPolicy.understandingEnabled) return null
-        val dag = AnalysisDag.standard(setOf(AnalysisDag.EMBED_IMAGE)) { embedding.version }
-        val key = app.luma.core.ml.scheduler.NodeKeys.key(dag.node(AnalysisDag.EMBED_IMAGE), embedding.version, emptyList())
+        val version = spaceVersionOf(SlotIds.Semantic)
+        val dag = AnalysisDag.standard(setOf(AnalysisDag.EMBED_IMAGE)) { version }
+        val key =
+            app.luma.core.ml.scheduler.NodeKeys.key(
+                dag.node(AnalysisDag.EMBED_IMAGE),
+                version,
+                emptyList(),
+            )
         val rows = db.ledgerDao().committedImagePage(key, after.sequence, after.asset, app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
         val records = rows.mapNotNull { row ->
             val vector = semanticIndex.vectorOf(row.assetId, row.sequence) ?: return@mapNotNull null
@@ -253,7 +355,12 @@ class MlHost private constructor(private val context: Context) {
         }
         if (!runtimePrefs.indexPolicy.understandingEnabled) return null
         val cursor = rows.lastOrNull()?.let { app.luma.core.ml.api.ImageVectorCursor(it.sequence, it.assetId) } ?: after
-        return app.luma.core.ml.api.ImageVectorPage(cursor, app.luma.core.ml.api.ImageVectorPage.MODEL, records)
+        // Every page carries the store id of the space being written, so the catalog tags the rows
+        // (and never merges a page from a space that is not the published one).
+        val storeId =
+            spaceGate.writeSpace()?.let(VectorSpaceStore::id)
+                ?: app.luma.core.ml.api.ImageVectorPage.MODEL
+        return app.luma.core.ml.api.ImageVectorPage(cursor, storeId, records)
     }
 
     /**
@@ -377,6 +484,9 @@ class MlHost private constructor(private val context: Context) {
         // A newly verified file may declare different backends; re-probe on the next open().
         embeddingBackends.invalidate()
         scope.launch(Dispatchers.IO) {
+            // A resumed accelerator re-probes here; if the paused space is producible again the
+            // stream resumes the *same* migration rather than starting a new one.
+            runCatching { maybeResumeSpace() }
             // Residency levels are now current: rebuild the graph so a pack verified while `:ml`
             // was alive enables its nodes, then re-arm work skipped while the slot was absent.
             // Both run on the runtime's control dispatcher; a deleted pack removes its nodes and
@@ -387,7 +497,7 @@ class MlHost private constructor(private val context: Context) {
             // a partial restore or a model-version change. Backfill is bounded and idempotent.
             ledger.seedMissingDependents(
                 runtime.dag,
-                versionOf = { runtime.residency.descriptor(it)?.version },
+                versionOf = ::spaceVersionOf,
             )
             runtime.notifyWorkQueued()
         }
@@ -529,6 +639,26 @@ class MlHost private constructor(private val context: Context) {
                                     "(adb shell am force-stop ${context.packageName}) to apply",
                             )
                         }
+                        ACTION_SPACE_MIGRATE -> {
+                            val target = intent.getStringExtra("target") ?: "gpu"
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { startSpaceMigration(target) }
+                                    .onFailure {
+                                        android.util.Log.e("LumaSpace", "migrate failed", it)
+                                    }
+                            }
+                        }
+                        ACTION_SPACE_COMPLETE -> scope.launch(Dispatchers.IO) {
+                            runCatching { publishSpace() }
+                                .onFailure { android.util.Log.e("LumaSpace", "publish failed", it) }
+                        }
+                        ACTION_SPACE_UNDO -> scope.launch(Dispatchers.IO) {
+                            runCatching { undoSpace() }
+                                .onFailure { android.util.Log.e("LumaSpace", "undo failed", it) }
+                        }
+                        ACTION_SPACE_STATE -> scope.launch(Dispatchers.IO) {
+                            runCatching { logSpaceState() }
+                        }
                     }
                 }
             }
@@ -536,6 +666,10 @@ class MlHost private constructor(private val context: Context) {
             IntentFilter().apply {
                 addAction(ACTION_DEBUG_BAKEOFF)
                 addAction(ACTION_DEBUG_BACKEND)
+                addAction(ACTION_SPACE_MIGRATE)
+                addAction(ACTION_SPACE_COMPLETE)
+                addAction(ACTION_SPACE_UNDO)
+                addAction(ACTION_SPACE_STATE)
             }
         ContextCompat.registerReceiver(
             context,
@@ -547,11 +681,141 @@ class MlHost private constructor(private val context: Context) {
 
     private fun fmt(value: Float): String = String.format(java.util.Locale.US, "%.4f", value)
 
+    // ---------------------------------------------------------------- space migration (debug)
+
+    /**
+     * Move the corpus into [target] (`gpu`/`cpu`). Persists `Rebuilding` + target **before** the
+     * index header is re-tagged or a row is invalidated; every later batch is stamped with the target
+     * space and old rows stay tagged as rollback insurance.
+     *
+     * Refuses when the requested backend is not actually producible (a "migration" that silently ran
+     * on CPU would only relabel the corpus).
+     */
+    private suspend fun startSpaceMigration(target: String) {
+        ready.await()
+        val current = spaceGate.record() ?: return
+        if (current.state == SpaceState.Rebuilding) {
+            android.util.Log.w(
+                "LumaSpace",
+                "migration already running id=${current.migrationId} target=${current.target?.marker()}",
+            )
+            return
+        }
+        val semantic = ModelCatalog.Semantic
+        val file = if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
+        embeddingBackends.invalidate()
+        val plan = embeddingBackends.resolve(file)
+        val space = plan.spaceFor(EmbeddingRole.Index, vision = true, semanticIndex.dims)
+        if (!space.backend.equals(target, ignoreCase = true)) {
+            android.util.Log.w(
+                "LumaSpace",
+                "migration refused: requested=$target produced=${space.backend} (${plan.reason})",
+            )
+            return
+        }
+        if (space == current.active) {
+            android.util.Log.i("LumaSpace", "already active ${space.marker()}")
+            return
+        }
+        val id = "$target-${System.currentTimeMillis()}"
+        val record = spaceGate.beginMigration(space, id, totalBatches = 0)
+        android.util.Log.i("LumaSpace", "migration begin id=$id target=${space.marker()}")
+        // Only after the record is durable: the header may be re-tagged.
+        semanticIndex.declareSpace(record.writeSpace, force = true)
+        runtime.rebuildDag()
+        // The node key changed, so the whole corpus needs root rows under the new key. The ledger
+        // does that itself, in asset order, in bounded pages: the drain is resumable even if no
+        // app-issued plan arrives.
+        val seeded = ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
+        val backfilled = ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
+        runtime.notifyWorkQueued()
+        android.util.Log.i(
+            "LumaSpace",
+            "migration seeded=$seeded backfilled=$backfilled (lexical search keeps working)",
+        )
+    }
+
+    /** Publication boundary: one atomic record write replaces the active space with the target. */
+    private suspend fun publishSpace() {
+        ready.await()
+        val before = spaceGate.record() ?: return
+        if (before.state != SpaceState.Rebuilding) {
+            android.util.Log.w("LumaSpace", "publish refused: state=${before.state}")
+            return
+        }
+        val after = spaceGate.complete() ?: return
+        runtime.rebuildDag()
+        val seeded = ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
+        runtime.notifyWorkQueued()
+        android.util.Log.i(
+            "LumaSpace",
+            "published id=${before.migrationId} active=${after.active.marker()} " +
+                "batches=${after.completedBatches} reseeded=$seeded",
+        )
+    }
+
+    /** Abandon the target; the old space becomes searchable again (its rows were never dropped). */
+    private suspend fun undoSpace() {
+        ready.await()
+        val before = spaceGate.record() ?: return
+        val after = spaceGate.cancel() ?: return
+        semanticIndex.declareSpace(after.active, force = true)
+        runtime.rebuildDag()
+        ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
+        runtime.notifyWorkQueued()
+        android.util.Log.i(
+            "LumaSpace",
+            "migration undone id=${before.migrationId} active=${after.active.marker()}",
+        )
+    }
+
+    /**
+     * The backend that paused the stream is producible again: resume the same migration. Called from
+     * [refreshModels] (a pack/model change re-probes the backend) and never from an invoke failure,
+     * so a fallback cannot silently un-pause itself.
+     */
+    private suspend fun maybeResumeSpace() {
+        val record = spaceGate.record() ?: return
+        if (record.state != SpaceState.Paused) return
+        val semantic = ModelCatalog.Semantic
+        val file = if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
+        val plan = embeddingBackends.resolve(file)
+        val canProduce = plan.spaceFor(EmbeddingRole.Index, vision = true, semanticIndex.dims).backend
+        val wanted = record.target?.backend ?: record.active.backend
+        if (!canProduce.equals(wanted, ignoreCase = true)) {
+            android.util.Log.i("LumaSpace", "still paused: produces=$canProduce wanted=$wanted")
+            return
+        }
+        val resumed = spaceGate.resume() ?: return
+        android.util.Log.i("LumaSpace", "resumed state=${resumed.state} write=${resumed.writeSpace.marker()}")
+        semanticIndex.declareSpace(resumed.writeSpace, force = true)
+        runtime.rebuildDag()
+        ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
+        ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
+        runtime.notifyWorkQueued()
+    }
+
+    private fun logSpaceState() {
+        val record = spaceGate.record()
+        android.util.Log.i(
+            "LumaSpace",
+            "state=${record?.state} active=${record?.active?.marker()} " +
+                "target=${record?.target?.marker()} " +
+                "batches=${record?.completedBatches}/${record?.totalBatches} " +
+                "indexHeader=${semanticIndex.space()?.marker()} rows=${semanticIndex.size} " +
+                "store=${spaceGate.writeSpace()?.let(VectorSpaceStore::id)}",
+        )
+    }
+
     companion object {
         @Volatile private var instance: MlHost? = null
 
         private const val ACTION_DEBUG_BAKEOFF = "app.luma.debug.EMBED_BAKEOFF"
         private const val ACTION_DEBUG_BACKEND = "app.luma.debug.SET_EMBEDDING_BACKEND"
+        private const val ACTION_SPACE_MIGRATE = "app.luma.debug.SPACE_MIGRATE"
+        private const val ACTION_SPACE_COMPLETE = "app.luma.debug.SPACE_COMPLETE"
+        private const val ACTION_SPACE_UNDO = "app.luma.debug.SPACE_UNDO"
+        private const val ACTION_SPACE_STATE = "app.luma.debug.SPACE_STATE"
 
         private const val OBJECT_PAGE = 32
         private const val MAX_OBJECT_BOXES = 300

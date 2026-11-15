@@ -30,10 +30,22 @@ interface ModelSlot {
 /** embedder.semantic: EmbeddingGemma 2 text + vision, one shared 768-D space (Matryoshka). */
 interface EmbeddingModel : ModelSlot {
     /** Unnormalized full-width embedding of [text] (prefix already applied by the caller). */
-    fun embedText(text: String): FloatArray
+    fun embedText(text: String): FloatArray = embedText(text, EmbeddingRole.Query)
 
     /** Embedding of an encoded image (JPEG/PNG/HEIF bytes; the runtime scales internally). */
-    fun embedImage(encoded: ByteArray): FloatArray
+    fun embedImage(encoded: ByteArray): FloatArray = embedImage(encoded, EmbeddingRole.Index)
+
+    /**
+     * Explicit role for the engine shape. Indexing runs vision only; search runs text only. Callers
+     * that know which side of the product they are on must say so — the mode decides which graph
+     * gets the accelerator, and therefore which space the vector is in.
+     */
+    fun embedText(text: String, role: EmbeddingRole): FloatArray
+
+    fun embedImage(encoded: ByteArray, role: EmbeddingRole): FloatArray
+
+    /** Declare the next role before acquiring the slot; the switch happens on open/invoke. */
+    fun requestRole(role: EmbeddingRole) {}
 }
 
 /** detector.object: letterboxed RGB float input, NMS-free output. */

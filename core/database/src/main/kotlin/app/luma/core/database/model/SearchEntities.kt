@@ -27,13 +27,21 @@ data class MediaTextEntity(
 )
 
 /**
- * One semantic vector per item and space (ml-runtime.md §15 D4): 256-D sign bits (32 bytes) for the
- * Hamming prefilter and 256-D int8 (256 bytes) quantized with the space's per-dimension scales.
- * [seq] increases on every write so the in-memory index refreshes incrementally.
+ * One semantic vector per (item, model) and space (ml-runtime.md §15 D4): 256-D sign bits (32 bytes)
+ * for the Hamming prefilter and 256-D int8 (256 bytes) quantized with the space's per-dimension
+ * scales. [seq] increases on every write so the in-memory index refreshes incrementally.
+ *
+ * The key includes [model] on purpose: the vector identity is the *space*, not the photo. Keeping the
+ * old space's row beside the new one is what makes a corpus migration reversible — the reader only
+ * ever scans the active store id (schema v8, migration 7 -> 8).
  */
-@Entity(tableName = "media_vectors", indices = [Index("seq", unique = true)])
+@Entity(
+    tableName = "media_vectors",
+    primaryKeys = ["media_id", "model"],
+    indices = [Index("seq", unique = true)],
+)
 data class MediaVectorEntity(
-    @PrimaryKey @ColumnInfo(name = "media_id") val mediaId: Long,
+    @ColumnInfo(name = "media_id") val mediaId: Long,
     val space: String,
     val model: String,
     val seq: Long,

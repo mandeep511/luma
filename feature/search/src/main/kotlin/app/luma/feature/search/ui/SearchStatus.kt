@@ -117,14 +117,20 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
         remember(controller) {
             derivedStateOf { line == CoverageLine.DescribeUnavailable(SearchUnavailable.Preparing) }
         }
+    val rebuilding by
+        remember(controller) {
+            derivedStateOf { line == CoverageLine.DescribeUnavailable(SearchUnavailable.Rebuilding) }
+        }
     val state by
         remember(controller) {
             derivedStateOf {
                 when (line) {
                     is CoverageLine.Done -> LumaIndexingState.Complete
-                    // A first load is not an error: a calm working ring, not the alert mark.
+                    // A first load (or a rebuild) is not an error: a calm working ring, not the
+                    // alert mark.
                     is CoverageLine.DescribeUnavailable ->
-                        if (preparing) LumaIndexingState.Running else LumaIndexingState.Unavailable
+                        if (preparing || rebuilding) LumaIndexingState.Running
+                        else LumaIndexingState.Unavailable
                     CoverageLine.Unknown,
                     is CoverageLine.Learning,
                     is CoverageLine.Queued -> LumaIndexingState.Running
@@ -141,9 +147,10 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
     val unsupported = stringResource(R.string.search_coverage_unsupported)
     val busy = stringResource(R.string.search_coverage_busy)
     val preparingLabel = stringResource(R.string.search_coverage_preparing)
+    val rebuildingLabel = stringResource(R.string.search_coverage_rebuilding)
     CoverageStatusRow(
         state = state,
-        indeterminate = preparing,
+        indeterminate = preparing || rebuilding,
         fraction = {
             when (val l = line) {
                 is CoverageLine.Learning -> l.fraction
@@ -164,6 +171,7 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
                         SearchUnavailable.IndexNotStarted -> off
                         SearchUnavailable.Preparing -> preparingLabel
                         SearchUnavailable.RuntimeBusy -> busy
+                        SearchUnavailable.Rebuilding -> rebuildingLabel
                     }
                 CoverageLine.Unknown -> ""
             }

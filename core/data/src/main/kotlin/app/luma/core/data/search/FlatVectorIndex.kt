@@ -430,28 +430,47 @@ class FlatVectorIndex(
     /**
      * Writes image vectors (from the ML runtime) as sign bits + per-dimension int8. The first batch
      * of a new model fixes the space's scales (corpus max |x| / 127, with headroom); later values
-     * beyond the range clamp. A new model replaces the old space's vectors.
+     * beyond the range clamp.
+     *
+     * [activate] is the publication flag: during a space migration the target's rows are written but
+     * stay inactive, and the old space remains the searchable corpus. Rows of other models are never
+     * deleted here — they are the rollback corpus, tagged by `model` and excluded by the active-store
+     * filter. [deleteInactive] is the separate, explicit cleanup.
      */
     suspend fun put(
         model: String,
         updates: List<Pair<Long, FloatArray>>,
         replaceIdentities: Set<Long> = emptySet(),
+        activate: Boolean = true,
     ) {
         if (updates.isEmpty()) return
         withContext(io) {
             db.withWriteTransaction {
-                var space = dao.activeSpace(SPACE)
-                if (space == null || space.model != model) {
-                    val s = FloatArray(DIMS)
-                    for ((_, v) in updates) for (d in 0 until minOf(DIMS, v.size)) s[d] =
-                        maxOf(s[d], abs(v[d]))
-                    for (d in 0 until DIMS) s[d] = maxOf(s[d] * SCALE_HEADROOM, 1e-4f) / 127f
-                    dao.deleteOtherModelVectors(SPACE, model)
-                    dao.deactivateOtherModels(SPACE, model)
-                    space = VectorSpaceEntity(SPACE, model, DIMS, encodeScales(s), active = true)
-                    dao.upsertSpace(space)
-                }
-                val sc = decodeScales(space.scales)
+                val current = dao.activeSpace(SPACE)
+                val existing = dao.spaceRow(SPACE, model)
+                val base =
+                    existing
+                        ?: run {
+                            val s = FloatArray(DIMS)
+                            for ((_, v) in updates) for (d in 0 until minOf(DIMS, v.size)) s[d] =
+                                maxOf(s[d], abs(v[d]))
+                            for (d in 0 until DIMS)
+                                s[d] = maxOf(s[d] * SCALE_HEADROOM, 1e-4f) / 127f
+                            VectorSpaceEntity(SPACE, model, DIMS, encodeScales(s), active = false)
+                        }
+                // A space becomes searchable at publication. The first space ever written is
+                // implicitly published (there is nothing else to search), which keeps a fresh
+                // install working without a journal record.
+                val makeActive = activate || current == null
+                val row =
+                    if (makeActive && (!base.active || current?.model != model)) {
+                        dao.deactivateOtherModels(SPACE, model)
+                        base.copy(active = true)
+                    } else {
+                        base
+                    }
+                dao.upsertSpace(row)
+                val sc = decodeScales(row.scales)
                 // Rows can cascade-delete to zero; MAX alone loses the resident index high water.
                 // This global counter is retained independently of per-media identity cleanup.
                 var seq = maxOf(dao.maxSeq(), dao.kv(SEQUENCE_KEY)?.toLongOrNull() ?: 0L)
@@ -468,7 +487,7 @@ class FlatVectorIndex(
                                 words[d ushr 6] = words[d ushr 6] or (1L shl (d and 63))
                         }
                         for (w in words) b.putLong(w)
-                        val old = dao.vectorOf(mediaId)
+                        val old = dao.vectorOf(mediaId, model)
                         if (
                             mediaId !in replaceIdentities &&
                                 old != null &&
@@ -483,6 +502,36 @@ class FlatVectorIndex(
                 dao.putKv(KvEntity(SEQUENCE_KEY, seq.toString()))
             }
         }
+    }
+
+    /**
+     * Publication boundary for a completed migration: the store becomes the searched corpus and every
+     * other model's rows stay on disk, inactive. A no-op when [model] has no rows.
+     */
+    suspend fun publish(model: String) {
+        withContext(io) {
+            db.withWriteTransaction {
+                val target = dao.spaceRow(SPACE, model) ?: return@withWriteTransaction
+                if (target.active && dao.activeSpace(SPACE)?.model == model) return@withWriteTransaction
+                dao.deactivateOtherModels(SPACE, model)
+                if (!target.active) dao.upsertSpace(target.copy(active = true))
+            }
+        }
+    }
+
+    /**
+     * Explicit rollback cleanup: deletes every vector row that is not the active store. This is the
+     * only path that drops the old space's vectors, and it is never a side effect of writing or
+     * publishing — the owner runs it once the new space is validated.
+     */
+    suspend fun deleteInactive(): Int = withContext(io) {
+        var deleted = 0
+        db.withWriteTransaction {
+            val active = dao.activeSpace(SPACE) ?: return@withWriteTransaction
+            deleted = dao.deleteOtherModelVectors(SPACE, active.model)
+            dao.deleteOtherModelSpaces(SPACE, active.model)
+        }
+        deleted
     }
 
     companion object {

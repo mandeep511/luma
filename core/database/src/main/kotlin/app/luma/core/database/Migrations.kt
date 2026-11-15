@@ -93,6 +93,38 @@ object Migrations {
             }
         }
 
+    /**
+     * v7 -> v8: one vector row per (item, model) instead of one per item.
+     *
+     * The semantic space migration needs the old space's vectors to survive beside the new ones so
+     * they can be excluded by `model` (tagged) rather than overwritten asset by asset. Room cannot
+     * change a primary key in place, so the table is rebuilt; every existing row is copied, which
+     * means the current corpus keeps working unchanged and is simply the `model` that stays active.
+     */
+    val MIGRATION_7_8: Migration =
+        object : Migration(7, 8) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    table(
+                        "media_vectors_new",
+                        "`media_id` INTEGER NOT NULL, `space` TEXT NOT NULL, " +
+                            "`model` TEXT NOT NULL, `seq` INTEGER NOT NULL, " +
+                            "`bits` BLOB NOT NULL, `quant` BLOB NOT NULL, " +
+                            "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`media_id`, `model`)",
+                    )
+                )
+                connection.execSQL(
+                    "INSERT OR REPLACE INTO `media_vectors_new` " +
+                        "(`media_id`, `space`, `model`, `seq`, `bits`, `quant`, `updated_at`) " +
+                        "SELECT `media_id`, `space`, `model`, `seq`, `bits`, `quant`, " +
+                        "`updated_at` FROM `media_vectors`"
+                )
+                connection.execSQL("DROP TABLE `media_vectors`")
+                connection.execSQL("ALTER TABLE `media_vectors_new` RENAME TO `media_vectors`")
+                connection.execSQL(index("media_vectors", "seq", unique = true))
+            }
+        }
+
     val ALL: Array<Migration> =
         arrayOf(
             MIGRATION_1_2,
@@ -101,6 +133,7 @@ object Migrations {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
+            MIGRATION_7_8,
         )
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"

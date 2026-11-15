@@ -249,6 +249,30 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            ACTION_SPACE_STATE -> {
+                // What the catalog believes about the vector space; the `:ml` side logs the
+                // authoritative record under the same tag via app.luma.debug.SPACE_STATE.
+                val space = app.graph.mlGateway.semanticSpace()
+                Log.i(
+                    "LumaSpace",
+                    "catalog state=${space.state} store=${space.storeId} token=${space.token}",
+                )
+            }
+            ACTION_SPACE_DROP_OLD -> {
+                // The explicit, one-way rollback cleanup: delete vectors of every space that is not
+                // the active one. Never a side effect of publishing.
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        val dropped = app.graph.searchIndex.deleteInactive()
+                        Log.i("LumaSpace", "debug dropped $dropped inactive vector rows")
+                    } catch (t: Throwable) {
+                        Log.e("LumaSpace", "debug drop failed", t)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
         }
     }
 
@@ -269,5 +293,7 @@ class DebugIndexReceiver : BroadcastReceiver() {
         const val ACTION_PLAN = "app.luma.debug.INDEX_PLAN"
         const val ACTION_RESET_PACK = "app.luma.debug.RESET_PACK"
         const val ACTION_SEARCH_PROBE = "app.luma.debug.SEARCH_PROBE"
+        const val ACTION_SPACE_STATE = "app.luma.debug.SPACE_STATE"
+        const val ACTION_SPACE_DROP_OLD = "app.luma.debug.SPACE_DROP_OLD"
     }
 }

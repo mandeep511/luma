@@ -307,6 +307,13 @@ interface LedgerDao {
     @Query("SELECT fp FROM ml_asset WHERE asset_id = :id")
     suspend fun fingerprintOf(id: Long): String?
 
+    /** Deterministic page of fingerprinted assets for root re-seeding (space migrations). */
+    @Query(
+        "SELECT * FROM ml_asset WHERE fp IS NOT NULL AND asset_id > :after " +
+            "ORDER BY asset_id LIMIT :limit"
+    )
+    suspend fun fingerprintedAfter(after: Long, limit: Int): List<MlAssetEntity>
+
     @Query("SELECT asset_id FROM ml_asset WHERE fp = :fp")
     suspend fun assetsFor(fp: String): List<Long>
 
