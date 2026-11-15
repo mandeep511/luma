@@ -329,7 +329,7 @@ F = frame at 120 Hz (8.33ms). Times run from the triggering event. Progress valu
 
 | Time | Frame | What happens |
 |---|---|---|
-| down | F0 | Tile presses to 0.975 with a warm wash (90ms). **Screen-preview decode is requested now.** It is cancelled if the touch becomes a scroll. |
+| down | F0 | A warm wash acknowledges the press (90ms); the photo keeps its exact bounds so the shared-element source never twitches. Preview warm-up currently starts on the committed tap; it must not delay motion. |
 | up | F0 | The decoded grid thumbnail is promoted into the overlay at the tile's exact rect, in this frame. The tile becomes a hole. Viewer canvas opacity follows `p`. |
 | 0–300ms | F0–F36 | `p` on glide: 0.26 at F6, 0.58 at F12, 0.79 at F18, 0.90 at F24, 0.98 at F36. The crop opens from square to full aspect while the bounds grow; corners go 8 → 0dp. |
 | ~90–180ms | F11–F22 | Screen preview lands (warm path). The soft thumbnail focuses into it over 160ms (opacity). On a cold path the soft image simply stays longer; nothing waits for it. The soft layer keeps the thumbnail's true centre-square crop — its outer bands are not in the bitmap, so they stay canvas and the photo's real edges arrive with the preview rather than as a stretched band. |
@@ -406,7 +406,7 @@ These densities come from this brief. `docs/design-system.md` lists 2/3/4/6. Rec
 
 ### f. Press, selection, drag-select, delete → undo, favourites (`f-selection.html`)
 
-- **Press:** scale 0.975 plus a warm wash, `PRESS` 90ms in. Release is `PRESS_RELEASE` 150ms. A 30ms tap shows the full press (design-system `LumaIndication`).
+- **Press:** a warm wash, `PRESS` 90ms in. Media tiles keep fixed image bounds: a pre-flight shrink would move their drawn edges away from the shared-element source rect. Cards may still use the 0.975 press token. Release is `PRESS_RELEASE` 150ms. A 30ms tap shows the full wash (design-system `LumaIndication`).
 - **Long press** (`LONG_PRESS` timeout): haptic `LONG_PRESS`. The tile **locks focus**: it insets 4dp and the ring closes from 118% on `lock` (about 155ms). The check appears from 0.8 → 1. The other visible tiles' empty rings fade in on `focus`, delayed by distance from the finger (0.08ms per dp, capped at 160ms), so focus spreads outward from the touch. Off-screen tiles get rings at once, with no animation.
 - **Chrome:** the header and dock "rack focus" into the selection header and action bar, on one `focus` progress. The count updates its own text node.
 - **Drag-select** (continue holding, or start a drag on any tile while selecting): the range runs from the anchor to the current tile in reading order. Tiles leaving the range revert to their pre-drag state. Haptics fire per new row (≥ 50ms). **Auto-scroll** in a 72dp edge zone: speed = 1400 dp/s × depth², and the hit test re-runs as the content moves under a still finger. Geometry is cached at drag start.
@@ -454,7 +454,7 @@ Applies to every non-overlay destination: root tabs, child screens, pickers, set
 - **Back.** The exact reverse. The popped destination leaves toward the logical end at a full width, fully opaque, and the previous destination returns from a quarter width past the start. The previous page is underneath (Navigation 3 lowers the target z-index on pop), which gives the reveal without a hole.
 - **Predictive back.** The gesture previews the committed Back transform. The swipe edge is ignored on purpose so cancelling and committing move in the same direction, with no snap. There is no scale and no dimming.
 - **Interruption.** Every entering/leaving value is a Compose animation inside `AnimatedContent`, which retargets from its current value and velocity. Back during a push continues from where the screen is; it never restarts or snaps. Only transforms and opacity are animated; no layout property changes.
-- **Overlay scenes.** The Viewer scene delegates to Navigation 3's default specs. The viewer already owns its shared-bounds open/close and predictive back, so a page slide would double-animate.
+- **Overlay scenes.** The Viewer owns its shared-bounds open/close, canvas, chrome and predictive back. The navigation host adds no fade, scale or travel: even the default scene fade would hide the first flight frames and linger after the photo lands.
 - **Reduced motion.** No travel: a 120ms cross-fade (`FADE_REDUCED`) in both directions. Nothing else changes.
 
 ---

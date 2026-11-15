@@ -7,6 +7,15 @@ viewer frame (~3× upscale, soft), then swaps to a screen-resolution preview. Th
 as a resolution jump and a small aspect change. What does Google Photos actually do between
 "cell thumbnail" and "real image", and how does it hide the swap?
 
+**Correction, 15 November 2026:** re-reading `ajoq.c()` and `aiox.bf()` confirms that Photos
+creates a real cell overlay at the supplied rect and removes it when transition state changes.
+Those methods do **not** establish that opening waits for a decode, that the cell stays at its
+original size until a sharp frame arrives, or that an upscaled thumbnail never appears. The earlier
+timing conclusions below exceeded the static evidence. In particular, Gallery's 180ms open hold
+was a local design choice, not a recovered Photos requirement; overlay continuity is not evidence
+for delaying input feedback. Establish Photos' actual timing with frame capture or runtime tracing.
+The recovered layer, crop and request-chain evidence remains useful independently of that timing.
+
 ---
 
 ## 1. Method & artifact
@@ -69,12 +78,14 @@ and they do **not** raise it. They hide the transition with five things:
 4. **An aspect guard**: the crossfade only runs if the two bitmaps' aspects agree within **3 %**;
    otherwise it hard-cuts. They would rather cut than fade across a shape change.
 5. **The thumbnail is drawn *on top* and faded *out* over the sharper layer** (200 ms), never the
-   reverse, and the tile is held in an overlay at its original cell rect until the viewer page is
-   ready — so no frame ever shows an upscaled thumb at full size.
+   reverse. Separately, a real grid-cell overlay is initially laid out at the supplied rect.
+   Its placement is verified; how long that geometry persists and whether it waits for a decoded
+   viewer frame are not established by the inspected methods.
 
-The last point is the direct answer to Luma's symptom: Luma fades the *new* preview *in* over the
-thumb (thumb stays visible, upscaled, underneath, and the box is pre-sized to the fit rect). Google
-keeps the thumb at cell scale until something at least display-sized exists.
+The layer order addresses Luma's original quality-swap symptom: at the time of this teardown,
+Luma faded the *new* preview *in* over the thumb, leaving the softer image visible underneath.
+The overlay shows how Photos preserves a cell during handoff, but does not prove a decode gate
+or justify holding Gallery's opening animation before it responds to the tap.
 
 ---
 
@@ -295,9 +306,11 @@ public final void c(akkb src, Rect rect) {
 }
 ```
 
-`aiox.bf(true)` creates it, `aiox.bf(false)` removes it. Because the cell is drawn at its **own
-cell-sized rect**, the thumbnail is never upscaled during the handoff — the "soft full-screen
-thumbnail" frame simply does not exist. The viewer page then starts its own ladder underneath.
+`aiox.bf(true)` creates it, `aiox.bf(false)` removes it. The overlay is initially measured and laid
+out at the supplied rect. This establishes cell continuity at creation, not its geometry throughout
+the transition or the ordering of animation and decode completion. The viewer has its own image
+ladder; the inspected methods do not prove that opening waits for a tier to arrive or that every
+handoff frame avoids an upscaled thumbnail.
 
 Two more motion facts in the same class, for completeness: manual rotation animates
 250 ms with `PathInterpolator(0.2, 0, 0, 1)` (`U`), and the double-tap/scale animation is a
@@ -511,7 +524,7 @@ Ranked by (visible win ÷ risk). Effort: S ≤ half a day, M ≈ 1–2 days, L �
 | 1 | **Add a screen-nail tier**: after the thumb, decode at `displayLongSide/2` (Pixel 9 ≈ 1212 px), then the existing preview at `fitLong*2`. Deliver in that order and let the second one replace the first. This is the single change that removes the visible jump: at 1080 fit, 1212 px is already ~1:1. | `feature/viewer/image/ViewerImageContract.kt` (new `screennail(item, maxSidePx)`), `PlatformViewerImageLoader.kt`, `ViewerPhoto.requestPreview()` | M | Low — additive; the ladder degrades to today's behaviour if the intermediate fails | Time from tap to **first frame ≥ fit width**; frame counts of upscaled thumb; `FrameTimeline` jank on open |
 | 2 | **Fade the *old* layer out over the new**, instead of fading the new in. Keep two drawables: `back` = best-so-far, `front` = the previous, animate `front.alpha 1→0` over 200 ms. Removes the milky mid-fade and the background showing through. | `ViewerPhoto.draw()`, `settleReveal()`, `ViewerPhotoMotion` | S | Low | Side-by-side 240 fps screen recording, frame-stepped; mean luma of the box during the develop |
 | 3 | **3 % aspect guard**: if `|1 - prevAspect/newAspect| > 0.03`, skip the crossfade and cut. Cheap, one condition, kills every "small aspect change" complaint by construction. | `ViewerPhoto.show()` | S | Very low | Reproduce with a rotated/EXIF-odd photo and a video poster |
-| 4 | **Never draw the thumb above cell scale during the handoff.** Hold the tile in an overlay at its own rect until the first frame that is ≥ fit width exists, then swap once. This is `ajoq`'s job in Photos and it is why they never show a soft full-screen frame. | `feature/viewer/transition/ViewerFlight.kt`, `ViewerMotion.kt` | M | Medium — must not lengthen perceived open time; needs a timeout fallback | Open latency P50/P95; whether any frame shows the thumb scaled > 1.5× |
+| 4 | **Preserve source-cell continuity while opening responds immediately.** `ajoq` verifies an overlay initially placed at the source rect, not a wait for a sharp frame. The earlier proposal to hold geometry until decode was a Gallery experiment, not a recovered Photos requirement; the 15 November delay report is evidence against that policy. | `feature/viewer/transition/ViewerFlight.kt`, `ViewerMotion.kt` | M | Medium — verify coordinate continuity and input-to-first-motion latency independently of decode quality | Open latency P50/P95; first moving frame; crop/position continuity and quality during flight |
 | 5 | **Keep the thumb at the same normalised crop as the fit rect**, via one shared crop function used by both the tile draw and the viewer draw (Photos' `aazs.a`). Removes sub-pixel drift between the tile's centre crop and the viewer's box. | new pure function next to `feature/viewer/image/ThumbPlacement.kt`; used by `feature/all` tile draw and `ViewerPhoto.drawThumb` | S–M | Low | Diff the tile crop and the first viewer frame pixel-for-pixel (`uiautomator` screenshot diff) |
 | 6 | **Final preview at `displayLongSide`, not `fitLong*2`**, capped at 2560 — i.e. drop the 2× overshoot for the *first* preview and spend it on the screen nail instead. Same memory, arrives sooner. | `TileMath.previewTargetSide` | S | Low | Bitmap allocation peak (`Debug.getNativeHeapAllocatedSize`), time-to-sharp |
 | 7 | **Persist previews** in the existing disk cache with a size-capped, age-evicted policy (Luma already has `ThumbnailDiskCache` + `CacheBudgets`); add a screen-nail entry so a re-open is sharp immediately. | `core/imageloading/ThumbnailDiskCache.kt`, `CacheBudgets.kt` | M | Medium — key must include orientation + revision (Photos' `bfzv` includes size and options in the key, hence `ViewerPreviewRequest.revision`) | Second-open time-to-sharp; cache dir size after 200 photos |

@@ -110,6 +110,163 @@ Not changed here, and why:
 
 Tests: `PeopleScreenshotTest` gains `people_review_new_face_*` (light/dark), which composes the no-suggestion review branch. Existing `PeopleFlowsTest` and `NameRulesTest` are unchanged. Device walk still needed for: merge glide + Undo, search focus/keyboard, hidden/unhide, and both themes on a real IME.
 
+## 13 November 2026 — buffalo_l ArcFace R50, the landmark-order fix, recalibration
+
+The embedder is now InsightFace **buffalo_l** (`w600k_r50.onnx`, iResNet-50 @ WebFace600K, 512-D)
+instead of buffalo_s (MobileFaceNet). Same 112×112 RGB `(x−127.5)/127.5` NCHW contract, same
+five-point warp, same ONNX Runtime CPU path: a model swap, not a new pipeline. The pin (174,383,860
+bytes, SHA-256 `4c06341c…c619e43`, mirror revision `d0971591…`, non-commercial weights) and the
+one-line rollback are in [model-packs.md](model-packs.md).
+
+| Stage | Now | Producer identity |
+|---|---|---|
+| Detector | YuNet 2023mar, unchanged weights | slot `yunet@2023mar-lm` (decoder changed) |
+| Embedder | ArcFace R50, 4 big-core threads, `hotBytes` 480 MB | slot `arcface-r50-w600k@d0971591-rgb` |
+| Face result | 512-D, l2-normalised, RGB -1..1 | `faces.yunet-arcface_r50@d0971591-rgb` |
+
+### The crop bug this exposed
+
+`Geometry.decodeYuNet` used to reorder YuNet's five landmarks (`0↔1`, `3↔4`) on the belief that the
+model emitted subject-relative eyes while the ArcFace template wanted image-relative ones. Both are
+image-space orders: point 0 is the eye on the viewer's left in both. The swap asked the
+similarity fit for a rotation where only a mirror correspondence existed, so **every aligned crop was
+wrong**. Measured on this library's 21 user-confirmed faces with buffalo_s, same crops: different-
+identity cosine p50 was **0.065 with the model's order and 0.52 with the swap**. The vectors already
+in the catalog show the consequence: same-identity p50 0.481 versus different-identity p50 0.478, no
+separation at all (EER ≈ 0.49). The 0.57 threshold was never the primary problem.
+
+The decoder now keeps the model's order (`GeometryTest.yunetLandmarksKeepTheArcfaceTemplateOrder`).
+Because the stored landmark blobs were written by the old decoder, the YuNet producer version was
+bumped; that invalidates `detect.face`, and its new output digest re-seeds `face.embed`.
+
+### Re-embed invalidation (was missing)
+
+A producer bump changes a dependent node's key but leaves its upstream row `Done`, so
+`seedMissingDependents` never sees it and `onComplete` never fires. `RoomWorkLedger.requeueStaleKeys`
+now re-derives every committed root/dependent key from the current producer identity and the
+upstream digest, and re-queues mismatches. Roots run first; a re-run detector then seeds the new
+`face.embed` key itself, so a stale crop is never embedded twice. Stale rows reset attempts/crashes
+and payload/digest fields: they were answering an older question, not failing. On the Pixel 9 the
+first start after installing this build logged `producer bump requeued 10612 stale rows`.
+
+### Threshold calibration path
+
+Debug-only broadcast `app.luma.debug.CALIBRATE_FACES` calls `CatalogFaceCalibrationSource`, which
+reads user-decided faces only (`assignment = Confirmed`, or a must-link constraint) plus the derived
+int8 vectors — never pixels — and writes `files/face-calibration.txt`. The pure aggregator
+(`FaceThresholdCalibration`) reports same/different/same-photo distributions, EER, TAR@FMR when the
+pair count can support it, and a recommendation. It deliberately returns `null` rather than a
+number when the sample is thin.
+
+**Labels available today: 0 named people, 21 user-confirmed faces across 4 identities** (68 same
+pairs, 142 different-person pairs, 38 same-photo pairs). Local measurement on those real crops with
+the corrected alignment and R50:
+
+| Distribution | p05 | p50 | p95 | max |
+|---|---|---|---|---|
+| Same identity (68 pairs) | 0.468 | 0.659 | 0.787 | 0.852 |
+| Different people (142 pairs) | — | 0.069 | 0.184 | 0.210 |
+| Same photo, different people (38 pairs) | — | 0.074 | 0.366 | 0.420 |
+
+EER 0.044 at cosine 0.198. This sample cannot estimate FMR 1e-3/1e-4 (it would need ≥1k/≥10k
+negatives), so those columns stay `n/a` and the threshold is a documented conservative choice, not a
+measured operating point.
+
+Chosen for the R50 space: **assignment 0.45**, **strong exemplar 0.60**, ambiguity margin 0.04 and
+band 0.06 unchanged. 0.45 accepts 65/68 confirmed same pairs (95.6%), sits 0.03 above the hardest
+observed impostor pair and 0.26 above the cross-person p95; 0.50 would lose another 4.4 points of
+genuine pairs for no measured precision gain. The duplicate-person merger keeps 0.66 nearest /
+0.58 centroid: an automatic, destructive merge needs a genuine-median pair *and* a corroborating
+centroid, and this sample cannot justify lowering it.
+
+### Ambiguity quarantine (13 November 2026, later)
+
+`OnlineFaceClusterer` computed `ambiguous` and then called `cluster.add(...)` unconditionally. That
+was a real contamination path: a face almost equally close to two people moved the winner's centroid,
+exemplars and face set before the user resolved the review. The match is now **recorded without
+reinforcement** when it is ambiguous: the result still carries the chosen `clusterKey` (the face
+appears with its likely person and enters the one-at-a-time queue) but the prototype is untouched
+until a user decision arrives. A newly created near-miss cluster is different — its founding vector
+is its only evidence — so `createCluster` still adds it and the promotion stays flagged.
+
+`ambiguousMatchIsRecordedButDoesNotReinforceThePrototype` feeds two identical observations against two
+prototypes 0.6 rad apart. Both are 0.3 rad from each observation, so the gap is zero; the test
+requires both evaluations to see the same `bestSimilarity` and both to be flagged. Before the fix the
+second evaluation saw the contaminated centroid.
+
+The quarantine also covers the persistence path: `PeopleDao.clusterSeeds` no longer returns
+`ambiguous = 1` rows, and `FaceClusterKeys.forAnalysis`/`forBatch` drop them from their seed lists.
+An unresolved face is shown with its suggestion but cannot attract or move a cluster; confirming it
+clears `ambiguous`, so it becomes a normal prototype again. `ambiguousCatalogFaceDoesNotSeedNewClusters`
+covers the adapter. This can create a duplicate proposal until review, which is the intended trade
+(a split is repairable; a silent merge is not).
+
+Thresholds were not changed in this change.
+
+### Detector geometry screen: stretch vs letterbox (not adopted)
+
+`AndroidTaskExecutor.detectFaces` now has an aspect-preserving letterbox path with the exact inverse
+(`Tensors.letterboxBgr255` returns the `Letterbox` mapping; `normX/normY` map detector pixels back to
+the displayed image). **Stretch remains the shipped default**; a debug broadcast
+(`app.luma.debug.SET_FACE_GEOMETRY`) switches the next detections so a device run can A/B without a
+rebuild. The producer identity is unchanged.
+
+Screen on the 21 user-confirmed photos (desktop replication of the app mapping, buffalo_l, same
+alignment and threshold; not Android Canvas parity, and no person-level held-out split is possible
+with four identities):
+
+| Geometry | Found | min IoU | same p05 | same p50 | same p95 | diff p50 | diff p95 | diff max | ≥0.45 same | ≥0.45 negatives |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Stretch (shipped) | 21/21 | 0.9825 | 0.4645 | 0.6569 | 0.7875 | 0.0759 | 0.1860 | 0.2150 | 65/68 | 0 |
+| Letterbox | 21/21 | 0.7912 | 0.4576 | 0.6717 | 0.7854 | 0.0692 | 0.1701 | 0.2298 | 65/68 | 0 |
+
+The threshold decisions are identical; the genuine median moves +0.015 while the hardest impostor
+moves +0.015 the other way. That is not evidence of an improvement on this sample and the held-out
+requirement is unmet, so letterbox is **not adopted** and the 0.45/0.60 thresholds are unchanged.
+The script is `ml/experiments/face_letterbox_20261113/letterbox_screen.py` (it takes a photo folder
+and a labels JSON; no gallery images are committed).
+
+### Golden-test status
+
+`FaceStageDump` + `app.luma.debug.DUMP_FACE_STAGES` now persist decoded pixels, the 640 detector
+tensor, raw and mapped landmarks, the 112 crop and the ArcFace tensor/embedding for one asset;
+`ml/experiments/face_letterbox_20261113/compare_stage_dump.py` recomputes the same stages with OpenCV
+and the pinned InsightFace graph. The protocol, formats and proposed acceptance bands are in
+[face-golden-protocol.md](../development/face-golden-protocol.md). `LetterboxGeometryTest` pins the
+inverse mapping in CI. **No Android dump has been captured or compared yet** (the Pixel was
+disconnected), so Android/OpenCV pixel parity remains unverified.
+
+### Limits and next steps
+
+- **Transition risk:** the catalog has no per-face producer column. During the re-embed, seeds from
+  photos not yet re-analysed are still the old (mirrored) space and are compared with new vectors by
+  the online clusterer. The 0.45 threshold is high enough that the measured new-space impostor tail
+  (max 0.42) does not merge with it in this sample, but the real fix is a producer id on the face
+  row and a separate cluster graph per space (research Stage 1).
+- **More labels, not a new algorithm:** the next calibration needs ~40 named people and ≥1k
+  different-person pairs. Do not lower 0.45 on the current 21 faces.
+- **Clustering is unchanged**: mutual-kNN/average-link remains a separate, measured step.
+
+### Verification on the Pixel 9 (2026-11-13)
+
+The People pack downloaded over Wi-Fi through the normal `ModelPackManager` path and the on-device
+`sha256sum` matched `4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43` at
+174,383,860 bytes (the `.ok` marker held the same value). `/data` free fell from 1,776,248 KB to
+1,605,272 KB; the pack stays on disk after verification.
+
+The startup pass logged `producer bump requeued 10612 stale rows`. A debug-only
+`app.luma.debug.FACE_PRIORITY` broadcast then moved the 21 confirmed photos to the front of their
+queues: all 21 `detect.face` rows completed under the new `yunet@2023mar-lm` key and their
+`face.embed` rows were re-queued under the R50 key. The device disconnected before those 21 embeddings
+completed, so **per-face latency, peak PSS and a full re-embed estimate are not claimed for the
+phone**. For reference only, the same R50 graph on the build host (CPU, 4 threads, 112×112, 100
+invokes after warm-up) measured p50 100 ms / p95 167 ms; buffalo_s measured 12/20 ms. That is a host
+number, not a Tensor G4 number.
+
+What still needs a device: the per-face p50/p95 (`face.embed measured` log and the debug timing
+slice), peak PSS with R50 resident, a full-library wall-clock estimate, the calibration broadcast
+`app.luma.debug.CALIBRATE_FACES`, and a People render check after the slice is ingested.
+
 ## 13 November 2026 — create a person from "Name a face"; pop-safe writes (audit #3/#4)
 
 **"Name a face" can complete with no people yet.** `TagFaceContent` now renders a

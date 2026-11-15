@@ -69,6 +69,8 @@ Status: **prepared, nothing downloaded or installed.** Facts verified 2026-10-09
 
 Setup (after approval): `python -m venv ml/.venv`, install `ml/requirements.txt` into it, run scripts with `ml/.venv/Scripts/python -I`. Put 50-200 of your own photos in a folder passed via `--images` (never copied into the repo).
 
+Downloads are cached once per pinned revision. `download_models.py` resolves the commit, fetches each file into `ml/.model-cache/<repo>@<sha>/` (git-ignored) and hard-links it into `ml/models/<name>/`; the same repo+commit+path is never downloaded twice, whatever `--out` you pass or however often `ml/models/` is deleted. Deleting `ml/.model-cache/` is the only way to force a refetch, and it is safe to delete when short of space. The cache is also the reason a re-run reports `linked`/`present` instead of a multi-hundred-megabyte transfer.
+
 1. **E1 embeddings quality (desktop CPU):** `download_models.py --dry-run emb-hf` then `--yes emb-hf`; `bench_embeddings.py` with ~10 queries and an `--expect` file. Compare 768/512/256/128 (recall, rank overlap, bytes/vector), CPU latency per image/text.
 2. **E2 faces:** `yunet` vs SCRFD (`insightface-buffalo`) on the folder, inspect crops. Then ArcFace R50 vs SFace vs EdgeFace on aligned crops (script to add) for clustering sanity; with non-commercial now OK, ArcFace/SCRFD are the quality default, SFace/EdgeFace the mobile-size candidates.
 3. **E3 detection:** `yolo26n/s` via Ultralytics vs RF-DETR-Nano LiteRT (graph A/B per the model card, needs LiteRT runtime: WSL/Linux or phone). Report boxes on personal photos for classes needed by features (person, pet, document, food, vehicle).
@@ -81,4 +83,5 @@ Setup (after approval): `python -m venv ml/.venv`, install `ml/requirements.txt`
 ```
 ml/README.md  ml/requirements.txt  ml/scripts/{download_models,bench_embeddings,bench_detection,export_litert}.py
 ml/.venv/ (gitignored)  ml/models/ (gitignored)  ml/out/ (gitignored)
+ml/.model-cache/ (gitignored shared download cache; hard-linked into ml/models/)
 ```

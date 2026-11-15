@@ -1,6 +1,37 @@
 # ML runtime (`:core:ml-scheduler`, `:core:ml`)
 
-Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as §). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Historical wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Runtime modules are integrated and earlier scheduler/host tests passed; current image-result publication awaits independent validation. Real model inference and physical performance remain unqualified. Every performance number is a target or prior.
+Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as â”¬Âº). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Historical wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Runtime modules are integrated and earlier scheduler/host tests passed; current image-result publication awaits independent validation. Real model inference and physical performance remain unqualified. Every performance number is a target or prior.
+
+## Automatic semantic acceleration (13 November 2026)
+
+An unset/invalid embedding backend preference now defaults to Auto; explicit CPU preferences remain
+respected. The portable 440M bundle supplies GPU/CPU execution. Supported arm64 Tensor G5/G6 phones
+on Android 16+ can additionally download the exact official 440M TPU bundle. Vendor, exact SoC,
+capabilities and packaged dispatch libraries gate selection. Other phones keep portable GPU/CPU;
+this does not claim Qualcomm/MediaTek NPU runtime delivery.
+
+Portable weights always remain available. TPU init/invoke/parity failure switches files before
+opening CPU: an AOT TPU graph is never treated as a CPU model. A failed accelerator stays rejected
+across residency churn for the same requested backend until process restart or a different request.
+Model/backend-specific caches isolate compiled artifacts.
+
+The first accelerated text and image results per residency session are compared with portable CPU
+at full width and the leading 256 dimensions actually indexed. Each cosine must be >=0.995; empty,
+zero and non-finite vectors are rejected. Only one native engine is alive during comparison. This
+initial safeguard does not replace eight-input golden qualification or held-out retrieval tests.
+CPU reference/loading and accelerator reinitialization add cold latency logged as
+`coldQualificationMs`; the watchdog bounds accelerated compute, not initialization or full
+qualification. A passed numeric check does not establish retrieval quality or sustained speed.
+
+Bulk embedding overlaps next-image preparation with current inference using a rendezvous channel.
+Only one future image is prepared; results/WAL writes stay ordered. Cancellation/checkpoints wait
+for preparation cleanup before the model lease closes. Decode still requires scheduler admission.
+GPU/NPU invokes request only their actual hardware lane and cannot bypass frame/thermal/duty limits
+through a CPU alternative.
+
+See the [implementation plan](../superpowers/plans/2026-11-13-embedding-acceleration.md),
+[research](../research/embedding-acceleration-face-accuracy-2026-11-13.md), and
+[face experiments](../research/face-experiments-2026-11-13.md).
 
 ## 1. What it does
 It runs every on-device model (EmbeddingGemma 2, YOLO26n, YuNet, ArcFace, EdgeTAM, BiRefNet_lite, MagicTouch) behind one scheduler in a separate `:ml` process. It sits above the kernel and makes sure inference never costs a frame (I1). Interactive work waits at most one bounded quantum (I2). No work is done twice and none is lost (I3). The gallery works with zero models (I5).
@@ -8,7 +39,7 @@ It runs every on-device model (EmbeddingGemma 2, YOLO26n, YuNet, ArcFace, EdgeTA
 ## 2. Entry points
 | What | Where |
 |---|---|
-| `Ml` (§8): `run`, `stream`, `hint`, `enqueueBulk`, `coverage`, `state` | `core/ml-scheduler/.../api/Ml.kt` |
+| `Ml` (â”¬Âº8): `run`, `stream`, `hint`, `enqueueBulk`, `coverage`, `state` | `core/ml-scheduler/.../api/Ml.kt` |
 | `MlTask`, `MlResult`, `Partial`, `Hint`, `SupersessionKey`, value types | `api/Ml.kt`, `api/Types.kt` |
 | `MlControl`: UI signals, `forget`, `setHidden`, pause, policy, bulk windows | `api/Control.kt` |
 | Runtime (Conductor host, implements both) `MlRuntime` | `ml-scheduler/.../scheduler/MlRuntime.kt` |
@@ -28,19 +59,19 @@ ml.enqueueBulk(BulkPlan(items, setOf(IndexSpace.Visual, IndexSpace.Faces), BulkO
 ## 3. How it works
 ```
 UI process                         | :ml process
-features -> MlClient --AIDL/SHM--> | MlBinder -> MlRuntime ── Conductor (1 thread) ── grants quanta ──> lane threads
-UiSignal (touch, frames, visible)  |               │  Governor  ResidencyManager  WorkLedger(Room)    gpu cpu-big cpu-little decode net
-IndexWorker / FinishNowService ─── |  bulk streams (one per DAG node) ── VectorIndex (mmap) ── slots (LiteRT-LM, LiteRT, ORT, MediaPipe)
+features -> MlClient --AIDL/SHM--> | MlBinder -> MlRuntime Î“Ã¶Ã‡Î“Ã¶Ã‡ Conductor (1 thread) Î“Ã¶Ã‡Î“Ã¶Ã‡ grants quanta Î“Ã¶Ã‡Î“Ã¶Ã‡> lane threads
+UiSignal (touch, frames, visible)  |               Î“Ã¶Ã©  Governor  ResidencyManager  WorkLedger(Room)    gpu cpu-big cpu-little decode net
+IndexWorker / FinishNowService Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ |  bulk streams (one per DAG node) Î“Ã¶Ã‡Î“Ã¶Ã‡ VectorIndex (mmap) Î“Ã¶Ã‡Î“Ã¶Ã‡ slots (LiteRT-LM, LiteRT, ORT, MediaPipe)
 ```
-- **Classes & lanes (§1.2, §2.4):** `Priority` maps to C0..C4. Strict priority across classes with no aging. Within a class the order is EDF (C0), viewport distance (C1), FIFO (C2/C4), or EEVDF virtual deadline per bulk stream (C3, `StreamFairness`; weights come from `NodeDef.streamWeight` and hints boost them). Each lane has one quantum in flight on its own thread at a fixed nice value (`LaneThreads`).
-- **Quanta (§1.4):** every bounded step is `QuantumScope.quantum(spec) { work }`. The work runs `NonCancellable` on the granted lane. If the job was superseded meanwhile, the result is dropped (Abandoned). Non-C0 quanta are admitted only if the predicted p95 (from `CostModel`) fits the mode cap: Gesture 0, Animating 8, Still 30, Background 250, ScreenOff 1000 ms.
-- **Supersession / coalescing / inheritance (§1.3):** a new job with the same key cancels the old one, which returns `Unavailable(Superseded)`. Tasks with the same `ResultKey` share one job (`sharedFlight`), and that job is raised to the most urgent waiter's class.
-- **Governor (§4):** feed-forward on touch and scroll. Hysteresis is 250 ms after the last frame and 150 ms after touch-up. A foreground duty cycle limits bulk. Thermal headroom above 0.85 means C0 only. AIMD batch sizing and lane bans react to frame overruns. Bulk outside the app only runs inside an open window (WorkManager, Finish now). `BulkPowerPolicy` holds the D2 charger and battery rules.
-- **Residency (§2):** levels Absent < OnDisk < Mapped < Prepared < AccelResident < Hot. Admission works from declared bytes. Eviction picks the lowest `P(use) × reloadCost / bytes`, where P(use) combines pins, hints, a screen Markov model and queued bulk, and models step down one level at a time. Hints never evict anything worth more than the hinted model. A C0 load that doesn't fit asks bulk lease holders to checkpoint. 4 GB devices run single-heavy-model mode.
+- **Classes & lanes (â”¬Âº1.2, â”¬Âº2.4):** `Priority` maps to C0..C4. Strict priority across classes with no aging. Within a class the order is EDF (C0), viewport distance (C1), FIFO (C2/C4), or EEVDF virtual deadline per bulk stream (C3, `StreamFairness`; weights come from `NodeDef.streamWeight` and hints boost them). Each lane has one quantum in flight on its own thread at a fixed nice value (`LaneThreads`).
+- **Quanta (â”¬Âº1.4):** every bounded step is `QuantumScope.quantum(spec) { work }`. The work runs `NonCancellable` on the granted lane. If the job was superseded meanwhile, the result is dropped (Abandoned). Non-C0 quanta are admitted only if the predicted p95 (from `CostModel`) fits the mode cap: Gesture 0, Animating 8, Still 30, Background 250, ScreenOff 1000 ms.
+- **Supersession / coalescing / inheritance (â”¬Âº1.3):** a new job with the same key cancels the old one, which returns `Unavailable(Superseded)`. Tasks with the same `ResultKey` share one job (`sharedFlight`), and that job is raised to the most urgent waiter's class.
+- **Governor (â”¬Âº4):** feed-forward on touch and scroll. Hysteresis is 250 ms after the last frame and 150 ms after touch-up. A foreground duty cycle limits bulk. Thermal headroom above 0.85 means C0 only. AIMD batch sizing and lane bans react to frame overruns. Bulk outside the app only runs inside an open window (WorkManager, Finish now). `BulkPowerPolicy` holds the D2 charger and battery rules.
+- **Residency (â”¬Âº2):** levels Absent < OnDisk < Mapped < Prepared < AccelResident < Hot. Admission works from declared bytes. Eviction picks the lowest `P(use) â”œÃ¹ reloadCost / bytes`, where P(use) combines pins, hints, a screen Markov model and queued bulk, and models step down one level at a time. Hints never evict anything worth more than the hinted model. A C0 load that doesn't fit asks bulk lease holders to checkpoint. 4 GB devices run single-heavy-model mode.
 - **Model truth ladder:** *declared* (catalog/pin), *downloaded* (verified `.ok` marker), *loaded* (residency above `OnDisk`), *indexed* (committed result row) and *useful* (a query actually returns it) are separate facts. Coverage and Settings may claim only the level they can prove; `model_absent` skips are deferrals, never "understood".
-- **DAG + ledger (§3, §1.6):** `fingerprint` -> `embed.image`, `detect.obj`, `detect.face` -> `face.embed`. `ocr.latin` is defined, but the DAG only includes nodes that have an executor. `node_key = H(node, model@ver, preproc, input digests)`, which gives early cutoff. Gates write `skipped` rows so scheduling can complete; a skip is never counted as "done": `Coverage.understood` is `done` only, while `Coverage.complete` (`done + failed + skipped >= total`) is the scheduling predicate. A skip whose reason is `model_absent` is a deferral: when the slot's pinned files are verified on disk, `MlRuntime.rearmSkippedWork()` returns exactly those rows to `queued` (at start, after a download callback and on policy change). Intentional skips (`not_texty`, `no_faces`, `unreadable`) keep their reason. The ledger (`ml_work_item`, `ml_asset`) is keyed by content fingerprint and uses 60 s leases. Two crash-attributed failures quarantine an item; three failed attempts mark it failed.
-- **Vector index (§6, D4):** 256-D int8 with per-dimension scale, plus 256 sign bits, in 16k-row mmap'd segments. Search runs stage A (Hamming, top 2,000), stage B (int8·int8, top 200, emitted as the coarse partial), then stage C (fp32 query · dequantized int8). Hidden and dead rows are masked before scoring. The vectors act as a WAL: append, fsync once per batch, then commit to the ledger. On open, the index truncates to the ledger's highest committed `payload_ref`. Faces use a second 512-D index keyed `assetId << 8 | faceIndex`.
-- **IPC (§12):** AIDL carries control messages only. Payloads use the `Wire` binary codec. Anything over 64 KB, such as masks or large scopes, moves through read-only `SharedMemory`. If `:ml` dies, in-flight requests fail with `Unavailable(Restarting)`, the client rebinds with backoff up to 8 s, and replays visibility, policy, pause, windows and hints.
+- **DAG + ledger (â”¬Âº3, â”¬Âº1.6):** `fingerprint` -> `embed.image`, `detect.obj`, `detect.face` -> `face.embed`. `ocr.latin` is defined, but the DAG only includes nodes that have an executor. `node_key = H(node, model@ver, preproc, input digests)`, which gives early cutoff. Gates write `skipped` rows so scheduling can complete; a skip is never counted as "done": `Coverage.understood` is `done` only, while `Coverage.complete` (`done + failed + skipped >= total`) is the scheduling predicate. A skip whose reason is `model_absent` is a deferral: when the slot's pinned files are verified on disk, `MlRuntime.rearmSkippedWork()` returns exactly those rows to `queued` (at start, after a download callback and on policy change). Intentional skips (`not_texty`, `no_faces`, `unreadable`) keep their reason. The ledger (`ml_work_item`, `ml_asset`) is keyed by content fingerprint and uses 60 s leases. Two crash-attributed failures quarantine an item; three failed attempts mark it failed.
+- **Vector index (â”¬Âº6, D4):** 256-D int8 with per-dimension scale, plus 256 sign bits, in 16k-row mmap'd segments. Search runs stage A (Hamming, top 2,000), stage B (int8â”¬â•–int8, top 200, emitted as the coarse partial), then stage C (fp32 query â”¬â•– dequantized int8). Hidden and dead rows are masked before scoring. The vectors act as a WAL: append, fsync once per batch, then commit to the ledger. On open, the index truncates to the ledger's highest committed `payload_ref`. Faces use a second 512-D index keyed `assetId << 8 | faceIndex`.
+- **IPC (â”¬Âº12):** AIDL carries control messages only. Payloads use the `Wire` binary codec. Anything over 64 KB, such as masks or large scopes, moves through read-only `SharedMemory`. If `:ml` dies, in-flight requests fail with `Unavailable(Restarting)`, the client rebinds with backoff up to 8 s, and replays visibility, policy, pause, windows and hints.
 
 ## 4. Decisions & why
 
@@ -52,7 +83,6 @@ IndexWorker / FinishNowService ─── |  bulk streams (one per DAG node) ─�
 - **Image lifecycle:** catalog search eligibility joins the visible photo, stored vector model and exact `model:revision` identity. A changed source is excluded immediately, including example-image lookup, until current inference is published. Legacy identityless vectors fail closed and require reindexing. Ranked candidates are rechecked in bounded database batches to close asynchronous Room invalidation timing. The sequence high water lives in `kv_state` (`ml.image.sequence`) in the vector write transaction; deletion to zero, model replacement and catalog reopen cannot rewind it. Per-media identity pruning never deletes that global key.
 - **User-started whole-image understanding:** `:core:data` exposes `MlGateway.understandImage(mediaId)` and `observeImageIndexed(mediaId)`. The implementation checks authoritative `SettingsStore.read(AiUnderstandEnabled)`, then a verified `ModelCatalog.SearchPack` on disk (a complete `.part` is not verified), then `Ml.state.connected`, then catalog accessibility/hidden/photo kind. It enqueues exactly one `BulkPlan` item for `IndexSpace.Visual` at `BulkOrigin.Viewport` (the supported C1 path) and never requires face consent. Results are `Accepted`, `ConsentOff`, `ModelMissing`, `OutOfScope`, `RuntimeUnavailable` or `Failed`; `Accepted` is a queue fact only. Completion is the committed `ml.image.identity:{id}` value (`ModelCatalog` model + current revision) observed through `SearchDao.observeKv`, so hidden, stale-revision and legacy identityless rows fail closed.
 - **Viewer truth states:** the Viewer maps the seam to `Idle / Queued / Working / Done / Failed(reason) / NeedsConsent / NeedsModel`. Only the catalog identity produces `Done`; the runtime phase can move an accepted item between Queued and Working. Swiping to another photo, leaving the Viewer or revoking consent cancels the observation. Missing consent/model offers Settings; returning keeps the Viewer entry and settled photo. Device inference and model quality remain unqualified.
-- **Interactive subject cutout (14 November 2026):** `MlGateway.segmentSubject(mediaId, point, supersedeKey)` returns `SubjectCutoutResult` (`Ok` alpha + bbox + traced contour + coverage + score + `calibrated`, or `Failure(ModelMissing / RuntimeUnavailable / NoSubject / OutOfScope / Video / TooLarge / Throttled / Cancelled / SessionLost / Unsupported / Failed)`); `segmentAll(mediaId)` is the automatic path. The implementation runs `SegmentPrepare` then one positive `SegmentPoint` for a point, or `SubjectMatte` for automatic, at `Priority.Interactive` with an 8 s runtime deadline and a 12 s UI bound. Alpha is copied and bbox/coverage/contour are measured off-main. **No wire change was needed:** all three task kinds, prompts and masks already exist in `Wire` v7. No slot on this build reports a calibrated confidence, so `calibrated` is false and the viewer suggestion path stays silent; do not substitute a hardcoded score. Interactive quality, cold-load latency and thermal refusal need device/model validation. See [cutout.md](cutout.md).
 
 | Decision | Why | Rejected |
 |---|---|---|
@@ -60,7 +90,7 @@ IndexWorker / FinishNowService ─── |  bulk streams (one per DAG node) ─�
 | Scheduler is pure JVM | Simulation tests on virtual time prove I1/I2/I3 without a phone | Android-coupled scheduler |
 | Hand-written binary `Wire` codec | No reflection or JSON on the hot boundary; versioned | Parcelables, kotlinx-serialization JSON |
 | Flat 3-stage scan, 288 B/item (D4) | Exact privacy filters; 99.3% R@20 of fp32 in the eval | HNSW, IVF, sqlite-vec |
-| Bulk image embed waits for windows | A ~120-175 ms invoke can't fit the 30 ms Still cap (§1.4) | Running bulk in the foreground at a lower nice value |
+| Bulk image embed waits for windows | A ~120-175 ms invoke can't fit the 30 ms Still cap (â”¬Âº1.4) | Running bulk in the foreground at a lower nice value |
 | Quiet WorkManager; FGS only on Finish now (D2) | No permanent scanner and no notification spam | Always-on FGS |
 | CPU ONNX Runtime for EdgeTAM/BiRefNet/YuNet/ArcFace | Phone-ready exports exist today; the GPU/NPU paths need calibration | Converting everything to LiteRT up front |
 
@@ -68,14 +98,14 @@ IndexWorker / FinishNowService ─── |  bulk streams (one per DAG node) ─�
 - No caller thread does work. `MlClient` does binder transactions on IO or the ordered `luma-ml-client` thread. Frame activity is coalesced to 10 Hz. `hint()` and `signal()` only enqueue a message.
 - State and coverage are published only on change, at most 4 Hz, and only when something marked them dirty, so there is no idle polling.
 - The Conductor allocates per quantum, but only in `:ml`. The UI process allocates nothing per frame for ML.
-- The GPU is the renderer's while the app is visible. C0 gets frame-gap slots only (`vsync − lastGpu − 2 ms`). C1 may use it when Still. C2–C4 never use it while visible.
+- The GPU is the renderer's while the app is visible. C0 gets frame-gap slots only (`vsync Î“ÃªÃ† lastGpu Î“ÃªÃ† 2 ms`). C1 may use it when Still. C2Î“Ã‡Ã´C4 never use it while visible.
 - An in-flight invoke is never interrupted. The worst-case wait for C0 is the remainder of one quantum. `markPreemption()` records it for the B2 benchmark.
 
 ## 6. How to extend
 - **New model slot:** pin the files in `ModelCatalog` (URL at a fixed revision, sha256, bytes) and add them to a pack. Add a typed interface in `models/ModelSlot.kt` if the role is new. Implement it as a `FileSlot` in `models/Slots.kt`, keeping vendor calls in `backend/Backends.kt`. Register it in `MlHost.slots`.
 - **New interactive task:** add an `MlTask` subtype (add members, never change them) and its `Wire` tag (append only; bump `Wire.VERSION`). Then add `Wire.assetsOf`, an `AndroidTaskExecutor.execute` branch (each step a quantum with lanes and a prior in `Priors`), `resultKey` if it should coalesce, and a `FakeTaskExecutor` branch plus a simulation test.
 - **New bulk node:** add a `NodeDef` in `AnalysisDag.standard` with inputs, a gate, a space and a weight. Write a `BulkNodeExecutor` that flushes the WAL before it returns, and register it in `MlHost`.
-- **Swap a model version and re-index:** change the slot `version` and the pack file. Node keys change only for that node and its dependents. Re-seed by calling `enqueueBulk` again, which reconciles everything. TODO: shadow index plus RRF migration for a new embedding space (§3.4).
+- **Swap a model version and re-index:** change the slot `version` and the pack file. Node keys change only for that node and its dependents. Re-seed by calling `enqueueBulk` again, which reconciles everything. TODO: shadow index plus RRF migration for a new embedding space (â”¬Âº3.4).
 
 ## 7. Wiring
 See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
@@ -88,10 +118,10 @@ See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
 ## 8. Gotchas & TODOs
 - Vendor API names to verify on the first compile: the LiteRT-LM `EmbeddingEngine`, LiteRT `CompiledModel`, ONNX Runtime `OnnxTensor` fp16, and MediaPipe `InteractiveSegmenter`. The EdgeTAM decoder I/O is matched by name (`*point*`, `*label*`, `*mask*`, `*iou*`); verify it against the export. The polarity of the MagicTouch category mask is unverified.
 - `ObjectDetector` is now RF-DETR Nano LiteRT (pinned, split graph); `MagicTouch` remains unpinned. OCR is implemented with PP-OCRv6 Small. `Generate` still returns `NotSupported`.
-- The fingerprint uses truncated SHA-256 over the §3.3 samples instead of xxh3_128. Switch before the first release, because every fingerprint changes.
-- Segmentation and matte inputs are a stretched square resize, not an aspect-preserving letterbox. Masks are normalized to the full image (1024² final, 256² low-res partial).
-- Not built yet: the NPU lane and calibration/parity (§4.6, so `CostModel` uses priors), `ExitHistory`-driven delegate disabling, shadow-index migration, the query-vector disk cache (it is in RAM only), materialized chips, Compose signal modifiers, the dev overlay, and a UIDT download notification. Face clustering now exists catalog-side (`OnlineFaceClusterer`), not a full C4 re-cluster.
-- `FinishNowService` hard-codes the 50% threshold text and uses the launch intent instead of `gallery://settings/understanding`.
+- The fingerprint uses truncated SHA-256 over the Â§3.3 samples instead of xxh3_128. Switch before the first release, because every fingerprint changes.
+- Segmentation and matte inputs are a stretched square resize, not an aspect-preserving letterbox. Masks are normalized to the full image (1024Â² final, 256Â² low-res partial).
+- Not built yet: the NPU lane and calibration/parity (Â§4.6, so `CostModel` uses priors), `ExitHistory`-driven delegate disabling, shadow-index migration, the query-vector disk cache (it is in RAM only), materialized chips, Compose signal modifiers, the dev overlay, and a UIDT download notification. Face clustering now exists catalog-side (`OnlineFaceClusterer`), not a full C4 re-cluster.
+- `FinishNowService` and `IndexWorker` read the runtime's real policy through the pure `IndexNotice` table (charging-only, battery floor, wait reason, real ledger fraction); the tap target is still the launch intent instead of `gallery://settings/understanding`.
 - `bindService(BIND_NOT_FOREGROUND)` must be checked against B11 so that the LMK kills `:ml` first and the freezer doesn't freeze it.
 
 ## 9. Tests
@@ -101,6 +131,7 @@ See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
 | `core/data/src/test/.../ml/CoreMlGatewayUnderstandingTest.kt` | Consent off queues nothing; faces off still accepts Visual/Viewport; unverified pack, disconnected runtime and hidden/missing media refuse; committed identity must match the current revision |
 | `core/ml-scheduler/src/test/.../ConductorSimulationTest.kt` | I2 preemption bound, Gesture stops bulk, supersession, coalescing and inheritance, EEVDF weights, duty cycle, charger rule, hint warm-up, kill -9 resume (zero lost, only the in-flight batch redone) |
 | `.../GovernorTest.kt`, `ResidencyLedgerDagTest.kt`, `RuntimeRequeueCoverageTest.kt`, `wire/WireTest.kt` | Hysteresis, caps, AIMD and bans, D2 policy; eviction value, pins and revokes, single-heavy; ledger leases and quarantine; DAG gates and early cutoff; skipped-vs-done coverage and re-arm on verified weights; codec round-trips |
+| `core/ml-scheduler/src/test/.../notice/IndexNoticeTest.kt` | The notification state table: consent off, model missing, first pass on/off the charger, Only while charging, the real battery floor and percent, thermal/saver/storage/in-use waits, pause, completion only when the ledger proves it, and no fake fraction |
 | `core/ml/src/test/.../VectorIndexTest.kt`, `models/ModelsTest.kt` | Three-stage recall, exact filters, WAL truncation, masks across restarts; YuNet decode and NMS, Umeyama, pack verification |
 
 Run: `./gradlew :core:ml-scheduler:test :core:ml:testDebugUnitTest`. All tests use the `fake/` harness (`Burner.Delay` for virtual time, `Burner.Spin` for real load on a device) and run without a phone.
@@ -117,7 +148,7 @@ Compiler fixes: the model catalog KDoc now avoids a nested comment opener; the o
 
 Integration validation fixes (10 October 2026): bulk and fingerprint loops retry after the durable lease horizon when no work is immediately claimable, so crash recovery progresses without a new enqueue. Conductor gives resumed producers one control turn before selecting bulk work, preserving weighted fairness after batch-cap replies. Binder and local consent-policy updates await host initialization before applying the new policy, preventing persisted startup policy from overwriting withdrawal. Scheduler simulations cover lease recovery, weighted streams, and separate face withdrawal/re-consent; face fixtures include the face embedding consumer so detection is actually seeded.
 
-## 11 November 2026 — first device inference
+## 11 November 2026 Î“Ã‡Ã¶ first device inference
 
 Pixel 11 Pro (API 37, arm64-v8a), pinned EmbeddingGemma verified on disk. The first real index run
 produced **42+ embedded images (`dims=768`)** and committed `media_vectors`, continuing at roughly
@@ -133,11 +164,30 @@ The runtime was not receiving `AppVisible`/`ScreenOn`, so `Governor` stayed in `
 rejected the 45 ms C3 text probe and background workers did nothing. The app host now forwards both
 signals and `IndexWorker` re-sends the real state when it changes. Background/ScreenOff C3 bulk uses
 the same 15 s quantum cap as Finish now; interactive C1/C2 keep the 250 ms cap, so a cold first
-sample cannot veto the rest of the index. `IndexWorker` posts a low-importance, determinate
-`understanding` notification only while the app is not visible; it is a normal notification, not an
-FGS, and is removed on return/pause/end. Device evidence: `EmbedImage done 819..837` while hidden,
-notification `829 of 13,779 · Continues while you're away.` The accelerator resolver is present but
-the persisted default is CPU because GPU text declared support without real progress.
+sample cannot veto the rest of the index. `IndexWorker` posts a low-importance `understanding`
+notification only while the app is not visible; it is a normal notification, not an FGS, and is
+removed on return. Device evidence: `EmbedImage done 819..837` while hidden. The accelerator resolver
+is present but the persisted default is CPU because GPU text declared support without real progress.
+
+### Honest notification copy (13 November 2026)
+
+The notification used to say "Continues while you're away" and a fixed "Runs only while charging",
+which the worker could not keep: the first pass is charging-only, afterwards `ai.charging_only`
+decides whether battery is allowed, and the runtime may also be waiting for battery-not-low,
+thermal headroom, Battery Saver, storage or the user. Every surface now resolves the same pure
+`indexNotice(state, coverage, policy)` table in `:core:ml-scheduler`:
+
+- `IndexWorker` posts while hidden for every phase, not only `Running` (1 Hz sampling, only on a
+  changed notice).
+- `IndexingForegroundService` owns the notification while alive and samples the same runtime and
+  Visual coverage, so an unplugged charging-only phone reads "Waiting for a charger" instead of
+  "Getting your photos ready" for half an hour.
+- `FinishNowService` uses the same table; it no longer hard-codes 50% or promises a restart after
+  its 6 h budget (`stopped`).
+- Progress is `done/total` only from the Visual ledger; an unknown total is indeterminate. The
+  channel stays low-importance, `setSilent(true)` and `setOnlyAlertOnce(true)`.
+- Settings (root status sentence and AI & search header) use the same wait reason and policy, so
+  "working when you're not using Gallery" cannot appear while the runtime is waiting for a charger.
 
 ### Silent stop: why background indexing froze at a count (11 November 2026, Pixel 9)
 
@@ -145,7 +195,7 @@ The queue did not stall in inference; the **window ended early**. `IndexWorker` 
 `BulkPhase.Complete | Idle | Paused` and returned `Result.success()`. A just-connected runtime
 publishes `Idle` (or `Complete` when its coverage total is still 0) before it claims anything, so
 the worker exited in milliseconds, cancelled the `understanding` notification, and WorkManager had
-nothing left to run — with 16,460 images still queued. The ledger proved it: two `IndexWorker`
+nothing left to run Î“Ã‡Ã¶ with 16,460 images still queued. The ledger proved it: two `IndexWorker`
 WorkSpecs `SUCCEEDED`, one `embed.image` row leased and expired, and the catalog frozen at four
 vectors while `EmbedImage invoke` kept logging.
 
@@ -172,7 +222,7 @@ Two system behaviours explain the remaining stalls, and neither is an inference 
   the invoke completed only when Gallery was brought to the foreground. A WorkManager job in the
   app process does not unfreeze a separate service process on this build.
 - **Binder-traffic kill.** The exit record said
-  `EXCESSIVE RESOURCE USAGE / EXCESSIVE CPU USAGE — excessive binder traffic during cached`.
+  `EXCESSIVE RESOURCE USAGE / EXCESSIVE CPU USAGE Î“Ã‡Ã¶ excessive binder traffic during cached`.
   Four result streams (vectors, OCR, objects, faces) polled the runtime once a second for the whole
   background session. `AnalysisPaging` now backs off to 15 s when idle and `imageVectorUpdates`
   to 10 s, with 150 ms between drained pages.
@@ -182,8 +232,8 @@ Consequence: background indexing needs a foreground service for the duration of 
 matter what WorkManager reports.
 
 **Implemented 12 November 2026.** `IndexingForegroundService` (app process, `dataSync`) is started
-from `MainActivity.onPause` — the last moment the app is still foreground, so an FGS start is legal
-on Android 12+ — and stopped from `onResume` and when the worker returns success. It does no work;
+from `MainActivity.onPause` Î“Ã‡Ã¶ the last moment the app is still foreground, so an FGS start is legal
+on Android 12+ Î“Ã‡Ã¶ and stopped from `onResume` and when the worker returns success. It does no work;
 it keeps the UID out of the cached-process freezer so the bound `:ml` service stays runnable.
 Device evidence: after the change the `:ml` process reports `prcp` (perceptible) instead of
 `cch-empty`, and `EmbedImage invoke` continues while Gallery is hidden. Two related fixes:
@@ -208,17 +258,13 @@ bake-off passes its parity gate; see
 
 The runtime half of OCR, objects, people and model management is committed (`e1ad1f2`) and the
 catalog/UI half in `d1bf179` / `6d1a227`. All four packs were downloaded and verified on the Pixel;
-RF-DETR opened its documented split tensors (`A [1,3,384,384] → [1,576,91]/[1,576,4]/[1,576,256]`,
-`B [1,576,256]+[1,300,4] → [1,300,4]/[1,300,91]`). Same-session catalog evidence:
+RF-DETR opened its documented split tensors (`A [1,3,384,384] Î“Ã¥Ã† [1,576,91]/[1,576,4]/[1,576,256]`,
+`B [1,576,256]+[1,300,4] Î“Ã¥Ã† [1,300,4]/[1,300,91]`). Same-session catalog evidence:
 
-- `media_vectors` 1,831 · `media_text` 49 · `media_objects` 1,099 rows over 726 photos ·
-  `faces` 212 · `persons` 10 · `face_clusters` 135.
+- `media_vectors` 1,831 â”¬â•– `media_text` 49 â”¬â•– `media_objects` 1,099 rows over 726 photos â”¬â•–
+  `faces` 212 â”¬â•– `persons` 10 â”¬â•– `face_clusters` 135.
 - Ledger: `embed.image` 1,828 done, `detect.obj` 726, `detect.face` 454, `face.embed` 58,
   `ocr.latin` 110. Skips (`no_faces`, `not_texty`) are separate and never results.
-- **OCR line geometry (14 November 2026):** `OcrUpdate.lines` / `OcrRecord.lines` were already on the
-  wire but were not committed. `MlResultsBridge` now writes them with `OcrLineCodec` into
-  `media_text.lines` (catalog schema v6), which the viewer's text selection reads for the current
-  revision. Legacy rows keep text and have no boxes; see [text-selection.md](text-selection.md).
 - Face identities: a catalog transport bug decoded little-endian float32 as big-endian, so every
   identity was near-orthogonal (max cosine 0.16). After the explicit little-endian read, max cosine
   is 0.785 and median 0.569; the shipped clustering produced 10 unnamed people.

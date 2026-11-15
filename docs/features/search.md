@@ -439,5 +439,90 @@ Tests: `HybridRankerTest` (source order, coverage, ties, semantic merge),
 `HybridSearchTest` (`aadhaar` → single-a filename and OCR, exact first, Documents scope,
 no broad `harprertaadhar` false positive, path below name, collection-name and document-label
 sources), `TextHintsTest` (scan OCR admission, camera/chat rejection). `:core:data`, `:feature:search`, `:feature:viewer` and `:app` pass. The
-`:core:ml-scheduler` `ConductorSimulationTest` has five pre-existing timing failures on this host,
-reproduced on the clean base commit; `WireTest` passes with the new field.
+`:core:ml-scheduler` failures once called "pre-existing timing" were a real load-admission deadlock,
+fixed on 15 November (next section); `ConductorSimulationTest.faces` still has one unrelated
+face-stream restart failure.
+
+## 15 November 2026 — residency is not encode time (semantic search never worked)
+
+Device evidence (Pixel 9, debug): every text query ended `hits=0 unavailable=RuntimeBusy ms≈2503`,
+and coverage stayed at 1,051 of 23,509. Not one query was ever embedded.
+
+**Root cause.** `Governor.admitsLoad` admitted a model load only when a bulk window was open (or the
+app was hidden). Search on a foreground phone opens no bulk window, so neither the `SearchLikely`
+warm nor the query's own `acquire` could climb the encoder from `OnDisk` to `Hot`. The hint's C1 load
+quantum sat unadmitted, and the query sat there too until `SearchEngine`'s 2.5 s deadline cancelled
+it — which is why the state was always `RuntimeBusy` and the next keystroke restarted the same dead
+load. The same gate was the real cause of four `ConductorSimulationTest` failures reported as
+"timing": `interactiveStartsWithinOneBulkQuantum`, `identicalTasksCoalesceAndInheritTheUrgentClass`,
+`newerJobWithSameKeySupersedesOlder` and `searchLikelyHintWarmsTheTextEncoder` all waited forever or
+observed `OnDisk` for exactly this reason.
+
+**Fix — loading is infrastructure, encoding is not.**
+
+1. `Governor.admitsLoad(lane, cls, hinted)` admits an interactive (C0), visible (C1) or hinted load
+   outside a bulk window, subject to the existing thermal and lane-ban limits. Bulk loads still wait
+   for a window, so background work cannot pull models in at will.
+2. `MlGateway.textEncoderState()` (`Ready`/`Preparing`/`Missing`) reads the published residency of
+   `embedder.semantic`; `MlRuntime` publishes a level change as soon as a Load quantum commits.
+   `SearchEngine.semanticHits` gates on it **before** the 2.5 s deadline, so the deadline covers the
+   text encode and the ANN query only.
+3. A cold encoder starts the query's own encode on the application scope (no supersession key), so
+   neither the deadline nor the next keystroke can cancel the load. The query waits up to 1.8 s for a
+   running warm, then reports `SearchUnavailable.Preparing`; the detached encode finishes and the
+   next query uses it. A build with anticipation hints switched off converges through the same path.
+4. `CoreMlGateway` keeps the `SearchLikely` lease for 30 s and renews it on repeated focus instead of
+   letting a 3 s fire-and-forget hint cancel a cold load halfway.
+   `SearchController.onSearchFocus()` calls `prewarm()` from the query field's focus state as well as
+   on screen entry.
+5. `SearchEngine` keeps an LRU of 64 normalized query vectors, so a repeated query (or a
+   colour/garment attribute) never crosses the binder twice.
+6. `SearchUnavailable.Preparing` is not an error: `SearchStatus` shows an indeterminate working ring
+   and "Preparing visual search", and the not-ready panel uses the same calm title instead of "no
+   results". No reformulation is queued while the encoder loads.
+
+Behaviour preserved: lexical results stream first; semantic-only hits still append; a genuine
+supersession and the 2.5 s encode deadline report `RuntimeBusy`. Runtime restart reports
+`Restarting`; thermal/power refusal reports `Throttled`; an actual `MlResult.Failed` reports
+`RuntimeFailure` and logs its error code without query content. The scheduler logs the exception at
+its source. These states have separate calm copy; an internal failure never masquerades as busy.
+A detached cold encode returns its failure to the waiting query as soon as it completes. It cannot
+leave the caller polling `Preparing` after the load has already failed. The next query retries the
+warm rather than caching failure. No spinner outlives the final phase.
+
+Tests: `SemanticPreparationTest` (a cold load reports `Preparing`, the load completes after the query
+returned, the second query fits the deadline; a throttled runtime surfaces `Throttled` under 1 s
+with lexical hits intact; repeats encode once), `ConductorSimulationTest`
+`searchLikelyHintWarmsTheTextEncoder` (foreground, no bulk window: the hint reaches `Hot` and a
+following `EmbedText` pays no second load), `CoreMlGatewayUnderstandingTest` (one lease + renew,
+residency → state, consent off, restarting), `CoverageLineTest` (Preparing is the calm line).
+`:core:data` (240), `:feature:search` (73), `:core:ml` and `:app:compileDebugKotlin` pass.
+`:core:ml-scheduler` is green except `faceConsentWithdrawalStopsOnlyFaceStreams`: a cancelled bulk
+loop is never restarted when consent returns — pre-existing, unrelated to search, left for its own
+fix.
+
+Not verifiable on this host: the real cold-load timing on a Pixel 9 and whether the focus warm lands
+before the first keystroke in practice. The device log to check is the search probe plus
+`EmbeddingGemma.open`; the expected sequence is `Preparing` at most once, then a semantic `hits>0`.
+
+Automatic query reformulations run only after a successful semantic phase with no hits. Preparing,
+failed, throttled, restarting or missing encoders cannot assess a new wording; these states do not
+queue additional embedding requests. `SearchControllerTest` covers the real result-stream path.
+
+The preparation gate bypasses detached startup only for an explicitly `Ready` encoder. A
+`Missing` snapshot may mean the ML service has not connected or published residency yet; letting
+it bypass preparation would put service startup and a cold load back inside the encode deadline.
+Actual absent packs/restarts still surface their completed unavailable result immediately.
+`SemanticPreparationTest.disconnectedStartupLoadIsDetachedBeforeTheEncodeDeadline` pins this race.
+
+Cold query completion now refines the current stream automatically. `SearchEngine.semanticUpdates`
+emits `Preparing` while the detached encode runs; `CatalogSearchRepository` publishes that as
+`Refined`, preserving lexical hits and the active search state. It awaits the existing preparation
+once (at most 60 seconds), then publishes `Final` semantic hits or the actual failure. Cancellation
+stops this subscription without cancelling the application-scoped load. Failures never trigger an
+automatic retry loop. The ordinary encode/ANN phase still has its separate 2.5-second deadline.
+
+`MlGateway.semanticSearchEnabled()` gates every semantic path, including cached text and stored
+example-image vectors, before ranking. Revoking understanding cannot keep serving an old cached
+vector. Query cache keys preserve case and accents; only whitespace trimmed by the planner is
+trimmed in the key. Distinct model inputs must not share a cached vector.

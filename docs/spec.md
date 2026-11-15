@@ -177,6 +177,11 @@ Cleanup is finite and reviewable. First reconcile duplicate references to one ph
 
 ## Viewer and editor: precision without a control wall
 
+Photo opening starts from the tile's exact drawn bounds without a decode hold. Media-tile press
+feedback keeps those bounds fixed. Progressive image refinement runs independently of motion,
+and the navigation host adds no second fade or scale to the viewer's own transition. Closing or
+reversing during opening continues from the photo's currently displayed geometry.
+
 Swiping up at fit scale opens details, "the photo's story": a fact-built sentence, an honest date with its source, place, people, things and text, and quiet expandable rows down to EXIF and edit recipe. AI info shows positive provenance with its tier (Verified, Recorded, Tagged, Unverified, You checked) and never says "Not AI" or "Real"; everything is computed on the phone and the only network actions are ones the user starts (`design/viewer-details.md`). The viewer fits the source image, promotes detail progressively, and preserves zoom/pan across data refreshes. Pinch keeps the source coordinate beneath its centroid. While zoomed, drag pans; paging requires deliberate movement beyond an edge. Tap toggles chrome. An accessible Fit control and explicit next/previous actions supplement gestures.
 
 Compare two selected shots with synchronized framing, detail zoom and a Keep marker. Subject alignment can help similar compositions. Blur/eye-open signals are optional reasons, not an objective aesthetic verdict. RAW preview, RAW development, HDR, animated images, motion photos and videos each have tested capabilities; an embedded RAW preview must be described accurately.

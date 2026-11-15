@@ -3,6 +3,10 @@
 ## 1. What it does
 Luma's Compose design system on `foundation` only (no Material 3): theme and tokens, ~60 components, the lens motion language, adaptive navigation, settings and diagnostics building blocks. Long reference: [docs/design-system.md](../design-system.md). Motion: [docs/design/motion.md](../design/motion.md).
 
+Media-tile presses use the warm wash without scaling the photo. Their drawn edges therefore stay
+aligned with the shared-element source bounds before a viewer opens. Selection inset, check and
+focus feedback remain independent; other cards can still opt into `LumaIndication.pressScaling`.
+
 ## 2. Entry points
 Package `app.luma.designsystem` in `core/designsystem/src/main/kotlin/app/luma/designsystem/`.
 

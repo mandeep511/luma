@@ -125,8 +125,20 @@ readiness copy moved from a fake "3,533 understood" to "Not indexed yet" before 
 to real progress; Finish now starts the foreground service (after fixing the API-37 FGS type and
 starting the window before the library scan) and the first real embeddings were produced. The
 "Changed settings" page no longer clips under the bar (central measured scaffold). Remaining:
-background progress notification, in-app progress bar, device qualification of real model
-downloads, and the other Settings domains (library/wardrobe/privacy/about) still use fakes.
+in-app progress bar, device qualification of real model downloads, and the other Settings domains
+(library/wardrobe/privacy/about) still use fakes.
+
+## 13 November 2026 — status copy follows the real wait
+
+The root status sentence and the AI & search readiness header now share
+`SettingsCopy.progressClause`, which reads the runtime phase, wait reason, charger state and the
+user's `ai.charging_only` / `ai.battery_floor` values. "Working when you're not using Gallery" can
+no longer appear while the runtime is waiting for a charger, battery floor, thermal headroom,
+Battery Saver or free space; a user pause reads as paused. The battery control's sentence also
+distinguishes "Only while charging" before the first pass (where turning it off cannot enable
+battery work yet) from the same setting afterwards. The notification uses the same truth table
+(see [ml.md](ml.md)); the remaining work is device qualification of the notification's appearance
+and its behaviour while the app is hidden.
 
 ## 11 November 2026 — truthful facts and storage
 

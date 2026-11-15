@@ -55,6 +55,9 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
   5. `requestScrollToItem` lands in the same frame.
 - **Catalog changes.** Mutations relayout immediately. Inserts only relayout when the user is at the top; otherwise they wait behind "New items". Snapshot queries filter `id <= snapshotSeq`. Version updates are throttled to about 4 Hz.
 - **Keys.** Media ordinals for cells, `HEADER_KEY_BASE + day` for headers, `contentType` TITLE/HEADER/MEDIA.
+- **Viewer hole.** Each cell derives its own hidden flag from the shared media id. Opening or
+  landing recomposes only that source cell to invalidate its draw node, preserving the other
+  visible cells. `AllScreenTest.viewerHoleRecomposesOnlyTheSourcePhoto` counts both edges.
 - **Pinch** (`AllGestureHandler`). Densities are `DENSITIES = 3, 4, 5, 7`.
   - The grid layer scales live around the centroid.
   - At ×1.22 (or ÷1.22) the next column count commits. The item under the fingers is re-anchored with `requestScrollToItem(index, -newTop)`, and the layer scale divides by the size ratio, so the zoom stays continuous.

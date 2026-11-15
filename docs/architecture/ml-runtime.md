@@ -583,6 +583,23 @@ Contract for feature authors:
 | Superseded work storm (fast typing) | Wasted-ms metric | Supersession already bounds it. Additionally, IME composing text never triggers embeds, and a C0 queue depth of at most 1 per key is enforced |
 | Cloud generation failure / offline | Net errors | Exact collage and cutouts remain (spec). The module self-heals where it can (retry, queued resume) and otherwise asks before switching provider (`generation-providers.md` §4.2). Uploads only after the one-time disclosure |
 
+### 9.1 One copy and one download per pinned version
+
+Weights are large enough that duplicate handling is a correctness issue, not housekeeping. The
+runtime has exactly one live pack root (`filesDir/models`; `models-next` exists only during a
+verified update) and one download per pack: `ModelDownloadWorker.enqueue` uses unique work
+`luma-model-<pack>` with `ExistingWorkPolicy.KEEP`. A retry resumes the same `.part`; a file with a
+matching `.ok` marker is never fetched again; a marker from another revision invalidates the old
+bytes so the new revision replaces them instead of being appended to. Diagnostics, Settings and the
+workers all open the same root, so a second manager cannot create a second copy.
+
+Host tooling follows the same rule. `ml/scripts/download_models.py` fetches each Hugging Face file
+once into `ml/.model-cache/` (keyed by repo + resolved commit + path) and hard-links it into
+`ml/models/<name>/`; a changed `--out` or a wiped `ml/models` reuses the cache. Tests do not size
+fixtures from `ModelCatalog` and never write to the machine temp root: the convention plugins point
+`java.io.tmpdir` at `build/test-tmp`, and model tests use kilobyte artifacts through the injected
+constructor seams. Historical leaks are reclaimed with `pwsh tools/clean-test-temp.ps1 -Apply`.
+
 ---
 
 ## 10. Making AI feel instant

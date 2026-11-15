@@ -29,6 +29,13 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 ```
 - `ViewerWindow` is an immutable, bounded slice of the collection: at most 240 items, loaded 24 at a time, keyed by media id.
 - `ViewerMotion` holds the open/close progress, dismiss drag, predictive back and chrome alpha. `ViewerZoomState` is per page. `ViewerDetailsProgress` is the sheet's `p`.
+- Interrupted flights capture the displayed transform, clip and opacity before changing direction.
+  A drag can catch a growing/closing photo and return it to fit; a disappearing or moved return
+  tile cannot snap the photo to fit before closing. Predictive-Back cancellation is owned by a
+  cancellable job so a fresh gesture or close cannot receive stale progress writes.
+- A neighbour promoted to the settled photo restarts a pending decode in the active lane even
+  when its requested size is unchanged. A demoted page yields its active request; completed
+  previews are kept. The new photo never queues behind the previous page's preview job.
 - **Chrome scrim (14 November 2026).** The date, Back and More sit over the edge-to-edge photo. A constant canvas fade under the top chrome (`ViewerTopScrim`) and a lighter one under the bottom action bar (`ViewerBottomScrim`) keep them legible on white skies, document scans, panoramas and dark photos in both viewer themes. The gradient uses `colors.canvas` (Umber night → a dark scrim; light viewer → an ivory veil), so it is the surface's own material, not a new overlay colour. It rides `chromeAlpha`: shown only while chrome is shown, reduced motion snaps with it. No blur and no per-photo sampling.
 - `details/DetailsMapper.kt` is a pure mapping from repository facts to the sheet model, and `DetailsCopy` writes every sentence.
 - **Things and text** come from the catalog, not fixtures: `CatalogMediaDetailsRepository` joins
@@ -108,13 +115,21 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   out, photo gone, off-rest close, reduced motion) is an honest "no tile": that direction fades in
   place and **no tile is hidden**, so a fade never leaves a hole. Predictive back, drag-to-dismiss
   and the bar's Back all compute the target the same way, at the moment they commit.
-- **No upscaled thumbnail on the way in.** With a tile, the open's geometry holds at progress 0 -
-  the photo exactly over the tile, at the tile's own pixel scale - until the current photo's first
-  framed image lands (the screen nail or better; this is what makes the nail matter), for at most
-  `ViewerMotion.OPEN_HOLD_MS` (180ms). Only then does it grow to fit, so
-  the handoff never shows a soft full-screen thumbnail; a cold or failing decode costs a bounded
-  hold, never a wait. (Google Photos gets the same result by leaving its real grid cell in the
-  overlay at the tile rect; our overlay is the viewer itself, so the hold is the equivalent.)
+- **Immediate motion, progressive pixels.** Opening starts from the cached thumbnail as soon as
+  the viewer has its geometry. It never waits for the screen nail or full preview. The image may
+  remain soft on a cold decode; the sharper layer develops independently inside the same geometry.
+  The former 180ms decode hold was our own policy, not an established Google Photos requirement.
+- **One animation owner.** The viewer owns its photo, canvas, chrome and predictive Back motion.
+  Navigation adds no parent fade or scale across overlay scenes. Navigation 3's default 700ms
+  scene fade otherwise hides the first part of the flight and continues after the photo lands.
+  A child pushed above the viewer, such as Settings, keeps ordinary page navigation in both
+  directions; it is not treated as another photo flight.
+- **Motion regression gates.** `ViewerMotionTest` covers immediate opening, moved/missing targets,
+  mid-flight drag capture, predictive-Back interruption, canvas continuity and reduced motion.
+  `ViewerPhotoPriorityTest` blocks the old decode to verify active-page promotion. The physical
+  `ViewerBenchmarks.openAndClosePhotos` journey measures both flight directions with
+  `FrameTimingMetric`; the baseline-profile generator includes the same round trips. Frame timing
+  does not itself measure input-to-first-motion latency: inspect the generated trace for that.
 - **Grid-follow while reading.** `ViewerFlight.onSettle` asks All to bring the settled photo's tile
   into its laid-out window once per settled page (`AllFirstGrid.ensureVisible` →
   `AllViewModel.followSettled`: one indexed row read plus one `requestScrollToItem`, the same

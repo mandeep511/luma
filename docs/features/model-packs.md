@@ -6,6 +6,58 @@ The catalog and downloader live in `core/ml/.../models/ModelPacks.kt`. See [ML r
 
 Search downloads the exact pinned EmbeddingGemma 2 text+vision 440M LiteRT-LM artifact: revision `e301f74d5551b0c2641bd5cb4652a76239d5c5f8`, 387,710,976 bytes, SHA-256 `92dcbea108899e5d6e30d919b0744f90d9967e80c67a4ab5503ac16d54f62eb0`. Its semantic slot requires only this artifact. Unpublished YOLO26n does not block semantic readiness.
 
+On arm64 Tensor G5/G6 with Android API 36+, the Search pack also includes the matching official
+440M TPU file from revision `538e6574db281b4fe17993a3212f10c73bd678c6`. Pins live in
+`SemanticAccelerators.kt`: G5 is 559,418,036 bytes (`96cdbae7...e818d758`), G6 is 513,166,004 bytes
+(`40e98aee...a910668`). Unsupported devices download only the portable bundle. The slot can continue
+using portable weights before the optional targeted file verifies. Pack progress/total includes all
+selected files, and deleting Search deletes both targeted and portable artifacts.
+
+The Google Tensor dispatch/compiler bridge is packaged through the official LiteRT 2.3.0 Maven
+runtime. Native library extraction is enabled because LiteRT-LM loads dispatch libraries from
+`nativeLibraryDir`. Targeted bundles omit outer-header backend/SoC constraints, so the host supplies
+their catalog target only after size/hash-marker/path verification. Wrong SoC/vendor/OS or missing
+dispatch falls back to portable weights, as do initial text/image parity failures. See
+[runtime behavior](ml.md#automatic-semantic-acceleration-13-november-2026).
+
+## People pack: buffalo_l ArcFace R50 (13 November 2026)
+
+The people pack now carries InsightFace **buffalo_l** recognition instead of buffalo_s. Same mirror and
+export layout as before (`immich-app/buffalo_l`, `recognition/model.onnx`), same 512-D output, same
+112×112 RGB `(x−127.5)/127.5` preprocessing and the same ONNX Runtime CPU path, so this is a drop-in
+model swap rather than a new pipeline. It is **16× larger** than the MobileFaceNet it replaces.
+
+| Field | Value |
+|---|---|
+| Model | InsightFace buffalo_l recognition, ArcFace R50 @ WebFace600K (`w600k_r50.onnx` in the pack) |
+| Repository / revision | `immich-app/buffalo_l` @ `d09715916a0778919a770c343533641e250b8699` |
+| Path | `recognition/model.onnx` |
+| URL | `https://huggingface.co/immich-app/buffalo_l/resolve/d09715916a0778919a770c343533641e250b8699/recognition/model.onnx` |
+| Bytes | 174,383,860 |
+| SHA-256 (LFS oid) | `4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43` |
+| Graph | opset 11; input `input.1` `[None,3,112,112]` fp32; output `683` `[1,512]` fp32 |
+| Licence | InsightFace model-zoo terms: **non-commercial research only** (code MIT, weights separate) |
+| Detector | unchanged YuNet 2023mar, 232,589 bytes, SHA-256 `8f2383e4…52fa4` |
+
+The revision and LFS oid were read from the mirror's tree API and the downloaded bytes were hashed
+locally (SHA-256 above) on 13 November 2026; the on-device downloader verifies the same hash and size
+before the marker is written. `ModelCatalog.FaceEmbedder` is the single pin; the Settings row derives
+its byte total from the catalog, so the People pack is now 174,616,449 bytes.
+
+**Download honesty.** A 174 MB pack can fail on a phone with little free space. `ModelPackManager`
+returns `NoSpace(needed, available)` before writing when `free < needed + 64 MB`, and a partial
+download keeps its `.part` for range resume. The slot reads `Absent` until the marker and size match,
+so `face.embed` is not in the DAG, the People page returns no new records, and the existing
+"model missing" state is what the user sees. No fallback embedding space is used at runtime: a
+different 512-D model must never be compared with this one.
+
+**Rollback.** Reverting is a one-line catalog edit: restore
+`recognition/model.onnx` from `immich-app/buffalo_s` @ `0ff1751885575e62e084dff70549ce24a11fa5dc`,
+13,616,099 bytes, SHA-256 `9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f`, plus the
+slot's producer string and the consumer's `AnalysisVersions` constant. That is a re-embed, not a
+mixed-space fallback. buffalo_s is deliberately **not** shipped beside buffalo_l: two 512-D spaces
+need separate thresholds and separate cluster graphs.
+
 MagicTouch is pinned (11 November 2026) to the immutable versioned MediaPipe path, never `/latest/`: `https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/1/interactive_segmentation.task`, 30,525,312 bytes, SHA-256 `38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03`. The editing pack is therefore fully published: EdgeTAM encoder/decoder + data, BiRefNet_lite fp16 and MagicTouch. No weights are committed.
 
 The dead 5.5 MB YOLO placeholder (`ModelCatalog.ObjectDetector`, `url = null`) and the unused legacy `Yolo26Detector` slot were removed on 11 November 2026: nothing instantiated the slot, and the shipped objects pack is `RfDetrPins.pack`. The model decision's "replace it, do not keep a placeholder" item is closed.
@@ -22,6 +74,10 @@ The [publisher card](https://huggingface.co/litert-community/embeddinggemma-2-te
 
 A `.part` left at the exact pinned size is SHA-256 checked locally and atomically published without opening HTTP. A full partial with a bad hash or any oversized partial is deleted and returns `Corrupt`; `ModelDownloadWorker` maps that result to `Result.retry()`, so the next attempt starts without a range. A rejected shorter HTTP range (416) follows the same cleanup path instead of retrying the same offset forever. Cleanup failure returns an explicit network/storage error and never publishes or opens a bad range. Ordinary shorter partials retain range resume; servers that ignore ranges restart from zero.
 
+**One copy per pinned version.** The live root is `filesDir/models`, and `enqueue` uses unique work named `luma-model-<pack>` with `ExistingWorkPolicy.KEEP`, so a repeat consent tap or a retry joins the existing download rather than starting a second one. A file whose `.ok` marker names the pinned hash is never downloaded again; a marker from an older revision makes the file eligible for repair (the old bytes are discarded, not appended to). Updates intentionally use a separate `models-next` shadow that is promoted only after it verifies, and the shadow is deleted after promotion. There is no per-run or per-process model directory: diagnostics, Settings and the workers all construct `ModelPackManager` over that one root.
+
+Host scripts follow the same rule. `ml/scripts/download_models.py` fetches each Hugging Face file once into the shared `ml/.model-cache/` (repo + resolved commit + path) and hard-links it into `ml/models/<name>/` (copy only across volumes); `--out` changes and deleted `ml/models` trees reuse the cache. `bench_google_face.py` verifies an existing file and writes downloads through `.part`, and the 13 November face experiment's `fetch.py` skips files it already has.
+
 Local recovery checks cancellation while hashing and before publication. It retains the verified partial if rename fails, allowing another local publish attempt. Download and recovery run on the worker/background lane; callers must keep disk work off main.
 
 Diagnostics full `rehash` invalidates the trusted marker when bytes or size do not match, making that artifact eligible for download repair. Failed hash checks must never leave corrupted bytes trusted by the cheap readiness path. Downloaded storage and inference initialization are separate states.
@@ -32,4 +88,4 @@ Diagnostics full `rehash` invalidates the trusted marker when bytes or size do n
 
 On 26 October 2026, controlled execution against the old downloader with fixture seams produced 10 tests and six expected failures; the original source was restored byte-for-byte before applying the fix. The formatted candidate passed the complete `:core:ml:testDebugUnitTest` suite: 27 tests (10 recovery, eight manager, two geometry and seven vector), zero failures/errors/skips. `:core:ml:compileDebugKotlin` and `:core:ml:lintDebug` passed in the same invocation; lint reported zero errors and 10 warnings in existing module code. The exact existing `ModelsTest.kt` was subsequently scoped-formatted; only wrapping and an optional trailing comma changed, with behavior preserved.
 
-These tests use no real model artifact or network. They establish downloader/readiness behavior, not device inference, whole-app readiness, measured performance or real provider download qualification.
+These tests use no real model artifact or network, and no catalog-sized fixture. `ModelsTest`, `EmbeddingBackendTest` and `EmbeddingAccelerationTest` use `TestFs`'s kilobyte artifact with a matching SHA-256 and inject it (`ModelPackManager(root, catalog, …)`, `EmbeddingGemmaSlot(portableArtifact = …)`); before 14 November 2026 they created a zeroed file of the pinned 387,710,976 bytes and left it in `%TEMP%`, which allocated hundreds of megabytes per test run. The convention plugins now point `java.io.tmpdir` at `build/test-tmp` and clear it around each test task, so `clean` always reclaims it. They establish downloader/readiness behavior, not device inference, whole-app readiness, measured performance or real provider download qualification.
