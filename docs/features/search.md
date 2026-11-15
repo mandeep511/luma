@@ -484,6 +484,34 @@ observed `OnDisk` for exactly this reason.
 Behaviour preserved: lexical results stream first; semantic-only hits still append; a genuine
 throttle/supersession/restart still reports `RuntimeBusy`; no spinner outlives the final phase.
 
+**Follow-up (15 November, `query-warm`): the load lock was the remaining latch, and `RuntimeBusy`
+was dishonest.**
+
+1. `MlRuntime.ScopeImpl.acquire` held the per-model load lock while it waited for Conductor
+   admission. With no bulk window open on a visible phone (and the thermal gate refusing C3 at
+   `headroom > 0.85`), a bulk `embed.image` climb parked inside that lock forever, so the C0 load a
+   query needs could never start. Device evidence (Pixel 9, thermal status 1, charging, forecast
+   0.855–0.976): `no open line at all`, the encoder stuck at `Mapped`, `wait=Thermal` in the status
+   line, and `embedText` returning a generic busy reason. The thermal reading was *not* stale — it
+   was sampled every second — the bulk climb simply could not be admitted.
+2. Fix: bulk climbs park on the governor's own `loadRefusal` before taking the lock; `NoRoom` waits
+   outside the lock; a text query targets `Prepared` (engine open) rather than `Hot` (warm-up paid),
+   so a tight budget cannot turn a working encoder into permanent `Preparing`; a bulk load that loses
+   its window mid-climb is bounded to 1.5 s and retries. Frame-overrun lane bans now expire after
+   10 s instead of requiring a scroll cycle that a user who stops touching the screen never provides.
+3. `TextEncoderState.Ready` means "this query can encode now" (level ≥ `Prepared`), not "warm-up
+   paid".
+4. Honesty: `:ml` logs the real failure (`task failed <task>: <class>: <message>`) and sends the class
+   and message over the binder; `CoreMlGateway.embedText` maps `MlResult.Failed` to the new
+   `SearchUnavailable.RuntimeError` and logs the code/message, while `Restarting`, `Throttled` and
+   `Superseded` remain `RuntimeBusy` (contention only). `SearchStatus` says "Visual search hit a
+   problem. Showing exact matches now", and no reformulation is queued for an error.
+
+Device proof after the fix: `load start model=embedder.semantic OnDisk->Mapped class=C0`,
+`load committed ... level=Prepared class=C0`, `EmbeddingGemma.open text=Cpu vision=Cpu`, then
+`semantic hits=8 unavailable=null ms=231`, and a probe with `scan=600`, `ui=8`,
+`uihit=965,0.92439806`.
+
 Tests: `SemanticPreparationTest` (a cold load reports `Preparing`, the load completes after the query
 returned, the second query fits the deadline; a throttled runtime surfaces `RuntimeBusy` under 1 s
 with lexical hits intact; repeats encode once), `ConductorSimulationTest`

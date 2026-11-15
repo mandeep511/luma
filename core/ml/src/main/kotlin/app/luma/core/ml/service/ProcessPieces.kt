@@ -272,9 +272,29 @@ class SystemMonitor(
         val pm = power ?: return
         val headroom =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pm.getThermalHeadroom(10) else 0f
-        val severe = pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+        val status = pm.currentThermalStatus
+        val severe = status >= PowerManager.THERMAL_STATUS_SEVERE
+        // Log transitions only: the governor treats >=0.85 headroom as hot, and a frozen reading is
+        // indistinguishable from a real one unless the samples are visible.
+        val now = System.currentTimeMillis()
+        val bucket = (headroom * 100).toInt()
+        if (status != lastThermalStatus ||
+            bucket != lastThermalBucket ||
+            now - lastThermalAt >= 30_000) {
+            lastThermalStatus = status
+            lastThermalBucket = bucket
+            lastThermalAt = now
+            android.util.Log.i(
+                "LumaIndex",
+                "thermal sample status=$status forecast10s=$headroom severe=$severe",
+            )
+        }
         onSignal(SystemSignal.Thermal(headroom, severe))
     }
+
+    private var lastThermalStatus = -1
+    private var lastThermalBucket = -1
+    private var lastThermalAt = 0L
 
     private fun sampleMemory() {
         val am = activity ?: return

@@ -236,7 +236,7 @@ internal constructor(
                 ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
         model.requestRole(EmbeddingRole.Query)
         val lease =
-            scope.acquire(SlotIds.Semantic)
+            scope.acquire(SlotIds.Semantic, ResidencyLevel.Prepared)
                 ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         try {
             val raw =

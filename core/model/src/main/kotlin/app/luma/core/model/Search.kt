@@ -227,6 +227,13 @@ public enum class SearchUnavailable {
      * exact text/OCR/metadata/file-name results are complete and still shown.
      */
     Rebuilding,
+
+    /**
+     * The embedding runtime accepted the query and then failed (an engine/executor error, not
+     * contention). Distinct from [RuntimeBusy] on purpose: a failure that is reported as "busy"
+     * hides a real defect and tells the user to wait for something that will never finish.
+     */
+    RuntimeError,
 }
 
 public enum class SuggestionKind {

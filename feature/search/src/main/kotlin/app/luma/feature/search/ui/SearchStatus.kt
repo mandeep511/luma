@@ -146,6 +146,7 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
     val missing = stringResource(R.string.search_coverage_model_missing)
     val unsupported = stringResource(R.string.search_coverage_unsupported)
     val busy = stringResource(R.string.search_coverage_busy)
+    val failed = stringResource(R.string.search_coverage_runtime_failed)
     val preparingLabel = stringResource(R.string.search_coverage_preparing)
     val rebuildingLabel = stringResource(R.string.search_coverage_rebuilding)
     CoverageStatusRow(
@@ -172,6 +173,7 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
                         SearchUnavailable.Preparing -> preparingLabel
                         SearchUnavailable.RuntimeBusy -> busy
                         SearchUnavailable.Rebuilding -> rebuildingLabel
+                        SearchUnavailable.RuntimeError -> failed
                     }
                 CoverageLine.Unknown -> ""
             }

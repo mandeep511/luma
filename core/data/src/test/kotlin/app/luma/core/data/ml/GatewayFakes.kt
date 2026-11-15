@@ -46,19 +46,23 @@ internal class TestGateway(
     protected override suspend fun verifiedSearchPack(): Boolean = packPresent
 }
 
-/** A runtime double that records plans and hints; every task is `ModelAbsent`. */
+/** A runtime double that records plans and hints; [result] is what every task answers. */
 internal class FakeMl : Ml, MlControl {
     val plans = CopyOnWriteArrayList<BulkPlan>()
     val hints = CopyOnWriteArrayList<Hint>()
     val renewals = AtomicInteger()
     override val state = MutableStateFlow(RuntimeState.Disconnected.copy(connected = true))
 
+    /** What [run] answers; tests set this to a failure, a throttle or a value. */
+    var result: MlResult<*> = MlResult.Unavailable(UnavailableReason.ModelAbsent)
+
+    @Suppress("UNCHECKED_CAST")
     override suspend fun <R> run(
         task: MlTask<R>,
         priority: Priority,
         deadline: Duration?,
         supersede: SupersessionKey?,
-    ): MlResult<R> = MlResult.Unavailable(UnavailableReason.ModelAbsent)
+    ): MlResult<R> = result as MlResult<R>
 
     override fun <R> stream(
         task: MlTask<R>,

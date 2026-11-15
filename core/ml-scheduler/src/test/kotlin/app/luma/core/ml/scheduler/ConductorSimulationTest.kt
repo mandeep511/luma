@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -216,6 +217,31 @@ class ConductorSimulationTest {
         advanceTimeBy(3_000)
         runCurrent()
         assertTrue(h.processed() > 0)
+    }
+
+    @Test
+    fun refusedBulkClimbDoesNotStarveAnInteractiveLoad() = runTest {
+        // embed.image runs at C3 and wants the same text model a query needs. With no bulk window
+        // open (visible foreground phone, thermal gate refusing C3) its climb cannot be admitted;
+        // it must park outside the model's load lock, not inside it. Observed on device: the
+        // encoder stayed at Mapped for a whole session and every search reported "preparing".
+        val h = Harness(this, bulkModel = FakeModels.Text)
+        h.power(charging = true)
+        h.runtime.enqueueBulk(Harness.plan(200))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(
+            "a refused bulk climb must not load the encoder on its own",
+            ResidencyLevel.OnDisk,
+            h.residency.levelOf(FakeModels.Text),
+        )
+
+        val t0 = currentTime
+        val r = withTimeoutOrNull(5_000) { h.runtime.run(MlTask.EmbedText("black tshirt")) }
+        val latency = currentTime - t0
+        assertTrue("an interactive encode queued behind a refused bulk load", r is MlResult.Ok)
+        assertTrue("latency $latency ms", latency <= 500)
+        assertEquals(ResidencyLevel.Hot, h.residency.levelOf(FakeModels.Text))
     }
 
     @Test

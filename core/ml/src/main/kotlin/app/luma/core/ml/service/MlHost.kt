@@ -42,6 +42,7 @@ import app.luma.core.ml.pipeline.ImageSource
 import app.luma.core.ml.pipeline.RefCache
 import app.luma.core.ml.pipeline.RfDetrObjectsExecutor
 import app.luma.core.ml.pipeline.SampledFingerprinter
+import app.luma.core.ml.api.UiSignal
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.ContentFp
 import app.luma.core.ml.scheduler.CostModel
@@ -626,6 +627,24 @@ class MlHost private constructor(private val context: Context) {
                             android.util.Log.i("LumaIndex", "bakeoff request assets=${ids.size}")
                             debugBakeOff(ids)
                         }
+                        ACTION_DEBUG_OVERRUN -> {
+                            // Prove a governor lane ban on a real device: three frame overruns
+                            // inside the 10 s suspect window blame the bulk quanta they overlap.
+                            val count = intent.getIntExtra("count", 4).coerceIn(1, 10)
+                            scope.launch(Dispatchers.Default) {
+                                repeat(count) {
+                                    val now = System.nanoTime()
+                                    runtime.signal(
+                                        UiSignal.FrameOverrun(now - 2_000_000_000L, now)
+                                    )
+                                    kotlinx.coroutines.delay(300)
+                                }
+                                logGovernorState("after overruns=$count")
+                            }
+                        }
+                        ACTION_DEBUG_GOVERNOR -> {
+                            scope.launch(Dispatchers.Default) { logGovernorState("on demand") }
+                        }
                         ACTION_DEBUG_BACKEND -> {
                             val raw = intent.getStringExtra("backend") ?: return
                             val value =
@@ -682,6 +701,8 @@ class MlHost private constructor(private val context: Context) {
             IntentFilter().apply {
                 addAction(ACTION_DEBUG_BAKEOFF)
                 addAction(ACTION_DEBUG_BACKEND)
+                addAction(ACTION_DEBUG_OVERRUN)
+                addAction(ACTION_DEBUG_GOVERNOR)
                 addAction(ACTION_SPACE_MIGRATE)
                 addAction(ACTION_SPACE_COMPLETE)
                 addAction(ACTION_SPACE_UNDO)
@@ -827,11 +848,19 @@ class MlHost private constructor(private val context: Context) {
         )
     }
 
+    /** Debug-only: print the governor's admission state so a refusal is attributable on device. */
+    private suspend fun logGovernorState(why: String) {
+        val state = runCatching { runtime.governorState() }.getOrElse { "error=${it.message}" }
+        android.util.Log.i("LumaIndex", "governor state ($why) $state")
+    }
+
     companion object {
         @Volatile private var instance: MlHost? = null
 
         private const val ACTION_DEBUG_BAKEOFF = "app.luma.debug.EMBED_BAKEOFF"
         private const val ACTION_DEBUG_BACKEND = "app.luma.debug.SET_EMBEDDING_BACKEND"
+        private const val ACTION_DEBUG_OVERRUN = "app.luma.debug.FRAME_OVERRUN"
+        private const val ACTION_DEBUG_GOVERNOR = "app.luma.debug.GOVERNOR_STATE"
         private const val ACTION_SPACE_MIGRATE = "app.luma.debug.SPACE_MIGRATE"
         private const val ACTION_SPACE_COMPLETE = "app.luma.debug.SPACE_COMPLETE"
         private const val ACTION_SPACE_UNDO = "app.luma.debug.SPACE_UNDO"
