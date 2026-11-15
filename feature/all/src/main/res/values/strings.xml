@@ -27,6 +27,25 @@
         <item quantity="one">%s selected</item>
         <item quantity="other">%s selected</item>
     </plurals>
+    <string name="all_selected_all">All %1$s</string>
+    <!-- A day taken as one object: "24 photos · one day". Two numbers, two plural rules, one
+         joiner, so a translation can reorder or re-punctuate the sentence. -->
+    <string name="all_scope_one_day">one day</string>
+    <plurals name="all_scope_days">
+        <item quantity="one">%s day</item>
+        <item quantity="other">%s days</item>
+    </plurals>
+    <string name="all_scope_joiner">%1$s · %2$s</string>
+    <plurals name="all_day_take">
+        <item quantity="one">Select %1$s photo from %2$s</item>
+        <item quantity="other">Select %1$s photos from %2$s</item>
+    </plurals>
+    <plurals name="all_day_drop">
+        <item quantity="one">Deselect %1$s photo from %2$s</item>
+        <item quantity="other">Deselect %1$s photos from %2$s</item>
+    </plurals>
+    <string name="all_day_all_selected">All %1$s selected</string>
+    <string name="all_day_some_selected">%1$s of %2$s selected</string>
     <string name="all_select_all">Select all</string>
     <string name="all_open">Open</string>
     <string name="all_open_in_viewer">Open in viewer</string>

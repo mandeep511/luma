@@ -18,6 +18,7 @@ import app.luma.core.data.api.TrashRepository
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaSort
+import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -205,7 +206,8 @@ class AllViewModel(
                 viewerReturnOrdinal(request.openedId, request.settledId, ordinal) ?: return@launch
             val index = FIRST_TIMELINE_INDEX + layout.itemIndexOfOrdinal(target)
             val c = controller
-            if (c != null) c.scrollTo(index, revealOffsetPx) else pendingScroll = index to revealOffsetPx
+            if (c != null) c.scrollTo(index, revealOffsetPx)
+            else pendingScroll = index to revealOffsetPx
         }
     }
 
@@ -227,6 +229,51 @@ class AllViewModel(
     }
 
     suspend fun shareUris(ids: LongArray): List<String> = media.uris(ids.map(::MediaId))
+
+    /**
+     * The ids of one day, in timeline order, when every block that day spans is already resident
+     * (the ordinary case: the header is on screen because its photos are). Null otherwise, so the
+     * caller can fall back to [dayIds] instead of showing a placeholder day.
+     */
+    fun dayIdsNow(layout: TimelineLayout, dayIndex: Int): LongArray? {
+        if (dayIndex !in 0 until layout.dayCount) return null
+        val start = layout.mediaStart(dayIndex)
+        val n = layout.count(dayIndex)
+        val out = LongArray(n)
+        for (i in 0 until n) {
+            val item = window.peek(start + i) ?: return null
+            out[i] = item.id.value
+        }
+        return out
+    }
+
+    /**
+     * The ids of one day resolved against the exact [layout] the header was under, in bounded
+     * pages, off Main. The layout is pinned by its snapshot sequence, so the day cannot change
+     * under the tap; a page that disagrees simply ends the day early (a shorter array) rather than
+     * claiming ids the catalog no longer has.
+     */
+    suspend fun dayIds(layout: TimelineLayout, dayIndex: Int): LongArray {
+        if (dayIndex !in 0 until layout.dayCount) return LongArray(0)
+        val start = layout.mediaStart(dayIndex)
+        val n = layout.count(dayIndex)
+        val out = LongArray(n)
+        var filled = 0
+        // The row before the day, when it is resident: the load is then a keyset continuation
+        // instead of a day seek, which keeps a very long day to one forward walk.
+        var previous: TimelineItem? = if (start > 0) window.peek(start - 1) else null
+        while (filled < n) {
+            val page = minOf(RESOLVE_PAGE, n - filled)
+            val block = timeline.block(layout, start + filled, page, previous)
+            if (block.items.isEmpty()) break
+            for (item in block.items) {
+                if (filled == n) break
+                out[filled++] = item.id.value
+            }
+            previous = block.items.last()
+        }
+        return if (filled == n) out else out.copyOf(filled)
+    }
 
     /**
      * Moves [snapshot] to the reversible trash. Select-all is resolved against the exact layout the

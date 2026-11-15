@@ -34,6 +34,13 @@ class SelectionState {
     var sticky: Boolean by mutableStateOf(false)
         private set
 
+    /**
+     * Days the user took as one object by tapping their header ("the day closes"). Membership is
+     * still [ids]: a hold only remembers which ids it put in, so the selection has one owner.
+     */
+    var holds: List<DayHold> by mutableStateOf(emptyList())
+        private set
+
     private val ids = MutableLongSet()
     private var version by mutableIntStateOf(0)
 
@@ -97,6 +104,7 @@ class SelectionState {
         active = true
         allSelected = true
         ids.clear()
+        holds = emptyList()
         version++
     }
 
@@ -105,6 +113,7 @@ class SelectionState {
         allSelected = false
         sticky = false
         ids.clear()
+        holds = emptyList()
         version++
     }
 
@@ -115,14 +124,100 @@ class SelectionState {
         for (id in only) ids.add(id)
         active = only.isNotEmpty()
         if (!active) sticky = false
+        holds = emptyList()
         version++
+    }
+
+    // ---- The day as a batch unit (the header pivot) ------------------------------------------
+
+    /** The hold whose header is this [day], if the day is currently held. */
+    fun holdFor(day: Int): DayHold? {
+        if (holds.isEmpty()) return null
+        for (hold in holds) if (hold.day == day) return hold
+        return null
+    }
+
+    /**
+     * Takes [hold] as one object: every id it carries joins the selection in a single change, so a
+     * whole day arrives with one count, one version bump and one write of the scope.
+     *
+     * Refused while select-all is inverted: the whole result is already selected, and a day inside
+     * it cannot be expressed exactly without materialising ids the user never asked to load. The
+     * header is a plain label in that state rather than a control that would lie.
+     */
+    fun hold(hold: DayHold) {
+        if (allSelected || hold.ids.isEmpty()) return
+        active = true
+        if (holds.none { it.day == hold.day }) {
+            // Drop holds the user has emptied by hand before adding this one.
+            holds = holds.filter { !isEmpty(it) } + hold
+        }
+        var changed = false
+        for (id in hold.ids) if (ids.add(id)) changed = true
+        if (changed) version++
+    }
+
+    /**
+     * Drops exactly [hold]'s photos. Anything selected outside that day stays selected, and a photo
+     * of the day that was individually deselected was already out of [ids].
+     */
+    fun releaseHold(hold: DayHold) {
+        if (holds.none { it.day == hold.day }) return
+        holds = holds.filterNot { it.day == hold.day }
+        var changed = false
+        for (id in hold.ids) if (ids.remove(id)) changed = true
+        if (changed) version++
+    }
+
+    /** How many of [hold]'s photos are selected right now. */
+    fun daySelected(hold: DayHold): Int {
+        version
+        var n = 0
+        for (id in hold.ids) if (isSelectedNow(id)) n++
+        return n
+    }
+
+    /** [DayState.Full] only when the whole day is in the selection. */
+    fun dayState(hold: DayHold): DayState =
+        when (val n = daySelected(hold)) {
+            0 -> DayState.None
+            hold.ids.size -> DayState.Full
+            else -> DayState.Partial
+        }
+
+    /**
+     * How many distinct held days the *whole* selection comes from, or 0 when any selected photo is
+     * outside every hold (or nothing is selected / the selection is inverted). The count sentence
+     * may only claim "one day" when this is 1.
+     */
+    fun heldDayCount(): Int {
+        version
+        if (allSelected || holds.isEmpty() || ids.isEmpty()) return 0
+        var days = 0
+        for (hold in holds) {
+            for (id in hold.ids) {
+                if (id in ids) {
+                    days++
+                    break
+                }
+            }
+        }
+        if (days == 0) return 0
+        var covered = 0
+        ids.forEach { id -> if (holds.any { it.has(id) }) covered++ }
+        return if (covered == ids.size) days else 0
+    }
+
+    private fun isEmpty(hold: DayHold): Boolean {
+        for (id in hold.ids) if (id in ids) return false
+        return true
     }
 
     /**
      * The single selected id when exactly one media item is selected, else null. Inverted
      * select-all is not resolvable without walking the snapshot, so it reports null; the selection
-     * bar's Open action is for the ordinary single-photo selection, and a one-item select-all
-     * still has the tile affordance.
+     * bar's Open action is for the ordinary single-photo selection, and a one-item select-all still
+     * has the tile affordance.
      */
     fun onlySelected(): Long? {
         version
@@ -149,7 +244,13 @@ class SelectionState {
         val Saver: Saver<SelectionState, Any> =
             Saver(
                 save = { s ->
-                    arrayListOf<Any>(s.active, s.allSelected, s.sticky, s.explicitIds())
+                    arrayListOf<Any>(
+                        s.active,
+                        s.allSelected,
+                        s.sticky,
+                        s.explicitIds(),
+                        s.encodeHolds(),
+                    )
                 },
                 restore = { saved ->
                     @Suppress("UNCHECKED_CAST") val list = saved as List<Any>
@@ -160,9 +261,50 @@ class SelectionState {
                         allSelected = list.getOrNull(1) as? Boolean ?: false
                         sticky = list.getOrNull(2) as? Boolean ?: false
                         (list.getOrNull(3) as? LongArray)?.forEach { ids.add(it) }
+                        holds = decodeHolds(list.getOrNull(4) as? LongArray)
                     }
                 },
             )
+
+        /**
+         * Holds are flat longs: `[day, start, snapshotSeq, n, id0 … idN-1]` per day. The day is
+         * saved with its ids so a rotation restores the same header count and the same rail
+         * interval, not just the photos.
+         */
+        private fun SelectionState.encodeHolds(): LongArray {
+            if (holds.isEmpty()) return LongArray(0)
+            var size = 0
+            for (hold in holds) size += HOLD_HEADER + hold.ids.size
+            val out = LongArray(size)
+            var i = 0
+            for (hold in holds) {
+                out[i++] = hold.day.toLong()
+                out[i++] = hold.startOrdinal.toLong()
+                out[i++] = hold.snapshotSeq
+                out[i++] = hold.ids.size.toLong()
+                for (id in hold.ids) out[i++] = id
+            }
+            return out
+        }
+
+        private fun decodeHolds(saved: LongArray?): List<DayHold> {
+            if (saved == null || saved.isEmpty()) return emptyList()
+            val out = ArrayList<DayHold>()
+            var i = 0
+            while (i + HOLD_HEADER <= saved.size) {
+                val day = saved[i].toInt()
+                val start = saved[i + 1].toInt()
+                val seq = saved[i + 2]
+                val n = saved[i + 3].toInt()
+                i += HOLD_HEADER
+                if (n < 0 || i + n > saved.size) break
+                out += DayHold(day, start, saved.copyOfRange(i, i + n), seq)
+                i += n
+            }
+            return out
+        }
+
+        private const val HOLD_HEADER = 4
     }
 }
 

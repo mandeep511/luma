@@ -4,10 +4,14 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -19,6 +23,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -49,6 +54,7 @@ import app.luma.core.model.MediaId
 import app.luma.designsystem.theme.LumaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.text.NumberFormat
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -65,6 +71,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Ignore
@@ -340,6 +348,132 @@ class AllScreenTest {
     }
 
     @Test
+    fun tappingTheDayHeaderTakesExactlyThatDay() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        val dayCount = layout.count(0)
+        val day = layout.day(0)
+        val neighbour = requireNotNull(vm.window.peek(dayCount)).id.value
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.runOnIdle { assertEquals(1, selection.count) }
+
+        val composedBefore = total()
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.count == dayCount }
+        rule.runOnIdle {
+            val composed = total() - composedBefore
+            assertTrue(
+                "the sweep recomposes the day's own cells, never the grid ($composed for $dayCount)",
+                composed <= dayCount * 3 + 6,
+            )
+            for (ordinal in 0 until dayCount) {
+                val id = requireNotNull(vm.window.peek(ordinal)).id.value
+                assertTrue("ordinal $ordinal is under the header", selection.isSelected(id))
+            }
+            assertFalse("the next day is never implied", selection.isSelected(neighbour))
+            assertEquals(DayState.Full, selection.dayState(requireNotNull(selection.holdFor(day))))
+        }
+        // The header is now a count, not a label.
+        val labels = DateLabels(Locale.getDefault(), "Undated")
+        rule.onNodeWithText("$dayCount · ${labels.day(day)}").assertExists()
+        val sentence = if (dayCount == 1) "1 photo · one day" else "$dayCount photos · one day"
+        rule.onNodeWithText(sentence).assertExists()
+    }
+
+    @Test
+    fun aSecondTapOnTheDayHeaderDropsOnlyThatDay() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        val dayCount = layout.count(0)
+        // A photo outside the day, selected by hand. It must survive the day being dropped.
+        val outside = Long.MAX_VALUE - 1
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.runOnIdle { selection.set(outside, true) }
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.count == dayCount + 1 }
+
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.count == 1 }
+        rule.runOnIdle {
+            assertTrue("a selection outside the day is untouched", selection.isSelected(outside))
+            assertNull(selection.holdFor(layout.day(0)))
+            assertTrue("selection mode stays while something is selected", selection.active)
+        }
+    }
+
+    @Test
+    fun theDayHeaderReportsFullPartialAndNone() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        val dayCount = layout.count(0)
+        val day = layout.day(0)
+        val labels = DateLabels(Locale.getDefault(), "Undated")
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.count == dayCount }
+        val hold = requireNotNull(selection.holdFor(day))
+        rule
+            .onNodeWithTag(dayHeaderTag(0))
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "All $dayCount selected",
+                )
+            )
+
+        // Drop one photo out of the held day by tapping its tile.
+        rule.onAllNodesWithContentDescription("Photo")[1].performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.daySelected(hold) == dayCount - 1 }
+        rule.runOnIdle { assertEquals(DayState.Partial, selection.dayState(hold)) }
+        rule
+            .onNodeWithTag(dayHeaderTag(0))
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "${dayCount - 1} of $dayCount selected",
+                )
+            )
+        rule.onNodeWithText("${dayCount - 1} · ${labels.day(day)}").assertExists()
+
+        // Leaving selection mode restores a plain date and keeps nothing selected.
+        rule.onNodeWithContentDescription("Cancel selection").performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { !selection.active }
+        rule.runOnIdle {
+            assertEquals(0, selection.count)
+            assertTrue(selection.holds.isEmpty())
+        }
+        rule.onNodeWithTag(dayHeaderTag(0)).assertTextEquals(labels.day(day))
+        rule.onNodeWithTag(dayHeaderTag(0)).assertHasNoClickAction()
+    }
+
+    @Test
+    fun theDateRailMarksTheHeldDay() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        require(layout.itemCount > 60) { "the rail needs a library long enough to exist" }
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.holds.isNotEmpty() }
+
+        // The rail is a read-only indicator while selecting: its span is the day, and it takes no
+        // scrub gesture.
+        rule.runOnIdle {
+            val spans = heldDaySpans(layout, selection)
+            assertEquals(1, spans.size)
+            assertTrue(spans[0].start >= 0f && spans[0].endInclusive <= 1f)
+            assertTrue(spans[0].endInclusive > spans[0].start)
+        }
+    }
+
+    @Test
     fun aLongPressSelectsExactlyThePressedPhoto() {
         val selection = SelectionState()
         show(selection = selection)
@@ -504,15 +638,21 @@ class AllScreenTest {
     @Test
     fun dateRailAccessibilityTargetDoesNotCoverThePhotoGrid() {
         show()
-        val rail = rule.onNode(
-            SemanticsMatcher("date rail actions") { node ->
-                node.config.contains(SemanticsActions.CustomActions) &&
-                    node.config[SemanticsActions.CustomActions].any { it.label == "Choose a date" }
-            },
-            useUnmergedTree = true,
-        )
+        val rail =
+            rule.onNode(
+                SemanticsMatcher("date rail actions") { node ->
+                    node.config.contains(SemanticsActions.CustomActions) &&
+                        node.config[SemanticsActions.CustomActions].any {
+                            it.label == "Choose a date"
+                        }
+                },
+                useUnmergedTree = true,
+            )
         val bounds = rail.getUnclippedBoundsInRoot()
-        assertTrue("The rail must not occlude photo accessibility nodes: $bounds", bounds.width.value <= 48f)
+        assertTrue(
+            "The rail must not occlude photo accessibility nodes: $bounds",
+            bounds.width.value <= 48f,
+        )
     }
 
     @Test
@@ -621,7 +761,7 @@ class AllScreenTest {
         rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
         rule.onNodeWithText("1 selected").assertIsDisplayed()
         rule.onNodeWithText("Select all").performClick()
-        rule.onNodeWithText("$count selected").assertIsDisplayed()
+        rule.onNodeWithText("All $count").assertIsDisplayed()
         rule.onNodeWithText("Deselect all").assertIsDisplayed()
 
         rule.onNodeWithText("Trash").performClick()
