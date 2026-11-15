@@ -73,6 +73,7 @@ class ViewerViewModel(
     private val ml: MlGateway,
     val images: ViewerImageLoader,
     val details: ViewerDetailsSource,
+    val text: app.luma.feature.viewer.text.ViewerTextSource,
     val collections: app.luma.core.data.api.CollectionsRepository,
     private val vault: app.luma.core.data.api.VaultRepository,
     @Dispatcher(LumaDispatcher.Default) private val default: CoroutineDispatcher,

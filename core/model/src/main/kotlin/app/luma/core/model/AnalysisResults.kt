@@ -11,10 +11,40 @@ public data class AnalysisCursor(val sequence: Long, val assetId: Long) {
     }
 }
 
+/**
+ * One word inside an OCR line: character range in [OcrLine.text] and its axis-aligned box in the
+ * displayed image. Derived from the recognizer's CTC steps through the line's quad, not a
+ * detector-native word box; [confidence] is the mean token probability over the word.
+ */
+public data class OcrWord(
+    val start: Int,
+    val end: Int,
+    val box: NormBox,
+    val confidence: Float,
+)
+
 public data class OcrLine(
     val text: String,
     val box: NormBox,
     val confidence: Float,
+    /**
+     * Word geometry, empty when the producer could not derive it (older rows, degenerate lines).
+     */
+    val words: List<OcrWord> = emptyList(),
+)
+
+/**
+ * The committed read for one item, as stored in `media_text` for the current revision.
+ *
+ * This is evidence, not a live capability: [text] is the whole string the engine produced and
+ * [lines] is the geometry it stored with it. An empty [lines] with a non-blank [text] is a row
+ * written before line geometry existed; empty both means the read found nothing. Null means no read
+ * is stored for this revision (never invent one).
+ */
+public data class CommittedText(
+    val text: String?,
+    val version: String?,
+    val lines: List<OcrLine>,
 )
 
 public data class OcrRecord(
@@ -76,4 +106,3 @@ public data class FacePage(
     val cursor: AnalysisCursor,
     val records: List<FaceRecord>,
 )
-

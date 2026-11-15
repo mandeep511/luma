@@ -57,7 +57,13 @@ long-press (screen px)
   appears. Tap/scrim/back/page-scroll dismisses; `BackHandler` owns Back while the overlay is up.
 - **Haptic:** one `Detent` tick when a mask lands or a suggestion is offered.
 - **Not triggered** while paging (`pagerState.isScrollInProgress`), while details/pane is open,
-  on video, or before the page is `Open`. `detectTapGestures` cancels on touch slop.
+  on video, or before the page is `Open`. The long-press detector cancels on touch slop or a second
+  finger.
+- **Arbitration with text:** a long-press first asks the committed OCR words. On a selectable word
+  it becomes [text selection](text-selection.md) (one grammar: long-press takes the thing under the
+  finger); anywhere else — including a word below the confidence gate — it is the cutout prompt. A
+  long-press that lands on blank photo while a text selection is open dismisses the selection
+  instead of starting a cutout. Both overlays share the `Detent` tick.
 
 ## 5. Actions
 | Action | Path | Notes |

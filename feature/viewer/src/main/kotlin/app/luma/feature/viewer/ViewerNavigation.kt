@@ -145,6 +145,7 @@ fun ViewerScreen(
                     favourite = pager.favourite,
                     images = viewModel.images,
                     detailsSource = viewModel.details,
+                    textSource = viewModel.text,
                     onPageSettled = { id ->
                         pager.onPageSettled(id)
                         current(id)

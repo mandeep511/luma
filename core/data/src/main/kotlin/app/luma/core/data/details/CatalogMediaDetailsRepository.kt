@@ -16,6 +16,7 @@ import app.luma.core.media.metadata.MetadataSnapshot
 import app.luma.core.media.metadata.MetadataSource
 import app.luma.core.model.CameraDetails
 import app.luma.core.model.CollectionId
+import app.luma.core.model.CommittedText
 import app.luma.core.model.DateDetails
 import app.luma.core.model.DateSource
 import app.luma.core.model.DetailDateSource
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withContext
 
@@ -68,22 +70,37 @@ class CatalogMediaDetailsRepository(
     override fun observeDetails(id: MediaId): Flow<MediaDetails?> =
         combine(
                 catalogFacts(id),
-                dao.observeOcr(id.value),
+                observeText(id),
                 dao.observeObjects(id.value),
-            ) { base, ocr, objects ->
+            ) { base, text, objects ->
                 base?.copy(
-                    // Both queries already require the current media revision; never invent text.
-                    ocrText = ocr?.text?.takeIf { it.isNotBlank() },
-                    ocrVersion = ocr?.version?.takeIf { it.isNotBlank() },
-                    ocrLines =
-                        ocr?.lines
-                            ?.takeIf { it.isNotEmpty() }
-                            ?.let(app.luma.core.model.OcrLineCodec::decode) ?: emptyList(),
+                    // Every query already requires the current media revision; never invent text.
+                    ocrText = text?.text?.takeIf { it.isNotBlank() },
+                    ocrVersion = text?.version?.takeIf { it.isNotBlank() },
+                    ocrLines = text?.lines.orEmpty(),
                     objects =
                         objects.map {
                             ObjectLabel(it.label, it.classId, it.count, it.bestScore)
                         },
                 )
+            }
+            .distinctUntilChanged()
+            .flowOn(io)
+
+    override fun observeText(id: MediaId): Flow<CommittedText?> =
+        dao.observeOcr(id.value)
+            .map { row ->
+                row?.let {
+                    CommittedText(
+                        text = it.text,
+                        version = it.version,
+                        // Empty input means the producer sent no geometry (legacy row); the
+                        // codec's empty output is the same fact and never invents boxes.
+                        lines =
+                            if (it.lines.isEmpty()) emptyList()
+                            else app.luma.core.model.OcrLineCodec.decode(it.lines),
+                    )
+                }
             }
             .distinctUntilChanged()
             .flowOn(io)

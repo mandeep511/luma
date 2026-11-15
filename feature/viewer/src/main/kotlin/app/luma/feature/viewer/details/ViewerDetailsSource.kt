@@ -303,6 +303,47 @@ object DetailsSamples {
                     marks = persistentListOf("K7QZ2M"),
                     sensitive = SensitiveKind.BookingCode,
                 ),
+            textLines =
+                persistentListOf(
+                    TextLine(
+                        "BLR → GOI · 6E 5312 · Gate 14",
+                        0.08f,
+                        0.10f,
+                        0.92f,
+                        0.16f,
+                        0.94f,
+                        listOf(
+                            TextWordBox(0, 3, 0.08f, 0.18f, 0.10f, 0.16f, 0.96f),
+                            TextWordBox(6, 9, 0.20f, 0.30f, 0.10f, 0.16f, 0.95f),
+                            TextWordBox(16, 18, 0.38f, 0.44f, 0.10f, 0.16f, 0.93f),
+                            TextWordBox(19, 23, 0.46f, 0.56f, 0.10f, 0.16f, 0.92f),
+                        ),
+                    ),
+                    TextLine(
+                        "Boarding 07:55 · Seat 14C",
+                        0.08f,
+                        0.18f,
+                        0.84f,
+                        0.24f,
+                        0.92f,
+                        listOf(
+                            TextWordBox(0, 8, 0.08f, 0.34f, 0.18f, 0.24f, 0.95f),
+                            TextWordBox(9, 14, 0.36f, 0.50f, 0.18f, 0.24f, 0.94f),
+                        ),
+                    ),
+                    TextLine(
+                        "PNR K7QZ2M",
+                        0.08f,
+                        0.26f,
+                        0.42f,
+                        0.32f,
+                        0.90f,
+                        listOf(
+                            TextWordBox(0, 3, 0.08f, 0.16f, 0.26f, 0.32f, 0.93f),
+                            TextWordBox(4, 11, 0.18f, 0.42f, 0.26f, 0.32f, 0.91f),
+                        ),
+                    ),
+                ),
             camera =
                 CameraSpec(
                     kind = CaptureKind.Screenshot,

@@ -1039,7 +1039,7 @@ private fun ThingsBlock(
                     stringResource(R.string.details_copy_text),
                     onClick = { copyToClipboard(context, "Text", text.text) },
                 )
-                if (d.text != null) {
+                if (d.textLines.isNotEmpty()) {
                     DetailsChipButton(
                         stringResource(R.string.details_select_text),
                         onClick = { actions.selectText(itemId) },
