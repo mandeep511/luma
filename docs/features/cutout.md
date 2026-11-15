@@ -128,6 +128,10 @@ in the tight band; the first successful lift retires the hint globally (`cutout.
 existing **Things you touch in the viewer** switch is the opt-out. A revision or model change is a new
 promise.
 
+**Space-independent.** `cutout_hint` is a UI affordance, not a vector: no `space` column, no store id,
+no producer marker. A semantic-space migration, `SPACE_UNDO` or a rebuild must not touch or re-key it.
+Its only invalidators are the photo revision, the matte producer version and the user's opt-out.
+
 **Caches:** `CutoutController` keeps the two newest masks in memory (~1 MB each) and the hint seeds
 it, so a press inside the contour is `Ready` with zero inference. `CutoutMaskStore` is a separate
 64-entry / 24 MB LRU in `cacheDir/cutout-masks` (PNG alpha + JSON sidecar with contour, statistics and
@@ -177,9 +181,12 @@ Every failure is dismissible; a missing model does not offer a fake mask.
   previews may pass null.
 - `CutoutHintStore` is an app-scoped `@Inject` singleton over `Context`, `CutoutHintDao` and
   `SearchDao`; `cutout.hint.lifted` lives in `kv_state`.
-- Schema **v9**: `cutout_hint(media_id, revision, model, verdict, features, glowed_at, created_at)`,
-  PK `(media_id, revision, model)`, index on `created_at`; `MIGRATION_8_9` creates it and recreates
-  the trigger set (the media cascade and the revision invalidation now delete hint rows).
+- Schema **v10**: `cutout_hint(media_id, revision, model, verdict, features, glowed_at, created_at)`,
+  PK `(media_id, revision, model)`, index on `created_at`; `MIGRATION_9_10` creates it and recreates
+  the trigger set (the media cascade and the revision invalidation now delete hint rows). **v9 belongs
+  to `feature/locked-folder`** (`vault_entries`); this branch does not author that table or its
+  migration, so the chain here is 7 → 8 then 9 → 10 until the branches meet. The table is
+  space-independent (no `space` column) and is never touched by a space migration or `SPACE_UNDO`.
 - The study flag is the generated Labs setting `labs.cutout_glow` (default off), with a one-line
   reason in `design/explorations/settings/registry.js`.
 - Manifest: no new provider; `app/src/main/res/xml/reference_paths.xml` gained `cutouts/`.

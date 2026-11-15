@@ -13,6 +13,11 @@ import androidx.room3.Index
  * Keyed by `(media_id, revision, model)` because a revised file or a new model is a different
  * promise. `glowed_at` is written **when the glow starts**, so a viewer closed mid-animation counts
  * as shown and can never glitch the same photo twice.
+ *
+ * **Space-independent by design.** This is a UI affordance, not a vector: there is no `space`
+ * column, no store id and no producer marker. A semantic-space migration, a `SPACE_UNDO`, or a
+ * rebuild must never touch, invalidate or re-key these rows. The only invalidators are the photo's
+ * revision, the matte's producer version, and the user's opt-out.
  */
 @Entity(
     tableName = "cutout_hint",

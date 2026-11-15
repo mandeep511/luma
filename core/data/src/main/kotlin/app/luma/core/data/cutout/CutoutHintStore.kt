@@ -79,6 +79,10 @@ data class HintRecord(val glowedAt: Long?, val verdict: String)
  *
  * Neither touches the thumbnail cache: the grid never pays for the viewer's hint, and evicting a
  * thumbnail can never invalidate a mask.
+ *
+ * **Not a vector-space citizen.** `cutout_hint` has no `space` column and no store identity; a
+ * semantic-space migration or `SPACE_UNDO` must not clear it. The hint is keyed only by the photo,
+ * its revision and the matte producer.
  */
 @Inject
 @SingleIn(AppScope::class)

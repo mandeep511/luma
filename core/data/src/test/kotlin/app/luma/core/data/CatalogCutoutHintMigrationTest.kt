@@ -22,9 +22,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * v8 -> v9 on a populated catalog: the hint table is added, a row round-trips, deleting the photo
+ * v9 -> v10 on a populated catalog: the hint table is added, a row round-trips, deleting the photo
  * cascades the row away, and changing the file revision invalidates it. The last two are triggers,
  * not foreign keys, so this is where a body change that was not recreated would fail.
+ *
+ * The v9 fixture is the **real** `9.json` owned by `feature/locked-folder` (vault_entries). This
+ * branch does not author that table; it only chains 9 -> 10 after the vault's 8 -> 9.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -33,11 +36,11 @@ class CatalogCutoutHintMigrationTest {
         get() = RuntimeEnvironment.getApplication()
 
     @Test
-    fun aV8CatalogGainsTheHintTableAndItsTriggers() = runBlocking {
+    fun aV9CatalogGainsTheHintTableAndItsTriggers() = runBlocking {
         val name = "cutout-hint-${UUID.randomUUID()}.db"
         val path = context.getDatabasePath(name)
         path.parentFile!!.mkdirs()
-        seedV8(path)
+        seedV9(path)
 
         val db = open(name)
         try {
@@ -70,7 +73,7 @@ class CatalogCutoutHintMigrationTest {
         val name = "cutout-hint-rev-${UUID.randomUUID()}.db"
         val path = context.getDatabasePath(name)
         path.parentFile!!.mkdirs()
-        seedV8(path)
+        seedV9(path)
         val db = open(name)
         try {
             db.cutoutHintDao().put(hint(1, 3))
@@ -93,13 +96,13 @@ class CatalogCutoutHintMigrationTest {
             createdAt = 1_000L,
         )
 
-    /** Builds the committed v8 shape and one photo row at user_version 8. */
-    private fun seedV8(path: java.io.File) {
+    /** Builds the committed v9 shape (vault_entries) and one photo row at user_version 9. */
+    private fun seedV9(path: java.io.File) {
         val schema =
             java.io
                 .File(
                     System.getProperty("luma.catalogSchemas"),
-                    "app.luma.core.database.LumaDatabase/8.json",
+                    "app.luma.core.database.LumaDatabase/9.json",
                 )
                 .inputStream()
                 .bufferedReader()
@@ -123,7 +126,7 @@ class CatalogCutoutHintMigrationTest {
             schema["setupQueries"]!!.jsonArray.forEach {
                 connection.execSQL(it.jsonPrimitive.content)
             }
-            connection.execSQL("PRAGMA user_version = 8")
+            connection.execSQL("PRAGMA user_version = 9")
             connection.execSQL(
                 "INSERT INTO sources VALUES(7, 0, 'external', 'Phone', 0, 0, NULL, 0, 'UTC', 0)"
             )

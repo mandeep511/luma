@@ -134,16 +134,26 @@ object Migrations {
         }
 
     /**
-     * v8 -> v9: the cutout hint's memory. One small row per viewed photo (verdict + statistics, no
+     * v9 -> v10: the cutout hint's memory. One small row per viewed photo (verdict + statistics, no
      * alpha), so "once per photo, ever" survives a restart and the 200-photo calibration can be
      * exported without a second store. The alpha lives in `cacheDir/cutout-masks`.
+     *
+     * **Version 9 belongs to `feature/locked-folder`** (`vault_entries`). This branch does not
+     * author that table or its migration: the chain here is 7 -> 8, then 9 -> 10, and the 8 -> 9
+     * step arrives with the vault branch. Until the two meet, a real v8 database cannot be upgraded
+     * on this branch alone; the migration test builds a branch-local v9 fixture (v10 minus this
+     * table) to exercise this step.
+     *
+     * The hint is a UI affordance, not a vector: `cutout_hint` has no `space` column and is
+     * deliberately independent of the semantic space identity. A space migration or `SPACE_UNDO`
+     * must not touch it.
      *
      * The cascade and revision triggers gain a `cutout_hint` delete, so deleting a photo or
      * revising its file cannot leave a stale promise behind. Trigger bodies changed, hence the
      * drop/recreate, as every earlier body change did.
      */
-    val MIGRATION_8_9: Migration =
-        object : Migration(8, 9) {
+    val MIGRATION_9_10: Migration =
+        object : Migration(9, 10) {
             override suspend fun migrate(connection: SQLiteConnection) {
                 CatalogTriggers.dropAll(connection)
                 connection.execSQL(
@@ -170,7 +180,7 @@ object Migrations {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
-            MIGRATION_8_9,
+            MIGRATION_9_10,
         )
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"
