@@ -217,8 +217,57 @@ Two more issues compounded it:
 `IndexWorker` now ends a window only when `RuntimeState.bulkRemaining == 0` after a 20 s cold-start
 grace (plus `Paused`, or `Waiting` for a non-`DeviceInUse` reason, which earns a `retry`). Exhausting
 the ~10 min window with work left also returns `retry`, so a charging device keeps making progress
-across backoff cycles. `IndexWindowSettleTest` pins the old failure: pending work never settles,
-even when the phase reads `Complete`.
+across backoff cycles. `IndexWindowTest` pins the failure: pending work never settles, even when the
+phase reads `Complete`. (The retry grammar and the source of the count were both wrong; superseded
+16 November 2026, below.)
+
+### Completion lied on a DAG rebuild; gate pauses inherited backoff (16 November 2026, Pixel 9)
+
+One background run showed two separate faults.
+
+**The false completion.** At 02:03:32 the log read
+`bulk window end phase=Idle wait=null remaining=0 elapsedMs=195824` while the ledger still held
+~20.5k queued `embed.image` rows (coverage 2,403 / 23,552). Three seconds later the bulk loops
+restarted (`face.embed`, `ocr.latin`). `bulkRemaining()` summed `ledger.pendingCount` over
+`dagState.bulk`, and `refreshModels()` → `rebuildDag()` can publish an **empty** node set for a
+while: `residency.refreshDisk` reports a model Absent while a pack is being promoted, so every node
+leaves the graph. The worker read that snapshot as zero, and the 20 s grace let one zero through.
+WorkManager then reported `SUCCEEDED`, nothing re-armed the drain, and rows were flat for the rest
+of the day.
+
+The count has one owner and one source. `MlRuntime.bulkRemaining()` counts unfingerprinted assets
+plus the ledger's pending rows for every node the *build declares* (`declaredNodes`, built once from
+the registered executors). It never reads the live DAG. Completion additionally needs three samples
+at least 5 s apart with the phase at `Complete` (a supported space, i.e. a stream that can claim
+work) or `Idle` after the grace — `BulkWindowWatch` in `work/IndexWindow.kt`. When a rebuild loses
+nodes while durable rows remain, the runtime logs the disagreement once:
+`dag rebuild nodes=0/5 lost=[…] durableRemaining=20528 source=durable-ledger winner=durable (the
+window decision ignores this snapshot)`. Rows that wait on a model the graph no longer enables now
+publish the existing `WaitReason.Model` ("waiting for a model") instead of reading as `Running`
+forever.
+
+**The 44.5-minute gap.** Every non-completion returned `Result.retry()`, and WorkManager's linear
+30 s backoff is `30 s × runAttemptCount`: a thermal pause at attempt 89 meant the next window came
+44.5 min later, though nothing had failed. A window now ends as an explicit outcome
+(`WindowEnd`): `Complete`/`Stopped` → success with no successor; `Gate` (thermal, charger, battery
+floor, saver, storage, missing pack) → success plus a *fresh* request appended to the same unique
+work 2, 4, then 5 minutes later (`KEY_GATE_STREAK`, capped); `Continue` (the ~9 min limit with work
+left) → a fresh request at once, or after 2 min if the phone was in the user's hands; `Unreachable`
+(dead `:ml` binder) or an open that threw → `Result.retry()`, the only path that keeps WorkManager's
+backoff. A fresh request starts at run attempt 0, so a pause can never multiply. Successors use
+`ExistingWorkPolicy.APPEND`, so cancelling a window cancels what it would have scheduled;
+`schedule()` still uses `KEEP`, so repeated triggers never add a second worker. Every close logs one
+line naming its source and confidence:
+
+```
+bulk window end window=charging elapsedMs=611000 remaining=0 source=durable-ledger
+  decision=complete phase=Complete confidence=measured samples=3 spanMs=10500 next=none
+```
+
+Tests: `IndexWindowTest` (completion claims, sample spacing, gates, plans, the evidence line) in
+`:core:ml`; `DurableBulkRemainingTest` (a rebuild that empties the graph cannot zero queued rows;
+rows blocked on a missing model publish `WaitReason.Model`) in `:core:ml-scheduler`. Device
+verification is still owed: two ledger row samples across a window close.
 
 ### Android froze the `:ml` process (11 November 2026, Pixel 9)
 

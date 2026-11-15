@@ -485,6 +485,9 @@ class MlClient(
     override suspend fun openBulkWindow(context: BulkContext): Long {
         val clientToken = seq.incrementAndGet()
         val serverToken = call(-1L) { it.openBulkWindow(context.ordinal) }
+        // -1 is `call`'s default when `:ml` is missing: no window exists, and a caller must not
+        // mistake an optimistic local snapshot for a live runtime (that read as "complete").
+        if (serverToken < 0) return -1L
         windows[clientToken] = context to serverToken
         return clientToken
     }

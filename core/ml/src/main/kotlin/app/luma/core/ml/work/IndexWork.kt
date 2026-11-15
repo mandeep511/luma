@@ -23,7 +23,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.luma.core.ml.api.BulkContext
-import app.luma.core.ml.api.BulkPhase
 import app.luma.core.ml.api.IndexPolicy
 import app.luma.core.ml.api.UiSignal
 import app.luma.core.ml.client.AssetRefResolver
@@ -41,13 +40,15 @@ import app.luma.core.model.IndexSpace
 import app.luma.core.model.WaitReason
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -60,45 +61,24 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   worker only *hosts* the Conductor's bulk window (section 4.4); there is no second scheduler.
  */
 object IndexScheduler {
-    private const val CHARGING = "luma-index-charging"
-    private const val BATTERY = "luma-index-battery"
-    private const val FRESH = "luma-index-fresh"
-
     fun schedule(context: Context, firstIndexDone: Boolean, policy: IndexPolicy) {
         val wm = WorkManager.getInstance(context)
-        val charging =
-            OneTimeWorkRequestBuilder<IndexWorker>()
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiresCharging(true)
-                        .setRequiresStorageNotLow(true)
-                        .build()
-                )
-                // A transient charger/thermal wait must not grow into a 40-minute indexing stall.
-                .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
-                // NOTE: expedited work is NOT allowed here. WorkManager rejects any constraint
-                // other than network/storage on an expedited request ("Expedited jobs only
-                // support network and storage constraints"), and this window must require
-                // charging. The worker still tries setForeground() and falls back to the quiet
-                // notification when the platform refuses; keeping `:ml` unfrozen needs the
-                // app-started foreground service, not this flag.
-                .build()
-        wm.enqueueUniqueWork(CHARGING, ExistingWorkPolicy.KEEP, charging)
+        // One unique name per kind (IndexWindowKind). KEEP is what makes a repeated trigger — app
+        // start, a policy change, the gateway's own collector — idempotent: a pending or running
+        // window, including a successor this code appended, is left alone.
+        wm.enqueueUniqueWork(
+            IndexWindowKind.Charging.uniqueName,
+            ExistingWorkPolicy.KEEP,
+            windowRequest(IndexWindowKind.Charging),
+        )
         if (firstIndexDone && !policy.onlyWhileCharging) {
-            val battery =
-                OneTimeWorkRequestBuilder<IndexWorker>()
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiresBatteryNotLow(true)
-                            .setRequiresStorageNotLow(true)
-                            .setRequiresDeviceIdle(true)
-                            .build()
-                    )
-                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
-                    .build()
-            wm.enqueueUniqueWork(BATTERY, ExistingWorkPolicy.KEEP, battery)
+            wm.enqueueUniqueWork(
+                IndexWindowKind.Battery.uniqueName,
+                ExistingWorkPolicy.KEEP,
+                windowRequest(IndexWindowKind.Battery),
+            )
         } else {
-            wm.cancelUniqueWork(BATTERY)
+            wm.cancelUniqueWork(IndexWindowKind.Battery.uniqueName)
         }
     }
 
@@ -108,14 +88,89 @@ object IndexScheduler {
      */
     fun indexFreshCapture(context: Context) {
         val b =
-            OneTimeWorkRequestBuilder<IndexWorker>().setInputData(workDataOf(KEY_EXPEDITED to true))
+            OneTimeWorkRequestBuilder<IndexWorker>()
+                .setInputData(
+                    workDataOf(
+                        KEY_EXPEDITED to true,
+                        KEY_WINDOW to IndexWindowKind.Fresh.key,
+                    )
+                )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             b.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         WorkManager.getInstance(context)
-            .enqueueUniqueWork(FRESH, ExistingWorkPolicy.REPLACE, b.build())
+            .enqueueUniqueWork(
+                IndexWindowKind.Fresh.uniqueName,
+                ExistingWorkPolicy.REPLACE,
+                b.build(),
+            )
+    }
+
+    /**
+     * The next window for one that just closed for a gate or a window limit: a *fresh* request on
+     * the same unique work, appended as its successor. A fresh request starts at run attempt 0, so
+     * a thermal pause can never inherit (and multiply) WorkManager's linear retry backoff; and
+     * `APPEND` means cancelling a window cancels everything it would have scheduled after it.
+     */
+    internal fun follow(context: Context, window: IndexWindowKind, plan: WindowPlan.Follow) {
+        if (window == IndexWindowKind.Fresh) return
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(
+                window.uniqueName,
+                ExistingWorkPolicy.APPEND,
+                windowRequest(
+                    window = window,
+                    delayMillis = plan.delayMillis,
+                    gateStreak = plan.streak,
+                ),
+            )
+    }
+
+    /** One builder for both the first window and its successors, so constraints cannot drift. */
+    private fun windowRequest(
+        window: IndexWindowKind,
+        delayMillis: Long = 0L,
+        gateStreak: Int = 0,
+    ): OneTimeWorkRequest {
+        val constraints =
+            when (window) {
+                // NOTE: expedited work is NOT allowed here. WorkManager rejects any constraint
+                // other than network/storage on an expedited request ("Expedited jobs only support
+                // network and storage constraints"), and this window must require charging. The
+                // worker still tries setForeground() and falls back to the quiet notification when
+                // the platform refuses; keeping `:ml` unfrozen needs the app-started foreground
+                // service, not this flag.
+                IndexWindowKind.Charging ->
+                    Constraints.Builder()
+                        .setRequiresCharging(true)
+                        .setRequiresStorageNotLow(true)
+                        .build()
+                IndexWindowKind.Battery ->
+                    Constraints.Builder()
+                        .setRequiresBatteryNotLow(true)
+                        .setRequiresStorageNotLow(true)
+                        .setRequiresDeviceIdle(true)
+                        .build()
+                IndexWindowKind.Fresh ->
+                    Constraints.Builder().setRequiresStorageNotLow(true).build()
+            }
+        val builder =
+            OneTimeWorkRequestBuilder<IndexWorker>()
+                .setConstraints(constraints)
+                .setInputData(workDataOf(KEY_WINDOW to window.key, KEY_GATE_STREAK to gateStreak))
+                // Genuine failures only (a dead `:ml` binder). Gate pauses never reach this path:
+                // they close with success and append a fresh request instead.
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+        if (delayMillis > 0) builder.setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
+        return builder.build()
     }
 
     internal const val KEY_EXPEDITED = "expedited"
+
+    /** Which [IndexWindowKind] this work is, so a close can append to its own unique name. */
+    internal const val KEY_WINDOW = "window"
+
+    /** Consecutive gate closes in this chain; bounds the successor delay to 2-5 minutes. */
+    internal const val KEY_GATE_STREAK = "gate_streak"
 
     /** Notification deep link into Settings → AI & search's live readiness/progress header. */
     const val EXTRA_DESTINATION = "luma.destination"
@@ -123,10 +178,22 @@ object IndexScheduler {
 }
 
 /**
- * Opens a bulk window on the `:ml` runtime and waits until the work is done, the runtime reports a
- * wait reason (charger, battery, thermal, saver), or the ~10 min execution limit approaches.
+ * Opens a bulk window on the `:ml` runtime and waits until [BulkWindowWatch] has an answer:
+ *
+ * - **Complete**: the durable pending count is zero across three samples at least 5 s apart (with
+ *   the enabled space still reporting a total). `Result.success()` — the only path that claims the
+ *   drain is finished, and the only one that releases the app-process foreground service.
+ * - **Gate** (thermal, charger, battery floor, saver, storage, a missing pack): `Result.success()`
+ *   and a fresh successor request on the same unique work after 2-5 minutes. A pause for heat is
+ *   not a failed attempt, so it must not inherit WorkManager's linear backoff.
+ * - **Continue** (the ~9 min limit with work left): a fresh successor at once.
+ * - **Stopped** (consent off, user pause, space undo): `Result.success()` and no successor.
+ * - **Unreachable** (dead `:ml` binder) or an open that threw: `Result.retry()`, the one place
+ *   where WorkManager's backoff is the right answer.
+ *
  * Stopping (onStopped) cancels the coroutine, which closes the window; leases in the ledger make
- * any interrupted batch resumable.
+ * any interrupted batch resumable. `APPEND` successors mean a cancelled window cancels its
+ * successors too.
  *
  * While the window is open, a monitor posts the `understanding` progress notification only when
  * Gallery is not visible. It is a normal ongoing notification, not a foreground service: background
@@ -135,54 +202,102 @@ object IndexScheduler {
  */
 class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        val window = IndexWindowKind.of(inputData.getString(IndexScheduler.KEY_WINDOW))
         val client = MlClient(applicationContext, AssetRefResolver.None)
         client.connect()
-        try {
-            val ctx =
-                if (inputData.getBoolean(IndexScheduler.KEY_EXPEDITED, false)) BulkContext.Expedited
-                else BulkContext.Worker
-            val token = client.openBulkWindow(ctx)
-            val startedAt = SystemClock.elapsedRealtime()
+        val ctx =
+            if (inputData.getBoolean(IndexScheduler.KEY_EXPEDITED, false)) BulkContext.Expedited
+            else BulkContext.Worker
+        val token =
             try {
-                return coroutineScope {
-                    val progress = launch { postProgressWhileAway(client) }
-                    try {
-                        val end =
-                            withTimeoutOrNull(MAX_RUN_MS) {
-                                client.state.first { s ->
-                                    bulkWindowSettled(
-                                        s,
-                                        SystemClock.elapsedRealtime() - startedAt,
-                                    )
-                                }
-                            }
-                        val endState = end ?: client.state.value
-                        Log.i(
-                            "LumaIndex",
-                            "bulk window end phase=${endState.bulkPhase} wait=${endState.waitingFor} " +
-                                "remaining=${endState.bulkRemaining} " +
-                                "elapsedMs=${SystemClock.elapsedRealtime() - startedAt}",
-                        )
-                        when {
-                            // Ran out of the ~10 min window with work left: continue later.
-                            end == null -> Result.retry()
-                            end.bulkPhase == BulkPhase.Waiting -> Result.retry()
-                            end.bulkRemaining > 0 -> Result.retry()
-                            else -> {
-                                // The index is complete: release the app-process foreground service
-                                // so its notification does not outlive the work.
-                                IndexingForegroundService.stop(applicationContext)
-                                Result.success()
-                            }
+                client.openBulkWindow(ctx)
+            } catch (t: Throwable) {
+                // A window that cannot even open is a genuine failure: keep WorkManager's backoff
+                // instead of appending a successor that would fail the same way in two minutes.
+                if (t is CancellationException) throw t
+                Log.w(
+                    "LumaIndex",
+                    "bulk window open failed window=${window.key}: " +
+                        "${t.javaClass.simpleName}: ${t.message}",
+                )
+                client.disconnect()
+                return Result.retry()
+            }
+        if (token < 0) {
+            // `:ml` never accepted the window. Nothing was observed, so nothing may be claimed:
+            // retry with WorkManager's backoff rather than reading the stale local snapshot.
+            Log.w("LumaIndex", "bulk window not opened window=${window.key}: :ml unreachable")
+            client.disconnect()
+            return Result.retry()
+        }
+        val startedAt = SystemClock.elapsedRealtime()
+        try {
+            return coroutineScope {
+                val progress = launch { postProgressWhileAway(client) }
+                try {
+                    val watch = BulkWindowWatch()
+                    var end: WindowEnd? = null
+                    withTimeoutOrNull(MAX_RUN_MS) {
+                        while (end == null) {
+                            end =
+                                watch.observe(
+                                    SystemClock.elapsedRealtime() - startedAt,
+                                    client.state.value,
+                                )
+                            if (end == null) delay(SAMPLE_MILLIS)
                         }
-                    } finally {
-                        progress.cancelAndJoin()
                     }
+                    // The ~9 min window ended with work left: come straight back, unless the phone
+                    // was in the user's hands for all of it.
+                    val last = client.state.value
+                    val decided =
+                        end
+                            ?: WindowEnd.Continue(
+                                last.bulkRemaining,
+                                if (last.waitingFor == WaitReason.DeviceInUse) {
+                                    GATE_FIRST_DELAY_MILLIS
+                                } else {
+                                    0L
+                                },
+                            )
+                    val plan =
+                        planWindow(
+                            decided,
+                            window,
+                            inputData.getInt(IndexScheduler.KEY_GATE_STREAK, 0),
+                        )
+                    Log.i(
+                        "LumaIndex",
+                        decided.describe(
+                            window,
+                            plan,
+                            SystemClock.elapsedRealtime() - startedAt,
+                        ),
+                    )
+                    when (plan) {
+                        WindowPlan.Retry -> Result.retry()
+                        WindowPlan.Finish -> {
+                            // Only a durable completion releases the keeper; a stop (pause,
+                            // consent off) leaves it to the app that owns the user's gesture.
+                            if (decided is WindowEnd.Complete) {
+                                IndexingForegroundService.stop(applicationContext)
+                            }
+                            Result.success()
+                        }
+                        is WindowPlan.Follow -> {
+                            IndexScheduler.follow(applicationContext, window, plan)
+                            Result.success()
+                        }
+                    }
+                } finally {
+                    progress.cancelAndJoin()
                 }
-            } finally {
-                client.closeBulkWindow(token)
             }
         } finally {
+            // Leaving the drain must close the window even when WorkManager cancelled us
+            // (constraints lost, unique work replaced); a stranded open window would keep letting
+            // bulk run outside its policy.
+            withContext(NonCancellable) { runCatching { client.closeBulkWindow(token) } }
             // Leave the last notice visible (and self-expiring) rather than deleting the honest
             // state the user is reading. The monitor removes it as soon as Gallery is visible;
             // the service removes its own copy on resume.
@@ -274,27 +389,11 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     }
 
     private companion object {
-        const val MAX_RUN_MS = 9L * 60 * 1000
-    }
-}
 
-/**
- * Whether a bulk window can end. Nothing-remaining is the only honest "done" signal: a
- * just-connected runtime can publish Idle/Complete before it has claimed anything, and trusting the
- * phase alone let the worker return success with thousands of images still queued, silently
- * stopping background indexing until the app was reopened. A short grace absorbs that cold start.
- */
-internal fun bulkWindowSettled(
-    state: app.luma.core.ml.api.RuntimeState,
-    elapsedMillis: Long,
-    graceMillis: Long = 20_000L,
-): Boolean {
-    if (!state.connected) return false
-    return when {
-        state.bulkPhase == BulkPhase.Paused -> true
-        state.bulkPhase == BulkPhase.Waiting -> state.waitingFor != WaitReason.DeviceInUse
-        state.bulkRemaining > 0 -> false
-        else -> elapsedMillis >= graceMillis
+        const val MAX_RUN_MS = 9L * 60 * 1000
+
+        /** Sample the published state at 1 Hz; reading a StateFlow value costs no DB work. */
+        const val SAMPLE_MILLIS = 1_000L
     }
 }
 

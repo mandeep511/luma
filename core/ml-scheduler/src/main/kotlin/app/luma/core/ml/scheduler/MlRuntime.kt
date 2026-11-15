@@ -160,6 +160,10 @@ public class MlRuntime(
 
     private val wake = MutableStateFlow(0L)
     private val dirty = MutableStateFlow(0L)
+
+    /** `blockedOnMissingModel` is rate-limited: see its doc. */
+    @Volatile private var blockedCheckedAt = Long.MIN_VALUE
+    @Volatile private var blockedCached = false
     private val coverageFlows: Map<IndexSpace, MutableStateFlow<Coverage>> =
         IndexSpace.entries.associateWith { MutableStateFlow(Coverage.empty(it)) }
     private val stateFlow = MutableStateFlow(RuntimeState.Disconnected.copy(connected = true))
@@ -207,28 +211,61 @@ public class MlRuntime(
      *
      * @return true when the enabled node set changed.
      */
-    public suspend fun rebuildDag(): Boolean =
-        withContext(control) {
-            val previous = dagState.nodes
-            dagState = buildDagState()
-            val next = dagState
-            syncBulkLoops()
-            conductor.post(
-                ConductorEvent.Exec {
-                    for (n in next.dag.nodes.values) fairness.setWeight(
-                        StreamId(n.id),
-                        n.streamWeight,
-                    )
+    public suspend fun rebuildDag(): Boolean {
+        var previous: Set<String> = emptySet()
+        var next: Set<String> = emptySet()
+        val changed =
+            withContext(control) {
+                val before = dagState.nodes
+                dagState = buildDagState()
+                val after = dagState
+                syncBulkLoops()
+                conductor.post(
+                    ConductorEvent.Exec {
+                        for (n in after.dag.nodes.values) fairness.setWeight(
+                            StreamId(n.id),
+                            n.streamWeight,
+                        )
+                    }
+                )
+                dirty.value++
+                // The set of declared-but-not-enabled nodes just changed; do not let a cached
+                // "blocked on a model" answer outlive the rebuild that fixed it.
+                blockedCheckedAt = Long.MIN_VALUE
+                if (before != after.nodes) {
+                    previous = before
+                    next = after.nodes
+                    wake.value++
+                    true
+                } else {
+                    false
                 }
-            )
-            dirty.value++
-            if (previous != next.nodes) {
-                wake.value++
-                true
-            } else {
-                false
             }
-        }
+        // Evidence, outside the Conductor: a rebuild that loses nodes while durable rows remain is
+        // exactly the shape that produced a false "remaining=0" window end on device. The count is
+        // read from the ledger here, so this line cannot agree with a stale snapshot.
+        if (changed) logRebuild(previous, next)
+        return changed
+    }
+
+    /**
+     * One line per node-set change that could make a window decision lie, and only when durable
+     * rows remain: a graph that lost nodes while the ledger still holds work. Quiet otherwise — a
+     * build without an optional pack keeps a smaller graph all day and must not log on every
+     * refresh.
+     */
+    private suspend fun logRebuild(previous: Set<String>, next: Set<String>) {
+        val durable = bulkRemaining()
+        if (durable == 0) return
+        val lost = (previous - next).sorted()
+        val verdict =
+            if (next.isEmpty()) " winner=durable (the window decision ignores this snapshot)"
+            else ""
+        MlLog.info(
+            "dag rebuild nodes=${next.size}/${declaredNodes.nodes.size} lost=$lost " +
+                "durableRemaining=$durable source=durable-ledger$verdict"
+        )
+    }
 
     /** Starts a loop for every enabled node and stops loops whose node left the graph. */
     private fun syncBulkLoops() { // `start()` and `refreshModels()` can race (a pack finishing
@@ -465,24 +502,61 @@ public class MlRuntime(
      * the thermal duty cycle has not collapsed to zero. Automatic space adoption asks this before
      * starting a drain, so a hot or unplugged device is left alone and re-checked later.
      */
-    public suspend fun bulkEligibleNow(): Boolean =
-        onConductor {
-            val now = clock.nanos()
-            governor.bulkWaitReason(now) == null && governor.dutyCycle() > 0f
-        }
+    public suspend fun bulkEligibleNow(): Boolean = onConductor {
+        val now = clock.nanos()
+        governor.bulkWaitReason(now) == null && governor.dutyCycle() > 0f
+    }
 
-    /** Remaining bulk items across streams (fingerprinting included). */
+    /**
+     * Remaining bulk items across streams (fingerprinting included).
+     *
+     * The count is **durable**: unfingerprinted assets plus the ledger's pending rows for every
+     * node this build declares. It deliberately does not read [dagState] — that snapshot is
+     * replaced by a pack refresh, and `residency.refreshDisk` can report a model Absent while files
+     * are being promoted, which publishes an empty node set for a while. Reading that as
+     * "remaining=0" ended a bulk window on 16 November 2026 with ~20.5k `embed.image` rows still
+     * queued. Rows can only exist for declared nodes, so the declared set cannot under-count them.
+     */
     public suspend fun bulkRemaining(): Int {
         var n = ledger.unfingerprintedCount()
-        for (node in bulk.keys) {
-            if (
-                !policy.facesEnabled &&
-                    (node == AnalysisDag.DETECT_FACES || node == AnalysisDag.EMBED_FACES)
-            )
-                continue
+        for (node in declaredNodes.nodes.keys) {
+            if (!countsAsRemaining(node)) continue
             n += ledger.pendingCount(node)
         }
         return n
+    }
+
+    /**
+     * Faces are a consent-gated space: their rows are not "remaining" while the user has them off.
+     */
+    private fun countsAsRemaining(node: String): Boolean =
+        policy.facesEnabled || (node != AnalysisDag.DETECT_FACES && node != AnalysisDag.EMBED_FACES)
+
+    /**
+     * True when durable rows wait on a node the live graph does not enable (its model is absent or
+     * downloading). Without this the runtime can only say "Running" with rows it cannot claim, and
+     * the honest state — [WaitReason.Model] — would never reach the worker or the notice.
+     *
+     * Cached for five seconds: a build without an optional pack keeps one declared-but-absent node
+     * all day, and the publisher runs at up to 4 Hz while a drain is committing.
+     */
+    private suspend fun blockedOnMissingModel(): Boolean {
+        val now = wall.millis()
+        if (blockedCheckedAt != Long.MIN_VALUE && now - blockedCheckedAt < BLOCKED_RECHECK_MILLIS) {
+            return blockedCached
+        }
+        val live = dagState.nodes
+        var blocked = false
+        for (node in declaredNodes.nodes.keys) {
+            if (node in live || !countsAsRemaining(node)) continue
+            if (ledger.pendingCount(node) > 0) {
+                blocked = true
+                break
+            }
+        }
+        blockedCheckedAt = now
+        blockedCached = blocked
+        return blocked
     }
 
     /**
@@ -533,8 +607,7 @@ public class MlRuntime(
             // Never swallow the cause: the gateway used to see only `Failed` and report contention.
             // The class and message travel to the UI process inside the error, and land in logcat.
             MlLog.error(
-                "task failed ${task.javaClass.simpleName}: " +
-                    "${t.javaClass.name}: ${t.message}",
+                "task failed ${task.javaClass.simpleName}: " + "${t.javaClass.name}: ${t.message}",
                 t,
             )
             MlResult.Failed(
@@ -660,20 +733,20 @@ public class MlRuntime(
                         for (waitMs in ADMISSION_LOG_DELAYS_MILLIS) {
                             delay(waitMs.toLong())
                             if (req.grant.isCompleted) return@launch
-                            val why =
-                                onConductor {
-                                    val lane = spec.lanes[0].lane
-                                    "label=${spec.label} kind=${spec.kind} " +
-                                        "model=${spec.model?.value} class=${job.effectiveClass} " +
-                                        "hinted=${job.hinted} lane=${lane.trackName} " +
-                                        "refusal=" +
-                                        (governor.loadRefusal(
-                                            lane,
-                                            job.effectiveClass,
-                                            job.hinted,
-                                        ) ?: "none") +
-                                        " " + governor.describe(clock.nanos())
-                                }
+                            val why = onConductor {
+                                val lane = spec.lanes[0].lane
+                                "label=${spec.label} kind=${spec.kind} " +
+                                    "model=${spec.model?.value} class=${job.effectiveClass} " +
+                                    "hinted=${job.hinted} lane=${lane.trackName} " +
+                                    "refusal=" +
+                                    (governor.loadRefusal(
+                                        lane,
+                                        job.effectiveClass,
+                                        job.hinted,
+                                    ) ?: "none") +
+                                    " " +
+                                    governor.describe(clock.nanos())
+                            }
                             MlLog.info("admission pending ${waitMs / 1000}s $why")
                         }
                     }
@@ -744,7 +817,7 @@ public class MlRuntime(
                                     if (cur == ResidencyLevel.Absent) {
                                         MlLog.info(
                                             "acquire absent model=${model.value} " +
-                                                "class=${job.effectiveClass}",
+                                                "class=${job.effectiveClass}"
                                         )
                                         lease.close()
                                         return null
@@ -770,7 +843,7 @@ public class MlRuntime(
                                                 "load start model=${model.value} " +
                                                     "${cur.name}->${next.name} " +
                                                     "class=${job.effectiveClass} " +
-                                                    "hinted=${job.hinted}",
+                                                    "hinted=${job.hinted}"
                                             )
                                             quantumWithin(
                                                 QuantumSpec.single(
@@ -791,7 +864,7 @@ public class MlRuntime(
                                             MlLog.info(
                                                 "load committed model=${model.value} " +
                                                     "level=${next.name} " +
-                                                    "class=${job.effectiveClass}",
+                                                    "class=${job.effectiveClass}"
                                             )
                                             // Residency is part of RuntimeState: publish the level
                                             // change so a gateway can tell a ready encoder from a
@@ -799,9 +872,7 @@ public class MlRuntime(
                                             dirty.value++
                                         }
                                         Reservation.Absent -> {
-                                            MlLog.info(
-                                                "acquire not-on-disk model=${model.value}"
-                                            )
+                                            MlLog.info("acquire not-on-disk model=${model.value}")
                                             lease.close()
                                             return null
                                         }
@@ -813,7 +884,7 @@ public class MlRuntime(
                                                         "needMb=${reservation.neededBytes / MIB} " +
                                                         "budgetMb=" +
                                                         "${reservation.budgetBytes / MIB} " +
-                                                        "hinted=true -> give up",
+                                                        "hinted=true -> give up"
                                                 )
                                                 lease.close()
                                                 return null
@@ -826,7 +897,7 @@ public class MlRuntime(
                                                         "${reservation.neededBytes / MIB} " +
                                                         "budgetMb=" +
                                                         "${reservation.budgetBytes / MIB} " +
-                                                        "target=${target.name} -> waiting",
+                                                        "target=${target.name} -> waiting"
                                                 )
                                             }
                                             // Wait outside the lock: another job may need only a
@@ -865,13 +936,12 @@ public class MlRuntime(
             var logged = false
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val refusal =
-                    onConductor { governor.loadRefusal(lane, job.effectiveClass, job.hinted) }
+                val refusal = onConductor {
+                    governor.loadRefusal(lane, job.effectiveClass, job.hinted)
+                }
                 if (refusal == null) {
                     if (logged) {
-                        MlLog.info(
-                            "load admitted model=${model.value} class=${job.effectiveClass}"
-                        )
+                        MlLog.info("load admitted model=${model.value} class=${job.effectiveClass}")
                     }
                     return
                 }
@@ -879,7 +949,7 @@ public class MlRuntime(
                     logged = true
                     MlLog.info(
                         "load parked model=${model.value} lane=${lane.trackName} " +
-                            "class=${job.effectiveClass} refusal=$refusal",
+                            "class=${job.effectiveClass} refusal=$refusal"
                     )
                 }
                 delay(LOAD_PARK_POLL_MILLIS)
@@ -1199,7 +1269,17 @@ public class MlRuntime(
                 remaining == 0 && total > 0 -> BulkPhase.Complete
                 remaining == 0 -> BulkPhase.Idle
                 snap.wait != null -> BulkPhase.Waiting
+                // Rows the ledger holds but no enabled node can claim: the pack they need is not on
+                // disk. Say so instead of "Running" forever; the worker turns this into a bounded
+                // successor and the notice into "waiting for a model".
+                blockedOnMissingModel() -> BulkPhase.Waiting
                 else -> BulkPhase.Running
+            }
+        val waitingFor =
+            when {
+                phase != BulkPhase.Waiting -> null
+                snap.wait != null -> snap.wait
+                else -> WaitReason.Model
             }
         val next =
             RuntimeState(
@@ -1214,7 +1294,7 @@ public class MlRuntime(
                 queueDepths = snap.depths,
                 residency = residency.snapshot(),
                 bulkPhase = phase,
-                waitingFor = if (phase == BulkPhase.Waiting) snap.wait else null,
+                waitingFor = waitingFor,
                 bulkRemaining = remaining,
                 bulkDutyCycle = snap.duty,
                 firstIndexDone = prefs.firstIndexDone,
@@ -1345,8 +1425,13 @@ public class MlRuntime(
         /** Poll interval while a bulk load is parked outside the model lock. */
         const val LOAD_PARK_POLL_MILLIS = 200L
 
-        /** How often a bulk stream prints its stage window; long enough to be a rate, not a sample. */
+        /**
+         * How often a bulk stream prints its stage window; long enough to be a rate, not a sample.
+         */
         const val PERF_WINDOW_MILLIS = 30_000L
+
+        /** Re-check rate for "rows wait on a model the graph does not enable". */
+        const val BLOCKED_RECHECK_MILLIS = 5_000L
     }
 
     /** A bulk load lost its admission window; the climb retries after parking. Not an error. */
