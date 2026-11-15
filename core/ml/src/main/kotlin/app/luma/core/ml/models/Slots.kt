@@ -141,14 +141,6 @@ internal constructor(
     internal val activeRole: EmbeddingRole?
         get() = openRole
 
-    /**
-     * Declare the role the caller is about to use. Cheap and idempotent; the actual park+reopen
-     * happens in [open] or on the next invoke, so this never closes an engine by itself.
-     */
-    internal fun requestRole(role: EmbeddingRole) {
-        this.role = role
-    }
-
     override fun open() {
         synchronized(lock) {
             check(!bakeOffActive) { "embedding bake-off in progress" }
@@ -243,6 +235,10 @@ internal constructor(
         android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp done")
     }
 
+    /**
+     * Declare the role the caller is about to use. Cheap and idempotent; the actual park+reopen
+     * happens in [open] or on the next invoke, so this never closes an engine by itself.
+     */
     override fun requestRole(role: EmbeddingRole) {
         this.role = role
     }

@@ -505,16 +505,22 @@ class FlatVectorIndex(
     }
 
     /**
-     * Publication boundary for a completed migration: the store becomes the searched corpus and every
-     * other model's rows stay on disk, inactive. A no-op when [model] has no rows.
+     * Publication boundary for a completed migration: the store becomes the searched corpus, every
+     * other model's rows stay on disk (inactive), and the per-asset identity marker moves to the new
+     * store in the same transaction. A no-op when [model] has no rows.
+     *
+     * Moving the marker here (and not while draining) is what keeps rollback real: during a rebuild
+     * every old row still answers, because its identity was never re-pointed.
      */
     suspend fun publish(model: String) {
         withContext(io) {
-            db.withWriteTransaction {
+            db.withWriteTransaction<Unit> {
                 val target = dao.spaceRow(SPACE, model) ?: return@withWriteTransaction
-                if (target.active && dao.activeSpace(SPACE)?.model == model) return@withWriteTransaction
-                dao.deactivateOtherModels(SPACE, model)
-                if (!target.active) dao.upsertSpace(target.copy(active = true))
+                if (dao.activeSpace(SPACE)?.model != model) {
+                    dao.deactivateOtherModels(SPACE, model)
+                    if (!target.active) dao.upsertSpace(target.copy(active = true))
+                }
+                dao.repointImageIdentities(model)
             }
         }
     }
@@ -526,7 +532,7 @@ class FlatVectorIndex(
      */
     suspend fun deleteInactive(): Int = withContext(io) {
         var deleted = 0
-        db.withWriteTransaction {
+        db.withWriteTransaction<Unit> {
             val active = dao.activeSpace(SPACE) ?: return@withWriteTransaction
             deleted = dao.deleteOtherModelVectors(SPACE, active.model)
             dao.deleteOtherModelSpaces(SPACE, active.model)

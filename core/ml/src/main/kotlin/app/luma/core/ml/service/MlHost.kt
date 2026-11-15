@@ -31,6 +31,7 @@ import app.luma.core.ml.models.SlotIds
 import app.luma.core.ml.models.TextPackSlot
 import app.luma.core.ml.models.YuNetFaceDetector
 import app.luma.core.ml.models.spaceFor
+import app.luma.core.ml.models.spaceVersionToken
 import app.luma.core.ml.pipeline.AndroidTaskExecutor
 import app.luma.core.ml.pipeline.BlobStore
 import app.luma.core.ml.pipeline.BulkOcrExecutor
@@ -262,13 +263,18 @@ class MlHost private constructor(private val context: Context) {
     }
 
     /**
-     * Node keys for the semantic node include the space being written. A migration therefore makes
-     * every old CPU row stale in one step, so the ledger re-seeds the whole corpus under the new key
-     * instead of treating a GPU vector as "already done" because a CPU row exists.
+     * Node keys for the semantic node include the space being written **when that space is not the
+     * adopted CPU corpus**. A migration therefore makes every old row stale in one step, while the
+     * plain v8 upgrade leaves the completed rows alone (the adopt-then-requeue bug would re-embed the
+     * whole library on CPU at ~17 s a photo).
      */
     private fun spaceVersionOf(id: ModelId): String? {
         val base = residency.descriptor(id)?.version ?: return null
-        return if (id == SlotIds.Semantic) "$base#${spaceGate.writeToken()}" else base
+        return if (id == SlotIds.Semantic) {
+            spaceVersionToken(base, spaceGate.writeSpace())
+        } else {
+            base
+        }
     }
 
     /**

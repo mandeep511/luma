@@ -1,6 +1,8 @@
 package app.luma.core.ml.models
 
+import app.luma.core.ml.api.ImageVectorPage
 import app.luma.core.ml.space.VectorSpace
+import app.luma.core.ml.space.VectorSpaceStore
 
 /**
  * The two production embedding roles. Indexing and search are sequential residencies: only one
@@ -12,10 +14,25 @@ import app.luma.core.ml.space.VectorSpace
  * are bit-identical between roles. So the index role must be fixed and tagged for the whole corpus,
  * and a corpus built in one shape must never be appended to in another.
  */
-internal enum class EmbeddingRole {
+enum class EmbeddingRole {
     Index,
     Query,
 }
+
+/**
+ * The version token the work ledger keys a model's rows with.
+ *
+ * The adopted CPU space **is** the identity this install already has, so its token stays the plain
+ * slot version: upgrading to the space model, or restarting, must not invalidate the completed
+ * corpus and re-embed the library. Any real migration (GPU/NPU, or a CPU rebuild at another prep)
+ * qualifies the token, which is exactly what makes the ledger re-seed every row under the new key.
+ */
+internal fun spaceVersionToken(base: String, space: VectorSpace?): String =
+    when {
+        space == null -> base
+        VectorSpaceStore.id(space) == ImageVectorPage.MODEL -> base
+        else -> "$base#${space.marker()}"
+    }
 
 internal fun roleFor(vision: Boolean): EmbeddingRole =
     if (vision) EmbeddingRole.Index else EmbeddingRole.Query

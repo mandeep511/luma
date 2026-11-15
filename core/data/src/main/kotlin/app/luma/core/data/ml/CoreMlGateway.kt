@@ -87,7 +87,9 @@ open class CoreMlGateway(
 
     @Volatile private var cachedSpace: SemanticSpace = SemanticSpace.Unknown
 
-    @Volatile private var cachedSpaceAtNanos: Long = Long.MIN_VALUE
+    @Volatile private var cachedSpaceAtNanos: Long = 0L
+
+    @Volatile private var spaceRead: Boolean = false
 
     init {
         scope.launch {
@@ -286,7 +288,7 @@ open class CoreMlGateway(
      */
     override fun semanticSpace(): SemanticSpace {
         val now = System.nanoTime()
-        if (now - cachedSpaceAtNanos < SPACE_CACHE_NANOS) return cachedSpace
+        if (spaceRead && now - cachedSpaceAtNanos < SPACE_CACHE_NANOS) return cachedSpace
         val next =
             try {
                 val record = spaceJournal.read()
@@ -309,6 +311,7 @@ open class CoreMlGateway(
             }
         cachedSpace = next
         cachedSpaceAtNanos = now
+        spaceRead = true
         return next
     }
 

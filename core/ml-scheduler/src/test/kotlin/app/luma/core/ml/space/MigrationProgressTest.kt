@@ -45,7 +45,7 @@ class MigrationProgressTest {
         val record = requireNotNull(reopened.record())
         assertEquals(SpaceState.Rebuilding, record.state)
         assertEquals("gpu-migration", record.migrationId)
-        assertEquals(1, record.completedBatches)
+        assertEquals(1L, record.completedBatches)
         val drained = drain(reopened, batches, store, crashAfterBatch = null)
         assertEquals(2, drained)
 
@@ -69,7 +69,7 @@ class MigrationProgressTest {
 
         // Vectors written, then the process dies before the cursor advances.
         for (asset in batch) store.write(asset, gpu)
-        assertEquals(0, gate.record()?.completedBatches)
+        assertEquals(0L, gate.record()?.completedBatches)
 
         // The resumed process replays the same ordered batch; rows are overwritten, not duplicated.
         val reopened = SpaceGate(FileSpaceJournal.under(dir))
@@ -85,10 +85,10 @@ class MigrationProgressTest {
         val gate = SpaceGate(MemorySpaceJournal())
         gate.adopt(cpu)
         val progress = MigrationProgress(gate)
-        assertEquals(0, progress.remaining())
+        assertEquals(0L, progress.remaining())
         // Not rebuilding: the callback must not invent a cursor.
         assertEquals(cpu, progress.onBatchCommitted(10)?.active)
-        assertEquals(0, gate.record()?.completedBatches)
+        assertEquals(0L, gate.record()?.completedBatches)
         assertThrows(IllegalArgumentException::class.java) {
             SpaceMigration.recordProgress(requireNotNull(gate.record()), 1)
         }

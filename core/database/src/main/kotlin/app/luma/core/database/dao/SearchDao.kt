@@ -236,6 +236,32 @@ interface SearchDao {
     @Query("DELETE FROM vector_spaces WHERE space = :space AND model != :model")
     suspend fun deleteOtherModelSpaces(space: String, model: String): Int
 
+    /**
+     * Points each image identity at [model] for assets that have a row in it. This is the reader's
+     * "current vector" marker, so it moves only at publication: a rebuild (or its undo) must never
+     * hide the old corpus by re-pointing the marker early.
+     */
+    @Query(
+        """
+        UPDATE kv_state
+        SET value = :model || ':' || (
+            SELECT m.revision FROM media m
+            WHERE m.id = CAST(
+                substr(kv_state.`key`, length('ml.image.identity:') + 1) AS INTEGER
+            )
+        )
+        WHERE `key` LIKE 'ml.image.identity:%'
+          AND EXISTS (
+            SELECT 1 FROM media_vectors v
+            WHERE v.media_id = CAST(
+                    substr(kv_state.`key`, length('ml.image.identity:') + 1) AS INTEGER
+                )
+              AND v.model = :model
+          )
+        """
+    )
+    suspend fun repointImageIdentities(model: String): Int
+
     @Query("SELECT COUNT(*) FROM media_vectors") fun observeVectorCount(): Flow<Int>
 
     // ---- suggestions ----

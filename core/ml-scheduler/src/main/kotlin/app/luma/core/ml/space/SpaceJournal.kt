@@ -3,6 +3,9 @@ package app.luma.core.ml.space
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Line format for [SpaceRecord]. Deliberately hand-written rather than JSON/serialization: it is
@@ -87,7 +90,7 @@ public class FileSpaceJournal(private val dir: File) : SpaceJournal {
         }
     }
 
-    /** Temp file, fsync, rename, fsync of the directory entry. Never a partial record. */
+    /** Temp file, fsync, atomic move, fsync of the directory entry. Never a partial record. */
     override fun write(record: SpaceRecord) {
         synchronized(lock) {
             dir.mkdirs()
@@ -97,7 +100,19 @@ public class FileSpaceJournal(private val dir: File) : SpaceJournal {
                 raf.write(bytes)
                 raf.fd.sync()
             }
-            check(tmp.renameTo(file)) { "could not publish ${file.absolutePath}" }
+            // `File.renameTo` refuses to replace an existing target on Windows; `Files.move` with
+            // REPLACE_EXISTING + ATOMIC_MOVE is the same atomic rename on Android/Linux and keeps
+            // the record replaceable on every host the tests run on.
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    file.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
             // The rename is durable once the directory entry is flushed; a crash in the window
             // before that leaves either the old or the new file, never a mix.
             runCatching {

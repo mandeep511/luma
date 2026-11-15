@@ -76,9 +76,13 @@ class MlResultsBridge(
                     // rather than tag half a batch with the wrong corpus identity.
                     val storeId = accepted.map { it.model }.distinct().singleOrNull()
                     if (accepted.isNotEmpty() && storeId == null) return@withWriteTransaction
+                    val publishedNow = storeId != null && isPublished(storeId)
                     val dao = db.searchDao()
                     val changed = HashSet<Long>()
                     for (update in accepted) {
+                        // The identity marker moves only at publication (FlatVectorIndex.publish):
+                        // re-pointing it while draining would hide the old corpus from rollback.
+                        if (!publishedNow) break
                         val identity = "${update.model}:${update.revision}"
                         val key = identityKey(update.mediaId.value)
                         if (dao.kv(key) != identity) {
@@ -91,7 +95,7 @@ class MlResultsBridge(
                             storeId,
                             accepted.map { it.mediaId.value to it.vector },
                             changed,
-                            activate = isPublished(storeId),
+                            activate = publishedNow,
                         )
                     if (!understandingEnabled()) throw ConsentRevoked()
                 }

@@ -559,7 +559,7 @@ Internals worth knowing when touching this path:
 Tests (same commit): `VectorSpaceTest`, `SpaceGateTest`, `SpaceGateRollbackTest`,
 `MigrationProgressTest`, `SpaceJournalFileTest`, `VectorSpaceStoreTest`, `LedgerReseedTest`
 (`:core:ml-scheduler`), `EmbeddingRoleSwitchTest`, `VectorIndexSpaceTest`,
-`SpacePausedOnAcceleratorLossTest` (`:core:ml`), `VectorSpaceTaggingTest`,
+`SpacePausedOnAcceleratorLossTest`, `SpaceVersionTokenTest` (`:core:ml`), `VectorSpaceTaggingTest`,
 `CatalogVectorMigrationTest`, `SpaceRollbackTest`, `SpaceJournalFailClosedTest` (`:core:data`).
 **Not yet run on this branch:** Gradle and the device are owned by another agent, so these are
 written and reviewed, not executed. Device verification of the drain itself (recall gate, GPU-loss

@@ -93,7 +93,7 @@ class SpaceGateTest {
         gate.recordProgress(2) // a stale callback must not move the cursor backwards
         // A fresh gate over the same directory (a process restart) sees the durable cursor.
         val reopened = SpaceGate(FileSpaceJournal.under(dir))
-        assertEquals(3, reopened.record()?.completedBatches)
+        assertEquals(3L, reopened.record()?.completedBatches)
         assertEquals("m1", reopened.record()?.migrationId)
         assertEquals(gpu, reopened.record()?.target)
         dir.deleteRecursively()

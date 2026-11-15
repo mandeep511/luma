@@ -11,6 +11,9 @@ import java.io.RandomAccessFile
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -170,7 +173,21 @@ public class VectorIndex(
                 raf.write(space.marker().toByteArray(Charsets.UTF_8))
                 raf.fd.sync()
             }
-            check(tmp.renameTo(spaceFile)) { "could not publish $SPACE_HEADER" }
+            // Same atomic rename the journal uses; `File.renameTo` cannot replace on Windows.
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    spaceFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(
+                    tmp.toPath(),
+                    spaceFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
             declaredSpace = space
         }
     }

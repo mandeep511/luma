@@ -38,6 +38,7 @@ class SpaceJournalFileTest {
         val journal = FileSpaceJournal.under(dir)
         // A missing file is a fresh install; an existing but empty one is damage.
         assertNull(journal.read())
+        File(dir, FileSpaceJournal.DIRECTORY).mkdirs()
         File(dir, FileSpaceJournal.DIRECTORY).resolve(FileSpaceJournal.NAME).writeText("")
         assertThrows(IllegalStateException::class.java) { journal.read() }
 

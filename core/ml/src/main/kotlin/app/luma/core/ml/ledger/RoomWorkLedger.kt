@@ -9,6 +9,7 @@ import app.luma.core.ml.scheduler.ClaimedItem
 import app.luma.core.ml.scheduler.Completion
 import app.luma.core.ml.scheduler.ContentFp
 import app.luma.core.ml.scheduler.CoverageCounts
+import app.luma.core.ml.scheduler.FingerprintedAsset
 import app.luma.core.ml.scheduler.LedgerPolicy
 import app.luma.core.ml.scheduler.ModelId
 import app.luma.core.ml.scheduler.NodeKeys

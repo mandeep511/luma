@@ -107,7 +107,11 @@ class VectorSpaceTaggingTest {
         val rows = ArrayList<Pair<Long, FloatArray>>(2)
         for (id in 1L..2L) {
             val row = c.db.mediaDao().byId(id) ?: continue
-            c.db.searchDao().putKv(KvEntity(MlResultsBridge.identityKey(id), "$model:${row.revision}"))
+            // Mirrors MlResultsBridge: the per-asset identity marker moves only at publication, so
+            // writing an inactive target space cannot hide the old corpus.
+            if (activate) {
+                c.db.searchDao().putKv(KvEntity(MlResultsBridge.identityKey(id), "$model:${row.revision}"))
+            }
             rows += id to vector
         }
         index.put(model, rows, replaceIdentities = rows.map { it.first }.toSet(), activate = activate)

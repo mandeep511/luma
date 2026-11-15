@@ -519,6 +519,19 @@ fresh install adopts an empty CPU space; migrating that empty corpus costs one G
 else, but indexing done on CPU *before* the switch is wasted work (not a second GPU drain) — so the
 rollout should choose the index backend before the first large drain.
 
+**Two invariants the device run added (15 November, after the first install).**
+
+1. *The node key qualifies the version only for a space that is not the adopted CPU corpus.* The
+   plain v8 upgrade keeps the old key, so the completed rows stay done; a migration changes the key
+   and re-seeds. Qualifying unconditionally re-embedded the whole library on CPU at ~17 s/photo
+   (`embed.image` dropped from 1,034 done to 21 and queued 23,088 on device) — the exact waste this
+   design exists to avoid. Guard: `spaceVersionToken` / `SpaceVersionTokenTest`.
+2. *The per-asset identity marker (`ml.image.identity:<id>`) moves only at publication.* It is the
+   marker the readers join on, so re-pointing it while draining would hide the old corpus from
+   rollback. Ingestion writes it only for a published store; `FlatVectorIndex.publish` re-points it
+   for that store in the same transaction as the activation, and only for assets that have a row in
+   it.
+
 **Accelerator loss.** If the index backend disappears (invoke watchdog, init failure, fallback), the
 slot reports the role that owned it, the host persists `Paused`, and indexing stops: no CPU reopen
 appends to the same space. Resume happens only after a fresh probe shows the same backend available.

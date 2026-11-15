@@ -218,6 +218,14 @@ class CatalogVectorMigrationTest {
                 connection.execSQL(it.jsonPrimitive.content)
             }
             connection.execSQL("PRAGMA user_version = 7")
+            // The device also has the catalog trigger set installed, and `media_cascade_delete`
+            // names `media_vectors`. SQLite refuses to DROP a table a trigger still references, so
+            // the fixture must carry that trigger or the test would miss the device failure.
+            connection.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS media_cascade_delete AFTER DELETE ON media BEGIN " +
+                    "DELETE FROM media_vectors WHERE media_id = OLD.id; " +
+                    "DELETE FROM media_fts WHERE rowid = OLD.id; END"
+            )
             connection.execSQL(
                 "INSERT INTO sources VALUES(7, 0, 'external', 'Phone', 0, 0, NULL, 0, 'UTC', 0)"
             )

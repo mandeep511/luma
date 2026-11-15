@@ -100,10 +100,17 @@ object Migrations {
      * they can be excluded by `model` (tagged) rather than overwritten asset by asset. Room cannot
      * change a primary key in place, so the table is rebuilt; every existing row is copied, which
      * means the current corpus keeps working unchanged and is simply the `model` that stays active.
+     *
+     * The catalog triggers name `media_vectors` (cascade delete), and SQLite refuses to drop a table
+     * a trigger still references ("error in trigger media_cascade_delete: no such table"). Drop the
+     * set first, as every earlier table-rebuilding migration does, and recreate it afterwards.
+     * Device v7 -> v8 without this threw and rolled back; the fixture in
+     * `CatalogVectorMigrationTest` now installs that trigger so the regression is covered.
      */
     val MIGRATION_7_8: Migration =
         object : Migration(7, 8) {
             override suspend fun migrate(connection: SQLiteConnection) {
+                CatalogTriggers.dropAll(connection)
                 connection.execSQL(
                     table(
                         "media_vectors_new",
@@ -122,6 +129,7 @@ object Migrations {
                 connection.execSQL("DROP TABLE `media_vectors`")
                 connection.execSQL("ALTER TABLE `media_vectors_new` RENAME TO `media_vectors`")
                 connection.execSQL(index("media_vectors", "seq", unique = true))
+                CatalogTriggers.create(connection)
             }
         }
 

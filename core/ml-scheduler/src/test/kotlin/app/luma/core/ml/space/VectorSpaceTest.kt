@@ -72,7 +72,7 @@ class VectorSpaceTest {
         }
 
         val progressed = SpaceMigration.recordProgress(rebuilding, 60)
-        assertEquals(60, progressed.completedBatches)
+        assertEquals(60L, progressed.completedBatches)
         val resumed = SpaceMigration.resume(SpaceMigration.pause(progressed))
         assertEquals(SpaceState.Rebuilding, resumed.state)
     }

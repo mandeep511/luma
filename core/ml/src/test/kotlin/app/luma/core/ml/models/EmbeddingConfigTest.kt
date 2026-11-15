@@ -139,6 +139,10 @@ class EmbeddingConfigTest {
         var failNextCpuOpen = false
         private var gpuInvokes = 0
 
+        /** Either modality on the GPU: the index role pins text to CPU and accelerates vision. */
+        private fun accelerated(config: EmbeddingEngineConfig): Boolean =
+            config.backend is LmBackend.GPU || config.visionBackend is LmBackend.GPU
+
         override fun create(config: EmbeddingEngineConfig): EmbeddingEngineHandle {
             if (config.backend is LmBackend.CPU && failNextCpuOpen) {
                 failNextCpuOpen = false
@@ -149,9 +153,7 @@ class EmbeddingConfigTest {
                 override fun initialize() = Unit
 
                 override fun computeEmbedding(inputs: List<InputData>): FloatArray {
-                    if (
-                        failFirstGpuInvoke && config.backend is LmBackend.GPU && gpuInvokes++ == 0
-                    ) {
+                    if (failFirstGpuInvoke && accelerated(config) && gpuInvokes++ == 0) {
                         throw IllegalStateException("GPU invoke failed")
                     }
                     return FloatArray(4) { 1f }
