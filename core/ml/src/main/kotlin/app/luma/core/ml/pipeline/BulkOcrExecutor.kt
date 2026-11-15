@@ -10,6 +10,7 @@ import app.luma.core.ml.scheduler.BulkNodeExecutor
 import app.luma.core.ml.scheduler.BulkOutcome
 import app.luma.core.ml.scheduler.ClaimedItem
 import app.luma.core.ml.scheduler.CostModel
+import app.luma.core.ml.scheduler.CpuStages
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.NodeOutput
 import app.luma.core.ml.scheduler.QuantumKind
@@ -62,6 +63,8 @@ class BulkOcrExecutor(
             try {
                 return items.map { item ->
                     outcome(item) {
+                        val itemStart = System.nanoTime()
+                        val decodeStart = System.nanoTime()
                         val bitmap =
                             scope.quantum(
                                 QuantumSpec.single(
@@ -73,12 +76,20 @@ class BulkOcrExecutor(
                             ) {
                                 images.decode(item.asset, MAX_SIDE)
                             }
+                        CpuStages.record("ocr.latin.decode", System.nanoTime() - decodeStart)
                         val result =
                             try {
-                                engine.run(scope, bitmap)
+                                val ocrStart = System.nanoTime()
+                                engine.run(scope, bitmap).also {
+                                    CpuStages.record(
+                                        "ocr.latin.engine",
+                                        System.nanoTime() - ocrStart,
+                                    )
+                                }
                             } finally {
                                 bitmap.recycle()
                             }
+                        val persistStart = System.nanoTime()
                         results.record(
                             assetIds = item.assetIds,
                             fp = item.fp,
@@ -94,6 +105,8 @@ class BulkOcrExecutor(
                                 for (v in line.quad) md.update((v * 8192f).toInt().toByte())
                             }
                         }
+                        CpuStages.record("ocr.latin.persist", System.nanoTime() - persistStart)
+                        CpuStages.record("ocr.latin.item", System.nanoTime() - itemStart)
                         BulkOutcome.Done(
                             item.fp,
                             NodeOutput(

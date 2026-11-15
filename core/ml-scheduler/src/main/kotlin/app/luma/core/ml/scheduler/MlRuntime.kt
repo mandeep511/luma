@@ -885,6 +885,9 @@ public class MlRuntime(
         val lane = def.model?.let { residency.descriptor(it)?.lane } ?: Lane.CpuLittle
         MlLog.info("bulk loop start $node lane=$lane")
         var lastIdleLog = 0L
+        // Stage-trace windows (no-op unless CpuStages.enabled): items/min and per-batch overhead.
+        var windowStart = -1L
+        var windowItems = 0
         while (currentCoroutineContext().isActive) {
             try {
             val seen = wake.value
@@ -894,15 +897,13 @@ public class MlRuntime(
             }
             val batch = onConductor {
                 val now = clock.nanos()
-                val m = governor.mode(now)
-                val cap =
-                    if (m == GovernorMode.Gesture || m == GovernorMode.Animating)
-                        governor.quantumCapNanos(GovernorMode.Still)
-                    else governor.laneCapNanos(lane, m, now)
+                val cap = governor.bulkBatchCapNanos(lane, governor.mode(now), now)
                 governor.bulkBatch(stream, cap) { exec.predictedNanos(it) }
             }
             val now = wall.millis()
+            val claimStart = System.nanoTime()
             val items = ledger.claim(node, batch, now + LedgerPolicy.LEASE_MILLIS, now)
+            CpuStages.record("bulk.$node.claim", System.nanoTime() - claimStart)
             def.model?.let { residency.setBulkInterest(it, items.size) }
             if (items.isEmpty()) {
                 val nowMs = wall.millis()
@@ -918,6 +919,7 @@ public class MlRuntime(
             }
             val cls = if (items[0].rank < 0) JobClass.C1 else JobClass.C3
             val job = newJob(cls, Long.MAX_VALUE, null, stream)
+            val runStart = System.nanoTime()
             val outcomes: List<BulkOutcome> =
                 try {
                     coroutineScope {
@@ -944,12 +946,30 @@ public class MlRuntime(
                         BulkOutcome.Fail(it.fp, crashAttributed = false, message = t.message)
                     }
                 }
+            CpuStages.record("bulk.$node.run", System.nanoTime() - runStart)
             if (!consentAllows(node)) {
                 for (item in items) ledger.release(item.fp, node)
                 continue
             }
+            val commitStart = System.nanoTime()
             commit(node, items, outcomes)
+            CpuStages.record("bulk.$node.commit", System.nanoTime() - commitStart)
             dirty.value++
+            if (CpuStages.enabled) {
+                if (windowStart < 0) windowStart = wall.millis()
+                windowItems += items.size
+                val nowMs = wall.millis()
+                val elapsed = nowMs - windowStart
+                if (elapsed >= PERF_WINDOW_MILLIS) {
+                    val perMin = if (elapsed > 0) windowItems * 60_000L / elapsed else 0L
+                    CpuStages.logSummary(
+                        "bulk node=$node items=$windowItems windowMs=$elapsed perMin=$perMin " +
+                            "batch=$batch"
+                    )
+                    windowStart = nowMs
+                    windowItems = 0
+                }
+            }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
@@ -1302,6 +1322,9 @@ public class MlRuntime(
 
         /** Poll interval while a bulk load is parked outside the model lock. */
         const val LOAD_PARK_POLL_MILLIS = 200L
+
+        /** How often a bulk stream prints its stage window; long enough to be a rate, not a sample. */
+        const val PERF_WINDOW_MILLIS = 30_000L
     }
 
     /** A bulk load lost its admission window; the climb retries after parking. Not an error. */

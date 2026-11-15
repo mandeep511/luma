@@ -83,6 +83,14 @@ public class GovernorConfig(
     /** Floor so the very first dwell can speculate before any interactive time accrued. */
     public val speculationFloorNanos: Long = 300 * MS,
     public val speculationWindowNanos: Long = 600 * SEC,
+    /**
+     * Background/ScreenOff: the lane time one claimed bulk batch may occupy before the loop commits
+     * and claims again. There is no frame to protect, and each item's quantum is still admitted
+     * individually, so a batch is free to amortise the per-batch costs (one claim query, one
+     * transaction, one WAL fsync, one lease acquire) across many items. Sizing a batch by the
+     * interactive cap instead would hold every bulk stream at one item per transaction.
+     */
+    public val backgroundBatchNanos: Long = 15 * SEC,
 )
 
 /**
@@ -288,6 +296,26 @@ public class Governor(
         return if (now < laneShrinkUntil[lane.ordinal]) (cap * config.laneShrinkFactor).toLong()
         else cap
     }
+
+    /**
+     * The cap a bulk loop uses to size its next claim ([bulkBatch]).
+     *
+     * A batch is not one quantum: bulk executors issue one bounded quantum *per item* (one decode,
+     * one invoke), and the governor admits each of those separately against [laneCapNanos]. So this
+     * cap only decides how much lane time one claim may occupy before the results are committed.
+     * Foreground keeps the interactive cap (a Still window is duty-cycle budgeted anyway and a
+     * gesture must be able to stop bulk at the next item). Background/ScreenOff use
+     * [GovernorConfig.backgroundBatchNanos], because there is no frame to protect and the per-item
+     * admission still bounds every quantum.
+     */
+    public fun bulkBatchCapNanos(lane: Lane, mode: GovernorMode, now: Long): Long =
+        when (mode) {
+            GovernorMode.Gesture,
+            GovernorMode.Animating -> quantumCapNanos(GovernorMode.Still)
+            GovernorMode.Still -> laneCapNanos(lane, mode, now)
+            GovernorMode.Background,
+            GovernorMode.ScreenOff -> config.backgroundBatchNanos
+        }
 
     /** Foreground bulk duty cycle d (section 4.2). */
     public fun dutyCycle(): Float {

@@ -2,6 +2,7 @@ package app.luma.core.ml.pipeline
 
 import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
@@ -19,20 +20,36 @@ import kotlin.math.roundToInt
  * quanta. The cheapest decode is the one the grid already did: the disk thumbnail is used whenever
  * it is at least the needed size; otherwise ImageDecoder decodes straight to the target size (DCT
  * downscale), software allocator, EXIF orientation applied.
+ *
+ * The thumbnail's size is read from its header ([BitmapFactory.Options.inJustDecodeBounds]) before
+ * deciding, because the old code decoded the thumbnail first and then threw it away whenever it was
+ * too small. Face detection (1280) and face embedding (1600) are always too small, so that wasted a
+ * full thumbnail decode on every face-bearing photo, twice.
  */
 class ImageSource(private val resolver: ContentResolver) {
     /** Bitmap whose longer side is about [maxSide] (never upscaled). Caller recycles it. */
     fun decode(ref: AssetRef, maxSide: Int): Bitmap {
+        val need = minOf(maxSide, max(ref.width, ref.height))
         ref.thumbnailPath?.let { path ->
             val f = File(path)
-            if (f.isFile) {
+            if (f.isFile && ThumbnailFit.decide(longestSideOf(f), need) != ThumbnailUse.Skip) {
                 val thumb = decodeSource(ImageDecoder.createSource(f), maxSide)
-                if (max(thumb.width, thumb.height) >= minOf(maxSide, max(ref.width, ref.height)))
-                    return thumb
+                if (max(thumb.width, thumb.height) >= need) return thumb
                 thumb.recycle()
             }
         }
         return decodeSource(ImageDecoder.createSource(resolver, Uri.parse(ref.uri)), maxSide)
+    }
+
+    /** Longest side from the image header only (no pixels decoded); [-1] if unreadable. */
+    private fun longestSideOf(f: File): Int {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        return try {
+            BitmapFactory.decodeFile(f.absolutePath, opts)
+            max(opts.outWidth, opts.outHeight)
+        } catch (t: Throwable) {
+            -1
+        }
     }
 
     private fun decodeSource(src: ImageDecoder.Source, maxSide: Int): Bitmap =
@@ -69,6 +86,34 @@ class ImageSource(private val resolver: ContentResolver) {
             bmp.recycle()
         }
     }
+}
+
+/**
+ * Whether a disk thumbnail can satisfy a decode request, decided from its header size alone.
+ *
+ * [ImageSource.decode] used to decode the thumbnail and then check. That check costs a full decode
+ * of a cached file on every request, and the face paths (1280, 1600) reject it every time, so the
+ * wasted work is guaranteed rather than occasional. This is a pure decision so it can be tested
+ * without Android.
+ */
+internal enum class ThumbnailUse {
+    /** The thumbnail is at least the needed side: decode it and use it. */
+    Decode,
+
+    /** Known too small: skip it and decode the original. */
+    Skip,
+
+    /** Size unknown (missing header, unreadable file): decode and check, as before. */
+    Try,
+}
+
+internal object ThumbnailFit {
+    fun decide(thumbLongSide: Int, neededSide: Int): ThumbnailUse =
+        when {
+            thumbLongSide <= 0 -> ThumbnailUse.Try
+            thumbLongSide >= neededSide -> ThumbnailUse.Decode
+            else -> ThumbnailUse.Skip
+        }
 }
 
 /** Fixed-size float buffers reused across quanta (no per-asset churn in the `:ml` heap). */

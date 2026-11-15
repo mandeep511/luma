@@ -617,6 +617,9 @@ class MlHost private constructor(private val context: Context) {
      * expose nothing. Actions:
      *
      * - `app.luma.debug.EMBED_BAKEOFF` with a `long[] ids` extra: run [debugBakeOff].
+     * - `app.luma.debug.CPU_STAGES` with a `boolean enabled` extra: turn the CPU stage trace on or
+     *   off (on by default in a debug build). It prints `perf …` lines; see
+     *   `docs/research/cpu-baseline-2026-11-15.md` for the parse.
      * - `app.luma.debug.SET_EMBEDDING_BACKEND` with a `backend` extra (`cpu`/`gpu`/`auto`/`npu`):
      *   write the `embedding_backend` preference that had a reader and no writer. It applies to the
      *   next engine open, so restart `:ml` to switch the live session.
@@ -624,10 +627,19 @@ class MlHost private constructor(private val context: Context) {
     private fun registerDebugHooks() {
         val flags = context.applicationInfo?.flags ?: 0
         if (flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        // CPU stage trace on by default for a debug build: a device CPU baseline needs decode /
+        // invoke / persist split per stage, and a debug build is the only build that runs it.
+        app.luma.core.ml.scheduler.CpuStages.enabled = true
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(receiverContext: Context, intent: Intent) {
                     when (intent.action) {
+                        ACTION_DEBUG_CPU_STAGES -> {
+                            val on = intent.getBooleanExtra("enabled", true)
+                            app.luma.core.ml.scheduler.CpuStages.enabled = on
+                            app.luma.core.ml.scheduler.CpuStages.logSummary("cpu-stages on=$on")
+                            android.util.Log.i("LumaIndex", "cpu stages enabled=$on")
+                        }
                         ACTION_DEBUG_BAKEOFF -> {
                             val ids = intent.getLongArrayExtra("ids") ?: LongArray(0)
                             android.util.Log.i("LumaIndex", "bakeoff request assets=${ids.size}")
@@ -709,6 +721,7 @@ class MlHost private constructor(private val context: Context) {
                 addAction(ACTION_DEBUG_BACKEND)
                 addAction(ACTION_DEBUG_OVERRUN)
                 addAction(ACTION_DEBUG_GOVERNOR)
+                addAction(ACTION_DEBUG_CPU_STAGES)
                 addAction(ACTION_SPACE_MIGRATE)
                 addAction(ACTION_SPACE_COMPLETE)
                 addAction(ACTION_SPACE_UNDO)
@@ -871,6 +884,9 @@ class MlHost private constructor(private val context: Context) {
         private const val ACTION_SPACE_COMPLETE = "app.luma.debug.SPACE_COMPLETE"
         private const val ACTION_SPACE_UNDO = "app.luma.debug.SPACE_UNDO"
         private const val ACTION_SPACE_STATE = "app.luma.debug.SPACE_STATE"
+
+        /** `app.luma.debug.CPU_STAGES` with `boolean enabled`: CPU stage trace on/off. */
+        private const val ACTION_DEBUG_CPU_STAGES = "app.luma.debug.CPU_STAGES"
 
         private const val OBJECT_PAGE = 32
         private const val MAX_OBJECT_BOXES = 300
