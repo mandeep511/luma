@@ -471,6 +471,7 @@ public object Wire {
                     }
                     Hint.PeopleOpen -> byte(3)
                     Hint.WardrobeBuilder -> byte(4)
+                    Hint.MatteLikely -> byte(5)
                 }
             }
             .toByteArray()
@@ -482,7 +483,8 @@ public object Wire {
             1 -> Hint.ViewerDwell(AssetId(rd.long()))
             2 -> Hint.EditorLikely(AssetId(rd.long()))
             3 -> Hint.PeopleOpen
-            else -> Hint.WardrobeBuilder
+            4 -> Hint.WardrobeBuilder
+            else -> Hint.MatteLikely
         }
     }
 

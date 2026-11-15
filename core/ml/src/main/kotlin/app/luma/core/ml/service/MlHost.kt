@@ -14,7 +14,7 @@ import app.luma.core.ml.ledger.MlDatabase
 import app.luma.core.ml.ledger.OcrResultStore
 import app.luma.core.ml.ledger.RoomWorkLedger
 import app.luma.core.ml.models.ArcFaceEmbedder
-import app.luma.core.ml.models.BiRefNetMatte
+import app.luma.core.ml.models.OrmbgMatte
 import app.luma.core.ml.models.DeviceProfile
 import app.luma.core.ml.models.EdgeTamSegmenter
 import app.luma.core.ml.models.EmbeddingBackend
@@ -222,7 +222,7 @@ class MlHost private constructor(private val context: Context) {
             YuNetFaceDetector(packs),
             ArcFaceEmbedder(packs),
             EdgeTamSegmenter(packs),
-            BiRefNetMatte(packs),
+            OrmbgMatte(packs),
             MagicTouchSegmenter(context, packs),
             // Text in photos. The pack slot is the DAG's `ocr.latin` admission; the engines are
             // separate leases so load admission sees the two real graphs.

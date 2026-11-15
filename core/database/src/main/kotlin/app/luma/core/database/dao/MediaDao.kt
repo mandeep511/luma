@@ -92,6 +92,12 @@ interface MediaDao {
     @Query("UPDATE media SET accessible = 1 WHERE id IN (:ids) AND accessible = 0")
     suspend fun markAccessible(ids: List<Long>)
 
+    /**
+     * The file's content identity changed. The `media_analysis_revision` trigger drops derived rows
+     * (text, objects, documents, the cutout hint) in the same transaction.
+     */
+    @Query("UPDATE media SET revision = :revision WHERE id = :id")
+    suspend fun setRevision(id: Long, revision: Long)
     @Query("UPDATE media SET accessible = 0 WHERE id IN (:ids) AND accessible = 1")
     suspend fun markInaccessible(ids: List<Long>)
 

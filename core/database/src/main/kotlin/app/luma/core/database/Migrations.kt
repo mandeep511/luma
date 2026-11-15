@@ -133,6 +133,34 @@ object Migrations {
             }
         }
 
+    /**
+     * v8 -> v9: the cutout hint's memory. One small row per viewed photo (verdict + statistics, no
+     * alpha), so "once per photo, ever" survives a restart and the 200-photo calibration can be
+     * exported without a second store. The alpha lives in `cacheDir/cutout-masks`.
+     *
+     * The cascade and revision triggers gain a `cutout_hint` delete, so deleting a photo or
+     * revising its file cannot leave a stale promise behind. Trigger bodies changed, hence the
+     * drop/recreate, as every earlier body change did.
+     */
+    val MIGRATION_8_9: Migration =
+        object : Migration(8, 9) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                CatalogTriggers.dropAll(connection)
+                connection.execSQL(
+                    table(
+                        "cutout_hint",
+                        "`media_id` INTEGER NOT NULL, `revision` INTEGER NOT NULL, " +
+                            "`model` TEXT NOT NULL, `verdict` TEXT NOT NULL, " +
+                            "`features` TEXT NOT NULL, `glowed_at` INTEGER, " +
+                            "`created_at` INTEGER NOT NULL, " +
+                            "PRIMARY KEY(`media_id`, `revision`, `model`)",
+                    )
+                )
+                connection.execSQL(index("cutout_hint", "created_at"))
+                CatalogTriggers.create(connection)
+            }
+        }
+
     val ALL: Array<Migration> =
         arrayOf(
             MIGRATION_1_2,
@@ -142,6 +170,7 @@ object Migrations {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
+            MIGRATION_8_9,
         )
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"

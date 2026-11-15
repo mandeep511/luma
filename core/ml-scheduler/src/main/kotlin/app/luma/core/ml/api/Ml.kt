@@ -116,7 +116,7 @@ public sealed interface MlTask<R> {
 
     /**
      * Addition to section 8 (members are only ever added): one-tap subject lift with a soft alpha
-     * matte (SubjectMatte slot, BiRefNet_lite). [region] restricts the lift to a box.
+     * matte (subject.matte slot, ormbg/ISNet). [region] restricts the lift to a box.
      */
     public data class SubjectMatte(val asset: AssetId, val region: NormRect? = null) : MlTask<Mask>
 }
@@ -160,6 +160,13 @@ public sealed interface Hint {
 
     /** Explore -> People: face-stream weight x4. */
     public data object PeopleOpen : Hint
+
+    /**
+     * A viewer photo may offer the automatic cutout: climb `subject.matte` (ormbg) for the open
+     * page. C1, hinted, and never over budget; a refused load simply means no glow. The lease is
+     * closed on viewer exit, so the graph is not held for the rest of the session.
+     */
+    public data object MatteLikely : Hint
 
     /** Wardrobe builder open. */
     public data object WardrobeBuilder : Hint

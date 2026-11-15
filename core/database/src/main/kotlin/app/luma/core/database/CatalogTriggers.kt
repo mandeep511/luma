@@ -248,6 +248,7 @@ internal object CatalogTriggers {
               DELETE FROM media_objects WHERE media_id = OLD.id;
               DELETE FROM media_documents WHERE media_id = OLD.id;
               DELETE FROM media_vectors WHERE media_id = OLD.id;
+              DELETE FROM cutout_hint WHERE media_id = OLD.id;
               DELETE FROM ai_provenance WHERE media_id = OLD.id;
               DELETE FROM edit_recipes WHERE media_id = OLD.id;
               DELETE FROM wardrobe_scans WHERE media_id = OLD.id;
@@ -270,6 +271,7 @@ internal object CatalogTriggers {
               DELETE FROM media_text WHERE media_id = NEW.id;
               DELETE FROM media_objects WHERE media_id = NEW.id;
               DELETE FROM media_documents WHERE media_id = NEW.id;
+              DELETE FROM cutout_hint WHERE media_id = NEW.id;
               UPDATE media_fts SET ocr = '' WHERE rowid = NEW.id;
             END
             """,
