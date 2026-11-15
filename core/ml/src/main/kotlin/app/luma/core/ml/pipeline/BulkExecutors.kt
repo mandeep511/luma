@@ -32,6 +32,7 @@ import app.luma.core.ml.space.SpaceGate
 import app.luma.core.ml.space.SpacePausedException
 import app.luma.core.ml.space.SpaceState
 import app.luma.core.ml.vector.VectorIndex
+import app.luma.core.ml.vector.VectorSpaceIndex
 import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -72,7 +73,7 @@ class EmbedImageExecutor
 internal constructor(
     private val images: ImageSource,
     private val model: EmbeddingModel,
-    private val index: VectorIndex,
+    private val index: VectorSpaceIndex,
     private val costs: CostModel,
     private val flight: app.luma.core.ml.service.FlightRecorder?,
     private val backends: EmbeddingBackendResolver,
@@ -132,8 +133,12 @@ internal constructor(
             kotlinx.coroutines.delay(SPACE_PAUSED_BACKOFF_MILLIS)
             throw CheckpointRequested()
         }
-        // Role first: the residency open must build a vision-only engine, not a both-encoder one.
+        // Role first: the residency open must build the index engine, not a query-only one.
         model.requestRole(EmbeddingRole.Index)
+        // A query that is already waiting is served before this batch costs anything. The batch is
+        // already claimed here, so this only decides whether to start it now or after the encode.
+        val q = QueryYield(model::queryWaiting)
+        q.awaitClear("embed.image")
         android.util.Log.i("LumaIndex", "EmbedImage.run items=${items.size}")
         val lease =
             scope.acquire(SlotIds.Semantic)
@@ -161,6 +166,10 @@ internal constructor(
             prefetchEach(
                 items,
                 decode = { item -> decodeForEmbedding(scope, item) },
+                // The preemption boundary. An item that never starts is never appended: the runtime
+                // releases it and the ledger re-claims it after the query is done. An item whose
+                // invoke already ran is persisted and kept — cheaper and safer than discarding it.
+                stop = { q.stopBeforeItem(items.size) },
             ) { _, item, decoded ->
                 val itemStart = System.nanoTime()
                 out +=
@@ -183,9 +192,11 @@ internal constructor(
                                         "EmbedImage invoke ${item.asset.id.value}",
                                     )
                                     val started = System.nanoTime()
-                                    val v = synchronized(model) {
+                                    // No outer monitor: the slot owns the one fair invoke mutex, so a
+                                    // query queues behind an in-flight invoke on a fair lock instead
+                                    // of an unspecified JVM monitor.
+                                    val v =
                                         model.embedImage(bytes, EmbeddingRole.Index)
-                                    }
                                     CpuStages.record(
                                         "embed.image.invoke",
                                         System.nanoTime() - started,
@@ -268,11 +279,19 @@ internal constructor(
                     }
                 CpuStages.record("embed.image.item", System.nanoTime() - itemStart)
             }
-            // WAL before commit: one fsync per batch.
+            // WAL before commit: one fsync per batch. A batch that yielded still flushes what it
+            // appended, so the ledger commit that follows covers exactly the durable rows.
             scope.quantum(
                 QuantumSpec.single(QuantumKind.Commit, Lane.Decode, 3_000_000L, "vec.flush")
             ) {
                 index.flush()
+            }
+            if (q.yielded) {
+                android.util.Log.i(
+                    "LumaIndex",
+                    "EmbedImage yielded after ${out.size}/${items.size} items; " +
+                        "${items.size - out.size} stay pending",
+                )
             }
             return out
         } finally {
@@ -306,8 +325,8 @@ internal constructor(
 
     private suspend fun computeProbe(scope: QuantumScope): FloatArray {
         // A gate heuristic (is this photo a screenshot/document?), not a ranked query. It runs on
-        // the index engine's CPU text graph so a batch never pays a role switch per photo; its
-        // cosine is compared with a fixed threshold below, never used to order results.
+        // the index engine's text stage so a batch never pays a role switch per photo; its cosine is
+        // compared with a fixed threshold below, never used to order results.
         val raw =
             scope.quantum(
                 QuantumSpec(
@@ -317,12 +336,10 @@ internal constructor(
                     costKey = "embed.text",
                 )
             ) {
-                synchronized(model) {
-                    model.embedText(
-                        EmbeddingGemmaSlot.DOCUMENT_PREFIX + TEXT_PROBE,
-                        EmbeddingRole.Index,
-                    )
-                }
+                model.embedText(
+                    EmbeddingGemmaSlot.DOCUMENT_PREFIX + TEXT_PROBE,
+                    EmbeddingRole.Index,
+                )
             }
         return app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims).toFloatArray()
     }

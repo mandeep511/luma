@@ -48,7 +48,9 @@ class SpaceGateTest {
         // While rebuilding, new rows belong to the target — and only to the target.
         gate.requireAppend(gpu)
         assertThrows(MixedSpaceException::class.java) { gate.requireAppend(cpu) }
-        assertThrows(MixedSpaceException::class.java) { gate.requireSemantic(cpu) }
+        // Search keeps answering from the active space while the target drains; the target itself
+        // is never rankable before publication.
+        gate.requireSemantic(cpu)
         assertThrows(MixedSpaceException::class.java) { gate.requireSemantic(gpu) }
     }
 

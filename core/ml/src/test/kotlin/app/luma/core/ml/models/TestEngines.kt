@@ -11,14 +11,23 @@ import java.nio.file.Files
  * Test double for the native engine. Counts live handles (so "never two engines" is asserted, not
  * assumed) and can fail the first accelerated invoke to exercise the fallback path.
  */
-internal class CountingEngines(private val failFirstGpuInvoke: Boolean = false) :
-    EmbeddingEngineFactory {
+internal class CountingEngines(
+    private val failFirstGpuInvoke: Boolean = false,
+    /** How long one invoke takes. Non-zero makes bulk/query contention real instead of theoretical. */
+    private val invokeMillis: Long = 0,
+) : EmbeddingEngineFactory {
     val configs = ArrayList<EmbeddingEngineConfig>()
     var live = 0
         private set
     var maxLive = 0
         private set
     private var gpuInvokes = 0
+
+    /** Invokes started and currently inside the fake native call (the preemption window). */
+    val invokes = java.util.concurrent.atomic.AtomicInteger()
+    private val inFlight = java.util.concurrent.atomic.AtomicInteger()
+
+    fun invokesInFlight(): Int = inFlight.get()
 
     override fun create(config: EmbeddingEngineConfig): EmbeddingEngineHandle {
         configs += config
@@ -27,11 +36,18 @@ internal class CountingEngines(private val failFirstGpuInvoke: Boolean = false) 
         return object : EmbeddingEngineHandle {
             override fun initialize() = Unit
 
-            override fun computeEmbedding(inputs: List<InputData>): FloatArray {
+            override fun computeEmbedding(input: InputData): FloatArray {
                 if (failFirstGpuInvoke && accelerated(config) && gpuInvokes++ == 0) {
                     throw IllegalStateException("GPU invoke failed")
                 }
-                return FloatArray(4) { 1f }
+                invokes.incrementAndGet()
+                inFlight.incrementAndGet()
+                try {
+                    if (invokeMillis > 0) Thread.sleep(invokeMillis)
+                    return FloatArray(4) { 1f }
+                } finally {
+                    inFlight.decrementAndGet()
+                }
             }
 
             override fun close() {

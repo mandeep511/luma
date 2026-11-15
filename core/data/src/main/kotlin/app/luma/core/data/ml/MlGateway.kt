@@ -353,6 +353,12 @@ data class SemanticSpace(
     val state: SemanticSpaceState,
     val storeId: String?,
     val token: String,
+    /**
+     * False only when the durable record exists but could not be read. That is the one case where
+     * no query may be answered: there is no known space. A *rebuild* or a *paused* accelerator
+     * keeps answering from the active space, which is complete and untouched.
+     */
+    val readable: Boolean = true,
 ) {
     companion object {
         /** No journal (fresh install or a build without the space model): legacy behaviour. */

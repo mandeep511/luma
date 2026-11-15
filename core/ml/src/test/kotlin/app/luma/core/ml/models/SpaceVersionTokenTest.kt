@@ -14,7 +14,7 @@ import org.junit.Test
  */
 class SpaceVersionTokenTest {
     private val base = "embeddinggemma-2-tv-440m@e301f74d"
-    private val adoptedCpu = EmbeddingPrep.space(backend = "cpu", dims = 256)
+    private val adoptedCpu = EmbeddingPrep.adoptedCpuSpace(dims = 256)
     private val gpu = EmbeddingPrep.space(backend = "gpu", dims = 256)
 
     @Test

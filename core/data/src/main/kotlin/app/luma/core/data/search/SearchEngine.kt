@@ -288,7 +288,11 @@ class SearchEngine(
         // spaces. Exact/OCR/metadata hits are already on screen; the status line reports
         // "rebuilding" instead of an empty result that looks like "no match".
         val space = ml.semanticSpace()
-        if (space.state != SemanticSpaceState.Active) {
+        // Only an unknown/unreadable space refuses. `Rebuilding` and `Paused` rank against the
+        // *active* space: its rows are complete and untouched, and the query encoder follows that
+        // space's backend, so a rebuild no longer blacks out semantic search for hours. Exact/OCR
+        // hits were already on screen; the status line reports the improvement separately.
+        if (!space.readable) {
             return emptyList<SearchHit>() to SearchUnavailable.Rebuilding
         }
         if (space.token != spaceToken) {
@@ -324,6 +328,14 @@ class SearchEngine(
                 "semantic deadline ${SEMANTIC_DEADLINE_MS}ms reached; exact results kept",
             )
             emptyList<SearchHit>() to SearchUnavailable.RuntimeBusy
+        } catch (c: kotlin.coroutines.cancellation.CancellationException) {
+            // Superseded by a newer query: not an answer, just the end of this one.
+            throw c
+        } catch (t: Throwable) {
+            // An unexpected failure in the visual phase must never take the search flow (and the
+            // screen's spinner) down with it: answer with what the lexical pass found and say so.
+            Log.e("LumaSearch", "semantic phase failed; lexical kept", t)
+            emptyList<SearchHit>() to SearchUnavailable.RuntimeError
         }
     }
 

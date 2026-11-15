@@ -19,18 +19,26 @@ import kotlinx.coroutines.coroutineScope
  * [Result] instead of cancelling the batch, so one unreadable photo still fails alone. Cancellation
  * still propagates (the runtime must release leases and drop the batch), and an already-decoded
  * item is simply wasted, never mis-attributed.
+ *
+ * [stop] is the preemption boundary: it is polled **before** each item is handed to [onItem] and
+ * before the next decode starts, so a caller that yields to a query stops the batch after the item
+ * in hand — with nothing appended for an item it never reached, and no extra decode paid for one.
  */
 public suspend fun <T, D> prefetchEach(
     items: List<T>,
     decode: suspend (T) -> D,
+    stop: (index: Int) -> Boolean = { false },
     onItem: suspend (index: Int, item: T, decoded: Result<D>) -> Unit,
 ) {
     if (items.isEmpty()) return
     coroutineScope {
-        var pending: Deferred<Result<D>>? = async { isolated(items[0], decode) }
+        var pending: Deferred<Result<D>> = async { isolated(items[0], decode) }
         for (i in items.indices) {
-            val decoded = pending!!.await()
-            pending = if (i + 1 < items.size) async { isolated(items[i + 1], decode) } else null
+            val decoded = pending.await()
+            if (stop(i)) return@coroutineScope
+            if (i + 1 < items.size) {
+                pending = async { isolated(items[i + 1], decode) }
+            }
             onItem(i, items[i], decoded)
         }
     }

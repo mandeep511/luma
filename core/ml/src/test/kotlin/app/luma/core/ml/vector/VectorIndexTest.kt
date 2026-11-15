@@ -93,17 +93,35 @@ class VectorIndexTest {
         val d = dir()
         val index = VectorIndex(d, dims, segmentRows = 64)
         index.recover(0)
-        val vs = fill(index, 150)
+        val vs = fill(index, 100)
         index.setHidden(listOf(3L), hide = true)
-        index.flush()
-        // The ledger committed only the first 100 rows; 50 are an orphan WAL tail.
+        index.flush() // durable watermark = 100
+        // 50 rows appended after the last flush are an orphan WAL tail: they were never made
+        // durable, so the ledger's 100 must still bound them.
+        for (i in 0 until 50) index.append(listOf((i + 101).toLong()), vs[i % 100])
         val reopened = VectorIndex(d, dims, segmentRows = 64)
         reopened.recover(100)
         assertEquals(100, reopened.size)
-        assertNull(reopened.vectorOf(120L))
+        assertNull("an unflushed row is not served", reopened.vectorOf(120L))
         assertTrue(reopened.vectorOf(50L) != null)
         assertNull("hidden survives restart", reopened.vectorOf(3L))
         assertEquals(50L, reopened.search(vs[49], Scope.All, 1).idAt(0))
+    }
+
+    @Test
+    fun aLedgerThatForgotTheCorpusCannotTruncateAWrittenIndex() {
+        val d = dir()
+        val index = VectorIndex(d, dims, segmentRows = 64)
+        index.recover(0)
+        val vs = fill(index, 120)
+        index.flush()
+        // The regression: a space migration re-keys the ledger, so its global maxPayloadRef is -1
+        // (hint 0) while the index still holds a complete, space-tagged corpus. That must never
+        // zero the rows the catalog searches.
+        val reopened = VectorIndex(d, dims, segmentRows = 64)
+        reopened.recover(0)
+        assertEquals("durable rows survive a misleading ledger hint", 120, reopened.size)
+        assertEquals(1L, reopened.search(vs[0], Scope.All, 1).idAt(0))
     }
 
     @Test

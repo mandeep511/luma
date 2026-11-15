@@ -170,6 +170,8 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
     val rebuilding = stringResource(R.string.search_coverage_rebuilding)
     val similarTitle = stringResource(R.string.search_similar_none_title)
     val similarBody = stringResource(R.string.search_similar_none_body)
+    val timedOutTitle = stringResource(R.string.search_timed_out_title)
+    val timedOutBody = stringResource(R.string.search_timed_out_body)
     val copy by
         remember(
             controller,
@@ -181,18 +183,24 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
             preparing,
             rebuilding,
             similarTitle,
+            timedOutTitle,
+            timedOutBody,
         ) {
             derivedStateOf {
                 val c = controller.coverage
                 val similar = controller.image != null && controller.text.isBlank()
                 when {
                     similar -> similarTitle to similarBody
+                    // The query did not finish in its bound. That is the app's problem, stated
+                    // calmly, and the rest of search still works.
+                    controller.unavailable == SearchUnavailable.TimedOut ->
+                        timedOutTitle to timedOutBody
                     // A first encoder load is not "no such photo": say what is happening.
-                    controller.unavailable == SearchUnavailable.Preparing -> preparing to off
+                    controller.unavailableNow == SearchUnavailable.Preparing -> preparing to off
                     // The corpus is being rebuilt into another space (or is paused): visual ranking
                     // is withheld on purpose, so this is never "no matching photo".
-                    controller.unavailable == SearchUnavailable.Rebuilding -> rebuilding to off
-                    controller.unavailable != null || c.total <= 0 -> generic to off
+                    controller.unavailableNow == SearchUnavailable.Rebuilding -> rebuilding to off
+                    controller.unavailableNow != null || c.total <= 0 -> generic to off
                     else ->
                         titleFormat.format(formatter.format(c.visualIndexed)) to
                             bodyFormat.format(formatter.format(c.total))

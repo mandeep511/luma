@@ -20,6 +20,7 @@ import app.luma.core.ml.api.Vector
 import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.EmbeddingModel
+import app.luma.core.ml.models.EmbeddingQueryBusy
 import app.luma.core.ml.models.EmbeddingRole
 import app.luma.core.ml.models.FaceDetector
 import app.luma.core.ml.models.ObjectDetector
@@ -48,6 +49,7 @@ import app.luma.core.ml.space.MixedSpaceException
 import app.luma.core.ml.space.SpaceGate
 import app.luma.core.ml.space.SpacePausedException
 import app.luma.core.ml.vector.VectorIndex
+import app.luma.core.ml.vector.VectorSpaceIndex
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormRect
 import app.luma.core.ml.api.TextBlock
@@ -96,7 +98,7 @@ class AndroidTaskExecutor
 internal constructor(
     private val images: ImageSource,
     private val refs: RefCache,
-    private val semanticIndex: VectorIndex,
+    private val semanticIndex: VectorSpaceIndex,
     private val faceIndex: VectorIndex?,
     private val slots: Map<ModelId, Any>,
     private val sessions: SegSessions = SegSessions(),
@@ -239,23 +241,39 @@ internal constructor(
             scope.acquire(SlotIds.Semantic, ResidencyLevel.Prepared)
                 ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         try {
+            val started = System.nanoTime()
+            // No outer monitor and no role switch: the slot takes its fair invoke mutex, preempting
+            // an indexing batch at its next item boundary, and the query encodes on the same engine.
+            // It is bounded (EmbeddingGemmaSlot.QUERY_ENGINE_WAIT_MILLIS), so an indexing invoke can
+            // delay this query but never host it hostage.
             val raw =
-                scope.quantum(
-                    QuantumSpec(
-                        QuantumKind.Invoke,
-                        textLanes(),
-                        "embed.text",
-                        costKey = "embed.text",
-                    )
-                ) {
-                    synchronized(model) {
+                try {
+                    scope.quantum(
+                        QuantumSpec(
+                            QuantumKind.Invoke,
+                            textLanes(),
+                            "embed.text",
+                            costKey = "embed.text",
+                        )
+                    ) {
                         model.embedText(
                             EmbeddingGemmaSlot.QUERY_PREFIX + text.trim(),
                             EmbeddingRole.Query,
                         )
                     }
+                } catch (busy: EmbeddingQueryBusy) {
+                    android.util.Log.i(
+                        "LumaSearch",
+                        "text encode could not preempt indexing: ${busy.message}",
+                    )
+                    return MlResult.Unavailable(UnavailableReason.Throttled)
                 }
             val v = Vector.truncateNormalized(raw, dims)
+            android.util.Log.i(
+                "LumaIndex",
+                "embed.text role=Query backend=${backends.plan.text} " +
+                    "ms=${(System.nanoTime() - started) / 1_000_000} dims=${v.dims}",
+            )
             // The engine may have fallen back mid-invoke; the vector that came back is then not in
             // the space this query promised. Never cache or rank it.
             if (!semanticAllowed(produced)) return MlResult.Unavailable(UnavailableReason.Rebuilding)
@@ -283,8 +301,8 @@ internal constructor(
 
     private suspend fun embedImage(scope: QuantumScope, ref: AssetRef, region: NormRect?): Vector? {
         val model = slot<EmbeddingModel>(SlotIds.Semantic) ?: return null
-        // A region query embeds through the query role (vision pinned to CPU), so its vector is a
-        // `cpu`-space vector; the caller refuses to rank it against an accelerated corpus.
+        // A region crop is embedded by the query role, which now shares the corpus engine's shape, so
+        // its vector is in the same space as the corpus (see pinnedTo).
         model.requestRole(EmbeddingRole.Query)
         val bytes =
             scope.quantum(
@@ -295,15 +313,20 @@ internal constructor(
         val lease = scope.acquire(SlotIds.Semantic) ?: return null
         try {
             val raw =
-                scope.quantum(
-                    QuantumSpec(
-                        QuantumKind.Invoke,
-                        imageLanes(),
-                        "embed.image",
-                        costKey = "embed.image.c0",
-                    )
-                ) {
-                    synchronized(model) { model.embedImage(bytes, EmbeddingRole.Query) }
+                try {
+                    scope.quantum(
+                        QuantumSpec(
+                            QuantumKind.Invoke,
+                            imageLanes(),
+                            "embed.image",
+                            costKey = "embed.image.c0",
+                        )
+                    ) {
+                        model.embedImage(bytes, EmbeddingRole.Query)
+                    }
+                } catch (busy: EmbeddingQueryBusy) {
+                    android.util.Log.i("LumaIndex", "image query could not preempt indexing: ${busy.message}")
+                    return null
                 }
             return Vector.truncateNormalized(raw, semanticIndex.dims)
         } finally {
@@ -381,7 +404,8 @@ internal constructor(
                 }
                 is Query.Image -> {
                     // A stored whole-frame vector belongs to the **index** space; a region crop is
-                    // embedded through the query role (CPU vision) and is its own space.
+                    // embedded by the same engine shape the corpus uses, so it is produced in the
+                    // same space and may be ranked against it.
                     val gateSpace =
                         if (q.region == null) space?.record()?.active
                         else backends.plan.spaceFor(EmbeddingRole.Query, true, semanticIndex.dims)
@@ -389,7 +413,7 @@ internal constructor(
                         return MlResult.Unavailable(UnavailableReason.Rebuilding)
                     val stored =
                         if (q.region == null)
-                            semanticIndex.vectorOf(q.asset.value)?.let {
+                            semanticIndex.activeVectorOf(q.asset.value)?.let {
                                 Vector.truncateNormalized(it, semanticIndex.dims)
                             }
                         else null
@@ -425,7 +449,7 @@ internal constructor(
         // Indexed photo, whole frame: a vector lookup, zero inference (section 10.1).
         val v =
             (if (task.region == null)
-                semanticIndex.vectorOf(task.asset.value)?.let {
+                semanticIndex.activeVectorOf(task.asset.value)?.let {
                     Vector.truncateNormalized(it, semanticIndex.dims)
                 }
             else null)

@@ -564,3 +564,89 @@ Tests (same commit): `VectorSpaceTest`, `SpaceGateTest`, `SpaceGateRollbackTest`
 **Not yet run on this branch:** Gradle and the device are owned by another agent, so these are
 written and reviewed, not executed. Device verification of the drain itself (recall gate, GPU-loss
 pause, role-switch memory) is still pending.
+
+## 16 November 2026 - a query preempts indexing, and every search terminates
+
+Two defects, one root cause each. Both are fixed on `gpu-index`; the preemption half is
+device-verified on build `2026-11-16 00:09:20`.
+
+### 1. A query during a drain was treated as "semantic unavailable"
+
+The index role held the single engine and the query role built a *different* one (`vision=Cpu`), so
+the first query of every search paid a measured 4.9 s close+reopen (plus another to resume
+indexing) and missed the 2.5 s semantic deadline. The corpus was never the problem.
+
+Shipped invariants:
+
+- **One engine, one shape.** `BackendPlan.pinnedTo(role)` is now the identity: both roles resolve to
+  the same shape, so a text query encodes on the corpus producer's engine. A genuine shape change
+  (a CPU corpus whose query must be produced on CPU, or a debug override) still reopens, never with
+  two engines alive.
+- **One fair invoke mutex** (`EmbeddingPriority`). A query announces itself, then takes a fair
+  `ReentrantLock` with a hard wait of `EmbeddingGemmaSlot.QUERY_ENGINE_WAIT_MILLIS` (1.5 s); past
+  that it answers with what is already embedded (`UnavailableReason.Throttled` -> `RuntimeBusy`).
+- **The yield point is the item boundary** (`QueryYield`, polled by `EmbedImageExecutor` before each
+  item's decode/invoke, and before a batch starts). An item already invoked is persisted and kept; an
+  item never started is never appended, and the runtime releases it (`commit` releases every claimed
+  item without an outcome) so the ledger re-claims it later. A native invoke is never cancelled.
+- **Bounded yielding:** the bulk side waits for a query at most `QueryYield.yieldNanos` (8 s), so a
+  burst of queries can delay a batch but never stop the drain. Repeated queries are the risk case and
+  the flag is cleared in a `finally`, so it cannot latch.
+- **The `synchronized(model)` wrappers around embedding calls are gone**: they queued a query behind
+  an in-flight invoke on an unfair JVM monitor, which is what made the wait unbounded in practice.
+- Residency warm-up runs on the bulk side of the mutex, so a query winning the engine for 200 ms can
+  never turn a healthy `stepUp` into a "not prepared" checkpoint.
+
+Device evidence (Pixel 9, drain active, 2,047 rows):
+
+```
+LumaIndex: EmbeddingGemma.query preempted indexing: waitedMs=735 encodeMs=239 totalMs=974
+           shape=text=gpu,vision=gpu role=Query openedNow=false
+LumaSearch: semantic q="kissing" hits=44 unavailable=null ms=290
+LumaSearch: ui query done q="kissing" hits=44 phase=Final mode=Results unavailable=null ms=345
+```
+
+### 2. The spinner had no terminal state
+
+`SearchController.run` was `running = true; collect {...}; running = false` with no bound and no
+`finally`, and the `queries.collectLatest { run(it) }` coroutine had no handler: one exception inside
+`repository.search` (a runtime restart mid-query is enough) killed the collector for the rest of the
+session and left `running = true` and `phase = null` forever. Separately, a cold encoder left
+`unavailable = Preparing` on screen until the *next* keystroke, and the coverage slot drew an
+**indeterminate** ring for it - a spinner with no end.
+
+Shipped invariants:
+
+- **Every query reaches a terminal state** within `TOTAL_BOUND_MS` (4.5 s): results, a calm
+  not-ready/no-results panel, or `SearchUnavailable.TimedOut` ("Search took too long"). The bound is
+  applied with `withTimeoutOrNull` around the whole flow; `finishQuietly` sets `phase = Final` and
+  keeps whatever arrived (lexical hits stay on screen).
+- **Per-phase bounds:** coverage 1.2 s (it is cosmetic: the footer and the sheet), lexical/metadata
+  2 s, semantic 2.5 s (existing deadline). A coarse timeout is reported as `TimedOut`, never as "no
+  such photo".
+- **The collector is supervised:** it catches a failing query, lands a terminal state, and
+  re-subscribes after 250 ms. A query can no longer disable search for the session.
+- **A superseded request just stops.** `collectLatest` cancels the previous `run`; the cancellation
+  path rethrows without touching the visible state, because the new query already owns it. Nothing
+  is marked terminal for a query that was replaced.
+- **Transients expire.** `unavailableNow` drops a stale `Preparing` as soon as the encoder reports
+  ready, and `observeEncoderReady()` triggers one retry of the same query (edge-triggered, once per
+  query), so the user gets the visual results without retyping. (This half is unit-tested; the
+  installed build predates it.)
+- **The coverage ring is always determinate** (`progress = visualIndexed / total`). It reads as
+  progress and cannot animate without an end.
+- **The footer is the corpus, quietly:** with results on screen the line reads
+  "Searched 1,885 of 23,550 - indexing continues"; idle it reads "1,918 of 23,550 photos searchable".
+  `RuntimeBusy` no longer produces "Visual search is busy. Showing exact matches now" - that string is
+  gone.
+
+### Deliberately not done
+
+- `detect.obj` timing / the 31 s item: defect D1, another agent.
+- Ranker relevance (dark non-garment images passing the colour+garment band), OCR/attribute weights.
+- Storage width, document token budgets, `EmbeddingPrep` budgets.
+- A drain-throughput pass (~32 photos/min with batch=8 and 1.0 s invokes; the gap is claim/load
+  churn, not the invoke).
+
+Tests: `QueryPreemptionTest`, `PreemptedBatchTest` (`:core:ml`), plus updated
+`EmbeddingRoleSwitchTest`, `EmbeddingConfigTest`, `EmbeddingConfigOverrideTest`.

@@ -1,6 +1,7 @@
 package app.luma.core.ml.models
 
 import app.luma.core.ml.api.ResidencyLevel
+import com.google.ai.edge.litertlm.ActivationDataType
 import com.google.ai.edge.litertlm.Backend as LmBackend
 import com.google.ai.edge.litertlm.BackendType
 import com.google.ai.edge.litertlm.EmbeddingEngineConfig
@@ -34,19 +35,47 @@ class EmbeddingConfigTest {
             EmbeddingPrep.VISION_TOKENS_PER_IMAGE.toLong(),
             config.visionTokensPerImage!!.toLong(),
         )
-        assertNull(config.activationDataType)
+        // FLOAT16 is forbidden by the model card (activation range), so every accelerated engine
+        // must ask for FLOAT32 explicitly: `null` resolves to FLOAT16 on GPU.
+        assertEquals(ActivationDataType.FLOAT32, config.activationDataType)
         assertTrue(config.cacheDir!!.contains(EmbeddingPrep.marker()))
     }
 
     @Test
+    fun aCpuOnlyEngineKeepsTheModelDefaultDtype() {
+        val engines = FakeEngines()
+        val cpuOnly =
+            EmbeddingBackendResolver(
+                requested = { EmbeddingBackend.Cpu },
+                device =
+                    DeviceProfile(
+                        abi = "arm64-v8a",
+                        sdkInt = 37,
+                        socManufacturer = "Google",
+                        socModel = "Tensor G4",
+                        nativeLibraryDir = null,
+                        glEsVersion = 0x30002,
+                    ),
+                probe = LmModelProbe { ModelBackends(setOf(BackendType.CPU), setOf(BackendType.CPU)) },
+                runtimeNpuProbe = null,
+                log = {},
+            )
+        val slot = EmbeddingGemmaSlot(tinyPack(), cpuOnly, engines, portableArtifact = TINY)
+        slot.stepUp(ResidencyLevel.OnDisk)
+        slot.stepUp(ResidencyLevel.Mapped)
+        // The dtype only selects GPU activation buffers; a CPU engine keeps the model default.
+        assertNull(engines.configs.single().activationDataType)
+    }
+
+    @Test
     fun prepMarkerNamesBothBudgets() {
-        assertEquals("prep-v2-txt128-img70", EmbeddingPrep.marker())
+        assertEquals("prep-v2-txt256-img70", EmbeddingPrep.marker())
         assertNotEquals(EmbeddingPrep.marker(), EmbeddingPrep.marker(maxInputLength = 64))
         assertNotEquals(EmbeddingPrep.marker(), EmbeddingPrep.marker(visionTokensPerImage = 140))
     }
 
     @Test
-    fun rolesPinTheUnusedModalityToCpuWithoutSwitchingTheRuntime() {
+    fun bothRolesResolveToOneEngineShape() {
         val both =
             BackendPlan(
                 requested = EmbeddingBackend.Auto,
@@ -54,17 +83,17 @@ class EmbeddingConfigTest {
                 vision = ResolvedBackend.Gpu,
                 reason = "test",
             )
-        val index = both.pinnedTo(EmbeddingRole.Index)
-        assertEquals(ResolvedBackend.Cpu, index.text)
-        assertEquals(ResolvedBackend.Gpu, index.vision)
-        val query = both.pinnedTo(EmbeddingRole.Query)
-        assertEquals(ResolvedBackend.Gpu, query.text)
-        assertEquals(ResolvedBackend.Cpu, query.vision)
+        // Role pinning is the identity now: a text query encodes on the corpus producer's engine
+        // instead of building a `vision=Cpu` engine (a close + open on the search path).
+        assertEquals(both.shape, both.pinnedTo(EmbeddingRole.Index).shape)
+        assertEquals(both.shape, both.pinnedTo(EmbeddingRole.Query).shape)
         // The projection is a plan only: the resolver's live plan is untouched.
         assertEquals(ResolvedBackend.Gpu, both.text)
         assertEquals(ResolvedBackend.Gpu, both.vision)
         assertEquals(EmbeddingRole.Index, roleFor(vision = true))
         assertEquals(EmbeddingRole.Query, roleFor(vision = false))
+        // The *space* still follows the role: a query's text stage follows the active corpus.
+        assertEquals("gpu", both.spaceFor(EmbeddingRole.Query, vision = false, 256).backend)
     }
 
     @Test
@@ -152,7 +181,7 @@ class EmbeddingConfigTest {
             return object : EmbeddingEngineHandle {
                 override fun initialize() = Unit
 
-                override fun computeEmbedding(inputs: List<InputData>): FloatArray {
+                override fun computeEmbedding(input: InputData): FloatArray {
                     if (failFirstGpuInvoke && accelerated(config) && gpuInvokes++ == 0) {
                         throw IllegalStateException("GPU invoke failed")
                     }

@@ -215,9 +215,10 @@ public enum class SearchUnavailable {
     Preparing,
 
     /**
-     * The embedding runtime was busy (bulk indexing, a reload or a long image invoke) past the
-     * query deadline. Exact text/OCR/metadata results are still complete; visual refinement is
-     * simply absent for this list. This is transient, not a missing model or a first run.
+     * The embedding runtime was busy (a first load, a reload or a long invoke) past the query
+     * deadline. The query itself already searched everything that is embedded: this is a note about
+     * a refinement the query skipped, never a reason to say "only exact results". The coverage line
+     * keeps reporting how much was searched.
      */
     RuntimeBusy,
 
@@ -234,6 +235,13 @@ public enum class SearchUnavailable {
      * hides a real defect and tells the user to wait for something that will never finish.
      */
     RuntimeError,
+
+    /**
+     * The query itself did not finish inside its bound (a stalled runtime, a frozen process, a
+     * database that stopped answering). The surface stops waiting and shows what it has; this is the
+     * one reason that must never be dressed up as a spinner.
+     */
+    TimedOut,
 }
 
 public enum class SuggestionKind {

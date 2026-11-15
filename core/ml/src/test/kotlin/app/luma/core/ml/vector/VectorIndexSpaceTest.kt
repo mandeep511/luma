@@ -78,4 +78,77 @@ class VectorIndexSpaceTest {
         assertEquals(cpu, index.space())
         assertTrue(index.vectorOf(1L) != null)
     }
+
+    /**
+     * The pre-fix build relabelled the *active* root header to the migration target before aborting.
+     * The legacy CPU corpus owns that directory, so binding it repairs the header instead of
+     * pushing the corpus into an empty hashed directory.
+     */
+    @Test
+    fun aRelabelledRootIsRepairedForTheLegacyCpuSpaceWithoutLosingRows() {
+        val root = dir()
+        val spaces = VectorSpaceIndex(root, 256, log = {})
+        spaces.bind(cpu, cpu)
+        for (i in 1L..5L) spaces.append(listOf(i), row(i.toInt()), cpu)
+        spaces.flush()
+        spaces.close()
+        VectorIndex(root, 256)
+            .also {
+                it.recover(5)
+                it.declareSpace(gpu, force = true)
+            }
+            .close()
+
+        val reopened = VectorSpaceIndex(root, 256, log = {})
+        reopened.bind(cpu, null)
+        assertEquals("the CPU rows are still there", 5, reopened.size)
+        assertEquals(cpu, reopened.space())
+        assertTrue(reopened.activeVectorOf(3L) != null)
+        reopened.close()
+    }
+
+    /**
+     * The P0 regression, at the storage layer: beginning a migration and appending a target batch
+     * must leave the active corpus's rows, header and answers untouched; abandoning it must restore
+     * an index that still answers from the original rows.
+     */
+    @Test
+    fun anAbortedMigrationNeverTouchesTheActiveIndex() {
+        val root = dir()
+        val spaces = VectorSpaceIndex(root, 256, log = {})
+        spaces.bind(cpu, cpu)
+        for (i in 1L..40L) spaces.append(listOf(i), row((i % 250).toInt()), cpu)
+        spaces.flush()
+        val activeRows = spaces.size
+        assertEquals(40, activeRows)
+        val activeHeader = File(root, "space.marker").readText().trim()
+        assertEquals(cpu.marker(), activeHeader)
+        assertEquals(1L, spaces.search(row(1), app.luma.core.ml.api.Scope.All, 1).idAt(0))
+
+        // Begin a migration: the target writes to its own directory.
+        spaces.bind(cpu, gpu)
+        assertEquals("the active rows are still all there", activeRows, spaces.size)
+        assertEquals("nothing was written for the target yet", 0, spaces.writeSize)
+        spaces.append(listOf(1_000L), row(7), gpu)
+        spaces.flush()
+        assertEquals("a target batch is invisible to the active space", activeRows, spaces.size)
+        assertEquals(1, spaces.writeSize)
+        assertEquals("the active header was never relabelled", cpu.marker(), spaces.space()?.marker())
+        assertEquals(1L, spaces.search(row(1), app.luma.core.ml.api.Scope.All, 1).idAt(0))
+        assertNull("the target row is not an active row", spaces.activeVectorOf(1_000L))
+
+        // Abort before publication: the active index is exactly what it was.
+        spaces.bind(cpu, null)
+        assertEquals(activeRows, spaces.size)
+        assertEquals(cpu, spaces.space())
+        assertEquals(1L, spaces.search(row(1), app.luma.core.ml.api.Scope.All, 1).idAt(0))
+        spaces.close()
+
+        // A restart with a misleading ledger hint (0) still reports the written rows.
+        val reopened = VectorIndex(root, 256)
+        reopened.recover(0)
+        assertEquals(activeRows, reopened.size)
+        assertEquals(cpu, reopened.space())
+        assertTrue(reopened.vectorOf(1L) != null)
+    }
 }

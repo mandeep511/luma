@@ -90,8 +90,9 @@ class SpaceGateRollbackTest {
         gate.adopt(cpu)
         gate.beginMigration(gpu, "gpu-1")
         gate.recordProgress(3)
-        // While rebuilding, the old space is deliberately not searchable.
-        assertFalse(gate.allowsSemantic(cpu))
+        // While rebuilding, the *target* is never searchable but the active space still is: search
+        // answers from the complete old corpus for the whole drain (query encoder pinned to it).
+        assertTrue(gate.allowsSemantic(cpu))
         assertFalse(gate.allowsSemantic(gpu))
 
         val restored = requireNotNull(gate.cancel())

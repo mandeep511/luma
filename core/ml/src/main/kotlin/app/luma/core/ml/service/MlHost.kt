@@ -16,6 +16,7 @@ import app.luma.core.ml.models.DeviceProfile
 import app.luma.core.ml.models.EdgeTamSegmenter
 import app.luma.core.ml.models.EmbeddingBackend
 import app.luma.core.ml.models.EmbeddingBackendResolver
+import app.luma.core.ml.models.EmbeddingConfigOverride
 import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.EmbeddingPrep
 import app.luma.core.ml.models.EmbeddingRole
@@ -25,6 +26,7 @@ import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.models.ModelSlot
 import app.luma.core.ml.models.PpOcrDetectorSlot
 import app.luma.core.ml.models.PpOcrRecognizerSlot
+import app.luma.core.ml.models.ResolvedBackend
 import app.luma.core.ml.models.RfDetrNanoDetector
 import app.luma.core.ml.models.SlotHost
 import app.luma.core.ml.models.SlotIds
@@ -32,6 +34,9 @@ import app.luma.core.ml.models.TextPackSlot
 import app.luma.core.ml.models.YuNetFaceDetector
 import app.luma.core.ml.models.spaceFor
 import app.luma.core.ml.models.spaceVersionToken
+import com.google.ai.edge.litertlm.ActivationDataType
+import com.google.ai.edge.litertlm.ModelInfo
+import com.google.ai.edge.litertlm.Modality
 import app.luma.core.ml.pipeline.AndroidTaskExecutor
 import app.luma.core.ml.pipeline.BlobStore
 import app.luma.core.ml.pipeline.BulkOcrExecutor
@@ -87,7 +92,12 @@ class MlHost private constructor(private val context: Context) {
     private val dataDir = context.noBackupFilesDir
     private val flight = FlightRecorder(File(dataDir, "ml-flight.bin"))
     private val exits = ExitHistory(context).read(context.packageName + ":ml")
-    val semanticIndex = VectorIndex(File(dataDir, "vec/semantic-256"), dims = 256)
+    /**
+     * One index per vector space. The active corpus and a migration target live in separate files,
+     * so an aborted migration can never relabel or truncate the rows the catalog answers from.
+     */
+    val semanticIndex =
+        app.luma.core.ml.vector.VectorSpaceIndex(File(dataDir, "vec/semantic-256"), dims = 256)
     val faceIndex = VectorIndex(File(dataDir, "vec/face-512"), dims = 512)
     private val blobs = BlobStore(File(dataDir, "ml-blobs"))
     private val ocrResults = OcrResultStore(db)
@@ -117,7 +127,7 @@ class MlHost private constructor(private val context: Context) {
      */
     private val spaceGate =
         SpaceGate(spaceJournal) { message -> android.util.Log.i("LumaSpace", message) }.also {
-            it.adopt(EmbeddingPrep.space(backend = "cpu", dims = semanticIndex.dims))
+            it.adopt(EmbeddingPrep.adoptedCpuSpace(dims = semanticIndex.dims))
         }
 
     private val migration = MigrationProgress(spaceGate)
@@ -132,6 +142,18 @@ class MlHost private constructor(private val context: Context) {
             if (role == EmbeddingRole.Index) {
                 spaceGate.pause()
                 android.util.Log.w("LumaSpace", "index backend lost; space paused", cause)
+            }
+        }
+        // A query vector is only rankable inside the space that produced it, so the query role's
+        // text encoder follows the active space's backend: cpu while the cpu corpus is active, gpu
+        // only after a gpu space is published. This is what keeps search correct (and answering)
+        // during a rebuild instead of mixing spaces or going dark.
+        embedding.querySpaceBackend = {
+            when (spaceGate.record()?.active?.backend?.lowercase()) {
+                "gpu" -> ResolvedBackend.Gpu
+                "npu" -> ResolvedBackend.Npu
+                "cpu" -> ResolvedBackend.Cpu
+                else -> null
             }
         }
     }
@@ -278,48 +300,52 @@ class MlHost private constructor(private val context: Context) {
     }
 
     /**
-     * Put the mmap index header in the space the ledger is writing, and (re)arm a migration that was
-     * interrupted. Runs off the main thread; call after [MlRuntime.start] so seeded rows have loops.
+     * Bind the semantic index to the record's active and write spaces, and (re)arm a migration that
+     * was interrupted. Runs off the main thread; call after [MlRuntime.start] so seeded rows have
+     * loops.
      *
-     * The record is the publication boundary. A header that disagrees with it can only be a crash
-     * between two writes (or a rollback), and the uncommitted WAL is disposable — the catalog holds
-     * the searchable vectors.
+     * The record is the publication boundary. Each space owns its own index directory, so binding
+     * can never relabel or truncate another space's corpus: the worst a crash between two writes can
+     * leave is an unreferenced target directory.
      */
     private suspend fun resumeSpace() {
         val record = spaceGate.record() ?: return
         // A migration that crashed before its first durable target batch leaves nothing to fall
         // back *to* if we keep it rebuilding: restore the old space so search keeps working, and
         // drop the target-key queue by re-seeding the restored key.
-        if (record.state == SpaceState.Rebuilding && record.completedBatches == 0L) {
-            val restored = spaceGate.rollbackUnstartedMigration() ?: return
-            android.util.Log.i(
-                "LumaSpace",
-                "abandoned unstarted migration id=${record.migrationId}; " +
-                    "restored active=${restored.active.marker()}",
-            )
-            semanticIndex.declareSpace(restored.active, force = true)
-            runtime.rebuildDag()
-            ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
-            runtime.notifyWorkQueued()
-            return
-        }
-        val writing = record.writeSpace
-        val header = semanticIndex.space()
-        if (header == null) {
-            semanticIndex.declareSpace(writing)
-        } else if (header != writing) {
+        val effective =
+            if (record.state == SpaceState.Rebuilding && record.completedBatches == 0L) {
+                val restored = spaceGate.rollbackUnstartedMigration() ?: record
+                android.util.Log.i(
+                    "LumaSpace",
+                    "abandoned unstarted migration id=${record.migrationId}; " +
+                        "restored active=${restored.active.marker()}",
+                )
+                restored
+            } else {
+                record
+            }
+        semanticIndex.bind(effective.active, effective.writeSpace)
+        // A rollback changed the write space the DAG was built with at start(); rebuild so every
+        // queued key matches the restored active space.
+        if (effective !== record) runtime.rebuildDag()
+        val active = semanticIndex.space()
+        if (active != null && active != effective.active) {
+            // bind() only reuses a directory whose header matches the requested space, so this
+            // means the record's active space has no index files yet (a fresh build). Roots below
+            // refill it; the catalog keeps answering from its own copy in the meantime.
             android.util.Log.w(
                 "LumaSpace",
-                "index header ${header.marker()} != write space ${writing.marker()}; " +
-                    "re-tagging (state=${record.state})",
+                "active index header ${active.marker()} != record " +
+                    "${effective.active.marker()}; active rows=${semanticIndex.size}",
             )
-            semanticIndex.declareSpace(writing, force = true)
         }
-        if (record.state != SpaceState.Active) {
+        if (effective.state != SpaceState.Active) {
             android.util.Log.i(
                 "LumaSpace",
-                "resuming space state=${record.state} write=${writing.marker()} " +
-                    "batches=${record.completedBatches}",
+                "resuming space state=${effective.state} " +
+                    "active=${effective.active.marker()} write=${effective.writeSpace.marker()} " +
+                    "batches=${effective.completedBatches}",
             )
             // Re-arm the roots under the (possibly new) key; `seed` is idempotent, so replaying a
             // resumed drain re-queues nothing that is already done.
@@ -344,8 +370,8 @@ class MlHost private constructor(private val context: Context) {
             embeddingBackends.prefetch(
                 if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
             )
-            // WAL recovery: truncate vectors past the last committed seq (section 1.6).
-            semanticIndex.recover((ledger.maxPayloadRef(AnalysisDag.EMBED_IMAGE) + 1).toInt())
+            // WAL recovery: truncate vectors past the last committed seq (section 1.6). The semantic
+            // index binds to the record's spaces in [resumeSpace]; the face index has no spaces.
             faceIndex.recover((ledger.maxPayloadRef(AnalysisDag.EMBED_FACES) + 1).toInt())
             // Crash attribution: what was in flight when a native crash killed us.
             flight.previous?.let { (fp, node) ->
@@ -356,7 +382,61 @@ class MlHost private constructor(private val context: Context) {
             resumeSpace()
             monitor.start(scope) { true }
             ready.complete(Unit)
+            startAutomaticSpaceAdoption()
         }
+    }
+
+    /**
+     * Adopt an accelerated vector space without any debug action.
+     *
+     * The rule: once the runtime is up and the durable record says a complete **CPU** corpus is
+     * active, and this process can actually produce a non-CPU index space, start the rebuild into
+     * it — but only while the device would also accept bulk work (charge/battery/thermal gates).
+     * Otherwise do nothing and re-check later; a hot or unplugged phone must not start a drain.
+     *
+     * This never *adopts* an unvalidated accelerator space: it begins a rebuild whose first
+     * successful batch is the validation, and a shape that cannot open falls back to CPU (which
+     * makes the producible space `cpu` again, so nothing is started). Search keeps answering from
+     * the still-active CPU space for the whole rebuild.
+     */
+    private fun startAutomaticSpaceAdoption() {
+        scope.launch(Dispatchers.IO) {
+            ready.await()
+            while (true) {
+                runCatching { maybeAdoptAcceleratedSpace() }
+                    .onFailure { android.util.Log.w("LumaSpace", "auto adoption failed", it) }
+                kotlinx.coroutines.delay(AUTO_ADOPT_POLL_MILLIS)
+            }
+        }
+    }
+
+    private suspend fun maybeAdoptAcceleratedSpace() {
+        val current = spaceGate.record() ?: return
+        // An accelerator-backed migration that stopped because the engine went away resumes here,
+        // on the same eligibility gates as a fresh start: no relaunch, no fixed retry of a drain.
+        if (current.state == SpaceState.Paused) {
+            maybeResumeSpace()
+            return
+        }
+        // A rebuild is already the adopted state; nothing to start.
+        if (current.state != SpaceState.Active) return
+        if (!current.active.backend.equals("cpu", ignoreCase = true)) return
+        val semantic = ModelCatalog.Semantic
+        val file = (if (packs.isVerified(semantic)) packs.fileFor(semantic) else null) ?: return
+        embeddingBackends.invalidate()
+        val plan = embeddingBackends.resolve(file)
+        val target = plan.spaceFor(EmbeddingRole.Index, vision = true, semanticIndex.dims)
+        if (target.backend.equals("cpu", ignoreCase = true)) {
+            // The accelerator did not resolve (or could not open): stay on the CPU corpus.
+            return
+        }
+        if (!runtime.bulkEligibleNow()) return
+        android.util.Log.i(
+            "LumaSpace",
+            "auto adoption begin from=${current.active.marker()} to=${target.marker()} " +
+                "(${plan.reason})",
+        )
+        startSpaceMigration(target.backend)
     }
 
     /** WAL is not a publication boundary: only current completed ledger rows certify results. */
@@ -623,6 +703,11 @@ class MlHost private constructor(private val context: Context) {
      * - `app.luma.debug.SET_EMBEDDING_BACKEND` with a `backend` extra (`cpu`/`gpu`/`auto`/`npu`):
      *   write the `embedding_backend` preference that had a reader and no writer. It applies to the
      *   next engine open, so restart `:ml` to switch the live session.
+     * - `app.luma.debug.EMBEDDING_ENGINE_CONFIG` with `text`/`vision` (`cpu`/`gpu`/`npu`) and
+     *   `dtype` (`default`/`float32`/`float16`/`int8`/`int16`) extras, or `reset=true`: override the
+     *   *shape* of the next engine open without a rebuild. It applies on top of role pinning, the
+     *   live engine reopens on the next invoke, and the prep marker (compiled-cache key and vector
+     *   space identity) gains a `#dbg-…` tag so shapes can never share a corpus. Debug only.
      */
     private fun registerDebugHooks() {
         val flags = context.applicationInfo?.flags ?: 0
@@ -662,6 +747,76 @@ class MlHost private constructor(private val context: Context) {
                         }
                         ACTION_DEBUG_GOVERNOR -> {
                             scope.launch(Dispatchers.Default) { logGovernorState("on demand") }
+                        }
+                        ACTION_DEBUG_VISION_BUDGET -> {
+                            // What the container itself declares about the vision budget. One
+                            // signature means `visionTokensPerImage` only trims the text prefix; a
+                            // list means the budget also selects a different vision graph.
+                            scope.launch(Dispatchers.IO) {
+                                val semantic = ModelCatalog.Semantic
+                                val file =
+                                    if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
+                                if (file == null) {
+                                    android.util.Log.w("LumaIndex", "vision budget: model missing")
+                                    return@launch
+                                }
+                                runCatching {
+                                        val info = ModelInfo.from(file.absolutePath)
+                                        try {
+                                            android.util.Log.i(
+                                                "LumaIndex",
+                                                "vision budget maxVisionTokens=" +
+                                                    "${info.maxVisionTokenBudget()} " +
+                                                    "sigs=" +
+                                                    (info.visionSignatureSelection()?.toList()
+                                                        ?: "null") +
+                                                    " maxContext=${info.maxContextTokens()} " +
+                                                    "dynamic=${info.isDynamicContext()} " +
+                                                    "textSigs=" +
+                                                    info.supportedBackends(Modality.TEXT),
+                                            )
+                                        } finally {
+                                            info.close()
+                                        }
+                                    }
+                                    .onFailure {
+                                        android.util.Log.e(
+                                            "LumaIndex",
+                                            "vision budget probe failed",
+                                            it,
+                                        )
+                                    }
+                            }
+                        }
+                        ACTION_DEBUG_ENGINE_CONFIG -> {
+                            // Debug engine shape for the four-way comparison: role pinning stays,
+                            // this projects the pinned stage and the activation dtype on top. The
+                            // live engine reopens on the next invoke and the prep marker (cache +
+                            // space identity) changes with the shape.
+                            if (intent.getBooleanExtra("reset", false)) {
+                                val st = EmbeddingConfigOverride.clear()
+                                embeddingBackends.invalidate()
+                                android.util.Log.i(
+                                    "LumaBackend",
+                                    "engine override cleared gen=${st.generation} " +
+                                        "prep=${EmbeddingPrep.marker()}",
+                                )
+                            } else {
+                                val text = resolveBackendExtra(intent, "text")
+                                val vision = resolveBackendExtra(intent, "vision")
+                                val dtype = resolveDtypeExtra(intent)
+                                val threads =
+                                    intent.getIntExtra("threads", 0).takeIf { it > 0 }
+                                val st =
+                                    EmbeddingConfigOverride.set(text, vision, dtype, threads)
+                                embeddingBackends.invalidate()
+                                android.util.Log.i(
+                                    "LumaBackend",
+                                    "engine override text=${st.text} vision=${st.vision} " +
+                                        "dtype=${st.activationDataType} threads=${st.cpuThreads} " +
+                                        "gen=${st.generation} prep=${EmbeddingPrep.marker()}",
+                                )
+                            }
                         }
                         ACTION_DEBUG_BACKEND -> {
                             val raw = intent.getStringExtra("backend") ?: return
@@ -722,6 +877,8 @@ class MlHost private constructor(private val context: Context) {
                 addAction(ACTION_DEBUG_OVERRUN)
                 addAction(ACTION_DEBUG_GOVERNOR)
                 addAction(ACTION_DEBUG_CPU_STAGES)
+                addAction(ACTION_DEBUG_ENGINE_CONFIG)
+                addAction(ACTION_DEBUG_VISION_BUDGET)
                 addAction(ACTION_SPACE_MIGRATE)
                 addAction(ACTION_SPACE_COMPLETE)
                 addAction(ACTION_SPACE_UNDO)
@@ -736,6 +893,24 @@ class MlHost private constructor(private val context: Context) {
     }
 
     private fun fmt(value: Float): String = String.format(java.util.Locale.US, "%.4f", value)
+
+    /** `text`/`vision` extra for the engine-shape override; null when absent or unknown. */
+    private fun resolveBackendExtra(intent: Intent, key: String): ResolvedBackend? {
+        val raw = intent.getStringExtra(key) ?: return null
+        val value = ResolvedBackend.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        if (value == null) android.util.Log.w("LumaBackend", "engine override: unknown $key=$raw")
+        return value
+    }
+
+    /** `dtype` extra (`float32`/`float16`/`int8`/`int16`/`default`); null keeps the model default. */
+    private fun resolveDtypeExtra(intent: Intent): ActivationDataType? {
+        val raw = intent.getStringExtra("dtype") ?: return null
+        if (raw.equals("default", ignoreCase = true) || raw.isBlank()) return null
+        val value =
+            ActivationDataType.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        if (value == null) android.util.Log.w("LumaBackend", "engine override: unknown dtype=$raw")
+        return value
+    }
 
     // ---------------------------------------------------------------- space migration (debug)
 
@@ -776,8 +951,9 @@ class MlHost private constructor(private val context: Context) {
         val id = "$target-${System.currentTimeMillis()}"
         val record = spaceGate.beginMigration(space, id, totalBatches = 0)
         android.util.Log.i("LumaSpace", "migration begin id=$id target=${space.marker()}")
-        // Only after the record is durable: the header may be re-tagged.
-        semanticIndex.declareSpace(record.writeSpace, force = true)
+        // Only after the record is durable: bind the target's OWN index directory. The active
+        // corpus keeps its files, its header and every row.
+        semanticIndex.bind(record.active, record.writeSpace)
         runtime.rebuildDag()
         // The node key changed, so the whole corpus needs root rows under the new key. The ledger
         // does that itself, in asset order, in bounded pages: the drain is resumable even if no
@@ -800,6 +976,9 @@ class MlHost private constructor(private val context: Context) {
             return
         }
         val after = spaceGate.complete() ?: return
+        // The target directory becomes the active one; the old space's files stay as rollback
+        // insurance until the explicit drop.
+        semanticIndex.bind(after.active, after.writeSpace)
         runtime.rebuildDag()
         val seeded = ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
         runtime.notifyWorkQueued()
@@ -815,7 +994,7 @@ class MlHost private constructor(private val context: Context) {
         ready.await()
         val before = spaceGate.record() ?: return
         val after = spaceGate.cancel() ?: return
-        semanticIndex.declareSpace(after.active, force = true)
+        semanticIndex.bind(after.active, after.writeSpace)
         runtime.rebuildDag()
         // Re-seed the restored key: every row that the migration re-keyed is written back to the
         // old identity, so no queued target row can ever be produced (or committed) in the old
@@ -848,7 +1027,7 @@ class MlHost private constructor(private val context: Context) {
         }
         val resumed = spaceGate.resume() ?: return
         android.util.Log.i("LumaSpace", "resumed state=${resumed.state} write=${resumed.writeSpace.marker()}")
-        semanticIndex.declareSpace(resumed.writeSpace, force = true)
+        semanticIndex.bind(resumed.active, resumed.writeSpace)
         runtime.rebuildDag()
         ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
         ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
@@ -863,6 +1042,8 @@ class MlHost private constructor(private val context: Context) {
                 "target=${record?.target?.marker()} " +
                 "batches=${record?.completedBatches}/${record?.totalBatches} " +
                 "indexHeader=${semanticIndex.space()?.marker()} rows=${semanticIndex.size} " +
+                "writeHeader=${semanticIndex.writeSpace()?.marker()} " +
+                "writeRows=${semanticIndex.writeSize} " +
                 "store=${spaceGate.writeSpace()?.let(VectorSpaceStore::id)}",
         )
     }
@@ -887,6 +1068,18 @@ class MlHost private constructor(private val context: Context) {
 
         /** `app.luma.debug.CPU_STAGES` with `boolean enabled`: CPU stage trace on/off. */
         private const val ACTION_DEBUG_CPU_STAGES = "app.luma.debug.CPU_STAGES"
+
+        /**
+         * `app.luma.debug.EMBEDDING_ENGINE_CONFIG` with `text`/`vision` (`cpu`/`gpu`/`npu`) and
+         * `dtype` (`default`/`float32`/`float16`) extras, or `reset=true`: debug engine shape.
+         */
+        private const val ACTION_DEBUG_ENGINE_CONFIG = "app.luma.debug.EMBEDDING_ENGINE_CONFIG"
+
+        /** `app.luma.debug.VISION_BUDGET`: log the container's declared vision budget/signatures. */
+        private const val ACTION_DEBUG_VISION_BUDGET = "app.luma.debug.VISION_BUDGET"
+
+        /** How often automatic space adoption re-checks the charge/thermal gates. */
+        private const val AUTO_ADOPT_POLL_MILLIS = 60_000L
 
         private const val OBJECT_PAGE = 32
         private const val MAX_OBJECT_BOXES = 300

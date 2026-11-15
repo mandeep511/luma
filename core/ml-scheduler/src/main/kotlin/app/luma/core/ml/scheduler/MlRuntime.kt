@@ -454,6 +454,17 @@ public class MlRuntime(
     /** Debug/diagnostics: one line of governor decision state, read on the Conductor thread. */
     public suspend fun governorState(): String = onConductor { governor.describe(clock.nanos()) }
 
+    /**
+     * True when the governor would admit C3 bulk right now: charge/battery/thermal gates pass and
+     * the thermal duty cycle has not collapsed to zero. Automatic space adoption asks this before
+     * starting a drain, so a hot or unplugged device is left alone and re-checked later.
+     */
+    public suspend fun bulkEligibleNow(): Boolean =
+        onConductor {
+            val now = clock.nanos()
+            governor.bulkWaitReason(now) == null && governor.dutyCycle() > 0f
+        }
+
     /** Remaining bulk items across streams (fingerprinting included). */
     public suspend fun bulkRemaining(): Int {
         var n = ledger.unfingerprintedCount()

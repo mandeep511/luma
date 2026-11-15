@@ -110,7 +110,7 @@ private fun ThinkingStatus(controller: SearchController, formatter: NumberFormat
 private fun CoverageStatus(controller: SearchController, formatter: NumberFormat) {
     val line by
         remember(controller) {
-            derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailable) }
+            derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailableNow) }
         }
     // The ring's category changes rarely; read it alone so a count tick never recomposes the row.
     val preparing by
@@ -138,31 +138,51 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
             }
         }
     val known by remember(controller) { derivedStateOf { line != CoverageLine.Unknown } }
+    // True once a query produced results: the coverage sentence becomes a quiet footer about how
+    // much of the library that query actually searched, instead of a claim about the corpus.
+    val searched by remember(controller) { derivedStateOf { controller.hits.isNotEmpty() } }
+    // The real, durable fraction behind every line. Read alone so a tick invalidates the ring draw,
+    // never the row's text.
+    val coverageFraction by
+        remember(controller) {
+            derivedStateOf {
+                val c = controller.coverage
+                if (c.total <= 0) 0f else (c.visualIndexed.toFloat() / c.total).coerceIn(0f, 1f)
+            }
+        }
     if (!known) return
     val learning = stringResource(R.string.search_coverage_learning)
+    val searchedCopy = stringResource(R.string.search_coverage_searched)
     val done = stringResource(R.string.search_coverage_done)
     val queued = stringResource(R.string.search_coverage_queued)
     val off = stringResource(R.string.search_coverage_off)
     val missing = stringResource(R.string.search_coverage_model_missing)
     val unsupported = stringResource(R.string.search_coverage_unsupported)
-    val busy = stringResource(R.string.search_coverage_busy)
+    val indexingContinues = stringResource(R.string.search_coverage_indexing_continues)
+    val timedOut = stringResource(R.string.search_coverage_timed_out)
     val failed = stringResource(R.string.search_coverage_runtime_failed)
     val preparingLabel = stringResource(R.string.search_coverage_preparing)
     val rebuildingLabel = stringResource(R.string.search_coverage_rebuilding)
     CoverageStatusRow(
         state = state,
-        indeterminate = preparing || rebuilding,
         fraction = {
             when (val l = line) {
                 is CoverageLine.Learning -> l.fraction
                 is CoverageLine.Done -> 1f
-                else -> 0f
+                // A preparing/unavailable line shows the durable coverage fraction, so there is no
+                // animation anywhere in this slot that can run without an end.
+                else -> coverageFraction
             }
         },
         label = {
             when (val l = line) {
                 is CoverageLine.Learning ->
-                    learning.format(formatter.format(l.searchable), formatter.format(l.total))
+                    if (searched) {
+                        searchedCopy.format(
+                            formatter.format(l.searchable),
+                            formatter.format(l.total),
+                        )
+                    } else learning.format(formatter.format(l.searchable), formatter.format(l.total))
                 is CoverageLine.Done -> done.format(formatter.format(l.total))
                 is CoverageLine.Queued -> queued.format(formatter.format(l.queued))
                 is CoverageLine.DescribeUnavailable ->
@@ -171,9 +191,12 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
                         SearchUnavailable.DeviceUnsupported -> unsupported
                         SearchUnavailable.IndexNotStarted -> off
                         SearchUnavailable.Preparing -> preparingLabel
-                        SearchUnavailable.RuntimeBusy -> busy
+                        // Contention never suppresses the line any more (CoverageLine.of ignores
+                        // it); if it is ever surfaced, it is a quiet note, not "only exact results".
+                        SearchUnavailable.RuntimeBusy -> indexingContinues
                         SearchUnavailable.Rebuilding -> rebuildingLabel
                         SearchUnavailable.RuntimeError -> failed
+                        SearchUnavailable.TimedOut -> timedOut
                     }
                 CoverageLine.Unknown -> ""
             }
@@ -188,11 +211,13 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
  * status row is single-line, and at default font scale the unavailable copy lost the half that says
  * what still works ("Dates, pl…", emulator 12 November 2026). The row grows; the 48dp minimum keeps
  * the short states exactly as they were.
+ *
+ * The ring is always determinate: this slot may never host an animation with no end (an
+ * indeterminate ring in a stuck "preparing" state is a spinner that never stops).
  */
 @Composable
 private fun CoverageStatusRow(
     state: LumaIndexingState,
-    indeterminate: Boolean,
     fraction: () -> Float,
     label: () -> String,
     onCoverage: () -> Unit,
@@ -213,20 +238,12 @@ private fun CoverageStatusRow(
             LumaIndexingState.Unavailable ->
                 LumaIcon(LumaIcons.Alert, null, tint = colors.contentSecondary, size = 18.dp)
             LumaIndexingState.Running ->
-                if (indeterminate)
-                    LumaProgressRing(
-                        progress = null,
-                        size = 18.dp,
-                        color = colors.success,
-                        trackColor = colors.divider,
-                    )
-                else
-                    LumaProgressRing(
-                        progress = fraction,
-                        size = 18.dp,
-                        color = colors.success,
-                        trackColor = colors.divider,
-                    )
+                LumaProgressRing(
+                    progress = fraction,
+                    size = 18.dp,
+                    color = colors.success,
+                    trackColor = colors.divider,
+                )
         }
         Spacer(Modifier.width(10.dp))
         LumaText(

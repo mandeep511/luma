@@ -73,11 +73,17 @@ class SpaceRollbackTest {
                 assertEquals(1L, gate.record()!!.completedBatches)
                 assertEquals(rowsBefore + 1, rows(c))
 
-                // While rebuilding the semantic phase is refused, never served from either space.
+                // While rebuilding, search keeps answering from the ACTIVE (cpu) space; the target
+                // batch is never ranked. This is the "search never goes dark" contract.
                 val (duringHits, duringReason) =
                     engine.semanticHits(engine.plan(SearchQuery(text = "x")), coarse = false)
-                assertTrue(duringHits.isEmpty())
-                assertEquals(SearchUnavailable.Rebuilding, duringReason)
+                assertTrue("semantic answers during a rebuild", duringHits.isNotEmpty())
+                assertNull("a rebuild is not 'unavailable'", duringReason)
+                assertEquals(
+                    "the answer comes from the active space, not the target",
+                    listOf(1L),
+                    duringHits.map { it.mediaId.value },
+                )
 
                 // Undo: no vector write, the same rows, the same corpus, searchable again.
                 val seqBeforeUndo = c.db.searchDao().maxSeq()
@@ -243,9 +249,10 @@ class SpaceRollbackTest {
             )
         }
 
+        // Mirrors CoreMlGateway: only an unreadable/absent record refuses a query. A rebuild keeps
+        // answering from the active space, so the gate is about readability, not state.
         override suspend fun embedText(text: String, supersede: String?): Embedding =
-            if (semanticSpace().state != SemanticSpaceState.Active)
-                Embedding.Unavailable(SearchUnavailable.Rebuilding)
+            if (!semanticSpace().readable) Embedding.Unavailable(SearchUnavailable.Rebuilding)
             else Embedding.Ok(vector, ImageVectorPage.MODEL)
     }
 }

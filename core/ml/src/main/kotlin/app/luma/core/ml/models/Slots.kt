@@ -6,6 +6,7 @@ import app.luma.core.ml.models.backend.OnnxRunner
 import app.luma.core.ml.models.backend.Tensor
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.ModelId
+import com.google.ai.edge.litertlm.ActivationDataType
 import com.google.ai.edge.litertlm.EmbeddingEngineConfig
 import com.google.ai.edge.litertlm.InputData
 import java.io.File
@@ -103,8 +104,45 @@ internal constructor(
      */
     @Volatile private var role: EmbeddingRole = EmbeddingRole.Index
 
+    /** One engine, one mutex, query priority at item boundaries. */
+    private val priority = EmbeddingPriority()
+
+    /**
+     * The shape the live engine was opened with; null while closed. Two roles that resolve to the
+     * same shape (which is the production configuration) share one engine instead of parking it.
+     */
+    @Volatile private var openShape: EngineShape? = null
+
     /** The role the live engine was opened with; null while closed. */
     @Volatile private var openRole: EmbeddingRole? = null
+
+    /**
+     * Backend the *active* corpus was produced with (from the space journal). A query vector is only
+     * rankable inside the space that produced it, so the query role's text encoder follows the
+     * active space: `cpu` while the CPU corpus is still active, `gpu` only after a GPU space is
+     * published. Without this, a rebuild into a GPU space would tag CPU-produced query vectors with
+     * a GPU identity, or refuse every query for the length of the drain.
+     */
+    @Volatile
+    internal var querySpaceBackend: (() -> ResolvedBackend?)? = null
+        set(value) {
+            field = value
+            // One publication point: the executor computes the promised query space from the same
+            // provider, so "what we promise" and "what we produce" cannot disagree.
+            QuerySpaceBackend.current = value
+        }
+
+    /** Role pinning + debug override + the active-space rule for queries. */
+    private fun planFor(roleToOpen: EmbeddingRole): BackendPlan {
+        val pinned = backends.resolve(file()).effectiveFor(roleToOpen)
+        if (roleToOpen != EmbeddingRole.Query) return pinned
+        val active = querySpaceBackend?.invoke() ?: return pinned
+        if (active == pinned.text) return pinned
+        return pinned.copy(
+            text = active,
+            reason = pinned.reason + "; query follows active space text=${active.name.lowercase()}",
+        )
+    }
 
     /**
      * The backend a batch was supposed to use went away (invoke watchdog, init failure, fallback).
@@ -123,6 +161,12 @@ internal constructor(
 
     /** The first image invoke also pays vision-graph and shader setup. */
     private var firstVisionInvoke = true
+
+    /** The first text invoke on a fresh engine, when the debug override put text on an accelerator. */
+    private var firstTextInvoke = true
+
+    /** Engine-shape generation the live engine was opened with (debug override staleness check). */
+    private var openGeneration = -1
 
     /**
      * A reopen failed after the old engine was closed (CPU fallback, watchdog recovery). The next
@@ -149,11 +193,12 @@ internal constructor(
             closeEngine()
             releasePending = false
             needsRecovery = false
-            val plan = backends.resolve(file()).pinnedTo(role)
+            val plan = planFor(role)
             android.util.Log.i(
                 "LumaIndex",
                 "EmbeddingGemma.open role=$role text=${plan.text} vision=${plan.vision} " +
-                    "(${plan.reason})",
+                    "dtype=${EmbeddingConfigOverride.activationDataType()?.name ?: "default"} " +
+                    "prep=${EmbeddingPrep.marker()} (${plan.reason})",
             )
             engine =
                 runCatching { openEngine(plan) }
@@ -167,9 +212,13 @@ internal constructor(
                         )
                         backends.noteFallback(error)
                         onAcceleratorLost?.invoke(role, error)
-                        openEngine(backends.plan.pinnedTo(role))
-                    }.also { openRole = role }
+                        openEngine(planFor(role))
+                    }.also {
+                        openRole = role
+                        openGeneration = EmbeddingConfigOverride.state().generation
+                    }
             firstVisionInvoke = true
+            firstTextInvoke = true
         }
     }
 
@@ -177,9 +226,13 @@ internal constructor(
         // Compiled-artifact cache: LiteRT-LM reuses prepared kernels/weights across loads. A
         // missing directory fails engine creation, so create it first. It is output-neutral.
         // The prep marker is part of the path so a token-budget change can never reuse a compiled
-        // signature prepared for the old budget.
-        val cacheDir =
-            File(file().parentFile, "lm-cache/${EmbeddingPrep.marker()}").apply { mkdirs() }
+        // signature prepared for the old budget; the dtype tag does the same for FP32 (a kernel
+        // compiled for FP16 must never serve an FP32 activation request).
+        val cached =
+            EmbeddingPrep.marker() +
+                (if (plan.text != ResolvedBackend.Cpu || plan.vision != ResolvedBackend.Cpu) "-f32"
+                else "")
+        val cacheDir = File(file().parentFile, "lm-cache/$cached").apply { mkdirs() }
         val config =
             EmbeddingEngineConfig(
                 modelPath = file().absolutePath,
@@ -188,10 +241,20 @@ internal constructor(
                 cacheDir = cacheDir.absolutePath,
                 maxInputLength = EmbeddingPrep.MAX_INPUT_LENGTH,
                 visionTokensPerImage = EmbeddingPrep.VISION_TOKENS_PER_IMAGE,
-                // Production keeps the model default activation dtype. FLOAT32 is diagnostic only:
-                // the retired cosine-parity gate forced it, and it costs ~1.5 GiB extra open-time
-                // transient on this model.
-                activationDataType = null,
+                // FLOAT32 on every accelerated engine. EmbeddingGemma 2's model card is explicit:
+                // "Run inference in bfloat16 or float32. Do not use float16. EmbeddingGemma 2's
+                // activation range exceeds the dynamic range of float16. In float16 the model
+                // returns NaN or silently degraded embeddings rather than raising an error."
+                // `null` resolves to FLOAT16 on GPU (LiteRT-LM 0.19.1, embedding_engine_settings.cc),
+                // so keeping null was a silent corpus-poisoning bug: fp16 recall@5 against the CPU
+                // space measured 0.950 vs 0.975 at fp32. The Kotlin API has no bfloat16, so FLOAT32
+                // is the only correct accelerated dtype. A pure-CPU engine keeps the model default
+                // (the dtype only selects GPU activation buffers).
+                activationDataType =
+                    EmbeddingConfigOverride.activationDataType()
+                        ?: if (plan.text != ResolvedBackend.Cpu || plan.vision != ResolvedBackend.Cpu)
+                            ActivationDataType.FLOAT32
+                        else null,
             )
         val e = engines.create(config)
         try {
@@ -200,6 +263,12 @@ internal constructor(
             runCatching { e.close() }
             throw t
         }
+        // One engine is open: record the shape it was built for (a later debug-override change
+        // makes this stale and forces a reopen) and re-arm the first-invoke allowances.
+        openShape = plan.shape
+        openGeneration = EmbeddingConfigOverride.state().generation
+        firstVisionInvoke = true
+        firstTextInvoke = true
         return e
     }
 
@@ -207,6 +276,7 @@ internal constructor(
         runCatching { engine?.close() }
         engine = null
         openRole = null
+        openShape = null
     }
 
     override fun release() {
@@ -229,9 +299,13 @@ internal constructor(
 
     override fun warmUp() {
         android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp begin")
-        // warmUp() -> embedText() carries the same CPU fallback as inference; a CPU failure is a
-        // genuine model failure and propagates to the runtime's per-batch failure handling.
-        embedText(QUERY_PREFIX + " warm up")
+        // warmUp() carries the same CPU fallback as inference; a CPU failure is a genuine model
+        // failure and propagates to the runtime's per-batch failure handling. It runs on the bulk
+        // side of the mutex on purpose: a residency warm-up must never fail because a query won
+        // the engine for 200 ms (that would turn a healthy climb into a "not prepared" checkpoint).
+        priority.bulk {
+            computeLocked(InputData.Text(QUERY_PREFIX + " warm up"), EmbeddingRole.Query, false)
+        }
         android.util.Log.i("LumaIndex", "EmbeddingGemma.warmUp done")
     }
 
@@ -243,16 +317,75 @@ internal constructor(
         this.role = role
     }
 
+    /** A query is waiting: the bulk item loop yields the engine at its next item boundary. */
+    override fun queryWaiting(): Boolean = priority.preemptRequested
+
     override fun embedText(text: String, role: EmbeddingRole): FloatArray =
         compute(InputData.Text(text), role, vision = false)
 
     override fun embedImage(encoded: ByteArray, role: EmbeddingRole): FloatArray =
         compute(InputData.Image(encoded), role, vision = true)
 
+    /**
+     * The one way in. A query announces itself, takes the engine at a fair turn and is served
+     * inside a bounded wait; the corpus producer runs one item under the same mutex. No role
+     * switch, no second engine, no engine closed under a query.
+     */
     private fun compute(input: InputData, request: EmbeddingRole, vision: Boolean): FloatArray =
-        synchronized(lock) { computeLocked(input, request, vision) }
+        if (request == EmbeddingRole.Query) computeQuery(input, request, vision)
+        else priority.bulk { computeLocked(input, request, vision) }
+
+    /**
+     * A query must never hold the result surface hostage: if an indexing invoke does not finish
+     * inside [QUERY_ENGINE_WAIT_MILLIS], this gives up and the caller answers from whatever is
+     * already embedded. The invoke itself is never cancelled (closing an engine with a native call
+     * in flight can kill the process), so the wait bound is what makes the guarantee real.
+     */
+    private fun computeQuery(
+        input: InputData,
+        request: EmbeddingRole,
+        vision: Boolean,
+    ): FloatArray {
+        val openedNow = engine == null
+        val started = System.nanoTime()
+        val value =
+            priority.query(QUERY_ENGINE_WAIT_MILLIS) {
+                if (engine == null) {
+                    // The residency is opening the engine (or a fallback is reopening it) on
+                    // another thread: wait for that open instead of starting a competing one.
+                    android.util.Log.i(
+                        "LumaIndex",
+                        "EmbeddingGemma.query waits for the engine open (no second engine)",
+                    )
+                }
+                computeLocked(input, request, vision)
+            }
+            ?: throw EmbeddingQueryBusy(
+                "engine held by indexing for more than ${QUERY_ENGINE_WAIT_MILLIS}ms"
+            )
+        val total = (System.nanoTime() - started) / 1_000_000
+        val waited = priority.lastQueryWaitNanos / 1_000_000
+        if (priority.lastQueryPreemptedIndexing) {
+            android.util.Log.i(
+                "LumaIndex",
+                "EmbeddingGemma.query preempted indexing: waitedMs=$waited " +
+                    "encodeMs=${total - waited} totalMs=$total shape=$openShape role=Query " +
+                    "openedNow=$openedNow",
+            )
+        }
+        return value
+    }
 
     private fun computeLocked(
+        input: InputData,
+        request: EmbeddingRole,
+        vision: Boolean,
+    ): FloatArray = synchronized(lock) {
+        computeStructural(input, request, vision)
+    }
+
+    /** The invoke itself; [lock] is already held. */
+    private fun computeStructural(
         input: InputData,
         request: EmbeddingRole,
         vision: Boolean,
@@ -264,28 +397,47 @@ internal constructor(
             Thread.sleep(BAKEOFF_WAIT_MILLIS)
             throw EmbeddingInvokeTimeout("debug bake-off in progress")
         }
+        // A debug engine-shape change (backend/dtype broadcast) must reopen before the next invoke:
+        // otherwise the measurement would keep the old shape while claiming the new one.
+        if (engine != null && openGeneration != EmbeddingConfigOverride.state().generation) {
+            if (abandoned?.isDone != false) {
+                abandoned = null
+                closeEngine()
+                android.util.Log.i(
+                    "LumaIndex",
+                    "EmbeddingGemma.debug shape -> text=${planFor(request).text} " +
+                        "vision=${planFor(request).vision} " +
+                        "dtype=${EmbeddingConfigOverride.activationDataType()?.name ?: "default"}",
+                )
+                engine = openEngine(planFor(request)).also { openRole = request }
+                openGeneration = EmbeddingConfigOverride.state().generation
+                firstVisionInvoke = true
+                firstTextInvoke = true
+            }
+        }
         recoverIfSettled(request)
         if (needsRecovery) {
             // A previous reopen failed after the old engine was closed. Retry that reopen on the
             // next item rather than surfacing `not prepared` forever.
             needsRecovery = true
             closeEngine()
-            engine = openEngine(backends.plan.pinnedTo(request)).also { openRole = request }
+            engine = openEngine(planFor(request)).also { openRole = request }
             needsRecovery = false
             firstVisionInvoke = true
         }
-        ensureRole(request)
-        // Modality, not role: the index-role text probe runs on the pinned CPU text graph, and a
-        // query-role image embed runs on the pinned CPU vision graph — neither is an accelerated
-        // call, so neither gets the watchdog or the fallback attribution.
-        val backend = if (vision) backends.plan.vision else backends.plan.text
-        val current = checkNotNull(engine) { "not prepared" }
+        ensureShape(request)
+        // Modality, not role: whichever stage produced this vector decides the watchdog and the
+        // fallback attribution, and it must be the live engine's stage (not a freshly resolved
+        // plan that a runtime fallback may have moved on from).
+        val live = checkNotNull(engine) { "not prepared" }
+        val backend = openShape?.let { if (vision) it.vision else it.text }
+            ?: if (vision) backends.plan.vision else backends.plan.text
         if (backend == ResolvedBackend.Cpu) {
             // The safe path keeps its old shape: no thread hop and no watchdog.
-            return current.computeEmbedding(listOf(input))
+            return live.computeEmbedding(input)
         }
         try {
-            return invokeWatched(current, input, request, vision)
+            return invokeWatched(live, input, request, vision)
         } catch (t: EmbeddingInvokeTimeout) {
             // The native call may still own the engine: no close, no retry here. The executor
             // releases the batch and the next compute() recovers once the call has returned.
@@ -303,29 +455,43 @@ internal constructor(
     }
 
     /**
-     * Park and reopen when the residency kept an engine open for the other role. Both roles are
-     * sequential by construction: this closes the live handle *before* opening its replacement, so
-     * two engines never exist, and it runs under [lock] so no invoke is in flight (an abandoned
-     * watchdog call was already awaited by [recoverIfSettled]).
+     * Reopen only when the **shape** changed, never merely because the role did.
+     *
+     * In the production configuration (`text=Gpu vision=Gpu`) both roles resolve to one shape, so a
+     * query encodes on the engine the corpus producer already has open: no park, no reopen, no
+     * seconds of lost search. A genuine shape change (a CPU corpus whose query must be produced on
+     * CPU, or a debug override) still reopens, serialised by [lock] with no invoke in flight and
+     * never with two engines alive.
      */
-    private fun ensureRole(request: EmbeddingRole) {
+    private fun ensureShape(request: EmbeddingRole) {
         role = request
-        if (engine == null || openRole == request) return
+        if (engine == null) return
+        val plan = planFor(request)
+        val stale = openGeneration != EmbeddingConfigOverride.state().generation
+        if (!stale && openShape == plan.shape) {
+            // Same engine: record the role that used it last (diagnostics) and keep going.
+            openRole = request
+            return
+        }
         check(abandoned?.isDone != false) { "accelerator invoke still in flight" }
         abandoned = null
+        val from = openShape
         closeEngine()
-        android.util.Log.i("LumaIndex", "EmbeddingGemma.role switch -> $request")
+        android.util.Log.i(
+            "LumaIndex",
+            "EmbeddingGemma.engine reopen role=$request: $from => ${plan.shape}" +
+                (if (stale) " (debug shape change)" else " (shape change)"),
+        )
         engine =
             try {
-                openEngine(backends.plan.pinnedTo(request)).also { openRole = request }
+                openEngine(plan).also { openRole = request }
             } catch (t: Throwable) {
                 if (t is OutOfMemoryError) throw t
-                // A failed role switch is infrastructure, not a bad asset: mark recovery so the
+                // A failed reopen is infrastructure, not a bad asset: mark recovery so the
                 // next item retries the open, and report it in the shape the executors checkpoint on.
                 needsRecovery = true
-                throw IllegalStateException("not prepared: role switch failed", t)
+                throw IllegalStateException("not prepared: reopen failed", t)
             }
-        firstVisionInvoke = true
     }
 
     /** Close the accelerator engine, record the fallback and retry this input on CPU. */
@@ -340,10 +506,10 @@ internal constructor(
         // (and the append guard rejects the CPU vector) instead of continuing the corpus on CPU.
         onAcceleratorLost?.invoke(request, cause)
         needsRecovery = true
-        engine = openEngine(backends.plan.pinnedTo(request)).also { openRole = request }
+        engine = openEngine(planFor(request)).also { openRole = request }
         needsRecovery = false
         firstVisionInvoke = true
-        return checkNotNull(engine) { "not prepared" }.computeEmbedding(listOf(input))
+        return checkNotNull(engine) { "not prepared" }.computeEmbedding(input)
     }
 
     /**
@@ -365,7 +531,7 @@ internal constructor(
         closeEngine()
         if (!releasePending) {
             needsRecovery = true
-            engine = openEngine(backends.plan.pinnedTo(request)).also { openRole = request }
+            engine = openEngine(planFor(request)).also { openRole = request }
             needsRecovery = false
             firstVisionInvoke = true
         }
@@ -378,15 +544,26 @@ internal constructor(
         request: EmbeddingRole,
         vision: Boolean,
     ): FloatArray {
+        // The first invoke of each modality on a fresh engine pays graph/shader setup. A debug
+        // engine shape (text on the GPU, or FP32) can compile for longer than the production 10 s
+        // warm budget, and a watchdog fallback there would silently measure the CPU path instead.
+        val firstOfModality =
+            if (vision) firstVisionInvoke
+            else firstTextInvoke && EmbeddingConfigOverride.isSet
         val timeout =
-            if (vision && firstVisionInvoke) FIRST_VISION_INVOKE_MILLIS else WARM_INVOKE_MILLIS
+            if (firstOfModality) {
+                if (EmbeddingConfigOverride.isSet) DEBUG_FIRST_INVOKE_MILLIS
+                else FIRST_VISION_INVOKE_MILLIS
+            } else {
+                WARM_INVOKE_MILLIS
+            }
         val lane =
             invokeLane
                 ?: Executors.newSingleThreadExecutor { runnable ->
                         Thread(runnable, "luma-ml-embed-watch").apply { isDaemon = true }
                     }
                     .also { invokeLane = it }
-        val task = lane.submit(Callable { current.computeEmbedding(listOf(input)) })
+        val task = lane.submit(Callable { current.computeEmbedding(input) })
         val value =
             try {
                 task.get(timeout, TimeUnit.MILLISECONDS)
@@ -415,7 +592,7 @@ internal constructor(
                 Thread.currentThread().interrupt()
                 throw IllegalStateException("embedding invoke interrupted", e)
             }
-        if (vision) firstVisionInvoke = false
+        if (vision) firstVisionInvoke = false else firstTextInvoke = false
         return value
     }
 
@@ -530,7 +707,7 @@ internal constructor(
                 // Only restore an engine the residency lifecycle believed was open; opening one
                 // it never asked for would leak past the next stepDown (FileSlot tracks `opened`).
                 if (!hung && !releasePending && wasOpen) {
-                    engine = runCatching { openEngine(backends.plan.pinnedTo(role)) }.getOrNull()
+                    engine = runCatching { openEngine(planFor(role)) }.getOrNull()
                     openRole = if (engine != null) role else null
                     firstVisionInvoke = true
                 }
@@ -573,7 +750,7 @@ internal constructor(
                 repeat(BAKEOFF_WARMUP_PASSES) { pass ->
                     val warm =
                         worker.submit(
-                            Callable { handle.computeEmbedding(listOf(InputData.Image(images[0]))) }
+                            Callable { handle.computeEmbedding(InputData.Image(images[0])) }
                         )
                     try {
                         warm.get(BAKEOFF_WARMUP_MILLIS, TimeUnit.MILLISECONDS)
@@ -614,7 +791,7 @@ internal constructor(
             images.forEachIndexed { i, bytes ->
                 val t0 = System.nanoTime()
                 val task =
-                    worker.submit(Callable { handle.computeEmbedding(listOf(InputData.Image(bytes))) })
+                    worker.submit(Callable { handle.computeEmbedding(InputData.Image(bytes)) })
                 val raw =
                     try {
                         task.get(BAKEOFF_INVOKE_MILLIS, TimeUnit.MILLISECONDS)
@@ -669,13 +846,24 @@ internal constructor(
         const val QUERY_PREFIX = "task: search result | query: "
 
         /**
-         * Document-side instruction. Only the `texty` gate uses it today; the threshold was
-         * calibrated against the old string, so changing it needs a re-measured gate first.
+         * Document-side instruction, exactly as the model card specifies: `title: {title} | text:
+         * {content}`, with `title: none` when there is no title. Only the `texty` gate uses it
+         * today; **images are passed with no prefix at all** (the card applies prefixes to text
+         * only). The threshold was calibrated against the old, wrong string
+         * (`task: search result | text:`, which is the query task with `query:` misspelled as
+         * `text:`), so it needs a re-measured gate before it is trusted again.
          */
-        const val DOCUMENT_PREFIX = "task: search result | text: "
+        const val DOCUMENT_PREFIX = "title: none | text: "
 
         /** First image invoke includes vision-graph and shader setup. */
         private const val FIRST_VISION_INVOKE_MILLIS = 20_000L
+
+        /**
+         * First invoke of a modality under the debug engine-shape override: a GPU text graph or an
+         * FP32 rebuild can compile well past the production warm budget, and a watchdog fallback
+         * there would report the CPU path as the measured configuration.
+         */
+        private const val DEBUG_FIRST_INVOKE_MILLIS = 120_000L
 
         /** After the first image invoke (and for text). */
         private const val WARM_INVOKE_MILLIS = 10_000L
@@ -685,6 +873,13 @@ internal constructor(
 
         /** How long a later item waits for an abandoned invoke before failing fast. */
         private const val RECOVERY_WAIT_MILLIS = 3_000L
+
+        /**
+         * How long a query waits for the engine before answering with what is already embedded.
+         * One in-flight vision invoke (~0.85 s measured on the Pixel 9 GPU path) + the encode
+         * (~0.19 s) fits; anything longer is contention the result surface must not wait for.
+         */
+        internal const val QUERY_ENGINE_WAIT_MILLIS = 1_500L
 
         /** Bake-off per-invoke ceiling: a hang is a failed measurement, not a retry. */
         private const val BAKEOFF_INVOKE_MILLIS = 60_000L

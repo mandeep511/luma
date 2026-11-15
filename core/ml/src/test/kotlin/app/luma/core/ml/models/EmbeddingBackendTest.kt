@@ -288,7 +288,7 @@ class EmbeddingBackendTest {
             return object : EmbeddingEngineHandle {
                 override fun initialize() = Unit
 
-                override fun computeEmbedding(inputs: List<InputData>): FloatArray {
+                override fun computeEmbedding(input: InputData): FloatArray {
                     if (failFirstGpuInvoke && !failedInvoke && accelerated(config)) {
                         failedInvoke = true
                         throw IllegalStateException("GPU invoke failed")

@@ -170,9 +170,10 @@ open class CoreMlGateway(
     override suspend fun embedText(text: String, supersede: String?): Embedding =
         if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
             Embedding.Unavailable(SearchUnavailable.ModelMissing)
-        else if (semanticSpace().state != SemanticSpaceState.Active) {
-            // Never pay an engine open for a query that cannot be ranked (a migration is draining or
-            // the accelerator-backed space is paused). Lexical results are unaffected.
+        else if (!semanticSpace().readable) {
+            // Only an unknown or unreadable space is unrankable. A rebuild keeps answering from the
+            // active space: the query encoder is pinned to that space's backend, so `Rebuilding`
+            // does not black out search for the length of a drain.
             Embedding.Unavailable(SearchUnavailable.Rebuilding)
         } else
             when (
@@ -307,7 +308,7 @@ open class CoreMlGateway(
                 }
             } catch (t: Throwable) {
                 android.util.Log.w("LumaSpace", "space record unreadable; refusing semantics", t)
-                SemanticSpace(SemanticSpaceState.Rebuilding, null, "unreadable")
+                SemanticSpace(SemanticSpaceState.Rebuilding, null, "unreadable", readable = false)
             }
         cachedSpace = next
         cachedSpaceAtNanos = now

@@ -62,7 +62,8 @@ class VectorSpaceTest {
         val rebuilding = SpaceMigration.begin(SpaceRecord(cpu), gpu, "m1", totalBatches = 100)
         assertEquals(SpaceState.Rebuilding, rebuilding.state)
         assertFalse(rebuilding.allowsSemantic(gpu))
-        assertFalse(rebuilding.allowsSemantic(cpu))
+        // A drain does not black out search: the active corpus still answers.
+        assertTrue(rebuilding.allowsSemantic(cpu))
         assertTrue(rebuilding.lexicalAllowed())
         // Only the target may be written while building; the old space is closed for appends.
         assertEquals(gpu, rebuilding.writeSpace)
@@ -92,7 +93,8 @@ class VectorSpaceTest {
         val rebuilding = SpaceMigration.begin(SpaceRecord(cpu), gpu, "m1")
         val paused = SpaceMigration.pause(rebuilding)
         assertEquals(SpaceState.Paused, paused.state)
-        assertFalse(paused.allowsSemantic(cpu))
+        // A paused *target* leaves the cpu corpus producible and searchable.
+        assertTrue(paused.allowsSemantic(cpu))
         assertFalse(paused.allowsSemantic(gpu))
         // Resume keeps the *same* migration; a new one would restart the corpus.
         val resumed = SpaceMigration.resume(paused)
@@ -106,7 +108,8 @@ class VectorSpaceTest {
         val paused = SpaceMigration.pause(SpaceRecord(cpu))
         assertEquals(SpaceState.Paused, paused.state)
         assertEquals(null, paused.target)
-        assertFalse(paused.allowsSemantic(cpu))
+        // A paused *target* leaves the cpu corpus producible and searchable.
+        assertTrue(paused.allowsSemantic(cpu))
         val resumed = SpaceMigration.resume(paused)
         assertEquals(SpaceState.Active, resumed.state)
         assertTrue(resumed.allowsSemantic(cpu))

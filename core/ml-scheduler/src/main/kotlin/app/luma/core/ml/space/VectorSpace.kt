@@ -103,9 +103,19 @@ public data class SpaceRecord(
     public val writeSpace: VectorSpace
         get() = target ?: active
 
-    /** Semantic search is allowed only for the exact active space, never for a target/old one. */
+    /**
+     * Semantic search is allowed for the exact active space. A drain does **not** black it out: the
+     * active corpus is complete and untouched for the whole rebuild, and the query encoder is
+     * pinned to the backend that produced it ([QuerySpaceBackend]), so answers keep coming from the
+     * old space until publication.
+     *
+     * The one exception is a **paused accelerator-backed** space: its producer is gone, so a query
+     * cannot be produced in it any more. A paused *CPU* space is still producible and stays
+     * searchable. A target is never `active`, so it can never be ranked here.
+     */
     public fun allowsSemantic(request: VectorSpace): Boolean =
-        state == SpaceState.Active && active == request
+        active == request &&
+            (state != SpaceState.Paused || active.backend.equals("cpu", ignoreCase = true))
 
     /** Lexical, file-name and OCR search never depend on the vector space. */
     public fun lexicalAllowed(): Boolean = true
