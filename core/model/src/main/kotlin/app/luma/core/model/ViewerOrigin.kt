@@ -23,6 +23,12 @@ sealed interface ViewerOrigin {
      */
     data class Search(val query: SearchQuery) : ViewerOrigin
 
+    /**
+     * The Locked folder, in timeline order. Same viewer and pager as All; the neighbours query is
+     * restricted to `hidden & 4`, so a swipe can never cross into the library.
+     */
+    data class Locked(val sort: MediaSort = MediaSort.Taken) : ViewerOrigin
+
     /** A task without a durable ordered-result context can display its chosen photo only. */
     data object Single : ViewerOrigin
 }

@@ -149,6 +149,7 @@ class ThumbnailDiskCache(private val directory: File, private val maxBytes: Long
             mix(key.revision)
             mix(key.rotationDegrees.toLong())
             mix(key.recipeHash)
+            if (key.secure) mix(0x5EC0L)
             mix(sizePx.toLong())
             mix(FORMAT.toLong())
             return java.lang.Long.toHexString(h) + "_" + sizePx + "_f" + FORMAT

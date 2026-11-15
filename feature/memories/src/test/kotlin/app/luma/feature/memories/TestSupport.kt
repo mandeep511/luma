@@ -102,4 +102,6 @@ class FakePipeline : ThumbnailPipeline {
     override fun setInteracting(active: Boolean) = Unit
 
     override fun onTrimMemory(level: Int) = Unit
+
+    override fun purgeSecure() = Unit
 }

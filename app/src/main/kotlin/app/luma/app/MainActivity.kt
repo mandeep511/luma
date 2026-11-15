@@ -2,7 +2,6 @@ package app.luma.app
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -14,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.luma.app.navigation.LumaNavDisplay
@@ -28,7 +28,7 @@ import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import kotlinx.coroutines.launch
 
 /** Single activity. Edge-to-edge; predictive back is enabled in the manifest. */
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val notificationDestination = mutableStateOf<String?>(null)
     private val memoriesLink = mutableStateOf<MemoriesLink?>(null)
 

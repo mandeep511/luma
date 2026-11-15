@@ -28,6 +28,7 @@ interface ViewerNeighborsRepository {
 @ContributesBinding(AppScope::class)
 class CatalogViewerNeighborsRepository(
     private val db: LumaDatabase,
+    private val vaultSession: app.luma.core.data.api.VaultSession,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
 ) : ViewerNeighborsRepository {
     override suspend fun neighbours(
@@ -37,6 +38,9 @@ class CatalogViewerNeighborsRepository(
         count: Int,
     ): List<MediaItem> =
         withContext(io) {
+            if (origin is ViewerOrigin.Locked && !vaultSession.isUnlocked) {
+                return@withContext emptyList()
+            }
             val shape = shape(origin) ?: return@withContext emptyList()
             val limit = count.coerceIn(0, 48)
             if (limit == 0) return@withContext emptyList()
@@ -94,6 +98,7 @@ class CatalogViewerNeighborsRepository(
             when (origin) {
                 is ViewerOrigin.All -> origin.sort
                 is ViewerOrigin.Folder -> origin.sort
+                is ViewerOrigin.Locked -> origin.sort
                 else -> app.luma.core.model.MediaSort.Taken
             }
         val key = "m." + arrayOf("sort_taken", "date_added", "date_modified")[sort.ordinal]
@@ -145,6 +150,14 @@ class CatalogViewerNeighborsRepository(
             ViewerOrigin.Documents ->
                 Shape(
                     "SELECT $cells, $key AS sort_key, $day AS day FROM media m WHERE m.id IN (SELECT d.media_id FROM media_documents d WHERE d.revision = m.revision) AND m.accessible = 1 AND m.hidden = 0",
+                    key,
+                    day,
+                    true,
+                )
+            // Locked pages in timeline order and never reaches a visible library row.
+            is ViewerOrigin.Locked ->
+                Shape(
+                    "SELECT $cells, $key AS sort_key, $day AS day FROM media m WHERE m.accessible = 1 AND (m.hidden & 4) = 4",
                     key,
                     day,
                     true,

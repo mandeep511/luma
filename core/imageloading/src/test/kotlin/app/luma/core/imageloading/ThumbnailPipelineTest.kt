@@ -155,6 +155,27 @@ class ThumbnailPipelineTest {
     }
 
     @Test
+    fun secureKeysUseMemoryOnlyAndPurgeCompletely() = runBlocking {
+        val decoder = FakeDecoder()
+        val disk = ThumbnailDiskCache(folder.newFolder("secure"), 1L shl 20)
+        val p = pipeline(decoder, disk)
+        val req = request(9).let { it.copy(key = it.key.copy(secure = true)) }
+        p.load(req)
+        // The disk writer is asynchronous; give it a chance to (wrongly) write.
+        kotlinx.coroutines.delay(100)
+        assertEquals(0L, disk.sizeBytes)
+        assertNotNull(p.peek(req.key, 340, 340))
+        p.purgeSecure()
+        assertNull(p.peek(req.key, 340, 340))
+        // A secure key with the same id still cannot read a normal entry.
+        val normal = request(9)
+        p.load(normal)
+        kotlinx.coroutines.delay(100)
+        assertTrue(disk.sizeBytes > 0L)
+        assertNull(p.peek(req.key, 340, 340))
+    }
+
+    @Test
     fun typedFailuresReachTheCell() = runBlocking {
         val decoder = FakeDecoder().apply { failWith = ThumbnailResult.Failed.Reason.AccessRevoked }
         val r = pipeline(decoder).load(request(3))

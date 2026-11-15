@@ -111,6 +111,12 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             }
         }
         graph.thisIsMeSync.start()
+        // A process death inside Locked leaves no session, and a move interrupted at any step is
+        // resolved before the grid can render: the photo is in exactly one place afterwards.
+        onboardingScope.launch {
+            graph.vaultRepository.recover()
+            graph.vaultRepository.purgeShareCache()
+        }
         AndroidTelemetry.install(
             this,
             graph.metricGroups,
@@ -133,6 +139,10 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
 
                     override fun onStop(owner: LifecycleOwner) {
                         app.luma.core.model.AppVisibility.visible = false
+                        // The Locked door is closed by the process's own lifecycle, not only by a
+                        // composed screen: a viewer over Locked can never outlive backgrounding.
+                        graph.vaultSession.lock()
+                        graph.thumbnailPipeline.purgeSecure()
                         graph.mlGateway.setAppVisible(false)
                         // Opening the notification may finish the foreground bulk window. Re-arm
                         // durable work on every hide so close-after-open never silently ends it.

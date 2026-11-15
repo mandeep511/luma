@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,9 +26,20 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room3.Room
+import app.luma.core.common.Outcome
 import app.luma.core.data.CatalogMediaRepository
 import app.luma.core.data.CatalogTimelineRepository
+import app.luma.core.data.api.ShareFacts
+import app.luma.core.data.api.ShareFactsRepository
+import app.luma.core.data.api.VaultMoveResult
+import app.luma.core.data.api.VaultRepository
+import app.luma.core.data.api.VaultSession
+import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.sync.CatalogLibrarySync
+import app.luma.core.data.vault.VaultTimelineRepository
+import app.luma.core.model.UndoToken
+import app.luma.core.model.MediaItem
+import kotlinx.coroutines.flow.MutableStateFlow
 import app.luma.core.database.LumaDatabase
 import app.luma.core.imageloading.BitmapPool
 import app.luma.core.imageloading.CacheBudgets
@@ -209,8 +221,12 @@ class AllScreenTest {
                     initializer {
                         AllViewModel(
                             CatalogTimelineRepository(db, Dispatchers.Default),
-                            CatalogMediaRepository(db.mediaDao()),
+                            VaultTimelineRepository(db, Dispatchers.Default),
+                            CatalogMediaRepository(db.mediaDao(), NoVaultSession),
                             sync,
+                            NoVault,
+                            NoVaultSession,
+                            NoShareFacts,
                             trash,
                             thumbnails,
                         )
@@ -246,15 +262,19 @@ class AllScreenTest {
         onRecentlyDeleted: (() -> Unit)? = null,
         selection: SelectionState = SelectionState(),
         onOpenMediaInSelection: ((MediaId) -> Unit)? = null,
+        surface: GridSurface = GridSurface.Library,
+        onExitLocked: (() -> Unit)? = null,
     ): AllViewModel {
         val vm = viewModel(if (real) realPipeline() else pipeline)
-        rule.runOnUiThread { vm.onScreenStart(null, null) }
+        rule.runOnUiThread { vm.onScreenStart(surface, null, null) }
         rule.setContent {
             LumaTheme(darkTheme = dark) {
                 AllScreen(
                     onOpenMedia = {},
                     viewModel = vm,
                     picker = picker,
+                    surface = surface,
+                    onExitLocked = onExitLocked,
                     onFirstGrid = firstGrid,
                     onOpenSettings = onSettings,
                     onMoreSettings = onMoreSettings,
@@ -266,14 +286,19 @@ class AllScreenTest {
         }
         // Generous: the first test of a JVM pays Robolectric native-graphics and font warmup.
         try {
-            rule.waitUntil(WARMUP_TIMEOUT) { vm.ready && vm.window.layout.mediaCount == 3_000 }
+            rule.waitUntil(WARMUP_TIMEOUT) {
+                vm.ready &&
+                    (surface == GridSurface.Locked || vm.window.layout.mediaCount == 3_000)
+            }
         } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
             throw AssertionError(
                 "Catalog readiness timed out: ready=${vm.ready}, count=${vm.window.layout.mediaCount}, status=${vm.status.value}",
                 timeout,
             )
         }
-        rule.waitUntil(WARMUP_TIMEOUT) { vm.window.peek(0) != null }
+        if (surface == GridSurface.Library) {
+            rule.waitUntil(WARMUP_TIMEOUT) { vm.window.peek(0) != null }
+        }
         rule.waitForIdle()
         return vm
     }
@@ -284,7 +309,7 @@ class AllScreenTest {
     fun hostAccessPanelReplacesTheLegacyPanelWhenNoPhotosAreVisible() {
         runBlocking { sync.clearSynthetic() }
         val vm = viewModel()
-        rule.runOnUiThread { vm.onScreenStart(null, null) }
+        rule.runOnUiThread { vm.onScreenStart(app.luma.feature.all.GridSurface.Library, null, null) }
         var panelLevel: MediaAccessLevel? = null
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
@@ -310,7 +335,7 @@ class AllScreenTest {
     @Test
     fun aNoneGrantHidesStaleRowsBehindTheRecoveryPanel() {
         val vm = viewModel()
-        rule.runOnUiThread { vm.onScreenStart(null, null) }
+        rule.runOnUiThread { vm.onScreenStart(app.luma.feature.all.GridSurface.Library, null, null) }
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
                 AllScreen(
@@ -502,8 +527,27 @@ class AllScreenTest {
     }
 
     @Test
+    fun lockedSurfaceIsTheSameScreenAndTheDoorReplacesTheGridUntilUnlocked() {
+        var exited = false
+        show(surface = GridSurface.Locked, onExitLocked = { exited = true })
+        // The door is content, and the library grid is not underneath it.
+        assertTrue(
+            rule.onAllNodesWithText("Locked").fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertEquals(0, rule.onAllNodesWithTag(ALL_GRID_TEST_TAG).fetchSemanticsNodes().size)
+        // Whatever the host has enrolled, Cancel is a real way out (not a dead end).
+        rule.onAllNodesWithText("Cancel").fetchSemanticsNodes().firstOrNull()?.let {
+            rule.onNodeWithText("Cancel").performClick()
+            assertTrue(exited)
+        }
+    }
+
+    @Test
     fun dateRailAccessibilityTargetDoesNotCoverThePhotoGrid() {
         show()
+        // The rail is transient by design; its 48dp control exists while it is visible.
+        rule.onNodeWithTag(ALL_GRID_TEST_TAG).performTouchInput { swipeUp() }
+        rule.waitForIdle()
         val rail = rule.onNode(
             SemanticsMatcher("date rail actions") { node ->
                 node.config.contains(SemanticsActions.CustomActions) &&
@@ -512,7 +556,10 @@ class AllScreenTest {
             useUnmergedTree = true,
         )
         val bounds = rail.getUnclippedBoundsInRoot()
-        assertTrue("The rail must not occlude photo accessibility nodes: $bounds", bounds.width.value <= 48f)
+        assertTrue(
+            "The rail must not occlude photo accessibility nodes: $bounds",
+            (bounds.right - bounds.left).value <= 48f,
+        )
     }
 
     @Test
@@ -730,5 +777,43 @@ class AllScreenTest {
         override fun setInteracting(active: Boolean) = Unit
 
         override fun onTrimMemory(level: Int) = Unit
+
+        override fun purgeSecure() = Unit
     }
+}
+
+private object NoVault : VaultRepository {
+    override fun observeCount() = MutableStateFlow(0)
+
+    override suspend fun moveIn(ids: List<MediaId>) =
+        WriteAttempt.Completed(VaultMoveResult(0, 0, null))
+
+    override suspend fun onMoveConsent(ticket: Long, granted: Boolean) =
+        WriteAttempt.Completed(VaultMoveResult(0, 0, null))
+
+    override suspend fun moveOut(ids: List<MediaId>) = Outcome.Success(0)
+
+    override suspend fun delete(ids: List<MediaId>) = Outcome.Success(0)
+
+    override suspend fun undo(token: UndoToken) = Outcome.Success(Unit)
+
+    override suspend fun prepareShare(ids: List<MediaId>) = Outcome.Success(emptyList<String>())
+
+    override suspend fun purgeShareCache() = Unit
+
+    override suspend fun recover() = Unit
+}
+
+private object NoVaultSession : VaultSession {
+    override val isUnlocked: Boolean = false
+
+    override fun unlock() = Unit
+
+    override fun lock() = Unit
+}
+
+private object NoShareFacts : ShareFactsRepository {
+    override suspend fun facts(ids: List<MediaId>) = ShareFacts(0, 0, 0, 0)
+
+    override suspend fun items(ids: List<MediaId>): List<MediaItem> = emptyList()
 }

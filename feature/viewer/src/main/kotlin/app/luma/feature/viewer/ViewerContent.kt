@@ -217,6 +217,8 @@ fun ViewerContent(
     cutout: CutoutController? = null,
     /** Collection repository for the cutout's "Add to collection" sheet. */
     collections: CollectionsRepository? = null,
+    /** One Locked action in the More sheet; null hides it (unknown origin, previews, tests). */
+    lockAction: ViewerLockAction? = null,
 ) {
     val density = LocalDensity.current
     val reduced = LumaTheme.motion.reduced
@@ -1041,6 +1043,14 @@ fun ViewerContent(
                     moreOpen = false
                     detailsActions.selectText(current.id)
                 },
+                onLock =
+                    lockAction?.let { action ->
+                        {
+                            moreOpen = false
+                            action.perform(current.id)
+                        }
+                    },
+                lockLabel = lockAction?.label,
             )
             // Above the details sheet, the pane and More, so an Undo from a details action is
             // reachable for the shared host's full undo window
@@ -1347,6 +1357,8 @@ private fun MoreSheet(
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
     onSelectText: () -> Unit,
+    onLock: (() -> Unit)?,
+    lockLabel: String?,
 ) {
     val context = LocalContext.current
     Box(Modifier.fillMaxSize()) {
@@ -1361,6 +1373,13 @@ private fun MoreSheet(
                     leading = { LumaIcon(LumaIcons.Info, null) },
                     onClick = onDetails,
                 )
+                if (onLock != null && lockLabel != null) {
+                    LumaListRow(
+                        lockLabel,
+                        leading = { LumaIcon(LumaIcons.Lock, null) },
+                        onClick = onLock,
+                    )
+                }
                 LumaListRow(
                     stringResource(R.string.viewer_open_with),
                     leading = { LumaIcon(LumaIcons.Link, null) },

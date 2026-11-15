@@ -13,14 +13,19 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.text.format.Formatter
+import app.luma.core.data.api.ShareFacts
 import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineDay
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaBottomSheet
+import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSegmentedControl
 import app.luma.designsystem.foundation.LumaText
@@ -44,6 +49,8 @@ internal fun ViewOptionsSheet(
     onMoreSettings: (() -> Unit)? = null,
     onOpenRecentlyDeleted: (() -> Unit)? = null,
     recentlyDeletedCount: Flow<Int>? = null,
+    onOpenLocked: (() -> Unit)? = null,
+    lockedCount: Flow<Int>? = null,
 ) {
     LumaBottomSheet(
         visible = visible,
@@ -81,6 +88,7 @@ internal fun ViewOptionsSheet(
                 style = LumaTheme.typography.caption,
                 color = LumaTheme.colors.contentSecondary,
             )
+            onOpenLocked?.let { navigate -> LockedRow(count = lockedCount, onClick = navigate) }
             onOpenRecentlyDeleted?.let { navigate ->
                 RecentlyDeletedRow(count = recentlyDeletedCount, onClick = navigate)
             }
@@ -118,6 +126,111 @@ private fun RecentlyDeletedRow(count: Flow<Int>?, onClick: () -> Unit) {
 
 /** The badge's count, or null when nothing is waiting: the row never shows a fabricated zero. */
 internal fun recentlyDeletedBadgeCount(count: Int): Int? = count.takeIf { it > 0 }
+
+/**
+ * The Locked row is entry, not a badge: it is visible at zero so the place exists before the first
+ * photo is put away. The count is the catalog's committed locked count, never a local tally.
+ */
+@Composable
+private fun LockedRow(count: Flow<Int>?, onClick: () -> Unit) {
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    val reported = count?.collectAsStateWithLifecycle(initialValue = 0)?.value ?: 0
+    LumaListRow(
+        title = stringResource(R.string.all_locked),
+        supporting =
+            if (reported > 0)
+                pluralStringResource(
+                    R.plurals.all_locked_count,
+                    reported,
+                    numbers.format(reported),
+                )
+            else null,
+        onClick = onClick,
+    )
+}
+
+/**
+ * The receipt before Android's chooser. Shared by the library and Locked so the consequence is
+ * named in one place: count, bytes, known locations, and unknown locations called unknown. In
+ * Locked the note must also say that a share creates a copy outside the folder's protection.
+ */
+@Composable
+internal fun ShareReceiptSheet(
+    visible: Boolean,
+    facts: ShareFacts,
+    locked: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!visible) return
+    val context = LocalContext.current
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    val count = facts.count
+    LumaBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = pluralStringResource(
+            R.plurals.all_share_receipt_title,
+            count,
+            numbers.format(count),
+        ),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LumaText(
+                pluralStringResource(
+                    R.plurals.all_share_receipt_count,
+                    count,
+                    numbers.format(count),
+                ) + " · " + Formatter.formatShortFileSize(context, facts.bytes),
+                style = LumaTheme.typography.title,
+            )
+            if (facts.withLocation > 0) {
+                LumaText(
+                    pluralStringResource(
+                        R.plurals.all_share_receipt_location,
+                        facts.withLocation,
+                        numbers.format(facts.withLocation),
+                    ),
+                    style = LumaTheme.typography.body,
+                    color = LumaTheme.colors.contentSecondary,
+                )
+            }
+            if (facts.locationUnknown > 0) {
+                LumaText(
+                    pluralStringResource(
+                        R.plurals.all_share_receipt_location_unknown,
+                        facts.locationUnknown,
+                        numbers.format(facts.locationUnknown),
+                    ),
+                    style = LumaTheme.typography.body,
+                    color = LumaTheme.colors.contentSecondary,
+                )
+            }
+            LumaText(
+                stringResource(
+                    if (locked) R.string.all_share_receipt_locked_note
+                    else R.string.all_share_receipt_library_note
+                ),
+                style = LumaTheme.typography.body,
+                color = if (locked) LumaTheme.colors.content else LumaTheme.colors.contentSecondary,
+            )
+            LumaButton(
+                text = stringResource(R.string.all_share_receipt_confirm),
+                onClick = onConfirm,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LumaButton(
+                text = stringResource(R.string.all_cancel),
+                onClick = onDismiss,
+                style = LumaButtonStyle.Text,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
 
 @Immutable private class MonthEntry(val monthKey: Int, val firstDayIndex: Int, val count: Int)
 

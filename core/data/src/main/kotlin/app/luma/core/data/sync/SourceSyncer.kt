@@ -195,7 +195,12 @@ internal class SourceSyncer(
                                     excludedBit,
                                 )
                         e.revision != item.revision -> {
-                            val hidden = (e.hidden and MediaEntity.HIDDEN_TRASHED) or excludedBit
+                            // Locked is Gallery-side visibility, not source truth: a source update
+                            // must never resurrect a locked photo into the library.
+                            val hidden =
+                                (e.hidden and
+                                    (MediaEntity.HIDDEN_TRASHED or MediaEntity.HIDDEN_LOCKED)) or
+                                    excludedBit
                             updates +=
                                 item.toEntity(
                                     e.id,
@@ -213,7 +218,9 @@ internal class SourceSyncer(
                                 refolderIds += e.id
                                 refolderFolders += folder.id
                                 refolderHidden +=
-                                    (e.hidden and MediaEntity.HIDDEN_TRASHED) or excludedBit
+                                    (e.hidden and
+                                        (MediaEntity.HIDDEN_TRASHED or MediaEntity.HIDDEN_LOCKED)) or
+                                        excludedBit
                             }
                         }
                     }

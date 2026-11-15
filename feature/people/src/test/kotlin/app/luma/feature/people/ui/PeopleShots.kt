@@ -71,6 +71,8 @@ class FakeThumbnails : ThumbnailPipeline {
     override fun setInteracting(active: Boolean) = Unit
 
     override fun onTrimMemory(level: Int) = Unit
+
+    override fun purgeSecure() = Unit
 }
 
 fun cover(id: Long) = FaceRef(id, id, SyntheticPeople.uri(id), 1L, 0, SyntheticPeople.LEFT_FACE)

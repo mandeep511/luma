@@ -83,5 +83,12 @@ data class MediaEntity(
 
         /** In a folder the user excluded from view (also removed from search and AI). */
         const val HIDDEN_EXCLUDED: Int = 2
+
+        /**
+         * In the Locked folder: the file lives in app-private storage and this row is excluded from
+         * every library, search, People, Memories and indexer query. Kept separate from Trash so a
+         * restore never resurrects a locked photo into the library.
+         */
+        const val HIDDEN_LOCKED: Int = 4
     }
 }

@@ -68,6 +68,13 @@ enum class NoticeKind {
 
     /** A command failed in an expected way; existing content stays. */
     Failed,
+
+    MovedToLocked,
+
+    MovedOutOfLocked,
+
+    /** The source needs Android's delete dialog, which only the grid host can launch. */
+    VaultNeedsConsent,
 }
 
 /** Which repository an undo goes back to. */
@@ -76,8 +83,20 @@ sealed interface UndoRef {
     data class Edits(val token: UndoToken) : UndoRef
 
     data class People(val token: UndoToken) : UndoRef
+
+    data class Vault(val token: UndoToken) : UndoRef
 }
 
 /** One snackbar. [undo] non-null shows Undo (6 s, stretched to the accessibility timeout). */
 @Immutable
 data class ViewerNotice(val kind: NoticeKind, val name: String? = null, val undo: UndoRef? = null)
+
+/**
+ * The one Locked action in the viewer's More sheet. The label is owned by the surface (library
+ * "Move to Locked", Locked "Move out of Locked"); the viewer never invents a third wording.
+ */
+@Immutable
+data class ViewerLockAction(
+    val label: String,
+    val perform: (MediaId) -> Unit,
+)
