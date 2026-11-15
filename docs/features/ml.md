@@ -121,6 +121,19 @@ See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
 ## 8. Gotchas & TODOs
 - Vendor API names to verify on the first compile: the LiteRT-LM `EmbeddingEngine`, LiteRT `CompiledModel`, ONNX Runtime `OnnxTensor` fp16, and MediaPipe `InteractiveSegmenter`. The EdgeTAM decoder I/O is matched by name (`*point*`, `*label*`, `*mask*`, `*iou*`); verify it against the export. The polarity of the MagicTouch category mask is unverified.
 - `ObjectDetector` is now RF-DETR Nano LiteRT (pinned, split graph); `MagicTouch` remains unpinned. OCR is implemented with PP-OCRv6 Small. `Generate` still returns `NotSupported`.
+- **OCR word geometry (16 November 2026):** `OcrCtc` now returns each token's timestep and
+  probability; `OcrWordBoxes` buckets tokens on the vocabulary space and maps the step span through
+  the line quad, giving derived word boxes and a mean per-word probability. It is persisted in the
+  durable `OcrResultLines` blob (format marker `-2`; old blobs read with no words) and in
+  `media_text.lines` (`OcrLineCodec` v2). Close/line boxes remain the geometry source of truth; a
+  low-confidence or degenerate word is omitted, never widened. Research and the ML Kit bar:
+  [ocr-2026-11-16.md](../research/models/ocr-2026-11-16.md).
+- **OCR coverage is Latin/CJK only.** PP-OCRv6's 50 languages are zh, zh-Hant, en, ja plus 46
+  Latin-script languages — **no Devanagari**, despite earlier "multi-script" notes. A
+  Devanagari-only page usually yields no usable lines (low-confidence Latin garbage is filtered by
+  the viewer's 0.40 word gate), so the viewer offers no text affordance. A second head
+  (`devanagari_PP-OCRv5_mobile_rec`, Apache-2.0) is planned as a separate model change; do not claim
+  Hindi/Marathi coverage until it is measured.
 - The fingerprint uses truncated SHA-256 over the Â§3.3 samples instead of xxh3_128. Switch before the first release, because every fingerprint changes.
 - Segmentation and matte inputs are a stretched square resize, not an aspect-preserving letterbox. Masks are normalized to the full image (1024Â² final, 256Â² low-res partial).
 - Not built yet: the NPU lane and calibration/parity (Â§4.6, so `CostModel` uses priors), `ExitHistory`-driven delegate disabling, shadow-index migration, the query-vector disk cache (it is in RAM only), materialized chips, Compose signal modifiers, the dev overlay, and a UIDT download notification. Face clustering now exists catalog-side (`OnlineFaceClusterer`), not a full C4 re-cluster.

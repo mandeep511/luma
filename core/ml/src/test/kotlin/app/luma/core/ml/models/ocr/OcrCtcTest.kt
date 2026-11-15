@@ -34,6 +34,10 @@ class OcrCtcTest {
     fun spacesAndTrailingSpaceAreKeptUntrimmed() {
         val decoded = OcrCtc.decode(probabilities(1, 4, 2, 4), 4, 5, vocabulary)
         assertEquals("a b ", decoded.text)
+        // Steps and probabilities survive for word boxes: a@0, space@1, b@2, space@3.
+        assertEquals(listOf(1, 4, 2, 4), decoded.tokens.toList())
+        assertEquals(listOf(0, 1, 2, 3), decoded.tokenSteps.toList())
+        assertEquals(0.9f, decoded.tokenProbabilities[0], 1e-6f)
     }
 
     @Test
@@ -42,6 +46,8 @@ class OcrCtcTest {
         assertEquals("", decoded.text)
         assertTrue(decoded.isEmpty)
         assertNull(decoded.confidence)
+        assertTrue(decoded.tokenSteps.isEmpty())
+        assertTrue(decoded.tokenProbabilities.isEmpty())
     }
 
     @Test

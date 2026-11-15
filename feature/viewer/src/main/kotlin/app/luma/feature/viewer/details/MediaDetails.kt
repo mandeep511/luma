@@ -230,6 +230,20 @@ data class OcrText(
     val sensitive: SensitiveKind? = null,
 )
 
+/**
+ * One word inside a [TextLine]: characters [start] until [end] and its box in the displayed image.
+ */
+@Immutable
+data class TextWordBox(
+    val start: Int,
+    val end: Int,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val confidence: Float,
+)
+
 /** One OCR line with its box in the displayed image (0..1), for on-photo selection. */
 @Immutable
 data class TextLine(
@@ -239,6 +253,8 @@ data class TextLine(
     val right: Float,
     val bottom: Float,
     val confidence: Float,
+    /** Word geometry derived from CTC steps; empty for rows read before it was stored. */
+    val words: List<TextWordBox> = emptyList(),
 )
 
 enum class CaptureKind {

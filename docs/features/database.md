@@ -92,6 +92,9 @@ Convention plugin `luma.android.room` (KSP Room compiler, schema dir `core/datab
   `media_analysis_revision` deletes text, objects and document labels in the same transaction, so
   old contents never answer after a file change. Run `CatalogMigrationTest` against every migration
   before shipping.
+- `media_text.lines` holds `OcrLineCodec` data. Since 16 November 2026 the codec writes `v2|…`
+  with derived word boxes inside each line; rows written earlier (`n|…`) still decode with no word
+  geometry. This is a text-column format change, not a schema change: the Room version stays 8.
 - Memories keep their bucket index exact with triggers; changing a `memory_bucket_*` body requires
   dropping it in a migration. `memory_hidden_refs` is a relation, not a counter: overlaps compose,
   and the read gate also checks range days so later imports are covered.

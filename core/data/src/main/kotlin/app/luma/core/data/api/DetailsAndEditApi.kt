@@ -2,6 +2,7 @@ package app.luma.core.data.api
 
 import app.luma.core.common.LumaError
 import app.luma.core.common.Outcome
+import app.luma.core.model.CommittedText
 import app.luma.core.model.EditRecipe
 import app.luma.core.model.ExportOptions
 import app.luma.core.model.ExportedCopy
@@ -26,6 +27,16 @@ import kotlinx.coroutines.flow.Flow
 interface MediaDetailsRepository {
     /** Null when the item is unknown or no longer accessible (the sheet closes). */
     fun observeDetails(id: MediaId): Flow<MediaDetails?>
+
+    /**
+     * Only the committed OCR row for the current revision: one indexed read, decoded off the main
+     * thread. Null when there is no read (or the item is gone); blank text with no lines is a read
+     * that found nothing, and is not the same fact.
+     *
+     * This is the viewer's cheap presence check for the on-photo text gesture: it must never drag
+     * the whole details sheet (provenance, faces, collections) along with it.
+     */
+    fun observeText(id: MediaId): Flow<CommittedText?>
 
     /** Gallery-side date override ("Set by you"); null clears it. Never rewrites the file. */
     suspend fun setDateOverride(

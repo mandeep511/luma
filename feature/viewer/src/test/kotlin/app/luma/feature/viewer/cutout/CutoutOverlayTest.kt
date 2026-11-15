@@ -16,9 +16,16 @@ import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.details.TextLine
+import app.luma.feature.viewer.details.TextWordBox
 import app.luma.feature.viewer.fake.SampleMedia
+import app.luma.feature.viewer.text.TextBlocks
+import app.luma.feature.viewer.text.TextCopyResult
+import app.luma.feature.viewer.text.TextGeometry
+import app.luma.feature.viewer.text.TextSelection
 import app.luma.feature.viewer.text.TextSelectionOverlay
 import app.luma.feature.viewer.text.TextUi
+import app.luma.feature.viewer.text.TextUnit
+import app.luma.feature.viewer.text.WordRef
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -140,16 +147,31 @@ class CutoutOverlayTest {
         val item = SampleMedia.photo(1)
         val lines =
             persistentListOf(
-                TextLine("BLR → GOI", 0.1f, 0.2f, 0.9f, 0.26f, 0.93f),
+                TextLine(
+                    text = "BLR GOI",
+                    left = 0.1f,
+                    top = 0.2f,
+                    right = 0.9f,
+                    bottom = 0.26f,
+                    confidence = 0.93f,
+                    words =
+                        listOf(
+                            TextWordBox(0, 3, 0.10f, 0.30f, 0.20f, 0.26f, 0.95f),
+                            TextWordBox(4, 7, 0.32f, 0.50f, 0.20f, 0.26f, 0.94f),
+                        ),
+                ),
                 TextLine("PNR K7QZ2M", 0.1f, 0.28f, 0.6f, 0.34f, 0.91f),
             )
+        val blocks = TextBlocks.of(lines)
+        val words = lines.mapIndexed { i, line -> TextGeometry.layout(line, i) }
         val ui =
             TextUi.Lines(
                 itemId = MediaId(item.id.value),
                 revision = item.revision,
                 lines = lines,
-                first = 0,
-                last = 1,
+                words = words,
+                blocks = blocks,
+                selection = TextSelection(TextUnit.Line, WordRef(0, 0), WordRef(1, 0)),
             )
         rule.setContent {
             LumaTheme(darkTheme = true, reducedMotion = false) {
@@ -159,20 +181,30 @@ class CutoutOverlayTest {
                         item = item,
                         zoom = null,
                         viewport = Size(1080f, 2000f),
-                        onTapLine = {},
-                        onDragHandle = { _, _ -> },
-                        onSelectAll = {},
-                        onCopy = { copied++ },
+                        onCopy = {
+                            copied++
+                            TextCopyResult.Copied
+                        },
                         onSearch = { searched++ },
                         onClose = {},
+                        onSelectAll = {},
+                        onWiden = {},
+                        onStepLine = {},
+                        onHandleDrag = { _, _ -> },
                     )
                 }
             }
         }
-        rule.onNodeWithContentDescription("2 lines selected").assertIsDisplayed()
-        rule.onNodeWithText("2 lines selected").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Text in this photo").assertIsDisplayed()
+        // The readout says what will be copied and how far the selection reaches.
+        rule.onNodeWithText("2 lines selected · double-tap to widen").assertIsDisplayed()
         rule.onNodeWithText("Search").performClick()
         rule.waitForIdle()
         assertEquals(1, searched)
+        rule.onNodeWithText("Copy").performClick()
+        rule.waitForIdle()
+        assertEquals(1, copied)
+        // The confirmation is the button itself, not a snackbar over the photo.
+        rule.onNodeWithText("Copied").assertIsDisplayed()
     }
 }

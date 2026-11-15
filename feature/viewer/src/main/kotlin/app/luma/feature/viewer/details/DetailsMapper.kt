@@ -233,6 +233,18 @@ internal fun storyDetails(input: DetailsInputs, zone: ZoneId, now: Instant): Med
                         right = line.box.right,
                         bottom = line.box.bottom,
                         confidence = line.confidence,
+                        words =
+                            line.words.map { word ->
+                                TextWordBox(
+                                    start = word.start,
+                                    end = word.end,
+                                    left = word.box.left,
+                                    top = word.box.top,
+                                    right = word.box.right,
+                                    bottom = word.box.bottom,
+                                    confidence = word.confidence,
+                                )
+                            },
                     )
                 }
                 .toImmutableList(),

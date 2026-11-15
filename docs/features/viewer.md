@@ -49,11 +49,15 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   (`Pictures/Luma`), Add to collection and Edit. Tap/scrim/Back/page-scroll cancels; the ML job is
   cancelled with the overlay. `CutoutController` caches one mask per photo **and revision**. Details:
   [cutout.md](cutout.md).
-- **Text selection (14 November 2026):** Details › Text and More › Select text open an overlay over
-  the committed OCR line boxes (`media_text.lines`, schema v6). It maps boxes through the same fit
-  and zoom on every frame, selects whole lines, and offers Copy and Search. It never runs OCR and
-  states the difference between “no text”, “not read” and “legacy row without boxes”. Words and
-  translation are gated. Details: [text-selection.md](text-selection.md).
+- **Text selection (16 November 2026):** a long-press on a selectable word takes that word; dragging
+  extends by word, a double-tap on the selected words widens word → line → paragraph, and a tap
+  outside dismisses. Word geometry is derived from the recogniser's CTC steps (no new model), gated
+  at a 0.40 mean token probability and stored with the line (`OcrLineCodec` v2; no schema change).
+  Legacy rows select by line; a photo with no read has no affordance. Copy writes the exact
+  committed characters to the clipboard with source/revision extras and an inline **Copied**
+  confirmation (no snackbar). The overlay is draw-only: pinch, pan, double-tap-zoom and
+  drag-to-dismiss still belong to this page. Details › Text and More › Select text remain as the
+  deliberate entry points. Details: [text-selection.md](text-selection.md).
 - **More › Select text** replaces the old disabled “Copy text” row; the row only exists for stills,
   and the overlay itself explains a missing or legacy read. The sheet’s Text section offers the same
   action next to “Copy text”.

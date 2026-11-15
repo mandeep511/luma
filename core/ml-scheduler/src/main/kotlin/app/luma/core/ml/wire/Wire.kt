@@ -53,6 +53,7 @@ import app.luma.core.model.ObjectRecord
 import app.luma.core.model.OcrLine
 import app.luma.core.model.OcrPage
 import app.luma.core.model.OcrRecord
+import app.luma.core.model.OcrWord
 import app.luma.core.model.WaitReason
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,7 +68,7 @@ import java.nio.ByteOrder
  * stale `:ml` process surviving an update).
  */
 public object Wire {
-    public const val VERSION: Int = 8
+    public const val VERSION: Int = 9
 
     /** At most this many OCR records per page (the ledger reads the same bound). */
     public const val MAX_OCR_RECORDS: Int = 32
@@ -88,6 +89,9 @@ public object Wire {
     private const val MAX_OCR_TEXT_BYTES = 64 * 1024
     private const val MAX_OCR_LINE_BYTES = 1024
     private const val MAX_OCR_LINES = 512
+    private const val MAX_OCR_WORDS = 64
+    /** Words are optional per line; past this page budget they are omitted, not the page. */
+    private const val MAX_OCR_PAGE_WORDS = 20_000
     private const val MAX_OCR_VERSION_BYTES = 128
     private const val MAX_OCR_PAGE_BYTES = 900 * 1024
     private const val MAX_OBJECT_VERSION_BYTES = 128
@@ -138,31 +142,40 @@ public object Wire {
 
     /**
      * One bounded OCR page: cursor `(sequence, assetId)`, then per record the asset/revision,
-     * producer version, combined text and every line (text, normalized box, confidence). Field
-     * order is append-only; decode enforces every size bound before allocating.
+     * producer version, combined text and every line (text, normalized box, confidence, words).
+     * Field order is append-only; decode enforces every size bound before allocating.
      */
     public fun encodeOcrPage(page: OcrPage): ByteArray {
-        val encoded =
-            WireWriter(256)
-                .apply {
-                    require(page.records.size <= MAX_OCR_RECORDS) { "ocr page too large" }
-                    long(page.cursor.sequence)
-                    long(page.cursor.assetId)
-                    int(page.records.size)
-                    for (record in page.records) {
-                        long(record.assetId)
-                        long(record.revision)
-                        string(record.version)
-                        string(record.text)
-                        int(record.lines.size)
-                        for (line in record.lines) {
-                            string(line.text)
-                            box(line.box)
-                            float(line.confidence)
-                        }
-                    }
+        require(page.records.size <= MAX_OCR_RECORDS) { "ocr page too large" }
+        val writer = WireWriter(256)
+        var wordBudget = MAX_OCR_PAGE_WORDS
+        writer.long(page.cursor.sequence)
+        writer.long(page.cursor.assetId)
+        writer.int(page.records.size)
+        for (record in page.records) {
+            writer.long(record.assetId)
+            writer.long(record.revision)
+            writer.string(record.version)
+            writer.string(record.text)
+            writer.int(record.lines.size)
+            for (line in record.lines) {
+                writer.string(line.text)
+                writer.box(line.box)
+                writer.float(line.confidence)
+                // Word geometry is optional per line: drop it past the page budget and keep the
+                // line. A page must never fail because one photo had a dense paragraph.
+                val words = if (line.words.size <= wordBudget) line.words else emptyList()
+                wordBudget -= words.size
+                writer.int(words.size)
+                for (word in words) {
+                    writer.int(word.start)
+                    writer.int(word.end)
+                    writer.box(word.box)
+                    writer.float(word.confidence)
                 }
-                .toByteArray()
+            }
+        }
+        val encoded = writer.toByteArray()
         require(encoded.size <= MAX_OCR_PAGE_BYTES) { "ocr page exceeds one binder reply" }
         return encoded
     }
@@ -195,7 +208,29 @@ public object Wire {
                         ) {
                             "non-finite ocr line"
                         }
-                        OcrLine(lineText, box, confidence)
+                        val wordCount = rd.int()
+                        require(wordCount in 0..MAX_OCR_WORDS) { "bad ocr word count" }
+                        val words =
+                            List(wordCount) {
+                                val start = rd.int()
+                                val end = rd.int()
+                                val wordBox = rd.box()
+                                val wordConfidence = rd.float()
+                                require(start >= 0 && end in start..lineText.length) {
+                                    "bad word range"
+                                }
+                                require(
+                                    wordBox.left.isFinite() &&
+                                        wordBox.top.isFinite() &&
+                                        wordBox.right.isFinite() &&
+                                        wordBox.bottom.isFinite() &&
+                                        wordConfidence.isFinite()
+                                ) {
+                                    "non-finite ocr word"
+                                }
+                                OcrWord(start, end, wordBox, wordConfidence)
+                            }
+                        OcrLine(lineText, box, confidence, words)
                     }
                 OcrRecord(asset, revision, text, decoded, version)
             }
