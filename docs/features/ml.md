@@ -273,3 +273,33 @@ RF-DETR opened its documented split tensors (`A [1,3,384,384] Î“Ã¥Ã† [1,
 clustering is catalog-side with a stable 0.57 cosine threshold. Still unqualified: the full 13.7k
 index, labelled identity/relevance quality, GPU/NPU parity and speed (CPU only), an unlocked UI walk,
 and full tests/lint/benchmarks.
+
+## 15 November 2026 - the embedding space is pinned, and roles are wired
+
+`EmbeddingGemmaSlot` now opens **one specific engine shape** rather than a both-encoder engine:
+
+| Role | Opens | Used by |
+|---|---|---|
+| `Index` | `vision=<accel>, text=Cpu` (~0.88 GiB measured) | `EmbedImageExecutor` (and one text probe per process) |
+| `Query` | `text=<accel>, vision=Cpu` | `AndroidTaskExecutor.embedText` / region image queries, `Hint.SearchLikely` warm |
+
+The switch parks the live engine before opening the other (`abandoned`/`releasePending` still guards
+a native invoke in flight), and the live-handle counter in `EmbeddingRoleSwitchTest` asserts two
+engines are never open. The warm hint sets the Query role so a focus warm primes the encoder the query
+will actually use.
+
+Identity: `app.luma.core.ml.space` (pure JVM, in `:core:ml-scheduler`) records
+`producer|backend|model|prep|dims`; the record is persisted at
+`<noBackupFilesDir>/space/space.txt` (atomic temp+fsync+rename) and the mmap index carries the same
+identity in `space.marker`. An append in any other space is rejected (`MixedSpaceException`), and a
+query in any other space returns `UnavailableReason.Rebuilding`. Budgets stay
+`maxInputLength=128`, `visionTokensPerImage=70`, `activationDataType=null`, marker
+`prep-v2-txt128-img70`, also part of the compiled-cache path - a budget change changes the space and
+the node key together.
+
+Accelerator loss pauses instead of degrading: the slot reports the role, `MlHost` persists `Paused`,
+`EmbedImageExecutor` backs off for 30 s and claims no rows, and resume requires a fresh probe of the
+same backend. Nothing reopens on CPU inside an accelerated space.
+
+Not verified on this branch: no Gradle run and no device (owned by another agent). See
+`docs/architecture/ml-runtime.md` section 6.4 for the migration/debug commands.

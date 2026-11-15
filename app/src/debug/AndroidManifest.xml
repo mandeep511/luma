@@ -18,6 +18,8 @@
                 <action android:name="app.luma.debug.SEARCH_TIMING" />
                 <action android:name="app.luma.debug.ML_STATE" />
                 <action android:name="app.luma.debug.CALIBRATE_FACES" />
+                <action android:name="app.luma.debug.SPACE_STATE" />
+                <action android:name="app.luma.debug.SPACE_DROP_OLD" />
             </intent-filter>
         </receiver>
     </application>

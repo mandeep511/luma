@@ -171,6 +171,9 @@ interface SearchDao {
     @Query("SELECT * FROM vector_spaces WHERE space = :space AND active = 1 LIMIT 1")
     suspend fun activeSpace(space: String): VectorSpaceEntity?
 
+    @Query("SELECT * FROM vector_spaces WHERE space = :space AND model = :model LIMIT 1")
+    suspend fun spaceRow(space: String, model: String): VectorSpaceEntity?
+
     @Upsert suspend fun upsertSpace(row: VectorSpaceEntity)
 
     @Query("UPDATE vector_spaces SET active = 0 WHERE space = :space AND model != :model")
@@ -191,8 +194,8 @@ interface SearchDao {
         limit: Int,
     ): List<VectorRow>
 
-    @Query("SELECT media_id, seq, bits, quant FROM media_vectors WHERE media_id = :mediaId")
-    suspend fun vectorOf(mediaId: Long): VectorRow?
+    @Query("SELECT media_id, seq, bits, quant FROM media_vectors WHERE media_id = :mediaId AND model = :model")
+    suspend fun vectorOf(mediaId: Long, model: String): VectorRow?
 
     /** Only exact current image identities are eligible; legacy rows require reindexing. */
     @Query("""
@@ -226,8 +229,38 @@ interface SearchDao {
 
     @Upsert suspend fun upsertVectors(rows: List<MediaVectorEntity>)
 
+    /** Explicit rollback cleanup only; returns the number of dropped rows. */
     @Query("DELETE FROM media_vectors WHERE space = :space AND model != :model")
-    suspend fun deleteOtherModelVectors(space: String, model: String)
+    suspend fun deleteOtherModelVectors(space: String, model: String): Int
+
+    @Query("DELETE FROM vector_spaces WHERE space = :space AND model != :model")
+    suspend fun deleteOtherModelSpaces(space: String, model: String): Int
+
+    /**
+     * Points each image identity at [model] for assets that have a row in it. This is the reader's
+     * "current vector" marker, so it moves only at publication: a rebuild (or its undo) must never
+     * hide the old corpus by re-pointing the marker early.
+     */
+    @Query(
+        """
+        UPDATE kv_state
+        SET value = :model || ':' || (
+            SELECT m.revision FROM media m
+            WHERE m.id = CAST(
+                substr(kv_state.`key`, length('ml.image.identity:') + 1) AS INTEGER
+            )
+        )
+        WHERE `key` LIKE 'ml.image.identity:%'
+          AND EXISTS (
+            SELECT 1 FROM media_vectors v
+            WHERE v.media_id = CAST(
+                    substr(kv_state.`key`, length('ml.image.identity:') + 1) AS INTEGER
+                )
+              AND v.model = :model
+          )
+        """
+    )
+    suspend fun repointImageIdentities(model: String): Int
 
     @Query("SELECT COUNT(*) FROM media_vectors") fun observeVectorCount(): Flow<Int>
 

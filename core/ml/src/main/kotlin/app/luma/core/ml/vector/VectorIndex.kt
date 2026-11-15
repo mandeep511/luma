@@ -2,6 +2,8 @@ package app.luma.core.ml.vector
 
 import app.luma.core.ml.api.RankedHits
 import app.luma.core.ml.api.Scope
+import app.luma.core.ml.space.MixedSpaceException
+import app.luma.core.ml.space.VectorSpace
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -9,6 +11,9 @@ import java.io.RandomAccessFile
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -89,15 +94,36 @@ public class VectorIndex(
     // ------------------------------------------------------------------ lifecycle
 
     /**
-     * Opens existing segments and truncates the WAL tail to [committedRows] (= highest committed
-     * seq + 1 from the ledger). Rebuilds the id -> rows map and reapplies dead/hidden sets.
+     * Opens existing segments and truncates the WAL tail. Rebuilds the id -> rows map and reapplies
+     * dead/hidden sets.
+     *
+     * [committedRows] is the ledger's highest committed seq + 1, but it is a **lower-bound hint**,
+     * never an upper one: this index also keeps its own durable watermark ([ROWS], written by
+     * [flush]) and, for indexes written before that file existed, infers the last written row from
+     * the segment id slots. The row count is `max(committedRows, durable)`.
+     *
+     * Why the hint cannot be trusted alone: the ledger's `maxPayloadRef` is global across node keys,
+     * so a space migration that re-keys the ledger (or purges the old key's rows) reports 0 while
+     * the index still holds a complete, space-tagged corpus. Truncating to that hint is exactly how
+     * an aborted migration zeroed the active index on device. Rows past the last flush are still an
+     * orphan WAL tail and are dropped. Serving a row the ledger later failed to commit is harmless:
+     * delivery joins the committed ledger rows, so an uncommitted vector is never published.
      */
     public fun recover(committedRows: Int) {
         synchronized(lock) {
             dir.mkdirs()
             segments.clear()
             rowsOf.clear()
-            val segCount = (committedRows + segmentRows - 1) / segmentRows
+            val durable = readRows() ?: inferDurableRows()
+            val rows = maxOf(committedRows, durable).coerceAtLeast(0)
+            if (rows > committedRows) {
+                android.util.Log.w(
+                    "LumaIndex",
+                    "vector index kept $rows durable rows (ledger hint=$committedRows): " +
+                        "the ledger must not truncate a written corpus",
+                )
+            }
+            val segCount = (rows + segmentRows - 1) / segmentRows
             for (s in 0 until maxOf(segCount, 1)) segments += Segment(s)
             // Segments past the committed tail are an uncommitted WAL: drop them.
             dir.listFiles()?.forEach { f ->
@@ -105,20 +131,20 @@ public class VectorIndex(
                     f.name.removePrefix("seg-").substringBefore('.').toIntOrNull() ?: return@forEach
                 if (f.name.startsWith("seg-") && n >= maxOf(segCount, 1)) f.delete()
             }
-            count = committedRows
-            for (row in 0 until committedRows) {
+            count = rows
+            for (row in 0 until rows) {
                 val seg = segments[row / segmentRows]
                 val id = seg.ids.getLong((row % segmentRows) * 8)
                 rowsOf.getOrPut(id) { IntArrayList() }.add(row)
             }
             readIds(File(dir, HIDDEN)).forEach { hidden += it }
-            val dead = readBits(File(dir, DEAD), committedRows)
+            val dead = readBits(File(dir, DEAD), rows)
             for (seg in segments) {
                 val m = LongArray((segmentRows + 63) / 64)
                 val base = seg.index * segmentRows
                 for (r in 0 until segmentRows) {
                     val g = base + r
-                    if (g >= committedRows) break
+                    if (g >= rows) break
                     if (dead.get(g)) m[r ushr 6] = m[r ushr 6] or (1L shl (r and 63))
                 }
                 seg.mask = m
@@ -130,14 +156,82 @@ public class VectorIndex(
     public val size: Int
         get() = count
 
+    // ------------------------------------------------------------------ space identity
+
+    private val spaceFile = File(dir, SPACE_HEADER)
+
+    @Volatile private var declaredSpace: VectorSpace? = null
+
+    /**
+     * The identity this index was written in, or null before the first append. Persisted beside the
+     * segments, so a restart compares the *durable* identity, not a memory copy.
+     */
+    public fun space(): VectorSpace? {
+        declaredSpace?.let { return it }
+        if (!spaceFile.exists()) return null
+        val marker = runCatching { spaceFile.readText() }.getOrNull()?.trim().orEmpty()
+        if (marker.isEmpty()) return null
+        return VectorSpace.parse(marker).also { declaredSpace = it }
+    }
+
+    /**
+     * Persist [space] as this index's identity. Written atomically (temp + fsync + rename) and
+     * always before the first row of the batch, so a crash can leave an empty index with an
+     * identity — never rows with no identity.
+     *
+     * [force] is only for publishing a migration target whose record was already persisted; a plain
+     * append must never relabel a corpus.
+     */
+    public fun declareSpace(space: VectorSpace, force: Boolean = false) {
+        synchronized(lock) {
+            val current = space()
+            if (current == space) return
+            if (current != null && !force) throw MixedSpaceException(current, space)
+            dir.mkdirs()
+            val tmp = File(dir, "$SPACE_HEADER.tmp")
+            RandomAccessFile(tmp, "rw").use { raf ->
+                raf.setLength(0)
+                raf.write(space.marker().toByteArray(Charsets.UTF_8))
+                raf.fd.sync()
+            }
+            // Same atomic rename the journal uses; `File.renameTo` cannot replace on Windows.
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    spaceFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(
+                    tmp.toPath(),
+                    spaceFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+            declaredSpace = space
+        }
+    }
+
+    /** Refuse to rank a query from a space this index was not written in. */
+    public fun requireSpace(expected: VectorSpace) {
+        val current = space()
+        if (current != null && current != expected) throw MixedSpaceException(current, expected)
+    }
+
     // ------------------------------------------------------------------ writes (bulk lane)
 
     /**
      * Appends one row per asset id ([vector] is L2-normalized fp32, length >= [dims]). Older rows
      * of the same asset are tombstoned (re-embedding). Returns the seq of the last row written. Not
      * visible to the ledger until [flush] and the ledger commit.
+     *
+     * When [space] is given the batch identity is checked against (or written to) the index header
+     * before a single row lands, so a CPU fallback mid-migration is rejected instead of mixing a
+     * second space into the corpus.
      */
-    public fun append(assetIds: List<Long>, vector: FloatArray): Long {
+    public fun append(assetIds: List<Long>, vector: FloatArray, space: VectorSpace? = null): Long {
+        if (space != null) declareSpace(space)
         synchronized(lock) {
             var last = -1L
             for (id in assetIds) {
@@ -184,6 +278,10 @@ public class VectorIndex(
                 persistDead()
                 deadDirty = false
             }
+            // The index's own durable high-water mark. Written after the segments are fsynced and
+            // before the ledger commit, so a restart can never shrink a written corpus to a
+            // misleading ledger hint (see [recover]).
+            writeRows(count)
         }
     }
 
@@ -392,6 +490,55 @@ public class VectorIndex(
         }
     }
 
+    /** Durable row count written by [flush], or null before this build ever flushed here. */
+    private fun readRows(): Int? =
+        runCatching { File(dir, ROWS).readText().trim().toInt() }.getOrNull()?.coerceAtLeast(0)
+
+    private fun writeRows(rows: Int) {
+        val f = File(dir, ROWS)
+        val tmp = File(dir, "$ROWS.tmp")
+        runCatching {
+            tmp.writeText(rows.toString())
+            if (!tmp.renameTo(f)) {
+                f.delete()
+                tmp.renameTo(f)
+            }
+        }
+    }
+
+    /**
+     * Last written row + 1 inferred from the segment id slots (asset ids are positive; a preallocated
+     * slot reads 0). This is the watermark for indexes written before [ROWS] existed, so a legacy
+     * corpus is not destroyed by a ledger that has since forgotten it.
+     */
+    private fun inferDurableRows(): Int {
+        var last = 0
+        val buf = ByteArray(8)
+        for (s in 0 until MAX_SEGMENTS) {
+            val f = File(dir, "seg-%04d.ids".format(s))
+            if (!f.isFile) break
+            runCatching {
+                RandomAccessFile(f, "r").use { raf ->
+                    var r = (raf.length() / 8).toInt() - 1
+                    while (r >= 0) {
+                        raf.seek(r * 8L)
+                        raf.readFully(buf)
+                        if (
+                            java.nio.ByteBuffer.wrap(buf)
+                                .order(ByteOrder.LITTLE_ENDIAN)
+                                .long > 0L
+                        ) {
+                            last = maxOf(last, s * segmentRows + r + 1)
+                            break
+                        }
+                        r--
+                    }
+                }
+            }
+        }
+        return last
+    }
+
     private fun writeIds(f: File, ids: Collection<Long>) {
         val tmp = File(f.parentFile, f.name + ".tmp")
         DataOutputStream(tmp.outputStream().buffered()).use { out ->
@@ -419,6 +566,13 @@ public class VectorIndex(
         public const val DEFAULT_CLIP: Float = 0.35f
         private const val HIDDEN = "hidden.ids"
         private const val DEAD = "dead.bits"
+        private const val SPACE_HEADER = "space.marker"
+
+        /** Durable row high-water mark; see [recover]. */
+        private const val ROWS = "rows.count"
+
+        /** Hard stop for the compatibility scan in [inferDurableRows]. */
+        private const val MAX_SEGMENTS = 16_384
     }
 }
 

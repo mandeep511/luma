@@ -177,7 +177,7 @@ private const val END_NOTE = 1
 private fun ResultsEndNote(controller: SearchController) {
     val line by
         remember(controller) {
-            derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailable) }
+            derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailableNow) }
         }
     val hasVisual by remember(controller) { derivedStateOf { controller.hasVisualResults } }
     val formatter = rememberCountFormat()

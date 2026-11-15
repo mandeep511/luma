@@ -39,6 +39,14 @@ enum class EmbeddingBackend {
  */
 internal class EmbeddingInvokeTimeout(message: String) : RuntimeException(message)
 
+/**
+ * A query could not take the engine inside its bound because an indexing invoke held it. Never a
+ * failure: the executor answers with whatever is already embedded and the UI says indexing
+ * continues. Distinct from [EmbeddingInvokeTimeout], which is a hung *invoke* that must not be
+ * retried in place.
+ */
+internal class EmbeddingQueryBusy(message: String) : IllegalStateException(message)
+
 /** Backend actually handed to LiteRT-LM for one modality. */
 enum class ResolvedBackend {
     Npu,
@@ -150,6 +158,26 @@ internal data class BackendPlan(
             return capabilities.textSupports(text.type) &&
                 (capabilities.vision.isEmpty() || capabilities.visionSupports(vision.type))
         }
+
+    /**
+     * What the native engine is actually built as. Two callers that resolve to the same shape share
+     * one open engine; `reason` is prose, not shape, so it is deliberately excluded.
+     */
+    val shape: EngineShape
+        get() = EngineShape(text, vision, npuLibraryDir)
+}
+
+/**
+ * The identity of an open engine. Role pinning no longer changes it (see `pinnedTo`), so this is
+ * what decides whether a query has to reopen the engine or can encode on the corpus producer's.
+ */
+internal data class EngineShape(
+    val text: ResolvedBackend,
+    val vision: ResolvedBackend,
+    val npuLibraryDir: String?,
+) {
+    override fun toString(): String =
+        "text=${text.name.lowercase()},vision=${vision.name.lowercase()}"
 }
 
 private val ResolvedBackend.type: BackendType
@@ -354,7 +382,10 @@ internal class EmbeddingBackendResolver(
         when (backend) {
             ResolvedBackend.Npu -> LmBackend.NPU(device.nativeLibraryDir.orEmpty())
             ResolvedBackend.Gpu -> LmBackend.GPU()
-            ResolvedBackend.Cpu -> LmBackend.CPU()
+            // The CPU delegate takes a thread count and the app has always passed nothing, leaving
+            // the delegate default. It is the only speed knob on every non-accelerated device and on
+            // the CPU fallback, so it is settable (debug switch + sweep) rather than hardcoded.
+            ResolvedBackend.Cpu -> LmBackend.CPU(threadCount = EmbeddingConfigOverride.cpuThreads())
         }
 
     private fun choose(

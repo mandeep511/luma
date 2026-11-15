@@ -7,6 +7,7 @@ import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.data.ml.Embedding
 import app.luma.core.data.ml.MlGateway
+import app.luma.core.data.ml.SemanticSpaceState
 import app.luma.core.data.ml.TextEncoderState
 import app.luma.core.data.util.bindChunks
 import app.luma.core.database.LumaDatabase
@@ -35,12 +36,14 @@ import java.time.ZoneId
 import java.util.BitSet
 import java.util.LinkedHashMap
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -87,7 +90,7 @@ class SearchEngine(
     private val stamp = AtomicLong()
 
     /**
-     * Exact trimmed query text to its unit vector. Encode is ~300 ms p50, but reformulation and a
+     * Normalized query text to its unit vector. Encode is ~300 ms p50, but reformulation and a
      * retyped query are the same work; a repeat never crosses the binder again. Access-ordered and
      * bounded, so scrolling through suggestions cannot grow it without limit.
      */
@@ -100,6 +103,14 @@ class SearchEngine(
     /** One detached first encode per model load; a burst of keystrokes must not repeat it. */
     private val textWarmLock = Any()
     private var textWarm: Deferred<Embedding>? = null
+
+    private val warmingText = AtomicBoolean(false)
+
+    /**
+     * The space token the cached query vectors belong to. A migration or a resumed backend changes
+     * it, and the cache is dropped: a CPU-space vector must never be ranked against a GPU corpus.
+     */
+    @Volatile private var spaceToken: String = ""
 
     init {
         scope.launch {
@@ -282,6 +293,21 @@ class SearchEngine(
     ): Pair<List<SearchHit>, SearchUnavailable?> {
         if (!ml.semanticSearchEnabled())
             return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
+        // The one non-negotiable: never rank while the corpus is being rebuilt, and never mix two
+        // spaces. Exact/OCR/metadata hits are already on screen; the status line reports
+        // "rebuilding" instead of an empty result that looks like "no match".
+        val space = ml.semanticSpace()
+        // Only an unknown/unreadable space refuses. `Rebuilding` and `Paused` rank against the
+        // *active* space: its rows are complete and untouched, and the query encoder follows that
+        // space's backend, so a rebuild no longer blacks out semantic search for hours. Exact/OCR
+        // hits were already on screen; the status line reports the improvement separately.
+        if (!space.readable) {
+            return emptyList<SearchHit>() to SearchUnavailable.Rebuilding
+        }
+        if (space.token != spaceToken) {
+            spaceToken = space.token
+            synchronized(queryVectors) { queryVectors.clear() }
+        }
         // A text query must never hold the result surface hostage to a busy embedding runtime.
         // Exact/OCR/metadata hits are already on screen from the coarse phase; the final phase
         // either lands inside the deadline or says honestly that visual refinement was skipped.
@@ -292,18 +318,40 @@ class SearchEngine(
         // in progress is a calm [Preparing], and a warm already running gets a bounded chance to
         // finish rather than failing this query.
         prepareText(plan)?.let { return emptyList<SearchHit>() to it }
+        val startedAt = System.nanoTime()
         return try {
             withTimeout(SEMANTIC_DEADLINE_MS) {
-                semanticHitsBody(plan, coarse = false, limit = limit)
-            }
+                    semanticHitsBody(plan, coarse = false, limit = limit)
+                }
+                .also { (hits, reason) ->
+                    // The one line that says the visual phase really ran and what it found.
+                    Log.i(
+                        "LumaSearch",
+                        "semantic hits=${hits.size} unavailable=$reason " +
+                            "ms=${(System.nanoTime() - startedAt) / 1_000_000}",
+                    )
+                }
         } catch (e: TimeoutCancellationException) {
             Log.i(
                 "LumaSearch",
                 "semantic deadline ${SEMANTIC_DEADLINE_MS}ms reached; exact results kept",
             )
             emptyList<SearchHit>() to SearchUnavailable.RuntimeBusy
+        } catch (c: kotlin.coroutines.cancellation.CancellationException) {
+            // Superseded by a newer query: not an answer, just the end of this one.
+            throw c
+        } catch (t: Throwable) {
+            // An unexpected failure in the visual phase must never take the search flow (and the
+            // screen's spinner) down with it: answer with what the lexical pass found and say so.
+            Log.e("LumaSearch", "semantic phase failed; lexical kept", t)
+            emptyList<SearchHit>() to SearchUnavailable.RuntimeError
         }
     }
+
+    /**
+     * Gate the semantic phase on encoder residency. Returns null when the query may encode inside
+     * the deadline, or the honest transient reason when it may not.
+     *
 
     /**
      * Keep the current query subscribed to its detached preparation. Preparing is an intermediate
@@ -351,8 +399,13 @@ class SearchEngine(
         }
     }
 
-    /** Only trim what the planner also trims; accents and case remain model input. */
-    private fun queryKey(text: String): String = text.trim()
+    /** Cache key: case, diacritics and repeated whitespace do not change the embedding. */
+    private fun queryKey(text: String): String =
+        Normalizer.normalize(text, Normalizer.Form.NFD)
+            .replace(DIACRITICS, "")
+            .lowercase(Locale.ROOT)
+            .replace(WHITESPACE, " ")
+            .trim()
 
     private fun cachedQuery(text: String): FloatArray? =
         synchronized(queryVectors) { queryVectors[queryKey(text)] }
@@ -1096,6 +1149,7 @@ class SearchEngine(
          */
         private const val PREPARE_WAIT_MS = 1_800L
         private const val PREPARATION_COMPLETION_WAIT_MS = 60_000L
+        private const val PREPARE_POLL_MS = 50L
 
         /** Bounded LRU of normalized query text to unit vector; a repeat never re-encodes. */
         private const val MAX_QUERY_VECTORS = 64

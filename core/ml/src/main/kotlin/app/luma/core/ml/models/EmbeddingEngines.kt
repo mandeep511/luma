@@ -7,11 +7,19 @@ import com.google.ai.edge.litertlm.InputData
 /**
  * The small slice of `EmbeddingEngine` the slot uses. Wrapping it keeps the CPU-fallback retry
  * testable without loading native LiteRT-LM in JVM tests.
+ *
+ * **One input per call, by construction.** LiteRT-LM 0.19.1 exposes
+ * `computeEmbedding(inputs: List<InputData>)`, and the name suggests a batch API; it is not one.
+ * `computeEmbeddingBatch` is a loop at the Java *and* native layer, and a multi-element call does
+ * not return one vector per input — it returns a single *joint* vector for the concatenated
+ * content, which would then be stored and searched as if it described one asset. Passing a list
+ * here made that mistake a type-system away, so the boundary takes exactly one [InputData] and the
+ * list is built in one place.
  */
 internal interface EmbeddingEngineHandle : AutoCloseable {
     fun initialize()
 
-    fun computeEmbedding(inputs: List<InputData>): FloatArray
+    fun computeEmbedding(input: InputData): FloatArray
 }
 
 internal fun interface EmbeddingEngineFactory {
@@ -27,8 +35,8 @@ internal object RealEmbeddingEngines : EmbeddingEngineFactory {
                 engine.initialize()
             }
 
-            override fun computeEmbedding(inputs: List<InputData>): FloatArray =
-                engine.computeEmbedding(inputs).embedding
+            override fun computeEmbedding(input: InputData): FloatArray =
+                engine.computeEmbedding(listOf(input)).embedding
 
             override fun close() {
                 engine.close()

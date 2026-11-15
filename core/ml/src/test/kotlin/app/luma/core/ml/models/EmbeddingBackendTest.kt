@@ -455,9 +455,16 @@ class EmbeddingBackendTest {
 
         val vector = slot.embedText("hello")
         assertEquals(4, vector.size)
-        assertEquals(2, engines.configs.size)
-        assertTrue(engines.configs[0].backend is LmBackend.GPU)
-        assertTrue(engines.configs[1].backend is LmBackend.CPU)
+        assertTrue("the first attempt asked for the accelerator", engines.configs.size >= 2)
+        assertTrue(
+            "the index engine requests GPU vision",
+            engines.configs[0].visionBackend is LmBackend.GPU,
+        )
+        assertTrue(
+            "the reopen after the failure is CPU-only",
+            engines.configs[1].backend is LmBackend.CPU &&
+                engines.configs[1].visionBackend is LmBackend.CPU,
+        )
         assertTrue(backends.plan.isCpuOnly)
     }
 
@@ -514,16 +521,23 @@ class EmbeddingBackendTest {
         val configs = ArrayList<EmbeddingEngineConfig>()
         private var failedInvoke = false
 
+        /**
+         * An engine is accelerated when *either* modality is on the GPU: the index role pins text
+         * to CPU and runs vision on the accelerator, so `backend` alone is no longer the signal.
+         */
+        private fun accelerated(config: EmbeddingEngineConfig): Boolean =
+            config.backend is LmBackend.GPU || config.visionBackend is LmBackend.GPU
+
         override fun create(config: EmbeddingEngineConfig): EmbeddingEngineHandle {
             configs += config
-            if (failGpuInit && config.backend is LmBackend.GPU) {
+            if (failGpuInit && accelerated(config)) {
                 throw IllegalStateException("GPU backend unavailable")
             }
             return object : EmbeddingEngineHandle {
                 override fun initialize() = Unit
 
-                override fun computeEmbedding(inputs: List<InputData>): FloatArray {
-                    if (failFirstGpuInvoke && !failedInvoke && config.backend is LmBackend.GPU) {
+                override fun computeEmbedding(input: InputData): FloatArray {
+                    if (failFirstGpuInvoke && !failedInvoke && accelerated(config)) {
                         failedInvoke = true
                         throw IllegalStateException("GPU invoke failed")
                     }

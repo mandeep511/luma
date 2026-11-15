@@ -9,6 +9,7 @@ import app.luma.core.ml.scheduler.ClaimedItem
 import app.luma.core.ml.scheduler.Completion
 import app.luma.core.ml.scheduler.ContentFp
 import app.luma.core.ml.scheduler.CoverageCounts
+import app.luma.core.ml.scheduler.FingerprintedAsset
 import app.luma.core.ml.scheduler.LedgerPolicy
 import app.luma.core.ml.scheduler.ModelId
 import app.luma.core.ml.scheduler.NodeDef
@@ -204,6 +205,11 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         dao.fingerprintOf(asset.value)?.let { ContentFp(it) }
 
     override suspend fun assetsFor(fp: ContentFp): List<Long> = dao.assetsFor(fp.hex)
+
+    override suspend fun fingerprintedAfter(after: Long, limit: Int): List<FingerprintedAsset> =
+        dao.fingerprintedAfter(after, limit).map {
+            FingerprintedAsset(it.assetId, ContentFp(requireNotNull(it.fp)), it.rank)
+        }
 
     override suspend fun pendingCount(node: String): Int = dao.pending(node)
 

@@ -312,8 +312,20 @@ class SystemMonitor(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pm.getThermalHeadroom(10)
             else Float.NaN
         val status = pm.currentThermalStatus
-        onSignal(SystemSignal.Thermal(headroom, status >= PowerManager.THERMAL_STATUS_SEVERE))
-        MlLog.info("thermal sample status=$status forecast10s=$headroom")
+        val severe = status >= PowerManager.THERMAL_STATUS_SEVERE
+        // Log transitions only: the governor treats >=0.85 headroom as hot, and a frozen reading is
+        // indistinguishable from a real one unless the samples are visible.
+        val now = System.currentTimeMillis()
+        val bucket = (headroom * 100).toInt()
+        if (status != lastThermalStatus ||
+            bucket != lastThermalBucket ||
+            now - lastThermalAt >= 30_000) {
+            lastThermalStatus = status
+            lastThermalBucket = bucket
+            lastThermalAt = now
+            MlLog.info("thermal sample status=$status forecast10s=$headroom severe=$severe")
+        }
+        onSignal(SystemSignal.Thermal(headroom, severe))
     }
 
     private inline fun sampleSafely(stage: String, sample: () -> Unit) {
@@ -323,6 +335,10 @@ class SystemMonitor(
             MlLog.error("system monitor $stage failed; sampling will retry", error)
         }
     }
+
+    private var lastThermalStatus = -1
+    private var lastThermalBucket = -1
+    private var lastThermalAt = 0L
 
     private fun sampleMemory() {
         val am = activity ?: return

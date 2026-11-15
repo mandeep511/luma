@@ -70,6 +70,12 @@ public class GovernorConfig(
     public val dutyWindowNanos: Long = SEC,
     public val laneShrinkFactor: Float = 0.75f,
     public val laneShrinkNanos: Long = 30 * SEC,
+    /**
+     * A frame-overrun ban is a short penalty, not a sentence: it expires on its own so a lane can
+     * never stay banned for a whole foreground session (the documented Still->Gesture->Still
+     * release needs a scroll, so a user who stops touching the screen would never get one).
+     */
+    public val laneBanNanos: Long = 10 * SEC,
     public val suspectWindowNanos: Long = 10 * SEC,
     public val suspectsToBan: Int = 3,
     public val compiledBatches: IntArray = intArrayOf(1, 4, 8, 16),
@@ -139,6 +145,10 @@ public class Governor(
 
     public var bulkPaused: Boolean = false
 
+    /** When the last thermal sample arrived, so a frozen monitor is visible instead of silent. */
+    public var thermalSampledAtNanos: Long = Long.MIN_VALUE / 2
+        private set
+
     private val windows = IntArray(BulkContext.entries.size)
 
     public val finishingNow: Boolean
@@ -153,7 +163,7 @@ public class Governor(
 
     // Feedback (section 4.3).
     private val laneShrinkUntil = LongArray(Lane.entries.size)
-    private val laneBanned = BooleanArray(Lane.entries.size)
+    private val laneBanUntil = LongArray(Lane.entries.size)
     private var banCyclePhase = 0
     private val suspectTimes = Array(Lane.entries.size) { LongArray(config.suspectsToBan) }
     private val suspectCursor = IntArray(Lane.entries.size)
@@ -212,6 +222,7 @@ public class Governor(
                     lastThermalHeadroomAt = clock.nanos()
                 }
                 thermalSevere = signal.severe
+                thermalSampledAtNanos = clock.nanos()
             }
             is SystemSignal.Power -> {
                 charging = signal.charging
@@ -261,10 +272,10 @@ public class Governor(
             relaxForBackground()
             return
         }
-        if (laneBanned.none { it }) return
+        if (laneBanUntil.none { it > clock.nanos() }) return
         if (banCyclePhase == 0 && m == GovernorMode.Gesture) banCyclePhase = 1
         else if (banCyclePhase == 1 && m == GovernorMode.Still) {
-            laneBanned.fill(false)
+            laneBanUntil.fill(0L)
             banCyclePhase = 0
         }
     }
@@ -276,7 +287,7 @@ public class Governor(
      * per quantum after a single bad overrun.
      */
     private fun relaxForBackground() {
-        laneBanned.fill(false)
+        laneBanUntil.fill(0L)
         banCyclePhase = 0
         for (ring in suspectTimes) ring.fill(0L)
         suspectCursor.fill(0)
@@ -381,13 +392,40 @@ public class Governor(
         lane: Lane,
         cls: JobClass = JobClass.C3,
         hinted: Boolean = false,
-    ): Boolean {
-        if (lane != Lane.Net && lane != Lane.Decode && !finishingNow && laneBanned[lane.ordinal])
-            return false
-        if (thermalSevere) return false
-        if (bulkWindowOpenNow() || !visible) return true
-        return hinted || cls.ordinal <= JobClass.C1.ordinal
+    ): Boolean = loadRefusal(lane, cls, hinted) == null
+
+    /**
+     * Why a model load on [lane] is refused right now, or null if it is admitted. Pure and
+     * allocation-free apart from the diagnostic string, which callers only build when they are
+     * already about to log. [admitsLoad] is exactly this predicate, so a logged refusal can never
+     * disagree with the decision the Conductor took.
+     */
+    public fun loadRefusal(lane: Lane, cls: JobClass, hinted: Boolean): String? =
+        when {
+            lane != Lane.Net &&
+                lane != Lane.Decode &&
+                !finishingNow &&
+                isLaneBanned(lane, clock.nanos()) -> "laneBanned(${lane.trackName})"
+            thermalSevere -> "thermalSevere"
+            bulkWindowOpenNow() || !visible -> null
+            hinted || cls.ordinal <= JobClass.C1.ordinal -> null
+            else -> "noBulkWindow(cls=${cls.name})"
+        }
+
+    /** Banned lanes for one diagnostic line, e.g. `ml/cpu-big,ml/npu` or `none`. */
+    public fun bannedLanes(): String {
+        val now = clock.nanos()
+        return Lane.entries
+            .filter { now < laneBanUntil[it.ordinal] }
+            .joinToString(",") { it.trackName }
+            .ifEmpty { "none" }
     }
+
+    /** One-line decision state for admission diagnostics; Conductor thread only. */
+    public fun describe(now: Long): String =
+        "mode=${mode(now)} window=${bulkWindowOpenNow()} visible=$visible " +
+            "thermalSevere=$thermalSevere headroom=$thermalHeadroom " +
+            "thermalAgeMs=${(now - thermalSampledAtNanos) / MS} bannedLanes=${bannedLanes()}"
 
     public fun admits(
         cls: JobClass,
@@ -410,8 +448,10 @@ public class Governor(
             }
             return true
         }
-        if (lane != Lane.Net && lane != Lane.Decode && !finishingNow && laneBanned[lane.ordinal])
-            return false
+        if (lane != Lane.Net &&
+            lane != Lane.Decode &&
+            !finishingNow &&
+            isLaneBanned(lane, now)) return false
         // Thermal emergency or headroom > 0.85: only C0 runs (sections 4.2, 9).
         if (hot) return false
         // Background/ScreenOff bulk has no frame to protect: a cold first invoke can legitimately
@@ -503,6 +543,8 @@ public class Governor(
             if (end > now) t = minOf(t, end)
             val shrink = laneShrinkUntil[i]
             if (shrink > now) t = minOf(t, shrink)
+            val ban = laneBanUntil[i]
+            if (ban > now) t = minOf(t, ban)
         }
         return t
     }
@@ -585,9 +627,10 @@ public class Governor(
         ring[suspectCursor[i]] = now
         suspectCursor[i] = (suspectCursor[i] + 1) % ring.size
         if (ring.all { it != 0L && now - it <= config.suspectWindowNanos }) {
-            laneBanned[i] = true
+            laneBanUntil[i] = now + config.laneBanNanos
             banCyclePhase = 0
             ring.fill(0L)
+            MlLog.info("lane banned ${lane.trackName} for ${config.laneBanNanos / MS}ms")
         }
     }
 
@@ -608,7 +651,8 @@ public class Governor(
     public fun batchLimit(stream: StreamId): Int =
         batchLimit[stream] ?: config.compiledBatches.last()
 
-    public fun isLaneBanned(lane: Lane): Boolean = laneBanned[lane.ordinal]
+    public fun isLaneBanned(lane: Lane, now: Long = clock.nanos()): Boolean =
+        now < laneBanUntil[lane.ordinal]
 
     /** Ring of recently finished non-C0 quanta for overrun attribution. */
     private class RecentQuanta(size: Int) {

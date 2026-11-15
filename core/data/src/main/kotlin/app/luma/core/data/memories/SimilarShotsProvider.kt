@@ -127,7 +127,7 @@ internal class SimilarShotsProvider(
 
     private suspend fun vectorBits(mediaId: Long): ByteArray? {
         val model = vectorModel ?: return null
-        val row = vectors.vectorOf(mediaId) ?: return null
+        val row = vectors.vectorOf(mediaId, model) ?: return null
         if (row.bits.size < WORDS * 8) return null
         // Only a current identity vector may prove similarity; a changed file is not its old self.
         if (vectors.currentImageSequence(model, mediaId) != row.seq) return null

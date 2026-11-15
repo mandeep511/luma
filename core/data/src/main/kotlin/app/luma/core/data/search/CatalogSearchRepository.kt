@@ -9,6 +9,7 @@ import app.luma.core.data.LibrarySync
 import app.luma.core.data.api.SearchRepository
 import app.luma.core.data.json.SearchQueryCodec
 import app.luma.core.data.ml.MlGateway
+import app.luma.core.data.ml.TextEncoderState
 import app.luma.core.data.util.Clock
 import app.luma.core.data.util.guarded
 import app.luma.core.data.util.throttleLatest
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Streaming search: `Coarse` (literal/metadata/filter hits, plus Hamming-only order for example
@@ -111,12 +113,27 @@ class CatalogSearchRepository(
             return@flow
         }
         val started = System.nanoTime()
-        val coverage = coverageNow()
+        // Coverage is cosmetic (the footer and the sheet) and reads Room plus four runtime flows.
+        // It must never be able to hold up the answer, so it has its own small bound and degrades to
+        // an empty snapshot.
+        val coverage =
+            withTimeoutOrNull(COVERAGE_BOUND_MS) { coverageNow() } ?: SearchCoverage.Empty
         val partial = coverage.visualIndexed < coverage.total
         val plan = engine.plan(query)
         // Every catalog fact is a ranked source: file name, OCR, metadata (objects/places/filter)
-        // and path. They are fused with RRF, never with raw incomparable scores.
-        val lexical = engine.lexicalHits(plan)
+        // and path. They are fused with RRF, never with raw incomparable scores. Bounded too: a
+        // stopped database is a terminal state, not a spinner.
+        var coarseFailure: SearchUnavailable? = null
+        val lexical =
+            withTimeoutOrNull(COARSE_BOUND_MS) { engine.lexicalHits(plan) }
+                ?: run {
+                    Log.w(
+                        "LumaSearch",
+                        "lexical phase exceeded ${COARSE_BOUND_MS}ms q=\"${query.text}\"",
+                    )
+                    coarseFailure = SearchUnavailable.TimedOut
+                    emptyList()
+                }
         val coarseVisual =
             if (query.image != null && query.image!!.region == null)
                 engine.semanticHits(plan, coarse = true).first
@@ -127,37 +144,34 @@ class CatalogSearchRepository(
             "exact q=\"${query.text}\" fts=${plan.fts} sources=${lexical.size} " +
                 "hits=${coarse.size} ms=${(System.nanoTime() - started) / 1_000_000}",
         )
-        emit(SearchResult(query, SearchPhase.Coarse, coarse, coverage, partial, null))
+        emit(SearchResult(query, SearchPhase.Coarse, coarse, coverage, partial, coarseFailure))
         val coarseAt = clock.now()
         if (plan.filterOnly) {
             pace(coarseAt)
             lastFinal = LastFinal(query, sync.version.value.lastMutation, coarse)
-            emit(SearchResult(query, SearchPhase.Final, coarse, coverage, partial, null))
+            emit(SearchResult(query, SearchPhase.Final, coarse, coverage, partial, coarseFailure))
             return@flow
         }
         val semanticStarted = System.nanoTime()
-        var emittedAt = coarseAt
-        engine.semanticUpdates(plan).collect { (semantic, unavailable) ->
-            val preparing = unavailable == SearchUnavailable.Preparing
-            Log.i(
-                "LumaSearch",
-                "semantic hits=${semantic.size} unavailable=$unavailable " +
-                    "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
-            )
-            val refined = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
-            pace(emittedAt)
-            if (!preparing)
-                lastFinal = LastFinal(query, sync.version.value.lastMutation, refined)
-            emit(SearchResult(
+        val (semantic, unavailable) = engine.semanticHits(plan, coarse = false)
+        Log.i(
+            "LumaSearch",
+            "semantic q=\"${query.text}\" hits=${semantic.size} unavailable=$unavailable " +
+                "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
+        )
+        val final = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
+        pace(coarseAt)
+        lastFinal = LastFinal(query, sync.version.value.lastMutation, final)
+        emit(
+            SearchResult(
                 query,
-                if (preparing) SearchPhase.Refined else SearchPhase.Final,
-                refined,
+                SearchPhase.Final,
+                final,
                 coverage,
                 partial,
-                unavailable,
-            ))
-            emittedAt = clock.now()
-        }
+                coarseFailure ?: unavailable,
+            )
+        )
     }
         .flowOn(io)
 
@@ -436,6 +450,21 @@ class CatalogSearchRepository(
         }
     }
 
+    /**
+     * Live encoder readiness. Polled, because the gateway exposes a snapshot (the runtime publishes
+     * a residency level, not an event stream), but coalesced to an edge: the UI only needs to know
+     * when a cold "preparing" has finished.
+     */
+    override fun observeEncoderReady(): Flow<Boolean> =
+        flow {
+                while (true) {
+                    emit(ml.textEncoderState() == TextEncoderState.Ready)
+                    delay(ENCODER_POLL_MS)
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(io)
+
     private fun escapeLike(s: String): String =
         buildString(s.length) {
             for (c in s) {
@@ -447,6 +476,15 @@ class CatalogSearchRepository(
     private companion object {
         const val MIN_PHASE_GAP_MS = 250L
         const val COVERAGE_PERIOD_MS = 1_000L
+
+        /** The cosmetic footer/sheet must never delay or block the answer. */
+        const val COVERAGE_BOUND_MS = 1_200L
+
+        /** Lexical/metadata hits are a local indexed read; this is a stop, not a target. */
+        const val COARSE_BOUND_MS = 2_000L
+
+        /** Readiness polling: fast enough that "preparing" never outlives the load it describes. */
+        const val ENCODER_POLL_MS = 500L
 
         /** Final fused list cap; RRF already ordered it, so this is a stable first page. */
         const val RESULT_LIMIT = 200

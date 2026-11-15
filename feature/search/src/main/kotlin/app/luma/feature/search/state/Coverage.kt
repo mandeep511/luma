@@ -38,8 +38,16 @@ internal sealed interface CoverageLine {
     companion object {
         fun of(coverage: SearchCoverage, unavailable: SearchUnavailable?): CoverageLine {
             val visual = coverage.space(IndexSpace.Visual)
+            // Contention is not a state of the corpus. A query that shared the encoder with an
+            // indexing batch still ranked every photo that is embedded, so the line reports how much
+            // was searched instead of a wall ("Visual search is busy. Showing exact matches now").
+            // Only a genuine unavailable state keeps its own language.
             val reason =
-                unavailable
+                when (unavailable) {
+                    null,
+                    SearchUnavailable.RuntimeBusy -> null
+                    else -> unavailable
+                }
                     ?: when {
                         !visual.consented -> SearchUnavailable.IndexNotStarted
                         visual.model == SearchModelState.Missing && visual.indexed == 0 ->

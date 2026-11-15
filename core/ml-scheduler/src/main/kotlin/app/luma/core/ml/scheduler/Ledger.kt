@@ -3,6 +3,7 @@ package app.luma.core.ml.scheduler
 import app.luma.core.ml.api.AssetId
 import app.luma.core.ml.api.AssetRef
 import app.luma.core.ml.api.BulkItem
+import app.luma.core.model.IndexSpace
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -157,7 +158,41 @@ public interface WorkLedger {
 
     /** Removes assets (deleted, revoked). Work rows stay while another asset shares the fp. */
     public suspend fun forget(assets: List<AssetId>)
+
+    /** One page of fingerprinted assets in ascending asset-id order (deterministic re-seeding). */
+    public suspend fun fingerprintedAfter(after: Long, limit: Int): List<FingerprintedAsset>
+
+    /**
+     * Re-seeds every root row for the DAG's **current** keys from durable fingerprints. Used when a
+     * node's key changes wholesale (a space migration) and no app-issued plan can be relied on: the
+     * ledger re-queues the corpus itself, ordered by asset id, in bounded pages.
+     *
+     * Idempotent — [seed] leaves a row with the same key untouched — so a crash mid-reseed replays
+     * harmlessly. Returns the number of root rows created or re-queued.
+     */
+    public suspend fun reseedRoots(
+        dag: AnalysisDag,
+        spaces: Set<IndexSpace>,
+        pageSize: Int = 500,
+    ): Int {
+        var created = 0
+        var after = 0L
+        while (true) {
+            val page = fingerprintedAfter(after, pageSize)
+            if (page.isEmpty()) break
+            val seeds = ArrayList<Seed>(page.size)
+            for (row in page) seeds += dag.rootSeeds(row.fp, row.rank, spaces)
+            if (seeds.isNotEmpty()) seed(seeds)
+            created += seeds.size
+            after = page.last().id
+            if (page.size < pageSize) break
+        }
+        return created
+    }
 }
+
+/** One fingerprinted asset as the ledger knows it, for deterministic root re-seeding. */
+public data class FingerprintedAsset(val id: Long, val fp: ContentFp, val rank: Int)
 
 /** Policy constants shared by every ledger implementation. */
 public object LedgerPolicy {
@@ -364,6 +399,15 @@ public class InMemoryLedger : WorkLedger {
     override suspend fun assetsFor(fp: ContentFp): List<Long> = mutex.withLock {
         assets.values.filter { it.fp == fp }.map { it.ref.id.value }
     }
+
+    override suspend fun fingerprintedAfter(after: Long, limit: Int): List<FingerprintedAsset> =
+        mutex.withLock {
+            assets.entries
+                .filter { it.key > after && it.value.fp != null }
+                .sortedBy { it.key }
+                .take(limit)
+                .map { FingerprintedAsset(it.key, requireNotNull(it.value.fp), it.value.rank) }
+        }
 
     override suspend fun pendingCount(node: String): Int = mutex.withLock {
         items.values.count {

@@ -34,10 +34,29 @@ interface EmbeddingModel : ModelSlot {
         get() = false
 
     /** Unnormalized full-width embedding of [text] (prefix already applied by the caller). */
-    fun embedText(text: String): FloatArray
+    fun embedText(text: String): FloatArray = embedText(text, EmbeddingRole.Query)
 
     /** Embedding of an encoded image (JPEG/PNG/HEIF bytes; the runtime scales internally). */
-    fun embedImage(encoded: ByteArray): FloatArray
+    fun embedImage(encoded: ByteArray): FloatArray = embedImage(encoded, EmbeddingRole.Index)
+
+    /**
+     * Explicit role for the engine shape. Both roles share one engine in production (see
+     * `pinnedTo`), so this is a declaration of intent, not a request to reopen: what the caller
+     * knows is which *space* its vector belongs to and which modality it needs.
+     */
+    fun embedText(text: String, role: EmbeddingRole): FloatArray
+
+    fun embedImage(encoded: ByteArray, role: EmbeddingRole): FloatArray
+
+    /** Declare the next role before acquiring the slot; the switch happens on open/invoke. */
+    fun requestRole(role: EmbeddingRole) {}
+
+    /**
+     * True when a query is waiting for the engine. The bulk item loop polls this **before** each
+     * item's invoke and yields the engine there; a result already being computed is never
+     * cancelled.
+     */
+    fun queryWaiting(): Boolean = false
 }
 
 /** detector.object: letterboxed RGB float input, NMS-free output. */

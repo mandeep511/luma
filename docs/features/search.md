@@ -484,7 +484,8 @@ observed `OnDisk` for exactly this reason.
 Behaviour preserved: lexical results stream first; semantic-only hits still append; a genuine
 supersession and the 2.5 s encode deadline report `RuntimeBusy`. Runtime restart reports
 `Restarting`; thermal/power refusal reports `Throttled`; an actual `MlResult.Failed` reports
-`RuntimeFailure` and logs its error code without query content. The scheduler logs the exception at
+`RuntimeError` (the merged runtime's honest failure reason) and logs its error code without query
+content. A detached warm that throws reports `RuntimeFailure`. The scheduler logs the exception at
 its source. These states have separate calm copy; an internal failure never masquerades as busy.
 A detached cold encode returns its failure to the waiting query as soon as it completes. It cannot
 leave the caller polling `Preparing` after the load has already failed. The next query retries the
@@ -492,6 +493,37 @@ warm rather than caching failure. No spinner outlives the final phase.
 
 Tests: `SemanticPreparationTest` (a cold load reports `Preparing`, the load completes after the query
 returned, the second query fits the deadline; a throttled runtime surfaces `Throttled` under 1 s
+
+**Follow-up (15 November, `query-warm`): the load lock was the remaining latch, and `RuntimeBusy`
+was dishonest.**
+
+1. `MlRuntime.ScopeImpl.acquire` held the per-model load lock while it waited for Conductor
+   admission. With no bulk window open on a visible phone (and the thermal gate refusing C3 at
+   `headroom > 0.85`), a bulk `embed.image` climb parked inside that lock forever, so the C0 load a
+   query needs could never start. Device evidence (Pixel 9, thermal status 1, charging, forecast
+   0.855–0.976): `no open line at all`, the encoder stuck at `Mapped`, `wait=Thermal` in the status
+   line, and `embedText` returning a generic busy reason. The thermal reading was *not* stale — it
+   was sampled every second — the bulk climb simply could not be admitted.
+2. Fix: bulk climbs park on the governor's own `loadRefusal` before taking the lock; `NoRoom` waits
+   outside the lock; a text query targets `Prepared` (engine open) rather than `Hot` (warm-up paid),
+   so a tight budget cannot turn a working encoder into permanent `Preparing`; a bulk load that loses
+   its window mid-climb is bounded to 1.5 s and retries. Frame-overrun lane bans now expire after
+   10 s instead of requiring a scroll cycle that a user who stops touching the screen never provides.
+3. `TextEncoderState.Ready` means "this query can encode now" (level ≥ `Prepared`), not "warm-up
+   paid".
+4. Honesty: `:ml` logs the real failure (`task failed <task>: <class>: <message>`) and sends the class
+   and message over the binder; `CoreMlGateway.embedText` maps `MlResult.Failed` to the new
+   `SearchUnavailable.RuntimeError` and logs the code/message, while `Restarting`, `Throttled` and
+   `Superseded` remain `RuntimeBusy` (contention only). `SearchStatus` says "Visual search hit a
+   problem. Showing exact matches now", and no reformulation is queued for an error.
+
+Device proof after the fix: `load start model=embedder.semantic OnDisk->Mapped class=C0`,
+`load committed ... level=Prepared class=C0`, `EmbeddingGemma.open text=Cpu vision=Cpu`, then
+`semantic hits=8 unavailable=null ms=231`, and a probe with `scan=600`, `ui=8`,
+`uihit=965,0.92439806`.
+
+Tests: `SemanticPreparationTest` (a cold load reports `Preparing`, the load completes after the query
+returned, the second query fits the deadline; a throttled runtime surfaces `RuntimeBusy` under 1 s
 with lexical hits intact; repeats encode once), `ConductorSimulationTest`
 `searchLikelyHintWarmsTheTextEncoder` (foreground, no bulk window: the hint reaches `Hot` and a
 following `EmbedText` pays no second load), `CoreMlGatewayUnderstandingTest` (one lease + renew,
@@ -524,5 +556,129 @@ automatic retry loop. The ordinary encode/ANN phase still has its separate 2.5-s
 
 `MlGateway.semanticSearchEnabled()` gates every semantic path, including cached text and stored
 example-image vectors, before ranking. Revoking understanding cannot keep serving an old cached
-vector. Query cache keys preserve case and accents; only whitespace trimmed by the planner is
-trimmed in the key. Distinct model inputs must not share a cached vector.
+vector. Query cache keys normalize case, diacritics and repeated whitespace, so a retyped or
+re-cased query never re-encodes; the model still receives the planner's original text.
+
+## 15 November 2026 - one pinned vector space, and honest "rebuilding"
+
+Semantic ranking can now be withheld on purpose. The corpus has a persisted identity
+(`producer|backend|model|prep|dims`) in `<noBackupFilesDir>/space/space.txt`; while it is
+`Rebuilding` (a migration into the GPU space is draining) or `Paused` (the accelerator went away),
+**no semantic phase runs at all** - exact text, OCR, file-name and metadata results are complete and
+still shown. Two spaces are never ranked together, in either direction: the query vector must belong
+to the active space, and the mmap index header must match it.
+
+What the user sees:
+
+- `SearchUnavailable.Rebuilding` -> the status slot says "Rebuilding the visual index. Dates, places
+  and text work now" with the calm working ring (not the alert mark), and the not-ready panel repeats
+  it instead of claiming there is no such photo. `Preparing` (cold encoder) and `RuntimeBusy`
+  (genuine contention) keep their existing copy and precedence.
+- Nothing else changed: lexical results are still first, semantic hits still append below the
+  existing list, and a superseded or timed-out query still leaves the exact list untouched.
+
+Internals worth knowing when touching this path:
+
+- Query-vector caches (the runtime's and `SearchEngine`'s 64-entry LRU) are keyed by the space
+  marker and cleared when it changes, so a CPU-space vector can never be reused against a GPU corpus.
+- `media_vectors` now has one row per `(media_id, model)` (schema v8, migration 7 -> 8). The adopted
+  CPU space keeps the legacy store id, so the ~1,051 existing vectors stay searchable until the GPU
+  space is published; after publication they remain on disk, tagged, as rollback insurance. Dropping
+  them is the explicit `FlatVectorIndex.deleteInactive()`, never a side effect.
+- `CoreMlGateway.semanticSpace()` reads that record (1 s cache, fail-closed to `Rebuilding` on a
+  corrupt file) and `semanticSpaceUpdates()` lets `MlResultsBridge` activate a completed migration.
+
+Tests (same commit): `VectorSpaceTest`, `SpaceGateTest`, `SpaceGateRollbackTest`,
+`MigrationProgressTest`, `SpaceJournalFileTest`, `VectorSpaceStoreTest`, `LedgerReseedTest`
+(`:core:ml-scheduler`), `EmbeddingRoleSwitchTest`, `VectorIndexSpaceTest`,
+`SpacePausedOnAcceleratorLossTest`, `SpaceVersionTokenTest` (`:core:ml`), `VectorSpaceTaggingTest`,
+`CatalogVectorMigrationTest`, `SpaceRollbackTest`, `SpaceJournalFailClosedTest` (`:core:data`).
+**Not yet run on this branch:** Gradle and the device are owned by another agent, so these are
+written and reviewed, not executed. Device verification of the drain itself (recall gate, GPU-loss
+pause, role-switch memory) is still pending.
+
+## 16 November 2026 - a query preempts indexing, and every search terminates
+
+Two defects, one root cause each. Both are fixed on `gpu-index`; the preemption half is
+device-verified on build `2026-11-16 00:09:20`.
+
+### 1. A query during a drain was treated as "semantic unavailable"
+
+The index role held the single engine and the query role built a *different* one (`vision=Cpu`), so
+the first query of every search paid a measured 4.9 s close+reopen (plus another to resume
+indexing) and missed the 2.5 s semantic deadline. The corpus was never the problem.
+
+Shipped invariants:
+
+- **One engine, one shape.** `BackendPlan.pinnedTo(role)` is now the identity: both roles resolve to
+  the same shape, so a text query encodes on the corpus producer's engine. A genuine shape change
+  (a CPU corpus whose query must be produced on CPU, or a debug override) still reopens, never with
+  two engines alive.
+- **One fair invoke mutex** (`EmbeddingPriority`). A query announces itself, then takes a fair
+  `ReentrantLock` with a hard wait of `EmbeddingGemmaSlot.QUERY_ENGINE_WAIT_MILLIS` (1.5 s); past
+  that it answers with what is already embedded (`UnavailableReason.Throttled` -> `RuntimeBusy`).
+- **The yield point is the item boundary** (`QueryYield`, polled by `EmbedImageExecutor` before each
+  item's decode/invoke, and before a batch starts). An item already invoked is persisted and kept; an
+  item never started is never appended, and the runtime releases it (`commit` releases every claimed
+  item without an outcome) so the ledger re-claims it later. A native invoke is never cancelled.
+- **Bounded yielding:** the bulk side waits for a query at most `QueryYield.yieldNanos` (8 s), so a
+  burst of queries can delay a batch but never stop the drain. Repeated queries are the risk case and
+  the flag is cleared in a `finally`, so it cannot latch.
+- **The `synchronized(model)` wrappers around embedding calls are gone**: they queued a query behind
+  an in-flight invoke on an unfair JVM monitor, which is what made the wait unbounded in practice.
+- Residency warm-up runs on the bulk side of the mutex, so a query winning the engine for 200 ms can
+  never turn a healthy `stepUp` into a "not prepared" checkpoint.
+
+Device evidence (Pixel 9, drain active, 2,047 rows):
+
+```
+LumaIndex: EmbeddingGemma.query preempted indexing: waitedMs=735 encodeMs=239 totalMs=974
+           shape=text=gpu,vision=gpu role=Query openedNow=false
+LumaSearch: semantic q="kissing" hits=44 unavailable=null ms=290
+LumaSearch: ui query done q="kissing" hits=44 phase=Final mode=Results unavailable=null ms=345
+```
+
+### 2. The spinner had no terminal state
+
+`SearchController.run` was `running = true; collect {...}; running = false` with no bound and no
+`finally`, and the `queries.collectLatest { run(it) }` coroutine had no handler: one exception inside
+`repository.search` (a runtime restart mid-query is enough) killed the collector for the rest of the
+session and left `running = true` and `phase = null` forever. Separately, a cold encoder left
+`unavailable = Preparing` on screen until the *next* keystroke, and the coverage slot drew an
+**indeterminate** ring for it - a spinner with no end.
+
+Shipped invariants:
+
+- **Every query reaches a terminal state** within `TOTAL_BOUND_MS` (4.5 s): results, a calm
+  not-ready/no-results panel, or `SearchUnavailable.TimedOut` ("Search took too long"). The bound is
+  applied with `withTimeoutOrNull` around the whole flow; `finishQuietly` sets `phase = Final` and
+  keeps whatever arrived (lexical hits stay on screen).
+- **Per-phase bounds:** coverage 1.2 s (it is cosmetic: the footer and the sheet), lexical/metadata
+  2 s, semantic 2.5 s (existing deadline). A coarse timeout is reported as `TimedOut`, never as "no
+  such photo".
+- **The collector is supervised:** it catches a failing query, lands a terminal state, and
+  re-subscribes after 250 ms. A query can no longer disable search for the session.
+- **A superseded request just stops.** `collectLatest` cancels the previous `run`; the cancellation
+  path rethrows without touching the visible state, because the new query already owns it. Nothing
+  is marked terminal for a query that was replaced.
+- **Transients expire.** `unavailableNow` drops a stale `Preparing` as soon as the encoder reports
+  ready, and `observeEncoderReady()` triggers one retry of the same query (edge-triggered, once per
+  query), so the user gets the visual results without retyping. (This half is unit-tested; the
+  installed build predates it.)
+- **The coverage ring is always determinate** (`progress = visualIndexed / total`). It reads as
+  progress and cannot animate without an end.
+- **The footer is the corpus, quietly:** with results on screen the line reads
+  "Searched 1,885 of 23,550 - indexing continues"; idle it reads "1,918 of 23,550 photos searchable".
+  `RuntimeBusy` no longer produces "Visual search is busy. Showing exact matches now" - that string is
+  gone.
+
+### Deliberately not done
+
+- `detect.obj` timing / the 31 s item: defect D1, another agent.
+- Ranker relevance (dark non-garment images passing the colour+garment band), OCR/attribute weights.
+- Storage width, document token budgets, `EmbeddingPrep` budgets.
+- A drain-throughput pass (~32 photos/min with batch=8 and 1.0 s invokes; the gap is claim/load
+  churn, not the invoke).
+
+Tests: `QueryPreemptionTest`, `PreemptedBatchTest` (`:core:ml`), plus updated
+`EmbeddingRoleSwitchTest`, `EmbeddingConfigTest`, `EmbeddingConfigOverrideTest`.

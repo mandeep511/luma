@@ -46,6 +46,9 @@
     <!-- Coverage line (first-run.md §9.4, empty-edge-states.md search_not_ready) -->
     <string name="search_coverage">Coverage</string>
     <string name="search_coverage_learning">%1$s of %2$s photos searchable</string>
+    <!-- The quiet footer while a query runs against a partial index. It says what the query
+         actually searched, never "only exact results". -->
+    <string name="search_coverage_searched">Searched %1$s of %2$s · indexing continues</string>
     <string name="search_coverage_done">All %1$s photos searchable</string>
     <string name="search_coverage_queued">Model on this phone · %1$s queued</string>
     <string name="search_coverage_off">Dates, places and file names work now</string>
@@ -56,6 +59,10 @@
     <string name="search_coverage_restarting">Visual search is reconnecting</string>
     <string name="search_coverage_throttled">Visual search is paused by device limits</string>
     <string name="search_coverage_failed">Visual search could not start. Try again</string>
+    <string name="search_coverage_indexing_continues">Indexing continues in the background</string>
+    <string name="search_coverage_timed_out">Search took too long. Showing what was found</string>
+    <string name="search_coverage_runtime_failed">Visual search hit a problem. Showing exact matches now</string>
+    <string name="search_coverage_rebuilding">Rebuilding the visual index. Dates, places and text work now</string>
     <string name="search_coverage_indexed">Indexed photos</string>
 
     <!-- Coverage sheet -->
@@ -104,6 +111,10 @@
     <!-- Not ready / no results (empty-edge-states.md §5) -->
     <string name="search_not_ready_title">No matches in the %1$s photos learned so far</string>
     <string name="search_not_ready_body">Dates, places and text in photos already search all %1$s. Results appear here as Gallery learns the rest.</string>
+    <!-- The query itself did not finish in its bound. No spinner, no raw error: say what happened
+         and that the rest of search still works. -->
+    <string name="search_timed_out_title">Search took too long</string>
+    <string name="search_timed_out_body">Try again in a moment. Dates, places and text in photos still work.</string>
     <string name="search_no_results_title">No photos of %1$s</string>
     <string name="search_no_results_title_scoped">No photos of %1$s %2$s</string>
     <string name="search_no_results_generic">No photos match</string>

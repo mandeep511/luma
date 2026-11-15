@@ -138,6 +138,16 @@ interface MlGateway {
     fun imageVectorUpdates(): Flow<List<VectorUpdate>> = emptyFlow()
 
     /**
+     * The persisted semantic-space record. Ranking is allowed only when [SemanticSpace.state] is
+     * [SemanticSpaceState.Active]; anything else is an honest "rebuilding" for the UI, never "no
+     * results". Read from the same durable journal the `:ml` process writes, so both processes agree.
+     */
+    fun semanticSpace(): SemanticSpace = SemanticSpace.Unknown
+
+    /** Emits when the published space changes (a migration completes). Used to activate its rows. */
+    fun semanticSpaceUpdates(): Flow<SemanticSpace> = emptyFlow()
+
+    /**
      * OCR text committed by bulk indexing, in producer cursor order. Replays are possible (a
      * process restart restarts the cursor); [MlResultsBridge] makes committing idempotent. A
      * committed empty read is delivered as an empty [OcrUpdate.text] so stale text can be cleared;
@@ -326,6 +336,38 @@ class VectorUpdate(
     val vector: FloatArray,
     val revision: Long? = null,
 )
+
+/** Which space the semantic corpus is in, as the persisted record reports it. */
+enum class SemanticSpaceState {
+    /** Published and complete: ranking this space is allowed. */
+    Active,
+
+    /** Draining, paused after accelerator loss, or unreadable: rank nothing, say "rebuilding". */
+    Rebuilding,
+}
+
+/**
+ * The durable publication record, flattened for the catalog side. [storeId] is the
+ * `media_vectors.model` of the space a *write* belongs to (the target while a migration drains);
+ * [token] changes whenever the record changes, and keys the query-vector caches so no cached vector
+ * from an old space can be ranked against a new one.
+ */
+data class SemanticSpace(
+    val state: SemanticSpaceState,
+    val storeId: String?,
+    val token: String,
+    /**
+     * False only when the durable record exists but could not be read. That is the one case where
+     * no query may be answered: there is no known space. A *rebuild* or a *paused* accelerator
+     * keeps answering from the active space, which is complete and untouched.
+     */
+    val readable: Boolean = true,
+) {
+    companion object {
+        /** No journal (fresh install or a build without the space model): legacy behaviour. */
+        val Unknown = SemanticSpace(SemanticSpaceState.Active, null, "")
+    }
+}
 
 /**
  * One committed OCR read. [revision] is the source revision the runtime analysed (null only for

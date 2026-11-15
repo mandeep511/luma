@@ -157,6 +157,26 @@ class GovernorTest {
     }
 
     @Test
+    fun aLaneBanExpiresWithoutAGesture() {
+        val s = StreamId("embed.image")
+        repeat(3) { i ->
+            val t = now + i * SEC
+            g.onQuantumStart(Lane.CpuBig, JobClass.C3, s, t)
+            g.onQuantumEnd(Lane.CpuBig, JobClass.C3, s, t, t + 20 * MS)
+            now = t + 25 * MS
+            g.onUi(UiSignal.FrameOverrun(t + 5 * MS, t + 21 * MS))
+        }
+        assertTrue(g.isLaneBanned(Lane.CpuBig))
+        // The user stops touching the screen, so the Still -> Gesture -> Still release never runs.
+        // A frame penalty must still end on its own instead of blocking every load for the session.
+        now += 11 * SEC
+        assertFalse(g.isLaneBanned(Lane.CpuBig))
+        assertEquals(null, g.loadRefusal(Lane.CpuBig, JobClass.C3, hinted = false)?.takeIf {
+            it.startsWith("laneBanned")
+        })
+    }
+
+    @Test
     fun additiveIncreaseAfterCleanQuanta() {
         val s = StreamId("detect.obj")
         g.onQuantumStart(Lane.CpuLittle, JobClass.C3, s, now)

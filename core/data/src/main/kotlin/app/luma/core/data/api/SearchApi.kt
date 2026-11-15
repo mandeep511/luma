@@ -13,6 +13,7 @@ import app.luma.core.model.SearchSuggestion
 import app.luma.core.model.SpaceId
 import app.luma.core.model.ThingSummary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Text and example-image search. Implemented in :core:data: exact/OCR/metadata matching on the
@@ -61,6 +62,16 @@ interface SearchRepository {
      * idempotent, never forces work over the memory budget.
      */
     fun prewarm()
+
+    /**
+     * Whether the text encoder can encode *right now*, at most ~2 Hz.
+     *
+     * A query answered while the encoder was still loading is retried once this turns true, and the
+     * "Preparing visual search" line is only honest while it is false — so a transient load can never
+     * leave a loading state on screen after it has finished. Implementations without runtime
+     * coupling answer `false` (never ready), which simply disables both behaviours.
+     */
+    fun observeEncoderReady(): Flow<Boolean> = flowOf(false)
 }
 
 /**

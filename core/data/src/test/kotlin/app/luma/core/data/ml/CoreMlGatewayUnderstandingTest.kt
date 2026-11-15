@@ -4,15 +4,9 @@ import android.content.Context
 import app.luma.core.data.TestCatalog
 import app.luma.core.database.dao.MediaDao
 import app.luma.core.database.model.KvEntity
-import app.luma.core.ml.api.AssetId
-import app.luma.core.ml.api.BulkContext
 import app.luma.core.ml.api.BulkOrigin
-import app.luma.core.ml.api.BulkPlan
-import app.luma.core.ml.api.Coverage
 import app.luma.core.ml.api.Hint
-import app.luma.core.ml.api.HintLease
 import app.luma.core.ml.api.ImageVectorPage
-import app.luma.core.ml.api.IndexPolicy
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlControl
 import app.luma.core.ml.api.MlError
@@ -23,8 +17,6 @@ import app.luma.core.ml.api.Partial
 import app.luma.core.ml.api.Priority
 import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.api.RuntimeState
-import app.luma.core.ml.api.SupersessionKey
-import app.luma.core.ml.api.UiSignal
 import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.client.AssetRefResolver
 import app.luma.core.model.IndexSpace
@@ -34,18 +26,12 @@ import app.luma.core.preferences.InMemorySettingsSource
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
 import app.luma.core.preferences.SourceSettingsStore
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -238,6 +224,20 @@ class CoreMlGatewayUnderstandingTest {
                     listOf(
                         ModelResidency(
                             app.luma.core.ml.models.SlotIds.Semantic.value,
+                            ResidencyLevel.AccelResident,
+                            0,
+                        )
+                    )
+            )
+        // Engine open, warm-up not paid yet: the query can encode, so this is Ready, not Preparing.
+        assertEquals(TextEncoderState.Ready, gateway.textEncoderState())
+
+        ml.state.value =
+            ml.state.value.copy(
+                residency =
+                    listOf(
+                        ModelResidency(
+                            app.luma.core.ml.models.SlotIds.Semantic.value,
                             ResidencyLevel.Hot,
                             0,
                         )
@@ -265,6 +265,34 @@ class CoreMlGatewayUnderstandingTest {
     }
 
     @Test
+    fun aRuntimeFailureIsHonestAndNotContention() = runBlocking {
+        val ml = FakeMl()
+        ml.result =
+            MlResult.Failed(
+                MlError(MlError.Code.Internal, "IllegalStateException: pack not verified")
+            )
+        val gateway = gateway(ml, understanding = true, packPresent = true)
+        delay(200)
+
+        val outcome = gateway.embedText("black tshirt", supersede = null)
+
+        // A failed encode is an error, never "busy": contention has its own reason.
+        assertEquals(SearchUnavailable.RuntimeError, (outcome as Embedding.Unavailable).reason)
+    }
+
+    @Test
+    fun throttledIsItsOwnReason() = runBlocking {
+        val ml = FakeMl()
+        ml.result = MlResult.Unavailable(UnavailableReason.Throttled)
+        val gateway = gateway(ml, understanding = true, packPresent = true)
+        delay(200)
+
+        val outcome = gateway.embedText("black tshirt", supersede = null)
+
+        assertEquals(SearchUnavailable.Throttled, (outcome as Embedding.Unavailable).reason)
+    }
+
+    @Test
     fun consentOffNeverWarmsAndReportsTheEncoderMissing() = runBlocking {
         val ml = FakeMl()
         val gateway = gateway(ml, understanding = false, packPresent = true)
@@ -283,7 +311,7 @@ class CoreMlGatewayUnderstandingTest {
         delay(200)
         ml.result = MlResult.Failed(MlError(MlError.Code.Internal, "executor failure"))
         assertEquals(
-            SearchUnavailable.RuntimeFailure,
+            SearchUnavailable.RuntimeError,
             (gateway.embedText("query", null) as Embedding.Unavailable).reason,
         )
         ml.result = MlResult.Unavailable(UnavailableReason.Restarting)

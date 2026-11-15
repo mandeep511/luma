@@ -19,25 +19,33 @@ import app.luma.core.model.SearchEvidence
 import app.luma.core.model.SearchHit
 import app.luma.core.model.SearchPhase
 import app.luma.core.model.SearchQuery
+import app.luma.core.model.SearchResult
 import app.luma.core.model.SearchScope
 import app.luma.core.model.SearchSuggestion
 import app.luma.core.model.SearchUnavailable
 import app.luma.core.model.SuggestionKind
 import app.luma.core.model.TimeRange
 import app.luma.feature.search.data.SearchPeopleDirectory
+import android.util.Log
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
 /** How Search was opened. */
@@ -139,6 +147,10 @@ internal constructor(
     var unavailable: SearchUnavailable? by mutableStateOf(null)
         private set
 
+    /** Live encoder readiness (at most ~2 Hz); drives [unavailableNow] and the one retry. */
+    var encoderReady: Boolean by mutableStateOf(false)
+        private set
+
     /**
      * True when the current result set contains at least one semantic (vector) hit. The results
      * footer uses it to state that the list is bounded by what is searchable; it is recomputed once
@@ -199,12 +211,29 @@ internal constructor(
             blank -> SearchMode.Idle
             hits.isNotEmpty() -> SearchMode.Results
             phase != SearchPhase.Final -> SearchMode.Searching
-            partial || unavailable != null -> SearchMode.NotReady
+            partial || unavailableNow != null -> SearchMode.NotReady
             else -> SearchMode.NoResults
         }
     }
 
+    /**
+     * The last query's reason for having no visual results, corrected for transients that have since
+     * resolved. A cold "preparing encoder" is only true while the encoder is still loading; once it
+     * is ready, the stale reason is dropped so the line and the panel cannot sit on a loading state
+     * that ended a minute ago.
+     */
+    val unavailableNow: SearchUnavailable? by
+        derivedStateOf {
+            if (unavailable == SearchUnavailable.Preparing && encoderReady) null else unavailable
+        }
+
     private val queries = MutableStateFlow(SearchQuery())
+
+    /** Bumped to re-run the current query when a transient blocker (a cold encoder) has cleared. */
+    private val reruns = MutableStateFlow(0L)
+
+    /** The query already retried once for a cold encoder, so a flapping load cannot loop. */
+    private var retriedFor: SearchQuery? = null
     private val history = ArrayDeque<QueryState>()
     private val localNames = HashMap<PersonId, String>()
     private var directoryNames: Map<PersonId, String> = emptyMap()
@@ -228,7 +257,8 @@ internal constructor(
             is SearchEntry.Similar -> image = entry.image
         }
         repository.prewarm()
-        coroutineScope.launch { queries.collectLatest { run(it) } }
+        coroutineScope.launch { collectQueries() }
+        coroutineScope.launch { watchEncoder() }
         coroutineScope.launch {
             snapshotFlow { text.trim() }
                 .distinctUntilChanged()
@@ -461,6 +491,55 @@ internal constructor(
         queries.value = currentQuery()
     }
 
+    /**
+     * Consumes committed queries forever, and re-runs the current one when a transient blocker
+     * clears (see [watchEncoder]).
+     *
+     * A collector that dies takes the whole screen with it: no later keystroke is ever collected
+     * again and `running` stays true, which is exactly an endless spinner. So this loop can absorb a
+     * failing query and re-subscribe, and [run] never propagates anything but cancellation.
+     */
+    private suspend fun collectQueries() {
+        while (currentCoroutineContext().isActive) {
+            try {
+                combine(queries, reruns) { q, generation -> q to generation }
+                    .distinctUntilChanged()
+                    .collectLatest { (q, _) -> run(q) }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                // A bug in one query must not disable search for the rest of the session.
+                Log.e("LumaSearch", "search collector failed; resubscribing", t)
+                finishQuietly(SearchUnavailable.TimedOut, "collector")
+                delay(RESUBSCRIBE_DELAY_MS)
+            }
+        }
+    }
+
+    /**
+     * The encoder finished loading: a query answered with "preparing" is retried once, so the user
+     * gets the visual results they asked for without touching anything. Edge-triggered and
+     * one-shot per query, so a flapping encoder can never loop.
+     */
+    private suspend fun watchEncoder() {
+        try {
+            repository.observeEncoderReady().collect { ready ->
+                encoderReady = ready
+                if (!ready) return@collect
+                val q = shownQuery
+                if (unavailable != SearchUnavailable.Preparing) return@collect
+                if (retriedFor == q) return@collect
+                retriedFor = q
+                Log.i("LumaSearch", "encoder ready; retrying q=\"${q.text}\"")
+                reruns.value++
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            Log.w("LumaSearch", "encoder readiness watch stopped", t)
+        }
+    }
+
     private suspend fun run(q: SearchQuery) {
         touched = false
         pendingHits = null
@@ -474,38 +553,104 @@ internal constructor(
             running = false
             partial = false
             hasVisualResults = false
+            unavailable = null
             return
         }
+        if (q != shownQuery) retriedFor = null
         phase = null
         running = true
+        val startedAt = System.nanoTime()
+        var sawFinal = false
         var first = true
-        repository.search(q).collect { r ->
-            val frozen = touched && !first
-            val outcome =
-                if (frozen) {
-                    val current = hits
-                    withContext(cpu) { ResultMerge.apply(current, r.hits, touched = true) }
-                } else MergeOutcome(r.hits, null)
-            if (first) epoch++
-            first = false
-            shownQuery = q
-            hits = outcome.shown
-            pendingHits = outcome.pending
-            refinedPending = outcome.pending != null
-            phase = r.phase
-            partial = r.partial
-            unavailable = r.unavailableReason
-            hasVisualResults =
-                r.hits.any { hit -> hit.evidence.any { it is SearchEvidence.Visual } }
-            if (r.phase == SearchPhase.Final) {
-                running = false
-                // An unavailable encoder cannot judge another wording. Wait for a real query
-                // or recovery instead of queueing more work after a failed/throttled cold load.
-                if (r.hits.isNotEmpty()) glint++
-                else if (r.unavailableReason == null) reformulate(q)
+        Log.i("LumaSearch", "ui query start q=\"${q.text}\"")
+        // Hard bound for one query. Everything downstream has its own (smaller) bound; this one is
+        // the promise that the surface always reaches a terminal state, whatever the runtime does.
+        val finished =
+            try {
+                withTimeoutOrNull(TOTAL_BOUND_MS) {
+                        repository.search(q).collect { r ->
+                            val frozen = touched && !first
+                            first = false
+                            applyPhase(q, r, frozen)
+                            if (r.phase == SearchPhase.Final) sawFinal = true
+                        }
+                        true
+                    }
+                    ?: false
+            } catch (c: CancellationException) {
+                // Superseded by a newer keystroke (or the screen is going away): the new query owns
+                // the visible state, and it is already running. Never mark this one terminal.
+                Log.i("LumaSearch", "ui query superseded q=\"${q.text}\"")
+                throw c
+            } catch (t: Throwable) {
+                Log.e("LumaSearch", "ui query failed q=\"${q.text}\"", t)
+                false
             }
+        if (!finished || !sawFinal) {
+            // Terminal anyway: whatever arrived is on screen (lexical hits stay), and the line says
+            // honestly that the visual part did not finish. No spinner survives this.
+            finishQuietly(SearchUnavailable.TimedOut, "timeout")
+        } else {
+            finishWithResults(q)
         }
         running = false
+        Log.i(
+            "LumaSearch",
+            "ui query done q=\"${q.text}\" hits=${hits.size} phase=$phase mode=$mode " +
+                "unavailable=$unavailable ms=${(System.nanoTime() - startedAt) / 1_000_000}",
+        )
+    }
+
+    /**
+     * The result-arrived tail: the glint plays once, and an empty list gets reformulation chips.
+     * Bounded and after `running = false`, so a slow helper can never hold the ring up.
+     */
+    private suspend fun finishWithResults(q: SearchQuery) {
+        if (hits.isNotEmpty()) {
+            glint++
+            return
+        }
+        // While the encoder is loading or failed, reformulations would only queue more encoder work
+        // for a list that already says why; wait for the next query instead.
+        if (
+            unavailable == SearchUnavailable.Preparing ||
+                unavailable == SearchUnavailable.RuntimeError ||
+                unavailable == SearchUnavailable.TimedOut
+        )
+            return
+        withTimeoutOrNull(REFORMULATE_BOUND_MS) { reformulate(q) }
+    }
+
+    /** One streamed phase into the visible state. The touched merge runs off the main thread. */
+    private suspend fun applyPhase(q: SearchQuery, r: SearchResult, frozen: Boolean) {
+        val outcome =
+            if (frozen) withContext(cpu) { ResultMerge.apply(hits, r.hits, touched = true) }
+            else MergeOutcome(r.hits, null)
+        if (r.phase == SearchPhase.Coarse) epoch++
+        shownQuery = q
+        hits = outcome.shown
+        pendingHits = outcome.pending
+        refinedPending = outcome.pending != null
+        phase = r.phase
+        partial = r.partial
+        unavailable = r.unavailableReason
+        hasVisualResults = r.hits.any { hit -> hit.evidence.any { it is SearchEvidence.Visual } }
+        Log.i(
+            "LumaSearch",
+            "ui phase=${r.phase} hits=${r.hits.size} shown=${outcome.shown.size} " +
+                "partial=${r.partial} unavailable=${r.unavailableReason}",
+        )
+    }
+
+    /** Terminal state for a query that cannot finish: keep what is shown, say why, stop the ring. */
+    private fun finishQuietly(reason: SearchUnavailable, why: String) {
+        phase = SearchPhase.Final
+        if (unavailable == null) unavailable = reason
+        running = false
+        Log.i(
+            "LumaSearch",
+            "ui terminal=$why hits=${hits.size} reason=$unavailable",
+        )
     }
 
     /** Runs the candidates in the background of this query; superseded with it. */
@@ -549,6 +694,19 @@ internal constructor(
         /** Closest strip length (one row of the 3-column grid, twice). */
         const val CLOSEST = 6
         private const val MAX_HISTORY = 16
+
+        /**
+         * Hard bound for one query at the surface. The semantic phase has its own 2.5 s deadline and
+         * the coarse phase its own bound, so this only ever fires when something is genuinely stuck
+         * — and it fires into a calm terminal state, never into a longer spinner.
+         */
+        private const val TOTAL_BOUND_MS = 4_500L
+
+        /** Empty-state reformulations are help, never a blocker for the terminal state. */
+        private const val REFORMULATE_BOUND_MS = 3_000L
+
+        /** How long the query collector waits before resubscribing after a failed query. */
+        private const val RESUBSCRIBE_DELAY_MS = 250L
 
         /** Suggestions add to the scope rather than replacing it (chips stay editable). */
         internal fun merge(current: SearchScope, add: SearchScope): SearchScope =

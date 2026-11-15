@@ -165,14 +165,13 @@ class SemanticPreparationTest {
                 // A plain phrase (no colour+garment split) encodes once, then only the cache
                 // answers.
                 engine.semanticHits(engine.plan(SearchQuery(text = "sunset")), coarse = false)
-                // Case is model input; only the surrounding whitespace is trimmed.
+                // Case, diacritics and surrounding whitespace normalize to the same cache key.
                 engine.semanticHits(engine.plan(SearchQuery(text = "Sunset")), coarse = false)
                 engine.semanticHits(engine.plan(SearchQuery(text = " sunset ")), coarse = false)
-
-                assertEquals("case-distinct text must encode separately", 2, encoder.encodes.get())
                 engine.semanticHits(engine.plan(SearchQuery(text = "cafe")), coarse = false)
                 engine.semanticHits(engine.plan(SearchQuery(text = "café")), coarse = false)
-                assertEquals("diacritics are model input, not cache aliases", 4, encoder.encodes.get())
+
+                assertEquals("normalized repeats must never re-encode", 1, encoder.encodes.get())
             } finally {
                 scope.cancel()
             }
@@ -355,6 +354,7 @@ class SemanticPreparationTest {
 
         override fun textEncoderState(): TextEncoderState =
             if (unavailable != null || ready) TextEncoderState.Ready else initialState
+            if (unavailable != null || ready) TextEncoderState.Ready else TextEncoderState.Preparing
 
         override fun warmTextEncoder() = Unit
 

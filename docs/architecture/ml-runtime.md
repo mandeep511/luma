@@ -207,6 +207,14 @@ Eviction steps down one state at a time. First drop arenas (Hot → AccelResiden
 
 **Exclusive leases.** Local image generation, and the segmentation encoder on 4 GB GPU-only devices, take an *exclusive lease*. Everything else steps down to Mapped, C2–C4 are paused, and the lease holder gets the whole budget. When the lease is released, residency is restored lazily as demand returns, not eagerly.
 
+**A climb never holds the model lock while it waits.** `acquire()` serialises per model so two jobs cannot open the same engine twice, but the lock protects the *transition*, not the wait. Three waits happen outside it, because each can last longer than the budget allows a user-visible encode to wait:
+
+- **Admission.** Bulk (C2+) loads are refused while the phone is visible with no bulk window, and by the thermal gate. A refused bulk climb parks before taking the lock (polling the governor's own `loadRefusal` predicate), so the C0/C1 load a query needs can still climb. Without this, one `embed.image` batch parked inside the lock starved the text encoder for a whole session: the encoder stayed at Mapped, `EmbeddingGemma.open` never ran, and every query reported *Preparing*.
+- **Memory.** `NoRoom` waits for a `residency.changed` event outside the lock, for the same reason: another job may need only a lower level of the same model.
+- **Level target.** A text query acquires `Prepared` (the engine is open), not `Hot` (warm-up paid). On a tight budget the last 87 MB of Hot can be refused indefinitely while another pinned model holds the budget; requiring it turned a working encoder into a permanent *Preparing*.
+
+A frame-overrun lane ban is a 10 s penalty (`GovernorConfig.laneBanNanos`), not a latch: the documented Still→Gesture→Still release needs a scroll, and a user who stops touching the screen never provides one.
+
 ### 2.4 Accelerator contention
 
 | Accelerator | Owner while app is visible | ML usage rule |
@@ -235,6 +243,25 @@ These are the hints features emit, and what each one warms:
 | Wardrobe builder open | Garment-embedding search warm; cutout textures prefetched | — |
 
 The API is `ml.hint(Hint.X)`, which returns an `AutoCloseable` lease with a TTL (default 3 s, renewable). A hint only ever *raises* P(use). It never forces a load that would break the budget.
+
+**Load admission (15 November 2026).** Model loads are infrastructure, not user-visible quanta, so
+the governor admits them whenever a bulk window is open or the app is hidden — *and* whenever the
+job needing them is interactive (C0), visible (C1) or started by a hint. Gating every load on a bulk
+window deadlocked Search: a foreground query opens no window, so the text encoder could never climb
+past `OnDisk`, the query waited until its deadline, and cancel/retype repeated forever. Bulk loads
+still wait for a window. Keep this asymmetry: a load that a visible request is waiting on must be
+admissible on its own, or the feature simply never runs.
+
+**Compiled engine prep (15 November 2026).** `EmbeddingGemmaSlot` opens LiteRT-LM with
+`maxInputLength = 128` and `visionTokensPerImage = 70`, the model-default activation dtype (FP32 was
+a retired parity experiment and costs ~1.5 GiB extra open transient), and a compiled-artifact cache
+under `lm-cache/prep-v2-txt128-img70/`. The marker is part of the cache key so a token-budget change
+can never reuse a compiled signature prepared for the old budget; `EmbeddingPrep.marker()` is the
+single source of that string. If a reopen after the old engine was closed fails (CPU fallback,
+watchdog recovery), a `needsRecovery` flag makes the next item retry the reopen instead of failing
+`not prepared` for the rest of the session. `EmbeddingRole`/`pinnedTo` keep the index (vision-only)
+and query (text-only) plan projections named and tested; the shipped runtime still opens one CPU
+engine and does not switch per role.
 
 ---
 
@@ -437,6 +464,84 @@ Why not the alternatives:
 - **Hybrid retrieval (from `search-people.md`):** ANN candidates are fused with OCR FTS5 and metadata hits by RRF, and every hit keeps a *reason* ("Text contains...", "Visually similar").
 - **Progressive results:** the API streams stage A → B → C results as successive `Partial` emissions. A preview grid can paint from stage B within one frame and then settle quietly. Following the spec, tiles under the finger are never reordered after interaction has started.
 - **Faces:** a separate space with an online nearest-centroid assignment (C1/C3) that honours cannot-link constraints. A full constrained re-cluster (HDBSCAN / Chinese-whispers class) runs in C4 and is shown as a *staged* proposal, never a silent reshuffle.
+
+### 6.4 Space identity, roles and migration (15 November 2026)
+
+A vector is only meaningful with its producer. `VectorSpace` (`core/ml-scheduler/.../space/VectorSpace.kt`)
+records `producer | backend | model | prep | dims`; the same map with a different backend or prep
+budget is a different space. On device, CPU↔GPU is deterministic drift (zero sign flips, L2 norm
+exactly 1.000000) and **mixing spaces moves top-k boundary results at rank 6–7 without an error**.
+
+Wiring:
+
+| Concern | Where |
+|---|---|
+| Identity type, record, transitions, guard, journal | `app.luma.core.ml.space` (`VectorSpace.kt`, `SpaceGate.kt`, `SpaceJournal.kt`, `VectorSpaceStore.kt`) |
+| Durable record | `<noBackupFilesDir>/space/space.txt`, atomic temp+fsync+rename, read by **both** processes |
+| Index header | `<index dir>/space.marker`, written before the first row; a mismatched append throws `MixedSpaceException` |
+| Executors | `EmbedImageExecutor` (index role, vision-only engine) and `AndroidTaskExecutor` (query role, text-only engine) |
+| Catalog | `media_vectors.model` is the space's store id; the adopted CPU space keeps the legacy id `embeddinggemma2-e301f74d-256`, every other space is `…@<marker>` |
+
+**Role split.** `EmbeddingGemmaSlot` parks the live engine and reopens it under the other role: Index
+is `text=Cpu, vision=<accel>` (~0.88 GiB), Query is `text=<accel>, vision=Cpu`. A switch never closes
+an engine with a native invoke in flight (the `abandoned`/`releasePending` machinery waits first) and
+never opens two engines (the handle is closed before the replacement is created). Indexing also runs
+one text probe per process in the Index role, which is why the probe does not switch engines.
+
+**Refusals.** Semantic ranking is allowed only when the record is `Active` *and* the active space
+equals the space the query vector belongs to. A CPU text vector under a GPU corpus, a region query
+whose vision is pinned to CPU, or a `Rebuilding`/`Paused` record all return
+`UnavailableReason.Rebuilding`, which the catalog maps to `SearchUnavailable.Rebuilding` — the UI
+says "rebuilding", never "no results". Lexical, file-name and OCR search ignore this record.
+
+**Migration.** `SPACE_MIGRATE` (debug) persists `Rebuilding` + target *before* the index header is
+re-tagged, then bumps the semantic node key (the space marker is part of `versionOf`) so the ledger
+re-seeds every asset under the new key. The re-seed is the ledger's own (`WorkLedger.reseedRoots`,
+asset-ordered, bounded pages), so the drain starts even if no app-issued plan arrives. Batches drain in
+ledger order; the migration cursor advances only after the batch's vectors and ledger row are durable
+(`MlRuntime.onBulkCommitted`), so a crash replays one batch instead of skipping it and a re-embedded
+asset tombstones its previous row instead of duplicating. Rows are written to the catalog tagged with
+the target store id but **inactive**, so the old space stays complete and searchable-on-rollback;
+`SPACE_COMPLETE` flips the active store id in one write and the catalog activates it. `SPACE_UNDO`
+returns to the old space; `SPACE_DROP_OLD` (`FlatVectorIndex.deleteInactive()`) is the separate,
+explicit drop of the old rows.
+
+One honest cost: the image node's output digest changes with its vectors, so downstream nodes keyed on
+it (OCR, objects) are re-seeded too. Their work is idempotent and unchanged in content, but it is
+recomputed once per space migration and must be counted in the drain estimate.
+
+**Crash and undo.** `SPACE_UNDO` (and startup recovery for a migration that crashed before its first
+durable batch) restores the old active space, re-tags the index header and re-seeds the old node key,
+so no queued target row can ever be produced in the old space. Undoing writes no vectors and deletes
+no rows: the old catalog rows are the corpus throughout, and search is available again immediately.
+Only `SPACE_DROP_OLD` deletes anything, and only when the owner has validated the new space. A
+fresh install adopts an empty CPU space; migrating that empty corpus costs one GPU pass and nothing
+else, but indexing done on CPU *before* the switch is wasted work (not a second GPU drain) — so the
+rollout should choose the index backend before the first large drain.
+
+**Two invariants the device run added (15 November, after the first install).**
+
+1. *The node key qualifies the version only for a space that is not the adopted CPU corpus.* The
+   plain v8 upgrade keeps the old key, so the completed rows stay done; a migration changes the key
+   and re-seeds. Qualifying unconditionally re-embedded the whole library on CPU at ~17 s/photo
+   (`embed.image` dropped from 1,034 done to 21 and queued 23,088 on device) — the exact waste this
+   design exists to avoid. Guard: `spaceVersionToken` / `SpaceVersionTokenTest`.
+2. *The per-asset identity marker (`ml.image.identity:<id>`) moves only at publication.* It is the
+   marker the readers join on, so re-pointing it while draining would hide the old corpus from
+   rollback. Ingestion writes it only for a published store; `FlatVectorIndex.publish` re-points it
+   for that store in the same transaction as the activation, and only for assets that have a row in
+   it.
+
+**Accelerator loss.** If the index backend disappears (invoke watchdog, init failure, fallback), the
+slot reports the role that owned it, the host persists `Paused`, and indexing stops: no CPU reopen
+appends to the same space. Resume happens only after a fresh probe shows the same backend available.
+
+**Prep budgets are part of the identity:** `maxInputLength=128`, `visionTokensPerImage=70`,
+`activationDataType=null`, marker `prep-v2-txt128-img70`, which is also in the LiteRT-LM compiled
+cache path. Changing either budget changes the marker, the node key and the space — never a silent
+reuse of old kernels or old vectors.
+
+*Device status: unbuilt/unmeasured on this branch. Gradle and the phone are owned by another agent.*
 
 ---
 
