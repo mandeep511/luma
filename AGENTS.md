@@ -12,6 +12,15 @@ emulator-walk polish), `c710469`…`c268b8f` (long-press, whole-frame thumbnails
 selection/expand viewer, video letterbox, keyboard parity) and the docs that follow them. Run
 `git rev-parse HEAD` for the exact tip; treat any document that names an older HEAD as stale.
 
+**Embedding integration (16 November 2026).** `gpu-index` was merged into the in-flight tree on
+`integration/gpu`, and `main` was fast-forwarded to that result. The merged runtime owns one pinned
+vector space: role split as intent (Index/Query share one engine shape), space journal + v8
+migration/rollback, per-space indexes, `prep-v2-txt256-img70` with `FLOAT32` on accelerated
+engines, persisted accelerator qualification, and query preemption with terminal search states.
+Research and repro live in
+[docs/research/embedding-acceleration/](docs/research/embedding-acceleration/README.md). Device
+wiring remains unqualified: no install, parity run or 23k index was performed by this merge.
+
 The AI wave is committed through `faad4c6` and the 12–13 November interaction pass through the
 commits above. Still open: the 30-minute background-index run on a physical phone, GPU parity, the
 full 23k index, post-RGB face quality, result relevance, a signed multi-device APK, lint and

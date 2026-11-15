@@ -4,7 +4,7 @@
 **Scope:** primary-source web research plus a read of this tree. **No device, no Gradle, no new
 measurements.** Every number below is either (a) published by Google, (b) read out of upstream source,
 or (c) explicitly labelled as ours, taken from
-[`embedding-acceleration-ledger-2026-11-15.md`](embedding-acceleration-ledger-2026-11-15.md).
+[`ledger-2026-11-15.md`](ledger-2026-11-15.md).
 
 **Why this document exists:** the ledger answers "what did we measure?". This answers a different
 question: "what did the people who wrote this runtime intend, and where are we quietly doing something
@@ -223,7 +223,7 @@ Hugging Face **for the 440M artifact we already use**, not only for the 740M
 **Tensor G4 (Pixel 9) has no published bundle.** Nothing in the Tensor SDK pages lists G4 for this
 model. The G4 path is "experiment with the compiler and hope", exactly as a Google maintainer suggested
 in [\[I1\]](#sources), and the public compiler archive was HTTP 404 when we checked it
-([`embedding-runtime-internals-2026-11-15.md`](embedding-runtime-internals-2026-11-15.md)). So:
+([`runtime-internals.md`](runtime-internals.md)). So:
 
 - **On this device: NPU is unavailable. Full stop.** Not "unsupported by the SDK in principle" —
   unavailable in practice, because no artifact exists and the compiler is gated.
@@ -476,7 +476,7 @@ listed as contradictions to resolve, not as edits to make silently.
 2. **The role split (ledger §10, §17) is the configuration the ledger elsewhere calls forbidden.**
    §6 records "mixed GPU-image / CPU-text" scoring 1.000 and says *"this is explicitly **not**
    permission"*; §10 then ships `Index: vision=Gpu, text=Cpu`, which is that mix. Our own
-   [`embedding-runtime-internals-2026-11-15.md`](embedding-runtime-internals-2026-11-15.md) already
+   [`runtime-internals.md`](runtime-internals.md) already
    states the mechanism plainly: pinning the main backend to CPU *"moves a real stage of image embedding
    to CPU"*. §17's 15.6 images/min is that cost, measured.
 3. **§9 NPU: "no exact-SoC artifact exists … a hypothesis about future hardware."** True for G4, but the

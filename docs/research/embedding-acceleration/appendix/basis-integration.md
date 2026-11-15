@@ -2,7 +2,7 @@
 
 **Status, 15 November 2026:** this is a continuation design only. No API, wire, data, model,
 ledger or `MlHost` changes described here have been implemented by this analysis. Production
-remains CPU. The [vector-forensics report](embedding-vector-forensics-2026-11-15.md) is complete;
+remains CPU. The [vector-forensics report](vector-forensics.md) is complete;
 its ten-image evidence does not qualify a GPU default or mixed-space retrieval.
 
 ## Required invariant

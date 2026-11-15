@@ -253,15 +253,18 @@ still wait for a window. Keep this asymmetry: a load that a visible request is w
 admissible on its own, or the feature simply never runs.
 
 **Compiled engine prep (15 November 2026).** `EmbeddingGemmaSlot` opens LiteRT-LM with
-`maxInputLength = 128` and `visionTokensPerImage = 70`, the model-default activation dtype (FP32 was
-a retired parity experiment and costs ~1.5 GiB extra open transient), and a compiled-artifact cache
-under `lm-cache/prep-v2-txt128-img70/`. The marker is part of the cache key so a token-budget change
-can never reuse a compiled signature prepared for the old budget; `EmbeddingPrep.marker()` is the
-single source of that string. If a reopen after the old engine was closed fails (CPU fallback,
-watchdog recovery), a `needsRecovery` flag makes the next item retry the reopen instead of failing
-`not prepared` for the rest of the session. `EmbeddingRole`/`pinnedTo` keep the index (vision-only)
-and query (text-only) plan projections named and tested; the shipped runtime still opens one CPU
-engine and does not switch per role.
+`maxInputLength = 256`, `visionTokensPerImage = 70`, and `ActivationDataType.FLOAT32` on every
+accelerated engine (a pure-CPU engine keeps the model default). `null` resolves to FLOAT16 on GPU,
+which the model card forbids: the activation range overflows fp16 and returns NaN or silently
+degraded embeddings. The compiled-artifact cache is keyed by the verified model hash, the prep
+marker `prep-v2-txt256-img70`, the `-f32` dtype tag, the runtime version and the backend pair, so a
+targeted artifact, a budget change or a dtype change never reuses the wrong kernels;
+`EmbeddingPrep.marker()` is the single source of the budget string. If a reopen after the old engine
+was closed fails (CPU fallback, watchdog recovery), a `needsRecovery`/`needsPortableRecovery` flag
+makes the next item retry the reopen instead of failing `not prepared` for the rest of the session.
+`EmbeddingRole`/`pinnedTo` name the index and query intent, but both roles resolve to **one engine
+shape** and share the live engine; a query is served at a fair turn and bounded wait rather than
+parking the corpus producer.
 
 ---
 
@@ -321,7 +324,7 @@ SHA-256 over 50k photos at ~4 MB means reading ~200 GB, which is not acceptable 
 
 - **Model upgrade = key change.** Only nodes downstream of the changed model become stale. Upgrading the face detector doesn't touch Gemma image vectors.
 - **Early cutoff** (from Shake). If an upgraded upstream node produces *equivalent* output for an asset, downstream keys are recomputed from the *output digest* and not the version. Equivalent means: same boxes within IoU ≥ 0.95, same class set. In that case face embeddings, crops and clusters are reused. A detector point release then usually re-runs only the detector.
-- **Incompatible vector spaces** (a new embedding model): build a **shadow index** in C4/C3 while the old one keeps serving. During migration, queries go to *both* partitions (new space for migrated assets, old space for the rest) and are merged by **reciprocal-rank fusion**, because raw scores can't be compared across spaces. Once coverage reaches 100%, the old segments are dropped. Search never goes dark during an upgrade, and the migration progress is visible ("Improving search: 31,200 / 52,000").
+- **Incompatible vector spaces** (a new embedding model, backend or prep budget): exactly one space is active. A migration binds the target's own index directory, re-seeds the ledger under the new node key and reports `Rebuilding`; the old space keeps serving until publication, and rollback keeps its files. A query is only ever ranked inside the published space (`SpaceGate`); two spaces are never compared or merged. Raw scores across spaces are not comparable. The migration progress is visible ("Improving search: 31,200 / 52,000").
 - **People survive upgrades.** Clusters are re-derived for the new face space, and user constraints (named IDs, must-link, cannot-link and manual tags from `search-people.md`) are *migrated as constraints*, not as vectors. They are then applied to the new clustering before it becomes visible.
 
 ---
@@ -479,14 +482,17 @@ Wiring:
 | Identity type, record, transitions, guard, journal | `app.luma.core.ml.space` (`VectorSpace.kt`, `SpaceGate.kt`, `SpaceJournal.kt`, `VectorSpaceStore.kt`) |
 | Durable record | `<noBackupFilesDir>/space/space.txt`, atomic temp+fsync+rename, read by **both** processes |
 | Index header | `<index dir>/space.marker`, written before the first row; a mismatched append throws `MixedSpaceException` |
-| Executors | `EmbedImageExecutor` (index role, vision-only engine) and `AndroidTaskExecutor` (query role, text-only engine) |
+| Executors | `EmbedImageExecutor` (index role, vision stage) and `AndroidTaskExecutor` (query role, text stage); both share the live engine |
 | Catalog | `media_vectors.model` is the space's store id; the adopted CPU space keeps the legacy id `embeddinggemma2-e301f74d-256`, every other space is `…@<marker>` |
 
-**Role split.** `EmbeddingGemmaSlot` parks the live engine and reopens it under the other role: Index
-is `text=Cpu, vision=<accel>` (~0.88 GiB), Query is `text=<accel>, vision=Cpu`. A switch never closes
-an engine with a native invoke in flight (the `abandoned`/`releasePending` machinery waits first) and
-never opens two engines (the handle is closed before the replacement is created). Indexing also runs
-one text probe per process in the Index role, which is why the probe does not switch engines.
+**Roles are intent, not shapes (15 November 2026).** Index and Query resolve to the same engine shape
+(`text=<accel>, vision=<accel>`, or both CPU), so a text query encodes on the corpus producer's live
+engine: no park, no 4.9 s close+reopen on the search path, no second ~0.5 GiB model. A role decides
+only which *space* a vector belongs to and which modality a call exercises. The bulk item loop yields
+at item boundaries when a query is waiting (`EmbeddingPriority`), and a query is served inside a
+bounded wait instead of waiting for the whole batch; an invoke already in flight is never cancelled.
+A genuine engine-shape change (a debug override, or a CPU corpus whose query must stay CPU) still
+reopens only when no native invoke is in flight, and two engines never exist at once.
 
 **Refusals.** Semantic ranking is allowed only when the record is `Active` *and* the active space
 equals the space the query vector belongs to. A CPU text vector under a GPU corpus, a region query
@@ -536,10 +542,11 @@ rollout should choose the index backend before the first large drain.
 slot reports the role that owned it, the host persists `Paused`, and indexing stops: no CPU reopen
 appends to the same space. Resume happens only after a fresh probe shows the same backend available.
 
-**Prep budgets are part of the identity:** `maxInputLength=128`, `visionTokensPerImage=70`,
-`activationDataType=null`, marker `prep-v2-txt128-img70`, which is also in the LiteRT-LM compiled
-cache path. Changing either budget changes the marker, the node key and the space — never a silent
-reuse of old kernels or old vectors.
+**Prep budgets are part of the identity:** `maxInputLength=256`, `visionTokensPerImage=70`,
+`ActivationDataType.FLOAT32` on accelerated engines (model default on pure CPU), marker
+`prep-v2-txt256-img70`, plus the `-f32` tag in the LiteRT-LM compiled cache path. Changing either
+budget changes the marker, the node key and the space - never a silent reuse of old kernels or old
+vectors.
 
 *Device status: unbuilt/unmeasured on this branch. Gradle and the phone are owned by another agent.*
 

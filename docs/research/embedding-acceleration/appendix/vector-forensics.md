@@ -11,7 +11,7 @@ the default. Larger-corpus/labelled relevance and production 70-token quality ar
 
 All numbers below are **MEASURED host recomputations** using NumPy float64 cosine and stable ranking
 on the saved API-output vectors: 10 image IDs, 24 queries, full 768 and stored normalized 256 dimensions.
-[Script](../../ml/acceleration/forensics.py), [aggregate output](../../ml/acceleration/reports/vector-forensics-2026-11-15.json)
+[Script](../../../../ml/acceleration/forensics.py), [aggregate output](../../../../ml/acceleration/reports/vector-forensics-2026-11-15.json)
 include input SHA-256, per-asset deltas, every dimension's RMS/mean signed delta, strongest axes,
 nearest neighbours, cluster partitions, and both retrieval shapes. Raw vectors/query text are not
 copied into the output. Device inference, timing, memory, battery and thermals were not measured by

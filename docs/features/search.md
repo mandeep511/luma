@@ -359,10 +359,11 @@ Documents scope also hid the exact hits because those files are not in `media_do
 Fixes:
 
 1. `SearchEngine.semanticHits` wraps the final phase in a **2.5 s deadline**. A timeout returns the
-   coarse hits plus `SearchUnavailable.RuntimeBusy`, so the status says "Visual search is busy.
-   Showing exact matches now" instead of spinning forever. `CoreMlGateway` maps `Superseded`,
-   `Restarting` and `Throttled` to the same transient reason; a real missing pack stays
-   `ModelMissing`.
+   coarse hits plus `SearchUnavailable.RuntimeBusy`, so the status says what was still searched
+   instead of spinning forever. Supersession also reports `RuntimeBusy`; a restart, thermal
+   throttle or missing pack keeps its own precise reason. The surface itself has a **4.5 s total
+   bound**, a query waits at most **1.5 s** for an engine held by indexing, and a cold encoder gets
+   **1.8 s** of preparation before the status turns to `Preparing`.
 2. `textHits` runs the exact FTS query **without the Documents scope filter**. A file named
    `aadhar_1.jpg` is evidence a human can inspect even when the semantic document classifier did
    not label it. Semantic/object hits still honour the scope.
@@ -512,10 +513,12 @@ was dishonest.**
 3. `TextEncoderState.Ready` means "this query can encode now" (level ≥ `Prepared`), not "warm-up
    paid".
 4. Honesty: `:ml` logs the real failure (`task failed <task>: <class>: <message>`) and sends the class
-   and message over the binder; `CoreMlGateway.embedText` maps `MlResult.Failed` to the new
-   `SearchUnavailable.RuntimeError` and logs the code/message, while `Restarting`, `Throttled` and
-   `Superseded` remain `RuntimeBusy` (contention only). `SearchStatus` says "Visual search hit a
-   problem. Showing exact matches now", and no reformulation is queued for an error.
+   and message over the binder; `CoreMlGateway.embedText` maps `MlResult.Failed` to
+   `SearchUnavailable.RuntimeError` and logs the code/message. `Restarting`, `Throttled` and
+   `Superseded`/`RuntimeBusy` stay distinct contention reasons (the merged gateway preserves the more
+   precise `Restarting`/`Throttled` split), and a detached warm that throws reports `RuntimeFailure`.
+   `SearchStatus` says "Visual search hit a problem. Showing exact matches now", and no reformulation
+   is queued while any unavailable reason is set.
 
 Device proof after the fix: `load start model=embedder.semantic OnDisk->Mapped class=C0`,
 `load committed ... level=Prepared class=C0`, `EmbeddingGemma.open text=Cpu vision=Cpu`, then
@@ -523,15 +526,13 @@ Device proof after the fix: `load start model=embedder.semantic OnDisk->Mapped c
 `uihit=965,0.92439806`.
 
 Tests: `SemanticPreparationTest` (a cold load reports `Preparing`, the load completes after the query
-returned, the second query fits the deadline; a throttled runtime surfaces `RuntimeBusy` under 1 s
+returned, the second query fits the deadline; a throttled runtime surfaces `Throttled` under 1 s
 with lexical hits intact; repeats encode once), `ConductorSimulationTest`
 `searchLikelyHintWarmsTheTextEncoder` (foreground, no bulk window: the hint reaches `Hot` and a
 following `EmbedText` pays no second load), `CoreMlGatewayUnderstandingTest` (one lease + renew,
 residency → state, consent off, restarting), `CoverageLineTest` (Preparing is the calm line).
-`:core:data` (240), `:feature:search` (73), `:core:ml` and `:app:compileDebugKotlin` pass.
-`:core:ml-scheduler` is green except `faceConsentWithdrawalStopsOnlyFaceStreams`: a cancelled bulk
-loop is never restarted when consent returns — pre-existing, unrelated to search, left for its own
-fix.
+`:core:data`, `:feature:search`, `:core:ml`, `:core:ml-scheduler` and `:app:compileDebugKotlin` are
+green on the integration branch.
 
 Not verifiable on this host: the real cold-load timing on a Pixel 9 and whether the focus warm lands
 before the first keystroke in practice. The device log to check is the search probe plus

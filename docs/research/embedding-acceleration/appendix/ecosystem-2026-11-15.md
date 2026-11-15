@@ -14,9 +14,9 @@ The two model cards are treated as already read; this document does not re-summa
 we can actually load, is 256-D the right cut, and what else could this model do for the product.
 This is the ecosystem evidence for all three.
 
-**Relationship to neighbouring documents.** [`litert-throughput-official-2026-11-15.md`](litert-throughput-official-2026-11-15.md)
+**Relationship to neighbouring documents.** [`litert-official-guidance.md`](litert-official-guidance.md)
 interrogates what the *runtime authors* intended (source + vendor docs); the
-[`embedding-acceleration-ledger-2026-11-15.md`](embedding-acceleration-ledger-2026-11-15.md) records
+[`ledger-2026-11-15.md`](ledger-2026-11-15.md) records
 what we *measured*. This document is the third axis: what **everyone else actually ships** — their
 configs, their quantised artifacts, their dimension choices, and the published quality tables those
 choices imply. It resolves the artifact question the other two leave open and adds the quantisation

@@ -64,7 +64,7 @@ The official PyPI stable SDK installer **2.3.0** is a 13,533-byte source archive
 https://redirector.gvt1.com/edgedl/tensor-ml-sdk/sdk/releases/6.1.0/litert_plugin_compiler.tar.gz
 ```
 
-**MEASURED access failure:** that URL returned **HTTP404** for both HEAD and a GET requesting only byte 0. Public installer availability therefore does not establish accessible compiler binaries. The installer runs its native setup only on Linux x86_64. [Stable installer package](https://pypi.org/project/ai-edge-litert-sdk-google-tensor/), [nightly package](https://pypi.org/project/ai-edge-litert-sdk-google-tensor-nightly/). Machine-readable evidence is [the preflight report](../../ml/acceleration/npu_probe/preflight-2026-11-15.json).
+**MEASURED access failure:** that URL returned **HTTP404** for both HEAD and a GET requesting only byte 0. Public installer availability therefore does not establish accessible compiler binaries. The installer runs its native setup only on Linux x86_64. [Stable installer package](https://pypi.org/project/ai-edge-litert-sdk-google-tensor/), [nightly package](https://pypi.org/project/ai-edge-litert-sdk-google-tensor-nightly/). Machine-readable evidence is [the preflight report](../../../../ml/acceleration/npu_probe/preflight-2026-11-15.json).
 
 Next executable checks, once a valid official SDK archive and existing model copy are available:
 

@@ -22,12 +22,29 @@ These are the user's words; spelling is preserved:
 
 Walk the person's actual task before coding: what are they trying to do, where will they look, what happens when it fails, and what context should survive Back? Review placement, reach, accessibility, both themes, cancellation, restoration and large libraries. A beautiful screen with fake results or silent taps is unfinished.
 
-## Current state (11 November 2026, later pass)
+## Current state (16 November 2026)
+
+- Branch `integration/gpu`, fast-forwarded to `main`. It contains the owner's in-flight tree frozen
+  as a WIP commit and then merged with `gpu-index`; the WIP commit is intentionally not pretty and
+  may be squashed/reworked by the owner.
+- One pinned embedding space is the contract: role is intent (Index/Query share one engine shape),
+  the space journal and v8 migration/rollback decide which corpus may be ranked, per-space indexes
+  carry the vectors, accelerated engines open `prep-v2-txt256-img70` with `FLOAT32`, and
+  qualification is persisted per artifact/backend/modality. A query preempts indexing at an item
+  boundary and every search reaches a terminal state.
+- Verified on this host: `:core:ml-scheduler:test`, `:core:ml:testDebugUnitTest`,
+  `:core:data:testDebugUnitTest`, `:feature:search:testDebugUnitTest`, `:app:compileDebugKotlin`
+  and `:app:assembleDebug`. No device install or performance claim.
+- Research/reproduction: [docs/research/embedding-acceleration/](docs/research/embedding-acceleration/README.md).
+- The sections below describe the 11–13 November device state and remain historical, not current
+  HEAD truth.
+
+## Earlier state (11 November 2026, later pass)
 
 - Checkout: `C:/Projects/android-stuff/gallery-app/app`. Current device: **Pixel 9, Android API
   37, arm64-v8a**, 23,516-photo library, package `app.luma.gallery.debug`. Earlier evidence is a
   Pixel 11 Pro with 13,779 photos; it disconnected during the follow-up pass.
-- Source: **`HEAD c268b8f`** (tip of the 12–13 November interaction pass), clean working tree
+- Earlier source: **`HEAD c268b8f`** (tip of the 12-13 November interaction pass), historical tip
   (only the git-ignored `validation/` evidence is outside it). The AI wave is committed in
   `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI), `6d1a227` (model management),
   `2e02172` (indexing/notification/documents/people robustness) and `faad4c6`; the interaction pass
@@ -57,8 +74,9 @@ Walk the person's actual task before coding: what are they trying to do, where w
     failure guard + `MlLog` diagnostics, Governor relaxes lane bans and batch shrink in
     Background/ScreenOff, binder polling backs off (15 s analysis, 10 s vectors).
   - GPU vision path: encoder and adapter header sections parsed separately, watchdog with CPU
-    fallback, debug bake-off (`SET_EMBEDDING_BACKEND`/`EMBED_BAKEOFF`). Default stays CPU; **no GPU
-    run, parity result or speedup exists**.
+    fallback, debug bake-off (`SET_EMBEDDING_BACKEND`/`EMBED_BAKEOFF`). That pass defaulted to CPU;
+    the 16 November merge replaces it with persisted qualification plus FLOAT32 on accelerated
+    engines. **Still no device GPU parity result or measured speedup.**
 - **Device-observed (Pixel 9):** the `understanding` notification re-posts after open→close and its
   count rises; charging is recognized; retries are linear (30 s). The `:ml` freeze while cached is
   **fixed**: `IndexingForegroundService` (started from `MainActivity.onPause`) moved the process

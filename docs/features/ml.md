@@ -10,28 +10,31 @@ on Android 16+ can additionally download the exact official 440M TPU bundle. Ven
 capabilities and packaged dispatch libraries gate selection. Other phones keep portable GPU/CPU;
 this does not claim Qualcomm/MediaTek NPU runtime delivery.
 
-Portable weights always remain available. TPU init/invoke/parity failure switches files before
-opening CPU: an AOT TPU graph is never treated as a CPU model. A failed accelerator stays rejected
-across residency churn for the same requested backend until process restart or a different request.
-Model/backend-specific caches isolate compiled artifacts.
+Portable weights always remain available. An accelerator init/invoke/parity failure switches to the
+portable file before opening CPU: an AOT accelerator graph is never treated as a CPU model. A failed
+accelerator stays rejected across residency churn for the same requested backend until process
+restart or a different request. Compiled caches are keyed by verified model hash, prep marker, dtype
+and backend pair, so the portable and SoC-targeted files never share kernels.
 
-The first accelerated text and image results per residency session are compared with portable CPU
-at full width and the leading 256 dimensions actually indexed. Each cosine must be >=0.995; empty,
-zero and non-finite vectors are rejected. Only one native engine is alive during comparison. This
-initial safeguard does not replace eight-input golden qualification or held-out retrieval tests.
-CPU reference/loading and accelerator reinitialization add cold latency logged as
-`coldQualificationMs`; the watchdog bounds accelerated compute, not initialization or full
-qualification. A passed numeric check does not establish retrieval quality or sustained speed.
+Accelerator parity is **persisted qualification**, not a per-session CPU comparison. Auto uses an
+accelerator only for an exact artifact/backend/modality with a stored parity pass
+(`EmbeddingQualificationStore`, cosine >= `QUALIFICATION_MIN_COSINE`); otherwise CPU is the safe
+answer. During indexing, `SpaceGate` checks the write space after every invoke, so an accelerator
+that disappears mid-batch pauses the space instead of appending a CPU vector to an accelerator
+space. A pure-CPU engine keeps the model-default activation dtype; every accelerated engine asks
+for `FLOAT32` because fp16 overflows this model's activation range.
 
-Bulk embedding overlaps next-image preparation with current inference using a rendezvous channel.
-Only one future image is prepared; results/WAL writes stay ordered. Cancellation/checkpoints wait
-for preparation cleanup before the model lease closes. Decode still requires scheduler admission.
-GPU/NPU invokes request only their actual hardware lane and cannot bypass frame/thermal/duty limits
-through a CPU alternative.
+Bulk embedding overlaps the next image's decode with the current invoke (`prefetchEach`): one
+future item is prepared, results/WAL writes stay ordered, and a waiting query is a **stop boundary**
+before the next item, so preemption never discards an item whose invoke already ran. Decode still
+requires scheduler admission. GPU/NPU invokes request only their actual hardware lane and cannot
+bypass frame/thermal/duty limits through a CPU alternative.
 
-See the [implementation plan](../superpowers/plans/2026-11-13-embedding-acceleration.md),
-[research](../research/embedding-acceleration-face-accuracy-2026-11-13.md), and
-[face experiments](../research/face-experiments-2026-11-13.md).
+See the [embedding-acceleration research folder](../research/embedding-acceleration/README.md)
+(state, config, measurements, failures, design, reproduce, plus the appendix), the
+[face-accuracy research](../research/embedding-acceleration-face-accuracy-2026-11-13.md), and the
+[face experiments](../research/face-experiments-2026-11-13.md). The implementation plan remains at
+[docs/superpowers/plans/2026-11-13-embedding-acceleration.md](../superpowers/plans/2026-11-13-embedding-acceleration.md).
 
 ## 1. What it does
 It runs every on-device model (EmbeddingGemma 2, YOLO26n, YuNet, ArcFace, EdgeTAM, BiRefNet_lite, MagicTouch) behind one scheduler in a separate `:ml` process. It sits above the kernel and makes sure inference never costs a frame (I1). Interactive work waits at most one bounded quantum (I2). No work is done twice and none is lost (I3). The gallery works with zero models (I5).
@@ -105,7 +108,7 @@ IndexWorker / FinishNowService Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ |  bul
 - **New model slot:** pin the files in `ModelCatalog` (URL at a fixed revision, sha256, bytes) and add them to a pack. Add a typed interface in `models/ModelSlot.kt` if the role is new. Implement it as a `FileSlot` in `models/Slots.kt`, keeping vendor calls in `backend/Backends.kt`. Register it in `MlHost.slots`.
 - **New interactive task:** add an `MlTask` subtype (add members, never change them) and its `Wire` tag (append only; bump `Wire.VERSION`). Then add `Wire.assetsOf`, an `AndroidTaskExecutor.execute` branch (each step a quantum with lanes and a prior in `Priors`), `resultKey` if it should coalesce, and a `FakeTaskExecutor` branch plus a simulation test.
 - **New bulk node:** add a `NodeDef` in `AnalysisDag.standard` with inputs, a gate, a space and a weight. Write a `BulkNodeExecutor` that flushes the WAL before it returns, and register it in `MlHost`.
-- **Swap a model version and re-index:** change the slot `version` and the pack file. Node keys change only for that node and its dependents. Re-seed by calling `enqueueBulk` again, which reconciles everything. TODO: shadow index plus RRF migration for a new embedding space (â”¬Âº3.4).
+- **Swap a model version and re-index:** change the slot `version` and the pack file. Node keys change only for that node and its dependents. Re-seed by calling `enqueueBulk` again, which reconciles everything. A new embedding space is a migration, not a shadow index: the target's own index is bound, the ledger is re-seeded under the new node key, and `Rebuilding` is published (â”¬Âº3.4).
 
 ## 7. Wiring
 See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
@@ -274,28 +277,25 @@ clustering is catalog-side with a stable 0.57 cosine threshold. Still unqualifie
 index, labelled identity/relevance quality, GPU/NPU parity and speed (CPU only), an unlocked UI walk,
 and full tests/lint/benchmarks.
 
-## 15 November 2026 - the embedding space is pinned, and roles are wired
+## 15-16 November 2026 - one pinned space, one engine shape
 
-`EmbeddingGemmaSlot` now opens **one specific engine shape** rather than a both-encoder engine:
-
-| Role | Opens | Used by |
-|---|---|---|
-| `Index` | `vision=<accel>, text=Cpu` (~0.88 GiB measured) | `EmbedImageExecutor` (and one text probe per process) |
-| `Query` | `text=<accel>, vision=Cpu` | `AndroidTaskExecutor.embedText` / region image queries, `Hint.SearchLikely` warm |
-
-The switch parks the live engine before opening the other (`abandoned`/`releasePending` still guards
-a native invoke in flight), and the live-handle counter in `EmbeddingRoleSwitchTest` asserts two
-engines are never open. The warm hint sets the Query role so a focus warm primes the encoder the query
-will actually use.
+`EmbeddingGemmaSlot` opens **one engine shape for both roles**. `Index` and `Query` are intent, not
+two engine shapes: a text query encodes on the corpus producer's live engine, so the old
+`vision=Cpu`/`text=Cpu` split no longer causes a close+reopen on the first query of every search.
+A role decides which *space* a vector belongs to and which modality a call exercises. The
+`abandoned`/`releasePending` machinery still prevents closing an engine with a native invoke in
+flight, `EmbeddingRoleSwitchTest` asserts two engines are never open, and `EmbeddingPriority` lets a
+waiting query preempt the bulk item loop at an item boundary inside a bounded wait.
 
 Identity: `app.luma.core.ml.space` (pure JVM, in `:core:ml-scheduler`) records
 `producer|backend|model|prep|dims`; the record is persisted at
 `<noBackupFilesDir>/space/space.txt` (atomic temp+fsync+rename) and the mmap index carries the same
-identity in `space.marker`. An append in any other space is rejected (`MixedSpaceException`), and a
-query in any other space returns `UnavailableReason.Rebuilding`. Budgets stay
-`maxInputLength=128`, `visionTokensPerImage=70`, `activationDataType=null`, marker
-`prep-v2-txt128-img70`, also part of the compiled-cache path - a budget change changes the space and
-the node key together.
+identity in `space.marker`. An append in any other space is rejected (`MixedSpaceException`), and an
+unreadable/unknown space returns `Rebuilding`. Budgets are `maxInputLength=256`,
+`visionTokensPerImage=70`, and `ActivationDataType.FLOAT32` on every accelerated engine (a pure-CPU
+space keeps the model default). The marker is `prep-v2-txt256-img70`, with `-f32` appended for an
+accelerated space, and is also part of the compiled-cache path - a budget or dtype change changes
+the space and the node key together.
 
 Accelerator loss pauses instead of degrading: the slot reports the role, `MlHost` persists `Paused`,
 `EmbedImageExecutor` backs off for 30 s and claims no rows, and resume requires a fresh probe of the

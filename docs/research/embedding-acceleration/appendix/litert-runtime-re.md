@@ -3,7 +3,7 @@
 **Date:** 15 November 2026
 **Scope:** static reverse engineering of the **shipped** `liblitertlm_jni.so` inside `litertlm-android:0.19.1`, plus the Kotlin API surface in the same AAR. **No device run, no Gradle, no weight modification.** Every number attributed to the Pixel 9 is quoted from the measured baseline supplied with this task, not measured here.
 
-**Relationship to neighbouring documents.** [`litert-throughput-official-2026-11-15.md`](litert-throughput-official-2026-11-15.md) reads upstream *source* and Google's published numbers; [`embedding-runtime-internals-2026-11-15.md`](embedding-runtime-internals-2026-11-15.md) reads tagged source plus a first pass at this binary. This document is the **binary-only** view: what the bytes we actually ship do, with instruction-level evidence, so a claim here does not rest on a source checkout that may differ from the packaged artifact. Where the three agree, that agreement is noted.
+**Relationship to neighbouring documents.** [`litert-official-guidance.md`](litert-official-guidance.md) reads upstream *source* and Google's published numbers; [`runtime-internals.md`](runtime-internals.md) reads tagged source plus a first pass at this binary. This document is the **binary-only** view: what the bytes we actually ship do, with instruction-level evidence, so a claim here does not rest on a source checkout that may differ from the packaged artifact. Where the three agree, that agreement is noted.
 
 ---
 
@@ -60,7 +60,7 @@ Consequence: `computeEmbedding(listOf(imageA, imageB))` is **one joint request p
 
 **Therefore:** N images cost N × `DoCompute`. The only savings are one JNI crossing, one option validation and one lock acquisition — microseconds against 1.6 s. **Evidence class: disassembly, unambiguous.**
 
-This independently reproduces the source-derived conclusion in `litert-throughput-official-2026-11-15.md` §1.1. Agreeing through two different methods.
+This independently reproduces the source-derived conclusion in `litert-official-guidance.md` §1.1. Agreeing through two different methods.
 
 ### 1.3 No per-invoke model load, and no per-invoke arena rebuild
 

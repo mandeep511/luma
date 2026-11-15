@@ -19,7 +19,7 @@ The phone rows use `space dump … initMs=` and `space query|image … ms=` from
 `capped=true` is a truncated window, not a percentile. The 1.03 GB "GPU peak" is a sampler artefact — the
 same run under external `dumpsys` is 4.10 GiB FP32 and 2.64 GiB fp16. **Per-stage CPU timing is
 `UNMEASURED`**: `pixel9-cpu-a` has no summary, `cpu-images-raw.json` is `not prepared` for all 10 assets, and
-the `perf bulk` line in `cpu-baseline-2026-11-15.md` §4.1 is a format, not a capture.
+the `perf bulk` line in `appendix/cpu-baseline.md` §4.1 is a format, not a capture.
 ## 2. Throughput
 One row per run shape. Do not compare across the debug-build group and the deployed group.
 
@@ -39,7 +39,7 @@ One row per run shape. Do not compare across the debug-build group and the deplo
 | published, 440M | text + vision | Pixel 11 Pro TPU 49 ms (8.3 ms text); S26 Ultra GPU 119 ms / CPU 175 ms | publisher model card | both stages | `DOCUMENTED` |
 
 The `UNMEASURED` stage row is deliberate: the only four-stage line in the tree shows the line **format**
-(`cpu-baseline-2026-11-15.md` §4.1, `…stage=embed.image.invoke n=32 p50=171 p95=196…`), not a capture.
+(`appendix/cpu-baseline.md` §4.1, `…stage=embed.image.invoke n=32 p50=171 p95=196…`), not a capture.
 
 ## 3. Latency
 | Run | Query | Value | Instrument | Stage | Label |
@@ -112,7 +112,7 @@ the phone figure in this series is an `ESTIMATE` from the 70-token invoke.
 ## 7. Levers, from the runtime disassembly
 Evidence: **symbol** (exported `.dynsym` extent), **string** (`.rodata` constant), **disassembly** (control
 flow read), **experiment** (device capture). Addresses in
-[`../litert-runtime-re-2026-11-15.md`](../litert-runtime-re-2026-11-15.md).
+[`appendix/litert-runtime-re.md`](appendix/litert-runtime-re.md).
 
 | Lever | Evidence | Expected effect | Status |
 |---|---|---|---|
