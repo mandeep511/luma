@@ -74,8 +74,18 @@ class PlatformViewerImageLoader(
 
     override fun peekThumbnail(item: MediaItem): Bitmap? =
         // The grid keys thumbnails with rotation 0 (its decoder applies orientation). Asking for
-        // 1px accepts whatever size the grid cached: any cached thumb beats an empty frame.
-        pipeline.peek(ThumbnailKey(item.id, item.revision, 0), 1, 1)
+        // 1px accepts whatever size the grid cached: any cached thumb beats an empty frame. A
+        // Locked file's pixels live only in the secure LRU, never the normal disk cache.
+        pipeline.peek(
+            ThumbnailKey(
+                item.id,
+                item.revision,
+                0,
+                secure = app.luma.core.data.vault.VaultFiles.isPrivateUri(item.uri),
+            ),
+            1,
+            1,
+        )
 
     override fun prefetchPreview(request: ViewerPreviewRequest) {
         // The first rung of the viewer's ladder, not its final target: a nail is ~4x cheaper than a

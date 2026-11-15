@@ -16,6 +16,7 @@ import app.luma.core.database.dao.ObjectDao
 import app.luma.core.database.dao.PeopleDao
 import app.luma.core.database.dao.SearchDao
 import app.luma.core.database.dao.SourceDao
+import app.luma.core.database.dao.VaultDao
 import app.luma.core.database.dao.WardrobeDao
 import app.luma.core.database.model.CollectionEntity
 import app.luma.core.database.model.CollectionMemberEntity
@@ -64,6 +65,7 @@ import app.luma.core.database.model.ReferencePhotoEntity
 import app.luma.core.database.model.SearchRecentEntity
 import app.luma.core.database.model.SourceEntity
 import app.luma.core.database.model.TrashEntity
+import app.luma.core.database.model.VaultEntryEntity
 import app.luma.core.database.model.VectorSpaceEntity
 import app.luma.core.database.model.WardrobeItemEntity
 import app.luma.core.database.model.WardrobeScanEntity
@@ -136,8 +138,9 @@ import kotlinx.coroutines.CoroutineDispatcher
             MemorySurfaceLogEntity::class,
             MemorySelectionCacheEntity::class,
             MemoryBucketEntity::class,
+            VaultEntryEntity::class,
         ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {
@@ -160,6 +163,8 @@ abstract class LumaDatabase : RoomDatabase() {
     abstract fun wardrobeDao(): WardrobeDao
 
     abstract fun memoriesDao(): MemoriesDao
+
+    abstract fun vaultDao(): VaultDao
 
     companion object {
         /**
@@ -208,4 +213,6 @@ object DatabaseProviders {
     @Provides fun provideWardrobeDao(db: LumaDatabase): WardrobeDao = db.wardrobeDao()
 
     @Provides fun provideMemoriesDao(db: LumaDatabase): MemoriesDao = db.memoriesDao()
+
+    @Provides fun provideVaultDao(db: LumaDatabase): VaultDao = db.vaultDao()
 }

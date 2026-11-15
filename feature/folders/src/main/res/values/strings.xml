@@ -116,6 +116,7 @@
     <string name="folders_organize">Organize</string>
     <string name="folders_remove">Remove</string>
     <string name="folders_trash">Trash</string>
+    <string name="folders_move_to_locked">Move to Locked</string>
     <string name="folders_sort_taken">Sort by date taken</string>
     <string name="folders_sort_added">Sort by date added</string>
     <string name="folders_sort_modified">Sort by date modified</string>

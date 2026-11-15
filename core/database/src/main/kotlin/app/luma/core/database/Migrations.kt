@@ -133,6 +133,39 @@ object Migrations {
             }
         }
 
+    /**
+     * v8 -> v9: the Locked folder's private-file contract. The table starts empty; no media row or
+     * derived row changes, and the existing `hidden` watch already removes a locked row from the
+     * date and memory buckets. There is no vector-space change.
+     */
+    val MIGRATION_8_9: Migration =
+        object : Migration(8, 9) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                // Folder counts and covers now ignore the Locked bit; old bodies would leave a
+                // locked photo counted in its physical folder.
+                CatalogTriggers.dropAll(connection)
+                connection.execSQL(
+                    table(
+                        "vault_entries",
+                        "`media_id` INTEGER NOT NULL, `file_name` TEXT NOT NULL, " +
+                            "`state` INTEGER NOT NULL, `pending_delete` INTEGER NOT NULL, " +
+                            "`source_uri` TEXT NOT NULL, `relative_path` TEXT, " +
+                            "`display_name` TEXT NOT NULL, " +
+                            "`mime_type` TEXT NOT NULL, `kind` INTEGER NOT NULL, " +
+                            "`size_bytes` INTEGER NOT NULL, `width_px` INTEGER NOT NULL, " +
+                            "`height_px` INTEGER NOT NULL, `orientation_degrees` INTEGER NOT NULL, " +
+                            "`date_taken` INTEGER, `date_added` INTEGER NOT NULL, " +
+                            "`date_modified` INTEGER NOT NULL, `sort_taken` INTEGER NOT NULL, " +
+                            "`day_taken` INTEGER NOT NULL, `revision` INTEGER NOT NULL, " +
+                            "`source_id` INTEGER NOT NULL, `folder_id` INTEGER, " +
+                            "`locked_at` INTEGER NOT NULL, PRIMARY KEY(`media_id`)",
+                    )
+                )
+                connection.execSQL(index("vault_entries", "state"))
+                CatalogTriggers.create(connection)
+            }
+        }
+
     val ALL: Array<Migration> =
         arrayOf(
             MIGRATION_1_2,
@@ -142,6 +175,7 @@ object Migrations {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
+            MIGRATION_8_9,
         )
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"

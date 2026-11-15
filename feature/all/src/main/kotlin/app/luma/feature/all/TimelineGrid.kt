@@ -71,6 +71,8 @@ internal class CellActions(
     val onExpand: ((TimelineItem) -> Unit)? = null,
     /** The one day sweep for this screen: every cell reads its own slice of its clock in draw. */
     val sweep: DaySweep = DaySweep(),
+    /** Locked-folder pixels: memory-only in the pipeline, never the normal disk cache. */
+    val secure: Boolean = false,
     var ghost: (Int) -> Boolean = { false },
 )
 
@@ -305,6 +307,7 @@ private fun MediaCell(
                         rotationDegrees = 0,
                         uri = item?.uri.orEmpty(),
                         sizePx = cellPx,
+                        secure = actions.secure,
                     ),
             selection = tileSelection,
             badges = badges,
@@ -399,8 +402,9 @@ internal fun PrefetchEffect(
     pipeline: ThumbnailPipeline,
     columns: Int,
     cellPx: Int,
+    secure: Boolean = false,
 ) {
-    LaunchedEffect(grid, window, pipeline, columns, cellPx) {
+    LaunchedEffect(grid, window, pipeline, columns, cellPx, secure) {
         if (cellPx <= 0) return@LaunchedEffect
         var handle: PrefetchHandle? = null
         var last = grid.firstVisibleItemIndex
@@ -433,7 +437,7 @@ internal fun PrefetchEffect(
                         val item = window.peek(ordinal) ?: continue
                         requests +=
                             ThumbnailRequest(
-                                ThumbnailKey(item.id, item.revision, 0),
+                                ThumbnailKey(item.id, item.revision, 0, secure = secure),
                                 item.uri,
                                 cellPx,
                                 cellPx,

@@ -74,6 +74,8 @@ dependencies {
     implementation(projects.feature.wardrobe)
 
     implementation(libs.androidx.activity.compose)
+    // MainActivity is a FragmentActivity so BiometricPrompt can host the Locked door.
+    implementation(libs.androidx.fragment)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.core.ktx)

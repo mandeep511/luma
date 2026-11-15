@@ -52,6 +52,12 @@ interface AppGraph : ViewModelGraph {
 
     val thumbnailPipeline: ThumbnailPipeline
 
+    /** Locked recovery runs once at process start, before any surface can show a half-moved photo. */
+    val vaultRepository: app.luma.core.data.api.VaultRepository
+
+    /** The in-memory door state, read by the host to close a Locked viewer after backgrounding. */
+    val vaultSession: app.luma.core.data.api.VaultSession
+
     /**
      * The viewer's pixel lane, so the app host can warm the tapped photo's preview before the
      * viewer entry exists (the open flight) without a feature-to-feature dependency.

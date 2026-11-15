@@ -14,6 +14,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+private object OpenVault : app.luma.core.data.api.VaultSession {
+    override val isUnlocked: Boolean = true
+
+    override fun unlock() = Unit
+
+    override fun lock() = Unit
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ViewerNeighborsTest {
@@ -27,7 +35,7 @@ class ViewerNeighborsTest {
         val dao = catalog.db.mediaDao()
         val rows = dao.byIds((1L..120L).toList())
         val folder = rows.first().folderId!!
-        val repo = CatalogViewerNeighborsRepository(catalog.db, Dispatchers.IO)
+        val repo = CatalogViewerNeighborsRepository(catalog.db, OpenVault, Dispatchers.IO)
         val ordered =
             rows
                 .filter { it.folderId == folder }
@@ -53,7 +61,7 @@ class ViewerNeighborsTest {
     @Test
     fun allSortsUseDayKeyIdAndCountIsBounded() = runBlocking {
         catalog.seed(120)
-        val repo = CatalogViewerNeighborsRepository(catalog.db, Dispatchers.IO)
+        val repo = CatalogViewerNeighborsRepository(catalog.db, OpenVault, Dispatchers.IO)
         for (sort in MediaSort.entries) {
             val layout = catalog.timeline.layout(sort)
             val rows = catalog.timeline.block(layout, 0, 120, null).items
@@ -78,7 +86,7 @@ class ViewerNeighborsTest {
     fun documentsAndAPersonPageThroughTheirRealCatalogOrder() = runBlocking {
         catalog.seed(20)
         val media = catalog.db.mediaDao()
-        val repo = CatalogViewerNeighborsRepository(catalog.db, Dispatchers.IO)
+        val repo = CatalogViewerNeighborsRepository(catalog.db, OpenVault, Dispatchers.IO)
         val docIds = listOf(2L, 7L, 13L)
         val rows = media.byIds(docIds)
         rows.forEach { row ->
@@ -199,7 +207,7 @@ class ViewerNeighborsTest {
             chosen.size,
             gridOrder.size,
         )
-        val repo = CatalogViewerNeighborsRepository(catalog.db, Dispatchers.IO)
+        val repo = CatalogViewerNeighborsRepository(catalog.db, OpenVault, Dispatchers.IO)
         val anchorIndex = 2
         val anchor = MediaId(gridOrder[anchorIndex])
         assertEquals(
@@ -243,7 +251,7 @@ class ViewerNeighborsTest {
                 )
             }
         )
-        val repo = CatalogViewerNeighborsRepository(catalog.db, Dispatchers.IO)
+        val repo = CatalogViewerNeighborsRepository(catalog.db, OpenVault, Dispatchers.IO)
         for (sort in MediaSort.entries) {
             val order = media.timeline(PageSql.members(id, sort, null, 100)).map { it.id }
             // Synthetic rows keep all three keys monotonic, so assert the *set and order* the
@@ -302,7 +310,7 @@ class ViewerNeighborsTest {
                     .thenByDescending { it.id }
             )
         val anchor = MediaId(ordered[2].id)
-        val repo = CatalogViewerNeighborsRepository(catalog.db, Dispatchers.IO)
+        val repo = CatalogViewerNeighborsRepository(catalog.db, OpenVault, Dispatchers.IO)
         assertEquals(
             ordered.take(2).map { it.id },
             repo.neighbours(ViewerOrigin.Collection(id), anchor, true, 24).map { it.id.value },

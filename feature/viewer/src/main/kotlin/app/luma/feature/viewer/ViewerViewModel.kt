@@ -74,6 +74,7 @@ class ViewerViewModel(
     val images: ViewerImageLoader,
     val details: ViewerDetailsSource,
     val collections: app.luma.core.data.api.CollectionsRepository,
+    private val vault: app.luma.core.data.api.VaultRepository,
     @Dispatcher(LumaDispatcher.Default) private val default: CoroutineDispatcher,
 ) : ViewModel(), DetailsActions {
     private val noticeChannel = Channel<ViewerNotice>(Channel.BUFFERED)
@@ -214,6 +215,34 @@ class ViewerViewModel(
             .distinctUntilChanged()
             .flowOn(default)
 
+    /** Move the settled photo between the library and Locked from the viewer's own More sheet. */
+    fun moveToLocked(id: MediaId) {
+        command {
+            when (val attempt = vault.moveIn(listOf(id))) {
+                is app.luma.core.data.api.WriteAttempt.Completed -> {
+                    attempt.value.undo?.let { token ->
+                        notify(
+                            ViewerNotice(NoticeKind.MovedToLocked, undo = UndoRef.Vault(token))
+                        )
+                    } ?: notify(ViewerNotice(NoticeKind.MovedToLocked))
+                }
+                is app.luma.core.data.api.WriteAttempt.NeedsConsent ->
+                    notify(ViewerNotice(NoticeKind.VaultNeedsConsent))
+                is app.luma.core.data.api.WriteAttempt.Failed ->
+                    notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
+    fun moveOutOfLocked(id: MediaId) {
+        command {
+            when (vault.moveOut(listOf(id))) {
+                is Outcome.Success -> notify(ViewerNotice(NoticeKind.MovedOutOfLocked))
+                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
     /** Snackbar Undo. */
     fun undo(ref: UndoRef) {
         command {
@@ -221,6 +250,7 @@ class ViewerViewModel(
                 when (ref) {
                     is UndoRef.Edits -> edits.undo(ref.token)
                     is UndoRef.People -> people.undo(ref.token)
+                    is UndoRef.Vault -> vault.undo(ref.token)
                 }
             r.failed()
         }
