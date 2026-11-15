@@ -1,7 +1,8 @@
 package app.luma.core.ml.models
 
+import app.luma.core.ml.PackedArtifact
+import app.luma.core.ml.TestFs
 import java.io.File
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,6 +25,72 @@ class GeometryTest {
         assertEquals(2f, t[1], 1e-4f)
         assertEquals(10f, t[2], 1e-4f)
         assertEquals(5f, t[3], 1e-4f)
+    }
+
+    @Test
+    fun yunetLandmarksKeepTheArcfaceTemplateOrder() {
+        // One prior at stride 32, prior (row 1, col 2). YuNet emits the eye on the viewer's left
+        // first; the ArcFace template's first point is also the viewer-left eye. Reordering the
+        // pairs (a former bug) mirrors the correspondence and destroys the crop.
+        val size = 64
+        val out =
+            hashMapOf(
+                "cls_32" to FloatArray(4) { if (it == 0) 1f else 0f },
+                "obj_32" to FloatArray(4) { if (it == 0) 1f else 0f },
+                "bbox_32" to FloatArray(16).apply { for (i in 0 until 4) this[i * 4 + 2] = 0f },
+                // (row, col) offsets in prior units: viewer-left eye x=0.1, viewer-right x=0.4,
+                // nose x=0.25, viewer-left mouth x=0.15, viewer-right mouth x=0.35.
+                "kps_32" to
+                    floatArrayOf(
+                        0.1f,
+                        0.2f,
+                        0.4f,
+                        0.2f,
+                        0.25f,
+                        0.3f,
+                        0.15f,
+                        0.45f,
+                        0.35f,
+                        0.45f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                    ),
+            )
+        val face = Geometry.decodeYuNet(out, size).single()
+        assertTrue("first eye is the viewer-left eye", face.landmarks[0] < face.landmarks[2])
+        assertTrue(
+            "first mouth corner is the viewer-left corner",
+            face.landmarks[6] < face.landmarks[8],
+        )
+        assertEquals("landmark count follows the model", 10, face.landmarks.size)
     }
 
     @Test
@@ -58,51 +125,63 @@ class GeometryTest {
 }
 
 class ModelPackManagerTest {
+    /**
+     * Every test here uses a few-kilobyte fixture, never a `ModelCatalog` artifact: `setLength` on a
+     * pinned 388 MB file allocates the clusters, and this suite runs many times a day.
+     */
+    private fun manager(pack: ModelPack) =
+        ModelPackManager(TestFs.dir("models"), listOf(pack)) { error("no download in this test") }
+
+    private fun packOf(artifact: PackedArtifact) =
+        ModelPack("test", "test pack", listOf(artifact.file), "MIT")
+
     @Test
     fun searchDownloadSizeExcludesUnavailableOptionalDetector() {
         assertEquals(ModelCatalog.Semantic.bytes, ModelCatalog.SearchPack.totalBytes)
+        // Readiness must not depend on any other pack or an unpublished optional detector.
+        assertEquals(listOf(ModelCatalog.Semantic), ModelCatalog.SearchPack.files)
     }
 
     @Test
     fun searchReadinessDoesNotRequireUnpublishedOptionalDetector() {
-        val manager = ModelPackManager(Files.createTempDirectory("models").toFile())
-        val artifact = ModelCatalog.Semantic
-        val file = manager.fileFor(artifact)
-        file.parentFile!!.mkdirs()
-        java.io.RandomAccessFile(file, "rw").use { it.setLength(artifact.bytes) }
-        File(file.parentFile, artifact.name + ".ok").writeText(artifact.sha256)
-        assertTrue(manager.isVerified(ModelCatalog.SearchPack))
-        // Search readiness must not depend on any other pack being published.
-        assertEquals(listOf(artifact), ModelCatalog.SearchPack.files)
-        val snapshot = manager.snapshot(ModelCatalog.SearchPack)
+        val portable = TestFs.artifact("embeddinggemma-fixture.litertlm")
+        val pack = packOf(portable)
+        val manager = manager(pack)
+        TestFs.verify(manager, portable)
+        assertTrue(manager.isVerified(pack))
+        val snapshot = manager.snapshot(pack)
         assertTrue(snapshot.ready)
-        assertEquals(artifact.bytes, snapshot.downloadedBytes)
-        assertEquals(artifact.bytes, snapshot.totalBytes)
+        assertEquals(portable.file.bytes, snapshot.downloadedBytes)
+        assertEquals(portable.file.bytes, snapshot.totalBytes)
         assertEquals(emptyList<String>(), snapshot.unavailableFiles)
     }
 
     @Test
     fun completePartialDownloadDoesNotPretendToBeVerified() {
-        val manager = ModelPackManager(Files.createTempDirectory("models").toFile())
-        val artifact = ModelCatalog.Semantic
-        val file = manager.fileFor(artifact)
+        val portable = TestFs.artifact()
+        val pack = packOf(portable)
+        val manager = manager(pack)
+        val file = manager.fileFor(portable.file)
         file.parentFile!!.mkdirs()
-        java.io.RandomAccessFile(File(file.parentFile, artifact.name + ".part"), "rw").use {
-            it.setLength(artifact.bytes + 100)
-        }
-        val snapshot = manager.snapshot(ModelCatalog.SearchPack)
+        File(file.parentFile, portable.file.name + ".part")
+            .writeBytes(ByteArray(portable.file.bytes.toInt() + 100))
+        val snapshot = manager.snapshot(pack)
         assertFalse(snapshot.ready)
-        assertEquals(artifact.bytes, snapshot.downloadedBytes)
-        assertEquals(artifact.bytes, snapshot.totalBytes)
+        assertEquals(portable.file.bytes, snapshot.downloadedBytes)
+        assertEquals(portable.file.bytes, snapshot.totalBytes)
     }
 
     @Test
     fun unpinnedOnlyPackIsUnavailableRatherThanReady() {
-        val manager = ModelPackManager(Files.createTempDirectory("models").toFile())
         val unpublished =
-            PackFile("unpublished.tflite", url = null, sha256 = PackFile.UNPINNED, bytes = 1_000_000)
-        val snapshot =
-            manager.snapshot(ModelCatalog.SearchPack.copy(files = listOf(unpublished)))
+            PackFile(
+                "unpublished.tflite",
+                url = null,
+                sha256 = PackFile.UNPINNED,
+                bytes = 1_000_000,
+            )
+        val pack = ModelPack("search", "search pack", listOf(unpublished), "MIT")
+        val snapshot = manager(pack).snapshot(pack)
         assertFalse(snapshot.ready)
         assertEquals(0L, snapshot.downloadedBytes)
         assertEquals(0L, snapshot.totalBytes)
@@ -110,35 +189,34 @@ class ModelPackManagerTest {
 
     @Test
     fun failedReverificationInvalidatesMarkerSoTheFileCanBeRepaired() {
-        val root = Files.createTempDirectory("models").toFile()
-        val manager = ModelPackManager(root)
-        val artifact = ModelCatalog.FaceDetector
-        val file = manager.fileFor(artifact)
+        val artifact = TestFs.artifact("face-fixture.onnx")
+        val pack = packOf(artifact)
+        val manager = manager(pack)
+        val file = manager.fileFor(artifact.file)
         file.parentFile!!.mkdirs()
-        file.writeBytes(ByteArray(artifact.bytes.toInt()))
-        val marker = File(file.parentFile, artifact.name + ".ok")
-        marker.writeText(artifact.sha256)
-        assertTrue(manager.isVerified(artifact))
+        // Correct length, wrong content: the marker alone must not be trusted forever.
+        file.writeBytes(ByteArray(artifact.bytes.size))
+        val marker = File(file.parentFile, artifact.file.name + ".ok")
+        marker.writeText(artifact.file.sha256)
+        assertTrue(manager.isVerified(artifact.file))
 
-        assertFalse(manager.rehash(artifact))
+        assertFalse(manager.rehash(artifact.file))
 
-        assertFalse("corrupt bytes must not remain trusted", manager.isVerified(artifact))
+        assertFalse("corrupt bytes must not remain trusted", manager.isVerified(artifact.file))
         assertFalse("repair must not reuse the marker", marker.exists())
-        assertEquals(
-            artifact.bytes,
-            manager.remainingBytes(ModelCatalog.PeoplePack) - ModelCatalog.FaceEmbedder.bytes,
-        )
+        assertEquals(artifact.file.bytes, manager.remainingBytes(pack))
     }
 
     @Test
     fun verificationNeedsFileSizeAndPinnedMarker() {
-        val root = Files.createTempDirectory("models").toFile()
-        val m = ModelPackManager(root)
-        val f = ModelCatalog.FaceDetector
+        val artifact = TestFs.artifact()
+        val pack = packOf(artifact)
+        val m = manager(pack)
+        val f = artifact.file
         assertFalse(m.isVerified(f))
         val file = m.fileFor(f)
         file.parentFile!!.mkdirs()
-        file.writeBytes(ByteArray(f.bytes.toInt()))
+        file.writeBytes(ByteArray(artifact.bytes.size))
         assertFalse("no marker yet", m.isVerified(f))
         File(file.parentFile, f.name + ".ok").writeText(f.sha256)
         assertTrue(m.isVerified(f))
@@ -147,9 +225,15 @@ class ModelPackManagerTest {
 
     @Test
     fun unpinnedArtifactsNeverVerify() {
-        val m = ModelPackManager(Files.createTempDirectory("models").toFile())
         val unpublished =
-            PackFile("unpublished.tflite", url = null, sha256 = PackFile.UNPINNED, bytes = 1_000_000)
+            PackFile(
+                "unpublished.tflite",
+                url = null,
+                sha256 = PackFile.UNPINNED,
+                bytes = 1_000_000,
+            )
+        val pack = ModelPack("test", "test pack", listOf(unpublished), "MIT")
+        val m = manager(pack)
         assertFalse(unpublished.pinned)
         assertFalse(m.isVerified(unpublished))
     }
@@ -169,7 +253,10 @@ class ModelPackManagerTest {
                 "magic_touch/int8/1/interactive_segmentation.task",
             pin.url,
         )
-        assertFalse("the mutable /latest/ path must never be shipped", pin.url!!.contains("/latest/"))
+        assertFalse(
+            "the mutable /latest/ path must never be shipped",
+            pin.url!!.contains("/latest/"),
+        )
         assertEquals(30_525_312L, pin.bytes)
         assertEquals(
             "38431bc66b883404e8397f74c3579404315b9b52b04a46c6346fe906a7309b03",

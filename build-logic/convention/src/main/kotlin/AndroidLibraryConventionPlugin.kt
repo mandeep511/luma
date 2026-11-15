@@ -3,6 +3,7 @@ import app.luma.buildlogic.addUnitTestDependencies
 import app.luma.buildlogic.compileSdkVersion
 import app.luma.buildlogic.configureKotlin
 import app.luma.buildlogic.configureLumaLint
+import app.luma.buildlogic.configureTestTempDir
 import app.luma.buildlogic.lumaNamespace
 import app.luma.buildlogic.minSdkVersion
 import com.android.build.api.dsl.LibraryExtension
@@ -35,6 +36,7 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
             }
             configureKotlin()
             addUnitTestDependencies()
+            configureTestTempDir()
         }
     }
 }

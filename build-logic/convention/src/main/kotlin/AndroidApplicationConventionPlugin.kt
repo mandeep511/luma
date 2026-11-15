@@ -3,6 +3,7 @@ import app.luma.buildlogic.addUnitTestDependencies
 import app.luma.buildlogic.compileSdkVersion
 import app.luma.buildlogic.configureKotlin
 import app.luma.buildlogic.configureLumaLint
+import app.luma.buildlogic.configureTestTempDir
 import app.luma.buildlogic.minSdkVersion
 import app.luma.buildlogic.targetSdkVersion
 import com.android.build.api.dsl.ApplicationExtension
@@ -45,10 +46,15 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                         proguardFiles(rootProject.file("core/telemetry/r8/$telemetryRule"))
                     }
                 }
-                packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+                packaging {
+                    resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+                    // LiteRT-LM NPU dispatch loads libraries from nativeLibraryDir by filename.
+                    jniLibs.useLegacyPackaging = true
+                }
             }
             configureKotlin()
             addUnitTestDependencies()
+            configureTestTempDir()
         }
     }
 }

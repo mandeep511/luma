@@ -1706,7 +1706,7 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             page = "ai.understanding",
             anchor = null,
             subtitle =
-                "Works quietly in the background. Finish now shows progress in notifications",
+                "Works quietly in the background. Progress shows in notifications while you're away",
             dynamicSubtitle = false,
             options = persistentListOf(),
             synonyms = persistentListOf("background", "foreground service", "notification"),
@@ -1727,7 +1727,7 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             type = SettingType.Switch,
             page = "ai.understanding",
             anchor = null,
-            subtitle = null,
+            subtitle = "The first pass always waits for a charger.",
             dynamicSubtitle = false,
             options = persistentListOf(),
             synonyms = persistentListOf("battery", "charger", "power", "plugged in"),

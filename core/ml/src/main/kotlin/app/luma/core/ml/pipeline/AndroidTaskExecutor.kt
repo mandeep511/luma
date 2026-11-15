@@ -15,6 +15,8 @@ import app.luma.core.ml.api.RankedHits
 import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.api.Scope
 import app.luma.core.ml.api.SegSession
+import app.luma.core.ml.api.TextBlock
+import app.luma.core.ml.api.TextLayout
 import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.api.Vector
 import app.luma.core.ml.models.EmbeddingBackendResolver
@@ -25,9 +27,9 @@ import app.luma.core.ml.models.ObjectDetector
 import app.luma.core.ml.models.OcrTextDetector
 import app.luma.core.ml.models.OcrTextRecognizer
 import app.luma.core.ml.models.ResolvedBackend
+import app.luma.core.ml.models.RfDetrNanoDetector
 import app.luma.core.ml.models.Segmenter
 import app.luma.core.ml.models.SlotIds
-import app.luma.core.ml.models.RfDetrNanoDetector
 import app.luma.core.ml.models.SubjectMatte
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.HintPlan
@@ -45,8 +47,7 @@ import app.luma.core.ml.scheduler.TrimLevel
 import app.luma.core.ml.vector.VectorIndex
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormRect
-import app.luma.core.ml.api.TextBlock
-import app.luma.core.ml.api.TextLayout
+import java.io.File
 import java.nio.ByteBuffer
 
 /** Calibration priors (ns) until the device profile has measurements (section 4.6). */
@@ -66,7 +67,13 @@ internal object Priors {
     const val SCAN = 8 * MS
     const val DETECT = 18 * MS
     const val FACE_DETECT = 10 * MS
-    const val FACE_EMBED = 8 * MS
+
+    /**
+     * ArcFace R50 @ 112x112 on four big-core threads. Provisional until the on-device measurement
+     * recorded in `docs/features/people.md`; the cost model learns the real p95 after the first
+     * quanta, so this only sizes the first admissions.
+     */
+    const val FACE_EMBED = 40 * MS
     const val SEG_ENCODE = 450 * MS
     const val SEG_DECODE = 30 * MS
     const val MATTE = 1_500 * MS
@@ -97,6 +104,11 @@ internal constructor(
     private val sessions: SegSessions = SegSessions(),
     /** Resolved text/vision backends; drives the accelerator lane preference. */
     private val backends: EmbeddingBackendResolver,
+    /**
+     * Detector input fitting. Defaults to the shipped stretch path; the debug hook can switch to the
+     * letterbox experiment without rebuilding.
+     */
+    private val faceGeometry: () -> FaceDetectorGeometry = { FaceDetectorGeometry.Stretch },
 ) : TaskExecutor {
     private val queryCache =
         object : LinkedHashMap<String, Vector>(64, 0.75f, true) {
@@ -179,35 +191,31 @@ internal constructor(
 
     // ------------------------------------------------------------------ embeddings / search
 
-    private fun textLanes(): List<LaneCost> =
-        when (backends.plan.text) {
-            ResolvedBackend.Npu ->
-                listOf(
-                    LaneCost(Lane.Npu, Priors.TEXT_NPU),
-                    LaneCost(Lane.CpuBig, Priors.TEXT_CPU),
-                )
-            ResolvedBackend.Gpu ->
-                listOf(
-                    LaneCost(Lane.Gpu, Priors.TEXT_GPU),
-                    LaneCost(Lane.CpuBig, Priors.TEXT_CPU),
-                )
-            ResolvedBackend.Cpu -> listOf(LaneCost(Lane.CpuBig, Priors.TEXT_CPU))
-        }
+    private fun textLanes(): List<LaneCost> {
+        val backend = backends.plan.text
+        return embeddingLanes(
+            backend,
+            Lane.CpuBig,
+            when (backend) {
+                ResolvedBackend.Npu -> Priors.TEXT_NPU
+                ResolvedBackend.Gpu -> Priors.TEXT_GPU
+                ResolvedBackend.Cpu -> Priors.TEXT_CPU
+            },
+        )
+    }
 
-    private fun imageLanes(): List<LaneCost> =
-        when (backends.plan.vision) {
-            ResolvedBackend.Npu ->
-                listOf(
-                    LaneCost(Lane.Npu, Priors.IMAGE_NPU),
-                    LaneCost(Lane.CpuBig, Priors.IMAGE_CPU),
-                )
-            ResolvedBackend.Gpu ->
-                listOf(
-                    LaneCost(Lane.Gpu, Priors.IMAGE_GPU),
-                    LaneCost(Lane.CpuBig, Priors.IMAGE_CPU),
-                )
-            ResolvedBackend.Cpu -> listOf(LaneCost(Lane.CpuBig, Priors.IMAGE_CPU))
-        }
+    private fun imageLanes(): List<LaneCost> {
+        val backend = backends.plan.vision
+        return embeddingLanes(
+            backend,
+            Lane.CpuBig,
+            when (backend) {
+                ResolvedBackend.Npu -> Priors.IMAGE_NPU
+                ResolvedBackend.Gpu -> Priors.IMAGE_GPU
+                ResolvedBackend.Cpu -> Priors.IMAGE_CPU
+            },
+        )
+    }
 
     private suspend fun embedText(scope: QuantumScope, text: String, dims: Int): MlResult<Vector> {
         val key = "$dims:${text.trim()}"
@@ -458,29 +466,48 @@ internal constructor(
         }
     }
 
-    /** YuNet on a square-stretched 640 input; results normalized to the displayed image. */
+    /**
+     * YuNet on a 640 input; results normalized to the displayed image. [FaceDetectorGeometry.Stretch]
+     * is the shipped path; [FaceDetectorGeometry.Letterbox] preserves aspect and is an experiment.
+     * Both feed the same normalized output contract, so downstream alignment does not change.
+     */
     internal suspend fun detectFaces(scope: QuantumScope, ref: AssetRef): List<StoredFace>? {
         val det = slot<FaceDetector>(SlotIds.Faces) ?: return null
         val size = det.inputSize
         val input = FloatPool.take(3 * size * size)
+        val dump = FaceStageDump.matches(ref.id.value)
         try {
+            var mapping: Letterbox? = null
             scope.quantum(
                 QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.face")
             ) {
                 val bmp = images.decode(ref, 1280)
                 try {
-                    Tensors.nchw(
-                        bmp,
-                        size,
-                        input,
-                        Tensors.ZERO,
-                        Tensors.ONE,
-                        bgr = true,
-                        raw255 = true,
-                    )
+                    dump?.let { FaceStageDump.writePpm(File(it.dir, "decoded.ppm"), bmp) }
+                    if (faceGeometry() == FaceDetectorGeometry.Letterbox) {
+                        mapping = Tensors.letterboxBgr255(bmp, size, input)
+                    } else {
+                        Tensors.nchw(
+                            bmp,
+                            size,
+                            input,
+                            Tensors.ZERO,
+                            Tensors.ONE,
+                            bgr = true,
+                            raw255 = true,
+                        )
+                    }
                 } finally {
                     bmp.recycle()
                 }
+            }
+            dump?.let {
+                FaceStageDump.writeFloats(File(it.dir, "detector.f32"), input)
+                FaceStageDump.writeText(
+                    File(it.dir, "detector.txt"),
+                    "size=$size geometry=${faceGeometry()} layout=NCHW BGR 0..255 " +
+                        "bytes=${input.size * 4} le=true\n",
+                )
             }
             val lease = scope.acquire(SlotIds.Faces) ?: return null
             val raw =
@@ -499,16 +526,46 @@ internal constructor(
                 } finally {
                     lease.close()
                 }
+            val lb = mapping
             val s = size.toFloat()
-            return raw.map { f ->
-                StoredFace(
-                    floatArrayOf(f.x / s, f.y / s, (f.x + f.w) / s, (f.y + f.h) / s).also { b ->
-                        for (i in b.indices) b[i] = b[i].coerceIn(0f, 1f)
-                    },
-                    FloatArray(10) { f.landmarks[it] / s },
-                    f.score,
-                )
+            fun nx(x: Float): Float = lb?.normX(x) ?: (x / s).coerceIn(0f, 1f)
+            fun ny(y: Float): Float = lb?.normY(y) ?: (y / s).coerceIn(0f, 1f)
+            val stored =
+                raw.map { f ->
+                    StoredFace(
+                        floatArrayOf(nx(f.x), ny(f.y), nx(f.x + f.w), ny(f.y + f.h)),
+                        FloatArray(10) { i ->
+                            if (i % 2 == 0) nx(f.landmarks[i]) else ny(f.landmarks[i])
+                        },
+                        f.score,
+                    )
+                }
+            if (raw.isEmpty()) FaceStageDump.pending = null
+            dump?.let { request ->
+                val largest = raw.indices.maxByOrNull { raw[it].w * raw[it].h }
+                if (largest != null) {
+                    val face = raw[largest]
+                    val mapped = stored[largest]
+                    FaceStageDump.writeText(
+                        File(request.dir, "landmarks.txt"),
+                        buildString {
+                            appendLine(
+                                "size=$size geometry=${faceGeometry()} " +
+                                    "srcW=${lb?.srcW ?: 0} srcH=${lb?.srcH ?: 0} " +
+                                    "scale=${lb?.scale ?: (s)} padX=${lb?.padX ?: 0f} " +
+                                    "padY=${lb?.padY ?: 0f}"
+                            )
+                            appendLine("largestIndex=$largest")
+                            appendLine("score=${face.score}")
+                            appendLine("rawBox=${face.x},${face.y},${face.w},${face.h}")
+                            appendLine("rawLandmarks=${face.landmarks.joinToString(",")}")
+                            appendLine("mappedBox=${mapped.box.joinToString(",")}")
+                            appendLine("mappedLandmarks=${mapped.landmarks.joinToString(",")}")
+                        },
+                    )
+                }
             }
+            return stored
         } finally {
             FloatPool.give(input)
         }

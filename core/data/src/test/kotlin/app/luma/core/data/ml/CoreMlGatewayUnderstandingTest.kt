@@ -15,10 +15,13 @@ import app.luma.core.ml.api.ImageVectorPage
 import app.luma.core.ml.api.IndexPolicy
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlControl
+import app.luma.core.ml.api.MlError
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
+import app.luma.core.ml.api.ModelResidency
 import app.luma.core.ml.api.Partial
 import app.luma.core.ml.api.Priority
+import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.api.RuntimeState
 import app.luma.core.ml.api.SupersessionKey
 import app.luma.core.ml.api.UiSignal
@@ -26,6 +29,7 @@ import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.client.AssetRefResolver
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
+import app.luma.core.model.SearchUnavailable
 import app.luma.core.preferences.InMemorySettingsSource
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
@@ -199,6 +203,116 @@ class CoreMlGatewayUnderstandingTest {
         assertFalse(withTimeout(2_000) { gateway.observeImageIndexed(id).first() })
     }
 
+    @Test
+    fun searchLikelyWarmHoldsOneLeaseAndReadsEncoderResidency() = runBlocking {
+        val ml = FakeMl()
+        val gateway = gateway(ml, understanding = true, packPresent = true)
+        delay(200)
+
+        gateway.warmTextEncoder()
+        assertEquals(listOf(Hint.SearchLikely), ml.hints)
+        // A second focus event renews the same lease instead of starting another climb.
+        gateway.warmTextEncoder()
+        assertEquals(1, ml.hints.size)
+        assertEquals(1, ml.renewals.get())
+
+        // No published residency yet: unknown is "still preparing", never an error.
+        assertEquals(TextEncoderState.Preparing, gateway.textEncoderState())
+
+        ml.state.value =
+            ml.state.value.copy(
+                residency =
+                    listOf(
+                        ModelResidency(
+                            app.luma.core.ml.models.SlotIds.Semantic.value,
+                            ResidencyLevel.OnDisk,
+                            0,
+                        )
+                    )
+            )
+        assertEquals(TextEncoderState.Preparing, gateway.textEncoderState())
+
+        ml.state.value =
+            ml.state.value.copy(
+                residency =
+                    listOf(
+                        ModelResidency(
+                            app.luma.core.ml.models.SlotIds.Semantic.value,
+                            ResidencyLevel.Hot,
+                            0,
+                        )
+                    )
+            )
+        assertEquals(TextEncoderState.Ready, gateway.textEncoderState())
+
+        ml.state.value =
+            ml.state.value.copy(
+                residency =
+                    listOf(
+                        ModelResidency(
+                            app.luma.core.ml.models.SlotIds.Semantic.value,
+                            ResidencyLevel.Absent,
+                            0,
+                        )
+                    )
+            )
+        assertEquals(TextEncoderState.Missing, gateway.textEncoderState())
+
+        // A runtime that is restarting is not "preparing": the encode reports the busy/restart
+        // reason instead, which is what RuntimeBusy means.
+        ml.state.value = RuntimeState.Disconnected
+        assertEquals(TextEncoderState.Missing, gateway.textEncoderState())
+    }
+
+    @Test
+    fun consentOffNeverWarmsAndReportsTheEncoderMissing() = runBlocking {
+        val ml = FakeMl()
+        val gateway = gateway(ml, understanding = false, packPresent = true)
+        delay(200)
+
+        gateway.warmTextEncoder()
+        gateway.hintSearchLikely()
+        assertTrue("consent off must not touch the runtime", ml.hints.isEmpty())
+        assertEquals(TextEncoderState.Missing, gateway.textEncoderState())
+    }
+
+    @Test
+    fun embeddingFailuresAreNeverReportedAsContention() = runBlocking {
+        val ml = FakeMl()
+        val gateway = gateway(ml, understanding = true, packPresent = true)
+        delay(200)
+        ml.result = MlResult.Failed(MlError(MlError.Code.Internal, "executor failure"))
+        assertEquals(
+            SearchUnavailable.RuntimeFailure,
+            (gateway.embedText("query", null) as Embedding.Unavailable).reason,
+        )
+        ml.result = MlResult.Unavailable(UnavailableReason.Restarting)
+        assertEquals(
+            SearchUnavailable.Restarting,
+            (gateway.embedText("query", null) as Embedding.Unavailable).reason,
+        )
+        ml.result = MlResult.Unavailable(UnavailableReason.Throttled)
+        assertEquals(
+            SearchUnavailable.Throttled,
+            (gateway.embedText("query", null) as Embedding.Unavailable).reason,
+        )
+        ml.result = MlResult.Unavailable(UnavailableReason.ModelAbsent)
+        assertEquals(
+            SearchUnavailable.ModelMissing,
+            (gateway.embedText("query", null) as Embedding.Unavailable).reason,
+        )
+    }
+
+    @Test
+    fun disabledEmbeddingReportsConsentRatherThanMissingPack() = runBlocking {
+        val gateway = gateway(FakeMl(), understanding = false, packPresent = true)
+        delay(200)
+        assertEquals(
+            SearchUnavailable.IndexNotStarted,
+            (gateway.embedText("query", null) as Embedding.Unavailable).reason,
+        )
+    }
+
     private suspend fun onlyPhotoId(): MediaId =
         MediaId(catalog.db.mediaDao().visibleIdsPage(0, 10).single())
 
@@ -258,7 +372,10 @@ class CoreMlGatewayUnderstandingTest {
     }
 
     private class FakeMl : Ml, MlControl {
+        var result: MlResult<Nothing> = MlResult.Unavailable(UnavailableReason.ModelAbsent)
         val plans = CopyOnWriteArrayList<BulkPlan>()
+        val hints = CopyOnWriteArrayList<Hint>()
+        val renewals = java.util.concurrent.atomic.AtomicInteger()
         override val state = MutableStateFlow(RuntimeState.Disconnected.copy(connected = true))
 
         override suspend fun <R> run(
@@ -266,7 +383,7 @@ class CoreMlGatewayUnderstandingTest {
             priority: Priority,
             deadline: Duration?,
             supersede: SupersessionKey?,
-        ): MlResult<R> = MlResult.Unavailable(UnavailableReason.ModelAbsent)
+        ): MlResult<R> = result
 
         override fun <R> stream(
             task: MlTask<R>,
@@ -274,12 +391,16 @@ class CoreMlGatewayUnderstandingTest {
             supersede: SupersessionKey?,
         ): Flow<Partial<R>> = emptyFlow()
 
-        override fun hint(hint: Hint, ttl: Duration): HintLease =
-            object : HintLease {
-                override fun renew(ttl: Duration) = Unit
+        override fun hint(hint: Hint, ttl: Duration): HintLease {
+            hints += hint
+            return object : HintLease {
+                override fun renew(ttl: Duration) {
+                    renewals.incrementAndGet()
+                }
 
                 override fun close() = Unit
             }
+        }
 
         override suspend fun enqueueBulk(plan: BulkPlan) {
             plans += plan

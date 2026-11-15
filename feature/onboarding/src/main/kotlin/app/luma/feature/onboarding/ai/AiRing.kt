@@ -55,7 +55,10 @@ enum class AiRingPhase {
     PausedUser,
     PausedThermal,
     PausedSaver,
-    /** The first full index is waiting for the charger (D22). */
+    /**
+     * Waiting for a charger: always before the first pass, and after it while "Only while charging"
+     * is on.
+     */
     PausedCharger,
     /** A top-up is waiting for the battery threshold (only after the first index). */
     PausedBattery,
@@ -117,7 +120,7 @@ fun readyAt(total: Int): Int = if (total < 500) total else min(2000, ceil(0.25 *
  *
  * The ring completes ([AiRingPhase.Done], fraction 1) only when the first full index finishes.
  * Until then the fraction is capped at [AI_RING_OPEN_CAP], and being off the charger shows as
- * [AiRingPhase.PausedCharger] ("Waiting for the charger (first pass)") whatever the runtime says.
+ * [AiRingPhase.PausedCharger] ("Waiting for a charger") whatever the runtime says.
  */
 fun ringStateOf(p: IndexProgress): AiRingState {
     val first = p.firstIndexComplete

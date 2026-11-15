@@ -40,19 +40,19 @@ import app.luma.core.ml.api.TextLayout
 import app.luma.core.ml.api.UiSignal
 import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.api.Vector
-import app.luma.core.model.IndexSpace
 import app.luma.core.model.AnalysisCursor
 import app.luma.core.model.FaceBox
 import app.luma.core.model.FacePage
 import app.luma.core.model.FaceRecord
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormRect
-import app.luma.core.model.OcrLine
-import app.luma.core.model.OcrPage
-import app.luma.core.model.OcrRecord
 import app.luma.core.model.ObjectLabel
 import app.luma.core.model.ObjectPage
 import app.luma.core.model.ObjectRecord
+import app.luma.core.model.OcrLine
+import app.luma.core.model.OcrPage
+import app.luma.core.model.OcrRecord
 import app.luma.core.model.WaitReason
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,7 +67,7 @@ import java.nio.ByteOrder
  * stale `:ml` process surviving an update).
  */
 public object Wire {
-    public const val VERSION: Int = 7
+    public const val VERSION: Int = 8
 
     /** At most this many OCR records per page (the ledger reads the same bound). */
     public const val MAX_OCR_RECORDS: Int = 32
@@ -80,9 +80,11 @@ public object Wire {
     public const val MAX_FACE_RECORDS: Int = 32
     public const val MAX_FACE_OBSERVATIONS: Int = 32
 
-    /** Defensive bounds for a page from the service: it is the only writer, but a stale or
-     * corrupted `:ml` must never make the UI allocate an attacker-sized result. A page also has to
-     * fit one Binder reply (<1 MB), so the encode side rejects anything near that. */
+    /**
+     * Defensive bounds for a page from the service: it is the only writer, but a stale or corrupted
+     * `:ml` must never make the UI allocate an attacker-sized result. A page also has to fit one
+     * Binder reply (<1 MB), so the encode side rejects anything near that.
+     */
     private const val MAX_OCR_TEXT_BYTES = 64 * 1024
     private const val MAX_OCR_LINE_BYTES = 1024
     private const val MAX_OCR_LINES = 512
@@ -95,20 +97,22 @@ public object Wire {
     private const val MAX_FACE_PAGE_BYTES = 900 * 1024
 
     public fun encodeImageVectorPage(page: app.luma.core.ml.api.ImageVectorPage): ByteArray =
-        WireWriter().apply {
-            require(page.records.size <= app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
-            long(page.cursor.sequence)
-            long(page.cursor.asset)
-            string(page.model)
-            int(page.records.size)
-            for (record in page.records) {
-                require(record.vector.size == app.luma.core.ml.api.ImageVectorPage.DIMS)
-                require(record.vector.all { it.isFinite() })
-                long(record.asset.value)
-                long(record.revision)
-                floats(record.vector)
+        WireWriter()
+            .apply {
+                require(page.records.size <= app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
+                long(page.cursor.sequence)
+                long(page.cursor.asset)
+                string(page.model)
+                int(page.records.size)
+                for (record in page.records) {
+                    require(record.vector.size == app.luma.core.ml.api.ImageVectorPage.DIMS)
+                    require(record.vector.all { it.isFinite() })
+                    long(record.asset.value)
+                    long(record.revision)
+                    floats(record.vector)
+                }
             }
-        }.toByteArray()
+            .toByteArray()
 
     public fun decodeImageVectorPage(buf: ByteBuffer): app.luma.core.ml.api.ImageVectorPage {
         require(buf.remaining() <= 40_000)
@@ -117,15 +121,16 @@ public object Wire {
         val model = rd.string(128)
         val count = rd.int()
         require(count in 0..app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)
-        val records = List(count) {
-            val asset = AssetId(rd.long())
-            val revision = rd.long()
-            // Check the dimension prefix before allocating an attacker-sized float array.
-            require(rd.int() == app.luma.core.ml.api.ImageVectorPage.DIMS)
-            val vector = FloatArray(app.luma.core.ml.api.ImageVectorPage.DIMS) { rd.float() }
-            require(vector.all { it.isFinite() })
-            app.luma.core.ml.api.ImageVectorRecord(asset, revision, vector)
-        }
+        val records =
+            List(count) {
+                val asset = AssetId(rd.long())
+                val revision = rd.long()
+                // Check the dimension prefix before allocating an attacker-sized float array.
+                require(rd.int() == app.luma.core.ml.api.ImageVectorPage.DIMS)
+                val vector = FloatArray(app.luma.core.ml.api.ImageVectorPage.DIMS) { rd.float() }
+                require(vector.all { it.isFinite() })
+                app.luma.core.ml.api.ImageVectorRecord(asset, revision, vector)
+            }
         return app.luma.core.ml.api.ImageVectorPage(cursor, model, records)
     }
 
@@ -133,8 +138,8 @@ public object Wire {
 
     /**
      * One bounded OCR page: cursor `(sequence, assetId)`, then per record the asset/revision,
-     * producer version, combined text and every line (text, normalized box, confidence).
-     * Field order is append-only; decode enforces every size bound before allocating.
+     * producer version, combined text and every line (text, normalized box, confidence). Field
+     * order is append-only; decode enforces every size bound before allocating.
      */
     public fun encodeOcrPage(page: OcrPage): ByteArray {
         val encoded =
@@ -168,29 +173,32 @@ public object Wire {
         val cursor = AnalysisCursor(rd.long(), rd.long())
         val count = rd.int()
         require(count in 0..MAX_OCR_RECORDS) { "bad ocr record count" }
-        val records = List(count) {
-            val asset = rd.long()
-            val revision = rd.long()
-            val version = rd.string(MAX_OCR_VERSION_BYTES)
-            val text = rd.string(MAX_OCR_TEXT_BYTES)
-            val lines = rd.int()
-            require(lines in 0..MAX_OCR_LINES) { "bad ocr line count" }
-            val decoded =
-                List(lines) {
-                    val lineText = rd.string(MAX_OCR_LINE_BYTES)
-                    val box = rd.box()
-                    val confidence = rd.float()
-                    require(
-                        box.left.isFinite() &&
-                            box.top.isFinite() &&
-                            box.right.isFinite() &&
-                            box.bottom.isFinite() &&
-                            confidence.isFinite()
-                    ) { "non-finite ocr line" }
-                    OcrLine(lineText, box, confidence)
-                }
-            OcrRecord(asset, revision, text, decoded, version)
-        }
+        val records =
+            List(count) {
+                val asset = rd.long()
+                val revision = rd.long()
+                val version = rd.string(MAX_OCR_VERSION_BYTES)
+                val text = rd.string(MAX_OCR_TEXT_BYTES)
+                val lines = rd.int()
+                require(lines in 0..MAX_OCR_LINES) { "bad ocr line count" }
+                val decoded =
+                    List(lines) {
+                        val lineText = rd.string(MAX_OCR_LINE_BYTES)
+                        val box = rd.box()
+                        val confidence = rd.float()
+                        require(
+                            box.left.isFinite() &&
+                                box.top.isFinite() &&
+                                box.right.isFinite() &&
+                                box.bottom.isFinite() &&
+                                confidence.isFinite()
+                        ) {
+                            "non-finite ocr line"
+                        }
+                        OcrLine(lineText, box, confidence)
+                    }
+                OcrRecord(asset, revision, text, decoded, version)
+            }
         return OcrPage(cursor, records)
     }
 
@@ -613,6 +621,9 @@ public object Wire {
                 float(s.bulkDutyCycle)
                 bool(s.firstIndexDone)
                 bool(s.finishingNow)
+                bool(s.onlyWhileCharging)
+                int(s.batteryThresholdPercent)
+                bool(s.understandingEnabled)
             }
             .toByteArray()
 
@@ -638,6 +649,9 @@ public object Wire {
             bulkDutyCycle = rd.float(),
             firstIndexDone = rd.bool(),
             finishingNow = rd.bool(),
+            onlyWhileCharging = rd.bool(),
+            batteryThresholdPercent = rd.int(),
+            understandingEnabled = rd.bool(),
         )
     }
 

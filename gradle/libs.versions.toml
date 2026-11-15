@@ -120,6 +120,7 @@ metrox-viewmodel-compose = { module = "dev.zacsweers.metro:metrox-viewmodel-comp
 coil-core = { module = "io.coil-kt.coil3:coil-core", version.ref = "coil" }
 # Not wired yet: core/ml owns the runtime choice; see docs/architecture/ml-runtime.md.
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
+litert-npu-google-tensor = { module = "com.google.ai.edge.litert:litert-npu-runtime-google-tensor", version.ref = "litert" }
 # core/ml model slots (docs/architecture/ml-runtime.md): EmbeddingGemma 2 via LiteRT-LM, the
 # MagicTouch low-end segmenter via MediaPipe Tasks, ONNX slots (YuNet, ArcFace, EdgeTAM, BiRefNet).
 litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }

@@ -1,5 +1,6 @@
 package app.luma.core.ml.pipeline
 
+import app.luma.core.ml.TestFs
 import app.luma.core.ml.scheduler.ContentFp
 import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.FaceBox
@@ -7,7 +8,6 @@ import app.luma.core.model.FaceRecord
 import app.luma.core.model.NormBox
 import java.io.File
 import java.nio.ByteBuffer
-import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,9 +22,9 @@ import org.junit.Test
  */
 class FaceResultsTest {
     private val fp = ContentFp("0123456789abcdef0123456789abcdef")
-    private val root = Files.createTempDirectory("face-results").toFile()
+    private val root = TestFs.dir("face-results")
     private val blobs = BlobStore(root)
-    private val version = AnalysisVersions.FacesYuNetBuffaloS
+    private val version = AnalysisVersions.FacesYuNetArcFaceR50
 
     @Test
     fun emptyRecordRoundTrips() {

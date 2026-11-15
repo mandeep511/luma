@@ -13,10 +13,13 @@ public object AnalysisVersions {
     public const val Objects: String = "objects.coco80@1"
 
     /**
-     * YuNet 2023mar detector with the InsightFace buffalo_s ArcFace identity head; one face result
-     * carries both, so the pair is the producer identity.
+     * YuNet 2023mar detector with the InsightFace buffalo_l ArcFace R50 identity head (WebFace600K,
+     * `w600k_r50.onnx` from the `immich-app/buffalo_l` mirror at revision `d0971591`); one face
+     * result carries both, so the pair is the producer identity. This string is the consumer-side
+     * validity check: a record written under the old buffalo_s producer is dropped, not mixed. The
+     * slot's own version (`arcface-r50-w600k@d0971591-rgb`) is the ledger key.
      */
-    public const val FacesYuNetBuffaloS: String = "faces.yunet-buffalo_s@2023mar-rgb"
+    public const val FacesYuNetArcFaceR50: String = "faces.yunet-arcface_r50@d0971591-rgb"
 
     /** COCO has contiguous class ids 0..79; [ObjectLabel.classId] is always in this range. */
     public const val ObjectClassCount: Int = 80

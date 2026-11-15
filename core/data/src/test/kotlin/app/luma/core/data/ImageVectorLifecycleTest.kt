@@ -112,7 +112,10 @@ class ImageVectorLifecycleTest {
     @Test
     fun sequenceSurvivesCatalogCloseAndReopenAfterLastVectorDeletion() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val path = java.io.File.createTempFile("image-vector-lifecycle", ".db").absolutePath
+        val path =
+            java.io.File.createTempFile("image-vector-lifecycle", ".db").apply {
+                deleteOnExit()
+            }.absolutePath
         try {
             var firstSeq = 0L
             TestCatalog(databaseName = path).use { c ->

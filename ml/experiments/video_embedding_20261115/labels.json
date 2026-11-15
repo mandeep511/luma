@@ -1,0 +1,108 @@
+{
+  "_note": "Ground truth written by looking at contact_sheet.png / sheet_window_*.png, not from the search slugs. Several Commons results did not match their search term (food_clip is a Chicago title card + street, traffic_clip is a mountain lake, night_clip is Earth from space, building_clip is a desk/bookshelf, person_clip is a crab); those are relabelled by actual content.",
+  "images": [
+    {"i": 0,  "family": "portrait", "caption": "a smiling woman wearing large silver earrings and a shawl"},
+    {"i": 1,  "family": "portrait", "caption": "a woman with beaded earrings photographed against a dark background"},
+    {"i": 2,  "family": "portrait", "caption": "a woman in a yellow headscarf with face markings"},
+    {"i": 3,  "family": "portrait", "caption": "a person wearing an oversized pink hat and dramatic makeup"},
+    {"i": 4,  "family": "portrait", "caption": "a person in a gold outfit reclining in front of a graffiti wall"},
+    {"i": 5,  "family": "archival", "caption": "an old black and white photograph of a person in a cluttered workshop"},
+    {"i": 6,  "family": "dog",      "caption": "a small white and black dog standing in tall grass"},
+    {"i": 7,  "family": "dog",      "caption": "a vintage black and white photograph of a boy with a dog in a cart"},
+    {"i": 8,  "family": "dog",      "caption": "a black and white photograph of a black water spaniel sitting on a box"},
+    {"i": 9,  "family": "beach",    "caption": "the open ocean under a cloudy sky"},
+    {"i": 10, "family": "beach",    "caption": "white surf breaking on a wide sandy beach"},
+    {"i": 11, "family": "beach",    "caption": "a rocky coastline with long exposure water"},
+    {"i": 12, "family": "document", "caption": "a scanned page of old handwritten manuscript text"},
+    {"i": 13, "family": "archival", "caption": "a woman and a young child outdoors in an old photograph"},
+    {"i": 14, "family": "archival", "caption": "a close up of a child's face in an old photograph"},
+    {"i": 15, "family": "food",     "caption": "a tray of airline meals with bowls cutlery and packaged snacks"},
+    {"i": 16, "family": "food",     "caption": "an Indian thali with many curries rice and naan bread"},
+    {"i": 17, "family": "food",     "caption": "a plate of curry with rice and flatbread"},
+    {"i": 18, "family": "car",      "caption": "a turquoise convertible driving on a country road"},
+    {"i": 19, "family": "car",      "caption": "red cars parked along a tree lined street"},
+    {"i": 20, "family": "car",      "caption": "a car on a road beside a lake in a wide landscape"},
+    {"i": 21, "family": "building", "caption": "Notre Dame cathedral lit up at night"},
+    {"i": 22, "family": "building", "caption": "the gothic facade of a cathedral in daylight"},
+    {"i": 23, "family": "building", "caption": "the iron latticework of the Eiffel Tower seen from below"},
+    {"i": 24, "family": "interior", "caption": "an ornate living room with armchairs a table and a patterned rug"},
+    {"i": 25, "family": "interior", "caption": "a formal living room with a patterned carpet and antique furniture"},
+    {"i": 26, "family": "interior", "caption": "an armchair covered in books beside a patterned rug"},
+    {"i": 27, "family": "night",    "caption": "a satellite night lights map of a coastline with glowing cities"},
+    {"i": 28, "family": "night",    "caption": "a neon lit canal street at night with reflections in the water"},
+    {"i": 29, "family": "night",    "caption": "a house decorated with red lights at night"},
+    {"i": 30, "family": "sign",     "caption": "a brass memorial plaque with Thai script"},
+    {"i": 31, "family": "sign",     "caption": "a purple brick wall with a private property sign"},
+    {"i": 32, "family": "sign",     "caption": "the word LOOK painted on asphalt with arrows"}
+  ],
+  "text_image_queries": [
+    {"q": "a portrait of a woman wearing a headscarf", "target": 2},
+    {"q": "a dog standing in grass", "target": 6},
+    {"q": "surf breaking on a sandy beach", "target": 10},
+    {"q": "an old handwritten page of text", "target": 12},
+    {"q": "a plate of curry with rice", "target": 17},
+    {"q": "a convertible driving on a country road", "target": 18},
+    {"q": "a cathedral illuminated at night", "target": 21},
+    {"q": "a living room with a patterned rug and armchairs", "target": 24},
+    {"q": "a neon street reflected in water at night", "target": 28},
+    {"q": "a sign fixed to a brick wall", "target": 31}
+  ],
+  "clips": [
+    {
+      "slug": "dog_clip", "name": "dog_drinking", "family": "dog",
+      "description": "a dog drinking water from a glass bowl on a wooden floor",
+      "paraphrase": "a thirsty pet lapping from a bowl indoors",
+      "expected_image_families": ["dog"],
+      "scene_query": "a dog lapping water from a bowl",
+      "temporal_query": "the dog's head appearing and then drinking"
+    },
+    {
+      "slug": "beach_clip", "name": "ocean_waves", "family": "beach",
+      "description": "ocean waves breaking on a sandy beach under a grey sky",
+      "paraphrase": "surf rolling onto the shore",
+      "expected_image_families": ["beach"],
+      "scene_query": "waves crashing on the shore",
+      "temporal_query": "a wave rising and breaking into foam"
+    },
+    {
+      "slug": "food_clip", "name": "chicago_street", "family": "city_street",
+      "description": "a black title card reading Chicago Illinois that cuts to pedestrians walking past a shop window",
+      "paraphrase": "city pedestrians outside a storefront after an opening title card",
+      "expected_image_families": ["sign", "portrait"],
+      "scene_query": "people walking on a city pavement",
+      "temporal_query": "a title card changing into a street scene"
+    },
+    {
+      "slug": "traffic_clip", "name": "mountain_lake", "family": "landscape",
+      "description": "a camera panning across a mountain lake with forested hills",
+      "paraphrase": "a slow pan over mountains and water",
+      "expected_image_families": ["beach", "building"],
+      "scene_query": "a mountain lake seen from a hillside",
+      "temporal_query": "the view panning past a mountain ridge"
+    },
+    {
+      "slug": "night_clip", "name": "earth_from_space", "family": "night",
+      "description": "a view of earth from space with clouds over the ocean and city lights on the night side",
+      "paraphrase": "orbital footage of the planet passing into darkness",
+      "expected_image_families": ["night"],
+      "scene_query": "satellite view of earth with city lights",
+      "temporal_query": "passing from daylight into the night side of the planet"
+    },
+    {
+      "slug": "building_clip", "name": "bookshelf_office", "family": "interior",
+      "description": "an office desk with a laptop then a woman browsing a bookshelf then a phone screen showing web pages",
+      "paraphrase": "someone shopping for books then looking at a phone screen",
+      "expected_image_families": ["interior", "document"],
+      "scene_query": "someone looking at books on a shelf",
+      "temporal_query": "turning from a bookshelf to a screen of web pages"
+    },
+    {
+      "slug": "person_clip", "name": "crab_on_sand", "family": "animal",
+      "description": "a crab walking sideways across wet sand at the waterline",
+      "paraphrase": "a crustacean scuttling along a wet shoreline",
+      "expected_image_families": ["beach", "dog"],
+      "scene_query": "a crab on the beach",
+      "temporal_query": "the crab moving sideways along the sand"
+    }
+  ]
+}

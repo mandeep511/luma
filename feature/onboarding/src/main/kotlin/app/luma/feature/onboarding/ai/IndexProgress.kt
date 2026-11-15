@@ -14,8 +14,9 @@ enum class WaitReason {
 }
 
 /**
- * Why understanding is paused. [Charger] is the first full index waiting for power (D22); [Battery]
- * is a top-up waiting for the user threshold, which only exists after the first index.
+ * Why understanding is paused. [Charger] is a wait for power: always before the first full index
+ * (D22), and after it when "Only while charging" is on. [Battery] is a top-up waiting for the user
+ * threshold, which only exists after the first index.
  */
 enum class PauseReason {
     User,

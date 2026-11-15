@@ -431,6 +431,12 @@ public data class RuntimeState(
     val bulkDutyCycle: Float,
     val firstIndexDone: Boolean,
     val finishingNow: Boolean,
+    /** The user's "Only while charging" choice; the first full pass is charging-only regardless. */
+    val onlyWhileCharging: Boolean = false,
+    /** The user's battery floor for work on battery (20..90). */
+    val batteryThresholdPercent: Int = 50,
+    /** Photo-understanding consent. False is a reason nothing runs, not a temporary wait. */
+    val understandingEnabled: Boolean = true,
 ) {
     public companion object {
         public val Disconnected: RuntimeState =

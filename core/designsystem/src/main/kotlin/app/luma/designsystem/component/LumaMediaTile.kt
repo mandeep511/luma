@@ -255,10 +255,11 @@ private fun defaultStateDescription(state: LumaTileState): String? =
  *   ([app.luma.designsystem.theme.LumaLens.rippleDelayMillis] of the tile's distance from the
  *   long-pressed tile). Ignored on lazy reuse (off-screen tiles get rings at once).
  *
- * Lens motion (motion.md 8f): the press scales the tile to 0.975 inside the indication's draw; a
- * selected tile locks focus (the 4dp inset and the outline ring closing from 118% on
- * [app.luma.designsystem.theme.LumaSprings.lock], the check from 0.8 to 1); a favourite heart locks
- * on (0.6 to 1). Under reduced motion they all appear at once.
+ * Lens motion (motion.md 8f): press feedback is a warm wash with fixed photo bounds, so a viewer
+ * flight starts at the image's actual drawn rect. A selected tile locks focus (the 4dp inset and
+ * the outline ring closing from 118% on [app.luma.designsystem.theme.LumaSprings.lock], the check
+ * from 0.8 to 1); a favourite heart locks on (0.6 to 1). Under reduced motion they all appear at
+ * once.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -279,7 +280,7 @@ fun LumaMediaTile(
     selectionRevealDelayMillis: Int = 0,
 ) {
     val shape = LumaTheme.shapes.gridTile
-    val indication = remember(shape) { LumaIndication.pressScaling(shape) }
+    val indication = remember(shape) { LumaIndication(shape) }
     Spacer(
         modifier
             .then(if (square) Modifier.aspectRatio(1f) else Modifier)
@@ -537,7 +538,8 @@ private class MediaTileNode(
 
     override fun ContentDrawScope.draw() {
         // Whole-tile alpha hook (onboarding ghost tiles) is draw-read. The shared-element hole is
-        // also draw-read, but the grid re-keys this lambda when the hole changes (this node disables
+        // also draw-read, but the grid re-keys this lambda when the hole changes (this node
+        // disables
         // automatic invalidation).
         val tileAlpha = if (hidden()) 0f else alpha().coerceIn(0f, 1f)
         if (tileAlpha <= 0.001f) {

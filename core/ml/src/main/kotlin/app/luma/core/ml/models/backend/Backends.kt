@@ -99,11 +99,21 @@ class OnnxRunner(path: String, threads: Int = 2) : AutoCloseable {
 }
 
 /** LiteRT CompiledModel with one float input and float outputs. */
-class LiteRtRunner(path: String, gpu: Boolean) : AutoCloseable {
+class LiteRtRunner(path: String, gpu: Boolean, fp32: Boolean = true) : AutoCloseable {
     private val model: CompiledModel =
         CompiledModel.create(
             path,
-            CompiledModel.Options(if (gpu) Accelerator.GPU else Accelerator.CPU),
+            CompiledModel.Options(if (gpu) Accelerator.GPU else Accelerator.CPU)
+                .apply {
+                    if (gpu && fp32) {
+                        // PP-OCR's publisher validates Android GPU with FP32 GPU options. Requesting
+                        // the accelerator without them makes a GPU claim false.
+                        gpuOptions =
+                            CompiledModel.GpuOptions(
+                                precision = CompiledModel.GpuOptions.Precision.FP32
+                            )
+                    }
+                },
         )
     private val inputs: List<TensorBuffer> = model.createInputBuffers()
     private val outputs: List<TensorBuffer> = model.createOutputBuffers()

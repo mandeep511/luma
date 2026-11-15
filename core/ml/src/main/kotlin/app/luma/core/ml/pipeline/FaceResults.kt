@@ -23,29 +23,28 @@ import java.nio.ByteOrder
  *   `BulkOutcome.Done`) has `item.fp`, `item.asset`, the `faces` read from `detect.face`, the
  *   per-face vectors `v` and the injected [BlobStore]. It should build one [FaceRecord] per item
  *   (`item.asset.id.value`, `item.asset.revision`, the detector version, `FaceResults.bytesOf(v)`
- *   for each embedding, `null` cluster keys until clustering lands) and call
- *   [write] once, before returning `Done`. A failed write returns `false`; treating that as
- *   `BulkOutcome.Fail(..., "face_result_write")` keeps the ledger from certifying a missing
- *   payload.
- *   `sizePx` comes from the normalized box width times the decoded bitmap width; the detector's
- *   score becomes `quality`; frontal/sharp/occluded are neutral until a real assessor exists.
+ *   for each embedding, `null` cluster keys until clustering lands) and call [write] once, before
+ *   returning `Done`. A failed write returns `false`; treating that as `BulkOutcome.Fail(...,
+ *   "face_result_write")` keeps the ledger from certifying a missing payload. `sizePx` comes from
+ *   the normalized box width times the decoded bitmap width; the detector's score becomes
+ *   `quality`; frontal/sharp/occluded are neutral until a real assessor exists.
  * - `MlHost.facePage` (beside `imageVectorPage`, which is the template) should page committed
  *   `face.embed` ledger rows with that node's key from `AnalysisDag`, call [read] with the row's
  *   content fingerprint, and drop the row (never throw) when the payload is absent or
- *   `record.revision != row.revision`. The cursor stays the ledger `(sequence, assetId)`;
- *   the fingerprint is the join key because one fingerprint may back several asset ids, so the
- *   decoded record should be copied with `assetId = row.assetId` per emitted [FaceRecord].
+ *   `record.revision != row.revision`. The cursor stays the ledger `(sequence, assetId)`; the
+ *   fingerprint is the join key because one fingerprint may back several asset ids, so the decoded
+ *   record should be copied with `assetId = row.assetId` per emitted [FaceRecord].
  *
- * Encoding (all integers big-endian, floats IEEE-754; format [VERSION]):
- * `MAGIC int, FORMAT int, version UTF, assetId long, revision long, faceCount int`, then per face
- * `box 4 floats (l,t,r,b), landmarkCount short, landmarks floats, quality float, sizePx int,
- * flags byte (bit0 frontal, bit1 sharp, bit2 occluded), embeddingDims int (-1 = none), embedding
- * floats (LE byte order in [bytesOf]), hasCluster boolean, cluster long when present`.
+ * Encoding (all integers big-endian, floats IEEE-754; format [VERSION]): `MAGIC int, FORMAT int,
+ * version UTF, assetId long, revision long, faceCount int`, then per face `box 4 floats (l,t,r,b),
+ * landmarkCount short, landmarks floats, quality float, sizePx int, flags byte (bit0 frontal, bit1
+ * sharp, bit2 occluded), embeddingDims int (-1 = none), embedding floats (LE byte order in
+ * [bytesOf]), hasCluster boolean, cluster long when present`.
  *
  * Readers never trust the payload: [MAX_BYTES] caps the stream, [MAX_FACES] and
  * [MAX_EMBEDDING_DIMS] bound every loop before allocation, landmark counts must be 0 or 10, and
- * unknown magic/format, truncation, trailing bytes and out-of-range fields all return `null`.
- * A version bump is a new format constant; old blobs then read as absent and are recomputed.
+ * unknown magic/format, truncation, trailing bytes and out-of-range fields all return `null`. A
+ * version bump is a new format constant; old blobs then read as absent and are recomputed.
  */
 public object FaceResults {
     /** BlobStore node name; one blob per content fingerprint. */
@@ -60,7 +59,7 @@ public object FaceResults {
     /** ArcFace identity vectors are 512-D; anything wider is a corrupt or foreign record. */
     public const val MAX_EMBEDDING_DIMS: Int = 512
 
-    /** Producer version strings are short model identities (`faces.yunet-buffalo_s@2023`). */
+    /** Producer version strings are short model identities (`faces.yunet-arcface_r50@d0971591`). */
     public const val MAX_VERSION_CHARS: Int = 128
 
     /** Upper bound for one blob (32 faces x 512 floats is ~68 KB); larger files are rejected. */
@@ -162,8 +161,7 @@ public object FaceResults {
         val faces = ArrayList<FaceBox>(count)
         val clusters = ArrayList<Long?>(count)
         repeat(count) {
-            val box =
-                NormBox(inp.readFloat(), inp.readFloat(), inp.readFloat(), inp.readFloat())
+            val box = NormBox(inp.readFloat(), inp.readFloat(), inp.readFloat(), inp.readFloat())
             val landmarkCount = inp.readUnsignedShort()
             if (landmarkCount != 0 && landmarkCount != LANDMARKS_FULL) return null
             val landmarks = ArrayList<Float>(landmarkCount)

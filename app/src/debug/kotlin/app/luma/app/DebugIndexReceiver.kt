@@ -17,12 +17,17 @@ import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.work.IndexScheduler
 import app.luma.core.ml.work.IndexWorker
 import app.luma.core.ml.work.ModelDownloadWorker
+import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.SearchQuery
 import app.luma.core.preferences.SettingKeys
 import java.io.File
 import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Debug-only entry point for the real indexing path, used by device qualification and automation.
@@ -33,6 +38,75 @@ class DebugIndexReceiver : BroadcastReceiver() {
         val app = context.applicationContext as LumaApplication
         Log.i("LumaIndex", "debug receive ${intent.action}")
         when (intent.action) {
+            "app.luma.debug.SEARCH_TIMING" -> {
+                val q = intent.getStringExtra("q")?.trim().orEmpty()
+                if (q.isEmpty()) return
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        val engine = app.graph.searchEngine
+                        app.graph.mlGateway.hintSearchLikely()
+                        val plan = engine.plan(SearchQuery(text = q))
+                        val start = android.os.SystemClock.elapsedRealtime()
+                        val result = engine.semanticHits(plan, coarse = false)
+                        Log.i("LumaSearchDebug", "interactive semantic hits=${result.first.size} unavailable=${result.second} encoder=${app.graph.mlGateway.textEncoderState()} ms=${android.os.SystemClock.elapsedRealtime() - start}")
+                    } catch (error: Exception) {
+                        Log.e("LumaSearchDebug", "interactive semantic probe failed", error)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            "app.luma.debug.ML_STATE" -> {
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    val client = MlClient(context.applicationContext, AssetRefResolver.None)
+                    try {
+                        client.connect()
+                        kotlinx.coroutines.delay(500)
+                        if (intent.hasExtra("pause")) client.setBulkPaused(intent.getBooleanExtra("pause", false))
+                        val state = client.state.value
+                        Log.i("LumaSearchDebug", "runtime connected=${state.connected} mode=${state.mode} thermal=${state.thermalHeadroom} residency=${state.residency}")
+                    } finally {
+                        client.disconnect()
+                        pending.finish()
+                    }
+                }
+            }
+            ACTION_EMBED_TEXT -> {
+                val queryJson = intent.getStringExtra("queries") ?: "[]"
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        val queries = withContext(Dispatchers.Default) { JSONArray(queryJson) }
+                        val results = JSONArray()
+                        for (i in 0 until minOf(queries.length(), 12)) {
+                            val query = queries.getString(i).take(512)
+                            val row = JSONObject().put("query", query)
+                            when (val result = app.graph.mlGateway.embedText(query, null)) {
+                                is Embedding.Ok -> {
+                                    row.put("model", result.model)
+                                    row.put("vector", JSONArray(result.vector.toList()))
+                                }
+                                is Embedding.Unavailable -> row.put("error", result.toString())
+                            }
+                            results.put(row)
+                        }
+                        withContext(Dispatchers.IO) {
+                            File(context.filesDir, "search-query-vectors.json")
+                                .writeText(results.toString())
+                        }
+                        Log.i(
+                            "LumaSearchDebug",
+                            "written files/search-query-vectors.json queries=${results.length()}",
+                        )
+                    } catch (t: Throwable) {
+                        Log.e("LumaSearchDebug", "query diagnostic failed", t)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
             ACTION_FINISH_NOW -> {
                 val pending = goAsync()
                 app.onboardingScope.launch {
@@ -224,6 +298,25 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            ACTION_CALIBRATE_FACES -> {
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        val report =
+                            app.graph.faceCalibration.report(
+                                AnalysisVersions.FacesYuNetArcFaceR50
+                            )
+                        for (line in report.format().lineSequence()) Log.i("LumaFaceCal", line)
+                        // Pull with: adb exec-out run-as <pkg> cat files/face-calibration.txt
+                        File(context.filesDir, "face-calibration.txt").writeText(report.format())
+                        Log.i("LumaFaceCal", "written files/face-calibration.txt")
+                    } catch (t: Throwable) {
+                        Log.e("LumaFaceCal", "calibration failed", t)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
             ACTION_RESET_PACK -> {
                 val packId = intent.getStringExtra("pack") ?: return
                 val pending = goAsync()
@@ -236,7 +329,7 @@ class DebugIndexReceiver : BroadcastReceiver() {
                         }
                         val deleted =
                             ModelPackManager(File(context.filesDir, "models")).delete(pack)
-                        val client = MlClient(context, AssetRefResolver.None)
+                        val client = MlClient(context.applicationContext, AssetRefResolver.None)
                         client.connect()
                         try {
                             client.refreshModels()
@@ -260,6 +353,7 @@ class DebugIndexReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        const val ACTION_EMBED_TEXT = "app.luma.debug.EMBED_TEXT"
         const val ACTION_FINISH_NOW = "app.luma.debug.FINISH_NOW"
         const val ACTION_STATE = "app.luma.debug.INDEX_STATE"
         const val ACTION_WORKER = "app.luma.debug.INDEX_WORKER"
@@ -269,5 +363,6 @@ class DebugIndexReceiver : BroadcastReceiver() {
         const val ACTION_PLAN = "app.luma.debug.INDEX_PLAN"
         const val ACTION_RESET_PACK = "app.luma.debug.RESET_PACK"
         const val ACTION_SEARCH_PROBE = "app.luma.debug.SEARCH_PROBE"
+        const val ACTION_CALIBRATE_FACES = "app.luma.debug.CALIBRATE_FACES"
     }
 }

@@ -64,8 +64,10 @@ class FakeIndexEnvironmentSource(initial: IndexEnvironment = IndexEnvironment())
  *
  * - No consent, or the runtime waiting for consent: [IndexPhase.Off].
  * - Model wait: Offline, Space and Wi-Fi are told apart from [env]; otherwise it's the download.
- * - Charger / battery / saver / thermal waits become pauses with their own reason. Whatever the
- *   runtime says, [ringStateOf] shows the charger wait until the first full index is done (D22).
+ * - Charger / battery / saver / thermal waits become pauses with their own reason. Charger means
+ *   "needs power": before the first pass always, after it only while "Only while charging" is on.
+ *   Whatever the runtime says, [ringStateOf] shows the charger wait until the first full index is
+ *   done (D22).
  * - [IndexingPhase.Complete] is the first full index finished.
  */
 fun progressOf(status: IndexingStatus, env: IndexEnvironment): IndexProgress {

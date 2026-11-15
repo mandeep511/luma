@@ -7,6 +7,7 @@ import org.gradle.api.artifacts.MinimalExternalModuleDependency
 import org.gradle.api.artifacts.VersionCatalog
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -53,6 +54,31 @@ internal fun Project.addUnitTestDependencies() {
     dependencies.add("testImplementation", libs.lib("junit4"))
     dependencies.add("testImplementation", libs.lib("kotlinx-coroutines-test"))
     dependencies.add("testImplementation", libs.lib("turbine"))
+}
+
+/**
+ * Keep every JVM test's `java.io.tmpdir` inside the module build directory.
+ *
+ * Why: `Files.createTempDirectory(...)` in a test used to land in the machine-wide `%TEMP%`, and a
+ * forgotten fixture lived there forever. Model tests made it expensive: a single
+ * `RandomAccessFile.setLength(387_710_976)` allocates the real clusters, so repeated runs left
+ * dozens of `models*` / `acceleration*` directories holding tens of gigabytes. Pointing the test
+ * JVM at `build/test-tmp/<task>` makes every leak local to the build, reclaimed by `clean`, and the
+ * per-task start delete stops the directory growing across incremental runs.
+ *
+ * Tests should still delete what they create (prefer JUnit's `TemporaryFolder` or the shared
+ * `TestFs` helper in `core/ml`); this is the safety net, not a licence to leak.
+ */
+internal fun Project.configureTestTempDir() {
+    tasks.withType<Test>().configureEach {
+        val tmp = layout.buildDirectory.dir("test-tmp/$name").get().asFile
+        doFirst {
+            tmp.deleteRecursively()
+            tmp.mkdirs()
+        }
+        doLast { tmp.deleteRecursively() }
+        systemProperty("java.io.tmpdir", tmp.absolutePath)
+    }
 }
 
 internal fun Lint.configureLumaLint() {

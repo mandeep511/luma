@@ -45,6 +45,14 @@ internal class Harness(
     init {
         residency.register(FakeModels.descriptor(FakeModels.Text, 400, Lane.CpuLittle))
         residency.register(FakeModels.descriptor(FakeModels.Detector, 20, Lane.CpuLittle))
+        // Face streams are filtered from the live DAG when their declared model is absent.
+        // A consent-toggle simulation needs actual on-disk fake models before it can resume.
+        if (bulkNodes.any { it.first == AnalysisDag.DETECT_FACES }) {
+            residency.register(FakeModels.descriptor(FakeModels.Face, 20, Lane.CpuLittle))
+        }
+        if (bulkNodes.any { it.first == AnalysisDag.EMBED_FACES }) {
+            residency.register(FakeModels.descriptor(FakeModels.FaceEmbed, 20, Lane.CpuLittle))
+        }
         runtime =
             MlRuntime(
                 scope = scope ?: test.backgroundScope,

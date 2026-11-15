@@ -113,12 +113,18 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
             derivedStateOf { CoverageLine.of(controller.coverage, controller.unavailable) }
         }
     // The ring's category changes rarely; read it alone so a count tick never recomposes the row.
+    val preparing by
+        remember(controller) {
+            derivedStateOf { line == CoverageLine.DescribeUnavailable(SearchUnavailable.Preparing) }
+        }
     val state by
         remember(controller) {
             derivedStateOf {
                 when (line) {
                     is CoverageLine.Done -> LumaIndexingState.Complete
-                    is CoverageLine.DescribeUnavailable -> LumaIndexingState.Unavailable
+                    // A first load is not an error: a calm working ring, not the alert mark.
+                    is CoverageLine.DescribeUnavailable ->
+                        if (preparing) LumaIndexingState.Running else LumaIndexingState.Unavailable
                     CoverageLine.Unknown,
                     is CoverageLine.Learning,
                     is CoverageLine.Queued -> LumaIndexingState.Running
@@ -134,8 +140,13 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
     val missing = stringResource(R.string.search_coverage_model_missing)
     val unsupported = stringResource(R.string.search_coverage_unsupported)
     val busy = stringResource(R.string.search_coverage_busy)
+    val preparingLabel = stringResource(R.string.search_coverage_preparing)
+    val restarting = stringResource(R.string.search_coverage_restarting)
+    val throttled = stringResource(R.string.search_coverage_throttled)
+    val failed = stringResource(R.string.search_coverage_failed)
     CoverageStatusRow(
         state = state,
+        indeterminate = preparing,
         fraction = {
             when (val l = line) {
                 is CoverageLine.Learning -> l.fraction
@@ -154,7 +165,11 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
                         SearchUnavailable.ModelMissing -> missing
                         SearchUnavailable.DeviceUnsupported -> unsupported
                         SearchUnavailable.IndexNotStarted -> off
+                        SearchUnavailable.Preparing -> preparingLabel
                         SearchUnavailable.RuntimeBusy -> busy
+                        SearchUnavailable.Restarting -> restarting
+                        SearchUnavailable.Throttled -> throttled
+                        SearchUnavailable.RuntimeFailure -> failed
                     }
                 CoverageLine.Unknown -> ""
             }
@@ -173,6 +188,7 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
 @Composable
 private fun CoverageStatusRow(
     state: LumaIndexingState,
+    indeterminate: Boolean,
     fraction: () -> Float,
     label: () -> String,
     onCoverage: () -> Unit,
@@ -193,12 +209,20 @@ private fun CoverageStatusRow(
             LumaIndexingState.Unavailable ->
                 LumaIcon(LumaIcons.Alert, null, tint = colors.contentSecondary, size = 18.dp)
             LumaIndexingState.Running ->
-                LumaProgressRing(
-                    progress = fraction,
-                    size = 18.dp,
-                    color = colors.success,
-                    trackColor = colors.divider,
-                )
+                if (indeterminate)
+                    LumaProgressRing(
+                        progress = null,
+                        size = 18.dp,
+                        color = colors.success,
+                        trackColor = colors.divider,
+                    )
+                else
+                    LumaProgressRing(
+                        progress = fraction,
+                        size = 18.dp,
+                        color = colors.success,
+                        trackColor = colors.divider,
+                    )
         }
         Spacer(Modifier.width(10.dp))
         LumaText(

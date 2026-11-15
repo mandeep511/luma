@@ -88,6 +88,10 @@ data class IndexingFacts(
     val minutesLeft: Int?,
     /** True once the search pack is verified on disk. Verified is still cold until loaded. */
     val searchModelOnDisk: Boolean = true,
+    /** Coarse runtime phase, so copy can distinguish paused, waiting and running. */
+    val phase: IndexingPhase = IndexingPhase.Idle,
+    /** The runtime's real wait reason while [phase] is Waiting; null otherwise. */
+    val waitReason: WaitReason? = null,
 ) {
     val left: Int
         get() = (total - done).coerceAtLeast(0)
@@ -98,13 +102,13 @@ data class IndexingFacts(
 }
 
 /**
- * Maps the shared [IndexingStatus] plus device facts to [IndexingFacts]. Pure; the app adapter calls
- * it from a `combine` on Default.
+ * Maps the shared [IndexingStatus] plus device facts to [IndexingFacts]. Pure; the app adapter
+ * calls it from a `combine` on Default.
  *
- * Visual coverage comes from [IndexingStatus.spaces], never the aggregate [IndexingStatus.understood]
- * (that also counts Faces, Text and Provenance). "Waiting for a charger" needs an actual charger
- * wait, or a known-unplugged phone before its first full pass (D22); an unknown charger state is
- * never reported as waiting.
+ * Visual coverage comes from [IndexingStatus.spaces], never the aggregate
+ * [IndexingStatus.understood] (that also counts Faces, Text and Provenance). "Waiting for a
+ * charger" needs an actual charger wait, or a known-unplugged phone before its first full pass
+ * (D22); an unknown charger state is never reported as waiting.
  */
 fun IndexingStatus.toFacts(
     batteryPercent: Int?,
@@ -133,6 +137,8 @@ fun IndexingStatus.toFacts(
         charging = charging,
         minutesLeft = etaMinutes,
         searchModelOnDisk = searchModelOnDisk,
+        phase = phase,
+        waitReason = waitingFor,
     )
 }
 

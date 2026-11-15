@@ -11,7 +11,7 @@
     <string name="onb_ai_ring_paused_user">Search. Paused by you · %1$d%%</string>
     <string name="onb_ai_ring_paused_thermal">Search. Paused to keep your phone cool · %1$d%%</string>
     <string name="onb_ai_ring_paused_saver">Search. Paused while battery saver is on · %1$d%%</string>
-    <string name="onb_ai_ring_paused_charger">Search. Waiting for the charger (first pass) · %1$d%%</string>
+    <string name="onb_ai_ring_paused_charger">Search. Waiting for a charger · %1$d%%</string>
     <string name="onb_ai_ring_paused_battery">Search. Waiting for %2$d%% battery · %1$d%%</string>
 
     <!-- Invitation callout (§8.1). -->
@@ -42,7 +42,7 @@
     <string name="onb_ai_disclosure_expanded">Expanded</string>
     <string name="onb_ai_disclosure_collapsed">Collapsed</string>
     <string name="onb_ai_how_newest">Newest photos first, so recent ones are searchable soonest. Dates, places and file names work straight away.</string>
-    <string name="onb_ai_how_background">When you leave Gallery it keeps going quietly while charging. Nothing pops up; to watch progress from the notification shade, use Finish now.</string>
+    <string name="onb_ai_how_background">When you leave Gallery it keeps going quietly in the background: the first pass on a charger, then under the power settings you choose. To watch progress in the notification shade, use Finish now.</string>
     <string name="onb_ai_how_threshold">After the first pass, keep going on battery above %1$d%%</string>
     <string name="onb_ai_how_space">Once done, it takes about 3 MB of space for every 10,000 photos.</string>
     <string name="onb_ai_turn_on">Turn on</string>
@@ -102,7 +102,7 @@
     <string name="onb_ai_pause_user">Paused by you.</string>
     <string name="onb_ai_pause_thermal">Paused to keep your phone cool.</string>
     <string name="onb_ai_pause_saver">Paused while battery saver is on.</string>
-    <string name="onb_ai_pause_charger">Waiting for the charger (first pass).</string>
+    <string name="onb_ai_pause_charger">Waiting for a charger.</string>
     <string name="onb_ai_pause_battery">Waiting for %1$d%% battery (after it).</string>
     <plurals name="onb_ai_status_paused">
         <item quantity="one">%3$s %1$s of %2$s photo is searchable.</item>

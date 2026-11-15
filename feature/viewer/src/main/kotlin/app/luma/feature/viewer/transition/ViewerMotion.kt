@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
@@ -19,9 +18,7 @@ import app.luma.designsystem.theme.LumaSprings
 import app.luma.feature.viewer.zoom.ViewerZoomState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where the photo comes from and goes back to: the grid tile's bounds by media id. */
 interface ViewerReturnTarget {
@@ -70,6 +67,8 @@ class ViewerMotion(
         private set
 
     private var progress by mutableFloatStateOf(0f)
+    private var closeProgress by mutableFloatStateOf(1f)
+    private var frozenAlpha = 1f
     private var chromeValue by mutableFloatStateOf(0f)
 
     // Drag to dismiss (px), pivot = grab point.
@@ -90,11 +89,19 @@ class ViewerMotion(
     private val tile = PhotoSnapshot()
     private val held = PhotoSnapshot()
     private val frozen = PhotoSnapshot()
+    private val caught = PhotoSnapshot()
+    private val caughtOut = PhotoSnapshot()
+    private var catchProgress by mutableFloatStateOf(0f)
+    private var caughtCanvas = 1f
+    private var caughtAlpha = 1f
+    private var lastFit = Rect.Zero
+    private var lastZoom: ViewerZoomState? = null
     private val out = PhotoSnapshot()
     private val clips = SnapshotClips()
     private var hasTile = false
     private var job: Job? = null
     private var chromeJob: Job? = null
+    private var backJob: Job? = null
     private var armed = false
 
     var onClosed: () -> Unit = {}
@@ -110,27 +117,19 @@ class ViewerMotion(
     /**
      * Start the open from [tileBounds] (root px), or fade in when null / reduced motion.
      *
-     * With a tile, the geometry waits for a picture that can fill the fit rect ([ready], the
-     * current page's "the first framed image landed" — the screen nail or better), for at most
-     * [OPEN_HOLD_MS]. Until then progress stays at 0, so the photo sits exactly where the tile was
-     * and its pixels are the tile's own: the handoff never shows an upscaled thumbnail, and a cold
-     * photo costs a short hold instead of a soft full screen. The timeout means the open never
-     * waits on a decode that may fail or be slow.
+     * Starts immediately from the cached thumbnail. Sharper pixels develop independently; decoding
+     * must never hold the photo at its tile before the flight starts.
      */
     fun open(
         tileBounds: Rect?,
         tileCornerPx: Float,
         fit: Rect,
-        ready: (() -> Boolean)? = null,
     ) {
         hasTile = tileBounds != null && !reducedMotion
         if (hasTile) tile.setTile(fit, tileBounds!!, tileCornerPx)
         phase = ViewerPhase.Opening
         job?.cancel()
         job = scope.launch {
-            if (hasTile && ready != null) {
-                withTimeoutOrNull(OPEN_HOLD_MS) { snapshotFlow(ready).first { it } }
-            }
             animate(progress, 1f, animationSpec = if (hasTile) glide() else fade()) { v, _ ->
                 progress = v
             }
@@ -184,18 +183,38 @@ class ViewerMotion(
         val drag = DismissMath.canvasAlpha(dragY.coerceAtLeast(0f), density)
         val back = 1f - 0.35f * backProgress
         val p = if (losingFocus) progress else progress.coerceIn(0f, 1f)
-        return (p * drag * back).coerceIn(0f, 1f)
+        val catch = 1f + (caughtCanvas - 1f) * catchProgress
+        return (p * drag * back * catch).coerceIn(0f, 1f)
     }
 
     // --- drag to dismiss -----------------------------------------------------------------------
 
     fun beginDrag(x: Float, y: Float) {
+        val interrupted =
+            phase != ViewerPhase.Open ||
+                catchProgress > 0f ||
+                dragX != 0f ||
+                dragY != 0f ||
+                backProgress != 0f
+        if (interrupted) {
+            writePhoto(lastFit, viewW, viewH, lastZoom)
+            caught.set(out)
+            caughtCanvas = canvasAlpha()
+            caughtAlpha = photoAlpha()
+        }
         job?.cancel()
-        if (phase != ViewerPhase.Open) {
-            // Caught mid-flight: the photo stays where it is and the drag continues from there.
+        backJob?.cancel()
+        backJob = null
+        if (interrupted) {
+            // The drag transforms the captured picture, not an abruptly restored full-size fit.
             phase = ViewerPhase.Open
             progress = 1f
             hasTile = false
+            losingFocus = false
+            dragX = 0f
+            dragY = 0f
+            backProgress = 0f
+            catchProgress = 1f
         }
         pivotX = x
         pivotY = y
@@ -245,13 +264,16 @@ class ViewerMotion(
             job?.cancel()
             val x0 = dragX
             val y0 = dragY
+            val catch0 = catchProgress
             job = scope.launch {
                 animate(1f, 0f, initialVelocity = 0f, animationSpec = carry()) { t, _ ->
                     dragX = x0 * t
                     dragY = y0 * t
+                    catchProgress = catch0 * t
                 }
                 dragX = 0f
                 dragY = 0f
+                catchProgress = 0f
             }
         }
     }
@@ -259,13 +281,16 @@ class ViewerMotion(
     // --- predictive back ----------------------------------------------------------------------
 
     fun backProgress(p: Float, fromLeft: Boolean) {
+        backJob?.cancel()
+        backJob = null
         backProgress = p
         backFromLeft = fromLeft
     }
 
     fun backCancelled() {
         val from = backProgress
-        scope.launch {
+        backJob?.cancel()
+        backJob = scope.launch {
             animate(from, 0f, animationSpec = if (reducedMotion) fade() else carry()) { v, _ ->
                 backProgress = v
             }
@@ -299,20 +324,27 @@ class ViewerMotion(
         moveGrid: Boolean = false,
     ) {
         if (phase == ViewerPhase.Closing) return
+        backJob?.cancel()
+        backJob = null
+        val canvasStart = canvasAlpha()
         onClosing(moveGrid)
         job?.cancel()
         setChrome(false)
-        writeHeld(fit, viewportW, viewportH, zoom)
-        frozen.set(held)
+        // Capture the displayed interpolation before replacing its source tile or phase.
+        writePhoto(fit, viewportW, viewportH, zoom)
+        frozen.set(out)
+        frozenAlpha = photoAlpha()
         dragX = 0f
         dragY = 0f
         backProgress = 0f
+        catchProgress = 0f
         zoom?.reset(null, animated = false)
         phase = ViewerPhase.Closing
         hasTile = target != null && !reducedMotion
         losingFocus = !hasTile
         if (hasTile) tile.setTile(fit, target!!, tileCornerPx)
-        val start = progress.coerceIn(0f, 1f)
+        closeProgress = 1f
+        progress = canvasStart
         val velocity =
             if (hasTile)
                 DismissMath.progressVelocity(
@@ -324,7 +356,7 @@ class ViewerMotion(
             else 0f
         job = scope.launch {
             animate(
-                start,
+                1f,
                 0f,
                 initialVelocity = velocity,
                 animationSpec =
@@ -334,7 +366,8 @@ class ViewerMotion(
                         else -> lockSpring()
                     },
             ) { v, _ ->
-                progress = v
+                closeProgress = v
+                progress = canvasStart * v
             }
             progress = 0f
             onClosed()
@@ -353,24 +386,21 @@ class ViewerMotion(
         zoom: ViewerZoomState?,
         lift: Float = 1f,
     ) {
-        val p = progress
-        when {
-            phase == ViewerPhase.Closing -> {
-                if (hasTile) out.lerp(tile, frozen, p) else lose(p)
-            }
-            phase == ViewerPhase.Opening && hasTile -> {
-                writeHeld(fit, viewW, viewH, zoom)
-                out.lerp(tile, held, p)
-            }
-            else -> writeHeld(fit, viewW, viewH, zoom).also { out.set(held) }
-        }
+        lastFit = fit
+        lastZoom = zoom
+        writePhoto(fit, viewW, viewH, zoom)
 
         scope.transformOrigin = TransformOrigin(0f, 0f)
         scope.scaleX = out.scale * lift
         scope.scaleY = out.scale * lift
         scope.translationX = out.tx - out.scale * (lift - 1f) * fit.width / 2f
         scope.translationY = out.ty - out.scale * (lift - 1f) * fit.height / 2f
-        val flying = phase != ViewerPhase.Open || dragging || dragY != 0f || backProgress > 0f
+        val flying =
+            phase != ViewerPhase.Open ||
+                dragging ||
+                dragY != 0f ||
+                backProgress > 0f ||
+                catchProgress > 0f
         if (flying || (zoom != null && zoom.scale > 1.001f)) {
             scope.shape = clips.next(out)
             scope.clip = true
@@ -378,20 +408,36 @@ class ViewerMotion(
             scope.shape = RectangleShape
             scope.clip = false
         }
-        if (phase == ViewerPhase.Opening && !hasTile) {
-            // Fade in at fit (reduced motion or no tile): opacity only.
-            scope.alpha = p
-        } else if (phase == ViewerPhase.Closing && !hasTile) {
-            scope.alpha = p
-        } else {
-            scope.alpha = 1f
+        scope.alpha = photoAlpha()
+    }
+
+    private fun photoAlpha(): Float =
+        when {
+            phase == ViewerPhase.Opening && !hasTile -> progress
+            phase == ViewerPhase.Closing -> frozenAlpha * if (hasTile) 1f else closeProgress
+            else -> 1f + (caughtAlpha - 1f) * catchProgress
+        }
+
+    private fun writePhoto(fit: Rect, viewportW: Float, viewportH: Float, zoom: ViewerZoomState?) {
+        when {
+            phase == ViewerPhase.Closing -> {
+                if (hasTile) out.lerp(tile, frozen, closeProgress) else lose(closeProgress)
+            }
+            phase == ViewerPhase.Opening && hasTile -> {
+                writeHeld(fit, viewportW, viewportH, zoom)
+                out.lerp(tile, held, progress)
+            }
+            else -> {
+                writeHeld(fit, viewportW, viewportH, zoom)
+                out.set(held)
+            }
         }
     }
 
     private fun lose(p: Float) {
         // 1 → 0.92 about the photo centre while fading (alpha set by caller).
         out.set(frozen)
-        val s = 0.92f + 0.08f * p
+        val s = if (reducedMotion) 1f else 0.92f + 0.08f * p
         val cx = (frozen.clipL + frozen.clipR) / 2f
         val cy = (frozen.clipT + frozen.clipB) / 2f
         out.scale = frozen.scale * s
@@ -428,6 +474,13 @@ class ViewerMotion(
             dx,
             dy,
         )
+        if (catchProgress > 0f) {
+            caughtOut.set(caught)
+            caughtOut.scale = caught.scale * dScale
+            caughtOut.tx = (fit.left + caught.tx - px) * dScale + px + dx - fit.left
+            caughtOut.ty = (fit.top + caught.ty - py) * dScale + py + dy - fit.top
+            held.lerp(held, caughtOut, catchProgress)
+        }
     }
 
     private fun <T> glide(): AnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, GLIDE)
@@ -449,11 +502,5 @@ class ViewerMotion(
         const val LOCK = LumaSprings.LOCK
         const val FADE_REDUCED_MS = 120
         const val CHROME_DRAG_DP = 96f
-
-        /**
-         * How long the open may hold at the tile waiting for a picture that can fill the fit rect
-         * (see [open]). Bounded so a slow or failed decode never delays the open.
-         */
-        const val OPEN_HOLD_MS = 180L
     }
 }

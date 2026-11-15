@@ -1,0 +1,34 @@
+{
+  "timings_ms": {
+    "image_280_per_image": 255.84140000864863,
+    "image_280_batch8_per_image": 149.66241249931045,
+    "text_per_query": 82.68129998759832,
+    "native_fps0.5_per_video": 1030.4058999900008,
+    "native_fps0.5_frames": 5,
+    "native_fps1_per_video": 1719.4168999994872,
+    "native_fps1_frames": 10,
+    "native_fps2_per_video": 2156.9241999968654,
+    "native_fps2_frames": 20,
+    "video_140_per_frame": 171.94168999994872
+  },
+  "interleave_ok": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "device": "cuda",
+  "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+  "dtype": "bfloat16",
+  "window_s": 10.0,
+  "n_frames": 10,
+  "versions": {
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "transformers": "5.23.0",
+    "sentence_transformers": "6.3.0"
+  }
+}

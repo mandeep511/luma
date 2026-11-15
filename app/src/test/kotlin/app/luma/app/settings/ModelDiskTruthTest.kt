@@ -1,6 +1,7 @@
 package app.luma.app.settings
 
 import app.luma.core.ml.models.ModelCatalog
+import app.luma.core.ml.models.ModelPack
 import app.luma.core.ml.models.ModelPackManager
 import java.io.File
 import java.io.RandomAccessFile
@@ -37,28 +38,32 @@ class ModelDiskTruthTest {
     fun fullPartialFileIsNeverVerified() {
         val root = temp.newFolder("models")
         val packs = ModelPackManager(root)
-        val file = packs.fileFor(ModelCatalog.Semantic)
+        // A small shipped artifact (233 KB YuNet), never the 388 MB embedding model: `setLength`
+        // allocates the clusters, and this test only needs an exact pinned byte count.
+        val artifact = ModelCatalog.FaceDetector
+        val detectorOnly = ModelPack("people", "people pack", listOf(artifact), "MIT")
+        val file = packs.fileFor(artifact)
         file.parentFile?.mkdirs()
-        RandomAccessFile(file, "rw").use { it.setLength(ModelCatalog.Semantic.bytes) }
+        RandomAccessFile(file, "rw").use { it.setLength(artifact.bytes) }
 
         // Sizes alone are not evidence: without the marker the file is not verified.
-        assertFalse(packs.isVerified(ModelCatalog.Semantic))
-        assertFalse(packs.snapshot(ModelCatalog.SearchPack).ready)
+        assertFalse(packs.isVerified(artifact))
+        assertFalse(packs.snapshot(detectorOnly).ready)
 
         val marker = File(file.parentFile, file.name + ".ok")
-        marker.writeText(ModelCatalog.Semantic.sha256)
-        assertTrue(packs.isVerified(ModelCatalog.Semantic))
-        assertTrue(packs.snapshot(ModelCatalog.SearchPack).ready)
+        marker.writeText(artifact.sha256)
+        assertTrue(packs.isVerified(artifact))
+        assertTrue(packs.snapshot(detectorOnly).ready)
 
         // A verified file turned into a complete `.part` is not a download in progress, verified,
         // or ready — even though its byte count matches the artifact exactly.
         marker.delete()
         val part = File(file.parentFile, file.name + ".part")
         assertTrue(file.renameTo(part))
-        assertEquals(ModelCatalog.Semantic.bytes, part.length())
-        val snapshot = packs.snapshot(ModelCatalog.SearchPack)
+        assertEquals(artifact.bytes, part.length())
+        val snapshot = packs.snapshot(detectorOnly)
         assertFalse(snapshot.ready)
-        assertFalse(packs.isVerified(ModelCatalog.Semantic))
-        assertEquals(ModelCatalog.Semantic.bytes, snapshot.downloadedBytes)
+        assertFalse(packs.isVerified(artifact))
+        assertEquals(artifact.bytes, snapshot.downloadedBytes)
     }
 }

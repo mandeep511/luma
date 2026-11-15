@@ -1,0 +1,352 @@
+{
+  "description": "buffalo_l desktop approximation; pairwise, two identities, no Android parity",
+  "data": {
+    "obama.jpg": {
+      "stretch": {
+        "found": true
+      },
+      "letterbox": {
+        "found": true
+      }
+    },
+    "obama2.jpg": {
+      "stretch": {
+        "found": true
+      },
+      "letterbox": {
+        "found": true
+      }
+    },
+    "obama3.jpg": {
+      "stretch": {
+        "found": true
+      },
+      "letterbox": {
+        "found": true
+      }
+    },
+    "biden.jpg": {
+      "stretch": {
+        "found": true
+      },
+      "letterbox": {
+        "found": true
+      }
+    }
+  },
+  "conditions": {
+    "stretch_normal": [
+      {
+        "a": "obama.jpg",
+        "b": "obama2.jpg",
+        "same": true,
+        "cosine": 0.726289
+      },
+      {
+        "a": "obama.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.734606
+      },
+      {
+        "a": "obama.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.026307
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.699257
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.046109
+      },
+      {
+        "a": "obama3.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.017315
+      }
+    ],
+    "stretch_swap_landmarks": [
+      {
+        "a": "obama.jpg",
+        "b": "obama2.jpg",
+        "same": true,
+        "cosine": 0.700036
+      },
+      {
+        "a": "obama.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.407229
+      },
+      {
+        "a": "obama.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": 0.850016
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.374726
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": 0.634188
+      },
+      {
+        "a": "obama3.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": 0.430226
+      }
+    ],
+    "stretch_bgr": [
+      {
+        "a": "obama.jpg",
+        "b": "obama2.jpg",
+        "same": true,
+        "cosine": 0.673778
+      },
+      {
+        "a": "obama.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.684866
+      },
+      {
+        "a": "obama.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.067186
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.664546
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.036848
+      },
+      {
+        "a": "obama3.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.016639
+      }
+    ],
+    "stretch_half_pixel": [
+      {
+        "a": "obama.jpg",
+        "b": "obama2.jpg",
+        "same": true,
+        "cosine": 0.757679
+      },
+      {
+        "a": "obama.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.743564
+      },
+      {
+        "a": "obama.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.03866
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.705171
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.04338
+      },
+      {
+        "a": "obama3.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": 0.006413
+      }
+    ],
+    "letterbox_normal": [
+      {
+        "a": "obama.jpg",
+        "b": "obama2.jpg",
+        "same": true,
+        "cosine": 0.761331
+      },
+      {
+        "a": "obama.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.755965
+      },
+      {
+        "a": "obama.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.031378
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.740552
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.00099
+      },
+      {
+        "a": "obama3.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.006411
+      }
+    ],
+    "letterbox_swap_landmarks": [
+      {
+        "a": "obama.jpg",
+        "b": "obama2.jpg",
+        "same": true,
+        "cosine": 0.586465
+      },
+      {
+        "a": "obama.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.571823
+      },
+      {
+        "a": "obama.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": 0.796071
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.784569
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": 0.548469
+      },
+      {
+        "a": "obama3.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": 0.5958
+      }
+    ],
+    "letterbox_bgr": [
+      {
+        "a": "obama.jpg",
+        "b": "obama2.jpg",
+        "same": true,
+        "cosine": 0.732617
+      },
+      {
+        "a": "obama.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.715313
+      },
+      {
+        "a": "obama.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.044129
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.720729
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.01886
+      },
+      {
+        "a": "obama3.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.012473
+      }
+    ],
+    "letterbox_half_pixel": [
+      {
+        "a": "obama.jpg",
+        "b": "obama2.jpg",
+        "same": true,
+        "cosine": 0.758328
+      },
+      {
+        "a": "obama.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.73591
+      },
+      {
+        "a": "obama.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.055857
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "obama3.jpg",
+        "same": true,
+        "cosine": 0.743383
+      },
+      {
+        "a": "obama2.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.041787
+      },
+      {
+        "a": "obama3.jpg",
+        "b": "biden.jpg",
+        "same": false,
+        "cosine": -0.032386
+      }
+    ]
+  },
+  "matrix_reference_max_abs": 1.7053025658242404e-13,
+  "artifacts": {
+    "yunet.onnx": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    "buffalo_l.onnx": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+    "obama.jpg": "0930e3aa8cae5920329c0c8cbc6a2ab70f47b0e67b432875beaa95cbf7e741f6",
+    "obama2.jpg": "a7efcc907375274796f39646510704aa86672d59f6d5469d69af3c85590976a6",
+    "obama3.jpg": "76ac6bf97c36dc2da0ad16a537d6a5ac1b10f48d49aac29a0cca9a17cdbc3ca3",
+    "biden.jpg": "3c17508bb91554c637a2eabddfae790e5bb1caba93130814fc2ac50be9760c4c"
+  }
+}

@@ -199,7 +199,11 @@ internal class Conductor(
     }
 
     private fun admissible(r: AdmitRequest, cls: JobClass, lane: Lane, now: Long): Boolean =
-        if (r.spec.kind == QuantumKind.Load) governor.admitsLoad(lane)
+        // Bulk loads may exceed an interactive quantum cap while a window is open. Interactive
+        // loads must still use their class admission: gating every Load on a bulk window leaves
+        // visible C0 search and C1 warmup requests permanently unprepared.
+        if (r.spec.kind == QuantumKind.Load)
+            governor.admitsLoad(lane, cls, hinted = r.job.hinted)
         else governor.admits(cls, lane, r.spec.predictedOn(lane), r.spec.gpuNanos, now)
 
     /** A request listing a more-preferred lane that is idle and admits it waits for that lane. */

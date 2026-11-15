@@ -15,6 +15,7 @@ import app.luma.core.ml.scheduler.BulkOutcome
 import app.luma.core.ml.scheduler.CheckpointRequested
 import app.luma.core.ml.scheduler.ClaimedItem
 import app.luma.core.ml.scheduler.CostModel
+import app.luma.core.ml.scheduler.CpuStages
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.LaneCost
 import app.luma.core.ml.scheduler.NodeKeys
@@ -24,6 +25,7 @@ import app.luma.core.ml.scheduler.QuantumScope
 import app.luma.core.ml.scheduler.QuantumSpec
 import app.luma.core.ml.scheduler.SkipReasons
 import app.luma.core.ml.vector.VectorIndex
+import java.io.File
 import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -56,9 +58,8 @@ internal inline fun outcome(item: ClaimedItem, block: () -> BulkOutcome): BulkOu
  *
  * The ~100-175 ms vision invoke cannot fit the 30 ms Still cap, so in the foreground this node only
  * runs where calibration measured it under the cap (NPU builds); otherwise it waits for a
- * WorkManager / Finish-now window, exactly as section 1.4 prescribes. The invoke lists the
- * accelerator lane first and the small-core lane as an admitted fallback; the engine's backend is
- * fixed by the resolver, while the lane only decides scheduling.
+ * WorkManager / Finish-now window, exactly as section 1.4 prescribes. Each invoke requests only its
+ * live backend's lane: CPU admission must never bypass GPU/NPU governor restrictions.
  */
 class EmbedImageExecutor
 internal constructor(
@@ -84,34 +85,20 @@ internal constructor(
         )
 
     private fun visionLanes(): List<LaneCost> =
-        when (backends.plan.vision) {
-            ResolvedBackend.Npu ->
-                listOf(
-                    LaneCost(Lane.Npu, itemNanos()),
-                    LaneCost(Lane.CpuLittle, Priors.IMAGE_CPU * 2),
-                )
-            ResolvedBackend.Gpu ->
-                listOf(
-                    LaneCost(Lane.Gpu, itemNanos()),
-                    LaneCost(Lane.CpuLittle, Priors.IMAGE_CPU * 2),
-                )
-            ResolvedBackend.Cpu -> listOf(LaneCost(Lane.CpuLittle, itemNanos()))
-        }
+        embeddingLanes(backends.plan.vision, Lane.CpuLittle, itemNanos())
 
-    private fun textLanes(): List<LaneCost> =
-        when (backends.plan.text) {
-            ResolvedBackend.Npu ->
-                listOf(
-                    LaneCost(Lane.Npu, Priors.TEXT_NPU),
-                    LaneCost(Lane.CpuLittle, Priors.TEXT_CPU),
-                )
-            ResolvedBackend.Gpu ->
-                listOf(
-                    LaneCost(Lane.Gpu, Priors.TEXT_GPU),
-                    LaneCost(Lane.CpuLittle, Priors.TEXT_CPU),
-                )
-            ResolvedBackend.Cpu -> listOf(LaneCost(Lane.CpuLittle, Priors.TEXT_CPU))
-        }
+    private fun textLanes(): List<LaneCost> {
+        val backend = backends.plan.text
+        return embeddingLanes(
+            backend,
+            Lane.CpuLittle,
+            when (backend) {
+                ResolvedBackend.Npu -> Priors.TEXT_NPU
+                ResolvedBackend.Gpu -> Priors.TEXT_GPU
+                ResolvedBackend.Cpu -> Priors.TEXT_CPU
+            },
+        )
+    }
 
     override fun predictedNanos(batch: Int): Long = itemNanos() * batch
 
@@ -139,11 +126,14 @@ internal constructor(
                     if (t.message?.contains("not prepared") == true) throw CheckpointRequested()
                     throw t
                 }
-            val out = ArrayList<BulkOutcome>(items.size)
-            for (item in items) {
-                out +=
-                    outcome(item) {
-                        val bytes =
+            // Only one future image is retained. Decode admission can overlap the current
+            // accelerator invoke, while ordered consumption keeps index/WAL publication stable.
+            val out =
+                mapWithEmbeddingPrefetch(
+                    items = items,
+                    prepare = { item ->
+                        val started = System.nanoTime()
+                        try {
                             scope.quantum(
                                 QuantumSpec.single(
                                     QuantumKind.Decode,
@@ -154,55 +144,80 @@ internal constructor(
                             ) {
                                 images.encodedForEmbedding(item.asset)
                             }
-                        val lanes = visionLanes()
-                        val raw =
-                            try {
-                                scope.quantum(
-                                    QuantumSpec(
-                                        QuantumKind.Invoke,
-                                        lanes,
-                                        "embed.image",
-                                        costKey = "embed.image.bulk",
-                                    )
-                                ) {
-                                    flight?.mark(item.fp.hex, "embed.image")
-                                    android.util.Log.i("LumaIndex", "EmbedImage invoke ${item.asset.id.value}")
-                                    synchronized(model) { model.embedImage(bytes) }
-                                        .also {
-                                            android.util.Log.i("LumaIndex", "EmbedImage done ${item.asset.id.value} dims=${it.size}")
+                        } finally {
+                            CpuStages.record("embed.image.decode", System.nanoTime() - started)
+                        }
+                    },
+                    consume = { item, prepared ->
+                        val itemStart = System.nanoTime()
+                        outcome(item) {
+                            val bytes = prepared.getOrThrow()
+                            val lanes = visionLanes()
+                            val raw =
+                                try {
+                                    scope.quantum(
+                                        QuantumSpec(
+                                            QuantumKind.Invoke,
+                                            lanes,
+                                            "embed.image",
+                                            costKey = embeddingImageCostKey(model.imageCalibrationPending),
+                                        )
+                                    ) {
+                                        flight?.mark(item.fp.hex, "embed.image")
+                                        android.util.Log.i(
+                                            "LumaIndex",
+                                            "EmbedImage invoke ${item.asset.id.value}",
+                                        )
+                                        val started = System.nanoTime()
+                                        val v = synchronized(model) { model.embedImage(bytes) }
+                                        CpuStages.record(
+                                            "embed.image.invoke",
+                                            System.nanoTime() - started,
+                                        )
+                                        v.also {
+                                            android.util.Log.i(
+                                                "LumaIndex",
+                                                "EmbedImage done ${item.asset.id.value} dims=${it.size}",
+                                            )
                                             flight?.clear()
                                         }
-                                }
-                            } catch (t: EmbeddingInvokeTimeout) {
-                                throw CheckpointRequested()
-                            } catch (t: IllegalStateException) {
-                                if (t.message?.contains("not prepared") == true)
+                                    }
+                                } catch (t: EmbeddingInvokeTimeout) {
                                     throw CheckpointRequested()
-                                throw t
+                                } catch (t: IllegalStateException) {
+                                    if (t.message?.contains("not prepared") == true)
+                                        throw CheckpointRequested()
+                                    throw t
+                                }
+                            val appendStart = System.nanoTime()
+                            val v =
+                                app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims)
+                                    .toFloatArray()
+                            val seq = index.append(item.assetIds, v)
+                            var cos = 0f
+                            for (d in v.indices) cos += v[d] * probe[d]
+                            val texty =
+                                item.asset.isScreenshot ||
+                                    item.asset.likelyText ||
+                                    cos > TEXT_PROBE_THRESHOLD
+                            val digest = digestOf { md ->
+                                for (x in v) md.update((x * 127f).toInt().toByte())
                             }
-                        val v =
-                            app.luma.core.ml.api.Vector.truncateNormalized(raw, index.dims)
-                                .toFloatArray()
-                        val seq = index.append(item.assetIds, v)
-                        var cos = 0f
-                        for (d in v.indices) cos += v[d] * probe[d]
-                        val texty =
-                            item.asset.isScreenshot ||
-                                item.asset.likelyText ||
-                                cos > TEXT_PROBE_THRESHOLD
-                        val digest = digestOf { md ->
-                            for (x in v) md.update((x * 127f).toInt().toByte())
-                        }
-                        BulkOutcome.Done(
-                            item.fp,
-                            NodeOutput(
-                                seq,
-                                digest,
-                                mapOf(AnalysisDag.FACT_TEXTY to if (texty) 1 else 0),
-                            ),
-                        )
-                    }
-            }
+                            CpuStages.record(
+                                "embed.image.append",
+                                System.nanoTime() - appendStart,
+                            )
+                            BulkOutcome.Done(
+                                item.fp,
+                                NodeOutput(
+                                    seq,
+                                    digest,
+                                    mapOf(AnalysisDag.FACT_TEXTY to if (texty) 1 else 0),
+                                ),
+                            )
+                        }.also { CpuStages.record("embed.image.item", System.nanoTime() - itemStart) }
+                    },
+                )
             // WAL before commit: one fsync per batch.
             scope.quantum(
                 QuantumSpec.single(QuantumKind.Commit, Lane.Decode, 3_000_000L, "vec.flush")
@@ -363,7 +378,14 @@ class DetectFacesExecutor(
     }
 }
 
-/** face.embed: one decode, 5-point alignment to 112x112, ArcFace per face, 512-D face index. */
+/**
+ * face.embed: one decode, 5-point alignment to 112x112, ArcFace R50 per face, 512-D face index.
+ *
+ * The invoke runs on [Lane.CpuBig]: the R50 graph is ~14x the MobileFaceNet FLOPs and four intra-op
+ * threads on the performance cores are what keep a 30k-face re-embed in the tens of minutes rather
+ * than hours. A face crop is already aligned when it reaches the graph, so the queue holds one
+ * invoke per quantum and never blocks a gesture.
+ */
 class EmbedFacesExecutor(
     private val images: ImageSource,
     private val model: FaceEmbedder,
@@ -373,6 +395,10 @@ class EmbedFacesExecutor(
     override val node: String = AnalysisDag.EMBED_FACES
 
     override fun predictedNanos(batch: Int): Long = Priors.FACE_EMBED * 3 * batch
+
+    /** Rolling diagnostic: total faces and invoke nanos since the process started. */
+    private var timedFaces = 0
+    private var timedNanos = 0L
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
         val lease =
@@ -384,6 +410,7 @@ class EmbedFacesExecutor(
                     val faces =
                         blobs.read(AnalysisDag.DETECT_FACES, item.fp) { FaceBlobs.read(it) }
                             ?: return@outcome BulkOutcome.Fail(item.fp, false, "faces_missing")
+                    val dump = FaceStageDump.matches(item.asset.id.value)
                     val (crops, frameWidth) =
                         scope.quantum(
                             QuantumSpec.single(
@@ -395,6 +422,9 @@ class EmbedFacesExecutor(
                         ) {
                             val bmp: Bitmap = images.decode(item.asset, 1600)
                             try {
+                                dump?.let {
+                                    FaceStageDump.writePpm(File(it.dir, "embed-decoded.ppm"), bmp)
+                                }
                                 val width = bmp.width
                                 faces.map { f ->
                                     val lm =
@@ -414,18 +444,23 @@ class EmbedFacesExecutor(
                     val md = MessageDigest.getInstance("SHA-256")
                     val embeddings = ArrayList<ByteArray?>(crops.size)
                     crops.forEachIndexed { i, crop ->
+                        dump?.let {
+                            FaceStageDump.writeCropPpm(File(it.dir, "crop-$i.ppm"), crop, 112)
+                        }
+                        val started = System.nanoTime()
                         val v =
-                            scope.quantum(
-                                QuantumSpec.single(
-                                    QuantumKind.Invoke,
-                                    Lane.CpuLittle,
-                                    Priors.FACE_EMBED,
-                                    "face.embed",
-                                    costKey = "face.embed",
-                                )
-                            ) {
-                                synchronized(model) { model.embed(crop) }
-                            }
+                            scope
+                                .quantum(
+                                    QuantumSpec.single(
+                                        QuantumKind.Invoke,
+                                        Lane.CpuBig,
+                                        Priors.FACE_EMBED,
+                                        "face.embed",
+                                        costKey = "face.embed",
+                                    )
+                                ) {
+                                    synchronized(model) { model.embed(crop) }
+                                }
                                 .let { values ->
                                     // A bad crop can produce a non-finite identity. Never index or
                                     // persist NaN; keep the face with a zero vector so it lands in
@@ -437,13 +472,36 @@ class EmbedFacesExecutor(
                                         }
                                 }
                         embeddings += FaceResults.bytesOf(v)
+                        dump?.let {
+                            FaceStageDump.writeFloats(File(it.dir, "arcface-$i.f32"), crop)
+                            FaceStageDump.writeFloats(File(it.dir, "embedding-$i.f32"), v)
+                            FaceStageDump.writeText(
+                                File(it.dir, "arcface-$i.txt"),
+                                "size=112 layout=NCHW RGB (x-127.5)/127.5 le=true " +
+                                    "embedding=512 l2=true\n",
+                            )
+                        }
                         for (x in v) md.update((x * 127f).toInt().toByte())
                         last =
                             index.append(
                                 item.assetIds.map { AndroidTaskExecutor.faceKey(it, i) },
                                 v,
                             )
+                        timedFaces++
+                        timedNanos += System.nanoTime() - started
+                        // Also report the first small slice: a device qualification run may only
+                        // re-embed a few dozen faces, and a 256-face cadence would report nothing.
+                        if (timedFaces == FIRST_TIMING_FACES || timedFaces % TIMING_EVERY == 0) {
+                            android.util.Log.i(
+                                "LumaIndex",
+                                "face.embed measured faces=$timedFaces " +
+                                    "avgMs=${timedNanos / timedFaces / 1_000_000} " +
+                                    "totalMs=${timedNanos / 1_000_000}",
+                            )
+                        }
                     }
+                    // One-shot capture: the detector stage and this embed stage have both written.
+                    if (dump != null) FaceStageDump.pending = null
                     val record =
                         app.luma.core.model.FaceRecord(
                             assetId = item.asset.id.value,
@@ -471,7 +529,7 @@ class EmbedFacesExecutor(
                                     )
                                 },
                             clusterKeys = List(faces.size) { null },
-                            version = app.luma.core.model.AnalysisVersions.FacesYuNetBuffaloS,
+                            version = app.luma.core.model.AnalysisVersions.FacesYuNetArcFaceR50,
                         )
                     if (!FaceResults.write(blobs, item.fp, record))
                         return@outcome BulkOutcome.Fail(item.fp, false, "face_result")
@@ -494,5 +552,13 @@ class EmbedFacesExecutor(
         } finally {
             lease.close()
         }
+    }
+
+    private companion object {
+        /** First diagnostic sample, so a bounded verification slice still reports latency. */
+        const val FIRST_TIMING_FACES = 8
+
+        /** One diagnostic line per this many faces; cheap enough for a 30k-face run. */
+        const val TIMING_EVERY = 256
     }
 }

@@ -1,19 +1,21 @@
 package app.luma.core.ml.models
 
 import android.graphics.Bitmap
+import android.os.Build
 import app.luma.core.ml.models.backend.LiteRtRunner
 import app.luma.core.ml.models.backend.OnnxRunner
 import app.luma.core.ml.models.backend.Tensor
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.ModelId
+import com.google.ai.edge.litertlm.ActivationDataType
 import com.google.ai.edge.litertlm.EmbeddingEngineConfig
 import com.google.ai.edge.litertlm.InputData
-import java.io.File
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.tasks.components.containers.NormalizedKeypoint
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.interactivesegmenterlegacy.InteractiveSegmenterLegacy as InteractiveSegmenter
+import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 import java.util.concurrent.Callable
@@ -60,11 +62,11 @@ object SlotIds {
  *
  * LiteRT-LM takes separate text and vision backends. Vision follows the vision *encoder* section:
  * the pinned container declares that 5.2 MB graph CPU+GPU (`prefer_activation_type=fp16`) and pins
- * only the 11.8 KB adapter to CPU, which the runtime applies per section. So image embedding may run
- * on the GPU while the adapter stays on the CPU.
+ * only the 11.8 KB adapter to CPU, which the runtime applies per section. So image embedding may
+ * run on the GPU while the adapter stays on the CPU.
  *
- * Every accelerated invoke is bounded by a watchdog (20 s for the first image invoke, which includes
- * vision-graph and shader setup, 10 s afterwards). A late invoke records
+ * Every accelerated invoke is bounded by a watchdog (20 s for the first image invoke, which
+ * includes vision-graph and shader setup, 10 s afterwards). A late invoke records
  * [EmbeddingBackendResolver.noteFallback] and the session continues on CPU; the engine is never
  * closed while a native invoke is still in flight and two engines never exist at once.
  */
@@ -73,11 +75,17 @@ internal constructor(
     packs: ModelPackManager,
     private val backends: EmbeddingBackendResolver,
     private val engines: EmbeddingEngineFactory = RealEmbeddingEngines,
+    private val acceleratorArtifact: PackFile? = ModelCatalog.SemanticAccelerator,
+    /**
+     * The portable weights. Injectable so a JVM test can verify a kilobyte-sized fixture instead of
+     * allocating the shipped 388 MB artifact (which costs real disk because `setLength` allocates).
+     */
+    portableArtifact: PackFile = ModelCatalog.Semantic,
 ) :
     FileSlot(
         SlotIds.Semantic,
         "embeddinggemma-2-tv-440m@e301f74d",
-        listOf(ModelCatalog.Semantic),
+        listOf(portableArtifact),
         packs,
         // Load quanta stay on the big-core lane: the mixed CPU/GPU engine can still spend most of
         // its time in CPU vision, and GPU-lane admission would delay background loading.
@@ -90,8 +98,19 @@ internal constructor(
     EmbeddingModel {
     private val lock = Any()
     @Volatile private var engine: EmbeddingEngineHandle? = null
+    private val modelPacks = packs
+    private var activeFile: File? = null
+    @Volatile private var textQualified = false
+    @Volatile private var visionQualified = false
+    override val imageCalibrationPending: Boolean
+        get() = !visionQualified && backends.plan.vision != ResolvedBackend.Cpu
+    /** A failed accelerator stays rejected across residency churn for the same user request. */
+    private var portableOnlyForRequest: EmbeddingBackend? = null
+    private var needsPortableRecovery = false
 
-    /** An accelerated invoke that outlived its watchdog; its engine must stay open until it ends. */
+    /**
+     * An accelerated invoke that outlived its watchdog; its engine must stay open until it ends.
+     */
     private var abandoned: Future<FloatArray>? = null
 
     /** A step-down arrived while an abandoned invoke still owned the engine. */
@@ -99,6 +118,9 @@ internal constructor(
 
     /** The debug bake-off owns the engine and the residency lifecycle must not close it. */
     private var bakeOffActive = false
+
+    /** A timed-out bake-off invoke still owns its native engine; only a process restart clears it. */
+    private var bakeOffHung = false
 
     /** The first image invoke also pays vision-graph and shader setup. */
     private var firstVisionInvoke = true
@@ -112,14 +134,45 @@ internal constructor(
     override fun open() {
         synchronized(lock) {
             check(!bakeOffActive) { "embedding bake-off in progress" }
+            check(!bakeOffHung) { "bake-off left a native engine in flight; restart :ml" }
             check(abandoned?.isDone != false) { "accelerator invoke still in flight" }
             abandoned = null
             closeEngine()
             releasePending = false
-            val plan = backends.resolve(file())
+            needsPortableRecovery = false
+            activeFile = file()
+            var plan = backends.resolve(file())
+            if (portableOnlyForRequest == plan.requested) {
+                backends.noteFallback(
+                    IllegalStateException("accelerator rejected earlier in this process")
+                )
+                plan = backends.plan
+            } else {
+                portableOnlyForRequest = null
+            }
+            acceleratorArtifact
+                ?.takeIf { portableOnlyForRequest == null && modelPacks.isVerified(it) }
+                ?.let { artifact ->
+                    val candidate = modelPacks.fileFor(artifact)
+                    val candidatePlan = backends.resolve(candidate)
+                    if (
+                        candidatePlan.supportsSelectedBackends &&
+                            candidatePlan.text == ResolvedBackend.Npu &&
+                            candidatePlan.vision == ResolvedBackend.Npu
+                    ) {
+                        activeFile = candidate
+                        plan = candidatePlan
+                    } else {
+                        // An AOT-only graph cannot be executed by CPU after rejected NPU admission.
+                        plan = backends.resolve(file())
+                    }
+                }
+            textQualified = false
+            visionQualified = false
             android.util.Log.i(
                 "LumaIndex",
-                "EmbeddingGemma.open text=${plan.text} vision=${plan.vision} (${plan.reason})",
+                "EmbeddingGemma.open text=${plan.text} vision=${plan.vision} " +
+                    "model=${activeFile?.name} (${plan.reason})",
             )
             engine =
                 runCatching { openEngine(plan) }
@@ -131,24 +184,43 @@ internal constructor(
                             "embedding init failed on ${plan.text}/${plan.vision}; retrying CPU once",
                             error,
                         )
-                        backends.noteFallback(error)
+                        notePortableFallback(error)
                         openEngine(backends.plan)
                     }
             firstVisionInvoke = true
         }
     }
 
-    private fun openEngine(plan: BackendPlan): EmbeddingEngineHandle {
-        // Compiled-artifact cache: LiteRT-LM reuses prepared kernels/weights across loads. A
-        // missing directory fails engine creation, so create it first. It is output-neutral.
+    private fun openEngine(
+        plan: BackendPlan,
+        modelFile: File = activeFile ?: file(),
+        fp32: Boolean = false,
+    ): EmbeddingEngineHandle {
+        // Compiled-artifact cache: LiteRT-LM reuses prepared kernels/weights across loads. The key
+        // follows ml-runtime.md section 2.3: verified model hash, runtime, SoC/OS fingerprint and
+        // backend pair. A filename alone would reuse a stale OpenCL/NPU program after an update.
+        val modelHash =
+            runCatching { File(modelFile.parentFile, modelFile.name + ".ok").readText().trim() }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: "${modelFile.length()}-${modelFile.lastModified()}"
         val cacheDir =
-            File(file().parentFile, "lm-cache").apply { mkdirs() }
+            File(
+                file().parentFile,
+                "lm-cache/$modelHash/$LITERTLM_RUNTIME_VERSION-" +
+                    "${(Build.FINGERPRINT ?: "unknown").hashCode().toUInt().toString(16)}-" +
+                    "${plan.text}-${plan.vision}",
+            )
+        val cacheReady = cacheDir.isDirectory || cacheDir.mkdirs()
         val config =
             EmbeddingEngineConfig(
-                modelPath = file().absolutePath,
+                modelPath = modelFile.absolutePath,
                 backend = backends.lmBackend(plan.text),
                 visionBackend = backends.lmBackend(plan.vision),
-                cacheDir = cacheDir.absolutePath,
+                // A cache directory that cannot be created must not make the engine fail; omit it
+                // and pay one cold load instead.
+                cacheDir = cacheDir.absolutePath.takeIf { cacheReady },
+                activationDataType = if (fp32) ActivationDataType.FLOAT32 else null,
             )
         val e = engines.create(config)
         try {
@@ -167,6 +239,7 @@ internal constructor(
 
     override fun release() {
         synchronized(lock) {
+            needsPortableRecovery = false
             if (bakeOffActive) {
                 releasePending = true
                 return
@@ -200,6 +273,7 @@ internal constructor(
         synchronized(lock) { computeLocked(input, vision) }
 
     private fun computeLocked(input: InputData, vision: Boolean): FloatArray {
+        check(!bakeOffHung) { "bake-off left a native engine in flight; restart :ml" }
         if (bakeOffActive) {
             // The debug bake-off owns the model. Wait a little, then let the executor release the
             // batch (no attempt is burned, and the 50 ms claim/release loop cannot disturb the
@@ -208,20 +282,34 @@ internal constructor(
             throw EmbeddingInvokeTimeout("debug bake-off in progress")
         }
         recoverIfSettled()
+        if (needsPortableRecovery) {
+            // Reference initialization or accelerator restoration may run out of memory after
+            // the old handle was released. Keep the lease usable instead of checkpointing forever.
+            activeFile = file()
+            engine = openEngine(backends.plan)
+            needsPortableRecovery = false
+        }
         val backend = if (vision) backends.plan.vision else backends.plan.text
         val current = checkNotNull(engine) { "not prepared" }
         if (backend == ResolvedBackend.Cpu) {
             // The safe path keeps its old shape: no thread hop and no watchdog.
-            return current.computeEmbedding(listOf(input))
+            return current.computeEmbedding(listOf(input)).also(::requireValidEmbedding)
         }
         try {
-            return invokeWatched(current, input, vision)
+            val vector = invokeWatched(current, input, vision)
+            if (backends.plan.isCpuOnly) return vector.also(::requireValidEmbedding)
+            return qualify(input, vector, vision)
         } catch (t: EmbeddingInvokeTimeout) {
             // The native call may still own the engine: no close, no retry here. The executor
             // releases the batch and the next compute() recovers once the call has returned.
             throw t
         } catch (t: Throwable) {
-            if (t is OutOfMemoryError) throw t
+            if (t is OutOfMemoryError) {
+                closeEngine()
+                notePortableFallback(t)
+                needsPortableRecovery = true
+                throw t
+            }
             val what = if (vision) "vision" else "text"
             android.util.Log.w(
                 "LumaBackend",
@@ -235,10 +323,92 @@ internal constructor(
     /** Close the accelerator engine, record the fallback and retry this input on CPU. */
     private fun fallbackToCpu(cause: Throwable, input: InputData): FloatArray {
         closeEngine()
-        backends.noteFallback(cause)
+        notePortableFallback(cause)
+        needsPortableRecovery = true
         engine = openEngine(backends.plan)
+        needsPortableRecovery = false
         firstVisionInvoke = true
-        return checkNotNull(engine) { "not prepared" }.computeEmbedding(listOf(input))
+        return checkNotNull(engine) { "not prepared" }
+            .computeEmbedding(listOf(input))
+            .also(::requireValidEmbedding)
+    }
+
+    /** Compare each modality once per residency session, with only one native engine alive. */
+    private fun qualify(input: InputData, accelerated: FloatArray, vision: Boolean): FloatArray {
+        if (if (vision) visionQualified else textQualified) {
+            requireValidEmbedding(accelerated)
+            return accelerated
+        }
+        val acceleratedPlan = backends.plan
+        val acceleratedFile = activeFile
+        val acceleratedBackend = if (vision) acceleratedPlan.vision else acceleratedPlan.text
+        val qualificationStart = System.nanoTime()
+        closeEngine()
+        activeFile = file()
+        val cpuPlan = acceleratedPlan.copy(text = ResolvedBackend.Cpu, vision = ResolvedBackend.Cpu)
+        engine = openEngine(cpuPlan)
+        val reference =
+            checkNotNull(engine).computeEmbedding(listOf(input)).also(::requireValidEmbedding)
+        val cosine = embeddingCosine(accelerated, reference)
+        // The catalog/search index uses leading 256 dimensions. A matching tail can conceal
+        // arbitrarily wrong stored coordinates, so full-width parity alone is insufficient.
+        val storedCosine = embeddingCosine(accelerated, reference, minOf(256, reference.size))
+        if (cosine < MIN_ACCELERATOR_COSINE || storedCosine < MIN_ACCELERATOR_COSINE) {
+            backends.recordQualificationFailure(acceleratedFile, acceleratedBackend, vision)
+            notePortableFallback(
+                IllegalStateException(
+                    "embedding parity failed full=$cosine stored=$storedCosine vision=$vision"
+                )
+            )
+            android.util.Log.w(
+                "LumaBackend",
+                "accelerator parity rejected; portable CPU stays active",
+            )
+            return reference
+        }
+        closeEngine()
+        activeFile = acceleratedFile
+        engine = openEngine(acceleratedPlan)
+        backends.recordQualification(
+            acceleratedFile,
+            acceleratedBackend,
+            vision,
+            cosine,
+            storedCosine,
+        )
+        if (vision) visionQualified = true else textQualified = true
+        firstVisionInvoke = true
+        android.util.Log.i(
+            "LumaBackend",
+            "accelerator parity passed vision=$vision full=$cosine stored=$storedCosine coldQualificationMs=${(System.nanoTime() - qualificationStart) / MS}",
+        )
+        return accelerated
+    }
+
+    private fun notePortableFallback(cause: Throwable) {
+        portableOnlyForRequest = backends.plan.requested
+        backends.noteFallback(cause)
+        activeFile = file()
+    }
+
+    private fun requireValidEmbedding(vector: FloatArray) {
+        check(vector.isNotEmpty() && vector.all { it.isFinite() } && vector.any { it != 0f }) {
+            "invalid embedding (empty, non-finite or zero)"
+        }
+    }
+
+    private fun embeddingCosine(a: FloatArray, b: FloatArray, dims: Int = b.size): Double {
+        if (a.size != b.size || a.isEmpty()) return -1.0
+        var dot = 0.0
+        var aa = 0.0
+        var bb = 0.0
+        for (i in 0 until dims) {
+            if (!a[i].isFinite() || !b[i].isFinite()) return -1.0
+            dot += a[i].toDouble() * b[i]
+            aa += a[i].toDouble() * a[i]
+            bb += b[i].toDouble() * b[i]
+        }
+        return if (aa > 0.0 && bb > 0.0) dot / kotlin.math.sqrt(aa * bb) else -1.0
     }
 
     /**
@@ -259,6 +429,7 @@ internal constructor(
         // Safe now: the native call has returned, so the engine can be closed.
         closeEngine()
         if (!releasePending) {
+            activeFile = file()
             engine = openEngine(backends.plan)
             firstVisionInvoke = true
         }
@@ -285,13 +456,15 @@ internal constructor(
             } catch (e: TimeoutException) {
                 // Give a slow-but-finishing invoke a short grace so a normal result is not thrown
                 // away; only a real hang is abandoned.
-                val late =
-                    runCatching { task.get(INVOKE_GRACE_MILLIS, TimeUnit.MILLISECONDS) }.getOrNull()
+                val late = runCatching {
+                    task.get(INVOKE_GRACE_MILLIS, TimeUnit.MILLISECONDS)
+                }
+                    .getOrNull()
                 if (late == null && !task.isDone) {
                     abandoned = task
                     val cause = EmbeddingInvokeTimeout("accelerator invoke exceeded $timeout ms")
                     android.util.Log.w("LumaBackend", "embedding invoke watchdog: ${cause.message}")
-                    backends.noteFallback(cause)
+                    notePortableFallback(cause)
                     throw cause
                 }
                 // It returned inside the grace: the engine is safe to close and retry on CPU.
@@ -318,9 +491,13 @@ internal constructor(
         val initNanos: Long,
         val hung: Boolean,
         val error: String?,
+        val full: List<FloatArray> = emptyList(),
+        val repeatVectors: List<app.luma.core.ml.api.Vector> = emptyList(),
     )
 
-    /** Per-asset cosine plus both engines' timings. Arrays are indexed by the caller's asset list. */
+    /**
+     * Per-asset cosine plus both engines' timings. Arrays are indexed by the caller's asset list.
+     */
     internal class BakeOffReport(
         val cosine: FloatArray,
         val cpuNanos: LongArray,
@@ -328,6 +505,10 @@ internal constructor(
         val cpuInitNanos: Long,
         val gpuInitNanos: Long,
         val error: String? = null,
+        /** Full-width cosine of the untruncated vectors; the index only stores the 256-D prefix. */
+        val fullCosine: FloatArray = FloatArray(0),
+        /** Same GPU engine, same input, second run: nondeterminism shows up here. */
+        val repeatCosine: FloatArray = FloatArray(0),
     )
 
     /**
@@ -343,7 +524,14 @@ internal constructor(
         var wasOpen = false
         synchronized(lock) {
             if (bakeOffActive) {
-                return BakeOffReport(FloatArray(0), LongArray(0), LongArray(0), 0, 0, "already running")
+                return BakeOffReport(
+                    FloatArray(0),
+                    LongArray(0),
+                    LongArray(0),
+                    0,
+                    0,
+                    "already running",
+                )
             }
             if (abandoned?.isDone == false) {
                 return BakeOffReport(
@@ -395,6 +583,8 @@ internal constructor(
                     ),
                     images,
                     dims,
+                    fp32 = true,
+                    repeat = true,
                 )
             if (gpu.error != null || gpu.hung) {
                 hung = gpu.hung
@@ -408,14 +598,37 @@ internal constructor(
                 )
             }
             val n = minOf(cpu.vectors.size, gpu.vectors.size)
-            val cosine = FloatArray(n) { i ->
-                val a = cpu.vectors[i]
-                val b = gpu.vectors[i]
-                if (a.dims == 0 || b.dims == 0) 0f else a.dot(b)
-            }
-            return BakeOffReport(cosine, cpu.nanos, gpu.nanos, cpu.initNanos, gpu.initNanos)
+            val cosine =
+                FloatArray(n) { i ->
+                    val a = cpu.vectors[i]
+                    val b = gpu.vectors[i]
+                    if (a.dims == 0 || b.dims == 0) 0f else a.dot(b)
+                }
+            val fullCosine =
+                FloatArray(n) { i ->
+                    val a = cpu.full.getOrNull(i)
+                    val b = gpu.full.getOrNull(i)
+                    if (a == null || b == null) -1f else embeddingCosine(a, b).toFloat()
+                }
+            val repeatCosine =
+                FloatArray(n) { i ->
+                    val a = gpu.vectors.getOrNull(i)
+                    val b = gpu.repeatVectors.getOrNull(i)
+                    if (a == null || b == null || a.dims == 0 || b.dims == 0) -1f
+                    else a.dot(b)
+                }
+            return BakeOffReport(
+                cosine,
+                cpu.nanos,
+                gpu.nanos,
+                cpu.initNanos,
+                gpu.initNanos,
+                fullCosine = fullCosine,
+                repeatCosine = repeatCosine,
+            )
         } finally {
             synchronized(lock) {
+                if (hung) bakeOffHung = true
                 bakeOffActive = false
                 // Only restore an engine the residency lifecycle believed was open; opening one
                 // it never asked for would leak past the next stepDown (FileSlot tracks `opened`).
@@ -432,11 +645,13 @@ internal constructor(
         plan: BackendPlan,
         images: List<ByteArray>,
         dims: Int,
+        fp32: Boolean = false,
+        repeat: Boolean = false,
     ): BakeOffPhase {
         val started = System.nanoTime()
         val handle =
             try {
-                openEngine(plan)
+                openEngine(plan, file(), fp32 = fp32)
             } catch (t: Throwable) {
                 android.util.Log.w("LumaBackend", "bake-off ${plan.vision} open failed", t)
                 return BakeOffPhase(
@@ -448,11 +663,12 @@ internal constructor(
                 )
             }
         val init = System.nanoTime() - started
-        val worker =
-            Executors.newSingleThreadExecutor { runnable ->
-                Thread(runnable, "luma-ml-bakeoff").apply { isDaemon = true }
-            }
+        val worker = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "luma-ml-bakeoff").apply { isDaemon = true }
+        }
         val vectors = ArrayList<app.luma.core.ml.api.Vector>(images.size)
+        val fullVectors = ArrayList<FloatArray>(images.size)
+        val repeatVectors = ArrayList<app.luma.core.ml.api.Vector>(images.size)
         val nanos = LongArray(images.size)
         var hung = false
         try {
@@ -503,7 +719,9 @@ internal constructor(
             images.forEachIndexed { i, bytes ->
                 val t0 = System.nanoTime()
                 val task =
-                    worker.submit(Callable { handle.computeEmbedding(listOf(InputData.Image(bytes))) })
+                    worker.submit(
+                        Callable { handle.computeEmbedding(listOf(InputData.Image(bytes))) }
+                    )
                 val raw =
                     try {
                         task.get(BAKEOFF_INVOKE_MILLIS, TimeUnit.MILLISECONDS)
@@ -524,7 +742,11 @@ internal constructor(
                         )
                     } catch (e: ExecutionException) {
                         val cause = e.cause ?: e
-                        android.util.Log.w("LumaBackend", "bake-off ${plan.vision} asset $i failed", cause)
+                        android.util.Log.w(
+                            "LumaBackend",
+                            "bake-off ${plan.vision} asset $i failed",
+                            cause,
+                        )
                         return BakeOffPhase(
                             vectors,
                             nanos,
@@ -534,17 +756,52 @@ internal constructor(
                         )
                     }
                 nanos[i] = System.nanoTime() - t0
+                fullVectors += raw.copyOf()
                 vectors += app.luma.core.ml.api.Vector.truncateNormalized(raw, dims)
+                if (repeat) {
+                    val again =
+                        try {
+                            worker
+                                .submit(
+                                    Callable {
+                                        handle.computeEmbedding(listOf(InputData.Image(bytes)))
+                                    }
+                                )
+                                .get(BAKEOFF_INVOKE_MILLIS, TimeUnit.MILLISECONDS)
+                        } catch (e: TimeoutException) {
+                            hung = true
+                            return BakeOffPhase(
+                                vectors,
+                                nanos,
+                                init,
+                                true,
+                                "repeat timeout at asset $i",
+                            )
+                        } catch (e: ExecutionException) {
+                            val cause = e.cause ?: e
+                            return BakeOffPhase(
+                                vectors,
+                                nanos,
+                                init,
+                                false,
+                                "repeat failed at asset $i: ${cause.javaClass.simpleName}",
+                            )
+                        }
+                    repeatVectors +=
+                        app.luma.core.ml.api.Vector.truncateNormalized(again, dims)
+                }
             }
         } finally {
             // Never interrupt a native invoke: shutdown() lets a running call finish.
             worker.shutdown()
             if (!hung) runCatching { handle.close() }
         }
-        return BakeOffPhase(vectors, nanos, init, false, null)
+        return BakeOffPhase(vectors, nanos, init, false, null, fullVectors, repeatVectors)
     }
 
     companion object {
+        private const val MIN_ACCELERATOR_COSINE = 0.995
+
         /**
          * Task prefixes from the model card (`google/embeddinggemma-2`, "Task Instruction
          * Prefixes"). Retrieval is asymmetric: a query uses the query instruction and corpus items
@@ -589,11 +846,18 @@ internal constructor(
     }
 }
 
-/** YuNet 2023mar (ONNX, 232 KB): CPU is plenty. Input `input` [1,3,640,640] BGR 0..255. */
+/**
+ * YuNet 2023mar (ONNX, 232 KB): CPU is plenty. Input `input` [1,3,640,640] BGR 0..255.
+ *
+ * The `-lm` suffix is a producer bump for a decoder fix, not new weights: the previous decoder
+ * reordered YuNet's five landmarks into a mirror correspondence with the ArcFace template, which
+ * corrupted every crop (see [Geometry.decodeYuNet]). Re-detecting rewrites the stored landmark
+ * blobs; that in turn re-seeds `face.embed` with the new upstream digest.
+ */
 class YuNetFaceDetector(packs: ModelPackManager) :
     FileSlot(
         SlotIds.Faces,
-        "yunet@2023mar",
+        "yunet@2023mar-lm",
         listOf(ModelCatalog.FaceDetector),
         packs,
         Lane.CpuLittle,
@@ -626,23 +890,30 @@ class YuNetFaceDetector(packs: ModelPackManager) :
     }
 }
 
-/** ArcFace (InsightFace buffalo_s MobileFaceNet): [1,3,112,112] -1..1 -> 512-D. */
+/**
+ * ArcFace (InsightFace buffalo_l, iResNet-50 @ WebFace600K): `[1,3,112,112]` RGB `-1..1` -> 512-D.
+ *
+ * The graph is 43.6 M parameters (~174 MB fp32); `hotBytes` budgets the weights plus ONNX Runtime's
+ * XNNPACK-packing copy and arenas, measured on a Pixel 9. R50 is ~6.3 GFLOPs per face, so it runs
+ * on the big-core lane with four intra-op threads: the old MobileFaceNet slot was fine on
+ * `CpuLittle` with two. Re-embedding is background bulk work; it is never on a gesture path.
+ */
 class ArcFaceEmbedder(packs: ModelPackManager) :
     FileSlot(
         SlotIds.FaceEmbed,
-        "arcface-buffalo_s@0ff17518-rgb",
+        "arcface-r50-w600k@d0971591-rgb",
         listOf(ModelCatalog.FaceEmbedder),
         packs,
-        Lane.CpuLittle,
-        40 * MB,
-        60 * MS,
+        Lane.CpuBig,
+        hotBytes = 480 * MB,
+        loadNanos = 900 * MS,
     ),
     FaceEmbedder {
     override val dims: Int = 512
     @Volatile private var runner: OnnxRunner? = null
 
     override fun open() {
-        runner = OnnxRunner(file().absolutePath, threads = 2)
+        runner = OnnxRunner(file().absolutePath, threads = 4)
     }
 
     override fun release() {
@@ -865,9 +1136,9 @@ object OcrProducer {
 
 /**
  * Text-pack presence for the DAG. `AnalysisDag.OCR_LATIN` declares `ocr.latin` as its model, and
- * the runtime enables a node only when that model is on disk, so the pack is represented under
- * that id. It opens nothing (the engine slots below own the sessions), so it costs no RAM and
- * cannot compete for the memory budget; a skipped OCR row is re-armed when all three files verify.
+ * the runtime enables a node only when that model is on disk, so the pack is represented under that
+ * id. It opens nothing (the engine slots below own the sessions), so it costs no RAM and cannot
+ * compete for the memory budget; a skipped OCR row is re-armed when all three files verify.
  */
 class TextPackSlot(packs: ModelPackManager) :
     FileSlot(
@@ -891,7 +1162,11 @@ class TextPackSlot(packs: ModelPackManager) :
  * [LiteRtRunner] requests the accelerator without them, so a GPU claim here would be false. CPU is
  * the accepted fallback and the only path this build offers.
  */
-class PpOcrDetectorSlot(packs: ModelPackManager) :
+class PpOcrDetectorSlot(
+    packs: ModelPackManager,
+    private val gpu: (File) -> Boolean = { false },
+    private val qualifications: EmbeddingQualificationStore = EmbeddingQualificationStore.None,
+) :
     FileSlot(
         SlotIds.OcrDet,
         OcrProducer.PP_OCRV6_SMALL,
@@ -905,14 +1180,53 @@ class PpOcrDetectorSlot(packs: ModelPackManager) :
     override val inputSize: Int = DET_SIDE
 
     @Volatile private var runner: LiteRtRunner? = null
+    @Volatile private var reference: LiteRtRunner? = null
+    @Volatile private var gpuActive = false
+    @Volatile private var parityChecked = false
 
     override fun open() {
-        runner = LiteRtRunner(file().absolutePath, gpu = false)
+        parityChecked = false
+        gpuActive = gpu(file())
+        if (gpuActive) {
+            val attempt = runCatching {
+                LiteRtRunner(file().absolutePath, gpu = true)
+            }
+            val gpuRunner = attempt.getOrNull()
+            if (gpuRunner == null) {
+                android.util.Log.w(
+                    "LumaBackend",
+                    "ocr.det GPU open failed; CPU fallback",
+                    attempt.exceptionOrNull(),
+                )
+                qualifications.recordFailure(file(), ResolvedBackend.Gpu, vision = false)
+                gpuActive = false
+            } else {
+                runner = gpuRunner
+                reference = runCatching {
+                    LiteRtRunner(file().absolutePath, gpu = false)
+                }.getOrNull()
+                if (reference == null) {
+                    // Cannot prove parity without a CPU reference; never publish unverified GPU.
+                    runCatching { gpuRunner.close() }
+                    runner = null
+                    gpuActive = false
+                }
+            }
+        }
+        if (runner == null) {
+            runner = LiteRtRunner(file().absolutePath, gpu = false)
+            reference = null
+            gpuActive = false
+        }
     }
 
     override fun release() {
         runner?.close()
+        reference?.close()
         runner = null
+        reference = null
+        gpuActive = false
+        parityChecked = false
     }
 
     override fun warmUp() {
@@ -921,7 +1235,39 @@ class PpOcrDetectorSlot(packs: ModelPackManager) :
 
     override fun detect(nchw: FloatArray): FloatArray {
         require(nchw.size == 3 * DET_SIDE * DET_SIDE) { "detector input must be 1x3x640x640" }
-        return checkNotNull(runner) { "not prepared" }.run(nchw)
+        val primary = checkNotNull(runner) { "not prepared" }
+        val output = primary.run(nchw)
+        if (!gpuActive || parityChecked || nchw.all { it == 0f }) return output
+        val cpu = reference ?: return output
+        val cpuOutput = cpu.run(nchw)
+        val parity = ocrTensorParity(output, cpuOutput)
+        parityChecked = true
+        if (parity.passes(text = false)) {
+            qualifications.recordPass(
+                file(),
+                ResolvedBackend.Gpu,
+                vision = false,
+                fullCosine = parity.cosine,
+                storedCosine = parity.cosine,
+            )
+            android.util.Log.i(
+                "LumaIndex",
+                "ocr.det parity PASS cosine=${parity.cosine} maxAbs=${parity.maxAbs}",
+            )
+            reference?.close()
+            reference = null
+            return output
+        }
+        qualifications.recordFailure(file(), ResolvedBackend.Gpu, vision = false)
+        runCatching { primary.close() }
+        runner = cpu
+        reference = null
+        gpuActive = false
+        android.util.Log.w(
+            "LumaIndex",
+            "ocr.det parity FAIL cosine=${parity.cosine} maxAbs=${parity.maxAbs}; CPU fallback",
+        )
+        return cpuOutput
     }
 
     companion object {
@@ -933,7 +1279,11 @@ class PpOcrDetectorSlot(packs: ModelPackManager) :
  * PP-OCRv6 Small CTC recognizer: `[1,3,48,320]` BGR NCHW in, `[1,40,18710]` probabilities out.
  * Opens the vocabulary beside the graph so the two can never come from different packs.
  */
-class PpOcrRecognizerSlot(packs: ModelPackManager) :
+class PpOcrRecognizerSlot(
+    packs: ModelPackManager,
+    private val gpu: (File) -> Boolean = { false },
+    private val qualifications: EmbeddingQualificationStore = EmbeddingQualificationStore.None,
+) :
     FileSlot(
         SlotIds.OcrRec,
         OcrProducer.PP_OCRV6_SMALL,
@@ -949,7 +1299,10 @@ class PpOcrRecognizerSlot(packs: ModelPackManager) :
     override val classes: Int = REC_CLASSES
 
     @Volatile private var runner: LiteRtRunner? = null
+    @Volatile private var reference: LiteRtRunner? = null
     @Volatile private var tokens: List<String>? = null
+    @Volatile private var gpuActive = false
+    @Volatile private var parityChecked = false
 
     override val vocabulary: List<String>
         get() = checkNotNull(tokens) { "not prepared" }
@@ -961,13 +1314,48 @@ class PpOcrRecognizerSlot(packs: ModelPackManager) :
             "unexpected vocabulary layout (expected blank first, space last)"
         }
         tokens = parsed
-        runner = LiteRtRunner(file(0).absolutePath, gpu = false)
+        parityChecked = false
+        gpuActive = gpu(file(0))
+        if (gpuActive) {
+            val attempt = runCatching {
+                LiteRtRunner(file(0).absolutePath, gpu = true)
+            }
+            val gpuRunner = attempt.getOrNull()
+            if (gpuRunner == null) {
+                android.util.Log.w(
+                    "LumaBackend",
+                    "ocr.rec GPU open failed; CPU fallback",
+                    attempt.exceptionOrNull(),
+                )
+                qualifications.recordFailure(file(0), ResolvedBackend.Gpu, vision = false)
+                gpuActive = false
+            } else {
+                runner = gpuRunner
+                reference = runCatching {
+                    LiteRtRunner(file(0).absolutePath, gpu = false)
+                }.getOrNull()
+                if (reference == null) {
+                    runCatching { gpuRunner.close() }
+                    runner = null
+                    gpuActive = false
+                }
+            }
+        }
+        if (runner == null) {
+            runner = LiteRtRunner(file(0).absolutePath, gpu = false)
+            reference = null
+            gpuActive = false
+        }
     }
 
     override fun release() {
         runner?.close()
+        reference?.close()
         runner = null
+        reference = null
         tokens = null
+        gpuActive = false
+        parityChecked = false
     }
 
     override fun warmUp() {
@@ -978,12 +1366,47 @@ class PpOcrRecognizerSlot(packs: ModelPackManager) :
         require(nchw.size == 3 * REC_HEIGHT * REC_WIDTH) {
             "recognizer input must be 1x3x48x320"
         }
-        val out = checkNotNull(runner) { "not prepared" }.run(nchw)
+        val primary = checkNotNull(runner) { "not prepared" }
+        val out = primary.run(nchw)
         val steps = out.size / REC_CLASSES
         require(steps > 0 && steps * REC_CLASSES == out.size) {
             "unexpected recognizer output: ${out.size} values"
         }
-        return OcrRecognition(out, steps, REC_CLASSES)
+        if (!gpuActive || parityChecked || nchw.all { it == 0f }) {
+            return OcrRecognition(out, steps, REC_CLASSES)
+        }
+        val cpu = reference ?: return OcrRecognition(out, steps, REC_CLASSES)
+        val cpuOut = cpu.run(nchw)
+        val parity = ocrTensorParity(out, cpuOut, steps = steps, classes = REC_CLASSES)
+        parityChecked = true
+        if (parity.passes(text = true)) {
+            qualifications.recordPass(
+                file(0),
+                ResolvedBackend.Gpu,
+                vision = false,
+                fullCosine = parity.cosine,
+                storedCosine = parity.cosine,
+            )
+            android.util.Log.i(
+                "LumaIndex",
+                "ocr.rec parity PASS cosine=${parity.cosine} maxAbs=${parity.maxAbs} " +
+                    "argmaxEqual=${parity.argmaxEqual}",
+            )
+            reference?.close()
+            reference = null
+            return OcrRecognition(out, steps, REC_CLASSES)
+        }
+        qualifications.recordFailure(file(0), ResolvedBackend.Gpu, vision = false)
+        runCatching { primary.close() }
+        runner = cpu
+        reference = null
+        gpuActive = false
+        android.util.Log.w(
+            "LumaIndex",
+            "ocr.rec parity FAIL cosine=${parity.cosine} maxAbs=${parity.maxAbs} " +
+                "argmaxEqual=${parity.argmaxEqual}; CPU fallback",
+        )
+        return OcrRecognition(cpuOut, steps, REC_CLASSES)
     }
 
     companion object {

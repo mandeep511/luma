@@ -11,6 +11,7 @@ import app.luma.core.ml.scheduler.ContentFp
 import app.luma.core.ml.scheduler.CoverageCounts
 import app.luma.core.ml.scheduler.LedgerPolicy
 import app.luma.core.ml.scheduler.ModelId
+import app.luma.core.ml.scheduler.NodeDef
 import app.luma.core.ml.scheduler.NodeKeys
 import app.luma.core.ml.scheduler.NodeOutput
 import app.luma.core.ml.scheduler.Seed
@@ -303,10 +304,113 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         return created
     }
 
+    /**
+     * Requeues committed rows whose node key no longer matches the current producer identity.
+     *
+     * A producer bump (for example a new face embedder) changes a dependent node's key, but its
+     * upstream row is still `Done`, so [seedMissingDependents] sees an existing row and
+     * `onComplete` never fires for an already-completed input. Without this pass, old embeddings
+     * would stay `Done` forever and readers would simply hide them (a permanent hole rather than a
+     * permanent failure).
+     *
+     * Roots are requeued first (their key is the producer identity alone). A re-run root writes a
+     * new output digest and its completion seeds the dependent with the new key, so dependents of a
+     * stale root are deliberately left alone in this pass. Dependents with one input are otherwise
+     * keyed from the completed upstream digest, the same shape the shipped DAG uses.
+     *
+     * Idempotent: a row already on the current key is left untouched. Bounded per page and run on
+     * the runtime's IO/control path, never in a UI transaction.
+     *
+     * @return rows returned to Queued.
+     */
+    suspend fun requeueStaleKeys(
+        dag: AnalysisDag,
+        versionOf: (ModelId) -> String?,
+        pageSize: Int = 2_000,
+    ): Int {
+        var requeued = 0
+        val nodes = dag.nodes.values.toList()
+        // Roots first: re-running a root rewrites its output digest, and its completion then seeds
+        // the dependent with the new key. Doing dependents first would embed stale upstream data
+        // once and then throw the result away.
+        for (node in nodes.filter { it.inputs.isEmpty() }) {
+            requeued += requeueStaleRoots(node, versionOf, pageSize)
+        }
+        for (node in nodes.filter { it.inputs.size == 1 }) {
+            requeued += requeueStaleDependents(node, versionOf, pageSize)
+        }
+        return requeued
+    }
+
+    private suspend fun requeueStaleRoots(
+        node: NodeDef,
+        versionOf: (ModelId) -> String?,
+        pageSize: Int,
+    ): Int {
+        val expected = NodeKeys.key(node, node.model?.let(versionOf), emptyList())
+        var requeued = 0
+        var afterFp = ""
+        while (true) {
+            val rows = dao.committedRoots(node.id, afterFp, pageSize)
+            if (rows.isEmpty()) break
+            val now = wall.millis()
+            val stale = rows.filter { it.nodeKey != expected }
+            if (stale.isNotEmpty()) {
+                db.withWriteTransaction {
+                    for (row in stale) dao.requeueStale(row.assetFp, node.id, expected, now)
+                }
+            }
+            requeued += stale.size
+            afterFp = rows.last().assetFp
+            if (rows.size < pageSize) break
+        }
+        return requeued
+    }
+
+    private suspend fun requeueStaleDependents(
+        node: NodeDef,
+        versionOf: (ModelId) -> String?,
+        pageSize: Int,
+    ): Int {
+        val inputNode = node.inputs[0]
+        var requeued = 0
+        var afterFp = ""
+        while (true) {
+            val rows = dao.committedWithInput(inputNode, node.id, afterFp, pageSize)
+            if (rows.isEmpty()) break
+            val now = wall.millis()
+            val stale = ArrayList<Pair<StaleKeyRow, String>>(rows.size)
+            for (row in rows) {
+                val digest = NodeOutput.decodeDigest(row.inputDigest) ?: continue
+                val expected = NodeKeys.key(node, node.model?.let(versionOf), listOf(digest))
+                if (expected != row.nodeKey) stale += row to expected
+            }
+            if (stale.isNotEmpty()) {
+                db.withWriteTransaction {
+                    for ((row, key) in stale) dao.requeueStale(row.assetFp, node.id, key, now)
+                }
+            }
+            requeued += stale.size
+            afterFp = rows.last().assetFp
+            if (rows.size < pageSize) break
+        }
+        return requeued
+    }
+
+    /** Debug qualification: front of the queue for a bounded asset subset. See [LedgerDao.prioritize]. */
+    suspend fun prioritize(assetIds: List<Long>): Int {
+        if (assetIds.isEmpty()) return 0
+        dao.prioritize(assetIds, PRIORITY_RANK)
+        return assetIds.size
+    }
+
     /** Fallback ref lookup for the `:ml` process (requests normally carry refs). */
     suspend fun ref(asset: AssetId): AssetRef? = dao.asset(asset.value)?.toRef()
 
     private companion object {
+        /** Lower than any library rank (recent photos are usually small positive integers). */
+        const val PRIORITY_RANK = -100_000
+
         val DONE_STATES = listOf(WorkState.Done.code)
         val FAILED_STATES = listOf(WorkState.Failed.code, WorkState.Quarantined.code)
         val SKIPPED_STATES = listOf(WorkState.Skipped.code)

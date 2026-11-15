@@ -92,18 +92,25 @@ fun readinessCount(f: IndexingFacts): String? =
     else "${SettingsCopy.count(f.done)} of ${SettingsCopy.count(f.total)} photos understood"
 
 /** The third line: what is happening, or the specific reason it is not. */
-fun readinessStateLine(f: IndexingFacts): String? =
+fun readinessStateLine(
+    f: IndexingFacts,
+    chargingOnly: Boolean = false,
+    batteryFloor: Int = 50,
+): String? =
     when {
         !f.searchModelOnDisk -> "It downloads on Wi-Fi, or when you allow mobile data."
-        !f.hasCoverage -> "Understanding starts when your phone is idle and charging."
+        !f.hasCoverage ->
+            "Understanding ${SettingsCopy.progressClause(f, chargingOnly, batteryFloor)}."
         f.left == 0 -> "Every photo is understood"
-        f.waitingForCharger -> "${SettingsCopy.count(f.left)} left · waiting for a charger"
-        else -> "${SettingsCopy.count(f.left)} left · working when you're not using Gallery"
+        else ->
+            "${SettingsCopy.count(f.left)} left · " +
+                SettingsCopy.progressClause(f, chargingOnly, batteryFloor)
     }
 
 /** 0..1 ring progress; zero until there is a model and real Visual coverage. */
 fun readinessProgress(enabled: Boolean, f: IndexingFacts): Float =
-    if (!enabled || !f.searchModelOnDisk || !f.hasCoverage) 0f else f.done.toFloat() / f.total
+    if (!enabled || !f.searchModelOnDisk || !f.hasCoverage) 0f
+    else (f.done.toFloat() / f.total).coerceIn(0f, 1f)
 
 // ---- Readiness header -------------------------------------------------------------------------
 
@@ -123,6 +130,8 @@ private fun sampledIndexing(c: SettingsController, periodMillis: Long): StateFlo
 private fun ReadinessHeader(c: SettingsController) {
     val facts = remember(c) { sampledIndexing(c, 250) }.collectAsStateWithLifecycle()
     val enabled = c.state(SettingKeys.AiUnderstandEnabled)
+    val chargingOnly by c.state(SettingKeys.AiChargingOnly)
+    val batteryFloor by c.state(SettingKeys.AiBatteryFloor)
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top,
@@ -136,7 +145,7 @@ private fun ReadinessHeader(c: SettingsController) {
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
             ReadyTitle(enabled, facts)
             DoneCount(enabled, facts)
-            StateLine(enabled, facts)
+            StateLine(enabled, facts, chargingOnly, batteryFloor)
             LumaLinkButton(
                 "Models on this phone",
                 onClick = { c.open("ai.models") },
@@ -166,9 +175,14 @@ private fun DoneCount(enabled: State<Boolean>, facts: State<IndexingFacts>) {
 }
 
 @Composable
-private fun StateLine(enabled: State<Boolean>, facts: State<IndexingFacts>) {
+private fun StateLine(
+    enabled: State<Boolean>,
+    facts: State<IndexingFacts>,
+    chargingOnly: Boolean,
+    batteryFloor: Int,
+) {
     if (!enabled.value) return
-    val text = readinessStateLine(facts.value) ?: return
+    val text = readinessStateLine(facts.value, chargingOnly, batteryFloor) ?: return
     LumaText(
         text,
         style = LumaTheme.typography.bodyNumeric,

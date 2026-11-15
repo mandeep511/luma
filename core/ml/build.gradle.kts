@@ -26,6 +26,7 @@ dependencies {
     // Model backends. Weights are never in git: packs download on demand (models/ModelPacks.kt).
     implementation(libs.litert)
     implementation(libs.litertlm.android)
+    implementation(libs.litert.npu.google.tensor)
     implementation(libs.mediapipe.tasks.vision)
     implementation(libs.onnxruntime.android)
 }

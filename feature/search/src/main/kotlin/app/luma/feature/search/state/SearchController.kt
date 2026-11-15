@@ -252,6 +252,15 @@ internal constructor(
         publish()
     }
 
+    /**
+     * The query field gained focus: a text query is likely now, so warm the semantic encoder before
+     * the first keystroke. Idempotent and safe on every focus change; the warm is detached from any
+     * query, and the hint never forces a load over the memory budget.
+     */
+    fun onSearchFocus() {
+        repository.prewarm()
+    }
+
     // ---- Editing -----------------------------------------------------------------------------
 
     /** Every edit supersedes the running query at once (no debounce). */
@@ -490,7 +499,10 @@ internal constructor(
                 r.hits.any { hit -> hit.evidence.any { it is SearchEvidence.Visual } }
             if (r.phase == SearchPhase.Final) {
                 running = false
-                if (r.hits.isNotEmpty()) glint++ else reformulate(q)
+                // An unavailable encoder cannot judge another wording. Wait for a real query
+                // or recovery instead of queueing more work after a failed/throttled cold load.
+                if (r.hits.isNotEmpty()) glint++
+                else if (r.unavailableReason == null) reformulate(q)
             }
         }
         running = false

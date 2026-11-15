@@ -221,9 +221,21 @@ class ConductorSimulationTest {
     @Test
     fun searchLikelyHintWarmsTheTextEncoder() = runTest {
         val h = Harness(this)
+        // The harness is foreground and visible with no bulk window open: exactly the state a phone
+        // sits in while the user is on Search. A load must still be admitted for a hinted warm.
         assertEquals(ResidencyLevel.OnDisk, h.residency.levelOf(FakeModels.Text))
         val lease = h.runtime.hint(Hint.SearchLikely)
         advanceTimeBy(200)
+        runCurrent()
+        assertEquals(ResidencyLevel.Hot, h.residency.levelOf(FakeModels.Text))
+        // Hot is only ever reached by Load quanta: the hint really loaded the engine.
+        assertTrue("the warm must load, not just raise P(use)", h.host.ups.get() > 0)
+        val loaded = h.host.ups.get()
+
+        // A query that arrives after the warm encodes without paying another load.
+        assertTrue(h.runtime.run(MlTask.EmbedText("black tshirt")) is MlResult.Ok)
+        assertEquals("a hot encoder must not reload", loaded, h.host.ups.get())
+        advanceTimeBy(100)
         runCurrent()
         assertEquals(ResidencyLevel.Hot, h.residency.levelOf(FakeModels.Text))
         lease.close()

@@ -14,7 +14,14 @@ data class PersonMerge(val from: Long, val into: Long, val similarity: Float)
  * and a compatible centroid are required. Cannot-link decisions and distinct user names always win.
  */
 object DuplicatePersonMerger {
+    /**
+     * Deliberately kept high for the buffalo_l R50 space (13 November 2026 report): a merge needs a
+     * nearest pair at ≈ the genuine-pair median (0.659) *and* a centroid at 0.58, both far above the
+     * hardest observed impostor pair (0.42). The calibration sample cannot justify lowering an
+     * automatic, destructive merge; only the single-face assignment thresholds moved.
+     */
     const val MIN_NEAREST = 0.66f
+
     const val MIN_CENTROID = 0.58f
     private const val EXEMPLARS = 8
 

@@ -112,9 +112,10 @@ internal class AllFirstGridState(
 
     /**
      * The hole by media id, exposed as state so the grid can also read it in composition and
-     * recompose the visible cells when it opens or clears. The tile node deliberately disables
-     * automatic draw invalidation for performance, so a draw-only read alone could leave a cleared
-     * tile blank until an unrelated redraw (the reported "tile stays blank after dismiss").
+     * recompose the affected cell when it opens or clears. Each cell derives its own hidden flag,
+     * so unrelated visible photos do not recompose. The tile node deliberately disables automatic
+     * draw invalidation for performance, so a draw-only read alone could leave a cleared tile blank
+     * until an unrelated redraw (the reported "tile stays blank after dismiss").
      */
     val hiddenMediaId: State<Long?> = hidden
 

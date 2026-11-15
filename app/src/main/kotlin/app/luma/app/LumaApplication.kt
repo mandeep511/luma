@@ -76,7 +76,8 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        if (Application.getProcessName().endsWith(":ml")) return
+        val processName = Application.getProcessName()
+        if (processName.endsWith(":ml") || processName.endsWith(":embedding_probe")) return
         LumaTrace.install(AndroidTracer)
         DebugHooks.onApplicationCreate(this)
         graph =

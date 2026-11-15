@@ -1,5 +1,7 @@
 package app.luma.app.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +16,18 @@ import org.junit.Test
  */
 class LumaNavTransitionTest {
     private val delta = 0.0001f
+
+    @Test
+    fun overlayOwnsItsMotionWithoutASecondHostFadeOrScale() {
+        for (reduced in listOf(false, true)) {
+            for (rtl in listOf(false, true)) {
+                val overlay = LumaNavTransitions(rtl, reduced).overlay
+                assertEquals(EnterTransition.None, overlay.targetContentEnter)
+                assertEquals(ExitTransition.None, overlay.initialContentExit)
+                assertEquals(null, overlay.sizeTransform)
+            }
+        }
+    }
 
     @Test
     fun aPushEntersFromTheEndAndRecedesTheOldPage() {

@@ -2,6 +2,7 @@ package app.luma.core.ml.pipeline
 
 import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
@@ -19,20 +20,36 @@ import kotlin.math.roundToInt
  * quanta. The cheapest decode is the one the grid already did: the disk thumbnail is used whenever
  * it is at least the needed size; otherwise ImageDecoder decodes straight to the target size (DCT
  * downscale), software allocator, EXIF orientation applied.
+ *
+ * The thumbnail's size is read from its header ([BitmapFactory.Options.inJustDecodeBounds]) before
+ * deciding, because the old code decoded the thumbnail first and then threw it away whenever it was
+ * too small. Face detection (1280) and face embedding (1600) are always too small, so that wasted a
+ * full thumbnail decode on every face-bearing photo, twice.
  */
 class ImageSource(private val resolver: ContentResolver) {
     /** Bitmap whose longer side is about [maxSide] (never upscaled). Caller recycles it. */
     fun decode(ref: AssetRef, maxSide: Int): Bitmap {
+        val need = minOf(maxSide, max(ref.width, ref.height))
         ref.thumbnailPath?.let { path ->
             val f = File(path)
-            if (f.isFile) {
+            if (f.isFile && ThumbnailFit.decide(longestSideOf(f), need) != ThumbnailUse.Skip) {
                 val thumb = decodeSource(ImageDecoder.createSource(f), maxSide)
-                if (max(thumb.width, thumb.height) >= minOf(maxSide, max(ref.width, ref.height)))
-                    return thumb
+                if (max(thumb.width, thumb.height) >= need) return thumb
                 thumb.recycle()
             }
         }
         return decodeSource(ImageDecoder.createSource(resolver, Uri.parse(ref.uri)), maxSide)
+    }
+
+    /** Longest side from the image header only (no pixels decoded); [-1] if unreadable. */
+    private fun longestSideOf(f: File): Int {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        return try {
+            BitmapFactory.decodeFile(f.absolutePath, opts)
+            max(opts.outWidth, opts.outHeight)
+        } catch (t: Throwable) {
+            -1
+        }
     }
 
     private fun decodeSource(src: ImageDecoder.Source, maxSide: Int): Bitmap =
@@ -71,6 +88,34 @@ class ImageSource(private val resolver: ContentResolver) {
     }
 }
 
+/**
+ * Whether a disk thumbnail can satisfy a decode request, decided from its header size alone.
+ *
+ * [ImageSource.decode] used to decode the thumbnail and then check. That check costs a full decode
+ * of a cached file on every request, and the face paths (1280, 1600) reject it every time, so the
+ * wasted work is guaranteed rather than occasional. This is a pure decision so it can be tested
+ * without Android.
+ */
+internal enum class ThumbnailUse {
+    /** The thumbnail is at least the needed side: decode it and use it. */
+    Decode,
+
+    /** Known too small: skip it and decode the original. */
+    Skip,
+
+    /** Size unknown (missing header, unreadable file): decode and check, as before. */
+    Try,
+}
+
+internal object ThumbnailFit {
+    fun decide(thumbLongSide: Int, neededSide: Int): ThumbnailUse =
+        when {
+            thumbLongSide <= 0 -> ThumbnailUse.Try
+            thumbLongSide >= neededSide -> ThumbnailUse.Decode
+            else -> ThumbnailUse.Skip
+        }
+}
+
 /** Fixed-size float buffers reused across quanta (no per-asset churn in the `:ml` heap). */
 object FloatPool {
     private val free = HashMap<Int, ArrayDeque<FloatArray>>()
@@ -92,39 +137,80 @@ class Letterbox(val scale: Float, val padX: Float, val padY: Float, val srcW: In
     fun normX(x: Float): Float = ((x - padX) / scale / srcW).coerceIn(0f, 1f)
 
     fun normY(y: Float): Float = ((y - padY) / scale / srcH).coerceIn(0f, 1f)
+
+    /** Model-input pixel to source pixel before the final normalization. */
+    fun pixelX(x: Float): Float = (x - padX) / scale
+
+    fun pixelY(y: Float): Float = (y - padY) / scale
+}
+
+/**
+ * How the decoded bitmap is fitted to the detector's square input.
+ *
+ * [Stretch] is the shipped path and the fallback. [Letterbox] preserves aspect (grey pad) and is an
+ * experiment: the report in `docs/research/face-experiments-2026-11-13.md` shows a promising
+ * three-pair delta on public faces, which is not enough to adopt. Both use the same normalized
+ * output contract; only the inverse from detector pixels differs.
+ */
+enum class FaceDetectorGeometry {
+    Stretch,
+    Letterbox,
 }
 
 object Tensors {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    /** Aspect-preserving letterbox into a [size]^2 canvas (grey pad), RGB 0..1 NHWC. */
-    fun letterboxRgb01(src: Bitmap, size: Int, out: FloatArray): Letterbox {
+    /** Draws [src] into a [size]^2 grey canvas, preserving aspect. */
+    private fun letterboxPixels(src: Bitmap, size: Int): Pair<IntArray, Letterbox> {
         val s = size.toFloat() / max(src.width, src.height)
         val w = (src.width * s).roundToInt()
         val h = (src.height * s).roundToInt()
         val px = (size - w) / 2f
         val py = (size - h) / 2f
         val canvasBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(canvasBmp)
-        canvas.drawColor(0xFF727272.toInt())
-        canvas.drawBitmap(
-            src,
-            Matrix().apply {
-                setScale(s, s)
-                postTranslate(px, py)
-            },
-            paint,
-        )
+        Canvas(canvasBmp).apply {
+            drawColor(0xFF727272.toInt())
+            drawBitmap(
+                src,
+                Matrix().apply {
+                    setScale(s, s)
+                    postTranslate(px, py)
+                },
+                paint,
+            )
+        }
         val pixels = IntArray(size * size)
         canvasBmp.getPixels(pixels, 0, size, 0, 0, size, size)
         canvasBmp.recycle()
+        return pixels to Letterbox(s, px, py, src.width, src.height)
+    }
+
+    /** Aspect-preserving letterbox into a [size]^2 canvas (grey pad), RGB 0..1 NHWC. */
+    fun letterboxRgb01(src: Bitmap, size: Int, out: FloatArray): Letterbox {
+        val (pixels, mapping) = letterboxPixels(src, size)
         for (i in pixels.indices) {
             val p = pixels[i]
             out[i * 3] = ((p shr 16) and 0xff) / 255f
             out[i * 3 + 1] = ((p shr 8) and 0xff) / 255f
             out[i * 3 + 2] = (p and 0xff) / 255f
         }
-        return Letterbox(s, px, py, src.width, src.height)
+        return mapping
+    }
+
+    /**
+     * Aspect-preserving letterbox into a [size]^2 canvas (grey pad), BGR 0..255 NCHW: the YuNet
+     * detector's convention. The returned mapping is the exact inverse for its output coordinates.
+     */
+    fun letterboxBgr255(src: Bitmap, size: Int, out: FloatArray): Letterbox {
+        val (pixels, mapping) = letterboxPixels(src, size)
+        val plane = size * size
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            out[i] = (p and 0xff).toFloat()
+            out[plane + i] = ((p shr 8) and 0xff).toFloat()
+            out[2 * plane + i] = ((p shr 16) and 0xff).toFloat()
+        }
+        return mapping
     }
 
     /**
@@ -185,9 +271,11 @@ object Tensors {
         val crop = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
         Canvas(crop).drawBitmap(src, m, paint)
         // InsightFace's ONNX reference path calls blobFromImages(..., swapRB=True) with
-        // mean=std=127.5, so the buffalo_s graph expects RGB in [-1, 1]. Feeding BGR is a silent
-        // contract break: measured on device, only 34% of same-person pairs cleared the 0.57
-        // threshold while 5.7% of different-person pairs did (weak separation -> split identities).
+        // mean=std=127.5, so both shipped ArcFace graphs (buffalo_s and buffalo_l `w600k_r50`)
+        // expect RGB in [-1, 1]. Feeding BGR is a silent contract break: measured on device, only
+        // 34% of same-person pairs cleared the old threshold while 5.7% of different-person pairs
+        // did (weak separation -> split identities). Verify any future embedder against its card,
+        // then assert parity numerically before shipping.
         nchw(crop, 112, out, HALF, HALF, bgr = false)
         crop.recycle()
     }

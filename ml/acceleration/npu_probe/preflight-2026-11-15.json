@@ -1,0 +1,68 @@
+{
+  "date": "2026-11-15",
+  "scope": "Host-only NPU prerequisites; no Gradle, device operation, model download, installation or model compilation",
+  "status": "INCOMPLETE_PREREQUISITES",
+  "npu_execution": "UNMEASURED",
+  "exact_440m_graph_compilation": "UNMEASURED",
+  "measured": {
+    "windows_packages": {
+      "ai-edge-litert": "2.3.0",
+      "litert-lm": "0.19.2",
+      "litert-lm-api": "0.19.2",
+      "litert-lm-builder": "0.19.2"
+    },
+    "windows_google_tensor_sdk_module": false,
+    "windows_google_tensor_compiler_native_library_found": false,
+    "windows_google_tensor_target_enum": [
+      "Tensor_G3",
+      "Tensor_G4",
+      "Tensor_G5",
+      "Tensor_G6"
+    ],
+    "wsl_distributions": [
+      "Ubuntu-22.04",
+      "docker-desktop"
+    ],
+    "ubuntu_architecture": "x86_64",
+    "ubuntu_system_python_ai_edge_litert": false,
+    "ubuntu_system_python_google_tensor_sdk": false,
+    "pypi_stable_sdk": {
+      "version": "2.3.0",
+      "archive_bytes": 13533,
+      "archive_sha256": "88f514c9dc8afa76671fe82b442b581768cb72a52d9ba3274bae76a19d09a18c"
+    },
+    "pypi_nightly_sdk": {
+      "version": "2.4.0.dev20261114",
+      "archive_bytes": 13668
+    },
+    "installer_compiler_url": "https://redirector.gvt1.com/edgedl/tensor-ml-sdk/sdk/releases/6.1.0/litert_plugin_compiler.tar.gz",
+    "compiler_http_HEAD": 404,
+    "compiler_http_GET_range_0_0": 404,
+    "host_model_found_in_checked_locations": false,
+    "host_model_checked_locations": [
+      "app/ml/models",
+      "acceleration-audit/ml",
+      "%TEMP%/opencode/acc-audit"
+    ]
+  },
+  "instruments": [
+    "Python importlib.util.find_spec",
+    "python -m pip list",
+    "read installed LiteRT Python backend source",
+    "wsl --list --quiet",
+    "wsl -d Ubuntu-22.04 --exec sh -lc uname/Python import inspection",
+    "HTTPS PyPI JSON and <=14KB SDK sdist inspection in memory, not executed",
+    "HTTP HEAD and one-byte-range GET of official installer compiler URL"
+  ],
+  "blockers": [
+    "Public installer compiler URL returned HTTP404 on both requests; SDK binary unavailable in checked host paths",
+    "Existing Ubuntu system Python has no LiteRT or Tensor SDK",
+    "No existing 440M litertlm model found in checked host caches; no duplicate download attempted"
+  ],
+  "not_inferred": [
+    "Target enum presence does not prove compilation",
+    "Public installer does not prove archive access",
+    "G5/G6 precompiled bundles do not establish G4 or 440M compatibility",
+    "No NPU latency or ranking result"
+  ]
+}

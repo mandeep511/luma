@@ -1,9 +1,9 @@
 package app.luma.core.ml.vector
 
+import app.luma.core.ml.TestFs
 import app.luma.core.ml.api.AssetSet
 import app.luma.core.ml.api.Scope
 import java.io.File
-import java.nio.file.Files
 import kotlin.math.sqrt
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
@@ -31,7 +31,7 @@ class VectorIndexTest {
 
     private val dims = 256
 
-    private fun dir(): File = Files.createTempDirectory("vec").toFile()
+    private fun dir(): File = TestFs.dir("vec")
 
     private fun randomUnit(r: Random): FloatArray {
         val v = FloatArray(dims) { (r.nextFloat() - 0.5f) }

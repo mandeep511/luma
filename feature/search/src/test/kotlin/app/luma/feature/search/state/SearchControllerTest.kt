@@ -7,6 +7,7 @@ import app.luma.core.model.SearchCoverage
 import app.luma.core.model.SearchPhase
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchScope
+import app.luma.core.model.SearchUnavailable
 import app.luma.feature.search.ScriptedRepository
 import app.luma.feature.search.controllerScope
 import app.luma.feature.search.data.FakeSearchPeopleDirectory
@@ -14,6 +15,7 @@ import app.luma.feature.search.data.FakeSearchRepository
 import app.luma.feature.search.data.FakeTiming
 import app.luma.feature.search.hit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -108,6 +110,32 @@ class SearchControllerTest {
         if (c.refinedPending) {
             c.applyRefined()
             assertFalse(c.refinedPending)
+        }
+    }
+
+    @Test
+    fun unavailableEncoderDoesNotQueueReformulationEmbeddings() = runTest {
+        for (reason in listOf(
+            SearchUnavailable.Preparing,
+            SearchUnavailable.RuntimeFailure,
+            SearchUnavailable.Restarting,
+            SearchUnavailable.Throttled,
+            SearchUnavailable.RuntimeBusy,
+            SearchUnavailable.ModelMissing,
+        )) {
+            val scripted = ScriptedRepository(mapOf("umbrella" to listOf(hit(1))))
+            val repository = object : app.luma.core.data.api.SearchRepository by scripted {
+                override fun search(query: SearchQuery) =
+                    scripted.search(query).map { it.copy(unavailableReason = reason) }
+            }
+            val c = controller(repository)
+            c.start()
+            c.onTextChange("red umbrella")
+            advanceUntilIdle()
+            assertEquals("unavailable=$reason must not queue more encoder work", 1, scripted.asked.size)
+            assertEquals(reason, c.unavailable)
+            assertFalse(c.reformulated)
+            assertFalse(c.running)
         }
     }
 

@@ -242,10 +242,6 @@ fun ViewerContent(
         }
     var viewport by remember { mutableStateOf(Size.Zero) }
     var currentId by remember { mutableStateOf(initialId) }
-    // The page whose first preview has landed. The open holds at the tile until the current photo's
-    // picture can fill the fit rect (or the hold times out), so a cold photo never shows an
-    // upscaled thumbnail full screen; see ViewerMotion.open.
-    val previewLanded = remember { mutableStateOf<Long?>(null) }
     var moreOpen by remember { mutableStateOf(false) }
     var paneOpen by remember { mutableStateOf(false) }
     val currentBack by rememberUpdatedState(onBack)
@@ -437,11 +433,7 @@ fun ViewerContent(
             // The hole exists only for a flight: with no rect (or reduced motion) the viewer fades
             // and the tile must stay drawn.
             hole.show(flight.onOpen(item.id.value, tile))
-            motion.open(tile, with(density) { TILE_CORNER.toPx() }, fitRect(viewport, item)) {
-                // Only a still's preview can fill the box; a video's poster is already its own
-                // frame.
-                item.kind == MediaKind.Image && previewLanded.value == item.id.value
-            }
+            motion.open(tile, with(density) { TILE_CORNER.toPx() }, fitRect(viewport, item))
         }
         if (startWithDetails) {
             if (viewerLayout.usesPane) paneOpen = true else details.snapTo(1f)
@@ -665,7 +657,6 @@ fun ViewerContent(
                         scope = scope,
                         canDismiss = onBack != null,
                         onOpenInfo = { openInfo() },
-                        onPreviewLanded = { id -> previewLanded.value = id.value },
                         cutoutUi = if (cutoutUi.cutout?.mediaId == item.id) cutoutUi else null,
                         lift = { lift.value },
                         onCutoutPoint = { point ->
@@ -1105,7 +1096,6 @@ private fun ViewerPage(
     scope: CoroutineScope,
     canDismiss: Boolean,
     onOpenInfo: () -> Unit,
-    onPreviewLanded: (MediaId) -> Unit,
     cutoutUi: CutoutUi?,
     lift: () -> Float,
     onCutoutPoint: (NormPoint) -> Unit,
@@ -1323,9 +1313,6 @@ private fun ViewerPage(
                     active = isCurrent,
                     modifier = Modifier.matchParentSize(),
                     displayLongPx = displayLongPx,
-                    // Only the settled page's first framed image may release the open's hold at
-                    // the tile.
-                    onPreview = if (isCurrent) ({ onPreviewLanded(item.id) }) else null,
                 )
             }
             val cut = cutoutUi?.cutout

@@ -44,12 +44,8 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
-import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
-import androidx.navigation3.ui.defaultPopTransitionSpec
-import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
-import androidx.navigation3.ui.defaultTransitionSpec
 import app.luma.app.LumaApplication
 import app.luma.app.memories.MemoriesReminderScheduler
 import app.luma.core.data.LibrarySync
@@ -1147,11 +1143,11 @@ internal fun navPageMotion(back: Boolean, rtl: Boolean, reduced: Boolean): NavPa
  * animations from their current value and velocity, which is what makes a Back during a forward
  * push continue instead of snapping.
  *
- * Overlay scenes (the Viewer) delegate to Navigation 3's own specs: the viewer already owns its
- * shared-bounds open/close and predictive back, so a page slide there would fight it.
+ * Overlay scenes own their open/close and predictive back. The host adds no transition: even a
+ * parent fade would delay the first visible flight and fade the grid beneath its landing.
  * `sizeTransform` stays null everywhere: animating the container size is a scale-to-centre.
  */
-private class LumaNavTransitions(rtl: Boolean, reduced: Boolean) {
+internal class LumaNavTransitions(rtl: Boolean, reduced: Boolean) {
     private val travel: FiniteAnimationSpec<IntOffset> =
         if (reduced) snap() else LumaSprings.glide()
     // The receding page fades over the same spring as its travel, so it is out of focus exactly
@@ -1163,18 +1159,15 @@ private class LumaNavTransitions(rtl: Boolean, reduced: Boolean) {
     private val forwardMotion = navPageMotion(back = false, rtl = rtl, reduced = reduced)
     private val backMotion = navPageMotion(back = true, rtl = rtl, reduced = reduced)
 
-    private val overlayForward = defaultTransitionSpec<NavKey>()
-    private val overlayBack = defaultPopTransitionSpec<NavKey>()
-    private val overlayPredictive = defaultPredictivePopTransitionSpec<NavKey>()
+    internal val overlay =
+        ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
 
     val forward: AnimatedContentTransitionScope<Scene<NavKey>>.() -> ContentTransform = {
-        if (crossesOverlay()) overlayForward.invoke(this)
-        else forwardMotion.toContentTransform(travel, fade)
+        if (crossesOverlay()) overlay else forwardMotion.toContentTransform(travel, fade)
     }
 
     val back: AnimatedContentTransitionScope<Scene<NavKey>>.() -> ContentTransform = {
-        if (crossesOverlay()) overlayBack.invoke(this)
-        else backMotion.toContentTransform(travel, fade)
+        if (crossesOverlay()) overlay else backMotion.toContentTransform(travel, fade)
     }
 
     /**
@@ -1182,15 +1175,13 @@ private class LumaNavTransitions(rtl: Boolean, reduced: Boolean) {
      * continuous. The swipe edge is ignored on purpose: the preview must move the same way the
      * commit does. (The default spec scales the scene to 0.7, the centre shrink being removed.)
      */
-    val predictive: AnimatedContentTransitionScope<Scene<NavKey>>.(Int) -> ContentTransform =
-        { edge ->
-            if (crossesOverlay()) overlayPredictive.invoke(this, edge)
-            else backMotion.toContentTransform(travel, fade)
-        }
+    val predictive: AnimatedContentTransitionScope<Scene<NavKey>>.(Int) -> ContentTransform = { _ ->
+        if (crossesOverlay()) overlay else backMotion.toContentTransform(travel, fade)
+    }
 }
 
 private fun AnimatedContentTransitionScope<*>.crossesOverlay(): Boolean =
-    initialState is OverlayScene<*> || targetState is OverlayScene<*>
+    ownsOverlayTransition(initialState as Scene<*>, targetState as Scene<*>)
 
 private fun NavPageMotion.toContentTransform(
     travel: FiniteAnimationSpec<IntOffset>,

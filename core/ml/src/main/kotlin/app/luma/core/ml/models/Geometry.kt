@@ -40,23 +40,14 @@ object Geometry {
                     raw[2 * k] = (c + kps[i * 10 + 2 * k]) * s
                     raw[2 * k + 1] = (r + kps[i * 10 + 2 * k + 1]) * s
                 }
-                // YuNet emits (right eye, left eye, nose, right mouth, left mouth); ArcFace's
-                // template is (left eye, right eye, nose, left mouth, right mouth). Mapping the
-                // wrong order mirrors/distorts the crop and produces near-random identities.
-                val lm =
-                    floatArrayOf(
-                        raw[2],
-                        raw[3],
-                        raw[0],
-                        raw[1],
-                        raw[4],
-                        raw[5],
-                        raw[8],
-                        raw[9],
-                        raw[6],
-                        raw[7],
-                    )
-                faces += RawFace(cx - w / 2, cy - h / 2, w, h, score, lm)
+                // YuNet's landmark order is already the ArcFace template order in image space:
+                // point 0 is the eye on the viewer's left (the subject's right eye), point 3 the
+                // viewer's-left mouth corner. Reordering 0<->1 and 3<->4 does not fix a naming
+                // mismatch; it asks the similarity fit to map a mirror correspondence onto a
+                // rotation, and the resulting crop is wrong. Measured on this library's 21
+                // user-confirmed faces with buffalo_s: different-identity cosine p50 0.065 with
+                // this order versus 0.52 with the swap (the swap destroys the identity signal).
+                faces += RawFace(cx - w / 2, cy - h / 2, w, h, score, raw)
             }
         }
         return nms(faces, nmsThreshold)

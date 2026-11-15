@@ -26,10 +26,31 @@ class BaselineProfileGenerator {
             // A seeded library, so the profile covers the timeline, Room and thumbnail paths.
             startActivityAndWait { it.putExtra("luma.seedSynthetic", 3_000) }
             scrollAllGrid()
+            openAndCloseViewer()
         }
 }
 
 internal const val TARGET_PACKAGE = "app.luma.gallery"
+
+/** Keep in sync with :benchmark. Include the photo, chrome and close paths in the AOT profile. */
+internal fun MacrobenchmarkScope.openAndCloseViewer() {
+    repeat(3) { index ->
+        val grid =
+            checkNotNull(device.wait(Until.findObject(By.res("all_grid")), 5_000)) {
+                "All grid missing before viewer round trip $index"
+            }
+        val photos = grid.findObjects(By.desc("Photo").enabled(true).clickable(true))
+        check(photos.isNotEmpty()) { "No clickable fixture photo in the All grid" }
+        photos[index % photos.size].click()
+        val close =
+            checkNotNull(device.wait(Until.findObject(By.desc("Back").enabled(true)), 5_000)) {
+                "Viewer did not finish opening and expose Back"
+            }
+        close.click()
+        check(device.wait(Until.gone(By.desc("Back")), 5_000)) { "Viewer did not finish closing" }
+        checkNotNull(device.findObject(By.res("all_grid"))) { "Viewer lost the originating grid" }
+    }
+}
 
 /** Keep in sync with `ALL_GRID_TEST_TAG` in :feature:all and the copy in :benchmark. */
 internal fun MacrobenchmarkScope.scrollAllGrid() {

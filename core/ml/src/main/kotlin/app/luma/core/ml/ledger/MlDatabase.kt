@@ -15,8 +15,8 @@ import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
 import androidx.room3.migration.Migration
 import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.execSQL
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import kotlinx.coroutines.Dispatchers
 
 /**
@@ -182,11 +182,12 @@ data class CommittedFaceRow(
  */
 @Entity(
     tableName = "ml_ocr_result",
-    indices = [
-        Index(value = ["asset_id", "revision", "node", "version"], unique = true),
-        Index(value = ["asset_fp", "node_key"]),
-        Index(value = ["node", "seq"]),
-    ],
+    indices =
+        [
+            Index(value = ["asset_id", "revision", "node", "version"], unique = true),
+            Index(value = ["asset_fp", "node_key"]),
+            Index(value = ["node", "seq"]),
+        ],
 )
 class OcrResultEntity(
     @PrimaryKey(autoGenerate = true) val seq: Long = 0,
@@ -220,6 +221,26 @@ data class AssetRevisionRow(
     val revision: Long,
 )
 
+/**
+ * One committed dependent row plus its upstream digest. Used to re-derive the node key after a
+ * producer version bump: the stored key is the old producer's, so the row is stale work even though
+ * it is marked Done.
+ */
+data class StaleKeyRow(
+    @ColumnInfo(name = "asset_fp") val assetFp: String,
+    @ColumnInfo(name = "node_key") val nodeKey: String,
+    @ColumnInfo(name = "input_digest") val inputDigest: String?,
+    val rank: Int,
+)
+
+/**
+ * One committed root row: roots have no input digest, so their key depends only on the producer.
+ */
+data class RootKeyRow(
+    @ColumnInfo(name = "asset_fp") val assetFp: String,
+    @ColumnInfo(name = "node_key") val nodeKey: String,
+)
+
 /** One completed upstream row with no dependent row yet; used to backfill a newly armed node. */
 data class DependentSourceRow(
     @ColumnInfo(name = "asset_fp") val assetFp: String,
@@ -232,19 +253,26 @@ data class SkipReasonRow(val reason: String, val n: Int)
 
 @Dao
 interface LedgerDao {
-    @Query("""
+    @Query(
+        """
         SELECT a.asset_id, a.revision, w.payload_ref FROM ml_work_item w
         JOIN ml_asset a ON a.fp = w.asset_fp
         WHERE w.node = 'embed.image' AND w.state = 2 AND w.node_key = :nodeKey
           AND w.payload_ref IS NOT NULL
           AND (w.payload_ref > :afterSeq OR (w.payload_ref = :afterSeq AND a.asset_id > :afterAsset))
         ORDER BY w.payload_ref, a.asset_id LIMIT :limit
-    """)
-    suspend fun committedImagePage(nodeKey: String, afterSeq: Long, afterAsset: Long, limit: Int): List<CommittedImageRow>
+    """
+    )
+    suspend fun committedImagePage(
+        nodeKey: String,
+        afterSeq: Long,
+        afterAsset: Long,
+        limit: Int,
+    ): List<CommittedImageRow>
 
     /**
-     * Committed object rows for [nodeKey]. Object blobs have no payload ref, so this pages by
-     * asset id; a cursor sequence of 0 is the object page convention.
+     * Committed object rows for [nodeKey]. Object blobs have no payload ref, so this pages by asset
+     * id; a cursor sequence of 0 is the object page convention.
      */
     @Query(
         """
@@ -283,6 +311,7 @@ interface LedgerDao {
         afterAsset: Long,
         limit: Int,
     ): List<CommittedFaceRow>
+
     @Query("SELECT * FROM ml_asset WHERE asset_id IN (:ids)")
     suspend fun assets(ids: List<Long>): List<MlAssetEntity>
 
@@ -419,6 +448,71 @@ interface LedgerDao {
         limit: Int,
     ): List<DependentSourceRow>
 
+    /**
+     * Committed dependent rows with the digest of their completed input, paged by fingerprint. A
+     * producer bump changes the dependent's key while its input row stays Done, so
+     * [missingDependents] can never see this work.
+     */
+    @Query(
+        """
+        SELECT w.asset_fp AS asset_fp, w.node_key AS node_key,
+               i.out_digest AS input_digest, w.`rank` AS `rank`
+        FROM ml_work_item w
+        JOIN ml_work_item i ON i.asset_fp = w.asset_fp AND i.node = :inputNode
+        WHERE w.node = :node AND w.state = 2 AND i.state = 2
+          AND w.asset_fp > :afterFp
+        ORDER BY w.asset_fp
+        LIMIT :limit
+        """
+    )
+    suspend fun committedWithInput(
+        inputNode: String,
+        node: String,
+        afterFp: String,
+        limit: Int,
+    ): List<StaleKeyRow>
+
+    /** Committed root rows, paged by fingerprint (a producer bump invalidates these directly). */
+    @Query(
+        """
+        SELECT asset_fp AS asset_fp, node_key AS node_key
+        FROM ml_work_item
+        WHERE node = :node AND state = 2 AND asset_fp > :afterFp
+        ORDER BY asset_fp
+        LIMIT :limit
+        """
+    )
+    suspend fun committedRoots(node: String, afterFp: String, limit: Int): List<RootKeyRow>
+
+    /**
+     * Re-queues one row under its re-derived key and clears the previous run's evidence. Attempts
+     * reset too: a stale row was not failing, it was answering an older question.
+     */
+    @Query(
+        """
+        UPDATE ml_work_item SET node_key = :nodeKey, state = 0, skip_reason = NULL,
+            attempts = 0, crashes = 0, lease_until = 0, payload_ref = NULL, out_digest = NULL,
+            updated_at = :now
+        WHERE asset_fp = :fp AND node = :node
+        """
+    )
+    suspend fun requeueStale(fp: String, node: String, nodeKey: String, now: Long)
+
+    /**
+     * Debug qualification only: moves the given assets' pending rows to the front of their node
+     * queues. Rank is derived data (`ml_asset.rank` is recomputed by the next library plan), never a
+     * product decision; this exists so a device run can verify a bounded subset without waiting for
+     * a whole-library pass.
+     */
+    @Query(
+        """
+        UPDATE ml_work_item SET `rank` = :rank
+        WHERE asset_fp IN (SELECT fp FROM ml_asset WHERE asset_id IN (:assetIds)
+                           AND fp IS NOT NULL)
+        """
+    )
+    suspend fun prioritize(assetIds: List<Long>, rank: Int)
+
     /** Privacy: deleted/revoked assets lose their OCR rows in the same transaction. */
     @Query("DELETE FROM ml_ocr_result WHERE asset_id IN (:ids)")
     suspend fun deleteOcrForAssets(ids: List<Long>)
@@ -431,8 +525,7 @@ interface LedgerDao {
  */
 @Dao
 interface OcrResultDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(rows: List<OcrResultEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(rows: List<OcrResultEntity>)
 
     @Query("SELECT asset_id, revision FROM ml_asset WHERE asset_id IN (:ids)")
     suspend fun assetRevisions(ids: List<Long>): List<AssetRevisionRow>
@@ -466,7 +559,6 @@ interface OcrResultDao {
     @Query("DELETE FROM ml_ocr_result WHERE asset_id IN (:ids)")
     suspend fun deleteForAssets(ids: List<Long>)
 
-    @Query("DELETE FROM ml_ocr_result WHERE asset_fp = :fp") suspend fun deleteForFingerprint(fp: String)
+    @Query("DELETE FROM ml_ocr_result WHERE asset_fp = :fp")
+    suspend fun deleteForFingerprint(fp: String)
 }
-
-

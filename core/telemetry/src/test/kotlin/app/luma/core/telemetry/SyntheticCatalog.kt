@@ -264,6 +264,19 @@ class FakeClock(var wall: Long = 1_760_000_000_000L, var nanos: Long = 1_000_000
     }
 }
 
-fun tempDir(prefix: String = "luma-tel"): File = Files.createTempDirectory(prefix).toFile()
+/**
+ * A temp root that never outlives the test JVM. The Gradle convention plugins already redirect
+ * `java.io.tmpdir` into `build/test-tmp`, so this is mostly about not leaving telemetry fixtures
+ * behind between incremental runs. One shared root and one shutdown hook keep the exit cheap even
+ * though the telemetry suite creates hundreds of directories.
+ */
+private val telemetryTempRoot: File by lazy {
+    Files.createTempDirectory("luma-tel").toFile().also { root ->
+        Runtime.getRuntime().addShutdownHook(Thread { root.deleteRecursively() })
+    }
+}
+
+fun tempDir(prefix: String = "luma-tel"): File =
+    Files.createTempDirectory(telemetryTempRoot.toPath(), prefix).toFile()
 
 fun File.dirSize(): Long = walkTopDown().filter { it.isFile }.sumOf { it.length() }

@@ -63,8 +63,7 @@ import kotlinx.coroutines.yield
  *
  * [active] marks the settled current page: it decodes first, gets the screen-nail rung before the
  * preview, and is the only page that decodes tiles (when [zoom] is not null). [onPreview] fires
- * once, when the first framed image lands, so the open can keep the photo at tile scale until a
- * frame that can fill the fit rect exists.
+ * once, when the first framed image lands; progressive refinement never blocks viewer motion.
  */
 @Composable
 fun ViewerPhoto(
@@ -158,6 +157,9 @@ private class ViewerPhotoNode(
 
     /** Final (preview) long side of the running or finished plan; 0 = nothing requested. */
     private var plannedSide = 0
+
+    /** A waiting neighbour must join the active lane when it becomes the settled page. */
+    private var plannedActive = false
 
     // Snapshot state read by the tile planner (snapshotFlow), written rarely.
     private val fitW = mutableIntStateOf(0)
@@ -278,10 +280,13 @@ private class ViewerPhotoNode(
             )
         val want = ladder.previewSidePx
         if (want <= 0) return
-        // Already have (or are getting) this much, within 10%: no new decode.
-        if (want * 10 <= plannedSide * 11) return
+        // Equal-sized portrait previews still need promotion: the neighbour may be waiting
+        // behind the previous page. Completed previews need no priority change.
+        val priorityChanged = active != plannedActive && previewJob?.isActive == true
+        if (want * 10 <= plannedSide * 11 && !priorityChanged) return
         previewJob?.cancel()
         plannedSide = want
+        plannedActive = active
         val nailSide = ladder.nailSidePx
         val forActive = active
         val item = item
@@ -358,7 +363,7 @@ private class ViewerPhotoNode(
             )
         if (swap == DevelopSwap.FADE && previous != null) startFade(previous)
         invalidateDraw()
-        // The open's geometry waits for this: from here the box has pixels that can fill the fit.
+        // Notify the caller once when the first framed image replaces the thumbnail.
         if (first) onPreview?.invoke()
     }
 

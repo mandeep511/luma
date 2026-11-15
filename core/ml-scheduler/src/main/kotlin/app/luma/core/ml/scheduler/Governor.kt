@@ -8,7 +8,7 @@ import app.luma.core.model.WaitReason
 
 /** Signals the `:ml` process reads itself (section 4.1): thermal, power, memory. */
 public sealed interface SystemSignal {
-    /** `PowerManager.getThermalHeadroom(10)` (<= 1 Hz) and status >= SEVERE. */
+    /** Optional finite thermal forecast, or NaN; live system status >= SEVERE. */
     public data class Thermal(val headroom: Float, val severe: Boolean) : SystemSignal
 
     public data class Power(
@@ -92,6 +92,7 @@ public class GovernorConfig(
  * thread calls it. All decisions are O(1) and allocation-free except the overrun ring.
  */
 private const val BULK_QUANTUM_CAP_NANOS = 15_000L * 1_000_000
+private const val THERMAL_FORECAST_TTL_NANOS = 15 * SEC
 
 public class Governor(
     private val clock: MonoClock,
@@ -108,8 +109,15 @@ public class Governor(
     private var lastGpuNanos = 0L
 
     // System inputs.
-    public var thermalHeadroom: Float = 0f
-        private set
+    private var lastThermalHeadroom = Float.NaN
+    private var lastThermalHeadroomAt = Long.MIN_VALUE / 2
+
+    /** NaN means no recent forecast; the live severe-status gate still applies independently. */
+    public val thermalHeadroom: Float
+        get() =
+            if (clock.nanos() - lastThermalHeadroomAt < THERMAL_FORECAST_TTL_NANOS)
+                lastThermalHeadroom
+            else Float.NaN
 
     public var thermalSevere: Boolean = false
         private set
@@ -197,7 +205,12 @@ public class Governor(
     public fun onSystem(signal: SystemSignal) {
         when (signal) {
             is SystemSignal.Thermal -> {
-                if (!signal.headroom.isNaN()) thermalHeadroom = signal.headroom
+                // Android can return NaN indefinitely (unsupported or temporarily unavailable).
+                // Retain a valid forecast briefly, never as a permanent thermal latch.
+                if (signal.headroom.isFinite() && signal.headroom >= 0f) {
+                    lastThermalHeadroom = signal.headroom
+                    lastThermalHeadroomAt = clock.nanos()
+                }
                 thermalSevere = signal.severe
             }
             is SystemSignal.Power -> {
@@ -309,7 +322,12 @@ public class Governor(
     /** Foreground bulk duty cycle d (section 4.2). */
     public fun dutyCycle(): Float {
         if (powerSave) return 0f
-        val thermal = (1f - (thermalHeadroom - 0.5f) / 0.35f).coerceIn(0f, 1f)
+        val headroom = thermalHeadroom
+        // An unavailable optional forecast is not a measured zero. Report NaN above and use
+        // live system status for admission; keep the normal duty budget finite here.
+        val thermal =
+            if (headroom.isFinite()) (1f - (headroom - 0.5f) / 0.35f).coerceIn(0f, 1f)
+            else 1f
         return thermal * if (charging) 1f else 0.5f
     }
 
@@ -351,12 +369,24 @@ public class Governor(
      * Model loading is infrastructure, not a user-visible quantum: admit it whenever a bulk window
      * is open (or the app is hidden), independent of the 30 ms interactive cap. Otherwise a load
      * request submitted just before a window opens can sit forever and starve the queue.
+     *
+     * A load that a user-visible request needs is also infrastructure *outside* a window. Search on
+     * a foreground phone opens no bulk window, so gating every load on one meant the text encoder
+     * could never be loaded: the SearchLikely warm stayed on disk and a text query waited for a
+     * model that was only admitted while indexing, until its deadline cancelled it. Interactive
+     * (C0), visible (C1) and hinted loads are admitted on their own; bulk loads still wait for a
+     * window, so background work cannot pull models in whenever it likes.
      */
-    public fun admitsLoad(lane: Lane): Boolean {
+    public fun admitsLoad(
+        lane: Lane,
+        cls: JobClass = JobClass.C3,
+        hinted: Boolean = false,
+    ): Boolean {
         if (lane != Lane.Net && lane != Lane.Decode && !finishingNow && laneBanned[lane.ordinal])
             return false
         if (thermalSevere) return false
-        return bulkWindowOpenNow() || !visible
+        if (bulkWindowOpenNow() || !visible) return true
+        return hinted || cls.ordinal <= JobClass.C1.ordinal
     }
 
     public fun admits(
@@ -459,6 +489,9 @@ public class Governor(
     /** Earliest time an admission decision can change without a new event (timer wake-up). */
     public fun nextWakeAt(now: Long): Long {
         var t = Long.MAX_VALUE
+        val forecastExpiresAt = lastThermalHeadroomAt + THERMAL_FORECAST_TTL_NANOS
+        if (lastThermalHeadroom.isFinite() && forecastExpiresAt > now)
+            t = minOf(t, forecastExpiresAt)
         val stillAt =
             maxOf(
                 lastFrameAt + config.stillAfterFrameNanos,

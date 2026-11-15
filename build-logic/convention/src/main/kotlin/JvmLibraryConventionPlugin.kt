@@ -2,6 +2,7 @@ import app.luma.buildlogic.LUMA_JAVA_VERSION
 import app.luma.buildlogic.addUnitTestDependencies
 import app.luma.buildlogic.configureKotlin
 import app.luma.buildlogic.configureLumaLint
+import app.luma.buildlogic.configureTestTempDir
 import com.android.build.api.dsl.Lint
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -23,6 +24,7 @@ class JvmLibraryConventionPlugin : Plugin<Project> {
             extensions.configure<Lint> { configureLumaLint() }
             configureKotlin()
             addUnitTestDependencies()
+            configureTestTempDir()
         }
     }
 }

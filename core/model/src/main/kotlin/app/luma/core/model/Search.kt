@@ -208,11 +208,27 @@ public enum class SearchUnavailable {
     DeviceUnsupported,
 
     /**
+     * The semantic encoder is still loading (first use, or after an eviction). Nothing is wrong and
+     * nothing is being held back on purpose: the load is running detached from this query, so the
+     * next query uses it. Exact text/OCR/metadata results are complete; this is transient.
+     */
+    Preparing,
+
+    /**
      * The embedding runtime was busy (bulk indexing, a reload or a long image invoke) past the
      * query deadline. Exact text/OCR/metadata results are still complete; visual refinement is
      * simply absent for this list. This is transient, not a missing model or a first run.
      */
     RuntimeBusy,
+
+    /** The ML process is reconnecting; exact sources remain available. */
+    Restarting,
+
+    /** Device thermal or power limits currently prevent semantic work. */
+    Throttled,
+
+    /** The runtime failed to load or execute. Never disguise this as contention. */
+    RuntimeFailure,
 }
 
 public enum class SuggestionKind {

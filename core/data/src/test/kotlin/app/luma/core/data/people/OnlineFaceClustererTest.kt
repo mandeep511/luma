@@ -73,7 +73,7 @@ class OnlineFaceClustererTest {
         val result =
             clusterer.cluster(
                 listOf(
-                    observation(vec(0.56f, 0.8284928f, 0f), left = 0.1f),
+                    observation(vec(0.44f, 0.8979982f, 0f), left = 0.1f),
                     observation(vec(0f, 0f, 1f), left = 0.5f),
                 ),
                 seeds = seeds,
@@ -83,7 +83,7 @@ class OnlineFaceClustererTest {
         assertNotEquals(10L, near.clusterKey)
         assertTrue(near.createdCluster)
         assertTrue(near.ambiguous)
-        assertEquals(0.56f, near.bestSimilarity, 1e-4f)
+        assertEquals(0.44f, near.bestSimilarity, 1e-4f)
 
         val clear = result.assignments[1]
         assertNotEquals(10L, clear.clusterKey)
@@ -94,14 +94,16 @@ class OnlineFaceClustererTest {
     fun strongNearestExemplarRescuesADilutedCentroid() {
         val seeds =
             listOf(
-                seed(key = 10L, faceId = 1L, personId = null, embedding = vec(1f, 0f, 0f, 0f)),
-                seed(key = 10L, faceId = 2L, personId = null, embedding = vec(0f, 1f, 0f, 0f)),
-                seed(key = 10L, faceId = 3L, personId = null, embedding = vec(0f, 0f, 1f, 0f)),
-                seed(key = 10L, faceId = 4L, personId = null, embedding = vec(0f, 0f, 0f, 1f)),
+                seed(key = 10L, faceId = 1L, personId = null, embedding = vec(1f, 0f, 0f, 0f, 0f, 0f)),
+                seed(key = 10L, faceId = 2L, personId = null, embedding = vec(0f, 1f, 0f, 0f, 0f, 0f)),
+                seed(key = 10L, faceId = 3L, personId = null, embedding = vec(0f, 0f, 1f, 0f, 0f, 0f)),
+                seed(key = 10L, faceId = 4L, personId = null, embedding = vec(0f, 0f, 0f, 1f, 0f, 0f)),
+                seed(key = 10L, faceId = 5L, personId = null, embedding = vec(0f, 0f, 0f, 0f, 1f, 0f)),
+                seed(key = 10L, faceId = 6L, personId = null, embedding = vec(0f, 0f, 0f, 0f, 0f, 1f)),
             )
-        // Centroid cosine is only 0.5, below the 0.57 assignment threshold. The exact matching
-        // exemplar is strong evidence, so this must not create a duplicate person.
-        val result = clusterer.cluster(listOf(observation(vec(1f, 0f, 0f, 0f))), seeds)
+        // Centroid cosine is 1/sqrt(6) = 0.408, below the 0.45 assignment threshold. The exact
+        // matching exemplar is strong evidence, so this must not create a duplicate person.
+        val result = clusterer.cluster(listOf(observation(vec(1f, 0f, 0f, 0f, 0f, 0f))), seeds)
 
         assertEquals(10L, result.assignments.single().clusterKey)
         assertFalse(result.assignments.single().createdCluster)
@@ -122,6 +124,37 @@ class OnlineFaceClustererTest {
         assertTrue(assignment.ambiguous)
         assertEquals(0.866f, assignment.bestSimilarity, 1e-3f)
         assertEquals(assignment.bestSimilarity, assignment.secondSimilarity, 1e-4f)
+    }
+
+    @Test
+    fun ambiguousMatchIsRecordedButDoesNotReinforceThePrototype() {
+        // Two prototypes 0.6 rad apart; the observation is 0.3 rad from each, so both similarities
+        // are cos(0.3) = 0.9553 and the gap is zero.
+        val seeds =
+            listOf(
+                seed(10L, 1L, null, vec(1f, 0f, 0f)),
+                seed(20L, 2L, null, vec(0.8253356f, 0.5646425f, 0f)),
+            )
+        val x = vec(0.9553365f, 0.2955202f, 0f)
+        val result =
+            clusterer.cluster(
+                listOf(
+                    observation(x, left = 0f),
+                    // The same direction again: if the first, ambiguous match had updated the
+                    // winner's centroid, this second evaluation would see a higher similarity.
+                    observation(x, left = 0.5f),
+                ),
+                seeds = seeds,
+            )
+
+        val first = result.assignments[0]
+        val second = result.assignments[1]
+        assertTrue("the close second prototype must flag review", first.ambiguous)
+        assertTrue(second.ambiguous)
+        assertFalse(first.createdCluster)
+        assertFalse(second.createdCluster)
+        assertEquals("the ambiguous vector did not move the centroid", first.bestSimilarity, second.bestSimilarity, 1e-5f)
+        assertEquals(0.9553365f, first.bestSimilarity, 1e-4f)
     }
 
     @Test
@@ -275,6 +308,34 @@ class OnlineFaceClustererTest {
     }
 
     @Test
+    fun ambiguousCatalogFaceDoesNotSeedNewClusters() {
+        val a = int8(127, 0, 0)
+        val ambiguousSeed =
+            faceRow(
+                id = 1L,
+                mediaId = 1L,
+                clusterId = 100L,
+                personId = 7L,
+                embedding = a,
+                ambiguous = true,
+            )
+        val analysis =
+            FaceAnalysis(
+                mediaId = MediaId(2L),
+                faces = listOf(detection(NormBox(0f, 0f, 0.2f, 0.2f), 0.9f, a)),
+                clusterKeys = listOf(null),
+                ambiguous = listOf(false),
+            )
+
+        val resolved = FaceClusterKeys.forAnalysis(analysis, listOf(ambiguousSeed), emptyList())
+
+        // The unresolved face is not a prototype, so the identical observation founds its own
+        // cluster instead of silently joining person 7's quarantined suggestion.
+        assertNotNull(resolved.clusterKeys[0])
+        assertNotEquals(100L, resolved.clusterKeys[0])
+    }
+
+    @Test
     fun adapterMatchesSameMediaRowSoItsConstraintsApply() {
         val a = int8(127, 0, 0)
         val existing = faceRow(id = 5L, mediaId = 1L, clusterId = 100L, personId = 7L, embedding = a)
@@ -352,6 +413,7 @@ class OnlineFaceClustererTest {
         clusterId: Long?,
         personId: Long?,
         embedding: ByteArray?,
+        ambiguous: Boolean = false,
     ) = FaceEntity(
         id = id,
         mediaId = mediaId,
@@ -367,7 +429,7 @@ class OnlineFaceClustererTest {
         personId = personId,
         clusterId = clusterId,
         assignment = FaceAssignment.Suggested.ordinal,
-        ambiguous = false,
+        ambiguous = ambiguous,
         sortKey = 0L,
         embedding = embedding,
         createdAtMillis = 0L,

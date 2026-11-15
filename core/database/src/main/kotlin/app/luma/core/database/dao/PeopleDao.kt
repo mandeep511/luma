@@ -35,6 +35,19 @@ data class FaceLearningRow(
     val learned: Int,
 )
 
+/**
+ * One face for the debug-only threshold calibration. [name] is the person's user-provided name
+ * (null for an unnamed group); [embedding] is the int8 identity vector, never pixels.
+ */
+data class CalibrationFaceRow(
+    val id: Long,
+    @ColumnInfo(name = "media_id") val mediaId: Long,
+    @ColumnInfo(name = "person_id") val personId: Long?,
+    val assignment: Int,
+    val embedding: ByteArray?,
+    val name: String?,
+)
+
 /** A review candidate: the face plus the cell fields of its photo. */
 data class ReviewRow(
     val id: Long,
@@ -188,7 +201,15 @@ interface PeopleDao {
     )
     fun observeClusters(personId: Long): Flow<List<FaceClusterEntity>>
 
-    @Query("SELECT * FROM faces WHERE cluster_id IS NOT NULL AND embedding IS NOT NULL ORDER BY quality DESC LIMIT :limit")
+    /**
+     * Prototype seeds for online clustering. Ambiguous rows are excluded: their assignment is
+     * deliberately quarantined until the user resolves it, so they must not attract or move another
+     * cluster. Confirming a face clears `ambiguous`, which makes it eligible again.
+     */
+    @Query(
+        "SELECT * FROM faces WHERE cluster_id IS NOT NULL AND embedding IS NOT NULL " +
+            "AND ambiguous = 0 ORDER BY quality DESC LIMIT :limit"
+    )
     suspend fun clusterSeeds(limit: Int): List<FaceEntity>
 
     @Query("SELECT * FROM faces WHERE media_id IN (:mediaIds)")
@@ -204,30 +225,36 @@ interface PeopleDao {
     suspend fun facesInCluster(clusterId: Long): List<FaceEntity>
 
     /** Counts eligible visible observations without loading the cluster's vectors. */
-    @Query("""
+    @Query(
+        """
         SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id
         WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3)
           AND m.accessible = 1 AND m.hidden = 0
-        """)
+        """
+    )
     suspend fun clusterFaceCount(clusterId: Long): Int
 
     /** Only the eight cover candidates cross the database boundary. */
-    @Query("""
+    @Query(
+        """
         SELECT f.id FROM faces f JOIN media m ON m.id = f.media_id
         WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3)
           AND m.accessible = 1 AND m.hidden = 0
         ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT 8
-        """)
+        """
+    )
     suspend fun clusterRepresentativeIds(clusterId: Long): List<Long>
 
     /** A proposal only assigns undecided faces. Both positive and negative corrections win. */
-    @Query("""
+    @Query(
+        """
         UPDATE faces SET person_id = :personId, assignment = 1
         WHERE cluster_id = :clusterId AND assignment IN (0, 1)
           AND NOT EXISTS (SELECT 1 FROM face_constraints c WHERE c.face_id = faces.id)
           AND EXISTS (SELECT 1 FROM media m WHERE m.id = faces.media_id
                       AND m.accessible = 1 AND m.hidden = 0)
-        """)
+        """
+    )
     suspend fun assignUnconstrainedClusterFaces(clusterId: Long, personId: Long)
 
     @Upsert suspend fun upsertClusters(rows: List<FaceClusterEntity>)
@@ -238,6 +265,29 @@ interface PeopleDao {
 
     @Query("SELECT * FROM face_constraints WHERE face_id IN (:faceIds)")
     suspend fun constraintsFor(faceIds: List<Long>): List<FaceConstraintEntity>
+
+    /**
+     * Debug-only threshold calibration: every visible observed face with its int8 identity and the
+     * user's label. No pixels, boxes or paths leave the query. A "not a face" row is excluded
+     * because it must never be a same-photo negative.
+     */
+    @Query(
+        """
+        SELECT f.id, f.media_id, f.person_id, f.assignment, f.embedding, p.name AS name
+        FROM faces f
+        JOIN media m ON m.id = f.media_id
+        LEFT JOIN persons p ON p.id = f.person_id
+        WHERE f.embedding IS NOT NULL AND f.assignment != 5
+          AND m.accessible = 1 AND m.hidden = 0
+        ORDER BY f.id
+        LIMIT :limit
+        """
+    )
+    suspend fun calibrationFaces(limit: Int): List<CalibrationFaceRow>
+
+    /** Faces with an explicit "belongs to this person" constraint (user decision). */
+    @Query("SELECT face_id FROM face_constraints WHERE kind = 0")
+    suspend fun mustLinkFaceIds(): List<Long>
 
     @Query("SELECT * FROM face_constraints WHERE person_id IN (:personIds)")
     suspend fun constraintsOf(personIds: List<Long>): List<FaceConstraintEntity>

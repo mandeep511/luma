@@ -10,6 +10,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.tracing.Trace
 import app.luma.core.ml.scheduler.JobClass
@@ -17,6 +18,7 @@ import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.LaneDispatchers
 import app.luma.core.ml.scheduler.MemoryReading
 import app.luma.core.ml.scheduler.MlTracer
+import app.luma.core.ml.scheduler.MlLog
 import app.luma.core.ml.scheduler.SystemSignal
 import java.io.File
 import java.io.RandomAccessFile
@@ -25,6 +27,7 @@ import java.nio.channels.FileChannel
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -192,8 +195,9 @@ class ExitHistory(private val context: Context) {
 
 /**
  * Thermal, power and memory readings for the governor and residency budget (section 4.1): thermal
- * headroom at <= 1 Hz only while ML is active, battery via sticky broadcasts, memory info at <= 1
- * Hz. Runs in the `:ml` process on a background dispatcher.
+ * headroom at <= 0.1 Hz while ML is active, live status even while work is thermally blocked,
+ * battery via sticky broadcasts, memory info at <= 1 Hz. Runs in the `:ml` process on a background
+ * dispatcher. Forecast sampling and memory errors cannot kill the live-status polling loop.
  */
 class SystemMonitor(
     private val context: Context,
@@ -203,6 +207,13 @@ class SystemMonitor(
     private val power = context.getSystemService(PowerManager::class.java)
     private val activity = context.getSystemService(ActivityManager::class.java)
     @Volatile var lmkPenalty: Float = 1f
+    private var sampling: Job? = null
+    private var lastHeadroomSampleAt = Long.MIN_VALUE / 2
+    private var thermalListenerRegistered = false
+    private val thermalListener = PowerManager.OnThermalStatusChangedListener {
+        // Re-read current status instead of forwarding a potentially queued older callback.
+        sampleSafely("thermal status callback") { sampleThermalStatus() }
+    }
 
     private val batteryReceiver =
         object : BroadcastReceiver() {
@@ -237,19 +248,40 @@ class SystemMonitor(
             f,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        scope.launch {
+        sampleSafely("thermal listener registration") {
+            val listenerExecutor = java.util.concurrent.Executor { command ->
+                scope.launch { command.run() }
+            }
+            power?.addThermalStatusListener(listenerExecutor, thermalListener)
+            thermalListenerRegistered = power != null
+        }
+        sampling = scope.launch {
             while (isActive) {
+                // A thermal pause must not stop the readings needed to lift that pause.
+                sampleSafely("thermal status") { sampleThermalStatus() }
                 if (active()) {
-                    sampleThermal()
-                    sampleMemory()
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastHeadroomSampleAt >= 10_000) {
+                        lastHeadroomSampleAt = now
+                        sampleSafely("thermal forecast") { sampleThermalForecast() }
+                    }
+                    sampleSafely("memory") { sampleMemory() }
                 }
-                delay(1_000) // getThermalHeadroom returns NaN if called more than once a second
+                delay(1_000)
             }
         }
-        sampleMemory()
+        sampleSafely("initial memory") { sampleMemory() }
     }
 
     fun stop() {
+        sampling?.cancel()
+        sampling = null
+        if (thermalListenerRegistered) {
+            sampleSafely("thermal listener removal") {
+                power?.removeThermalStatusListener(thermalListener)
+            }
+            thermalListenerRegistered = false
+        }
         runCatching { context.unregisterReceiver(batteryReceiver) }
         runCatching { context.unregisterReceiver(powerSaveReceiver) }
     }
@@ -268,12 +300,28 @@ class SystemMonitor(
         )
     }
 
-    private fun sampleThermal() {
+    private fun sampleThermalStatus() {
+        val pm = power ?: return
+        val severe = pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+        onSignal(SystemSignal.Thermal(Float.NaN, severe))
+    }
+
+    private fun sampleThermalForecast() {
         val pm = power ?: return
         val headroom =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pm.getThermalHeadroom(10) else 0f
-        val severe = pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
-        onSignal(SystemSignal.Thermal(headroom, severe))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pm.getThermalHeadroom(10)
+            else Float.NaN
+        val status = pm.currentThermalStatus
+        onSignal(SystemSignal.Thermal(headroom, status >= PowerManager.THERMAL_STATUS_SEVERE))
+        MlLog.info("thermal sample status=$status forecast10s=$headroom")
+    }
+
+    private inline fun sampleSafely(stage: String, sample: () -> Unit) {
+        try {
+            sample()
+        } catch (error: RuntimeException) {
+            MlLog.error("system monitor $stage failed; sampling will retry", error)
+        }
     }
 
     private fun sampleMemory() {

@@ -1,6 +1,8 @@
 package app.luma.feature.settings
 
+import app.luma.core.model.IndexingPhase
 import app.luma.core.model.MediaAccessLevel
+import app.luma.core.model.WaitReason
 import app.luma.core.preferences.SettingDescriptor
 import app.luma.core.preferences.SettingKey
 import app.luma.core.preferences.SettingKeys
@@ -82,6 +84,8 @@ object SettingsCopy {
 
     fun batterySentence(floor: Int, chargingOnly: Boolean, firstPassDone: Boolean): String =
         when {
+            chargingOnly && !firstPassDone ->
+                "Waits for a charger. The first pass always needs one."
             chargingOnly ->
                 "Waits for a charger. Turn off Only while charging to use the battery too."
             !firstPassDone ->
@@ -137,8 +141,14 @@ object SettingsCopy {
                     }
                 }
             "ai.battery_floor" ->
-                s.observe(SettingKeys.AiBatteryFloor).map {
-                    "After the first pass, keeps going until the battery reaches $it%, then waits for a charger"
+                combine(
+                    s.observe(SettingKeys.AiBatteryFloor),
+                    s.observe(SettingKeys.AiChargingOnly),
+                ) { floor, chargingOnly ->
+                    if (chargingOnly)
+                        "Not used while Only while charging is on. Turn that off to keep going on battery."
+                    else
+                        "After the first pass, keeps going until the battery reaches $floor%, then waits for a charge above it"
                 }
             "ai.people" ->
                 combine(
@@ -260,8 +270,9 @@ object SettingsCopy {
                         !idx.searchModelOnDisk -> "Waiting for the search model"
                         idx.total <= 0 -> "Nothing is indexed yet"
                         idx.left == 0 -> "Every photo is understood"
-                        idx.waitingForCharger ->
-                            "${plural(idx.left, "photo")} left · waits for a charger"
+                        // Finish now always runs on the charger; it never promises background work
+                        // on battery, so an unplugged phone is told to plug in by the action
+                        // itself.
                         else -> "${plural(idx.left, "photo")} left · finishes while charging"
                     }
                 }
@@ -375,11 +386,83 @@ object SettingsCopy {
     }
 
     /**
+     * What will happen next, in the user's own power terms. One mapping shared by the root status
+     * sentence and the AI & search header, so neither can contradict the notification. The clause
+     * never claims progress for a wait: it names the real reason and the real floor.
+     */
+    fun progressClause(idx: IndexingFacts, chargingOnly: Boolean, batteryFloor: Int): String {
+        val floor = batteryFloor
+        val percent = idx.batteryPercent
+        if (!idx.hasCoverage) {
+            if (idx.firstPassDone) return "hasn't committed a searchable photo yet"
+            return when (idx.waitReason) {
+                WaitReason.Charger ->
+                    if (idx.charging == false) "needs a charger for the first pass"
+                    else "waits for the first pass to start"
+                WaitReason.BatteryLow -> "waits for $floor% battery"
+                WaitReason.PowerSaver -> "waits while Battery Saver is on"
+                WaitReason.Thermal -> "waits for the phone to cool down"
+                WaitReason.Storage -> "waits for free space"
+                WaitReason.Model -> "waits for the search model"
+                WaitReason.DeviceInUse -> "starts when Gallery is idle"
+                WaitReason.Consent,
+                null ->
+                    if (idx.phase == IndexingPhase.Paused) "is paused"
+                    else "starts when your phone is idle and charging"
+            }
+        }
+        if (idx.left == 0) return "every photo is understood"
+        if (idx.phase == IndexingPhase.Paused) return "paused"
+        if (idx.phase == IndexingPhase.Complete) return "the rest have no search result"
+        when (idx.waitReason) {
+            WaitReason.Charger ->
+                return when {
+                    !idx.firstPassDone && idx.charging == false ->
+                        "needs a charger for the first pass"
+                    !idx.firstPassDone -> "waits for the first pass to start"
+                    chargingOnly -> "waits for a charger (Only while charging is on)"
+                    // An idle runtime with work left is waiting for a background window, not for
+                    // a charger. Claiming the charger here was the old contradiction.
+                    else -> "waits for your phone to be idle"
+                }
+            WaitReason.BatteryLow ->
+                return if (percent != null) "waits for $floor% battery (now $percent%)"
+                else "waits for $floor% battery"
+            WaitReason.PowerSaver -> return "waits while Battery Saver is on"
+            WaitReason.Thermal -> return "waits for the phone to cool down"
+            WaitReason.Storage -> return "waits for free space"
+            WaitReason.Model -> return "waits for the search model"
+            WaitReason.Consent -> return "photo understanding is off"
+            WaitReason.DeviceInUse -> return "continues when Gallery is idle"
+            null -> Unit
+        }
+        return when {
+            !idx.firstPassDone ->
+                if (idx.charging == false) "needs a charger for the first pass"
+                else "the first pass runs while charging"
+            chargingOnly ->
+                if (idx.charging == false) "waits for a charger (Only while charging is on)"
+                else "only while charging"
+            idx.charging == true -> "charging now; continues on battery above $floor%"
+            idx.charging == false && percent != null && percent < floor ->
+                "waits for $floor% battery (now $percent%)"
+            idx.charging == false -> "on battery above $floor%"
+            else -> "works in the background"
+        }
+    }
+
+    /**
      * Status sentence: (first clause, rest). Priority per section 1.3. Consent alone is never
      * readiness: a missing search model or zero Visual coverage says so plainly, and a partial
-     * index never claims completion.
+     * index never claims completion. The rest names the actual next condition, never "working" when
+     * the runtime is waiting for a charger, battery, thermal headroom or Battery Saver.
      */
-    fun statusSentence(enabled: Boolean, idx: IndexingFacts): Pair<String, String> =
+    fun statusSentence(
+        enabled: Boolean,
+        idx: IndexingFacts,
+        chargingOnly: Boolean = false,
+        batteryFloor: Int = 50,
+    ): Pair<String, String> =
         when {
             !enabled -> "Photo understanding is off." to " Search finds dates, places and folders."
             !idx.searchModelOnDisk ->
@@ -387,13 +470,11 @@ object SettingsCopy {
                     " It downloads on Wi-Fi, or when you allow mobile data."
             !idx.hasCoverage ->
                 "Nothing is indexed yet." to
-                    " Understanding starts when your phone is idle and charging."
+                    " Understanding ${progressClause(idx, chargingOnly, batteryFloor)}."
             idx.left == 0 -> "Every photo is understood." to ""
-            idx.waitingForCharger ->
-                "Search is ready." to
-                    " ${count(idx.done)} photos understood; ${count(idx.left)} wait for a charger."
             else ->
                 "Search is ready." to
-                    " ${count(idx.done)} photos understood; ${count(idx.left)} to go."
+                    " ${count(idx.done)} photos understood; ${count(idx.left)} left · " +
+                        "${progressClause(idx, chargingOnly, batteryFloor)}."
         }
 }

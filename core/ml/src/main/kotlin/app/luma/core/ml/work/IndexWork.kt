@@ -32,10 +32,13 @@ import app.luma.core.ml.models.DownloadResult
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPack
 import app.luma.core.ml.models.ModelPackManager
+import app.luma.core.ml.notice.IndexNotice
+import app.luma.core.ml.notice.IndexNoticeKind
 import app.luma.core.ml.service.IndexingForegroundService
 import app.luma.core.ml.service.MlNotifications
-import app.luma.core.model.WaitReason
+import app.luma.core.ml.service.runtimeNotice
 import app.luma.core.model.IndexSpace
+import app.luma.core.model.WaitReason
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.cancelAndJoin
@@ -180,7 +183,9 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 client.closeBulkWindow(token)
             }
         } finally {
-            MlNotifications.cancel(applicationContext, MlNotifications.BACKGROUND_ID)
+            // Leave the last notice visible (and self-expiring) rather than deleting the honest
+            // state the user is reading. The monitor removes it as soon as Gallery is visible;
+            // the service removes its own copy on resume.
             client.disconnect()
         }
     }
@@ -188,7 +193,11 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     /**
      * The runtime state changes at most a few times per second; sample it at 1 Hz to keep the
      * notification honest and cheap. The first sample after the app leaves the foreground posts
-     * immediately (even while a model is loading), then only when the visible numbers change.
+     * immediately (even while a model is loading), then only when the visible notice changes.
+     *
+     * Every phase is shown, not just Running: "waiting for a charger", the battery floor, thermal,
+     * saver and pause are the whole point of an away-from-app surface. The mapping is pure and
+     * shared with Finish now, so both can never disagree.
      */
     private suspend fun postProgressWhileAway(client: MlClient) {
         val lifecycle = ProcessLifecycleOwner.get().lifecycle
@@ -197,7 +206,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         var lastScreen: Boolean? = null
         var shown = false
         var lastPost = 0L
-        var lastKey: String? = null
+        var lastNotice: IndexNotice? = null
         while (currentCoroutineContext().isActive) {
             val state = client.state.value
             val coverage = client.coverage(IndexSpace.Visual).value
@@ -213,19 +222,24 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 client.signal(UiSignal.ScreenOn(screenOn))
                 lastScreen = screenOn
             }
-            val working =
-                state.connected && state.bulkPhase == BulkPhase.Running && !state.finishingNow
-            if (away && working && MlNotifications.canPost(applicationContext)) {
-                val key =
-                    "${coverage.done}/${coverage.total}/${state.batteryPercent}/${state.charging}"
+            val notice = runtimeNotice(state, coverage)
+            // While the app-process foreground service is alive it owns this ID and updates it
+            // more often; two writers would only race. When no service is alive (process restart,
+            // reboot), the worker is the only surface and must post.
+            if (IndexingForegroundService.active) {
+                shown = false
+                lastNotice = null
+            }
+            val shouldShow =
+                away &&
+                    !state.finishingNow &&
+                    notice.kind != IndexNoticeKind.Off &&
+                    !IndexingForegroundService.active &&
+                    MlNotifications.canPost(applicationContext)
+            if (shouldShow) {
                 val now = SystemClock.elapsedRealtime()
-                if (!shown || (key != lastKey && now - lastPost >= 900)) {
-                    val notification =
-                        MlNotifications.backgroundProgress(
-                            applicationContext,
-                            coverage.done,
-                            coverage.total,
-                        )
+                if (!shown || (notice != lastNotice && now - lastPost >= 900)) {
+                    val notification = MlNotifications.notice(applicationContext, notice)
                     // Promote the same notification to a foreground service while hidden. Without
                     // it the platform freezes `:ml` and the invoke never returns; if the work was
                     // not admitted as expedited this throws and we fall back to a plain post.
@@ -245,16 +259,18 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     )
                     shown = true
                     lastPost = now
-                    lastKey = key
+                    lastNotice = notice
                 }
-            } else if (shown) {
+            } else if (shown && !IndexingForegroundService.active) {
                 MlNotifications.cancel(applicationContext, MlNotifications.BACKGROUND_ID)
                 shown = false
-                lastKey = null
+                lastNotice = null
             }
             delay(1_000)
         }
-        if (shown) MlNotifications.cancel(applicationContext, MlNotifications.BACKGROUND_ID)
+        if (shown && !IndexingForegroundService.active) {
+            MlNotifications.cancel(applicationContext, MlNotifications.BACKGROUND_ID)
+        }
     }
 
     private companion object {
@@ -264,8 +280,8 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
 /**
  * Whether a bulk window can end. Nothing-remaining is the only honest "done" signal: a
- * just-connected runtime can publish Idle/Complete before it has claimed anything, and trusting
- * the phase alone let the worker return success with thousands of images still queued, silently
+ * just-connected runtime can publish Idle/Complete before it has claimed anything, and trusting the
+ * phase alone let the worker return success with thousands of images still queued, silently
  * stopping background indexing until the app was reopened. A short grace absorbs that cold start.
  */
 internal fun bulkWindowSettled(
@@ -372,8 +388,9 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
                             .setRequiresStorageNotLow(true)
                             .build()
                     )
-                    // A transient charger/thermal wait must not grow into a 40-minute indexing stall.
-                .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+                    // A transient charger/thermal wait must not grow into a 40-minute indexing
+                    // stall.
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
             if (shadow) builder.addTag(TAG_SHADOW)
             return builder.build()
         }
@@ -392,7 +409,8 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
 /**
  * Moves every pinned file from a verified shadow pack into the live pack. Called only after
  * `shadow.isVerified(pack)`, so the previous working model is untouched while bytes download.
- * Marker writes are repaired from the already-verified hash. Returns whether the live pack verifies.
+ * Marker writes are repaired from the already-verified hash. Returns whether the live pack
+ * verifies.
  */
 internal fun promoteVerifiedPack(
     shadow: ModelPackManager,

@@ -184,7 +184,7 @@ class SmallRulesTest {
         val idx = IndexingFacts(48_210, 48_522, 312, true, false, 78, false, 6)
         assertEquals(
             "Search is ready." to
-                " ${SettingsCopy.count(48_210)} photos understood; ${SettingsCopy.count(312)} to go.",
+                " ${SettingsCopy.count(48_210)} photos understood; ${SettingsCopy.count(312)} left · on battery above 50%.",
             SettingsCopy.statusSentence(true, idx),
         )
         assertEquals("Photo understanding is off.", SettingsCopy.statusSentence(false, idx).first)

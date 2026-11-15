@@ -14,6 +14,19 @@ import androidx.navigation3.scene.SceneStrategyScope
 internal const val VIEWER_OVERLAY = "luma.viewer.overlay"
 internal const val MEMORIES_STORY_OVERLAY = "luma.memories.story.overlay"
 
+/** A child pushed above an overlay still gets ordinary page navigation (e.g. Viewer → Settings). */
+internal fun ownsOverlayTransition(initial: Scene<*>, target: Scene<*>): Boolean {
+    val fromOverlay = initial is OverlayScene<*>
+    val toOverlay = target is OverlayScene<*>
+    if (!fromOverlay && !toOverlay) return false
+    if (fromOverlay && toOverlay) return true
+    val overlay = if (fromOverlay) initial else target
+    val page = if (fromOverlay) target else initial
+    return page.previousEntries.none { previous ->
+        overlay.entries.any { it.contentKey == previous.contentKey }
+    }
+}
+
 /** Keeps the originating grid composed beneath the viewer for its return animation. */
 internal class ViewerSceneStrategy : SceneStrategy<NavKey> {
     override fun SceneStrategyScope<NavKey>.calculateScene(

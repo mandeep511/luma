@@ -200,6 +200,7 @@ class ModelPackMonitor(
                 // Search readiness is the semantic embedder; the optional object detector does
                 // not make the search pack resident by itself.
                 ModelCatalog.SearchPack.id to setOf("embedder.semantic"),
+                "search-accel" to setOf("embedder.semantic"),
                 "objects" to setOf("detector.object"),
                 ModelCatalog.PeoplePack.id to setOf("detector.face", "embedder.face"),
                 ModelCatalog.EditingPack.id to

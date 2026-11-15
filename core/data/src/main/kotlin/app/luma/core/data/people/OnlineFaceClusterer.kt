@@ -24,16 +24,21 @@ import kotlin.math.sqrt
  *   adapter at the bottom of this file is the single bridge to `FaceAnalysis`, Room rows and
  *   `NormBox`.
  *
- * Thresholds are constants so they can be tuned together on a real device with the shipped
- * embedder. They are heuristics, not a claim of measured photo quality:
- * - [Config.DEFAULT_MATCH_THRESHOLD] = 0.57 cosine. Measured against this library's buffalo_s
- *   vectors, 0.62 produced only singletons (the observed max pair similarity was 0.588) while 0.56
- *   over-merged. 0.57 keeps only strong pairs and still lets repeat people form clusters.
- *   Same-identity ArcFace/SFace-class vectors are commonly above this; different people are usually
- *   well below it. An observation below it always creates a new local cluster.
+ * Thresholds are constants measured against the **buffalo_l ArcFace R50** space (13 November 2026;
+ * the previous values were tuned on buffalo_s, whose product vectors were also produced by a broken
+ * landmark correspondence, so they carried no information):
+ * - [Config.DEFAULT_MATCH_THRESHOLD] = 0.45 cosine. On the library's 21 user-confirmed faces
+ *   (4 identities, 68 same pairs, 142 different-person pairs, 38 same-photo pairs) R50 gives
+ *   same p05/p50 0.468/0.659 and different p50/p95/max 0.069/0.184/0.210, with the hardest
+ *   same-photo pair at 0.42. 0.45 accepts 65/68 confirmed same pairs (95.6%), is 0.03 above the
+ *   observed impostor ceiling, and 0.26 above the cross-person p95. Raising it to 0.50 loses
+ *   another 4.4 points of genuine pairs for no measured precision gain. `docs/features/people.md`
+ *   records the full report and the (thin) label count. An observation below it always creates a
+ *   new local cluster.
  * - [Config.DEFAULT_AMBIGUITY_MARGIN] = 0.04. When the best and second-best eligible clusters are
  *   this close, the assignment is still made (people must appear somewhere) but flagged for the
- *   one-at-a-time review queue.
+ *   one-at-a-time review queue, and the match is **quarantined**: it does not update the chosen
+ *   cluster's centroid, exemplars or face set until the user resolves it.
  * - [Config.DEFAULT_AMBIGUITY_BAND] = 0.06. A best score this far *below* the match threshold is
  *   also flagged: it is a near-miss that a later, better vector could move. Such a face starts a new
  *   (not yet promotable) cluster; the flag enters the review queue only if that cluster later reaches
@@ -84,12 +89,16 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
         }
 
         companion object {
-            const val DEFAULT_MATCH_THRESHOLD: Float = 0.57f
+            const val DEFAULT_MATCH_THRESHOLD: Float = 0.45f
             const val DEFAULT_AMBIGUITY_MARGIN: Float = 0.04f
             const val DEFAULT_AMBIGUITY_BAND: Float = 0.06f
 
-            /** Strict nearest-exemplar rescue, separate from the centroid match threshold. */
-            const val STRONG_EXEMPLAR_THRESHOLD: Float = 0.66f
+            /**
+             * Strict nearest-exemplar rescue, separate from the centroid match threshold. 0.15 above
+             * the assignment threshold and 0.18 above the hardest observed impostor pair: a blurred
+             * centroid can reject a face the person's best crop still matches decisively.
+             */
+            const val STRONG_EXEMPLAR_THRESHOLD: Float = 0.60f
             const val MAX_EXEMPLARS_PER_CLUSTER: Int = 24
 
             /** Weight for a seed/observation whose quality is absent or non-positive. */
@@ -266,8 +275,17 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
                 val ambiguous =
                     (score - secondScore) < config.ambiguityMargin &&
                         secondScore >= config.matchThreshold - config.ambiguityBand
-                cluster.add(embedding, weight)
-                observation.faceId?.let(cluster.faceIds::add)
+                // Ambiguity quarantine: the assignment is recorded (the face still appears with
+                // its likely person and enters the one-at-a-time review queue), but the prototype
+                // is not reinforced until the user resolves it. Adding the vector here would let a
+                // face that is nearly equally close to two people move the winner's centroid and
+                // exemplars, which is exactly the contamination the review flag is meant to avoid.
+                // A newly created cluster is different: its founding vector is the only evidence it
+                // has, so it is added by createCluster() and the promoted cluster stays flagged.
+                if (!ambiguous) {
+                    cluster.add(embedding, weight)
+                    observation.faceId?.let(cluster.faceIds::add)
+                }
                 results[index] =
                     FaceAssignmentResult(
                         clusterKey = cluster.key,
@@ -734,6 +752,9 @@ object FaceClusterKeys {
     ): FaceAnalysis {
         val seeds =
             existingFaces.distinctBy { it.id }.mapNotNull { face ->
+                // Ambiguous rows are quarantined prototypes: they may be shown with a suggestion
+                // but must not seed (attract) a cluster until the user resolves them.
+                if (face.ambiguous) return@mapNotNull null
                 val key = face.clusterId ?: return@mapNotNull null
                 val embedding = face.embedding?.let { FaceEmbedding.ofInt8(it) } ?: return@mapNotNull null
                 ClusterSeed(
@@ -785,6 +806,8 @@ object FaceClusterKeys {
         if (batch.isEmpty()) return batch
         val seeds =
             existingFaces.distinctBy { it.id }.mapNotNull { face ->
+                // Same quarantine as forAnalysis: an unresolved face is not a prototype.
+                if (face.ambiguous) return@mapNotNull null
                 val key = face.clusterId ?: return@mapNotNull null
                 val embedding =
                     face.embedding?.let { FaceEmbedding.ofInt8(it) } ?: return@mapNotNull null

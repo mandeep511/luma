@@ -2,6 +2,10 @@ package app.luma.feature.all
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -495,6 +499,52 @@ class AllScreenTest {
         pipeline.releaseAll()
         rule.waitForIdle()
         assertEquals("thumbnail delivery must only redraw", before, total())
+    }
+
+    @Test
+    fun dateRailAccessibilityTargetDoesNotCoverThePhotoGrid() {
+        show()
+        val rail = rule.onNode(
+            SemanticsMatcher("date rail actions") { node ->
+                node.config.contains(SemanticsActions.CustomActions) &&
+                    node.config[SemanticsActions.CustomActions].any { it.label == "Choose a date" }
+            },
+            useUnmergedTree = true,
+        )
+        val bounds = rail.getUnclippedBoundsInRoot()
+        assertTrue("The rail must not occlude photo accessibility nodes: $bounds", bounds.width.value <= 48f)
+    }
+
+    @Test
+    fun viewerHoleRecomposesOnlyTheSourcePhoto() {
+        var bridge: AllFirstGrid? = null
+        val vm = show(firstGrid = { bridge = it })
+        pipeline.releaseAll()
+        rule.waitForIdle()
+        val source = requireNotNull(vm.window.peek(0)).id.value
+        val grid = requireNotNull(bridge)
+        try {
+            compositions.clear()
+            rule.runOnIdle { grid.setHidden(source) }
+            rule.waitForIdle()
+            assertEquals(
+                "opening a hole must only recompose its photo: $compositions",
+                1,
+                compositions.size,
+            )
+            compositions.clear()
+            rule.runOnIdle { grid.setHidden(null) }
+            rule.waitForIdle()
+            assertEquals(
+                "landing must only recompose the source photo: $compositions",
+                1,
+                compositions.size,
+            )
+        } finally {
+            // The warm-up bridge owns a periodic sampler. Dispose it before the test dispatcher
+            // drains its queue, otherwise advanceUntilIdle keeps advancing that timer forever.
+            rule.runOnUiThread { rule.activity.setContent {} }
+        }
     }
 
     @Test

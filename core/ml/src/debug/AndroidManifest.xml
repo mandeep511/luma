@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Dedicated debug native probe. LumaApplication skips its DI/runtime graph in this named process. -->
+        <service
+            android:name="app.luma.core.ml.service.EmbeddingProbeService"
+            android:exported="true"
+            android:process=":embedding_probe" />
+    </application>
+</manifest>

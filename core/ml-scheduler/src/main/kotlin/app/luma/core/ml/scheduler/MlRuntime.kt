@@ -93,8 +93,9 @@ public class MlRuntime(
         Conductor(scope, conductorDispatcher, clock, governor, costs, tracer, enabledLanes)
 
     /** Every registered executor, before the on-disk filter. */
-    private val executorsByNode: Map<String, BulkNodeExecutor> =
-        bulkExecutors.associateBy { it.node }
+    private val executorsByNode: Map<String, BulkNodeExecutor> = bulkExecutors.associateBy {
+        it.node
+    }
 
     /**
      * Only nodes whose model is actually on disk. A registered executor is not evidence that its
@@ -104,8 +105,8 @@ public class MlRuntime(
     private val declaredNodes: AnalysisDag = AnalysisDag.standard(executorsByNode.keys, versionOf)
 
     /**
-     * The live graph and the executors it enables. Replaced by [rebuildDag] when a pack is
-     * verified or removed while `:ml` stays alive; readers always see one consistent snapshot.
+     * The live graph and the executors it enables. Replaced by [rebuildDag] when a pack is verified
+     * or removed while `:ml` stays alive; readers always see one consistent snapshot.
      */
     private class DagState(
         val dag: AnalysisDag,
@@ -198,27 +199,32 @@ public class MlRuntime(
      *
      * @return true when the enabled node set changed.
      */
-    public suspend fun rebuildDag(): Boolean = withContext(control) {
-        val previous = dagState.nodes
-        dagState = buildDagState()
-        val next = dagState
-        syncBulkLoops()
-        conductor.post(
-            ConductorEvent.Exec {
-                for (n in next.dag.nodes.values) fairness.setWeight(StreamId(n.id), n.streamWeight)
+    public suspend fun rebuildDag(): Boolean =
+        withContext(control) {
+            val previous = dagState.nodes
+            dagState = buildDagState()
+            val next = dagState
+            syncBulkLoops()
+            conductor.post(
+                ConductorEvent.Exec {
+                    for (n in next.dag.nodes.values) fairness.setWeight(
+                        StreamId(n.id),
+                        n.streamWeight,
+                    )
+                }
+            )
+            dirty.value++
+            if (previous != next.nodes) {
+                wake.value++
+                true
+            } else {
+                false
             }
-        )
-        dirty.value++
-        if (previous != next.nodes) {
-            wake.value++
-            true
-        } else {
-            false
         }
-    }
 
     /** Starts a loop for every enabled node and stops loops whose node left the graph. */
-    private fun syncBulkLoops() {        // `start()` and `refreshModels()` can race (a pack finishing while the process starts):
+    private fun syncBulkLoops() { // `start()` and `refreshModels()` can race (a pack finishing
+        // while the process starts):
         // serialize so a node never ends up with two loops.
         synchronized(bulkLoops) {
             val wanted = dagState.nodes
@@ -463,27 +469,28 @@ public class MlRuntime(
      * disk level is re-read first, so a `.part` or a missing marker still reads
      * [ResidencyLevel.Absent] and nothing is re-armed.
      *
-     * Only [SkipReasons.MODEL_ABSENT] rows are touched. Intentional gates (`not_texty`,
-     * `no_faces`) and unreadable assets keep their reason forever.
+     * Only [SkipReasons.MODEL_ABSENT] rows are touched. Intentional gates (`not_texty`, `no_faces`)
+     * and unreadable assets keep their reason forever.
      *
      * @return how many rows returned to Queued.
      */
-    public suspend fun rearmSkippedWork(): Int = withContext(control) {
-        var requeued = 0
-        val reasons = setOf(SkipReasons.MODEL_ABSENT)
-        for (node in bulk.keys) {
-            val model = dag.node(node).model
-            if (model != null) {
-                residency.refreshDisk(model)
-                if (residency.levelOf(model).ordinal < ResidencyLevel.OnDisk.ordinal) continue
+    public suspend fun rearmSkippedWork(): Int =
+        withContext(control) {
+            var requeued = 0
+            val reasons = setOf(SkipReasons.MODEL_ABSENT)
+            for (node in bulk.keys) {
+                val model = dag.node(node).model
+                if (model != null) {
+                    residency.refreshDisk(model)
+                    if (residency.levelOf(model).ordinal < ResidencyLevel.OnDisk.ordinal) continue
+                }
+                requeued += ledger.requeueSkipped(node, reasons)
             }
-            requeued += ledger.requeueSkipped(node, reasons)
+            // Also republish: the model's presence changed even when no row needed re-arming.
+            dirty.value++
+            if (requeued > 0) wake.value++
+            requeued
         }
-        // Also republish: the model's presence changed even when no row needed re-arming.
-        dirty.value++
-        if (requeued > 0) wake.value++
-        requeued
-    }
 
     // ---------------------------------------------------------------- jobs
 
@@ -501,6 +508,7 @@ public class MlRuntime(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
+            MlLog.error("task failed kind=${task.javaClass.simpleName} cause=${t.javaClass.simpleName}", t)
             MlResult.Failed(MlError(MlError.Code.Internal, t.message))
         }
 
@@ -632,6 +640,7 @@ public class MlRuntime(
                 loadLocks
                     .getOrPut(model) { Mutex() }
                     .withLock {
+                        var lastNoRoomTarget: ResidencyLevel? = null
                         while (true) {
                             val seen = residency.changed.value
                             val cur = residency.levelOf(model)
@@ -669,12 +678,18 @@ public class MlRuntime(
                                         residencyHost(model, cur)
                                     }
                                     residency.commitUp(model, next)
+                                    MlLog.info("model load committed model=${model.value} level=$next class=${job.effectiveClass}")
+                                    dirty.value++
                                 }
                                 Reservation.Absent -> {
                                     lease.close()
                                     return null
                                 }
                                 is Reservation.NoRoom -> {
+                                    if (lastNoRoomTarget != next) {
+                                        lastNoRoomTarget = next
+                                        MlLog.info("model load blocked reason=NoRoom model=${model.value} target=$next class=${job.effectiveClass} hinted=${job.hinted}")
+                                    }
                                     if (job.hinted) {
                                         // A hint never forces a load over budget.
                                         lease.close()
@@ -711,71 +726,95 @@ public class MlRuntime(
         val lane = def.model?.let { residency.descriptor(it)?.lane } ?: Lane.CpuLittle
         MlLog.info("bulk loop start $node lane=$lane")
         var lastIdleLog = 0L
+        // Stage-trace windows (no-op unless CpuStages.enabled): items/min and per-batch overhead.
+        var windowStart = -1L
+        var windowItems = 0
         while (currentCoroutineContext().isActive) {
             try {
-            val seen = wake.value
-            if (!consentAllows(node)) {
-                wake.first { it != seen }
-                continue
-            }
-            val batch = onConductor {
-                val now = clock.nanos()
-                val m = governor.mode(now)
-                val cap =
-                    if (m == GovernorMode.Gesture || m == GovernorMode.Animating)
-                        governor.quantumCapNanos(GovernorMode.Still)
-                    else governor.laneCapNanos(lane, m, now)
-                governor.bulkBatch(stream, cap) { exec.predictedNanos(it) }
-            }
-            val now = wall.millis()
-            val items = ledger.claim(node, batch, now + LedgerPolicy.LEASE_MILLIS, now)
-            def.model?.let { residency.setBulkInterest(it, items.size) }
-            if (items.isEmpty()) {
-                val nowMs = wall.millis()
-                if (nowMs - lastIdleLog >= 30_000) {
-                    lastIdleLog = nowMs
-                    MlLog.info(
-                        "bulk idle $node batch=$batch consent=${consentAllows(node)} " +
-                            "pending=${ledger.pendingCount(node)}",
-                    )
+                val seen = wake.value
+                if (!consentAllows(node)) {
+                    wake.first { it != seen }
+                    continue
                 }
-                awaitWorkOrLeaseExpiry(seen)
-                continue
-            }
-            val cls = if (items[0].rank < 0) JobClass.C1 else JobClass.C3
-            val job = newJob(cls, Long.MAX_VALUE, null, stream)
-            val outcomes: List<BulkOutcome> =
-                try {
-                    coroutineScope {
-                        job.coroutine = currentCoroutineContext()[Job]
-                        bulkJobs[node] = currentCoroutineContext()[Job]!!
-                        try {
-                            if (!consentAllows(node)) throw CheckpointRequested()
-                            exec.run(ScopeImpl(job), items)
-                        } finally {
-                            bulkJobs.remove(node)
+                val batch = onConductor {
+                    val now = clock.nanos()
+                    val cap = governor.bulkBatchCapNanos(lane, governor.mode(now), now)
+                    governor.bulkBatch(stream, cap) { exec.predictedNanos(it) }
+                }
+                val now = wall.millis()
+                val claimStart = System.nanoTime()
+                val items = ledger.claim(node, batch, now + LedgerPolicy.LEASE_MILLIS, now)
+                CpuStages.record("bulk.$node.claim", System.nanoTime() - claimStart)
+                def.model?.let { residency.setBulkInterest(it, items.size) }
+                if (items.isEmpty()) {
+                    val nowMs = wall.millis()
+                    if (nowMs - lastIdleLog >= 30_000) {
+                        lastIdleLog = nowMs
+                        MlLog.info(
+                            "bulk idle $node batch=$batch consent=${consentAllows(node)} " +
+                                "pending=${ledger.pendingCount(node)}"
+                        )
+                    }
+                    awaitWorkOrLeaseExpiry(seen)
+                    continue
+                }
+                val cls = if (items[0].rank < 0) JobClass.C1 else JobClass.C3
+                val job = newJob(cls, Long.MAX_VALUE, null, stream)
+                val runStart = System.nanoTime()
+                val outcomes: List<BulkOutcome> =
+                    try {
+                        coroutineScope {
+                            job.coroutine = currentCoroutineContext()[Job]
+                            bulkJobs[node] = currentCoroutineContext()[Job]!!
+                            try {
+                                if (!consentAllows(node)) throw CheckpointRequested()
+                                exec.run(ScopeImpl(job), items)
+                            } finally {
+                                bulkJobs.remove(node)
+                            }
+                        }
+                    } catch (e: CheckpointRequested) {
+                        withContext(NonCancellable) {
+                            for (it in items) ledger.release(it.fp, node)
+                        }
+                        // Let the C0 load take the memory before trying again.
+                        delay(CHECKPOINT_BACKOFF_MILLIS)
+                        continue
+                    } catch (e: CancellationException) {
+                        withContext(NonCancellable) {
+                            for (it in items) ledger.release(it.fp, node)
+                        }
+                        if (currentCoroutineContext().isActive) continue
+                        throw e
+                    } catch (t: Throwable) {
+                        items.map {
+                            BulkOutcome.Fail(it.fp, crashAttributed = false, message = t.message)
                         }
                     }
-                } catch (e: CheckpointRequested) {
-                    withContext(NonCancellable) { for (it in items) ledger.release(it.fp, node) }
-                    // Let the C0 load take the memory before trying again.
-                    delay(CHECKPOINT_BACKOFF_MILLIS)
+                CpuStages.record("bulk.$node.run", System.nanoTime() - runStart)
+                if (!consentAllows(node)) {
+                    for (item in items) ledger.release(item.fp, node)
                     continue
-                } catch (e: CancellationException) {
-                    withContext(NonCancellable) { for (it in items) ledger.release(it.fp, node) }
-                    if (currentCoroutineContext().isActive) continue
-                    throw e
-                } catch (t: Throwable) {
-                    items.map {
-                        BulkOutcome.Fail(it.fp, crashAttributed = false, message = t.message)
+                }
+                val commitStart = System.nanoTime()
+                commit(node, items, outcomes)
+                CpuStages.record("bulk.$node.commit", System.nanoTime() - commitStart)
+                dirty.value++
+                if (CpuStages.enabled) {
+                    if (windowStart < 0) windowStart = wall.millis()
+                    windowItems += items.size
+                    val nowMs = wall.millis()
+                    val elapsed = nowMs - windowStart
+                    if (elapsed >= PERF_WINDOW_MILLIS) {
+                        val perMin = if (elapsed > 0) windowItems * 60_000L / elapsed else 0L
+                        CpuStages.logSummary(
+                            "bulk node=$node items=$windowItems windowMs=$elapsed " +
+                                "perMin=$perMin batch=$batch"
+                        )
+                        windowStart = nowMs
+                        windowItems = 0
                     }
                 }
-            if (!consentAllows(node)) {
-                for (item in items) ledger.release(item.fp, node)
-                continue
-            }
-            commit(node, items, outcomes)
-            dirty.value++
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
@@ -934,9 +973,7 @@ public class MlRuntime(
                     val c = ledger.coverage(node.id)
                     val model =
                         node.model?.let { id ->
-                            if (
-                                residency.levelOf(id).ordinal >= ResidencyLevel.OnDisk.ordinal
-                            )
+                            if (residency.levelOf(id).ordinal >= ResidencyLevel.OnDisk.ordinal)
                                 ModelPresence.OnDisk
                             else ModelPresence.Missing
                         } ?: ModelPresence.Unknown
@@ -947,8 +984,7 @@ public class MlRuntime(
                         failed = c.failed,
                         skipped = c.skipped,
                         pending = c.pending,
-                        skippedForMissingModel =
-                            c.skippedByReason[SkipReasons.MODEL_ABSENT] ?: 0,
+                        skippedForMissingModel = c.skippedByReason[SkipReasons.MODEL_ABSENT] ?: 0,
                         model = model,
                         supported = true,
                     )
@@ -1003,6 +1039,9 @@ public class MlRuntime(
                 bulkDutyCycle = snap.duty,
                 firstIndexDone = prefs.firstIndexDone,
                 finishingNow = snap.finishing,
+                onlyWhileCharging = governor.policy.onlyWhileCharging,
+                batteryThresholdPercent = governor.policy.batteryThresholdPercent,
+                understandingEnabled = governor.policy.understandingEnabled,
             )
         if (stateFlow.value != next) stateFlow.value = next
     }
@@ -1113,6 +1152,9 @@ public class MlRuntime(
         const val VIEWPORT_RANK_OFFSET = 1_000_000
         const val FINGERPRINT_BATCH = 16
         const val CHECKPOINT_BACKOFF_MILLIS = 50L
+
+        /** How often a bulk stream prints its stage window; long enough to be a rate, not a sample. */
+        const val PERF_WINDOW_MILLIS = 30_000L
     }
 }
 

@@ -1,7 +1,7 @@
 package app.luma.core.ml.models.backend
 
+import app.luma.core.ml.TestFs
 import java.io.File
-import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -100,8 +100,7 @@ class TfliteMetadataTest {
         TfliteMetadata.read(write(name, encode(spec)))
 
     private fun write(name: String, bytes: ByteArray): File {
-        val dir = Files.createTempDirectory("tflite-meta").toFile()
-        dir.deleteOnExit()
+        val dir = TestFs.dir("tflite-meta")
         val file = File(dir, name)
         file.writeBytes(bytes)
         return file

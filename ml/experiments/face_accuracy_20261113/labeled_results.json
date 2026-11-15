@@ -1,0 +1,254 @@
+{
+  "detector_sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+  "sample_source_base": "https://raw.githubusercontent.com/ageitgey/face_recognition/master/tests/test_images/",
+  "label_source": "https://github.com/ageitgey/face_recognition/blob/master/tests/test_face_recognition.py",
+  "images": {
+    "obama.jpg": {
+      "label": "obama",
+      "sha256": "0930e3aa8cae5920329c0c8cbc6a2ab70f47b0e67b432875beaa95cbf7e741f6",
+      "source_shape": [
+        910,
+        1137
+      ],
+      "detected": 1,
+      "selected_box_xywh": [
+        373.63,
+        94.25,
+        231.66,
+        321.39
+      ]
+    },
+    "obama2.jpg": {
+      "label": "obama",
+      "sha256": "a7efcc907375274796f39646510704aa86672d59f6d5469d69af3c85590976a6",
+      "source_shape": [
+        626,
+        1200
+      ],
+      "detected": 1,
+      "selected_box_xywh": [
+        195.31,
+        224.0,
+        275.52,
+        390.25
+      ]
+    },
+    "obama3.jpg": {
+      "label": "obama",
+      "sha256": "76ac6bf97c36dc2da0ad16a537d6a5ac1b10f48d49aac29a0cca9a17cdbc3ca3",
+      "source_shape": [
+        1434,
+        2333
+      ],
+      "detected": 1,
+      "selected_box_xywh": [
+        355.29,
+        143.39,
+        144.91,
+        192.34
+      ]
+    },
+    "biden.jpg": {
+      "label": "biden",
+      "sha256": "3c17508bb91554c637a2eabddfae790e5bb1caba93130814fc2ac50be9760c4c",
+      "source_shape": [
+        970,
+        2204
+      ],
+      "detected": 1,
+      "selected_box_xywh": [
+        253.07,
+        107.63,
+        160.53,
+        223.63
+      ]
+    },
+    "obama_partial_face2.jpg": {
+      "label": "obama",
+      "sha256": "9a812347f97633542b8cd9992de22def11b74f79d82056bc3ee830f13878e028",
+      "source_shape": [
+        551,
+        1137
+      ],
+      "detected": 1,
+      "selected_box_xywh": [
+        369.0,
+        82.83,
+        194.9,
+        328.21
+      ]
+    }
+  },
+  "models": {
+    "buffalo_s": {
+      "sha256": "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
+      "pairs": [
+        {
+          "a": "obama.jpg",
+          "b": "obama2.jpg",
+          "same_identity": true,
+          "cosine": 0.727615,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama.jpg",
+          "b": "obama3.jpg",
+          "same_identity": true,
+          "cosine": 0.721752,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama.jpg",
+          "b": "biden.jpg",
+          "same_identity": false,
+          "cosine": -0.009444,
+          "match_0.57": false,
+          "match_0.66": false
+        },
+        {
+          "a": "obama.jpg",
+          "b": "obama_partial_face2.jpg",
+          "same_identity": true,
+          "cosine": 0.899353,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama2.jpg",
+          "b": "obama3.jpg",
+          "same_identity": true,
+          "cosine": 0.675838,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama2.jpg",
+          "b": "biden.jpg",
+          "same_identity": false,
+          "cosine": 0.093554,
+          "match_0.57": false,
+          "match_0.66": false
+        },
+        {
+          "a": "obama2.jpg",
+          "b": "obama_partial_face2.jpg",
+          "same_identity": true,
+          "cosine": 0.679551,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama3.jpg",
+          "b": "biden.jpg",
+          "same_identity": false,
+          "cosine": 0.011165,
+          "match_0.57": false,
+          "match_0.66": false
+        },
+        {
+          "a": "obama3.jpg",
+          "b": "obama_partial_face2.jpg",
+          "same_identity": true,
+          "cosine": 0.675535,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "biden.jpg",
+          "b": "obama_partial_face2.jpg",
+          "same_identity": false,
+          "cosine": -0.011717,
+          "match_0.57": false,
+          "match_0.66": false
+        }
+      ]
+    },
+    "buffalo_l": {
+      "sha256": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+      "pairs": [
+        {
+          "a": "obama.jpg",
+          "b": "obama2.jpg",
+          "same_identity": true,
+          "cosine": 0.765116,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama.jpg",
+          "b": "obama3.jpg",
+          "same_identity": true,
+          "cosine": 0.772368,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama.jpg",
+          "b": "biden.jpg",
+          "same_identity": false,
+          "cosine": -0.059062,
+          "match_0.57": false,
+          "match_0.66": false
+        },
+        {
+          "a": "obama.jpg",
+          "b": "obama_partial_face2.jpg",
+          "same_identity": true,
+          "cosine": 0.935971,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama2.jpg",
+          "b": "obama3.jpg",
+          "same_identity": true,
+          "cosine": 0.738523,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama2.jpg",
+          "b": "biden.jpg",
+          "same_identity": false,
+          "cosine": -0.039798,
+          "match_0.57": false,
+          "match_0.66": false
+        },
+        {
+          "a": "obama2.jpg",
+          "b": "obama_partial_face2.jpg",
+          "same_identity": true,
+          "cosine": 0.743499,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "obama3.jpg",
+          "b": "biden.jpg",
+          "same_identity": false,
+          "cosine": -0.030445,
+          "match_0.57": false,
+          "match_0.66": false
+        },
+        {
+          "a": "obama3.jpg",
+          "b": "obama_partial_face2.jpg",
+          "same_identity": true,
+          "cosine": 0.734826,
+          "match_0.57": true,
+          "match_0.66": true
+        },
+        {
+          "a": "biden.jpg",
+          "b": "obama_partial_face2.jpg",
+          "same_identity": false,
+          "cosine": -0.074996,
+          "match_0.57": false,
+          "match_0.66": false
+        }
+      ]
+    }
+  }
+}

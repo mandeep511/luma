@@ -29,6 +29,10 @@ interface ModelSlot {
 
 /** embedder.semantic: EmbeddingGemma 2 text + vision, one shared 768-D space (Matryoshka). */
 interface EmbeddingModel : ModelSlot {
+    /** First image may also qualify the accelerator; its cold cost is not steady-state inference. */
+    val imageCalibrationPending: Boolean
+        get() = false
+
     /** Unnormalized full-width embedding of [text] (prefix already applied by the caller). */
     fun embedText(text: String): FloatArray
 

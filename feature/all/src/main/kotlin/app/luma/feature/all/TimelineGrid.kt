@@ -174,13 +174,16 @@ private fun MediaCell(
     hiddenMediaId: State<Long?>?,
 ) {
     GridProbe.onCellComposed?.invoke(ordinal)
-    // Subscribe this cell to the hole state: the tile node disables auto-invalidation, so a cell
-    // must recompose when the hole opens or clears for its tile to redraw.
-    val hiddenId = hiddenMediaId?.value
     val item = actions.window.item(ordinal)
     val binding = remember { CellBinding(actions) }
     binding.item = item
     val id = item?.id?.value ?: 0L
+    // Observe this cell's answer, not the shared id: opening a hole must not recompose every
+    // visible cell. The changed cell still updates its draw node explicitly (no auto-invalidation).
+    val isHidden by
+        remember(id, hiddenMediaId) {
+            derivedStateOf { id != 0L && hiddenMediaId?.value == id }
+        }
     val selection = actions.selection
     val selected by remember(id) { derivedStateOf { id != 0L && selection.isSelected(id) } }
     val tileSelection =
@@ -211,7 +214,7 @@ private fun MediaCell(
             cellPx >= with(LocalDensity.current) { EXPAND_MIN_CELL.toPx() }
     // One lambda per item binding and hole value, so a hole change makes the tile node redraw. The
     // node disables auto-invalidation; the value in the key is the explicit edge.
-    val hidden = remember(id, hiddenId) { { id != 0L && hiddenId == id } }
+    val hidden = remember(id, isHidden) { { isHidden } }
     Box(Modifier.fillMaxWidth()) {
         LumaMediaTile(
             painter = binding.painter,

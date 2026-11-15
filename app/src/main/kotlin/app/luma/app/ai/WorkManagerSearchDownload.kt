@@ -29,9 +29,20 @@ class WorkManagerSearchDownload(
         get() = workManager ?: WorkManager.getInstance(appContext)
 
     override suspend fun ensureQueued(allowMobileData: Boolean) {
-        val verified = withContext(Dispatchers.IO) { models.isVerified(ModelCatalog.SearchPack) }
-        if (verified) return
-        ensure(ModelCatalog.SearchPack.id, allowMobileData, replace = false, shadow = false)
+        val portableVerified =
+            withContext(Dispatchers.IO) { models.isVerified(ModelCatalog.SearchPack) }
+        if (!portableVerified) {
+            ensure(ModelCatalog.SearchPack.id, allowMobileData, replace = false, shadow = false)
+            return
+        }
+        // The TPU bundle is an optional optimization, never a readiness gate. Download it only
+        // over unmetered data after the portable pack is usable, so a 513-559 MB failure cannot
+        // block search/indexing on the device it would accelerate.
+        val accelerator = ModelCatalog.SemanticAcceleratorPack ?: return
+        val acceleratorVerified = withContext(Dispatchers.IO) { models.isVerified(accelerator) }
+        if (!acceleratorVerified) {
+            ensure(accelerator.id, allowMetered = false, replace = false, shadow = false)
+        }
     }
 
     override suspend fun cancel() = cancel(ModelCatalog.SearchPack.id)

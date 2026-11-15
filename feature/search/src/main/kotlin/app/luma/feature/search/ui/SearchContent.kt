@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -255,6 +256,7 @@ internal fun SearchContent(
                 surface = surface,
                 modifier =
                     Modifier.padding(top = 4.dp)
+                        .onFocusChanged { if (it.hasFocus) controller.onSearchFocus() }
                         .onGloballyPositioned {
                             val p = it.positionInWindow()
                             geometry.fieldLeft = p.x

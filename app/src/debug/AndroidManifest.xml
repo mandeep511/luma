@@ -15,6 +15,9 @@
                 <action android:name="app.luma.debug.INDEX_PLAN" />
                 <action android:name="app.luma.debug.RESET_PACK" />
                 <action android:name="app.luma.debug.SEARCH_PROBE" />
+                <action android:name="app.luma.debug.SEARCH_TIMING" />
+                <action android:name="app.luma.debug.ML_STATE" />
+                <action android:name="app.luma.debug.CALIBRATE_FACES" />
             </intent-filter>
         </receiver>
     </application>

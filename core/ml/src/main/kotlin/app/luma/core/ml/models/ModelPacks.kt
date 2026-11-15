@@ -74,6 +74,9 @@ object ModelCatalog {
             bytes = 387_710_976,
         )
 
+    /** Optional official TPU bundle for this exact SoC; portable weights remain for recovery. */
+    val SemanticAccelerator: PackFile? = SemanticAccelerators.current()
+
     val FaceDetector =
         PackFile.hf(
             repo = "opencv/face_detection_yunet",
@@ -83,14 +86,27 @@ object ModelCatalog {
             bytes = 232_589,
         )
 
-    /** InsightFace buffalo_s recognition (MobileFaceNet ArcFace, 512-D). Non-commercial weights. */
+    /**
+     * InsightFace buffalo_l recognition: ArcFace R50 @ WebFace600K, 512-D, 112x112 RGB.
+     *
+     * Same mirror and export layout as the previous buffalo_s pack (`immich-app/buffalo_s`,
+     * `recognition/model.onnx`), so this is a drop-in model swap: identical preprocessing, output
+     * width and ONNX Runtime path. Revision and hash were read from the mirror's LFS tree and the
+     * downloaded bytes were hashed locally on 13 November 2026. Weights are **non-commercial
+     * research only** (InsightFace model-zoo terms); see `docs/features/model-packs.md`.
+     *
+     * The 174 MB download is the visible cost of the upgrade. The previous pin (`buffalo_s`,
+     * 13,616,099 bytes, sha256 `9cc6e4a7…`) is recorded in the model-pack doc for a one-line
+     * rollback; it is not shipped alongside because two 512-D embedding spaces must never be mixed
+     * in one distance computation.
+     */
     val FaceEmbedder =
         PackFile(
-            name = "arcface_buffalo_s.onnx",
+            name = "w600k_r50.onnx",
             url =
-                "https://huggingface.co/immich-app/buffalo_s/resolve/0ff1751885575e62e084dff70549ce24a11fa5dc/recognition/model.onnx",
-            sha256 = "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
-            bytes = 13_616_099,
+                "https://huggingface.co/immich-app/buffalo_l/resolve/d09715916a0778919a770c343533641e250b8699/recognition/model.onnx",
+            sha256 = "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+            bytes = 174_383_860,
         )
 
     private const val EDGETAM_REPO = "onnx-community/EdgeTAM-ONNX"
@@ -194,6 +210,11 @@ object ModelCatalog {
             "Apache-2.0 (PP-OCRv6 Small)",
         )
 
+    /**
+     * Required portable pack. The optional exact-SoC AOT bundle is a separate pack so a 513-559 MB
+     * accelerator download can never make `isVerified(SearchPack)` false and block understanding,
+     * search or indexing on the device it is only meant to accelerate.
+     */
     val SearchPack =
         ModelPack(
             "search",
@@ -201,12 +222,23 @@ object ModelCatalog {
             listOf(Semantic),
             "Apache-2.0 (Gemma 2 embedding)",
         )
+
+    /** Optional official TPU bundle; downloaded after the portable pack, never a readiness gate. */
+    val SemanticAcceleratorPack: ModelPack? =
+        SemanticAccelerator?.let {
+            ModelPack(
+                "search-accel",
+                "accelerated search pack",
+                listOf(it),
+                "Apache-2.0 (Gemma 2 embedding, official SoC build)",
+            )
+        }
     val PeoplePack =
         ModelPack(
             "people",
             "people pack",
             listOf(FaceDetector, FaceEmbedder),
-            "MIT (YuNet); InsightFace non-commercial",
+            "MIT (YuNet); InsightFace buffalo_l non-commercial (research only)",
         )
     val EditingPack =
         ModelPack(
@@ -224,7 +256,14 @@ object ModelCatalog {
         )
 
     val packs: List<ModelPack> =
-        listOf(SearchPack, RfDetrPins.pack, PeoplePack, EditingPack, TextPack)
+        listOfNotNull(
+            SearchPack,
+            SemanticAcceleratorPack,
+            RfDetrPins.pack,
+            PeoplePack,
+            EditingPack,
+            TextPack,
+        )
 
     fun packOf(file: PackFile): ModelPack = packs.first { file in it.files }
 }

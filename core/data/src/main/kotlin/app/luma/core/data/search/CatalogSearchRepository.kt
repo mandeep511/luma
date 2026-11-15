@@ -27,6 +27,7 @@ import app.luma.core.model.SearchResult
 import app.luma.core.model.SearchScope
 import app.luma.core.model.SearchSpaceCoverage
 import app.luma.core.model.SearchSuggestion
+import app.luma.core.model.SearchUnavailable
 import app.luma.core.model.SuggestionKind
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
@@ -135,16 +136,28 @@ class CatalogSearchRepository(
             return@flow
         }
         val semanticStarted = System.nanoTime()
-        val (semantic, unavailable) = engine.semanticHits(plan, coarse = false)
-        Log.i(
-            "LumaSearch",
-            "semantic q=\"${query.text}\" hits=${semantic.size} unavailable=$unavailable " +
-                "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
-        )
-        val final = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
-        pace(coarseAt)
-        lastFinal = LastFinal(query, sync.version.value.lastMutation, final)
-        emit(SearchResult(query, SearchPhase.Final, final, coverage, partial, unavailable))
+        var emittedAt = coarseAt
+        engine.semanticUpdates(plan).collect { (semantic, unavailable) ->
+            val preparing = unavailable == SearchUnavailable.Preparing
+            Log.i(
+                "LumaSearch",
+                "semantic hits=${semantic.size} unavailable=$unavailable " +
+                    "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
+            )
+            val refined = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
+            pace(emittedAt)
+            if (!preparing)
+                lastFinal = LastFinal(query, sync.version.value.lastMutation, refined)
+            emit(SearchResult(
+                query,
+                if (preparing) SearchPhase.Refined else SearchPhase.Final,
+                refined,
+                coverage,
+                partial,
+                unavailable,
+            ))
+            emittedAt = clock.now()
+        }
     }
         .flowOn(io)
 

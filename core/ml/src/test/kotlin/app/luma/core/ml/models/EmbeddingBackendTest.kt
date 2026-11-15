@@ -1,5 +1,7 @@
 package app.luma.core.ml.models
 
+import app.luma.core.ml.AllQualified
+import app.luma.core.ml.TestFs
 import app.luma.core.ml.api.ResidencyLevel
 import com.google.ai.edge.litertlm.Backend as LmBackend
 import com.google.ai.edge.litertlm.BackendType
@@ -7,9 +9,8 @@ import com.google.ai.edge.litertlm.EmbeddingEngineConfig
 import com.google.ai.edge.litertlm.InputData
 import com.google.ai.edge.litertlm.NpuBrand
 import java.io.File
-import java.io.RandomAccessFile
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -31,14 +32,72 @@ class EmbeddingBackendTest {
         requested: EmbeddingBackend = EmbeddingBackend.Auto,
         declared: ModelBackends?,
         device: DeviceProfile = profile(),
+        qualifications: EmbeddingQualificationStore = AllQualified,
     ) =
         EmbeddingBackendResolver(
             requested = { requested },
             device = device,
             probe = LmModelProbe { declared },
             runtimeNpuProbe = null,
+            qualifications = qualifications,
             log = {},
         )
+
+    @Test
+    fun autoWithoutPersistedQualificationStaysCpu() {
+        val plan =
+            resolver(
+                    declared =
+                        ModelBackends(
+                            text = setOf(BackendType.CPU, BackendType.GPU),
+                            vision = setOf(BackendType.CPU, BackendType.GPU),
+                        ),
+                    qualifications = EmbeddingQualificationStore.None,
+                )
+                .resolve(model)
+
+        assertEquals(ResolvedBackend.Cpu, plan.text)
+        assertEquals(ResolvedBackend.Cpu, plan.vision)
+        assertTrue(plan.reason.contains("unqualified"))
+    }
+
+    @Test
+    fun autoUsesOnlyTheQualifiedModality() {
+        val visionOnly =
+            object : EmbeddingQualificationStore {
+                override fun isQualified(model: File, backend: ResolvedBackend, vision: Boolean) =
+                    vision
+
+                override fun recordPass(
+                    model: File,
+                    backend: ResolvedBackend,
+                    vision: Boolean,
+                    fullCosine: Double,
+                    storedCosine: Double,
+                ) = Unit
+
+                override fun recordFailure(
+                    model: File,
+                    backend: ResolvedBackend,
+                    vision: Boolean,
+                ) = Unit
+
+                override fun hasCurrentPass() = true
+            }
+        val plan =
+            resolver(
+                    declared =
+                        ModelBackends(
+                            text = setOf(BackendType.CPU, BackendType.GPU),
+                            vision = setOf(BackendType.CPU, BackendType.GPU),
+                        ),
+                    qualifications = visionOnly,
+                )
+                .resolve(model)
+
+        assertEquals(ResolvedBackend.Cpu, plan.text)
+        assertEquals(ResolvedBackend.Gpu, plan.vision)
+    }
 
     @Test
     fun autoUsesGpuTextAndKeepsThePinnedModelsCpuOnlyVision() {
@@ -75,6 +134,7 @@ class EmbeddingBackendTest {
 
         assertEquals(ResolvedBackend.Gpu, plan.vision)
         assertEquals(ResolvedBackend.Gpu, plan.text)
+        assertTrue(plan.supportsSelectedBackends)
     }
 
     @Test
@@ -88,7 +148,7 @@ class EmbeddingBackendTest {
                             vision = setOf(BackendType.CPU, BackendType.GPU),
                             visionEncoder = setOf(BackendType.CPU, BackendType.GPU),
                             visionAdapter = setOf(BackendType.CPU),
-                        )
+                        ),
                 )
                 .resolve(model)
 
@@ -97,7 +157,7 @@ class EmbeddingBackendTest {
 
     @Test
     fun autoPrefersNpuWhenModelRuntimeAndDispatchLibraryAgree() {
-        val dir = Files.createTempDirectory("npu-libs").toFile()
+        val dir = TestFs.dir("npu-libs")
         File(dir, "libLiteRtDispatch_GoogleTensor.so").writeBytes(byteArrayOf(0))
 
         val plan =
@@ -117,6 +177,7 @@ class EmbeddingBackendTest {
                                     BackendType.NPU,
                                 ),
                             npuBrand = NpuBrand.GOOGLE_TENSOR,
+                            socName = "Tensor_G6",
                         ),
                     device = profile(nativeDir = dir.absolutePath),
                 )
@@ -124,6 +185,175 @@ class EmbeddingBackendTest {
 
         assertEquals(ResolvedBackend.Npu, plan.text)
         assertEquals(ResolvedBackend.Npu, plan.vision)
+    }
+
+    @Test
+    fun tensorG5BundleCannotRunOnTensorG6() {
+        val plan = npuPlan(modelSoc = "Tensor_G5")
+        assertEquals(ResolvedBackend.Gpu, plan.text)
+        assertEquals(ResolvedBackend.Gpu, plan.vision)
+        assertTrue(plan.reason.contains("SoC"))
+    }
+
+    @Test
+    fun tensorNpuRequiresAndroid16EvenWhenTheLibraryIsPresent() {
+        val plan = npuPlan(sdk = 35)
+        assertEquals(ResolvedBackend.Gpu, plan.text)
+        assertTrue(plan.reason.contains("API=35"))
+    }
+
+    @Test
+    fun tensorNpuRejectsAQualcommDispatchLibrary() {
+        val plan = npuPlan(dispatch = "libLiteRtDispatch_Qualcomm.so")
+        assertEquals(ResolvedBackend.Gpu, plan.text)
+        assertTrue(plan.reason.contains("dispatch", ignoreCase = true))
+    }
+
+    @Test
+    fun tensorNpuRejectsAnUnknownTargetSoc() {
+        val plan = npuPlan(modelSoc = null)
+        assertEquals(ResolvedBackend.Gpu, plan.text)
+    }
+
+    @Test
+    fun tensorNpuRequiresArm64() {
+        val plan = npuPlan(abi = "armeabi-v7a")
+        assertTrue(plan.isCpuOnly)
+        assertTrue(plan.reason.contains("ABI=armeabi-v7a"))
+    }
+
+    @Test
+    fun tensorBundleCannotRunOnAQualcommPhone() {
+        val plan = npuPlan(manufacturer = "Qualcomm", deviceSoc = "SM8750")
+        assertEquals(ResolvedBackend.Gpu, plan.text)
+        assertTrue(plan.reason.contains("vendor", ignoreCase = true))
+    }
+
+    @Test
+    fun equivalentTensorSocSpellingsAreAccepted() {
+        val plan = npuPlan(modelSoc = "Google_Tensor_G6", deviceSoc = "Tensor G6")
+        assertEquals(ResolvedBackend.Npu, plan.text)
+    }
+
+    @Test
+    fun changingTheRequestedBackendInvalidatesTheCachedPlan() {
+        var requested = EmbeddingBackend.Cpu
+        val backends =
+            EmbeddingBackendResolver(
+                requested = { requested },
+                device = profile(),
+                probe =
+                    LmModelProbe {
+                        ModelBackends(
+                            text = setOf(BackendType.CPU, BackendType.GPU),
+                            vision = setOf(BackendType.CPU, BackendType.GPU),
+                        )
+                    },
+                runtimeNpuProbe = null,
+                log = {},
+            )
+        assertTrue(backends.resolve(model).isCpuOnly)
+        requested = EmbeddingBackend.Gpu
+        assertEquals(ResolvedBackend.Gpu, backends.resolve(model).vision)
+    }
+
+    @Test
+    fun unavailableNpuOnlyBundleRequiresAPortableFileInsteadOfCpuExecution() {
+        val plan =
+            resolver(
+                    declared =
+                        ModelBackends(
+                            text = setOf(BackendType.NPU),
+                            vision = setOf(BackendType.NPU),
+                            npuBrand = NpuBrand.GOOGLE_TENSOR,
+                            socName = "Tensor_G6",
+                        )
+                )
+                .resolve(model)
+
+        assertTrue(plan.isCpuOnly)
+        assertFalse(plan.supportsSelectedBackends)
+    }
+
+    @Test
+    fun npuFailureOnATargetedFileCannotClaimCpuCompatibility() {
+        val dir = TestFs.dir("npu-libs")
+        File(dir, "libLiteRtDispatch_GoogleTensor.so").writeBytes(byteArrayOf(0))
+        val backends =
+            resolver(
+                declared =
+                    ModelBackends(
+                        text = setOf(BackendType.NPU),
+                        vision = setOf(BackendType.NPU),
+                        npuBrand = NpuBrand.GOOGLE_TENSOR,
+                        socName = "Tensor_G6",
+                    ),
+                device = profile(nativeDir = dir.absolutePath),
+            )
+        assertTrue(backends.resolve(model).supportsSelectedBackends)
+        backends.noteFallback(IllegalStateException("NPU load failed"))
+        assertFalse(backends.plan.supportsSelectedBackends)
+    }
+
+    @Test
+    fun runtimeCanConfirmATargetSocMissingFromTheHeader() {
+        val dir = TestFs.dir("npu-libs")
+        File(dir, "libLiteRtDispatch_GoogleTensor.so").writeBytes(byteArrayOf(0))
+        val plan =
+            EmbeddingBackendResolver(
+                    requested = { EmbeddingBackend.Auto },
+                    device = profile(nativeDir = dir.absolutePath),
+                    probe =
+                        LmModelProbe {
+                            ModelBackends(
+                                text = setOf(BackendType.NPU),
+                                vision = setOf(BackendType.NPU),
+                            )
+                        },
+                    runtimeNpuProbe = {
+                        ModelBackends(
+                            text = setOf(BackendType.NPU),
+                            vision = setOf(BackendType.NPU),
+                            npuBrand = NpuBrand.GOOGLE_TENSOR,
+                            socName = "Tensor_G6",
+                        )
+                    },
+                    qualifications = AllQualified,
+                    log = {},
+                )
+                .resolve(model)
+        assertEquals(ResolvedBackend.Npu, plan.vision)
+        assertTrue(plan.supportsSelectedBackends)
+    }
+
+    private fun npuPlan(
+        modelSoc: String? = "Tensor_G6",
+        sdk: Int = 37,
+        manufacturer: String = "Google",
+        deviceSoc: String = "Tensor G6",
+        dispatch: String = "libLiteRtDispatch_GoogleTensor.so",
+        abi: String = "arm64-v8a",
+    ): BackendPlan {
+        val dir = TestFs.dir("npu-libs")
+        File(dir, dispatch).writeBytes(byteArrayOf(0))
+        return resolver(
+                declared =
+                    ModelBackends(
+                        text = setOf(BackendType.CPU, BackendType.GPU, BackendType.NPU),
+                        vision = setOf(BackendType.CPU, BackendType.GPU, BackendType.NPU),
+                        npuBrand = NpuBrand.GOOGLE_TENSOR,
+                        socName = modelSoc,
+                    ),
+                device =
+                    profile(
+                        abi = abi,
+                        sdk = sdk,
+                        manufacturer = manufacturer,
+                        soc = deviceSoc,
+                        nativeDir = dir.absolutePath,
+                    ),
+            )
+            .resolve(model)
     }
 
     @Test
@@ -174,6 +404,7 @@ class EmbeddingBackendTest {
                 .resolve(model)
         assertTrue(plan.isCpuOnly)
         assertTrue(plan.reason.contains("unreadable"))
+        assertFalse(plan.supportsSelectedBackends)
     }
 
     @Test
@@ -193,14 +424,14 @@ class EmbeddingBackendTest {
 
     @Test
     fun headerReaderRejectsANonLiteRTLmFile() {
-        val file = Files.createTempFile("not-a-model", ".litertlm").toFile()
+        val file = TestFs.file("not-a-model", ".litertlm")
         file.writeText("this is not a model")
         assertNull(LiteRtLmHeader.read(file))
     }
 
     @Test
     fun gpuInitFailureReopensOnCpuAndKeepsEmbedding() {
-        val packs = verifiedSemanticPack()
+        val fixture = verifiedSemanticPack()
         val engines = FakeEngines(failGpuInit = true)
         val backends =
             resolver(
@@ -210,7 +441,14 @@ class EmbeddingBackendTest {
                         vision = setOf(BackendType.CPU, BackendType.GPU),
                     )
             )
-        val slot = EmbeddingGemmaSlot(packs, backends, engines)
+        val slot =
+            EmbeddingGemmaSlot(
+                fixture.packs,
+                backends,
+                engines,
+                acceleratorArtifact = null,
+                portableArtifact = fixture.portable,
+            )
 
         slot.stepUp(ResidencyLevel.OnDisk)
         slot.stepUp(ResidencyLevel.Mapped)
@@ -225,7 +463,7 @@ class EmbeddingBackendTest {
 
     @Test
     fun gpuInvokeFailureDegradesToCpuAndRetriesTheImage() {
-        val packs = verifiedSemanticPack()
+        val fixture = verifiedSemanticPack()
         val engines = FakeEngines(failFirstGpuInvoke = true)
         val backends =
             resolver(
@@ -235,7 +473,14 @@ class EmbeddingBackendTest {
                         vision = setOf(BackendType.CPU, BackendType.GPU),
                     )
             )
-        val slot = EmbeddingGemmaSlot(packs, backends, engines)
+        val slot =
+            EmbeddingGemmaSlot(
+                fixture.packs,
+                backends,
+                engines,
+                acceleratorArtifact = null,
+                portableArtifact = fixture.portable,
+            )
 
         slot.stepUp(ResidencyLevel.OnDisk)
         slot.stepUp(ResidencyLevel.Mapped)
@@ -248,15 +493,18 @@ class EmbeddingBackendTest {
         assertTrue(backends.plan.isCpuOnly)
     }
 
-    private fun verifiedSemanticPack(): ModelPackManager {
-        val root = Files.createTempDirectory("models").toFile()
-        val manager = ModelPackManager(root)
-        val artifact = ModelCatalog.Semantic
-        val file = manager.fileFor(artifact)
-        file.parentFile!!.mkdirs()
-        RandomAccessFile(file, "rw").use { it.setLength(artifact.bytes) }
-        File(file.parentFile, artifact.name + ".ok").writeText(artifact.sha256)
-        return manager
+    private class SemanticFixture(val packs: ModelPackManager, val portable: PackFile)
+
+    /**
+     * A verified pack the size of a few kilobytes. The shipped artifact is 388 MB and `setLength`
+     * allocates it for real; tests only need `isVerified` to be true, never the weights.
+     */
+    private fun verifiedSemanticPack(): SemanticFixture {
+        val artifact = TestFs.artifact("embeddinggemma-fixture.litertlm")
+        val pack = ModelPack("test", "test pack", listOf(artifact.file), "MIT")
+        val manager = ModelPackManager(TestFs.dir("models"), listOf(pack)) { error("no download") }
+        TestFs.verify(manager, artifact)
+        return SemanticFixture(manager, artifact.file)
     }
 
     private class FakeEngines(
@@ -275,11 +523,7 @@ class EmbeddingBackendTest {
                 override fun initialize() = Unit
 
                 override fun computeEmbedding(inputs: List<InputData>): FloatArray {
-                    if (
-                        failFirstGpuInvoke &&
-                            !failedInvoke &&
-                            config.backend is LmBackend.GPU
-                    ) {
+                    if (failFirstGpuInvoke && !failedInvoke && config.backend is LmBackend.GPU) {
                         failedInvoke = true
                         throw IllegalStateException("GPU invoke failed")
                     }

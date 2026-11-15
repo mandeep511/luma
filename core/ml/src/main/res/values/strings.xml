@@ -1,25 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Photo understanding notification copy: docs/design/notifications.md section 5.1. -->
+<!-- Photo understanding notification copy: docs/design/notifications.md section 5.1.
+     Every body states the next real condition: the first pass on a charger, Only while charging,
+     the user's battery floor, a thermal/saver/storage wait, pause, or completion. Never a fixed
+     "continues while charging" promise. -->
 <resources>
     <string name="ml_channel_understanding">Photo understanding</string>
     <string name="ml_channel_understanding_description">Quiet progress while Gallery understands your photos, including when you leave the app.</string>
+
+    <!-- Titles -->
     <string name="ml_understanding_title">Understanding your photos</string>
-    <string name="ml_understanding_text_charging">%1$s of %2$s. Runs only while charging.</string>
-    <string name="ml_understanding_text_battery">%1$s of %2$s. Pauses below %3$d%% battery.</string>
-    <string name="ml_understanding_text_background">%1$s of %2$s · Continues while you\'re away.</string>
-    <string name="ml_understanding_preparing">Getting your photos ready.</string>
-    <string name="ml_understanding_public_text">In progress</string>
-    <string name="ml_action_pause">Pause</string>
-    <string name="ml_waiting_charger_title">Continues when charging</string>
-    <string name="ml_waiting_text">%1$s of %2$s done. Search already works for these.</string>
-    <string name="ml_thermal_title">Paused to keep your phone cool</string>
-    <string name="ml_thermal_text">%1$s of %2$s done. Continues on its own when it cools down.</string>
+    <string name="ml_finishing_now_title">Finishing now</string>
+    <string name="ml_waiting_charger_title">Waiting for a charger</string>
+    <string name="ml_waiting_battery_title">Waiting for battery</string>
+    <string name="ml_thermal_title">Cooling down</string>
+    <string name="ml_waiting_saver_title">Waiting for Battery Saver</string>
+    <string name="ml_waiting_space_title">Waiting for free space</string>
+    <string name="ml_waiting_in_use_title">Continuing when Gallery is idle</string>
     <string name="ml_paused_title">Photo understanding paused</string>
-    <string name="ml_paused_text">%1$s of %2$s done. Resume here or from Explore.</string>
+    <string name="ml_stopped_title">Finish now stopped</string>
     <string name="ml_finished_title">Your photos are ready to search</string>
-    <string name="ml_finished_text">%1$s photos understood, including people and text.</string>
+    <string name="ml_up_to_date_title">Up to date</string>
+    <string name="ml_off_title">Photo understanding is off</string>
+    <string name="ml_model_missing_title">Search model isn\'t on this phone</string>
+    <string name="ml_preparing_title">Getting your photos ready</string>
+
+    <!-- Running -->
+    <string name="ml_body_running_first_pass">%1$s of %2$s · First pass. Runs only while charging.</string>
+    <string name="ml_body_running_charging_only">%1$s of %2$s · Only while charging.</string>
+    <string name="ml_body_running_charging">%1$s of %2$s · Charging. Continues on battery above %3$s%%.</string>
+    <string name="ml_body_running_battery">%1$s of %2$s · On battery. Waits for a charger below %3$s%%.</string>
+    <string name="ml_body_running">%1$s of %2$s · Working in the background.</string>
+    <string name="ml_body_working">Working on your photos.</string>
+
+    <!-- Waiting -->
+    <string name="ml_body_waiting_first_pass">%1$s of %2$s done · The first pass needs a charger.</string>
+    <string name="ml_body_waiting_first_pass_no_count">The first pass needs a charger.</string>
+    <string name="ml_body_waiting_charger_only">%1$s of %2$s done · Waiting for a charger. Only while charging is on.</string>
+    <string name="ml_body_waiting_charger_only_no_count">Waiting for a charger. Only while charging is on.</string>
+    <string name="ml_body_waiting_charger">%1$s of %2$s done · Waiting for a charger.</string>
+    <string name="ml_body_waiting_charger_no_count">Waiting for a charger.</string>
+    <string name="ml_body_waiting_battery">%1$s of %2$s done · Waiting for %3$s%% battery. Now %4$s%%.</string>
+    <string name="ml_body_waiting_battery_unknown">%1$s of %2$s done · Waiting for %3$s%% battery.</string>
+    <string name="ml_body_waiting_battery_no_count">Waiting for %1$s%% battery.</string>
+    <string name="ml_body_waiting_thermal">%1$s of %2$s done · Waiting for the phone to cool down.</string>
+    <string name="ml_body_waiting_thermal_no_count">Waiting for the phone to cool down.</string>
+    <string name="ml_body_waiting_saver">%1$s of %2$s done · Waiting while Battery Saver is on.</string>
+    <string name="ml_body_waiting_saver_no_count">Waiting while Battery Saver is on.</string>
+    <string name="ml_body_waiting_storage">%1$s of %2$s done · Waiting for free space.</string>
+    <string name="ml_body_waiting_storage_no_count">Waiting for free space.</string>
+    <string name="ml_body_waiting_in_use">%1$s of %2$s done · Pausing while Gallery is in use.</string>
+    <string name="ml_body_waiting_in_use_no_count">Pausing while Gallery is in use.</string>
+
+    <!-- Paused / stopped / complete -->
+    <string name="ml_paused_text">%1$s of %2$s done. Resume in Settings.</string>
+    <string name="ml_paused_no_count">Paused. Resume in Settings.</string>
+    <string name="ml_body_stopped">%1$s of %2$s done · Finish now stopped for now. Background understanding continues under your power settings.</string>
+    <string name="ml_body_stopped_no_count">Finish now stopped for now. Background understanding continues under your power settings.</string>
+    <plurals name="ml_body_complete">
+        <item quantity="one">%1$s photo understood.</item>
+        <item quantity="other">%1$s photos understood.</item>
+    </plurals>
+    <string name="ml_body_idle">Nothing to do right now.</string>
+    <string name="ml_body_resolved">%1$s of %2$s photos understood. The rest have no search result.</string>
+
+    <!-- Off / model -->
+    <string name="ml_body_off">Turn on Understand my photos to start again. What is already understood stays searchable.</string>
+    <string name="ml_body_model_missing">It downloads on Wi-Fi, or when you allow mobile data. Dates, places and file names work now.</string>
+
+    <!-- Unchanged preparing line (also used by the initial foreground-service post). -->
+    <string name="ml_understanding_preparing">Getting your photos ready.</string>
+
+    <string name="ml_action_pause">Pause</string>
     <string name="ml_public_name">Photo understanding</string>
+    <string name="ml_public_text">In progress</string>
     <string name="ml_public_waiting">Waiting</string>
     <string name="ml_public_paused">Paused</string>
     <string name="ml_public_finished">Finished</string>
+    <string name="ml_public_off">Off</string>
 </resources>

@@ -63,8 +63,10 @@ private fun statusSentences(c: SettingsController): StateFlow<Pair<String, Strin
     combine(
             c.observe(SettingKeys.AiUnderstandEnabled),
             c.env.facts.indexing.sample(250.milliseconds),
-        ) { on, idx ->
-            SettingsCopy.statusSentence(on, idx)
+            c.observe(SettingKeys.AiChargingOnly),
+            c.observe(SettingKeys.AiBatteryFloor),
+        ) { on, idx, chargingOnly, floor ->
+            SettingsCopy.statusSentence(on, idx, chargingOnly, floor)
         }
         .stateIn(
             c.scope,
@@ -72,6 +74,8 @@ private fun statusSentences(c: SettingsController): StateFlow<Pair<String, Strin
             SettingsCopy.statusSentence(
                 c.observe(SettingKeys.AiUnderstandEnabled).value,
                 c.env.facts.indexing.value,
+                c.observe(SettingKeys.AiChargingOnly).value,
+                c.observe(SettingKeys.AiBatteryFloor).value,
             ),
         )
 
@@ -174,11 +178,21 @@ private fun StatusSentence(c: SettingsController) {
 private fun StatusLinks(c: SettingsController) {
     val changed by c.env.store.changed.collectAsState()
     val waiting by remember {
-        combine(c.env.facts.indexing, c.observe(SettingKeys.AiUnderstandEnabled)) { i, on ->
-            on && i.waitingForCharger && i.left > 0
+        combine(
+            c.env.facts.indexing,
+            c.observe(SettingKeys.AiUnderstandEnabled),
+            c.observe(SettingKeys.AiChargingOnly),
+        ) { i, on, only ->
+            on &&
+                i.left > 0 &&
+                (i.waitReason == app.luma.core.model.WaitReason.BatteryLow ||
+                    (i.waitReason == app.luma.core.model.WaitReason.Charger &&
+                        only &&
+                        i.firstPassDone))
         }
     }
         .collectAsState(false)
+    val chargingOnly by c.state(SettingKeys.AiChargingOnly)
     val nearLimit by remember {
         combine(c.env.facts.spentCents, c.observe(SettingKeys.GenMonthlyCap)) { spent, cap ->
             spent != null && cap != null && cap > 0 && spent * 10 >= cap * 8
@@ -193,7 +207,11 @@ private fun StatusLinks(c: SettingsController) {
                 { c.open("changed") },
             )
         }
-        if (waiting) LumaLinkButton("Change when it works", { c.openSetting("ai.battery_floor") })
+        if (waiting)
+            LumaLinkButton(
+                if (chargingOnly) "Change Only while charging" else "Change when it works",
+                { c.openSetting(if (chargingOnly) "ai.charging_only" else "ai.battery_floor") },
+            )
         if (nearLimit)
             LumaLinkButton("Close to your preview limit", { c.openSetting("gen.monthly_cap") })
     }

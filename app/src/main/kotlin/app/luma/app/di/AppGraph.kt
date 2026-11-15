@@ -24,6 +24,10 @@ interface AppGraph : ViewModelGraph {
     val indexingControl: app.luma.core.data.api.IndexingControl
     val indexingStatus: app.luma.core.data.api.IndexingStatusSource
     val peopleRepository: app.luma.core.data.api.PeopleRepository
+
+    /** Debug-only threshold calibration (user-confirmed labels, no image export). */
+    val faceCalibration: app.luma.core.data.people.FaceCalibrationSource
+
     val thisIsMeSync: app.luma.app.settings.ThisIsMeSync
     val photoPicker: CatalogPhotoPickerBroker
     val mlGateway: app.luma.core.data.ml.MlGateway

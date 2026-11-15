@@ -63,17 +63,18 @@ class SettingsAiTruthTest {
         done: Int,
         total: Int,
         model: Boolean = true,
-    ) = IndexingFacts(
-        done = done,
-        total = total,
-        today = null,
-        firstPassDone = false,
-        waitingForCharger = false,
-        batteryPercent = 52,
-        charging = false,
-        minutesLeft = null,
-        searchModelOnDisk = model,
-    )
+    ) =
+        IndexingFacts(
+            done = done,
+            total = total,
+            today = null,
+            firstPassDone = false,
+            waitingForCharger = false,
+            batteryPercent = 52,
+            charging = false,
+            minutesLeft = null,
+            searchModelOnDisk = model,
+        )
 
     @Test
     fun emptyUnknownCoverageDoesNotClaimReadyOrComplete() {
@@ -104,11 +105,131 @@ class SettingsAiTruthTest {
         assertEquals(10, f.done)
         assertEquals(100, f.total)
         assertEquals(90, f.left)
-        assertFalse(SettingsCopy.statusSentence(true, f).first.contains("Every photo is understood"))
+        assertFalse(
+            SettingsCopy.statusSentence(true, f).first.contains("Every photo is understood")
+        )
         assertEquals("Search is ready", readinessTitle(true, f))
         assertEquals("10 of 100 photos understood", readinessCount(f))
         assertTrue(readinessStateLine(f)!!.startsWith("90 left"))
         assertEquals(0.1f, readinessProgress(true, f))
+    }
+
+    @Test
+    fun chargingOnlyUnpluggedSaysWaitingForAChargerNotWorking() {
+        val f =
+            facts(10, 100)
+                .copy(
+                    firstPassDone = true,
+                    charging = false,
+                    phase = IndexingPhase.Waiting,
+                    waitReason = WaitReason.Charger,
+                )
+        val line = readinessStateLine(f, chargingOnly = true, batteryFloor = 50)!!
+        assertTrue(
+            line,
+            line.contains("waiting for a charger") || line.contains("waits for a charger"),
+        )
+        assertTrue(line.contains("Only while charging is on"))
+        assertFalse(line.contains("working"))
+    }
+
+    @Test
+    fun aResolvedButPartialIndexDoesNotClaimMoreWorkOrCompletion() {
+        val f =
+            facts(80, 100)
+                .copy(
+                    firstPassDone = true,
+                    charging = true,
+                    phase = IndexingPhase.Complete,
+                    waitReason = null,
+                )
+        val line = readinessStateLine(f)!!
+        assertTrue(line, line.contains("no search result"))
+        assertFalse(line.contains("Every photo is understood"))
+        assertFalse(line.contains("charging"))
+    }
+
+    @Test
+    fun anIdleWindowIsNotBlamedOnTheCharger() {
+        val f =
+            facts(10, 100)
+                .copy(
+                    firstPassDone = true,
+                    charging = false,
+                    phase = IndexingPhase.Waiting,
+                    waitReason = WaitReason.Charger,
+                )
+        val line = readinessStateLine(f, chargingOnly = false, batteryFloor = 50)!!
+        assertTrue(line, line.contains("idle"))
+        assertFalse(line, line.contains("charger"))
+    }
+
+    @Test
+    fun anytimeUnpluggedSaysItContinuesOnBatteryAboveTheFloor() {
+        val f =
+            facts(10, 100)
+                .copy(
+                    firstPassDone = true,
+                    charging = false,
+                    batteryPercent = 72,
+                    phase = IndexingPhase.Running,
+                    waitReason = null,
+                )
+        val line = readinessStateLine(f, chargingOnly = false, batteryFloor = 50)!!
+        assertTrue(line, line.contains("on battery above 50%"))
+        assertFalse(line.contains("while charging"))
+    }
+
+    @Test
+    fun batteryLowNamesTheFloorAndTheRealPercent() {
+        val f =
+            facts(10, 100)
+                .copy(
+                    firstPassDone = true,
+                    charging = false,
+                    batteryPercent = 31,
+                    phase = IndexingPhase.Waiting,
+                    waitReason = WaitReason.BatteryLow,
+                )
+        val line = readinessStateLine(f, chargingOnly = false, batteryFloor = 50)!!
+        assertTrue(line, line.contains("waits for 50% battery"))
+        assertTrue(line.contains("now 31%"))
+    }
+
+    @Test
+    fun thermalAndSaverWaitsDoNotClaimWork() {
+        val base =
+            facts(10, 100)
+                .copy(
+                    firstPassDone = true,
+                    charging = true,
+                    phase = IndexingPhase.Waiting,
+                )
+        val thermal = readinessStateLine(base.copy(waitReason = WaitReason.Thermal))!!
+        assertTrue(thermal, thermal.contains("cool down"))
+        val saver = readinessStateLine(base.copy(waitReason = WaitReason.PowerSaver))!!
+        assertTrue(saver, saver.contains("Battery Saver"))
+    }
+
+    @Test
+    fun chargingOnlyBeforeTheFirstPassNeverPromisesBattery() {
+        val sentence = SettingsCopy.batterySentence(50, chargingOnly = true, firstPassDone = false)
+        assertTrue(sentence, sentence.contains("always needs one"))
+        assertFalse(sentence.contains("Turn off Only while charging"))
+    }
+
+    @Test
+    fun pausedIsNotDescribedAsWorking() {
+        val f =
+            facts(10, 100)
+                .copy(
+                    firstPassDone = true,
+                    charging = true,
+                    phase = IndexingPhase.Paused,
+                )
+        val line = readinessStateLine(f)!!
+        assertTrue(line, line.contains("paused"))
+        assertFalse(line.contains("working"))
     }
 
     @Test
@@ -233,7 +354,10 @@ class SettingsAiTruthTest {
         )
         assertEquals(ModelState.Verifying, row(verifying = true).state)
         val failed =
-            row(work = SearchWorkState(SearchWorkPhase.Failed, failure = "Needs 400 MB; 120 MB free."))
+            row(
+                work =
+                    SearchWorkState(SearchWorkPhase.Failed, failure = "Needs 400 MB; 120 MB free.")
+            )
         assertEquals(ModelState.Failed, failed.state)
         assertEquals("Needs 400 MB; 120 MB free.", failed.detail)
         assertEquals(
@@ -252,8 +376,7 @@ class SettingsAiTruthTest {
 
     @Test
     fun changedPinIsUpdateAvailableAndKeepsTheOldModelWorking() {
-        val update =
-            row(disk = PackDisk(totalBytes = 1_000, updatePending = true))
+        val update = row(disk = PackDisk(totalBytes = 1_000, updatePending = true))
         assertEquals(ModelState.UpdateAvailable, update.state)
         assertTrue(update.detail!!.contains("keeps working"))
         assertEquals(setOf(ModelAction.Update, ModelAction.Remove), update.actions)
@@ -331,11 +454,9 @@ class SettingsAiTruthTest {
 /** The ViewModel must build its environment through the injected factory, not a local fake. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelFactoryTest {
-    @Before
-    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
-    @After
-    fun tearDown() = Dispatchers.resetMain()
+    @After fun tearDown() = Dispatchers.resetMain()
 
     @Test
     fun viewModelCreatesEnvironmentThroughFactory() {
@@ -374,8 +495,7 @@ class SettingsConsentRoutingTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val s = store(scope)
         val port = RecordingConsent(s)
-        val env =
-            SettingsEnvironment(s, InMemorySecretStore(), searchConsent = port)
+        val env = SettingsEnvironment(s, InMemorySecretStore(), searchConsent = port)
         val controller = SettingsController(env, scope)
         controller.set(SettingKeys.AiUnderstandEnabled, true)
         assertEquals(listOf(true to false), port.calls)
@@ -388,8 +508,7 @@ class SettingsConsentRoutingTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val s = store(scope)
         val port = RecordingConsent(s)
-        val env =
-            SettingsEnvironment(s, InMemorySecretStore(), searchConsent = port)
+        val env = SettingsEnvironment(s, InMemorySecretStore(), searchConsent = port)
         val controller = SettingsController(env, scope)
         controller.set(SettingKeys.AiUnderstandEnabled, true)
         controller.set(SettingKeys.AiModelDownloads, "any")
@@ -403,8 +522,7 @@ class SettingsConsentRoutingTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val s = store(scope)
         val port = RecordingConsent(s)
-        val env =
-            SettingsEnvironment(s, InMemorySecretStore(), searchConsent = port)
+        val env = SettingsEnvironment(s, InMemorySecretStore(), searchConsent = port)
         val controller = SettingsController(env, scope)
         controller.applyDeepLinkChange("ai.understand_enabled", "true")
         assertEquals(listOf(true to false), port.calls)
