@@ -68,7 +68,12 @@ import java.nio.ByteOrder
  * stale `:ml` process surviving an update).
  */
 public object Wire {
-    public const val VERSION: Int = 9
+    /**
+     * One version for the integrated wave: 9 added OCR word boxes (text copy), 10 adds the
+     * [Hint.MatteLikely] control value (cutout). A `:ml` process from either branch is older than
+     * this and is rejected at bind, so a stale service can never decode byte 5 as another hint.
+     */
+    public const val VERSION: Int = 10
 
     /** At most this many OCR records per page (the ledger reads the same bound). */
     public const val MAX_OCR_RECORDS: Int = 32
@@ -506,6 +511,7 @@ public object Wire {
                     }
                     Hint.PeopleOpen -> byte(3)
                     Hint.WardrobeBuilder -> byte(4)
+                    Hint.MatteLikely -> byte(5)
                 }
             }
             .toByteArray()
@@ -517,7 +523,8 @@ public object Wire {
             1 -> Hint.ViewerDwell(AssetId(rd.long()))
             2 -> Hint.EditorLikely(AssetId(rd.long()))
             3 -> Hint.PeopleOpen
-            else -> Hint.WardrobeBuilder
+            4 -> Hint.WardrobeBuilder
+            else -> Hint.MatteLikely
         }
     }
 

@@ -101,10 +101,10 @@ object Migrations {
      * change a primary key in place, so the table is rebuilt; every existing row is copied, which
      * means the current corpus keeps working unchanged and is simply the `model` that stays active.
      *
-     * The catalog triggers name `media_vectors` (cascade delete), and SQLite refuses to drop a table
-     * a trigger still references ("error in trigger media_cascade_delete: no such table"). Drop the
-     * set first, as every earlier table-rebuilding migration does, and recreate it afterwards.
-     * Device v7 -> v8 without this threw and rolled back; the fixture in
+     * The catalog triggers name `media_vectors` (cascade delete), and SQLite refuses to drop a
+     * table a trigger still references ("error in trigger media_cascade_delete: no such table").
+     * Drop the set first, as every earlier table-rebuilding migration does, and recreate it
+     * afterwards. Device v7 -> v8 without this threw and rolled back; the fixture in
      * `CatalogVectorMigrationTest` now installs that trigger so the regression is covered.
      */
     val MIGRATION_7_8: Migration =
@@ -166,6 +166,41 @@ object Migrations {
             }
         }
 
+    /**
+     * v9 -> v10: the cutout hint's memory. One small row per viewed photo (verdict + statistics, no
+     * alpha), so "once per photo, ever" survives a restart and the 200-photo calibration can be
+     * exported without a second store. The alpha lives in `cacheDir/cutout-masks`.
+     *
+     * The step follows [MIGRATION_8_9] in this tree; both branches are integrated, so the chain is
+     * 8 -> 9 (vault) -> 10 (cutout) and a real v8 database upgrades in two steps.
+     *
+     * The hint is a UI affordance, not a vector: `cutout_hint` has no `space` column and is
+     * deliberately independent of the semantic space identity. A space migration or `SPACE_UNDO`
+     * must not touch it.
+     *
+     * The cascade and revision triggers gain a `cutout_hint` delete, so deleting a photo or
+     * revising its file cannot leave a stale promise behind. Trigger bodies changed, hence the
+     * drop/recreate, as every earlier body change did.
+     */
+    val MIGRATION_9_10: Migration =
+        object : Migration(9, 10) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                CatalogTriggers.dropAll(connection)
+                connection.execSQL(
+                    table(
+                        "cutout_hint",
+                        "`media_id` INTEGER NOT NULL, `revision` INTEGER NOT NULL, " +
+                            "`model` TEXT NOT NULL, `verdict` TEXT NOT NULL, " +
+                            "`features` TEXT NOT NULL, `glowed_at` INTEGER, " +
+                            "`created_at` INTEGER NOT NULL, " +
+                            "PRIMARY KEY(`media_id`, `revision`, `model`)",
+                    )
+                )
+                connection.execSQL(index("cutout_hint", "created_at"))
+                CatalogTriggers.create(connection)
+            }
+        }
+
     val ALL: Array<Migration> =
         arrayOf(
             MIGRATION_1_2,
@@ -176,6 +211,7 @@ object Migrations {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
+            MIGRATION_9_10,
         )
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"

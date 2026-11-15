@@ -42,9 +42,6 @@ import app.luma.core.data.api.VaultSession
 import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.sync.CatalogLibrarySync
 import app.luma.core.data.vault.VaultTimelineRepository
-import app.luma.core.model.UndoToken
-import app.luma.core.model.MediaItem
-import kotlinx.coroutines.flow.MutableStateFlow
 import app.luma.core.database.LumaDatabase
 import app.luma.core.imageloading.BitmapPool
 import app.luma.core.imageloading.CacheBudgets
@@ -63,6 +60,8 @@ import app.luma.core.media.date.ExifDateReader
 import app.luma.core.media.mediastore.MediaStoreVolumes
 import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
+import app.luma.core.model.MediaItem
+import app.luma.core.model.UndoToken
 import app.luma.designsystem.theme.LumaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.text.NumberFormat
@@ -75,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -295,8 +295,7 @@ class AllScreenTest {
         // Generous: the first test of a JVM pays Robolectric native-graphics and font warmup.
         try {
             rule.waitUntil(WARMUP_TIMEOUT) {
-                vm.ready &&
-                    (surface == GridSurface.Locked || vm.window.layout.mediaCount == 3_000)
+                vm.ready && (surface == GridSurface.Locked || vm.window.layout.mediaCount == 3_000)
             }
         } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
             throw AssertionError(
@@ -317,7 +316,9 @@ class AllScreenTest {
     fun hostAccessPanelReplacesTheLegacyPanelWhenNoPhotosAreVisible() {
         runBlocking { sync.clearSynthetic() }
         val vm = viewModel()
-        rule.runOnUiThread { vm.onScreenStart(app.luma.feature.all.GridSurface.Library, null, null) }
+        rule.runOnUiThread {
+            vm.onScreenStart(app.luma.feature.all.GridSurface.Library, null, null)
+        }
         var panelLevel: MediaAccessLevel? = null
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
@@ -343,7 +344,9 @@ class AllScreenTest {
     @Test
     fun aNoneGrantHidesStaleRowsBehindTheRecoveryPanel() {
         val vm = viewModel()
-        rule.runOnUiThread { vm.onScreenStart(app.luma.feature.all.GridSurface.Library, null, null) }
+        rule.runOnUiThread {
+            vm.onScreenStart(app.luma.feature.all.GridSurface.Library, null, null)
+        }
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
                 AllScreen(
@@ -665,9 +668,7 @@ class AllScreenTest {
         var exited = false
         show(surface = GridSurface.Locked, onExitLocked = { exited = true })
         // The door is content, and the library grid is not underneath it.
-        assertTrue(
-            rule.onAllNodesWithText("Locked").fetchSemanticsNodes().isNotEmpty(),
-        )
+        assertTrue(rule.onAllNodesWithText("Locked").fetchSemanticsNodes().isNotEmpty())
         assertEquals(0, rule.onAllNodesWithTag(ALL_GRID_TEST_TAG).fetchSemanticsNodes().size)
         // Whatever the host has enrolled, Cancel is a real way out (not a dead end).
         rule.onAllNodesWithText("Cancel").fetchSemanticsNodes().firstOrNull()?.let {

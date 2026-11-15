@@ -41,12 +41,9 @@
   <string name="cutout_edit">Edit</string>
   <string name="cutout_cancel">Cancel</string>
   <string name="cutout_working">Finding the subject…</string>
-  <string name="cutout_suggested">Subject found</string>
-  <string name="cutout_lift">Lift subject</string>
   <string name="cutout_contour">Subject outline</string>
   <string name="cutout_selected">Subject selected</string>
   <string name="cutout_actions">Cutout actions</string>
-  <string name="cutout_point_hint">Hold to find the subject</string>
   <string name="cutout_no_subject">No subject there. Try a spot on the thing you want.</string>
   <string name="cutout_model_missing">The cutout model isn\'t on this phone yet. Set it up in AI &amp; search.</string>
   <string name="cutout_runtime_unavailable">The AI runtime is restarting. Try again in a moment.</string>

@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.WindowManager
-
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,9 +27,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,15 +79,15 @@ import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
-import app.luma.designsystem.component.LumaSearchField
-import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.component.LumaRootScaffold
+import app.luma.designsystem.component.LumaSearchField
 import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.rememberLumaRootInsets
+import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaEasing
@@ -216,13 +215,12 @@ fun AllScreen(
         val lifecycle = LocalLifecycleOwner.current
         DisposableEffect(activity, lifecycle) {
             activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            val observer =
-                LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_STOP) {
-                        lockedOpen = false
-                        vm.lockVault()
-                    }
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    lockedOpen = false
+                    vm.lockVault()
                 }
+            }
             lifecycle.lifecycle.addObserver(observer)
             onDispose {
                 lifecycle.lifecycle.removeObserver(observer)
@@ -619,20 +617,24 @@ fun AllScreen(
                         }
                     },
                 onOpenRecentlyDeleted =
-                    onOpenRecentlyDeleted?.takeIf { surface == GridSurface.Library }?.let { navigate ->
-                        {
-                            showViewOptions = false
-                            navigate()
-                        }
-                    },
+                    onOpenRecentlyDeleted
+                        ?.takeIf { surface == GridSurface.Library }
+                        ?.let { navigate ->
+                            {
+                                showViewOptions = false
+                                navigate()
+                            }
+                        },
                 recentlyDeletedCount = vm.trashCount,
                 onOpenLocked =
-                    onOpenLocked?.takeIf { surface == GridSurface.Library }?.let { navigate ->
-                        {
-                            showViewOptions = false
-                            navigate()
-                        }
-                    },
+                    onOpenLocked
+                        ?.takeIf { surface == GridSurface.Library }
+                        ?.let { navigate ->
+                            {
+                                showViewOptions = false
+                                navigate()
+                            }
+                        },
                 lockedCount = vm.vaultCount,
             )
             DatePickerSheet(
@@ -1146,9 +1148,7 @@ private fun LockedTopBar(
     onExit: () -> Unit,
 ) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
-    androidx.compose.foundation.layout.Column(
-        Modifier.fillMaxWidth().statusBarsPadding()
-    ) {
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().statusBarsPadding()) {
         androidx.compose.foundation.layout.Row(
             Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1192,11 +1192,9 @@ private fun LockedEmpty(searching: Boolean, onExit: () -> Unit) {
         kind = app.luma.designsystem.component.LumaStateKind.Empty,
         title =
             stringResource(
-                if (searching) R.string.all_locked_search_empty
-                else R.string.all_locked_empty_title
+                if (searching) R.string.all_locked_search_empty else R.string.all_locked_empty_title
             ),
-        body =
-            if (searching) null else stringResource(R.string.all_locked_empty_body),
+        body = if (searching) null else stringResource(R.string.all_locked_empty_body),
         material = app.luma.designsystem.component.LumaStateMaterial.None,
         modifier = Modifier.fillMaxWidth(),
         action =
@@ -1359,18 +1357,17 @@ private fun ReturnPill(
 
 /** Private share copies become one-shot readable FileProvider URIs. */
 private fun android.content.Context.shareFiles(paths: List<String>) {
-    val uris =
-        paths.mapNotNull { path ->
-            runCatching {
-                    androidx.core.content.FileProvider.getUriForFile(
-                        this,
-                        "$packageName.reference",
-                        java.io.File(path),
-                    )
-                        .toString()
-                }
-                .getOrNull()
+    val uris = paths.mapNotNull { path ->
+        runCatching {
+            androidx.core.content.FileProvider.getUriForFile(
+                    this,
+                    "$packageName.reference",
+                    java.io.File(path),
+                )
+                .toString()
         }
+            .getOrNull()
+    }
     if (uris.isNotEmpty()) share(uris)
 }
 

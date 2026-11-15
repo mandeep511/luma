@@ -118,6 +118,10 @@ import app.luma.feature.viewer.cutout.CutoutActions
 import app.luma.feature.viewer.cutout.CutoutCollectionSheet
 import app.luma.feature.viewer.cutout.CutoutContour
 import app.luma.feature.viewer.cutout.CutoutController
+import app.luma.feature.viewer.cutout.CutoutHintController
+import app.luma.feature.viewer.cutout.CutoutHintGlow
+import app.luma.feature.viewer.cutout.CutoutHintPhase
+import app.luma.feature.viewer.cutout.CutoutHintUi
 import app.luma.feature.viewer.cutout.CutoutPhase
 import app.luma.feature.viewer.cutout.CutoutRender
 import app.luma.feature.viewer.cutout.CutoutUi
@@ -232,6 +236,8 @@ fun ViewerContent(
     selection: ViewerSelection? = null,
     /** Subject cutout state machine (ViewModel-owned). Null in previews: the gesture is inert. */
     cutout: CutoutController? = null,
+    /** The automatic-subject hint (ViewModel-owned). Null in previews: no glow, no inference. */
+    hint: CutoutHintController? = null,
     /** Collection repository for the cutout's "Add to collection" sheet. */
     collections: CollectionsRepository? = null,
     /** One Locked action in the More sheet; null hides it (unknown origin, previews, tests). */
@@ -276,6 +282,11 @@ fun ViewerContent(
             cutout?.state ?: kotlinx.coroutines.flow.MutableStateFlow(CutoutUi())
         }
     val cutoutUi by cutoutState.collectAsStateWithLifecycle(CutoutUi())
+    val hintState =
+        remember(hint) {
+            hint?.ui ?: kotlinx.coroutines.flow.MutableStateFlow(CutoutHintUi())
+        }
+    val hintUi by hintState.collectAsStateWithLifecycle(CutoutHintUi())
     val textController = remember { TextSelectionController(scope) }
     val textState = textController.state.collectAsStateWithLifecycle(TextUi.Idle)
     val textPresence by textController.presence.collectAsStateWithLifecycle(TextPresence.Unknown)
@@ -310,7 +321,6 @@ fun ViewerContent(
     val cutoutActive =
         cutoutUi.phase == CutoutPhase.Working ||
             cutoutUi.phase == CutoutPhase.Ready ||
-            cutoutUi.phase == CutoutPhase.Suggestion ||
             cutoutUi.phase == CutoutPhase.Failed
     val textActive by remember { derivedStateOf { textState.value !is TextUi.Idle } }
 
@@ -331,13 +341,35 @@ fun ViewerContent(
             textController.release()
         }
     }
-    // Suggestions are quiet: never on a zoomed/paging page, never over details, never while a
-    // selection is being made. The controller re-checks on its own before asking the runtime.
-    LaunchedEffect(cutout, details.isOpen, paneOpen, selecting, motion.phase, textActive) {
+    // The hint's residency hold lives exactly as long as this viewer.
+    DisposableEffect(hint) {
+        hint?.onViewerEnter()
+        onDispose { hint?.onViewerExit() }
+    }
+    // A hint is quiet: never on a zoomed/paging page, never over details, never while a
+    // selection or a text selection is being made. The controller re-checks on its own before
+    // asking the runtime.
+    LaunchedEffect(
+        hint,
+        details.isOpen,
+        paneOpen,
+        selecting,
+        motion.phase,
+        pagerState.isScrollInProgress,
+        textActive,
+        reduced,
+    ) {
         val open = details.isOpen || paneOpen
-        cutout?.suggestionsAllowed =
-            !open && !selecting && !reduced && !textActive && motion.phase == ViewerPhase.Open
-        if (open || selecting || reduced) cutout?.suppressSuggestions()
+        hint?.hintsAllowed =
+            !open &&
+                !selecting &&
+                !textActive &&
+                !reduced &&
+                motion.phase == ViewerPhase.Open &&
+                !pagerState.isScrollInProgress
+        if (open || selecting || textActive || reduced || motion.phase != ViewerPhase.Open) {
+            hint?.cancel()
+        }
     }
     // Details › Text › Select text. The overlay reads the same source, then the sheet gets out of
     // the way so the boxes sit on the photo.
@@ -356,6 +388,7 @@ fun ViewerContent(
             .collect { scrolling ->
                 if (scrolling) {
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                 }
             }
@@ -376,8 +409,13 @@ fun ViewerContent(
         window.items.getOrNull(window.indexOf(currentId))
             ?: ViewerPagerAnchor.replacement(window, pagerState.currentPage)
 
-    LaunchedEffect(current?.id) {
-        current?.let { cutout?.onSettled(it) }
+    LaunchedEffect(current?.id, motion.phase) {
+        if (motion.phase == ViewerPhase.Open) current?.let { hint?.onSettled(it) }
+    }
+
+    // The first successful lift retires the hint for the whole library.
+    LaunchedEffect(cutoutUi.phase) {
+        if (cutoutUi.phase == CutoutPhase.Ready) hint?.onLifted()
     }
     // One indexed read per settled photo: the long-press needs the stored words synchronously and
     // TalkBack needs to know whether there is text at all. Cancelled on the next page.
@@ -434,11 +472,12 @@ fun ViewerContent(
                     if (next.id == currentId) return@collect
                     zooms[currentId.value]?.reset(null, animated = false)
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                     currentId = next.id
                     currentSettled(next.id)
                     flight.onSettle(next.id.value)?.let { returnTarget?.ensureVisible(it) }
-                    cutout?.onSettled(next)
+                    hint?.onSettled(next)
                     return@collect
                 }
                 if (windowChanged) {
@@ -468,6 +507,7 @@ fun ViewerContent(
                 zooms[currentId.value]?.reset(null, animated = false)
                 if (item.id != currentId) {
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                 }
                 currentId = item.id
@@ -475,7 +515,7 @@ fun ViewerContent(
                 // One follow per settled page: the grid brings this tile into its laid-out window
                 // while it is covered, so the close flight has a rect to land on. Never per drag.
                 flight.onSettle(item.id.value)?.let { returnTarget?.ensureVisible(it) }
-                cutout?.onSettled(item)
+                hint?.onSettled(item)
             }
     }
     // The open: grow from the tile in the frame the viewport is known.
@@ -530,7 +570,10 @@ fun ViewerContent(
 
     fun close() {
         if (textActive) return textController.close()
-        if (cutoutActive) return cutout?.dismiss() ?: Unit
+        if (cutoutActive) {
+            hint?.cancel()
+            return cutout?.dismiss() ?: Unit
+        }
         val item = current ?: return currentBack?.invoke() ?: Unit
         val fit = fitRect(viewport, item)
         // Land on the tile only when it is already at the return's resting line (or this is the
@@ -582,7 +625,10 @@ fun ViewerContent(
     BackHandler(enabled = cutoutActive || textActive) {
         when {
             textActive -> textController.close()
-            else -> cutout?.dismiss()
+            else -> {
+                hint?.cancel()
+                cutout?.dismiss()
+            }
         }
     }
 
@@ -720,14 +766,16 @@ fun ViewerContent(
                         textActive = textActive,
                         canSelectText = textReadyFor(item),
                         onSelectTextAction = { textController.open(item, textSource) },
-                        onLongPressText = { point ->
-                            // One grammar: long-press on text takes the word, elsewhere the cutout.
+                        // One long-press grammar: a glowing hint resolves first (its own
+                        // press-inside hold or exit), then text takes the word, then the cutout.
+                        onLongPress = { point ->
                             if (
                                 !details.isOpen &&
                                     !paneOpen &&
                                     !selecting &&
                                     motion.phase == ViewerPhase.Open
                             ) {
+                                hint?.pressInside(point)
                                 if (textController.beginAt(item, point)) {
                                     // selected; the controller fired the tick
                                 } else if (textController.isActive()) {
@@ -750,6 +798,10 @@ fun ViewerContent(
                             }
                         },
                         onDismissText = textController::close,
+                        hintUi = if (isCurrent) hintUi else null,
+                        onPhotoDown = { point -> hint?.onPointerDown(point) },
+                        onPhotoUp = { hint?.onPointerUp() },
+                        onHintPassComplete = { hint?.onPassComplete() },
                         onDismiss = { vx, vy, zoom ->
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
@@ -1064,7 +1116,6 @@ fun ViewerContent(
                         controller.dismiss()
                         onNavigate(ViewerDestination.Editor(item.id))
                     },
-                    onLift = { controller.liftSuggestion() },
                     onCancel = { controller.dismiss() },
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
@@ -1223,11 +1274,16 @@ private fun ViewerPage(
     textActive: Boolean,
     canSelectText: Boolean,
     onSelectTextAction: () -> Unit,
-    onLongPressText: (NormPoint) -> Unit,
+    /** One long press: the hint resolves, then text, then the cutout (the caller arbitrates). */
+    onLongPress: (NormPoint) -> Unit,
     onDragText: (NormPoint) -> Unit,
     onTapText: (NormPoint) -> Boolean,
     onDoubleTapText: (NormPoint) -> Boolean,
     onDismissText: () -> Unit,
+    hintUi: CutoutHintUi?,
+    onPhotoDown: (NormPoint?) -> Unit,
+    onPhotoUp: () -> Unit,
+    onHintPassComplete: () -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -1258,7 +1314,7 @@ private fun ViewerPage(
     val detailsFlag by rememberUpdatedState(detailsGesture)
     val dismiss by rememberUpdatedState(onDismiss)
     val textOpen by rememberUpdatedState(textActive)
-    val textPress by rememberUpdatedState(onLongPressText)
+    val longPress by rememberUpdatedState(onLongPress)
     val textDrag by rememberUpdatedState(onDragText)
     val textTap by rememberUpdatedState(onTapText)
     val textDoubleTap by rememberUpdatedState(onDoubleTapText)
@@ -1367,12 +1423,25 @@ private fun ViewerPage(
     val zoomed = zoom.isZoomed
     val zoomedLabel = stringResource(R.string.viewer_zoomed)
     val openInfo by rememberUpdatedState(onOpenInfo)
+    val photoDown by rememberUpdatedState(onPhotoDown)
+    val photoUp by rememberUpdatedState(onPhotoUp)
 
     Box(
         Modifier.fillMaxSize()
             .viewerPageGestures(handler)
             .pointerInput(item.id) {
                 detectTapGestures(
+                    // The hint tracks the pointer itself: inside its contour it holds for the
+                    // long-press it taught, elsewhere the gesture wins.
+                    onPress = { offset ->
+                        val out = FloatArray(2)
+                        photoDown(
+                            if (zoom.imagePoint(offset.x, offset.y, out)) NormPoint(out[0], out[1])
+                            else null
+                        )
+                        tryAwaitRelease()
+                        photoUp()
+                    },
                     onTap = { offset ->
                         // A long press consumed this gesture; never let its up toggle chrome.
                         if (longPressGuard[0]) return@detectTapGestures
@@ -1434,7 +1503,7 @@ private fun ViewerPage(
                             !pagerState.isScrollInProgress &&
                             motion.phase == ViewerPhase.Open
                     ) {
-                        normAt(down.position.x, down.position.y)?.let { textPress(it) }
+                        normAt(down.position.x, down.position.y)?.let { longPress(it) }
                     }
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
@@ -1544,13 +1613,27 @@ private fun ViewerPage(
                     displayLongPx = displayLongPx,
                 )
             }
+            val hintState = hintUi
+            if (isCurrent && hintState != null && hintState.contour.isNotEmpty()) {
+                CutoutHintGlow(
+                    contour = hintState.contour,
+                    pass = hintState.pass,
+                    visible = hintState.phase == CutoutHintPhase.Glowing,
+                    crossFade = hintState.crossFade,
+                    zoom = zoom,
+                    reducedMotion = reduced,
+                    onPassComplete = onHintPassComplete,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
             val cut = cutoutUi?.cutout
             if (isCurrent && cut != null) {
                 CutoutContour(
                     cutout = cut,
                     zoom = zoom,
-                    suggestion = cutoutUi.phase == CutoutPhase.Suggestion,
-                    reducedMotion = reduced,
+                    // The Ready edge fades in over 120 ms: when it replaces the hint's glow this is
+                    // the cross-fade, and elsewhere it is a quiet state change, never a snap.
+                    fadeInMillis = 120,
                     modifier = Modifier.matchParentSize(),
                 )
             }

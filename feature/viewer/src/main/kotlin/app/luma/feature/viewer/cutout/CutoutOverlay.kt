@@ -2,6 +2,8 @@ package app.luma.feature.viewer.cutout
 
 import android.graphics.BlurMaskFilter
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,12 +27,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
@@ -54,6 +58,7 @@ import app.luma.designsystem.component.LumaTextField
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaPalette
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.R
 import app.luma.feature.viewer.zoom.ViewerZoomState
@@ -64,20 +69,21 @@ import kotlinx.coroutines.launch
 /**
  * The quiet contour of a landed subject, drawn inside the photo box so it inherits fit, zoom, pan,
  * orientation and the dismiss transform for free. One Path is built per size change only; the draw
- * never allocates. A soft 1px-blurred under-stroke and a crisp bronze line read as a pencil
- * outline, never marching ants (there is no repeating dash and no loop).
+ * never allocates. A soft under-stroke and a crisp bronze line read as a pencil outline, never
+ * marching ants (there is no repeating dash and no loop).
+ *
+ * [fadeInMillis] is non-zero only when this contour replaces the hint's glow: the light becomes the
+ * edge it was tracing, at the same geometry, in 120 ms.
  */
 @Composable
 fun CutoutContour(
     cutout: Cutout,
     zoom: ViewerZoomState?,
-    suggestion: Boolean,
-    reducedMotion: Boolean,
+    fadeInMillis: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val colors = LumaTheme.colors
     val path = remember { android.graphics.Path() }
-    val sweepPath = remember { android.graphics.Path() }
     val built = remember { FloatArray(2) }
     val haloPaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -96,17 +102,15 @@ fun CutoutContour(
     }
     val haloColor = remember(colors) { colors.canvas.toArgb() }
     val inkColor = remember(colors) { colors.accent.toArgb() }
-    val measure = remember { android.graphics.PathMeasure() }
     val contourLabel = stringResource(R.string.cutout_contour)
-    val stateLabel =
-        stringResource(if (suggestion) R.string.cutout_suggested else R.string.cutout_selected)
-    val sweep = remember(cutout) { Animatable(if (suggestion && !reducedMotion) 0f else 1f) }
-    LaunchedEffect(cutout, suggestion) {
-        if (suggestion && !reducedMotion) {
-            sweep.snapTo(0f)
-            sweep.animateTo(1f, tween(durationMillis = 900))
+    val stateLabel = stringResource(R.string.cutout_selected)
+    val appear = remember { Animatable(if (fadeInMillis > 0) 0f else 1f) }
+    LaunchedEffect(cutout, fadeInMillis) {
+        if (fadeInMillis > 0) {
+            appear.snapTo(0f)
+            appear.animateTo(1f, tween(durationMillis = fadeInMillis))
         } else {
-            sweep.snapTo(1f)
+            appear.snapTo(1f)
         }
     }
     Canvas(
@@ -133,32 +137,204 @@ fun CutoutContour(
         }
         if (cutout.contour.size < 4) return@Canvas
         val scale = max(0.35f, zoom?.scale ?: 1f)
-        val progress = sweep.value
+        val fade = appear.value
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
             haloPaint.color = haloColor
-            haloPaint.alpha = 120
+            haloPaint.alpha = (120 * fade).toInt()
             haloPaint.strokeWidth = 5f / scale
             inkPaint.color = inkColor
-            inkPaint.alpha = if (suggestion) 150 else 225
+            inkPaint.alpha = (225 * fade).toInt()
             inkPaint.strokeWidth = 1.6f / scale
-            if (progress < 1f) {
-                // One sweep along the outline for the suggestion path only.
-                measure.setPath(path, false)
-                val len = measure.length
-                if (len > 0f) {
-                    sweepPath.reset()
-                    measure.getSegment(0f, len * progress, sweepPath, true)
-                    native.drawPath(sweepPath, haloPaint)
-                    native.drawPath(sweepPath, inkPaint)
-                }
-            } else {
-                native.drawPath(path, haloPaint)
-                native.drawPath(path, inkPaint)
+            native.drawPath(path, haloPaint)
+            native.drawPath(path, inkPaint)
+        }
+    }
+}
+
+/**
+ * The hint: three path strokes around the automatic mask's own contour. One pass, 1,300 ms, no
+ * loop, no travel, no dash, no scale. The whole choreography is one progress value read in draw.
+ *
+ * - Bloom: 9 dp Parchment100 at 16 %, 3 dp blur, in over 240 ms.
+ * - Separation: 4.5 dp Parchment100 at 26 %, 1.2 dp blur, with the bloom.
+ * - Core: 1.5 dp Bronze300 at 88 %, in 80 ms later over 200 ms.
+ * - Hold 640 ms; core leaves over 420 ms, bloom 40 ms after it. 1,300 ms total.
+ *
+ * A touch exits in 90 ms; a press inside the contour cross-fades to the static `Ready` edge in
+ * 120 ms. Reduced motion is the core alone at 70 %, 120 ms in/out, 1,600 ms hold.
+ *
+ * No clickable, no semantics, no pointer input: a Canvas cannot consume a touch, and a tap still
+ * means what it meant before.
+ */
+@Composable
+fun CutoutHintGlow(
+    contour: FloatArray,
+    pass: Long,
+    visible: Boolean,
+    crossFade: Boolean,
+    zoom: ViewerZoomState?,
+    reducedMotion: Boolean,
+    onPassComplete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (contour.size < 4) return
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val d = density.density
+    val colors = LumaTheme.colors
+    val pearl = colors.content.luminance() < 0.5f
+    val bloomColor = remember(pearl, colors) { (if (pearl) colors.canvas else LumaPalette.Parchment100).toArgb() }
+    val coreColor = remember(pearl, colors) { (if (pearl) colors.accent else LumaPalette.Bronze300).toArgb() }
+
+    val progress = remember { Animatable(0f) }
+    val path = remember { android.graphics.Path() }
+    val built = remember { FloatArray(2) }
+    val bloomPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeJoin = android.graphics.Paint.Join.ROUND
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+    }
+    val corePaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeJoin = android.graphics.Paint.Join.ROUND
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+    }
+    val total = if (reducedMotion) REDUCED_TOTAL_MS else TOTAL_MS
+    val easeIn = remember { CubicBezierEasing(0.2f, 0f, 0f, 1f) }
+    val easeOut = remember { CubicBezierEasing(0.4f, 0f, 1f, 1f) }
+    val complete by rememberUpdatedState(onPassComplete)
+
+    LaunchedEffect(pass, visible, crossFade) {
+        if (!visible) return@LaunchedEffect
+        if (crossFade) {
+            // The press landed inside: the light becomes the edge of the thing being held.
+            progress.animateTo(0f, tween(durationMillis = CROSS_FADE_MS, easing = easeOut))
+            complete()
+            return@LaunchedEffect
+        }
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(durationMillis = total.toInt(), easing = LinearEasing))
+        complete()
+    }
+    // A touch, a page change or a viewer close while the pass is up: 90 ms, bloom first.
+    LaunchedEffect(visible) {
+        if (visible) return@LaunchedEffect
+        if (progress.value > 0f) {
+            progress.animateTo(0f, tween(durationMillis = EXIT_QUICK_MS, easing = easeOut))
+        }
+    }
+
+    Canvas(modifier.fillMaxSize()) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
+        if (built[0] != size.width || built[1] != size.height) {
+            path.reset()
+            path.moveTo(contour[0] * size.width, contour[1] * size.height)
+            var i = 2
+            while (i + 1 < contour.size) {
+                path.lineTo(contour[i] * size.width, contour[i + 1] * size.height)
+                i += 2
+            }
+            path.close()
+            built[0] = size.width
+            built[1] = size.height
+        }
+        val t = progress.value * total
+        val scale = max(0.35f, zoom?.scale ?: 1f)
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            if (reducedMotion) {
+                corePaint.color = coreColor
+                corePaint.strokeWidth = 1.5f * d / scale
+                corePaint.alpha =
+                    (0.70f * coreEnvelope(t, total, easeIn, easeOut) * 255)
+                        .toInt()
+                        .coerceIn(0, 255)
+                native.drawPath(path, corePaint)
+                return@drawIntoCanvas
+            }
+            val bloom = bloomEnvelope(t, easeIn, easeOut)
+            if (bloom > 0f) {
+                bloomPaint.color = bloomColor
+                bloomPaint.strokeWidth = 9f * d / scale
+                bloomPaint.maskFilter =
+                    BlurMaskFilter((3.0f * d).coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
+                bloomPaint.alpha = (0.16f * bloom * 255).toInt().coerceIn(0, 255)
+                native.drawPath(path, bloomPaint)
+
+                bloomPaint.strokeWidth = 4.5f * d / scale
+                bloomPaint.maskFilter =
+                    BlurMaskFilter((1.2f * d).coerceAtLeast(0.5f), BlurMaskFilter.Blur.NORMAL)
+                bloomPaint.alpha = (0.26f * bloom * 255).toInt().coerceIn(0, 255)
+                native.drawPath(path, bloomPaint)
+            }
+            val core = coreEnvelope(t, total, easeIn, easeOut)
+            if (core > 0f) {
+                corePaint.color = coreColor
+                corePaint.strokeWidth = 1.5f * d / scale
+                corePaint.alpha = (0.88f * core * 255).toInt().coerceIn(0, 255)
+                native.drawPath(path, corePaint)
             }
         }
     }
 }
+
+/** Light arrives first and leaves last; the line resolves 80 ms later and leaves 40 ms earlier. */
+private fun bloomEnvelope(t: Float, easeIn: CubicBezierEasing, easeOut: CubicBezierEasing): Float =
+    when {
+        t <= BLOOM_IN_MS -> easeIn.transform((t / BLOOM_IN_MS).coerceIn(0f, 1f))
+        t <= BLOOM_OUT_START_MS -> 1f
+        t <= TOTAL_MS -> 1f - easeOut.transform(((t - BLOOM_OUT_START_MS) / (TOTAL_MS - BLOOM_OUT_START_MS)).coerceIn(0f, 1f))
+        else -> 0f
+    }
+
+private fun coreEnvelope(
+    t: Float,
+    total: Float,
+    easeIn: CubicBezierEasing,
+    easeOut: CubicBezierEasing,
+): Float =
+    when {
+        total == REDUCED_TOTAL_MS ->
+            when {
+                t <= REDUCED_FADE_MS -> easeIn.transform((t / REDUCED_FADE_MS).coerceIn(0f, 1f))
+                t <= REDUCED_HOLD_END_MS -> 1f
+                t <= REDUCED_TOTAL_MS ->
+                    1f -
+                        easeOut.transform(
+                            ((t - REDUCED_HOLD_END_MS) / REDUCED_FADE_MS).coerceIn(0f, 1f)
+                        )
+                else -> 0f
+            }
+        t < CORE_IN_START_MS -> 0f
+        t <= CORE_IN_END_MS ->
+            easeIn.transform(
+                ((t - CORE_IN_START_MS) / (CORE_IN_END_MS - CORE_IN_START_MS)).coerceIn(0f, 1f)
+            )
+        t <= CORE_OUT_START_MS -> 1f
+        t <= TOTAL_MS ->
+            1f -
+                easeOut.transform(
+                    ((t - CORE_OUT_START_MS) / (TOTAL_MS - CORE_OUT_START_MS)).coerceIn(0f, 1f)
+                )
+        else -> 0f
+    }
+
+private const val TOTAL_MS = 1_300f
+private const val BLOOM_IN_MS = 240f
+private const val BLOOM_OUT_START_MS = 920f
+private const val CORE_IN_START_MS = 80f
+private const val CORE_IN_END_MS = 280f
+private const val CORE_OUT_START_MS = 880f
+private const val EXIT_QUICK_MS = 90
+private const val CROSS_FADE_MS = 120
+private const val REDUCED_TOTAL_MS = 1_840f
+private const val REDUCED_FADE_MS = 120f
+private const val REDUCED_HOLD_END_MS = 1_720f
+
 
 /** The action bar. Only shown after a mask lands; the photo is not dimmed before this. */
 @Composable
@@ -170,7 +346,6 @@ fun CutoutActionBar(
     onSave: () -> Unit,
     onCollection: () -> Unit,
     onEdit: () -> Unit,
-    onLift: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -184,27 +359,6 @@ fun CutoutActionBar(
                 accent = true,
                 modifier = modifier,
             )
-        }
-        CutoutPhase.Suggestion -> {
-            val label = stringResource(R.string.cutout_suggested)
-            Row(
-                modifier
-                    .clip(shape)
-                    .background(colors.surfaceOverlay)
-                    .border(1.dp, colors.divider, shape)
-                    .clickable(role = Role.Button, onClick = onLift)
-                    .semantics { contentDescription = label }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LumaIcon(LumaIcons.Sparkle, null, tint = colors.accent, size = 16.dp)
-                Spacer(Modifier.width(8.dp))
-                LumaText(
-                    stringResource(R.string.cutout_lift),
-                    color = colors.content,
-                    style = LumaTheme.typography.control,
-                )
-            }
         }
         CutoutPhase.Ready -> {
             val scroll = rememberScrollState()

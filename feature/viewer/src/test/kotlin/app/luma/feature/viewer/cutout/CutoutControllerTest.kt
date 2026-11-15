@@ -8,12 +8,8 @@ import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormPoint
-import app.luma.core.preferences.InMemorySettingsSource
-import app.luma.core.preferences.SettingKeys
-import app.luma.core.preferences.SourceSettingsStore
 import app.luma.feature.viewer.fake.SampleMedia
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -49,6 +45,21 @@ class CutoutControllerTest {
             source = source,
         )
 
+    private fun automaticCutout(item: MediaItem): Cutout =
+        Cutout(
+            mediaId = item.id,
+            revision = item.revision,
+            alpha = alphaMask(),
+            maskWidth = 40,
+            maskHeight = 40,
+            bbox = NormBox(0.2f, 0.2f, 0.8f, 0.8f),
+            coverage = 0.36f,
+            score = 0f,
+            calibrated = false,
+            source = SubjectCutoutSource.Automatic,
+            contour = floatArrayOf(0.2f, 0.2f, 0.8f, 0.2f, 0.8f, 0.8f, 0.2f, 0.8f),
+        )
+
     private class FakeGateway : UnavailableMlGateway() {
         var pointCalls = 0
         var allCalls = 0
@@ -71,18 +82,12 @@ class CutoutControllerTest {
         }
     }
 
-    private fun store(scope: kotlinx.coroutines.CoroutineScope, enabled: Boolean = true) =
-        SourceSettingsStore(
-            InMemorySettingsSource(mapOf(SettingKeys.AiObjectActions.id to enabled.toString())),
-            scope,
-        )
-
     @Test
     fun pointRequestLandsReadyAndTicksOnce() = runTest {
         val gateway = FakeGateway()
         val item = SampleMedia.photo(1)
         gateway.next = ok(item)
-        val controller = CutoutController(gateway, store(backgroundScope), backgroundScope)
+        val controller = CutoutController(gateway, backgroundScope)
         var ticks = 0
         controller.onDetected = { ticks++ }
 
@@ -100,11 +105,42 @@ class CutoutControllerTest {
         val gateway = FakeGateway()
         val item = SampleMedia.photo(1)
         gateway.next = ok(item)
-        val controller = CutoutController(gateway, store(backgroundScope), backgroundScope)
+        val controller = CutoutController(gateway, backgroundScope)
 
         controller.request(item, NormPoint(0.5f, 0.5f))
         runCurrent()
         controller.request(item, NormPoint(0.5f, 0.5f))
+        runCurrent()
+
+        assertEquals(1, gateway.pointCalls)
+        assertEquals(CutoutPhase.Ready, controller.state.value.phase)
+    }
+
+    @Test
+    fun theHintMaskIsReusedByAPressWithZeroInference() = runTest {
+        val gateway = FakeGateway()
+        val item = SampleMedia.photo(1)
+        val controller = CutoutController(gateway, backgroundScope)
+        controller.seed(automaticCutout(item))
+
+        controller.request(item, NormPoint(0.5f, 0.5f))
+        runCurrent()
+
+        assertEquals(0, gateway.pointCalls)
+        assertEquals(0, gateway.allCalls)
+        assertEquals(CutoutPhase.Ready, controller.state.value.phase)
+        assertEquals(SubjectCutoutSource.Automatic, controller.state.value.cutout!!.source)
+    }
+
+    @Test
+    fun aPressOutsideTheSeededMaskFallsThroughToThePointPath() = runTest {
+        val gateway = FakeGateway()
+        val item = SampleMedia.photo(1)
+        gateway.next = ok(item)
+        val controller = CutoutController(gateway, backgroundScope)
+        controller.seed(automaticCutout(item))
+
+        controller.request(item, NormPoint(0.02f, 0.02f))
         runCurrent()
 
         assertEquals(1, gateway.pointCalls)
@@ -117,11 +153,10 @@ class CutoutControllerTest {
         val first = SampleMedia.photo(1)
         val second = SampleMedia.photo(2)
         gateway.next = ok(first)
-        val controller = CutoutController(gateway, store(backgroundScope), backgroundScope)
+        val controller = CutoutController(gateway, backgroundScope)
         controller.request(first, NormPoint(0.5f, 0.5f))
         runCurrent()
 
-        controller.onSettled(second)
         gateway.next = ok(second)
         controller.request(second, NormPoint(0.5f, 0.5f))
         runCurrent()
@@ -135,7 +170,7 @@ class CutoutControllerTest {
         val gateway = FakeGateway()
         val item = SampleMedia.photo(1)
         gateway.next = SubjectCutoutResult.Failure(SubjectCutoutFailure.ModelMissing)
-        val controller = CutoutController(gateway, store(backgroundScope), backgroundScope)
+        val controller = CutoutController(gateway, backgroundScope)
 
         controller.request(item, NormPoint(0.5f, 0.5f))
         runCurrent()
@@ -149,94 +184,10 @@ class CutoutControllerTest {
     @Test
     fun videoFailsWithoutCallingTheRuntime() = runTest {
         val gateway = FakeGateway()
-        val controller = CutoutController(gateway, store(backgroundScope), backgroundScope)
+        val controller = CutoutController(gateway, backgroundScope)
         controller.request(SampleMedia.video(3), NormPoint(0.5f, 0.5f))
         runCurrent()
         assertEquals(SubjectCutoutFailure.Video, controller.state.value.failure)
         assertEquals(0, gateway.pointCalls)
-    }
-
-    @Test
-    fun uncalibratedOrLowScoreNeverSuggests() = runTest {
-        val gateway = FakeGateway()
-        val item = SampleMedia.photo(1)
-        val controller = CutoutController(gateway, store(backgroundScope), backgroundScope)
-        runCurrent()
-        controller.suggestionsAllowed = true
-
-        gateway.next = ok(item, calibrated = false, score = 1f)
-        controller.onSettled(item)
-        advanceTimeBy(1_300)
-        runCurrent()
-        assertEquals(CutoutPhase.Idle, controller.state.value.phase)
-
-        val second = SampleMedia.photo(7)
-        controller.onSettled(second)
-        gateway.next = ok(second, calibrated = true, score = 0.5f)
-        advanceTimeBy(1_300)
-        runCurrent()
-        assertEquals(CutoutPhase.Idle, controller.state.value.phase)
-    }
-
-    @Test
-    fun calibratedHighConfidenceSuggestsOnceThenExpires() = runTest {
-        val gateway = FakeGateway()
-        val item = SampleMedia.photo(1)
-        val controller = CutoutController(gateway, store(backgroundScope), backgroundScope)
-        runCurrent()
-        controller.suggestionsAllowed = true
-        gateway.next =
-            ok(item, calibrated = true, score = 0.94f, source = SubjectCutoutSource.Automatic)
-
-        controller.onSettled(item)
-        advanceTimeBy(1_300)
-        runCurrent()
-        assertEquals(CutoutPhase.Suggestion, controller.state.value.phase)
-        assertEquals(1, gateway.allCalls)
-
-        // A second settle is a no-op for this photo.
-        controller.onSettled(item)
-        advanceTimeBy(1_300)
-        runCurrent()
-        assertEquals(1, gateway.allCalls)
-
-        // Six seconds after it appeared, the suggestion leaves without lifting anything.
-        advanceTimeBy(6_100)
-        runCurrent()
-        assertEquals(CutoutPhase.Idle, controller.state.value.phase)
-    }
-
-    @Test
-    fun liftPromotesTheOfferedMaskWithoutAnotherInference() = runTest {
-        val gateway = FakeGateway()
-        val item = SampleMedia.photo(1)
-        val controller = CutoutController(gateway, store(backgroundScope), backgroundScope)
-        runCurrent()
-        controller.suggestionsAllowed = true
-        gateway.next =
-            ok(item, calibrated = true, score = 0.96f, source = SubjectCutoutSource.Automatic)
-        controller.onSettled(item)
-        advanceTimeBy(1_300)
-        runCurrent()
-
-        controller.liftSuggestion()
-        assertEquals(CutoutPhase.Ready, controller.state.value.phase)
-        assertEquals(1, gateway.allCalls)
-    }
-
-    @Test
-    fun settingsOptOutStopsSuggestions() = runTest {
-        val gateway = FakeGateway()
-        val item = SampleMedia.photo(1)
-        val controller =
-            CutoutController(gateway, store(backgroundScope, enabled = false), backgroundScope)
-        runCurrent()
-        controller.suggestionsAllowed = true
-        gateway.next = ok(item, calibrated = true, score = 0.99f)
-        controller.onSettled(item)
-        advanceTimeBy(1_300)
-        runCurrent()
-        assertEquals(CutoutPhase.Idle, controller.state.value.phase)
-        assertEquals(0, gateway.allCalls)
     }
 }

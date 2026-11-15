@@ -100,6 +100,15 @@ interface MlGateway {
     suspend fun segmentAll(mediaId: MediaId): SubjectCutoutResult =
         segmentSubject(mediaId, point = null, supersedeKey = null)
 
+    /**
+     * A C1 residency hold for the automatic matte (`subject.matte`, ormbg) while a viewer page is
+     * open. Returns null when the runtime cannot promise it — disconnected, the pack absent, or the
+     * embedder is resident above Mapped (the matte is never co-resident with it). Closing the lease
+     * ends the intent; the runtime's own TTL and trim are the release authority, so a viewer that
+     * closes mid-load cannot pin 176 MB for the session.
+     */
+    fun holdMatteWarm(): AutoCloseable? = null
+
     /** Embedding for a garment region (wardrobe retrieval); null when unavailable. */
     suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray?
 

@@ -172,7 +172,7 @@
       title: "Labs", parent: "about",
       lead: "Tools for testing Gallery. They can slow it down or use more battery.",
       sections: [
-        { t: "", keys: ["labs.diagnostics", "labs.debug_level", "labs.ml_overlay", "labs.single_process", "labs.local_generation"] },
+        { t: "", keys: ["labs.diagnostics", "labs.debug_level", "labs.ml_overlay", "labs.single_process", "labs.local_generation", "labs.cutout_glow"] },
         { t: "", keys: ["labs.hide"] },
       ],
     },
@@ -468,6 +468,9 @@
     { k: "labs.ml_overlay", l: "AI activity overlay", t: "switch", d: false, sub: "Live lanes, queue and memory over the app" },
     { k: "labs.single_process", l: "Run AI inside the app process", t: "switch", d: false, sub: "For testing. A model crash can close Gallery." },
     { k: "labs.local_generation", l: "Try on-device generation", t: "switch", d: false, sub: "Research build. Needs 12 GB and a passing speed check." },
+    // One-line reason: the glow is a promise the matte cannot support until the 200-photo gate
+    // calibration reaches precision >= 0.90 at recall >= 0.50. Off by default; a study switch.
+    { k: "labs.cutout_glow", l: "Cutout hint glow", t: "switch", d: false, sub: "Shows a brief outline when a photo has an obvious subject. Research build: not calibrated yet." },
     { k: "labs.hide", l: "Hide Labs", t: "action" },
   ];
 

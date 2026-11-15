@@ -51,7 +51,7 @@ private fun artifactLabel(name: String): String? {
         "rfdetr" in n || "detr" in n || "yolo" in n -> "The object detector"
         "ocr" in n -> "Text reading"
         "face" in n || "arcface" in n -> "Face tools"
-        "edgetam" in n || "birefnet" in n || "interactive_segmentation" in n -> "Cutouts"
+        "edgetam" in n || "ormbg" in n || "interactive_segmentation" in n -> "Cutouts"
         else -> null
     }
 }

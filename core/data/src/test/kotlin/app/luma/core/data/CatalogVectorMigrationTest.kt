@@ -82,7 +82,13 @@ class CatalogVectorMigrationTest {
                     Dispatchers.Default,
                 )
             val engine =
-                SearchEngine(db, scopeIndex, OneHotGateway(fixture.queryVector), scope, Dispatchers.IO)
+                SearchEngine(
+                    db,
+                    scopeIndex,
+                    OneHotGateway(fixture.queryVector),
+                    scope,
+                    Dispatchers.IO,
+                )
             val plan = engine.plan(SearchQuery(text = "anything"))
             val (hits, unavailable) = engine.semanticHits(plan, coarse = false)
             assertNull("semantic search must be available after the upgrade", unavailable)
@@ -134,24 +140,26 @@ class CatalogVectorMigrationTest {
         path.parentFile!!.mkdirs()
         val first = open(name)
         try {
-            first.searchDao().upsertVectors(
-                listOf(
-                    app.luma.core.database.model.MediaVectorEntity(
-                        mediaId = 1,
-                        space = "image",
-                        model = legacy,
-                        seq = 1,
-                        bits = ByteArray(32),
-                        quant = ByteArray(256),
-                        updatedAtMillis = 0,
+            first
+                .searchDao()
+                .upsertVectors(
+                    listOf(
+                        app.luma.core.database.model.MediaVectorEntity(
+                            mediaId = 1,
+                            space = "image",
+                            model = legacy,
+                            seq = 1,
+                            bits = ByteArray(32),
+                            quant = ByteArray(256),
+                            updatedAtMillis = 0,
+                        )
                     )
                 )
-            )
         } finally {
             first.close()
         }
-        setUserVersion(path, 10)
-        // Current code opening a newer file must fail loudly (no destructive fallback is configured).
+        setUserVersion(path, 11)
+        // v10 code opening a v11 file must fail loudly (no destructive fallback is configured).
         val failure = runCatching {
             val newer = open(name)
             try {
@@ -161,9 +169,9 @@ class CatalogVectorMigrationTest {
             }
         }
         assertTrue("a downgrade must throw, not silently wipe", failure.isFailure)
-        // The file is still there, still newer, and still holds the row.
-        assertEquals(10, userVersion(path))
-        setUserVersion(path, 8)
+        // The file is still there, still v11, and still holds the row.
+        assertEquals(11, userVersion(path))
+        setUserVersion(path, 10)
         val again = open(name)
         try {
             assertEquals(1L, again.searchDao().maxSeq())
@@ -282,7 +290,9 @@ class CatalogVectorMigrationTest {
         db.mediaDao().count(androidx.room3.RoomRawQuery("SELECT COUNT(*) FROM media_vectors"))
 
     private fun setUserVersion(path: java.io.File, version: Int) {
-        BundledSQLiteDriver().open(path.absolutePath).use { it.execSQL("PRAGMA user_version = $version") }
+        BundledSQLiteDriver().open(path.absolutePath).use {
+            it.execSQL("PRAGMA user_version = $version")
+        }
     }
 
     private fun userVersion(path: java.io.File): Int =
@@ -298,7 +308,8 @@ class CatalogVectorMigrationTest {
     private fun clear(name: String) = context.deleteDatabase(name)
 
     /** A text query whose vector is the exact stored one-hot of the target asset. */
-    private class OneHotGateway(private val vector: FloatArray) : MlGateway by UnavailableMlGateway() {
+    private class OneHotGateway(private val vector: FloatArray) :
+        MlGateway by UnavailableMlGateway() {
         override suspend fun embedText(text: String, supersede: String?): Embedding =
             Embedding.Ok(vector, ImageVectorPage.MODEL)
     }

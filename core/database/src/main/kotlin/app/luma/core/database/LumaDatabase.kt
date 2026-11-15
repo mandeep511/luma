@@ -7,6 +7,7 @@ import androidx.room3.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
+import app.luma.core.database.dao.CutoutHintDao
 import app.luma.core.database.dao.DetailsDao
 import app.luma.core.database.dao.FolderDao
 import app.luma.core.database.dao.LibraryDao
@@ -21,6 +22,7 @@ import app.luma.core.database.dao.WardrobeDao
 import app.luma.core.database.model.CollectionEntity
 import app.luma.core.database.model.CollectionMemberEntity
 import app.luma.core.database.model.CutoutEntity
+import app.luma.core.database.model.CutoutHintEntity
 import app.luma.core.database.model.DateBucketEntity
 import app.luma.core.database.model.EditRecipeEntity
 import app.luma.core.database.model.ExploreSpaceEntity
@@ -117,6 +119,7 @@ import kotlinx.coroutines.CoroutineDispatcher
             FaceClusterEntity::class,
             FaceConstraintEntity::class,
             CutoutEntity::class,
+            CutoutHintEntity::class,
             WardrobeItemEntity::class,
             WardrobeViewEntity::class,
             GarmentObservationEntity::class,
@@ -140,7 +143,7 @@ import kotlinx.coroutines.CoroutineDispatcher
             MemoryBucketEntity::class,
             VaultEntryEntity::class,
         ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {
@@ -165,6 +168,8 @@ abstract class LumaDatabase : RoomDatabase() {
     abstract fun memoriesDao(): MemoriesDao
 
     abstract fun vaultDao(): VaultDao
+
+    abstract fun cutoutHintDao(): CutoutHintDao
 
     companion object {
         /**
@@ -215,4 +220,6 @@ object DatabaseProviders {
     @Provides fun provideMemoriesDao(db: LumaDatabase): MemoriesDao = db.memoriesDao()
 
     @Provides fun provideVaultDao(db: LumaDatabase): VaultDao = db.vaultDao()
+
+    @Provides fun provideCutoutHintDao(db: LumaDatabase): CutoutHintDao = db.cutoutHintDao()
 }
