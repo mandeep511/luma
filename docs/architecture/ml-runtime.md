@@ -502,6 +502,15 @@ One honest cost: the image node's output digest changes with its vectors, so dow
 it (OCR, objects) are re-seeded too. Their work is idempotent and unchanged in content, but it is
 recomputed once per space migration and must be counted in the drain estimate.
 
+**Crash and undo.** `SPACE_UNDO` (and startup recovery for a migration that crashed before its first
+durable batch) restores the old active space, re-tags the index header and re-seeds the old node key,
+so no queued target row can ever be produced in the old space. Undoing writes no vectors and deletes
+no rows: the old catalog rows are the corpus throughout, and search is available again immediately.
+Only `SPACE_DROP_OLD` deletes anything, and only when the owner has validated the new space. A
+fresh install adopts an empty CPU space; migrating that empty corpus costs one GPU pass and nothing
+else, but indexing done on CPU *before* the switch is wasted work (not a second GPU drain) — so the
+rollout should choose the index backend before the first large drain.
+
 **Accelerator loss.** If the index backend disappears (invoke watchdog, init failure, fallback), the
 slot reports the role that owned it, the host persists `Paused`, and indexing stops: no CPU reopen
 appends to the same space. Resume happens only after a fresh probe shows the same backend available.

@@ -528,9 +528,11 @@ Internals worth knowing when touching this path:
 - `CoreMlGateway.semanticSpace()` reads that record (1 s cache, fail-closed to `Rebuilding` on a
   corrupt file) and `semanticSpaceUpdates()` lets `MlResultsBridge` activate a completed migration.
 
-Tests (same commit): `VectorSpaceTest`, `SpaceGateTest`, `MigrationProgressTest`,
-`SpaceJournalFileTest`, `VectorSpaceStoreTest`, `LedgerReseedTest` (`:core:ml-scheduler`),
-`EmbeddingRoleSwitchTest`, `VectorIndexSpaceTest`, `SpacePausedOnAcceleratorLossTest` (`:core:ml`),
-`VectorSpaceTaggingTest` (`:core:data`). **Not yet run on this branch:** Gradle and the device are
-owned by another agent, so these are written and reviewed, not executed. Device verification of the
-drain itself (recall gate, GPU-loss pause, role-switch memory) is still pending.
+Tests (same commit): `VectorSpaceTest`, `SpaceGateTest`, `SpaceGateRollbackTest`,
+`MigrationProgressTest`, `SpaceJournalFileTest`, `VectorSpaceStoreTest`, `LedgerReseedTest`
+(`:core:ml-scheduler`), `EmbeddingRoleSwitchTest`, `VectorIndexSpaceTest`,
+`SpacePausedOnAcceleratorLossTest` (`:core:ml`), `VectorSpaceTaggingTest`,
+`CatalogVectorMigrationTest`, `SpaceRollbackTest`, `SpaceJournalFailClosedTest` (`:core:data`).
+**Not yet run on this branch:** Gradle and the device are owned by another agent, so these are
+written and reviewed, not executed. Device verification of the drain itself (recall gate, GPU-loss
+pause, role-switch memory) is still pending.

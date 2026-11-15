@@ -280,6 +280,22 @@ class MlHost private constructor(private val context: Context) {
      */
     private suspend fun resumeSpace() {
         val record = spaceGate.record() ?: return
+        // A migration that crashed before its first durable target batch leaves nothing to fall
+        // back *to* if we keep it rebuilding: restore the old space so search keeps working, and
+        // drop the target-key queue by re-seeding the restored key.
+        if (record.state == SpaceState.Rebuilding && record.completedBatches == 0L) {
+            val restored = spaceGate.rollbackUnstartedMigration() ?: return
+            android.util.Log.i(
+                "LumaSpace",
+                "abandoned unstarted migration id=${record.migrationId}; " +
+                    "restored active=${restored.active.marker()}",
+            )
+            semanticIndex.declareSpace(restored.active, force = true)
+            runtime.rebuildDag()
+            ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
+            runtime.notifyWorkQueued()
+            return
+        }
         val writing = record.writeSpace
         val header = semanticIndex.space()
         if (header == null) {
@@ -761,6 +777,10 @@ class MlHost private constructor(private val context: Context) {
         val after = spaceGate.cancel() ?: return
         semanticIndex.declareSpace(after.active, force = true)
         runtime.rebuildDag()
+        // Re-seed the restored key: every row that the migration re-keyed is written back to the
+        // old identity, so no queued target row can ever be produced (or committed) in the old
+        // space. `seed` is idempotent for rows already done under that key.
+        ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
         ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
         runtime.notifyWorkQueued()
         android.util.Log.i(

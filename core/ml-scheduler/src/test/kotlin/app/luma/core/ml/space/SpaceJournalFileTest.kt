@@ -33,11 +33,37 @@ class SpaceJournalFileTest {
     }
 
     @Test
-    fun aMissingRecordReadsAsNullAndWritesAreDurable() {
+    fun anEmptyOrTruncatedFileFailsClosed() {
         val dir = Files.createTempDirectory("space").toFile()
-        assertNull(FileSpaceJournal.under(dir).read())
-        FileSpaceJournal.under(dir).write(SpaceRecord(active = cpu))
-        assertEquals(cpu, FileSpaceJournal.under(dir).read()?.active)
+        val journal = FileSpaceJournal.under(dir)
+        // A missing file is a fresh install; an existing but empty one is damage.
+        assertNull(journal.read())
+        File(dir, FileSpaceJournal.DIRECTORY).resolve(FileSpaceJournal.NAME).writeText("")
+        assertThrows(IllegalStateException::class.java) { journal.read() }
+
+        journal.write(SpaceRecord(active = cpu))
+        val text = File(dir, FileSpaceJournal.DIRECTORY).resolve(FileSpaceJournal.NAME).readText()
+        File(dir, FileSpaceJournal.DIRECTORY)
+            .resolve(FileSpaceJournal.NAME)
+            .writeText(text.take(text.length / 2))
+        assertThrows(IllegalStateException::class.java) { journal.read() }
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun theIdentitySurvivesAReopenWithTargetAndProgress() {
+        val dir = Files.createTempDirectory("space").toFile()
+        val record =
+            SpaceRecord(
+                active = cpu,
+                target = gpu,
+                state = SpaceState.Rebuilding,
+                migrationId = "gpu-1",
+                completedBatches = 7,
+                totalBatches = 0,
+            )
+        FileSpaceJournal.under(dir).write(record)
+        assertEquals(record, FileSpaceJournal.under(dir).read())
         dir.deleteRecursively()
     }
 

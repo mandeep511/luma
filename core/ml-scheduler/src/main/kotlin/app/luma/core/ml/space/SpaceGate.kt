@@ -129,6 +129,28 @@ public class SpaceGate(
             next
         }
 
+    /**
+     * Startup recovery for a migration that never produced a durable batch: nothing of the target
+     * exists, so restore the old (still complete) space instead of stranding the user in
+     * `Rebuilding` with nothing to fall back to. A migration that *did* commit batches is left
+     * rebuilding (the operator's `SPACE_UNDO` is the explicit way back).
+     *
+     * @return the restored record, or null when there is nothing to roll back.
+     */
+    public fun rollbackUnstartedMigration(): SpaceRecord? =
+        synchronized(lock) {
+            val current = recordLocked() ?: return null
+            if (current.state != SpaceState.Rebuilding || current.completedBatches > 0) return null
+            val next = SpaceMigration.cancel(current)
+            journal.write(next)
+            cached = next
+            log(
+                "space migration never started (id=${current.migrationId}); restored " +
+                    "active=${next.active.marker()}",
+            )
+            next
+        }
+
     /** The space a writer must append in, or null before [adopt]. */
     public fun writeSpace(): VectorSpace? = record()?.writeSpace
 

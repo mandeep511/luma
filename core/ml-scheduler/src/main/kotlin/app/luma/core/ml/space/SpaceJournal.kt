@@ -71,11 +71,19 @@ public class FileSpaceJournal(private val dir: File) : SpaceJournal {
         synchronized(lock) {
             if (!file.exists()) return null
             val text = file.readText(StandardCharsets.UTF_8)
-            return try {
-                SpaceRecordCodec.decode(text)
-            } catch (e: IllegalArgumentException) {
-                throw IllegalStateException("corrupt space record at ${file.absolutePath}", e)
-            }
+            val record =
+                try {
+                    SpaceRecordCodec.decode(text)
+                } catch (e: IllegalArgumentException) {
+                    throw IllegalStateException(
+                        "corrupt space record at ${file.absolutePath}",
+                        e,
+                    )
+                }
+            // An existing but empty file is damage (a torn write, a full disk), not a fresh
+            // install: only a *missing* file means "no identity yet".
+            return record
+                ?: throw IllegalStateException("empty space record at ${file.absolutePath}")
         }
     }
 
