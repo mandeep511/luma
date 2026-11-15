@@ -46,7 +46,7 @@ contain superseded numbers and are kept only so a wrong claim cannot be quietly 
 - Video is a native modality of the 740M parent, but **mean-pooling 4 frames through the 440M we ship
   scores better** (R@1 1.000 vs 0.929 on 40 candidates), so no model upgrade is needed.
 - NPU requires Pixel 10/11 (G5/G6); Tensor G4 has no path. Published: 49 ms, 125 MB.
-- Open defects live in [`../../development/open-defects.md`](../../development/open-defects.md).
+- Open gaps and debt are the **Known gaps** table in [`01-state.md`](01-state.md).
 
 ## Rules for this folder
 
