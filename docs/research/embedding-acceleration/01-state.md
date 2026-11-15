@@ -64,6 +64,8 @@ Drain resumed after four separate query bursts: rows 1,991 → 2,047 → 2,095 (
 | G4 | `detect.obj` first item costs ~31 s — the model load is charged to the item | Starves the bulk lane, makes the app feel frozen | Hoist the acquire out of the timed item (~30 lines) |
 | G5 | Installed APK predates `observeEncoderReady` | First cold query shows "Preparing" until the next keystroke | Install the next build |
 | G6 | Space published at 232 rows while ~22.7k roots were queued | The "complete before publish" invariant is relaxed once | Complete the drain, re-publish |
+| G7 | **Hypothesis: the drain may not re-arm after a window closes** — `mode=Background window=false` twice, ~4 min after the window closed | If true, unattended completion is impossible | **Under test:** observe 20–30 min with the screen off and gates satisfied. If windows reopen on their own, this is not a defect and the row is deleted |
+| G8 | Invoke p50 drifted 1.00 s → 1.23 s on an unchanged APK (cleanest recent window) | `INFERRED` sustained-load/SoC drift; needs a cold screen-off A/B | Confirm with an A/B before treating it as real |
 
 Fixed recently and no longer listed: the `rows=0` truncation (ledger hint used as an upper bound),
 the fp16 default, the document prefix, the foreground load-admission deadlock, the query spinner.
