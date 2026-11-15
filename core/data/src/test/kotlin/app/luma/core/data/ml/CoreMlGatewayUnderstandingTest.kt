@@ -15,6 +15,7 @@ import app.luma.core.ml.api.ImageVectorPage
 import app.luma.core.ml.api.IndexPolicy
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlControl
+import app.luma.core.ml.api.MlError
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
 import app.luma.core.ml.api.ModelResidency
@@ -28,6 +29,7 @@ import app.luma.core.ml.api.UnavailableReason
 import app.luma.core.ml.client.AssetRefResolver
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
+import app.luma.core.model.SearchUnavailable
 import app.luma.core.preferences.InMemorySettingsSource
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
@@ -236,6 +238,20 @@ class CoreMlGatewayUnderstandingTest {
                     listOf(
                         ModelResidency(
                             app.luma.core.ml.models.SlotIds.Semantic.value,
+                            ResidencyLevel.AccelResident,
+                            0,
+                        )
+                    )
+            )
+        // Engine open, warm-up not paid yet: the query can encode, so this is Ready, not Preparing.
+        assertEquals(TextEncoderState.Ready, gateway.textEncoderState())
+
+        ml.state.value =
+            ml.state.value.copy(
+                residency =
+                    listOf(
+                        ModelResidency(
+                            app.luma.core.ml.models.SlotIds.Semantic.value,
                             ResidencyLevel.Hot,
                             0,
                         )
@@ -260,6 +276,34 @@ class CoreMlGatewayUnderstandingTest {
         // reason instead, which is what RuntimeBusy means.
         ml.state.value = RuntimeState.Disconnected
         assertEquals(TextEncoderState.Missing, gateway.textEncoderState())
+    }
+
+    @Test
+    fun aRuntimeFailureIsHonestAndNotContention() = runBlocking {
+        val ml = FakeMl()
+        ml.result =
+            MlResult.Failed(
+                MlError(MlError.Code.Internal, "IllegalStateException: pack not verified")
+            )
+        val gateway = gateway(ml, understanding = true, packPresent = true)
+        delay(200)
+
+        val outcome = gateway.embedText("black tshirt", supersede = null)
+
+        // A failed encode is an error, never "busy": contention has its own reason.
+        assertEquals(SearchUnavailable.RuntimeError, (outcome as Embedding.Unavailable).reason)
+    }
+
+    @Test
+    fun throttledStaysContention() = runBlocking {
+        val ml = FakeMl()
+        ml.result = MlResult.Unavailable(UnavailableReason.Throttled)
+        val gateway = gateway(ml, understanding = true, packPresent = true)
+        delay(200)
+
+        val outcome = gateway.embedText("black tshirt", supersede = null)
+
+        assertEquals(SearchUnavailable.RuntimeBusy, (outcome as Embedding.Unavailable).reason)
     }
 
     @Test
@@ -338,12 +382,16 @@ class CoreMlGatewayUnderstandingTest {
         val renewals = java.util.concurrent.atomic.AtomicInteger()
         override val state = MutableStateFlow(RuntimeState.Disconnected.copy(connected = true))
 
+        /** What [run] answers; tests set this to a failure, a throttle or a value. */
+        var result: MlResult<*> = MlResult.Unavailable(UnavailableReason.ModelAbsent)
+
+        @Suppress("UNCHECKED_CAST")
         override suspend fun <R> run(
             task: MlTask<R>,
             priority: Priority,
             deadline: Duration?,
             supersede: SupersessionKey?,
-        ): MlResult<R> = MlResult.Unavailable(UnavailableReason.ModelAbsent)
+        ): MlResult<R> = result as MlResult<R>
 
         override fun <R> stream(
             task: MlTask<R>,

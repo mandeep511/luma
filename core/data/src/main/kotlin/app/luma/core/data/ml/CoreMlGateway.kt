@@ -169,14 +169,38 @@ open class CoreMlGateway(
                         when (r.reason) {
                             UnavailableReason.Restarting,
                             UnavailableReason.Superseded,
-                            UnavailableReason.Throttled -> SearchUnavailable.RuntimeBusy
+                            UnavailableReason.Throttled -> {
+                                // Contention only: the encoder is restarting, superseded by a newer
+                                // query, or throttled past the deadline. Log which one.
+                                android.util.Log.i(
+                                    "LumaSearch",
+                                    "text encode unavailable=${r.reason} (contention)",
+                                )
+                                SearchUnavailable.RuntimeBusy
+                            }
                             UnavailableReason.DeviceUnsupported ->
                                 SearchUnavailable.DeviceUnsupported
                             UnavailableReason.Disabled -> SearchUnavailable.IndexNotStarted
-                            else -> SearchUnavailable.ModelMissing
+                            UnavailableReason.ModelAbsent,
+                            UnavailableReason.ModelDownloading -> SearchUnavailable.ModelMissing
+                            else -> {
+                                android.util.Log.i(
+                                    "LumaSearch",
+                                    "text encode unavailable=${r.reason}",
+                                )
+                                SearchUnavailable.ModelMissing
+                            }
                         }
                     )
-                is MlResult.Failed -> Embedding.Unavailable(SearchUnavailable.RuntimeBusy)
+                is MlResult.Failed -> {
+                    // A runtime failure is not contention. Log the cause the `:ml` process sent
+                    // (class and message) and say so honestly instead of "busy".
+                    android.util.Log.w(
+                        "LumaSearch",
+                        "text encode failed code=${r.error.code}: ${r.error.message}",
+                    )
+                    Embedding.Unavailable(SearchUnavailable.RuntimeError)
+                }
             }
 
     override suspend fun embedRegion(
@@ -224,7 +248,10 @@ open class CoreMlGateway(
                 // Connected but no published snapshot yet: loading is the honest state.
                 ?: return TextEncoderState.Preparing
         return when {
-            residency.level.ordinal >= ResidencyLevel.Hot.ordinal -> TextEncoderState.Ready
+            // "Ready" means this query can encode now. The engine is open from Prepared onwards;
+            // Hot only adds the warm-up, and demanding that last step made a tight memory budget
+            // (another model pinned above Mapped) starve every query even though the encoder worked.
+            residency.level.ordinal >= ResidencyLevel.Prepared.ordinal -> TextEncoderState.Ready
             residency.level == ResidencyLevel.Absent -> TextEncoderState.Missing
             else -> TextEncoderState.Preparing
         }

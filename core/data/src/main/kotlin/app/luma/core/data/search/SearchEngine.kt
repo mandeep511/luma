@@ -287,10 +287,19 @@ class SearchEngine(
         // in progress is a calm [Preparing], and a warm already running gets a bounded chance to
         // finish rather than failing this query.
         prepareText(plan)?.let { return emptyList<SearchHit>() to it }
+        val startedAt = System.nanoTime()
         return try {
             withTimeout(SEMANTIC_DEADLINE_MS) {
-                semanticHitsBody(plan, coarse = false, limit = limit)
-            }
+                    semanticHitsBody(plan, coarse = false, limit = limit)
+                }
+                .also { (hits, reason) ->
+                    // The one line that says the visual phase really ran and what it found.
+                    Log.i(
+                        "LumaSearch",
+                        "semantic hits=${hits.size} unavailable=$reason " +
+                            "ms=${(System.nanoTime() - startedAt) / 1_000_000}",
+                    )
+                }
         } catch (e: TimeoutCancellationException) {
             Log.i(
                 "LumaSearch",

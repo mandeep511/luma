@@ -207,6 +207,14 @@ Eviction steps down one state at a time. First drop arenas (Hot → AccelResiden
 
 **Exclusive leases.** Local image generation, and the segmentation encoder on 4 GB GPU-only devices, take an *exclusive lease*. Everything else steps down to Mapped, C2–C4 are paused, and the lease holder gets the whole budget. When the lease is released, residency is restored lazily as demand returns, not eagerly.
 
+**A climb never holds the model lock while it waits.** `acquire()` serialises per model so two jobs cannot open the same engine twice, but the lock protects the *transition*, not the wait. Three waits happen outside it, because each can last longer than the budget allows a user-visible encode to wait:
+
+- **Admission.** Bulk (C2+) loads are refused while the phone is visible with no bulk window, and by the thermal gate. A refused bulk climb parks before taking the lock (polling the governor's own `loadRefusal` predicate), so the C0/C1 load a query needs can still climb. Without this, one `embed.image` batch parked inside the lock starved the text encoder for a whole session: the encoder stayed at Mapped, `EmbeddingGemma.open` never ran, and every query reported *Preparing*.
+- **Memory.** `NoRoom` waits for a `residency.changed` event outside the lock, for the same reason: another job may need only a lower level of the same model.
+- **Level target.** A text query acquires `Prepared` (the engine is open), not `Hot` (warm-up paid). On a tight budget the last 87 MB of Hot can be refused indefinitely while another pinned model holds the budget; requiring it turned a working encoder into a permanent *Preparing*.
+
+A frame-overrun lane ban is a 10 s penalty (`GovernorConfig.laneBanNanos`), not a latch: the documented Still→Gesture→Still release needs a scroll, and a user who stops touching the screen never provides one.
+
 ### 2.4 Accelerator contention
 
 | Accelerator | Owner while app is visible | ML usage rule |

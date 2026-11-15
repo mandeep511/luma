@@ -27,6 +27,8 @@ internal class Harness(
     val prefs: RuntimePrefs = RuntimePrefs.InMemory(),
     budgetBytes: Long = 2L * 1024 * 1024 * 1024,
     val ledger: WorkLedger = InMemoryLedger(),
+    /** Model a bulk node acquires before its invoke, e.g. the text encoder for embed.image. */
+    bulkModel: ModelId? = null,
     scope: CoroutineScope? = null,
 ) {
     val dispatcher = StandardTestDispatcher(test.testScheduler)
@@ -37,7 +39,7 @@ internal class Harness(
     val residency = ResidencyManager(host, predictor, budgetBytes)
     val executor = FakeTaskExecutor(Burner.Delay, embedLanes = embedLanes)
     val bulk = bulkNodes.map { (node, lane) ->
-        FakeBulkExecutor(node, lane, Burner.Delay, perItemNanos)
+        FakeBulkExecutor(node, lane, Burner.Delay, perItemNanos, model = bulkModel)
     }
 
     val runtime: MlRuntime

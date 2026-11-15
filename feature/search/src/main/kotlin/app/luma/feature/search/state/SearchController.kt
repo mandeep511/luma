@@ -502,7 +502,11 @@ internal constructor(
                 // While the encoder is loading, trying reformulations would queue more encoder
                 // work for a list that already says "preparing"; wait for the next query instead.
                 if (r.hits.isNotEmpty()) glint++
-                else if (r.unavailableReason != SearchUnavailable.Preparing) reformulate(q)
+                else if (
+                    r.unavailableReason != SearchUnavailable.Preparing &&
+                        r.unavailableReason != SearchUnavailable.RuntimeError
+                )
+                    reformulate(q)
             }
         }
         running = false

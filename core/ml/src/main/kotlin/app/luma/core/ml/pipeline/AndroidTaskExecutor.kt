@@ -219,7 +219,7 @@ internal constructor(
             slot<EmbeddingModel>(SlotIds.Semantic)
                 ?: return MlResult.Unavailable(UnavailableReason.NotSupported)
         val lease =
-            scope.acquire(SlotIds.Semantic)
+            scope.acquire(SlotIds.Semantic, ResidencyLevel.Prepared)
                 ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         try {
             val raw =

@@ -36,6 +36,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -52,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Thrown inside a bulk job when a C0 load needs its model's memory (section 1.3 item 4). */
@@ -443,6 +445,9 @@ public class MlRuntime(
         dirty.value++
     }
 
+    /** Debug/diagnostics: one line of governor decision state, read on the Conductor thread. */
+    public suspend fun governorState(): String = onConductor { governor.describe(clock.nanos()) }
+
     /** Remaining bulk items across streams (fingerprinting included). */
     public suspend fun bulkRemaining(): Int {
         var n = ledger.unfingerprintedCount()
@@ -501,7 +506,16 @@ public class MlRuntime(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            MlResult.Failed(MlError(MlError.Code.Internal, t.message))
+            // Never swallow the cause: the gateway used to see only `Failed` and report contention.
+            // The class and message travel to the UI process inside the error, and land in logcat.
+            MlLog.error(
+                "task failed ${task.javaClass.simpleName}: " +
+                    "${t.javaClass.name}: ${t.message}",
+                t,
+            )
+            MlResult.Failed(
+                MlError(MlError.Code.Internal, "${t.javaClass.simpleName}: ${t.message}")
+            )
         }
 
     private fun register(key: SupersessionKey?, job: Job) {
@@ -591,7 +605,19 @@ public class MlRuntime(
         override val costs: CostModel
             get() = this@MlRuntime.costs
 
-        override suspend fun <T> quantum(spec: QuantumSpec, work: suspend () -> T): T {
+        override suspend fun <T> quantum(spec: QuantumSpec, work: suspend () -> T): T =
+            quantumWithin(spec, admissionTimeoutMillis = null, work)
+
+        /**
+         * [admissionTimeoutMillis] bounds only the wait for Conductor admission, never [work]: a
+         * load that an operator cannot admit must release the model's load lock instead of parking
+         * on it (which starved every interactive load of that model behind a bulk window wait).
+         */
+        private suspend fun <T> quantumWithin(
+            spec: QuantumSpec,
+            admissionTimeoutMillis: Long?,
+            work: suspend () -> T,
+        ): T {
             job.stream?.let { if (!consentAllows(it.value)) throw CheckpointRequested() }
             if (job.baseClass.ordinal >= JobClass.C3.ordinal) {
                 synchronized(leases) {
@@ -600,12 +626,48 @@ public class MlRuntime(
             }
             val req = AdmitRequest(job, spec, requestSeq.incrementAndGet())
             conductor.post(ConductorEvent.Submit(req))
+            // A refused admission must never be silent: without this, a model load held back by a
+            // lane ban or a thermal latch looks exactly like a slow load, and the caller reports a
+            // generic busy state. One line per stuck request, with the governor's own predicate.
+            val watchdog =
+                if (spec.kind != QuantumKind.Load) null
+                else
+                    scope.launch(control) {
+                        for (waitMs in ADMISSION_LOG_DELAYS_MILLIS) {
+                            delay(waitMs.toLong())
+                            if (req.grant.isCompleted) return@launch
+                            val why =
+                                onConductor {
+                                    val lane = spec.lanes[0].lane
+                                    "label=${spec.label} kind=${spec.kind} " +
+                                        "model=${spec.model?.value} class=${job.effectiveClass} " +
+                                        "hinted=${job.hinted} lane=${lane.trackName} " +
+                                        "refusal=" +
+                                        (governor.loadRefusal(
+                                            lane,
+                                            job.effectiveClass,
+                                            job.hinted,
+                                        ) ?: "none") +
+                                        " " + governor.describe(clock.nanos())
+                                }
+                            MlLog.info("admission pending ${waitMs / 1000}s $why")
+                        }
+                    }
             val lane =
                 try {
-                    req.grant.await()
+                    if (admissionTimeoutMillis == null) req.grant.await()
+                    else
+                        withTimeout(admissionTimeoutMillis) {
+                            req.grant.await()
+                        }
+                } catch (e: TimeoutCancellationException) {
+                    conductor.post(ConductorEvent.Release(req, 0, abandoned = true))
+                    throw LoadAdmissionDeferred()
                 } catch (e: CancellationException) {
                     conductor.post(ConductorEvent.Release(req, 0, abandoned = true))
                     throw e
+                } finally {
+                    watchdog?.cancel()
                 }
             val start = clock.nanos()
             val result =
@@ -627,68 +689,139 @@ public class MlRuntime(
 
         override suspend fun acquire(model: ModelId, target: ResidencyLevel): ModelLease? {
             val desc = residency.descriptor(model) ?: return null
+            // Bulk work must never hold this model's load lock while it waits for a bulk window: a
+            // window that the governor refuses (thermal, no window on a visible phone) then turns
+            // into an interactive outage, because the C0 load a query needs queues behind a climb
+            // that cannot happen. Park here instead — no pin, no lock — until the governor would
+            // admit this job's load, and then climb. Bulk rows stay leased; the bulk loop retries.
+            val bulkClimb = job.stream != null && job.effectiveClass.ordinal >= JobClass.C2.ordinal
+            if (bulkClimb) {
+                val level = residency.levelOf(model)
+                if (level == ResidencyLevel.Absent) {
+                    MlLog.info("acquire absent model=${model.value} class=${job.effectiveClass}")
+                    return null
+                }
+                if (level.ordinal < target.ordinal) awaitLoadAdmissible(model, desc.lane)
+            }
             val lease = residency.pin(model)
+            var noRoomLogged = false
             try {
-                loadLocks
-                    .getOrPut(model) { Mutex() }
-                    .withLock {
-                        while (true) {
-                            val seen = residency.changed.value
-                            val cur = residency.levelOf(model)
-                            if (cur == ResidencyLevel.Absent) {
-                                lease.close()
-                                return null
-                            }
-                            if (cur.ordinal >= target.ordinal) break
-                            val next = cur.next()
-                            when (
-                                residency.reserve(
-                                    model,
-                                    next,
-                                    clock.nanos(),
-                                    interactive = job.effectiveClass == JobClass.C0,
-                                    hintOnly = job.hinted,
-                                )
-                            ) {
-                                Reservation.Granted -> {
-                                    val cost =
-                                        costs.p95(
-                                            "${model.value}@load@${cur.name}",
-                                            desc.climbNanos[cur.ordinal],
+                // Fast path: the level is already enough. Taking the model lock here would put an
+                // interactive encode behind a bulk climb waiting for a higher level (Hot warm-up)
+                // that the current memory budget may never allow.
+                while (residency.levelOf(model).ordinal < target.ordinal) {
+                    try {
+                        loadLocks
+                            .getOrPut(model) { Mutex() }
+                            .withLock {
+                                while (true) {
+                                    val seen = residency.changed.value
+                                    val cur = residency.levelOf(model)
+                                    if (cur == ResidencyLevel.Absent) {
+                                        MlLog.info(
+                                            "acquire absent model=${model.value} " +
+                                                "class=${job.effectiveClass}",
                                         )
-                                    quantum(
-                                        QuantumSpec.single(
-                                            QuantumKind.Load,
-                                            desc.lane,
-                                            cost,
-                                            "load",
-                                            costKey = "${model.value}@load@${cur.name}",
-                                            model = model,
-                                        )
-                                    ) {
-                                        residencyHost(model, cur)
-                                    }
-                                    residency.commitUp(model, next)
-                                    // Residency is part of RuntimeState: publish the level change
-                                    // so a gateway can tell a ready encoder from a loading one
-                                    // without waiting for unrelated work to dirty the state.
-                                    dirty.value++
-                                }
-                                Reservation.Absent -> {
-                                    lease.close()
-                                    return null
-                                }
-                                is Reservation.NoRoom -> {
-                                    if (job.hinted) {
-                                        // A hint never forces a load over budget.
                                         lease.close()
                                         return null
                                     }
-                                    residency.changed.first { it != seen }
+                                    if (cur.ordinal >= target.ordinal) break
+                                    val next = cur.next()
+                                    val reservation =
+                                        residency.reserve(
+                                            model,
+                                            next,
+                                            clock.nanos(),
+                                            interactive = job.effectiveClass == JobClass.C0,
+                                            hintOnly = job.hinted,
+                                        )
+                                    when (reservation) {
+                                        Reservation.Granted -> {
+                                            val cost =
+                                                costs.p95(
+                                                    "${model.value}@load@${cur.name}",
+                                                    desc.climbNanos[cur.ordinal],
+                                                )
+                                            MlLog.info(
+                                                "load start model=${model.value} " +
+                                                    "${cur.name}->${next.name} " +
+                                                    "class=${job.effectiveClass} " +
+                                                    "hinted=${job.hinted}",
+                                            )
+                                            quantumWithin(
+                                                QuantumSpec.single(
+                                                    QuantumKind.Load,
+                                                    desc.lane,
+                                                    cost,
+                                                    "load",
+                                                    costKey = "${model.value}@load@${cur.name}",
+                                                    model = model,
+                                                ),
+                                                admissionTimeoutMillis =
+                                                    if (bulkClimb) BULK_LOAD_ADMISSION_MILLIS
+                                                    else null,
+                                            ) {
+                                                residencyHost(model, cur)
+                                            }
+                                            residency.commitUp(model, next)
+                                            MlLog.info(
+                                                "load committed model=${model.value} " +
+                                                    "level=${next.name} " +
+                                                    "class=${job.effectiveClass}",
+                                            )
+                                            // Residency is part of RuntimeState: publish the level
+                                            // change so a gateway can tell a ready encoder from a
+                                            // loading one without unrelated work dirtying state.
+                                            dirty.value++
+                                        }
+                                        Reservation.Absent -> {
+                                            MlLog.info(
+                                                "acquire not-on-disk model=${model.value}"
+                                            )
+                                            lease.close()
+                                            return null
+                                        }
+                                        is Reservation.NoRoom -> {
+                                            if (job.hinted) {
+                                                // A hint never forces a load over budget.
+                                                MlLog.info(
+                                                    "acquire no-room model=${model.value} " +
+                                                        "needMb=${reservation.neededBytes / MIB} " +
+                                                        "budgetMb=" +
+                                                        "${reservation.budgetBytes / MIB} " +
+                                                        "hinted=true -> give up",
+                                                )
+                                                lease.close()
+                                                return null
+                                            }
+                                            if (!noRoomLogged) {
+                                                noRoomLogged = true
+                                                MlLog.info(
+                                                    "acquire no-room model=${model.value} " +
+                                                        "needMb=" +
+                                                        "${reservation.neededBytes / MIB} " +
+                                                        "budgetMb=" +
+                                                        "${reservation.budgetBytes / MIB} " +
+                                                        "target=${target.name} -> waiting",
+                                                )
+                                            }
+                                            // Wait outside the lock: another job may need only a
+                                            // lower level of the same model, and must not queue
+                                            // behind this one's climb.
+                                            throw LoadReservationDeferred(seen)
+                                        }
+                                    }
                                 }
                             }
-                        }
+                        break
+                    } catch (_: LoadAdmissionDeferred) {
+                        // The window closed between the pre-check and the grant: drop the lock and
+                        // park again, so an interactive load of the same model can overtake.
+                        awaitLoadAdmissible(model, desc.lane)
+                    } catch (deferred: LoadReservationDeferred) {
+                        residency.changed.first { it != deferred.seen }
                     }
+                }
             } catch (t: Throwable) {
                 lease.close()
                 throw t
@@ -696,6 +829,37 @@ public class MlRuntime(
             synchronized(leases) { leases += lease }
             lease.onClose = { synchronized(leases) { leases.remove(lease) } }
             return lease
+        }
+
+        /**
+         * Wait, without holding the model lock, until the governor would admit this job's load of
+         * [model]. Polls the Conductor (the governor's own predicate) at a bounded rate; every
+         * governor input (window, thermal sample, visibility, policy) is re-read, so this can never
+         * latch: it returns as soon as the decision changes.
+         */
+        private suspend fun awaitLoadAdmissible(model: ModelId, lane: Lane) {
+            var logged = false
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val refusal =
+                    onConductor { governor.loadRefusal(lane, job.effectiveClass, job.hinted) }
+                if (refusal == null) {
+                    if (logged) {
+                        MlLog.info(
+                            "load admitted model=${model.value} class=${job.effectiveClass}"
+                        )
+                    }
+                    return
+                }
+                if (!logged) {
+                    logged = true
+                    MlLog.info(
+                        "load parked model=${model.value} lane=${lane.trackName} " +
+                            "class=${job.effectiveClass} refusal=$refusal",
+                    )
+                }
+                delay(LOAD_PARK_POLL_MILLIS)
+            }
         }
 
         override suspend fun <T> shared(key: ResultKey, compute: suspend QuantumScope.() -> T): T =
@@ -1117,6 +1281,28 @@ public class MlRuntime(
         const val VIEWPORT_RANK_OFFSET = 1_000_000
         const val FINGERPRINT_BATCH = 16
         const val CHECKPOINT_BACKOFF_MILLIS = 50L
+
+        /** MiB, for memory diagnostics only. */
+        const val MIB = 1024L * 1024L
+
+        /** Successive delays before logging a quantum the Conductor has not admitted (2 s, 6 s). */
+        val ADMISSION_LOG_DELAYS_MILLIS = intArrayOf(2_000, 4_000)
+
+        /** A bulk load may hold the model lock only this long while waiting for admission. */
+        const val BULK_LOAD_ADMISSION_MILLIS = 1_500L
+
+        /** Poll interval while a bulk load is parked outside the model lock. */
+        const val LOAD_PARK_POLL_MILLIS = 200L
+    }
+
+    /** A bulk load lost its admission window; the climb retries after parking. Not an error. */
+    private class LoadAdmissionDeferred : RuntimeException() {
+        override fun fillInStackTrace(): Throwable = this
+    }
+
+    /** A climb needs memory it cannot get; the lock is released while waiting for a change. */
+    private class LoadReservationDeferred(val seen: Long) : RuntimeException() {
+        override fun fillInStackTrace(): Throwable = this
     }
 }
 
