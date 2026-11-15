@@ -89,9 +89,17 @@ internal fun DateRail(
     onDeepJump: (fromIndex: Int, fromOffset: Int) -> Unit,
     onOpenDatePicker: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Held days as read-only rail intervals (the grid's selection, passed in as values). */
+    heldSpans: List<ClosedFloatingPointRange<Float>> = emptyList(),
+    /**
+     * False while the grid is selecting: the rail is then an indicator of what was taken, not an
+     * instrument, so it takes no touch and opens nothing.
+     */
+    scrubbable: Boolean = true,
 ) {
     if (layout.itemCount < MIN_ITEMS_FOR_RAIL) return
     val rail = remember { RailState() }
+    val held = heldSpans.isNotEmpty()
     val motion = LumaTheme.motion
     val haptics = LumaTheme.haptics
     val view = LocalView.current
@@ -113,7 +121,13 @@ internal fun DateRail(
     val ticks =
         remember(monthFractions) { LumaRailTicks(monthFractions, majorEvery = Int.MAX_VALUE) }
 
-    LaunchedEffect(rail, motion) {
+    LaunchedEffect(rail, motion, held) {
+        if (held) {
+            // A held day is a mark in time: the rail comes up and stays while the day is held,
+            // instead of waiting for a scroll to prove it exists.
+            rail.visibility.animateTo(1f, motion.datePillIn)
+            return@LaunchedEffect
+        }
         snapshotFlow { grid.isScrollInProgress || rail.scrubbing }
             .collectLatest { active ->
                 if (active) rail.visibility.animateTo(1f, motion.datePillIn)
@@ -154,27 +168,33 @@ internal fun DateRail(
             onBubbleClick = onOpenDatePicker,
             monthLabel = monthLabel,
             ticks = ticks,
-            modifier =
-                Modifier.fillMaxSize().semantics {
-                    contentDescription = monthYear
-                    customActions =
-                        listOf(
-                            CustomAccessibilityAction("Choose a date") {
-                                currentPicker()
-                                true
-                            },
-                            CustomAccessibilityAction("Previous month") {
-                                stepMonth(layout, grid, +1)
-                                true
-                            },
-                            CustomAccessibilityAction("Next month") {
-                                stepMonth(layout, grid, -1)
-                                true
-                            },
-                        )
-                },
+            heldSpans = heldSpans,
+            modifier = Modifier.fillMaxSize(),
         )
-        if (interactive) {
+        // The rail's accessibility target is the rail, not the screen: a full-size node with these
+        // actions sat over every photo and swallowed the grid's own nodes. The strip is the same
+        // 48dp the finger gets.
+        Box(
+            Modifier.align(Alignment.TopEnd).width(scrub.railHitWidth).fillMaxHeight().semantics {
+                contentDescription = monthYear
+                customActions =
+                    listOf(
+                        CustomAccessibilityAction("Choose a date") {
+                            currentPicker()
+                            true
+                        },
+                        CustomAccessibilityAction("Previous month") {
+                            stepMonth(layout, grid, +1)
+                            true
+                        },
+                        CustomAccessibilityAction("Next month") {
+                            stepMonth(layout, grid, -1)
+                            true
+                        },
+                    )
+            }
+        )
+        if (interactive && scrubbable) {
             Box(
                 Modifier.align(Alignment.TopEnd)
                     .width(scrub.railHitWidth)

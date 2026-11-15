@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.collection.MutableLongSet
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
@@ -74,11 +75,16 @@ import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.rememberLumaRootInsets
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaDurations
+import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaHapticEvent
+import app.luma.designsystem.theme.LumaMotion
 import app.luma.designsystem.theme.LumaTheme
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import java.text.NumberFormat
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -253,6 +259,7 @@ fun AllScreen(
     val view = LocalView.current
     val haptics = LumaTheme.haptics
     val scope = rememberCoroutineScope()
+    val motion = LumaTheme.motion
     val photoLabel = stringResource(R.string.all_photo)
     val videoLabel = stringResource(R.string.all_video)
     val currentOpen by rememberUpdatedState(onOpenMedia)
@@ -260,12 +267,18 @@ fun AllScreen(
     val currentPicker by rememberUpdatedState(picker)
     val currentOpenInSelection by rememberUpdatedState(onOpenMediaInSelection)
     val currentPrefetch by rememberUpdatedState(onPrefetch)
+    // The one day sweep for this screen: one clock every cell of a taken or dropped day reads in
+    // draw, so the day arrives as one motion instead of a pop of independent springs.
+    val daySweep = remember { DaySweep() }
+    var sweepJob by remember { mutableStateOf<Job?>(null) }
+    val inFlightDays = remember { HashMap<Int, Job>() }
     val actions =
         remember(window, selection, pipeline, photoLabel, videoLabel, picker != null) {
             CellActions(
                 window = window,
                 selection = selection,
                 pipeline = pipeline,
+                sweep = daySweep,
                 onOpen = {
                     val task = currentPicker
                     if (task == null) {
@@ -315,6 +328,92 @@ fun AllScreen(
     // recreation keeps the selection, not a dialog the user had not confirmed.
     var pendingTrash by remember { mutableStateOf<PendingTrash?>(null) }
     var returnTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    // ---- The day pivot (research: "the day closes") ------------------------------------------
+    // The header under selection is the handle for its day. Taking it resolves that day's ids
+    // against the layout the header was under, adds them in one change, and sweeps the rings down
+    // from the header; dropping it removes exactly those ids and sweeps them back up. The
+    // selection model is untouched: holds are ids in the one id set.
+    val onToggleDay: (Int) -> Unit = { dayIndex ->
+        val current = window.layout
+        if (dayIndex in 0 until current.dayCount) {
+            val day = current.day(dayIndex)
+            val held = selection.holdFor(day)
+            if (held != null) {
+                val changed =
+                    changedOrdinals(
+                        held.startOrdinal,
+                        held.ids,
+                        selection::isSelected,
+                        want = false,
+                    )
+                val windowStart = held.sweepStart(current)
+                selection.releaseHold(held)
+                inFlightDays.remove(dayIndex)?.cancel()
+                haptics.perform(view, LumaHapticEvent.SelectionOff)
+                if (windowStart != null) {
+                    sweepJob?.cancel()
+                    daySweep.begin(
+                        windowStart,
+                        held.ids.size,
+                        columns,
+                        changed,
+                        rise = false,
+                    )
+                    sweepJob = launchSweep(scope, daySweep, motion)
+                }
+                // Same rule as a tapped tile: a selection that empties leaves the mode.
+                selection.exitIfEmpty()
+            } else if (!selection.allSelected) {
+                // A second tap while the day is still resolving means "never mind".
+                val pending = inFlightDays.remove(dayIndex)
+                if (pending != null && pending.isActive) {
+                    pending.cancel()
+                } else {
+                    inFlightDays[dayIndex] = scope.launch {
+                        // Resident ids need no query at all; that is the ordinary case,
+                        // because the header is on screen with its photos.
+                        val ids = vm.dayIdsNow(current, dayIndex) ?: vm.dayIds(current, dayIndex)
+                        // The mode ended or the grid moved on since the tap: this answer is
+                        // for a surface the user is no longer looking at.
+                        if (!selection.active) return@launch
+                        if (window.layout !== current) return@launch
+                        if (ids.isEmpty()) return@launch
+                        val start = current.mediaStart(dayIndex)
+                        val changed =
+                            changedOrdinals(start, ids, selection::isSelected, want = true)
+                        selection.hold(
+                            DayHold(
+                                day = day,
+                                startOrdinal = start,
+                                ids = ids,
+                                snapshotSeq = current.snapshotSeq,
+                            )
+                        )
+                        haptics.perform(view, LumaHapticEvent.SelectionOn)
+                        sweepJob?.cancel()
+                        daySweep.begin(start, ids.size, columns, changed, rise = true)
+                        sweepJob = launchSweep(scope, daySweep, motion)
+                    }
+                }
+            }
+        }
+    }
+
+    // Leaving selection mode (Back, the cross, the last photo): a take still in flight must not
+    // paint rings onto photos that are no longer selected, so it stops. A *drop* is allowed to
+    // finish — it is drawing the selection away from a day that is already gone, which is exactly
+    // the moment the day lets go. A day still resolving never lands.
+    LaunchedEffect(selection.active) {
+        if (!selection.active) {
+            if (daySweep.rising) {
+                sweepJob?.cancel()
+                daySweep.cancel()
+            }
+            inFlightDays.values.forEach(Job::cancel)
+            inFlightDays.clear()
+        }
+    }
 
     BackHandler(enabled = selection.active && picker == null) { selection.clear() }
     BackHandler(enabled = picker != null) { picker?.onCancel?.invoke() }
@@ -594,6 +693,8 @@ fun AllScreen(
                                     // The viewer's hole by media id, read here as well as in the
                                     // tile's draw so clearing it always redraws the tile.
                                     hiddenMediaId = firstGrid.hiddenMediaId,
+                                    // The date header is the batch handle while selecting.
+                                    onToggleDay = if (picker == null) onToggleDay else null,
                                     // The title item stays at index 0 so timeline indices never
                                     // shift; the
                                     // chrome above already consumes the bar's space.
@@ -613,35 +714,43 @@ fun AllScreen(
                                         }
                                     },
                                 )
-                                if (
-                                    mode == ContentMode.Grid && picker == null && !selection.active
-                                ) {
-                                    PrefetchEffect(grid, window, pipeline, columns, cellPx)
-                                    DateRail(
-                                        layout = layout,
-                                        grid = grid,
-                                        labels = labels,
-                                        pipeline = pipeline,
-                                        onDeepJump = { index, offset ->
-                                            returnTarget = index to offset
-                                        },
-                                        onOpenDatePicker = { showDatePicker = true },
-                                        modifier =
-                                            Modifier.statusBarsPadding()
-                                                .padding(
-                                                    top = 96.dp,
-                                                    bottom = rootInsets.contentBottom,
-                                                ),
-                                    )
-                                    FloatingMonth(
-                                        grid = grid,
-                                        layout = layout,
-                                        labels = labels,
-                                        modifier =
-                                            Modifier.align(Alignment.TopStart)
-                                                .statusBarsPadding()
-                                                .padding(start = 16.dp, top = 8.dp),
-                                    )
+                                if (mode == ContentMode.Grid && picker == null) {
+                                    if (!selection.active) {
+                                        PrefetchEffect(grid, window, pipeline, columns, cellPx)
+                                        FloatingMonth(
+                                            grid = grid,
+                                            layout = layout,
+                                            labels = labels,
+                                            modifier =
+                                                Modifier.align(Alignment.TopStart)
+                                                    .statusBarsPadding()
+                                                    .padding(start = 16.dp, top = 8.dp),
+                                        )
+                                    }
+                                    // While a day is held the rail is the one place the
+                                    // selection is expressed in the library's own coordinates:
+                                    // it marks the day's interval and stops being a scrubber.
+                                    val heldSpans = heldDaySpans(layout, selection)
+                                    if (!selection.active || heldSpans.isNotEmpty()) {
+                                        DateRail(
+                                            layout = layout,
+                                            grid = grid,
+                                            labels = labels,
+                                            pipeline = pipeline,
+                                            heldSpans = heldSpans,
+                                            scrubbable = !selection.active,
+                                            onDeepJump = { index, offset ->
+                                                returnTarget = index to offset
+                                            },
+                                            onOpenDatePicker = { showDatePicker = true },
+                                            modifier =
+                                                Modifier.statusBarsPadding()
+                                                    .padding(
+                                                        top = 96.dp,
+                                                        bottom = rootInsets.contentBottom,
+                                                    ),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -842,6 +951,20 @@ private fun BoxScope.SelectionChrome(
 private fun selectionTitle(selection: SelectionState): String {
     val count = selection.count
     val numbers = remember { NumberFormat.getIntegerInstance() }
+    if (selection.allSelected) {
+        // Inverted select-all is the whole result, not a day: name it as a scope, not a guess.
+        return stringResource(R.string.all_selected_all, numbers.format(count))
+    }
+    val days = selection.heldDayCount()
+    if (days > 0) {
+        // "24 photos · one day": the photos that are in, and the one thing they have in common.
+        // Both numbers are tabular, so the sentence does not jitter as photos are taken or dropped.
+        val photos = pluralStringResource(R.plurals.all_count, count, numbers.format(count))
+        val scope =
+            if (days == 1) stringResource(R.string.all_scope_one_day)
+            else pluralStringResource(R.plurals.all_scope_days, days, numbers.format(days))
+        return stringResource(R.string.all_scope_joiner, photos, scope)
+    }
     return pluralStringResource(R.plurals.all_selected_count, count, numbers.format(count))
 }
 
@@ -898,6 +1021,28 @@ private fun android.content.Context.share(uris: List<String>) {
         }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/**
+ * Runs the one sweep clock: [LumaDurations.SELECTION] of shared progress, which every cell of the
+ * day reads in draw. Reduced motion has no sweep at all — the day changes state and each tile keeps
+ * the short fade it always has — so nothing travels and nothing is slower.
+ */
+private fun launchSweep(scope: CoroutineScope, sweep: DaySweep, motion: LumaMotion): Job? {
+    if (motion.reduced) {
+        sweep.finish()
+        return null
+    }
+    return scope.launch {
+        animate(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = tween(LumaDurations.SELECTION, easing = LumaEasing.Standard),
+        ) { value, _ ->
+            sweep.progress = value
+        }
+        sweep.finish()
+    }
 }
 
 /** Bridges the ViewModel to the grid's scroll state (see [GridController]). */
