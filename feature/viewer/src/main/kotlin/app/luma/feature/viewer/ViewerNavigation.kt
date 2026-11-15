@@ -162,6 +162,7 @@ fun ViewerScreen(
                     selecting = selecting,
                     selection = selection,
                     cutout = viewModel.cutouts,
+                    hint = viewModel.hints,
                     collections = viewModel.collections,
                 )
         }

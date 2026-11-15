@@ -74,6 +74,8 @@ class ViewerViewModel(
     val images: ViewerImageLoader,
     val details: ViewerDetailsSource,
     val collections: app.luma.core.data.api.CollectionsRepository,
+    /** The hint's durable memory and disk mask cache (one instance app-wide). */
+    private val hintStore: app.luma.core.data.cutout.CutoutHintStore,
     @Dispatcher(LumaDispatcher.Default) private val default: CoroutineDispatcher,
 ) : ViewModel(), DetailsActions {
     private val noticeChannel = Channel<ViewerNotice>(Channel.BUFFERED)
@@ -90,7 +92,17 @@ class ViewerViewModel(
         PhotoUnderstandingController(ml, settings, viewModelScope, ::notify)
 
     /** Subject cutout state. ViewModel-owned so a rotation keeps the mask and its actions. */
-    val cutouts = app.luma.feature.viewer.cutout.CutoutController(ml, settings, viewModelScope)
+    val cutouts = app.luma.feature.viewer.cutout.CutoutController(ml, viewModelScope)
+
+    /** The automatic-subject hint. Default-off: with the flag off it never asks for a mask. */
+    val hints =
+        app.luma.feature.viewer.cutout.CutoutHintController(
+            ml,
+            hintStore,
+            settings,
+            cutouts,
+            viewModelScope,
+        )
 
     val pager =
         ViewerPagerController(

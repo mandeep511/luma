@@ -63,7 +63,6 @@ class CutoutOverlayTest {
                     onSave = {},
                     onCollection = {},
                     onEdit = {},
-                    onLift = {},
                     onCancel = {},
                 )
             }
@@ -98,7 +97,6 @@ class CutoutOverlayTest {
                         onSave = {},
                         onCollection = {},
                         onEdit = {},
-                        onLift = {},
                         onCancel = {},
                     )
                 }
@@ -125,7 +123,6 @@ class CutoutOverlayTest {
                     onSave = {},
                     onCollection = {},
                     onEdit = {},
-                    onLift = {},
                     onCancel = {},
                 )
             }

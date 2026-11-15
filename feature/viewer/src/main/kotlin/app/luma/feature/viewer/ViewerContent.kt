@@ -111,6 +111,10 @@ import app.luma.feature.viewer.cutout.CutoutActions
 import app.luma.feature.viewer.cutout.CutoutCollectionSheet
 import app.luma.feature.viewer.cutout.CutoutContour
 import app.luma.feature.viewer.cutout.CutoutController
+import app.luma.feature.viewer.cutout.CutoutHintController
+import app.luma.feature.viewer.cutout.CutoutHintGlow
+import app.luma.feature.viewer.cutout.CutoutHintPhase
+import app.luma.feature.viewer.cutout.CutoutHintUi
 import app.luma.feature.viewer.cutout.CutoutPhase
 import app.luma.feature.viewer.cutout.CutoutRender
 import app.luma.feature.viewer.cutout.CutoutUi
@@ -215,6 +219,8 @@ fun ViewerContent(
     selection: ViewerSelection? = null,
     /** Subject cutout state machine (ViewModel-owned). Null in previews: the gesture is inert. */
     cutout: CutoutController? = null,
+    /** The automatic-subject hint (ViewModel-owned). Null in previews: no glow, no inference. */
+    hint: CutoutHintController? = null,
     /** Collection repository for the cutout's "Add to collection" sheet. */
     collections: CollectionsRepository? = null,
 ) {
@@ -257,6 +263,11 @@ fun ViewerContent(
             cutout?.state ?: kotlinx.coroutines.flow.MutableStateFlow(CutoutUi())
         }
     val cutoutUi by cutoutState.collectAsStateWithLifecycle(CutoutUi())
+    val hintState =
+        remember(hint) {
+            hint?.ui ?: kotlinx.coroutines.flow.MutableStateFlow(CutoutHintUi())
+        }
+    val hintUi by hintState.collectAsStateWithLifecycle(CutoutHintUi())
     val textController = remember { TextSelectionController(scope) }
     val textUi by textController.state.collectAsStateWithLifecycle(TextUi.Idle)
     var collectionOpen by remember { mutableStateOf(false) }
@@ -274,7 +285,6 @@ fun ViewerContent(
     val cutoutActive =
         cutoutUi.phase == CutoutPhase.Working ||
             cutoutUi.phase == CutoutPhase.Ready ||
-            cutoutUi.phase == CutoutPhase.Suggestion ||
             cutoutUi.phase == CutoutPhase.Failed
     val textActive = textUi !is TextUi.Idle
 
@@ -282,13 +292,18 @@ fun ViewerContent(
         cutout?.onDetected = { haptics.perform(view, LumaHapticEvent.Detent) }
         onDispose { cutout?.onDetected = null }
     }
-    // Suggestions are quiet: never on a zoomed/paging page, never over details, never while a
+    // The hint's residency hold lives exactly as long as this viewer.
+    DisposableEffect(hint) {
+        hint?.onViewerEnter()
+        onDispose { hint?.onViewerExit() }
+    }
+    // A hint is quiet: never on a zoomed/paging page, never over details, never while a
     // selection is being made. The controller re-checks on its own before asking the runtime.
-    LaunchedEffect(cutout, details.isOpen, paneOpen, selecting, motion.phase) {
+    LaunchedEffect(hint, details.isOpen, paneOpen, selecting, motion.phase, pagerState.isScrollInProgress) {
         val open = details.isOpen || paneOpen
-        cutout?.suggestionsAllowed =
-            !open && !selecting && !reduced && motion.phase == ViewerPhase.Open
-        if (open || selecting || reduced) cutout?.suppressSuggestions()
+        hint?.hintsAllowed =
+            !open && !selecting && motion.phase == ViewerPhase.Open && !pagerState.isScrollInProgress
+        if (open || selecting || motion.phase != ViewerPhase.Open) hint?.cancel()
     }
     // Details › Text › Select text. The overlay reads the same source, then the sheet gets out of
     // the way so the boxes sit on the photo.
@@ -305,6 +320,7 @@ fun ViewerContent(
             .collect { scrolling ->
                 if (scrolling) {
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                 }
             }
@@ -325,8 +341,13 @@ fun ViewerContent(
         window.items.getOrNull(window.indexOf(currentId))
             ?: ViewerPagerAnchor.replacement(window, pagerState.currentPage)
 
-    LaunchedEffect(current?.id) {
-        current?.let { cutout?.onSettled(it) }
+    LaunchedEffect(current?.id, motion.phase) {
+        if (motion.phase == ViewerPhase.Open) current?.let { hint?.onSettled(it) }
+    }
+
+    // The first successful lift retires the hint for the whole library.
+    LaunchedEffect(cutoutUi.phase) {
+        if (cutoutUi.phase == CutoutPhase.Ready) hint?.onLifted()
     }
 
     motion.onClosed = {
@@ -376,11 +397,12 @@ fun ViewerContent(
                     if (next.id == currentId) return@collect
                     zooms[currentId.value]?.reset(null, animated = false)
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                     currentId = next.id
                     currentSettled(next.id)
                     flight.onSettle(next.id.value)?.let { returnTarget?.ensureVisible(it) }
-                    cutout?.onSettled(next)
+                    hint?.onSettled(next)
                     return@collect
                 }
                 if (windowChanged) {
@@ -410,6 +432,7 @@ fun ViewerContent(
                 zooms[currentId.value]?.reset(null, animated = false)
                 if (item.id != currentId) {
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                 }
                 currentId = item.id
@@ -417,7 +440,7 @@ fun ViewerContent(
                 // One follow per settled page: the grid brings this tile into its laid-out window
                 // while it is covered, so the close flight has a rect to land on. Never per drag.
                 flight.onSettle(item.id.value)?.let { returnTarget?.ensureVisible(it) }
-                cutout?.onSettled(item)
+                hint?.onSettled(item)
             }
     }
     // The open: grow from the tile in the frame the viewport is known.
@@ -472,7 +495,10 @@ fun ViewerContent(
 
     fun close() {
         if (textActive) return textController.close()
-        if (cutoutActive) return cutout?.dismiss() ?: Unit
+        if (cutoutActive) {
+            hint?.cancel()
+            return cutout?.dismiss() ?: Unit
+        }
         val item = current ?: return currentBack?.invoke() ?: Unit
         val fit = fitRect(viewport, item)
         // Land on the tile only when it is already at the return's resting line (or this is the
@@ -524,7 +550,10 @@ fun ViewerContent(
     BackHandler(enabled = cutoutActive || textActive) {
         when {
             textActive -> textController.close()
-            else -> cutout?.dismiss()
+            else -> {
+                hint?.cancel()
+                cutout?.dismiss()
+            }
         }
     }
 
@@ -659,10 +688,16 @@ fun ViewerContent(
                         onOpenInfo = { openInfo() },
                         cutoutUi = if (cutoutUi.cutout?.mediaId == item.id) cutoutUi else null,
                         lift = { lift.value },
+                        hintUi = if (isCurrent) hintUi else null,
                         onCutoutPoint = { point ->
-                            if (cutout != null && !details.isOpen && !paneOpen && !selecting)
+                            if (cutout != null && !details.isOpen && !paneOpen && !selecting) {
+                                hint?.pressInside(point)
                                 cutout.request(item, point)
+                            }
                         },
+                        onPhotoDown = { point -> hint?.onPointerDown(point) },
+                        onPhotoUp = { hint?.onPointerUp() },
+                        onHintPassComplete = { hint?.onPassComplete() },
                         onDismiss = { vx, vy, zoom ->
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
@@ -968,7 +1003,6 @@ fun ViewerContent(
                         controller.dismiss()
                         onNavigate(ViewerDestination.Editor(item.id))
                     },
-                    onLift = { controller.liftSuggestion() },
                     onCancel = { controller.dismiss() },
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
@@ -1098,7 +1132,11 @@ private fun ViewerPage(
     onOpenInfo: () -> Unit,
     cutoutUi: CutoutUi?,
     lift: () -> Float,
+    hintUi: CutoutHintUi?,
     onCutoutPoint: (NormPoint) -> Unit,
+    onPhotoDown: (NormPoint?) -> Unit,
+    onPhotoUp: () -> Unit,
+    onHintPassComplete: () -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -1207,12 +1245,24 @@ private fun ViewerPage(
     val zoomedLabel = stringResource(R.string.viewer_zoomed)
     val openInfo by rememberUpdatedState(onOpenInfo)
     val cutoutPoint by rememberUpdatedState(onCutoutPoint)
+    val photoDown by rememberUpdatedState(onPhotoDown)
+    val photoUp by rememberUpdatedState(onPhotoUp)
 
     Box(
         Modifier.fillMaxSize()
             .viewerPageGestures(handler)
             .pointerInput(item.id) {
                 detectTapGestures(
+                    onPress = { offset ->
+                        val out = FloatArray(2)
+                        photoDown(
+                            if (zoom.imagePoint(offset.x, offset.y, out))
+                                NormPoint(out[0], out[1])
+                            else null
+                        )
+                        tryAwaitRelease()
+                        photoUp()
+                    },
                     onTap = { motion.toggleChrome() },
                     onDoubleTap = { if (!isVideo) zoom.doubleTap(scope, it.x, it.y) },
                     onLongPress = { offset ->
@@ -1315,13 +1365,27 @@ private fun ViewerPage(
                     displayLongPx = displayLongPx,
                 )
             }
+            val hintState = hintUi
+            if (isCurrent && hintState != null && hintState.contour.isNotEmpty()) {
+                CutoutHintGlow(
+                    contour = hintState.contour,
+                    pass = hintState.pass,
+                    visible = hintState.phase == CutoutHintPhase.Glowing,
+                    crossFade = hintState.crossFade,
+                    zoom = zoom,
+                    reducedMotion = reduced,
+                    onPassComplete = onHintPassComplete,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
             val cut = cutoutUi?.cutout
             if (isCurrent && cut != null) {
                 CutoutContour(
                     cutout = cut,
                     zoom = zoom,
-                    suggestion = cutoutUi.phase == CutoutPhase.Suggestion,
-                    reducedMotion = reduced,
+                    // The Ready edge fades in over 120 ms: when it replaces the hint's glow this is
+                    // the cross-fade, and elsewhere it is a quiet state change, never a snap.
+                    fadeInMillis = 120,
                     modifier = Modifier.matchParentSize(),
                 )
             }
