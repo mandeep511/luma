@@ -1,5 +1,10 @@
 # Pixel 9 search relevance investigation — 13 November 2026
 
+> **Raw experiment log.** The authoritative analysis and fix record for the same investigation is
+> [search-embedding-diagnosis-2026-11-13.md](search-embedding-diagnosis-2026-11-13.md); where the two
+> differ, that document wins. This file is kept for its reproduction commands and query-vector
+> evidence.
+
 The user reported that searching **black tshirt** returned unrelated photos, increasingly so while scrolling. This investigation uses the actual connected Pixel 9 library, not a public-image demonstration. Personal images, database snapshots, query-vector exports and diagnostic rankings remain outside the repository under the ignored workspace `validation/search-debug-20261113/` directory. Nothing was uploaded. No library-wide deletion or reindex was performed.
 
 ## Findings reproduced

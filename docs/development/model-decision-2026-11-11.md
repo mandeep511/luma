@@ -10,7 +10,7 @@ the bytes for small non-LFS files). Nothing here is a device-performance claim.
 | Role | Model | Why |
 |---|---|---|
 | Objects | **RF-DETR Nano LiteRT** (Apache-2.0) | Highest-accuracy current mobile COCO choice: 48.4 COCO mAP vs YOLO26n 40.3, prebuilt split graph. A prebuilt YOLO26n LiteRT does exist (Arm), but it is smaller/faster rather than more accurate; it is an optional experiment, not the default. |
-| Text/OCR | **PP-OCRv6 Small LiteRT** (Apache-2.0) | Prebuilt and numerically validated, offline, one 18,710-token multi-script vocabulary, pinnable; fits the existing `media_text`/FTS path. |
+| Text/OCR | **PP-OCRv6 Small LiteRT** (Apache-2.0) | Prebuilt and numerically validated, offline, one 18,710-token vocabulary covering zh, zh-Hant, en, ja and 46 Latin-script languages (no Devanagari), pinnable; fits the existing `media_text`/FTS path. |
 | People | **Keep YuNet + InsightFace buffalo_s ArcFace-512** | No mobile-size upgrade is both more accurate and cheaper to integrate; ArcFace already produces 512-D identities on aligned crops. |
 | Segmentation | **Keep EdgeTAM + BiRefNet_lite + MagicTouch** | Right size/quality point. MagicTouch is now pinnable. |
 | Runtime | LiteRT 2.3.2 + `litert-gpu` 2.3.2; ORT 1.31.1 | `litert-gpu` is missing from the module today, which makes the GPU accelerator unavailable. |

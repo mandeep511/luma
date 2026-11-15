@@ -1,9 +1,12 @@
 # Gallery implementation roadmap
 
-Reconciled 11 November 2026 (later pass); documentation only. U35 permits dependency-aware parallel
+Updated 16 November 2026 after the GPU-space merge; the task queue below is still mostly the
+11 November ordering and is superseded where a row says so. U35 permits dependency-aware parallel
 feature work; U36 authorizes stale-log/checkpoint cleanup while preserving the original transfer ZIP.
-This pass records what the 11 November device/build-out work delivered and reorders the remaining
-work by impact. Read [state](project-state.md),[spec](spec.md),[quality](quality-standard.md),[evidence](development/verification-ledger.md),[user messages](history/chat-user-messages-2026-11-10.json).
+The current decisions and numbers are in
+[session-2026-11-16.md](development/session-2026-11-16.md); embedding state/config/failures are owned
+by [the series](research/embedding-acceleration/README.md). Read
+[state](project-state.md),[spec](spec.md),[quality](quality-standard.md),[evidence](development/verification-ledger.md),[user messages](history/chat-user-messages-2026-11-10.json).
 Implement existing approved native contracts; do not reopen design discovery or replay the old agent
 roster.
 
@@ -23,13 +26,12 @@ Review revoked/deleted/hidden media, empty/limited access,`.nomedia`/excluded so
 
 Stable task IDs define reviewable work, not a requirement to serialize unrelated lanes. Dependencies are actual blockers. Full application qualification follows bounded gates. Each task ends with focused tests, affected compilation and independent source/spec review; broaden integration/lint on coherent batches.
 
-### Delivered in the later 11 November pass (code and tests, uncommitted)
+### Delivered since the 11 November pass (committed)
 
-None of these has a full suite, lint or unlocked device run recorded. The new UI slices (trash,
-Viewer, video editor) have no device run at all; the background-indexing changes were installed on
-the Pixel 9 but still cannot progress while `:ml` is frozen. They are in the working tree on
-`HEAD 2e02172` (~80 paths when this pass started; re-check `git status`); commit them in logical
-groups before new feature work.
+These slices were committed through `faad4c6` and the 12–13 November interaction pass; the
+background freeze fix and the GPU-space merge followed on `main`. The evidence limits in the table
+are the original ones. For current state, read [project state](project-state.md) and the
+[16 November session](development/session-2026-11-16.md), not this table.
 
 | Slice | What exists | Evidence / limit |
 |---|---|---|
@@ -38,20 +40,22 @@ groups before new feature work.
 | Video editor | Trim in/out, mute, measured moment suggestion, stream-copy export, route + Viewer entry | `VideoEditStateTest`, `VideoTimelineMathTest`, `VideoMomentMathTest`, `VideoExportMathTest`, `VideoEditorViewModelTest`; no device trim/export |
 | Documents classifier v4 | 2 positives, 3 specific negatives, 0.05 margin, ≥2 % face veto | `DocumentScoringTest`; device DB is v3, so no `media_documents` evidence |
 | People duplicate-merge crash | Sequential plan, stale-target guard, serialized ingest, bridge isolation | `DuplicatePersonMergerTest`; no device tap after the fix |
-| GPU vision path | Encoder/adapter parsed separately, watchdog + CPU fallback, debug bake-off | Code only; CPU default; no bake-off result, parity or speedup |
-| Background indexing robustness | No exit on cold `Idle`, WorkManager armed before plan, bulk-stream failure guard + `MlLog`, background lane/batch relax, binder backoff | `IndexWindowSettleTest`, `GovernorTest`; device still frozen while cached |
+| GPU embedding space | Roles as intent, space journal + v8 migration, per-space indexes, persisted qualification, preemption | Device drain + query preemption on Pixel 9; full-corpus retrieval gate open. See [01-state](research/embedding-acceleration/01-state.md) |
+| Background indexing robustness | No exit on cold `Idle`, WorkManager armed before plan, bulk-stream failure guard + `MlLog`, background lane/batch relax, binder backoff | `IndexWindowSettleTest`, `GovernorTest`; 30-minute away run still unproven |
 
 ### Ordered next work (by actual impact)
 
-1. **BG-01 — foreground service for a bulk window.** Without it background indexing cannot progress
-   while the app is cached; everything downstream of a full index waits on this.
-2. **AI-03 throughput + GPU-01 parity.** Drain the index, then run the CPU-vs-GPU bake-off on 20
-   frozen assets. CPU stays the default until the parity gate passes; no speedup may be claimed.
-3. **PEOPLE-02 face quality.** Re-embed under `faces.yunet-buffalo_s@2023mar-rgb`, recalibrate the
-   0.57 threshold on a labelled set, then verify naming/merge/split/revocation.
-4. **REL-01 multi-device APK.** Build and identify a current artifact and state which AI packs run
-   per ABI/device; four ABIs alone prove nothing.
-5. **QUAL-01 tests/lint/benchmarks.** Freeze the tree, run the gates, record counts and limits.
+1. **G7 — drain false completion / re-arm.** `fix/drain-completion` is reserved. Prove an unattended
+   window reopens after 20–30 minutes with the screen off, or fix it with a test.
+2. **AI-03/FULL — drain the 23k corpus and prove a 30-minute background run.** The foreground
+   service fixes the freezer; coverage and the away run are still unproven.
+3. **ACC-01 — labelled retrieval gate.** Merge `acceleration-audit` only with a corpus larger than
+   `k`, distractors and a negative control. Cosine is not the gate.
+4. **PEOPLE-02 face quality.** Re-embed under the RGB producer version and recalibrate the threshold
+   on a labelled set, then verify naming/merge/split/revocation.
+5. **VAULT-01 and UI research.** The reserved `feature/locked-folder` and `explore/ui-ux` branches
+   have no commits yet; start from the taste skill's lane and dial.
+6. **REL-01 packaging and QUAL-01 gates.** Current signed multi-device APK, lint, benchmarks.
 
 ### INT-01 — Protect and reconcile saved integration (shared prerequisite)
 
@@ -98,14 +102,13 @@ Depends: integrated shared setup/runtime image-task contract; coordinate AI-01 o
 
 ### AI-03 — Real pinned download/load/retrieval qualification
 
-**Status 11 Nov (later pass): retrieval is real on a partial index; full-library qualification is
-blocked by the `:ml` freeze.** All packs verified on device. Same-session evidence: 1,831 visual
-vectors; 1,099 object rows over **685 distinct photos** (726 is `detect.obj` done); 49 OCR text rows
-(110 `ocr.latin` pages); 212 faces and 10 people. Objects return real labels with Thing evidence,
-Documents has a real has-text scope, and People groups across photos. The later pass added the
-settle/arm-order/bulk-guard/binder-backoff fixes, but Android still freezes `:ml` while cached, so
-the index cannot drain in the background (see BG-01). Remaining: full index, labelled
-identity/relevance quality, GPU parity and speed, in-app progress, device matrix and performance.
+**Status 16 Nov: retrieval is real on a partial index; the full corpus and labelled gate remain.**
+All packs verified on device. The 11 November snapshot: 1,831 visual vectors; 1,099 object rows over
+**685 distinct photos** (726 is `detect.obj` done); 49 OCR text rows (110 `ocr.latin` pages); 212
+faces and 10 people. Objects return real labels with Thing evidence, Documents has a real has-text
+scope, and People groups across photos. The 12 November foreground service removed the `:ml` freeze,
+and the 16 November drain ran on GPU with query preemption. Remaining: full 23k index, labelled
+retrieval/identity quality, the 30-minute away run, in-app progress, device matrix and performance.
 Numbers are partial; do not claim full-library qualification.
 
 Depends: AI-01 and integrated runtime/vector pipeline; AI-02 supplies per-image entry; BG-01 unblocks
@@ -116,46 +119,46 @@ pack/runtime/catalog/search fixes.
 - [ ] Check low storage, offline/metered, restart/revocation, corrupt partial, model identity/revision and representative good/failed queries; UI responds while bulk work yields.
 - [ ] Done with actual artifact/device/OS/build, result evidence, latency/memory/failure limits. Four-ABI package insufficient; unsupported runtime stays unavailable. No fake published YOLO/research reset.
 
-### BG-01 — Foreground service for a bulk window (top blocker)
+### BG-01 — Foreground service for a bulk window (delivered 12 November; away run open)
 
-**Status 11 Nov: open.** Android freezes the separate `:ml` process while the app is cached: with an
-embedding in flight, `dumpsys activity processes` showed `isFrozen=true`, 0 % CPU and all threads
-asleep; the invoke completed only when Gallery returned to the foreground. A WorkManager job in the
-app process does not unfreeze the service process. The app was separately killed for "excessive
-binder traffic during cached"; polling now backs off, but the freeze remains.
+**Status 12 Nov: fixed; the 30-minute proof is still open.** Android froze the separate `:ml`
+process while the app was cached: with an embedding in flight, `dumpsys activity processes` showed
+`isFrozen=true`, 0 % CPU and all threads asleep; the invoke completed only when Gallery returned to
+the foreground. `IndexingForegroundService` (type `dataSync`, started from `MainActivity.onPause`,
+stopped on resume/completion) now keeps the UID perceptible; on device `:ml` stayed `prcp` and
+`EmbedImage invoke` continued while Gallery was hidden. It is not a `setForeground` promotion and is
+not expedited.
 
-Depends: none; blocks AI-03 and the requirements-ledger AI-13 full-index item. Own
-`IndexWork`/service/notification and the manifest FGS type.
+Depends: none. Own `IndexWork`/service/notification and the manifest FGS type.
 
-- [ ] Promote the existing quiet progress notification to a real foreground service for the duration
-      of a bulk window; do not start it when the app is visible or when the user declined
-      notifications, and keep the honest stop/complete/timeout paths.
-- [ ] Prove on device with the app hidden and the screen off that `:ml` stays unfrozen and committed
-      counts advance; record `dumpsys` process state and the count delta.
-- [ ] Done only when a background window makes measurable progress without the app being reopened.
-      The dirty tree's `setForeground` attempt is unverified and is not evidence.
-- [ ] Reconcile the product wording: the current `AGENTS.md` invariant says background indexing
-      "never starts a foreground service". A window-scoped FGS (quiet, no sound/heads-up, removed on
-      return) supersedes that sentence; update the invariant with the owner rather than leaving code
-      and contract in conflict.
+- [x] Promote the quiet progress notification to a real foreground service for the duration of a
+      bulk window; start only while hidden, never at first launch, and keep the honest
+      stop/complete/timeout paths.
+- [x] Prove on device that `:ml` stays unfrozen and committed counts advance while Gallery is hidden.
+- [ ] Prove a 30+ minute screen-off, swiped-away run with a recorded `dumpsys` process state and
+      count delta. This is the only remaining acceptance line.
+- [x] Reconcile the product wording: the `AGENTS.md` invariant now describes the window-scoped
+      service instead of claiming indexing never starts one.
 
-### GPU-01 — Accelerated vision path and parity gate
+### GPU-01 — Accelerated embedding and the retrieval gate
 
-**Status 11 Nov: implemented behind a CPU default; no measurement.** `EmbeddingBackend.kt` keeps the
-5.2 MB vision encoder and the 11.8 KB CPU-pinned adapter sections apart, `Slots.kt` bounds accelerated
-invokes with a watchdog (20 s first / 10 s later, 2 s grace, CPU fallback, abandoned-invoke recovery),
-and `MlHost` exposes a debug-only `SET_EMBEDDING_BACKEND` writer and `EMBED_BAKEOFF`. The model
-container declares `prefer_activation_type=fp16` and no encoder constraint; 224
-`STABLEHLO_COMPOSITE` ops may partition the graph. `litert-gpu` is still missing from the module.
+**Status 16 Nov: implemented, merged and running; the labelled retrieval gate is open.** The merged
+runtime opens the accelerated engines with the config in
+[02-config](research/embedding-acceleration/02-config.md), persists qualification, and serves a
+query on the corpus producer's engine at an item boundary. Pixel 9 evidence: 32–50 images/min,
+0.3–1.0 s query during the drain with `unavailable=null`. No speedup claim beyond the measured drain.
 
-Depends: none for the bake-off, but run it while indexing is idle (it closes the resident engine).
-Own `EmbeddingBackend`/`Slots`/`MlHost` and the experiment record.
+Depends: none for the drain. Own the backend slot, qualification and the experiment record.
 
-- [ ] Build and run the 20-asset bake-off (JPEG/PNG/HEIC/WebP, screenshot, rotated, small, large).
-- [ ] Gate: per-asset cosine ≥ 0.995, mean ≥ 0.999, none below 0.99; p50/p95, init time, PSS,
-      thermal state recorded; hang/kill criteria per [gpu-embedding](development/gpu-embedding-2026-11-11.md).
-- [ ] Done only with `p95(GPU)/p95(CPU)` on those assets at that thermal state. No speedup claim
-      before; CPU remains the default and no vectors from two spaces are mixed.
+- [x] Merge the GPU space and reconcile the roles, journal, v8 migration and preemption.
+- [x] Run a real drain and a query during it; record the process shape and the row delta.
+- [ ] Merge the labelled harness from `acceleration-audit` and gate on retrieval agreement with a
+      corpus larger than `k`, distractors and a negative control. Cosine is not the gate; see
+      [04-failures](research/embedding-acceleration/04-failures.md).
+- [ ] Record the 20-asset p50/p95 and PSS at a named thermal state; a debug bake-off is not a
+      deployed percentile.
+- [ ] Done only when the labelled gate passes and the number is reproducible. Mixing spaces remains
+      forbidden.
 
 ### DOC-01 — Documents v4 device qualification
 
@@ -205,27 +208,26 @@ predictive Back, then tune the 300 ms glide/25 % parallax if needed.
 
 ### POLISH-03 — Visible indexing progress (notification + in-app)
 
-**Status 11 Nov: background notification built and device-observed; in-app leaf bar pending.** The
-`IndexWorker` posts a low-importance, determinate `understanding` notification while the app is not
-visible, and removes it on return/pause/end. Permission is asked in context on enabling understanding
-or Finish now. Device evidence: `829 of 13,779 · Continues while you're away.` with
-`android.progress=829/13779` on the Pixel 11 Pro; on the Pixel 9 the notification re-posts after
-open→close and its count rises. **Limit:** the notification is not an FGS, so Android still freezes
-`:ml` (BG-01). Remaining: the leaf-only in-app progress bar (≤4 Hz) on All/Settings with real
-done/total/wait reasons and no fake completion.
+**Status 12 Nov: background notification built, device-observed and FGS-backed; in-app leaf bar
+pending.** The `IndexWorker` posts a low-importance, determinate `understanding` notification while
+the app is not visible, removes it on return/pause/end, and `IndexingForegroundService` keeps `:ml`
+unfrozen. Permission is asked in context on enabling understanding or Finish now. Device evidence:
+`829 of 13,779 · Continues while you're away.` with `android.progress=829/13779` on the Pixel 11 Pro;
+on the Pixel 9 the notification re-posts after open→close and its count rises. Remaining: the
+leaf-only in-app progress bar (≤4 Hz) on All/Settings with real done/total/wait reasons and no fake
+completion, plus the 30-minute away proof.
 
 ### MODELS-01 — Model management and accelerator choice
 
-**Status 11 Nov (later pass): implemented and device-verified; CPU default remains.** Every catalog
-pack (search, objects, people, text, editing) is a real row with
+**Status 16 Nov: implemented and device-verified; accelerator choice is persisted qualification.**
+Every catalog pack (search, objects, people, text, editing) is a real row with
 NotDownloaded/Queued/Downloading/Verifying/Downloaded/Loaded/UpdateAvailable/Failed/Unavailable,
 bytes and progress, plus download, retry, cancel, remove, verify/repair, reinstall and shadow update.
 All four shipped packs were downloaded and verified on the Pixel; the readiness card links to Models
-on this phone. The later pass made the GPU vision path selectable and safe (encoder/adapter sections
-parsed apart, watchdog, CPU fallback, debug bake-off) but the persisted default is still CPU: no
-parity run exists and `litert-gpu` is still missing from the module. Pins are in
-[the model decision](development/model-decision-2026-11-11.md); results are in
-[ai-buildout-2026-11-11.md](development/ai-buildout-2026-11-11.md); the path is in
+on this phone. The 16 November merge replaced the CPU-default experiment with persisted
+qualification and the GPU space; `litert-gpu`/Tensor dispatch delivery is no longer the blocker.
+Config is in [02-config](research/embedding-acceleration/02-config.md); pins are in
+[the model decision](development/model-decision-2026-11-11.md); the path is in
 [gpu-embedding](development/gpu-embedding-2026-11-11.md) and gated by GPU-01.
 
 ### REL-01 — Identified multi-device APK
@@ -351,10 +353,11 @@ Depends: WARD-01 useful cutouts/reference, SET-03 provider settings. Own provide
 
 ### QUAL-01 — Universal runtime, whole-app and performance
 
-**Status 11 Nov: open; nothing in the uncommitted tree has been through these gates.** Focused suites
-were green earlier (ML model/OCR 82, `core:data` 114, `feature:search` 49, app Settings 36), the
-baseline broad run was 670 tests / 1 failure / 1 skip, and four `ConductorSimulationTest` simulation
-failures remain. No benchmark or lint run exists for the current tree.
+**Status 11 Nov: open; the merge added focused suites but no whole-app gate.** Focused suites were
+green earlier (ML model/OCR 82, `core:data` 114, `feature:search` 49, app Settings 36); the 13
+November acceleration run recorded `:core:ml-scheduler:test` 70/0 and the merge reconciled the
+remaining fixtures. The four `ConductorSimulationTest` failures are historical, not a current count.
+No benchmark or lint run exists for the current tree.
 
 Depends: coherent source and included feature acceptance. Own tests/benchmarks/profiles/reports; fixes go to assigned source owner.
 
@@ -365,4 +368,4 @@ Depends: coherent source and included feature acceptance. Own tests/benchmarks/p
 
 ## Future ideas versus blockers
 
-Research includes future iOS/KMP, sparse video search/ASR, experimental local generation and alternative segmentation. Candidates, not every brainstorm promised for v0.1. The actual blockers of accepted flows are the `:ml` background freeze, unqualified face identity after the RGB change, unqualified multi-device packaging, and garment extraction/cutout; OCR and object transports now exist. Unpinned YOLO/MagicTouch entries and version drift remain cleanup, not features. Preserve brief/model/license decisions; propose spec changes only when evidence requires them.
+Research includes future iOS/KMP, sparse video search/ASR, experimental local generation and alternative segmentation. Candidates, not every brainstorm promised for v0.1. The actual blockers of accepted flows are the drain re-arm and 30-minute proof, unqualified face identity after the RGB change, the labelled retrieval gate, unqualified multi-device packaging, and garment extraction/cutout; OCR and object transports now exist. Unpinned YOLO/MagicTouch entries and version drift remain cleanup, not features. Preserve brief/model/license decisions; propose spec changes only when evidence requires them.

@@ -2,29 +2,44 @@
 
 ## Start here and current authorization
 
-For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). Read [docs/start-here.md](docs/start-here.md), [project state](docs/project-state.md), [roadmap](docs/roadmap.md), [workflow](docs/development/workflow.md) and the quality standard below before work. The repo must be sufficient to continue without chat or ignored runtime files.
+For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). **Before non-trivial
+work, read [.agents/skills/taste/SKILL.md](.agents/skills/taste/SKILL.md)** — it is required reading.
+It makes you commit to a lane and state the **VARIANCE / MOTION / DENSITY** dial (project defaults
+`5 / 4 / 7`), and it ends in a 10-dimension rubric whose pass bar is **38/50**, with no 1s and at
+least one 5 in Specificity, Honesty or Memorability. Then read [docs/start-here.md](docs/start-here.md),
+[project state](docs/project-state.md), [roadmap](docs/roadmap.md),
+[workflow](docs/development/workflow.md) and the quality standard below. The repo must be sufficient
+to continue without chat or ignored runtime files.
 
-**App implementation is ACTIVE.** The user resumed feature work on a Pixel 11 Pro and then a Pixel 9;
-the device-qualified passes are recorded in
-[docs/development/session-2026-11-11.md](docs/development/session-2026-11-11.md). The working tree is
-clean and the interaction wave is committed: `faad4c6` (AI robustness, gallery primitives,
-emulator-walk polish), `c710469`…`c268b8f` (long-press, whole-frame thumbnails, pager anchoring,
-selection/expand viewer, video letterbox, keyboard parity) and the docs that follow them. Run
-`git rev-parse HEAD` for the exact tip; treat any document that names an older HEAD as stale.
+**App implementation is ACTIVE.** `main` is the 16 November integration: `gpu-index` was merged into
+the in-flight tree (`fbf51d8`), reconciled (`82e2b9d`) and fast-forwarded to `d8e6a8d`; the taste
+skill rewrite is `19d47a6` and the model-discovery skill `35f24f3`. Run `git rev-parse HEAD` for the
+exact tip; treat any document that names an older HEAD as stale. The merged runtime owns **one
+pinned vector space**: role split as intent (Index/Query share one engine shape), space journal +
+v8 migration/rollback, per-space indexes, persisted accelerator qualification, and query preemption
+with terminal search states. Configuration and space identity are owned by
+[docs/research/embedding-acceleration/02-config.md](docs/research/embedding-acceleration/02-config.md);
+read [the series index](docs/research/embedding-acceleration/README.md) in order (state → config →
+failures) before changing this path.
 
-**Embedding integration (16 November 2026).** `gpu-index` was merged into the in-flight tree on
-`integration/gpu`, and `main` was fast-forwarded to that result. The merged runtime owns one pinned
-vector space: role split as intent (Index/Query share one engine shape), space journal + v8
-migration/rollback, per-space indexes, `prep-v2-txt256-img70` with `FLOAT32` on accelerated
-engines, persisted accelerator qualification, and query preemption with terminal search states.
-Research and repro live in
-[docs/research/embedding-acceleration/](docs/research/embedding-acceleration/README.md). Device
-wiring remains unqualified: no install, parity run or 23k index was performed by this merge.
+The merge is no longer a compile-only claim: on Pixel 9, GPU `FLOAT32` indexing ran at ~32–50
+images/min, a query preempted the drain and answered in 0.3–1.0 s, and the 13 November acceleration
+run recorded `:core:ml-scheduler:test` 70 tests / 0 failures — the four pre-merge simulation failures
+are historical, not current evidence. Still open: the 30-minute background drain on a physical phone,
+the full 23k index, the labelled retrieval-agreement gate, post-RGB face quality, the drain-re-arm
+hypothesis, a signed multi-device APK, lint and benchmarks.
 
-The AI wave is committed through `faad4c6` and the 12–13 November interaction pass through the
-commits above. Still open: the 30-minute background-index run on a physical phone, GPU parity, the
-full 23k index, post-RGB face quality, result relevance, a signed multi-device APK, lint and
-benchmarks. The 10 November documentation pause and its stale-log cleanup are historical.
+**Branch layout.** `main` is the integration result. Unmerged work branches at this pass:
+`acceleration-audit` (labelled-relevance harness and CPU/GPU forensics), `feature/text-copy` (OCR
+word-geometry survey), `feature/cutout-affordance`, and `explore/ui-ux` (UI pattern research).
+`fix/drain-completion` and `feature/locked-folder` are reserved at the merge tip with no commits
+yet. `gpu-index`, `cpu-perf`, `query-warm`, `grid-parity`, `search-embeddings`, `memories*`,
+`cutout-*` and `feature/batch-day` are merged and retained as provenance.
+[HANDOFF.md](HANDOFF.md) maps each branch to its purpose.
+
+Historical passes remain in [the 11 November session](docs/development/session-2026-11-11.md) and
+[the 16 November session](docs/development/session-2026-11-16.md) records. The 10 November
+documentation pause and its stale-log cleanup are historical.
 
 ## Required craftsmanship standard
 
@@ -44,13 +59,12 @@ Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded ima
 
 Product name: Gallery. Internal codename/package prefix: Luma (app.luma.*); applicationId app.luma.gallery.
 
-Status: integration is active. The saved integration baseline and bounded features are committed
-through `2e02172`; the AI wave through `faad4c6`; the 12–13 November interaction pass through
-`c710469`…`c268b8f` (long-press, whole-frame thumbnails, pager anchoring, selection/expand viewer,
-video letterbox) and its follow-ups. The working tree is clean apart from git-ignored `validation/`.
-Read [project state](docs/project-state.md), [session record](docs/development/session-2026-11-11.md),
+Status: integration is active. `main` carries the saved integration baseline through `2e02172`, the AI
+wave through `faad4c6`, the 12–13 November interaction pass (`c710469`…`c268b8f`), and the 16 November
+GPU-space merge with its docs. The working tree is clean apart from git-ignored `validation/`. Read
+[project state](docs/project-state.md), [the 16 November session](docs/development/session-2026-11-16.md),
 [verification ledger](docs/development/verification-ledger.md) and [roadmap](docs/roadmap.md) for
-verified scope, remaining work and the next handoff. Windows setup: [docs/development/windows.md](docs/development/windows.md).
+verified scope and remaining work. Windows setup: [docs/development/windows.md](docs/development/windows.md).
 
 ## Source of truth (highest first)
 

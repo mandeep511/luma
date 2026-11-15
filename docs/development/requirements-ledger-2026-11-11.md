@@ -1,4 +1,10 @@
-# Requirements ledger — 11 November 2026
+# Requirements ledger - 11 November 2026
+
+> **Historical snapshot.** For current status read
+> [session-2026-11-16.md](session-2026-11-16.md), [project state](../project-state.md) and
+> [`01-state.md`](../research/embedding-acceleration/01-state.md). In particular, the GPU path now
+> runs, the four scheduler failures were superseded (70/0 on 13 November), and the foreground service
+> landed on 12 November.
 
 Single traceability file for what the user asked for, what exists, what is proven, and what is
 still missing. This is a documentation pass: no Gradle, no code changes, no device run.

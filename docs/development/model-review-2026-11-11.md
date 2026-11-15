@@ -10,7 +10,7 @@ leaderboards and model-card hype.
 | Slot | Ship now | Why / next experiment |
 |---|---|---|
 | Objects | **Keep RF-DETR Nano LiteRT** | 48.4 COCO AP, Apache-2.0, pinned split graph already working. The meaningful speedup is enabling `litert-gpu` with a parity gate, not changing models. Optional fast-lane experiment: Arm YOLO26n int8w (3.35 MB, ~21 ms on one Arm core on Vivo X300, AGPL-3.0, ~8.4 AP lower). |
-| OCR | **Keep PP-OCRv6 Small LiteRT** | Current, Apache-2.0, 18,710-token multi-script vocabulary, already producing searchable text. Medium is only ~2 points better for 4–5× compute; OCR VLMs are seconds per page and unsuitable for bulk indexing. |
+| OCR | **Keep PP-OCRv6 Small LiteRT** | Current, Apache-2.0, 18,710-token vocabulary covering zh, zh-Hant, en, ja and 46 Latin-script languages (no Devanagari), already producing searchable text. Medium is only ~2 points better for 4–5× compute; OCR VLMs are seconds per page and unsuitable for bulk indexing. |
 | Interactive cutout | **Keep EdgeTAM** | Best practical interactive slot; add SAM 2.1 Hiera-Tiny LiteRT as an optional quality tier behind the same decoder contract. Do not replace with SAM 3/3.1 (size, latency and distribution constraints). |
 | Subject matte | **Keep BiRefNet_lite for quality; add ormbg as a fast tier** | The user-visible quality win is wiring `prompt mask → crop → alpha refinement`, not a backbone swap. ormbg is Apache-2.0 with a real mobile export; BiRefNet-lite-512 is the cheaper candidate for the quality path. |
 

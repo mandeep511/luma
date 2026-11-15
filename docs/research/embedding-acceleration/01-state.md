@@ -7,17 +7,9 @@ Last verified: 2026-11-16, build `lastUpdateTime=2026-11-16 00:09:20`, Pixel 9 (
 
 ## Running configuration
 
-| Setting | Value | Notes |
-|---|---|---|
-| Artifact | `embeddinggemma-2-text-vision-440m` @ `e301f74d` | 388 MB, text + images |
-| Backends | `text=Gpu vision=Gpu` | one engine serves indexing and queries |
-| Precision | **FLOAT32** | fp16 is forbidden by the model card; bf16 absent from the API |
-| Text signature | 256 | 128 blocks 140-token images |
-| Vision tokens | 70 | the supported floor |
-| Stored width | 256 | truncated at write — see gaps |
-
-Space marker:
-`embeddinggemma-2-tv-440m|gpu|e301f74d|prep-v2-txt256-img70-f32|256`
+The artifact, backends, precision, text signature, vision budget and stored width are owned by
+[`02-config.md`](02-config.md) — do not restate them here. At last check the live space marker was
+`embeddinggemma-2-tv-440m|gpu|e301f74d|prep-v2-txt256-img70-f32|256`.
 
 ## What works
 
@@ -51,14 +43,15 @@ Drain resumed after four separate query bursts: rows 1,991 → 2,047 → 2,095 (
 | Full-corpus coverage | 2,095 of 23,550 at last check; the drain continues while charging and cool |
 | Sub-2-hour full index | the invoke itself is ~1.0 s on a G4 at FLOAT32; ~6–9 h is the floor here |
 | NPU | Tensor G4 unsupported; needs Pixel 10/11 (published 49 ms, 125 MB) |
-| GPU OCR | PP-OCRv6 fails `CompiledModel(GPU)` — settled negative |
+| GPU OCR | PP-OCRv6 fails `CompiledModel(GPU)`; the cause is graph-level — a Mali-rejected `TRANSPOSE_CONV` in the DB head (**INFERRED, strong**; PP-OCRv5 ships the `ZeroStuffConvT2d` fix). CPU is the current default, not a platform conclusion. No GPU OCR run exists |
+| Devanagari OCR | PP-OCRv6 covers zh, zh-Hant, en, ja and 46 Latin-script languages only. The planned second head is `devanagari_PP-OCRv5_mobile_rec` (5.6 M, Apache-2.0); not integrated |
 | One vector per video, natively | works on the 740M, but mean-pooling 4 frames through the 440M scores better |
 
 ## Known gaps
 
 | # | Gap | Impact | Fix |
 |---|---|---|---|
-| G1 | **`app/` is stale against `gpu-index/`** — no `EmbeddingPrep`, `activationDataType = null`, old document prefix | A build from `app/` runs the forbidden fp16 path and the old space | Merge `gpu-index` (in progress) |
+| G1 | ~~**`app/` is stale against `gpu-index/`**~~ — **closed 16 November** | The merge brought `EmbeddingPrep`, FLOAT32 and the model-card document prefix into `main`; a build from `app/` is now the reference implementation | Merged; no action |
 | G2 | Stored width 256, read 256; no store-768 / read-512 | ~4.7 % MMEB left on the table; dimension is a migration, not a knob | Cross-module dimension change, then re-embed |
 | G3 | Documents cannot use 140 vision tokens without a second space | VisDoc +23 % relative is unavailable | Decide: corpus-wide 140, or a separate document space |
 | G4 | `detect.obj` first item costs ~31 s — the model load is charged to the item | Starves the bulk lane, makes the app feel frozen | Hoist the acquire out of the timed item (~30 lines) |

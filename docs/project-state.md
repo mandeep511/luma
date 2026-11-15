@@ -1,13 +1,27 @@
 # Gallery project state
 
-Reconciled 11 November 2026 from saved source, Git history, device session logs and the archived
-user messages. This pass is documentation-only: no Gradle, no code change and no device run. The
-11 November device work itself is recorded below and in the
-[session record](development/session-2026-11-11.md). Feature work is active; U33's pause is
-historical and U36's stale-log cleanup stays authorized. [User messages](history/chat-user-messages-2026-11-10.json)
-preserve chronological U01–U36 provenance.
+## 16 November 2026 — current
+
+`main` was `35f24f3` before this docs pass: the `gpu-index` merge (`fbf51d8`), its reconciliation
+(`82e2b9d`), the post-merge docs, the taste-skill rewrite (`19d47a6`) and the model-discovery skill
+(`35f24f3`). The working tree is clean apart from git-ignored `validation/` and this pass's docs.
+One pinned embedding space is the runtime contract, and the GPU path has device evidence (Pixel 9:
+32–50 images/min, 0.3–1.0 s query during the drain). Read
+[the 16 November session](development/session-2026-11-16.md) for decisions and numbers,
+[01-state](research/embedding-acceleration/01-state.md) for open gaps, and
+[HANDOFF](../HANDOFF.md) for the branch layout and next work.
+
+The sections below are the 11–13 November snapshot and are **historical**. Their HEAD, counts,
+"pending" statuses and test-failure counts are not current unless the 16 November block above or the
+session record repeats them.
 
 ## 11 November 2026 — device integration and AI build-out
+
+Reconciled 11 November 2026 from saved source, Git history, device session logs and the archived
+user messages; documentation-only. The work is recorded below and in the
+[session record](development/session-2026-11-11.md). U33's pause is historical and U36's stale-log
+cleanup stays authorized. [User messages](history/chat-user-messages-2026-11-10.json) preserve
+chronological U01–U36 provenance.
 
 ### Source and working tree
 
@@ -86,7 +100,8 @@ pass. Device evidence is not interchangeable between the two.
   Background/ScreenOff.
 - **GPU vision path**: header parsing keeps encoder and adapter sections apart, accelerated invokes
   are bounded by a watchdog with CPU fallback, and a debug bake-off measures CPU-vs-GPU parity.
-  Default remains CPU. **No build, no GPU run, no parity result and no speedup claim.**
+  At that date the default remained CPU: **no build, no GPU run, no parity result and no speedup
+  claim.** The 16 November merge supersedes this.
 - **Notification/reporting split**: per-photo People copy now says "photos scanned for people"; the
   canonical Visual count ("photos understood") is reserved for Search/Settings/notification, so the
   two surfaces no longer appear to contradict each other.
@@ -97,8 +112,9 @@ The index is partial on both devices (about 1.8k of 13.8k visual on the Pixel 11
 index is freshly partial), so full-library search/object/text/people quality is unqualified. There
 is no labelled relevance or identity set, no post-RGB face measurement, no GPU/NPU parity, no
 unlocked physical-device walk of the new screens, no full suite/lint and no benchmark. The
-notification permission dialog was granted via adb rather than tapped. Four `ConductorSimulationTest`
-harness failures remain. The 12 November emulator walk
+notification permission dialog was granted via adb rather than tapped. At that date four
+`ConductorSimulationTest` harness failures remained; the 13 November acceleration run recorded
+70/0. The 12 November emulator walk
 (`validation/emulator-2026-11-12/REPORT.md`) substitutes for a device walk of the UI surfaces: no
 app crash or ANR across 68 screenshots, exact count reconciliation, and the defects it found are
 fixed. The requirements ledger records a 52-path snapshot from its own earlier reconciliation; the
@@ -106,7 +122,11 @@ counts here are later.
 
 ## Start here
 
-Read [original brief](brief.md) unchanged, [spec](spec.md), [craftsmanship standard](quality-standard.md), [roadmap](roadmap.md), [verification ledger](development/verification-ledger.md) and affected feature/screen contracts. Spec wins over historical proposals. Approved research/mocks are implementation inputs; do not restart discovery instead of finishing native flows. The next feature lane is the **foreground service for background indexing** ([BG-01](roadmap.md)); the Settings AI adapter and Viewer whole-image action are delivered within their bounded scope.
+Read [original brief](brief.md) unchanged, [spec](spec.md), [craftsmanship standard](quality-standard.md), [roadmap](roadmap.md), [verification ledger](development/verification-ledger.md) and affected feature/screen contracts. Spec wins over historical proposals. Approved research/mocks are implementation inputs; do not restart discovery instead of finishing native flows. The current lanes are the drain
+re-arm and 30-minute proof, the labelled retrieval gate, the vault (`feature/locked-folder`), UI
+research (`explore/ui-ux`), face quality after the RGB change, and packaging/gates — not the
+foreground service, which landed on 12 November ([BG-01](roadmap.md)). The Settings AI adapter and
+Viewer whole-image action are delivered within their bounded scope.
 
 Gallery is a native Kotlin/Compose gallery with Room, bounded paging/image pipelines and separately scheduled ML. Product name Gallery; internal prefix Luma; applicationId `app.luma.gallery` (debug `app.luma.gallery.debug`). It is in integration, not release readiness. Routes/model classes exist much more widely than qualified end-to-end behavior.
 
@@ -114,8 +134,9 @@ The original “every corner” browsing goal means all accessible MediaStore me
 
 ## Saved source versus committed source
 
-`HEAD` is `faad4c6` and the working tree is clean apart from the git-ignored `validation/` evidence.
-Run `git rev-parse HEAD` for the current checkout identity. The trash slice, Viewer fix, video
+At the 11 November snapshot, `HEAD` was `faad4c6` and the working tree was clean apart from the
+git-ignored `validation/` evidence. Run `git rev-parse HEAD` for the current checkout; the 16
+November block above supersedes this status. The trash slice, Viewer fix, video
 editor, documents v4, ArcFace RGB bump, People merge fix, background-indexing/binder changes, the
 foreground-service freeze fix, the GPU vision path and the emulator-walk fixes are all committed.
 `faad4c6` has no full-suite/lint/benchmark qualification and no complete physical-device walk; do not
@@ -150,7 +171,7 @@ relative to repository root; feature docs explain extension seams.
 | Wardrobe | Home/Setup/Review/Item/Outfit builder/Saved outfit/Reference picker/Trip capsule routes; production catalog adapters; Skip `6ea2c11`; 37 corrected module integration cases | Real extraction/owner attribution/masks/vectors unavailable or unqualified; empty inventory is honest. Reference import is centre-band rather than interactive crop; capsule ticks transient; provider/reference Settings fake. [Wardrobe](features/wardrobe.md). |
 | Settings | Six rooms/About/deep-link controller; preferences/secrets real; **AI/readiness uses the injected real environment factory** (`48349ce`), model management is real (`6d1a227`), root access 12 focused cases | Library/wardrobe/privacy/about facts and commands still default to fakes; provider/reference configuration fake. Ready/counts, permission/trash/storage/diagnostics commands not all real. [Settings](features/settings.md). |
 | Onboarding / privacy | Welcome/access/first-grid/awakening/privacy routes; saved application-lifetime consent/download coordinator, feedback, independent People consent:36 focused AI cases | Latest bootstrap source-reviewed/compiled, not app-start/device qualified. Full permission/revocation/restoration and motion acceptance pending. [Onboarding](features/onboarding.md). |
-| AI / downloads / indexing | Separate ML process/scheduler, pinned packs, model management, ledger/vector publication; four packs downloaded/verified; real partial index (1,831 vectors, 1,099 object rows, 49 text rows, 212 faces); binder backoff; GPU vision path behind CPU default | **Background indexing cannot progress while Android freezes `:ml`; the foreground-service fix is pending.** No full index, no labelled relevance/identity, no GPU parity/speedup, no benchmark. `embedRegion` unavailable; `embedGarment` null; garment detection/local generation unsupported. [ML](features/ml.md),[packs](features/model-packs.md). |
+| AI / downloads / indexing | Separate ML process/scheduler, pinned packs, model management, ledger/vector publication, space journal; four packs downloaded/verified; real partial index; binder backoff; **one pinned space on the GPU path with query preemption** | **30-minute away drain and full 23k index unproven; no labelled retrieval/identity gate; no benchmark.** Background indexing now progresses while hidden (FGS fix), GPU ran at 32–50 images/min on the Pixel 9. `embedRegion` unavailable; `embedGarment` null; garment detection/local generation unsupported. [ML](features/ml.md),[packs](features/model-packs.md). |
 | Media / catalog / preferences | MediaStore/SAF, queries, bounded picker validation, DataStore/registry/secrets; permission ownership committed; authoritative `SettingsStore.read` saved/regression | Revocation/deletion/hidden-source races, large migrations/operations and restoration need broader integration. Picker host parked outside broker commit; generic DataStore tests do not prove every persistence flow. [Preferences](features/preferences.md). |
 | Telemetry / Diagnostics | Local-only collectors/store/UI; quota/idle/restart `9b52b32`,80 historical cases excluding heavy 400-day soak | Old hard-quota failure superseded by build 34. Heavy soak, instrumentation/device overhead pending. Diagnostics registered but fake About only increments counter. [Telemetry](features/telemetry.md). |
 | Generation | Provider/policy/cancellation/job source; HTTP cleanup `24d08c7` committed | Real provider/output/failure/cost qualification pending; Settings fake; local generation unsupported. Upload cutouts plus chosen reference only, never originals; no added visible mark/metadata. [Architecture](architecture/generation-providers.md). |

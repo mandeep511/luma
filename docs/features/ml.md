@@ -1,6 +1,6 @@
 # ML runtime (`:core:ml-scheduler`, `:core:ml`)
 
-Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as â”¬Âº). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Historical wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Runtime modules are integrated and earlier scheduler/host tests passed; current image-result publication awaits independent validation. Real model inference and physical performance remain unqualified. Every performance number is a target or prior.
+Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as §). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Historical wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Runtime modules are integrated and inference has run on device; full-corpus quality and physical performance remain unqualified. Every performance number is a target or a prior.
 
 ## Automatic semantic acceleration (13 November 2026)
 
@@ -19,10 +19,14 @@ and backend pair, so the portable and SoC-targeted files never share kernels.
 Accelerator parity is **persisted qualification**, not a per-session CPU comparison. Auto uses an
 accelerator only for an exact artifact/backend/modality with a stored parity pass
 (`EmbeddingQualificationStore`, cosine >= `QUALIFICATION_MIN_COSINE`); otherwise CPU is the safe
-answer. During indexing, `SpaceGate` checks the write space after every invoke, so an accelerator
-that disappears mid-batch pauses the space instead of appending a CPU vector to an accelerator
-space. A pure-CPU engine keeps the model-default activation dtype; every accelerated engine asks
-for `FLOAT32` because fp16 overflows this model's activation range.
+answer. That runtime check is not the product gate: a new backend is accepted on retrieval
+agreement, because cosine can pass while the ranking differs
+([04-failures §1](../research/embedding-acceleration/04-failures.md)). During indexing, `SpaceGate`
+checks the write space after every invoke, so an accelerator that disappears mid-batch pauses the
+space instead of appending a CPU vector to an accelerator space. A pure-CPU engine keeps the
+model-default activation dtype; every accelerated engine uses the dtype in
+[02-config](../research/embedding-acceleration/02-config.md), because fp16 overflows this model's
+activation range.
 
 Bulk embedding overlaps the next image's decode with the current invoke (`prefetchEach`): one
 future item is prepared, results/WAL writes stay ordered, and a waiting query is a **stop boundary**
@@ -251,11 +255,13 @@ Device evidence: after the change the `:ml` process reports `prcp` (perceptible)
 The expedited-work flag tried first was wrong and crashed the app on launch: WorkManager rejects
 any constraint other than network/storage on expedited work, and this window requires charging.
 
-GPU acceleration of the vision encoder is implemented behind `EmbeddingBackend.Auto`
-(`EmbeddingBackend.kt` now keeps the encoder and adapter declarations apart, so a CPU-only 11.8 KB
-adapter cannot veto the GPU-capable 5.2 MB encoder). Default remains CPU until the CPU-vs-GPU
-bake-off passes its parity gate; see
-[gpu-embedding-2026-11-11.md](../development/gpu-embedding-2026-11-11.md).
+The GPU vision path is now the merged runtime, not a CPU-default experiment. Accelerator adoption is
+persisted qualification on an exact artifact/backend/modality; the portable bundle remains the
+fallback and nothing is mixed. Read
+[01-state](../research/embedding-acceleration/01-state.md) for what runs and
+[02-config](../research/embedding-acceleration/02-config.md) for the budgets; no speedup claim is
+valid until the labelled retrieval gate passes. The 11 November bake-off remains historical evidence
+in [gpu-embedding-2026-11-11.md](../development/gpu-embedding-2026-11-11.md).
 
 ## AI results on device (late 11 November 2026)
 
@@ -273,11 +279,17 @@ RF-DETR opened its documented split tensors (`A [1,3,384,384] Î“Ã¥Ã† [1,
   is 0.785 and median 0.569; the shipped clustering produced 10 unnamed people.
 
 `refreshModels()` now rebuilds the DAG and always reconciles missing dependent rows, and face
-clustering is catalog-side with a stable 0.57 cosine threshold. Still unqualified: the full 13.7k
-index, labelled identity/relevance quality, GPU/NPU parity and speed (CPU only), an unlocked UI walk,
-and full tests/lint/benchmarks.
+clustering is catalog-side with a stable 0.57 cosine threshold. Still unqualified at that date: the
+full 13.7k index, labelled identity/relevance quality, GPU/NPU parity and speed (CPU only then), an
+unlocked UI walk, and full tests/lint/benchmarks. The 16 November GPU run supersedes the GPU half;
+identity quality and the retrieval gate remain open.
 
 ## 15-16 November 2026 - one pinned space, one engine shape
+
+> Design and invariants are owned by
+> [`05-design.md`](../research/embedding-acceleration/05-design.md); budgets and identity by
+> [`02-config.md`](../research/embedding-acceleration/02-config.md). This section is the feature
+> summary.
 
 `EmbeddingGemmaSlot` opens **one engine shape for both roles**. `Index` and `Query` are intent, not
 two engine shapes: a text query encodes on the corpus producer's live engine, so the old
@@ -291,15 +303,14 @@ Identity: `app.luma.core.ml.space` (pure JVM, in `:core:ml-scheduler`) records
 `producer|backend|model|prep|dims`; the record is persisted at
 `<noBackupFilesDir>/space/space.txt` (atomic temp+fsync+rename) and the mmap index carries the same
 identity in `space.marker`. An append in any other space is rejected (`MixedSpaceException`), and an
-unreadable/unknown space returns `Rebuilding`. Budgets are `maxInputLength=256`,
-`visionTokensPerImage=70`, and `ActivationDataType.FLOAT32` on every accelerated engine (a pure-CPU
-space keeps the model default). The marker is `prep-v2-txt256-img70`, with `-f32` appended for an
-accelerated space, and is also part of the compiled-cache path - a budget or dtype change changes
-the space and the node key together.
+unreadable/unknown space returns `Rebuilding`. The budgets, dtype tag and marker are owned by
+[02-config](../research/embedding-acceleration/02-config.md); a budget or dtype change changes the
+space and the node key together.
 
 Accelerator loss pauses instead of degrading: the slot reports the role, `MlHost` persists `Paused`,
 `EmbedImageExecutor` backs off for 30 s and claims no rows, and resume requires a fresh probe of the
 same backend. Nothing reopens on CPU inside an accelerated space.
 
-Not verified on this branch: no Gradle run and no device (owned by another agent). See
+Merged into `main` and device-exercised on 16 November (GPU drain, query preemption); focused suites
+are green. The full 23k index and the labelled retrieval gate remain open. See
 `docs/architecture/ml-runtime.md` section 6.4 for the migration/debug commands.

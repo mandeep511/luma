@@ -1,5 +1,11 @@
 # Semantic search diagnosis: "black tshirt" on the owner's Pixel 9 (13 November 2026)
 
+> **Historical, partly superseded.** The document prefix was corrected on 15 November to
+> `title: … | text: …` (untitled: `title: none`); the current value is owned by
+> [`02-config.md`](../research/embedding-acceleration/02-config.md). The ranking findings and evidence
+> below remain valid for their snapshot; the current runtime is the one pinned GPU space in
+> [01-state.md](../research/embedding-acceleration/01-state.md).
+
 Scope: explain why `black tshirt` returned unrelated photos on a real ≈23,477-photo library, separate
 "the model cannot do it" from "the ranking is broken" from "most photos have no vector", and fix the
 parts that are code. Everything below is measured on the owner's catalog/ML databases and on the
@@ -169,7 +175,7 @@ the owner saw. **No reordering code can fix that**; it needs (a) the missing 97 
 | Debug-only `app.luma.debug.SEARCH_PROBE` | `app/src/debug/.../DebugIndexReceiver.kt`, `AppGraph.kt` | Dumps the real query vector and full score list for the next device session |
 | Tests | `CatalogV2Test`, `StateLogicTest` | Exact top-k on a 500+ corpus; descending global order; relative floor; footer honesty states |
 
-Not changed: `DOCUMENT_PREFIX`. It is still `task: search result | text: …`; only the `texty` OCR
+Not changed at that date: `DOCUMENT_PREFIX` was still `task: search result | text: …`; only the `texty` OCR
 gate uses it and its `0.32` threshold was calibrated against that string, so changing it needs a
 re-measured gate (`BulkExecutors.TEXT_PROBE_THRESHOLD`). The next model step is a `title: none |
 text: …` probe with a fresh calibration.

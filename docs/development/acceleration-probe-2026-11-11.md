@@ -1,4 +1,8 @@
-# Acceleration probe — Pixel 9 (tokay), 11 November 2026
+# Acceleration probe - Pixel 9 (tokay), 11 November 2026
+
+> **Historical probe.** Current embedding state/config is in
+> [`research/embedding-acceleration/`](../research/embedding-acceleration/README.md). This file is
+> the read-only binary/device evidence from 11 November.
 
 Scope: which on-device accelerators for the image-embedding path (EmbeddingGemma 2 440M via
 LiteRT-LM) **actually exist and work on this phone**, as opposed to which are advertised. Read-only

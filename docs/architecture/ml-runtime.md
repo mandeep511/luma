@@ -252,16 +252,16 @@ past `OnDisk`, the query waited until its deadline, and cancel/retype repeated f
 still wait for a window. Keep this asymmetry: a load that a visible request is waiting on must be
 admissible on its own, or the feature simply never runs.
 
-**Compiled engine prep (15 November 2026).** `EmbeddingGemmaSlot` opens LiteRT-LM with
-`maxInputLength = 256`, `visionTokensPerImage = 70`, and `ActivationDataType.FLOAT32` on every
-accelerated engine (a pure-CPU engine keeps the model default). `null` resolves to FLOAT16 on GPU,
+**Compiled engine prep (15 November 2026; merged 16 November).** `EmbeddingGemmaSlot` opens
+LiteRT-LM with the budgets, activation dtype and prep marker owned by
+[`02-config.md`](../research/embedding-acceleration/02-config.md). `null` resolves to FLOAT16 on GPU,
 which the model card forbids: the activation range overflows fp16 and returns NaN or silently
 degraded embeddings. The compiled-artifact cache is keyed by the verified model hash, the prep
-marker `prep-v2-txt256-img70`, the `-f32` dtype tag, the runtime version and the backend pair, so a
-targeted artifact, a budget change or a dtype change never reuses the wrong kernels;
-`EmbeddingPrep.marker()` is the single source of the budget string. If a reopen after the old engine
-was closed fails (CPU fallback, watchdog recovery), a `needsRecovery`/`needsPortableRecovery` flag
-makes the next item retry the reopen instead of failing `not prepared` for the rest of the session.
+marker, the dtype tag, the runtime version and the backend pair, so a targeted artifact, a budget
+change or a dtype change never reuses the wrong kernels; `EmbeddingPrep.marker()` is the single
+source of the budget string. If a reopen after the old engine was closed fails (CPU fallback,
+watchdog recovery), a `needsRecovery`/`needsPortableRecovery` flag makes the next item retry the
+reopen instead of failing `not prepared` for the rest of the session.
 `EmbeddingRole`/`pinnedTo` name the index and query intent, but both roles resolve to **one engine
 shape** and share the live engine; a query is served at a fair turn and bounded wait rather than
 parking the corpus producer.
@@ -474,6 +474,8 @@ A vector is only meaningful with its producer. `VectorSpace` (`core/ml-scheduler
 records `producer | backend | model | prep | dims`; the same map with a different backend or prep
 budget is a different space. On device, CPU↔GPU is deterministic drift (zero sign flips, L2 norm
 exactly 1.000000) and **mixing spaces moves top-k boundary results at rank 6–7 without an error**.
+The gate for a backend is retrieval agreement, not cosine: cosine can pass while the ranking differs
+([04-failures](../research/embedding-acceleration/04-failures.md)).
 
 Wiring:
 
@@ -542,13 +544,12 @@ rollout should choose the index backend before the first large drain.
 slot reports the role that owned it, the host persists `Paused`, and indexing stops: no CPU reopen
 appends to the same space. Resume happens only after a fresh probe shows the same backend available.
 
-**Prep budgets are part of the identity:** `maxInputLength=256`, `visionTokensPerImage=70`,
-`ActivationDataType.FLOAT32` on accelerated engines (model default on pure CPU), marker
-`prep-v2-txt256-img70`, plus the `-f32` tag in the LiteRT-LM compiled cache path. Changing either
-budget changes the marker, the node key and the space - never a silent reuse of old kernels or old
-vectors.
+**Prep budgets are part of the identity.** The values, dtype and marker are owned by
+[`02-config.md`](../research/embedding-acceleration/02-config.md); changing either budget changes the
+marker, the node key and the space - never a silent reuse of old kernels or old vectors.
 
-*Device status: unbuilt/unmeasured on this branch. Gradle and the phone are owned by another agent.*
+*Device status: merged and device-exercised on 16 November; the full-corpus retrieval gate is open.
+See [`01-state.md`](../research/embedding-acceleration/01-state.md).*
 
 ---
 

@@ -124,7 +124,7 @@ flow read), **experiment** (device capture). Addresses in
 | Prepacked model artifact | symbol | none — no `litert_serialize_compiled_model` in the C API surface | **dead** |
 | Vision-stage thread count | symbol | does not exist in 0.19.1 | **dead** |
 | `activationDataType` | symbol + string | fp16 faster but NaN/degraded; FLOAT32 mandatory for correctness | **live** (quality, not speed) |
-| `maxInputLength = 128` | string | smaller signature set and scratch | **live**, deployed |
+| `maxInputLength = 256` | string | smaller signature set and scratch; large enough for 140-token images | **live**, deployed (128 was the earlier value; 128 cannot hold a 140-token image) |
 | `cacheDir` → ML Drift weight/program cache | string + symbol | warm open 24 411 → 4 804 ms in-process; cross-process unproven | **live**, cross-process `UNMEASURED` |
 | `Backend.CPU(threadCount)` | disassembly | CPU path only; unexercised (app passes `-1`) | **live**, `UNMEASURED` |
 | Native JPEG decode of the 512 px thumb | string | small; input is already 512 px | **live**, `UNMEASURED` |

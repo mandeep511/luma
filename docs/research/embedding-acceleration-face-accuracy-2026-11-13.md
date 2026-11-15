@@ -1,5 +1,11 @@
 # Embedding acceleration and face-grouping accuracy
 
+> **Historical (13 November 2026).** The runtime now uses the merged GPU space; "CPU is the default"
+> below was true at this snapshot and is not current. Configuration is owned by
+> [`embedding-acceleration/02-config.md`](embedding-acceleration/02-config.md); current state is
+> [`01-state.md`](embedding-acceleration/01-state.md). The face-quality findings remain this
+> document's subject.
+
 Research date: 13 November 2026. Requested by the user; face research delegated to a GPT-6.1 Terra subagent. This is a research deliverable and implementation recommendation, not a measured speedup or a completed runtime change.
 
 Source inspection used the live working tree at HEAD `cf3a764d4e4fd631c30119f027198f800b455d29`. Many unrelated source changes were present and files were changing during research. Findings describe that snapshot; re-read affected code before implementation. No application source was edited by this research task.

@@ -1,23 +1,28 @@
 # Start here: continue Gallery without chat
 
-**Implementation is active.** The working tree is clean and the current checkpoint is the
-12–13 November interaction pass. The AI wave (`faad4c6`) and the interaction fixes
-(`c710469`…`c268b8f`: long-press, whole-frame thumbnails, id-anchored pager, selection/expand
-viewer, video letterbox) are committed; the app assembles, the focused suites pass, and an emulator
-walk recorded 68 screenshots with no app crash or ANR. Open: the 30-minute background-index run on a
-physical phone, GPU parity, the full 23k index, post-RGB face quality, result relevance, a signed
-multi-device APK, lint and benchmarks. See [project state](project-state.md) for exact limits and
-[the interaction audit](development/ux-audit-2026-11-12.md) for what the last pass found.
+**Implementation is active.** `main` is the 16 November integration: `gpu-index` merged at
+`fbf51d8`, reconciled at `82e2b9d`, fast-forwarded to `d8e6a8d`, then the taste-skill rewrite
+(`19d47a6`), the model-discovery skill (`35f24f3`) and this docs pass. The merged runtime owns one
+pinned embedding space, and the GPU path has device evidence (Pixel 9: 32–50 images/min, query during
+the drain 0.3–1.0 s). Open: the drain re-arm and 30-minute proof, the full 23k index, the labelled
+retrieval gate, post-RGB face quality, the vault and UI research branches, a signed multi-device APK,
+lint and benchmarks. Read
+[the 16 November session](development/session-2026-11-16.md) and [project state](project-state.md)
+for exact limits; [the interaction audit](development/ux-audit-2026-11-12.md) covers the last UI
+pass.
 
 For the short copy-ready continuation brief, use [HANDOFF.md](../HANDOFF.md).
 
 ## First five minutes
 
-1. Read [project state](project-state.md): what is committed, what the delivered APK contains and what remains unverified. The tree is clean; only the git-ignored `validation/` evidence lives outside it.
-2. Read the [roadmap](roadmap.md): the next bounded task and the ordered open work. The current lanes are (a) proving background indexing in a 30+ minute away run (the freezer fix is in), (b) GPU parity for embeddings after the LiteRT-LM/OpenCL plumbing fix, (c) face quality after the ArcFace RGB correction, and (d) device-checking the interaction pass on real photos.
-3. Read [AGENTS.md](../AGENTS.md), the [workflow](development/workflow.md) and [craftsmanship standard](quality-standard.md) before changing anything. Check current Git state and preserve other people's work.
+1. Read [the 16 November session](development/session-2026-11-16.md) and [project state](project-state.md): what changed, what is committed, and what remains unverified. The tree is clean; only the git-ignored `validation/` evidence lives outside it.
+2. Read the [roadmap](roadmap.md): the next bounded task and the ordered open work. The current lanes are (a) the drain re-arm/30-minute proof, (b) the full 23k index and labelled retrieval gate, (c) face quality after the ArcFace RGB correction, (d) the vault (`feature/locked-folder`) and UI research (`explore/ui-ux`), and (e) packaging and gates.
+3. Read [AGENTS.md](../AGENTS.md), the [taste skill](../.agents/skills/taste/SKILL.md) (required before non-trivial work), the [workflow](development/workflow.md) and [craftsmanship standard](quality-standard.md) before changing anything. Check current Git state and preserve other people's work.
 
-The pre-consolidation baseline `591490c` is historical; the AI wave and the interaction pass are committed on top of `2e02172`. A clean clone of `HEAD` does reproduce the current source. Follow the [curation and verification rules](development/workflow.md) and keep commits in verified logical groups.
+The pre-consolidation baseline `591490c` is historical; the AI wave, the interaction pass and the
+16 November GPU-space merge are committed on top of `2e02172`. A clean clone of `HEAD` does reproduce
+the current source. Follow the [curation and verification rules](development/workflow.md) and keep
+commits in verified logical groups.
 
 ## Understand the product before changing it
 
@@ -50,6 +55,13 @@ Desired specifications do not establish completion. An old plan's imperative wor
 
 ## Continue safely when implementation resumes
 
-Follow the Settings AI adapter handoff rather than rebuilding the already implemented durable Search setup. The latest user instruction (U35) permits multiple independent feature builders in parallel, each with clear file ownership, dependency coordination and isolation for overlapping work. Review frozen batches independently and batch broader checks. On this low-memory Windows host, keep one Gradle invocation at a time. Use relevant design/taste/UX skills for native Kotlin/Compose; ignore their inapplicable HTML, JavaScript and web-scaffolding directions. Record exact scope, outcome and limitations separately for compilation, tests, lint, runtime/visual checks and physical performance.
+Follow the current lane in [HANDOFF.md](../HANDOFF.md) rather than rebuilding delivered work (the
+Settings AI adapter, durable Search setup and the merged GPU-space runtime are in place). The latest
+user instruction (U35) permits multiple independent feature builders in parallel, each with clear
+file ownership, dependency coordination and isolation for overlapping work. Review frozen batches
+independently and batch broader checks. On this low-memory Windows host, keep one Gradle invocation
+at a time. Use the [taste skill](../.agents/skills/taste/SKILL.md) for native Kotlin/Compose work;
+ignore its inapplicable web directions. Record exact scope, outcome and limitations separately for
+compilation, tests, lint, runtime/visual checks and physical performance.
 
 The 26 October evidence includes **36 focused AI setup tests** and a separate **12-test Settings access scope**. These are saved scoped results, not a whole-app or 10 November validation. The real Settings AI adapter and Viewer whole-image action remain open. See [project state](project-state.md) for the exact artifact identity and limits.

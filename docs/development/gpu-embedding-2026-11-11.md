@@ -1,4 +1,9 @@
-# GPU vision embedding — implementation and experiment (11 November 2026)
+# GPU vision embedding - implementation and experiment (11 November 2026)
+
+> **Historical (11 November 2026).** This records the first GPU vision experiment. Current state,
+> config and failures are owned by
+> [`research/embedding-acceleration/`](../research/embedding-acceleration/README.md); the bake-off
+> gate here was replaced by retrieval agreement, and the CPU default no longer applies.
 
 Scope: make the EmbeddingGemma **vision encoder** eligible for the LiteRT-LM GPU backend (ML Drift
 over OpenCL) when the model container declares it, keep the 11.8 KB vision **adapter** on CPU, bound

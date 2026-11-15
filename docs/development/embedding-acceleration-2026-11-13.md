@@ -1,5 +1,11 @@
 # EmbeddingGemma 2 acceleration delivery and evidence
 
+> **Historical delivery record.** Current authority is
+> [`research/embedding-acceleration/`](../research/embedding-acceleration/README.md): state → config →
+> failures. The per-session cosine qualification and CPU-default behaviour described below were
+> superseded by persisted qualification and the merged GPU space on 16 November; read this for the
+> 13 November evidence, not for the current setting.
+
 Date: 13 November 2026. Source: shared dirty tree on `cf3a764d4e4fd631c30119f027198f800b455d29`.
 This note covers the acceleration work; the later real-photo search investigation is a separate
 ongoing scope. Existing unrelated changes were retained. No release or push was performed.

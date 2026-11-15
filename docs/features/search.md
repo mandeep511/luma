@@ -441,8 +441,8 @@ Tests: `HybridRankerTest` (source order, coverage, ties, semantic merge),
 no broad `harprertaadhar` false positive, path below name, collection-name and document-label
 sources), `TextHintsTest` (scan OCR admission, camera/chat rejection). `:core:data`, `:feature:search`, `:feature:viewer` and `:app` pass. The
 `:core:ml-scheduler` failures once called "pre-existing timing" were a real load-admission deadlock,
-fixed on 15 November (next section); `ConductorSimulationTest.faces` still has one unrelated
-face-stream restart failure.
+fixed on 15 November (next section); the later 13 November acceleration run recorded that suite green
+(70/0), and the 16 November merge reconciled the remaining fixtures.
 
 ## 15 November 2026 — residency is not encode time (semantic search never worked)
 
@@ -562,6 +562,10 @@ re-cased query never re-encodes; the model still receives the planner's original
 
 ## 15 November 2026 - one pinned vector space, and honest "rebuilding"
 
+> Runtime shape and invariants are owned by
+> [`05-design.md`](../research/embedding-acceleration/05-design.md); this section records the
+> search-facing behaviour and its evidence.
+
 Semantic ranking can now be withheld on purpose. The corpus has a persisted identity
 (`producer|backend|model|prep|dims`) in `<noBackupFilesDir>/space/space.txt`; while it is
 `Rebuilding` (a migration into the GPU space is draining) or `Paused` (the accelerator went away),
@@ -594,14 +598,17 @@ Tests (same commit): `VectorSpaceTest`, `SpaceGateTest`, `SpaceGateRollbackTest`
 (`:core:ml-scheduler`), `EmbeddingRoleSwitchTest`, `VectorIndexSpaceTest`,
 `SpacePausedOnAcceleratorLossTest`, `SpaceVersionTokenTest` (`:core:ml`), `VectorSpaceTaggingTest`,
 `CatalogVectorMigrationTest`, `SpaceRollbackTest`, `SpaceJournalFailClosedTest` (`:core:data`).
-**Not yet run on this branch:** Gradle and the device are owned by another agent, so these are
-written and reviewed, not executed. Device verification of the drain itself (recall gate, GPU-loss
-pause, role-switch memory) is still pending.
+Merged into `main` on 16 November. Device verification of query preemption exists; a full-corpus drain
+and the recall gate are still pending.
 
 ## 16 November 2026 - a query preempts indexing, and every search terminates
 
-Two defects, one root cause each. Both are fixed on `gpu-index`; the preemption half is
-device-verified on build `2026-11-16 00:09:20`.
+> Pipeline, invariants and the engine rules are owned by
+> [`05-design.md`](../research/embedding-acceleration/05-design.md); this section is the search
+> surface's record of the same change.
+
+Two defects, one root cause each. Both were fixed on `gpu-index` and merged into `main`; the
+preemption half is device-verified on build `2026-11-16 00:09:20`.
 
 ### 1. A query during a drain was treated as "semantic unavailable"
 

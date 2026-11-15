@@ -1,7 +1,8 @@
 # 02 — Embedding configuration (authoritative)
 
 Every other doc points here. Change a value here first, then in code; a value not in this table is not a setting.
-Reference implementation: `gpu-index/core/ml/.../{EmbeddingPrep,Slots}.kt`. `app/` lags — see Mismatches.
+Reference implementation: `core/ml/.../{EmbeddingPrep,Slots}.kt` on `main`. `gpu-index` was merged on
+16 November; the table describes the merged tree.
 
 ## Artifact
 
@@ -92,7 +93,7 @@ Reference implementation: `gpu-index/core/ml/.../{EmbeddingPrep,Slots}.kt`. `app
 
 | # | Where | Table says | Tree says | Verdict |
 |---:|---|---|---|---|
-| 1 | `app/` vs `gpu-index/` | FLOAT32 accelerated, 256/70, `-f32`, doc prefix `title: none` | `app/Slots.kt`: no `maxInputLength`, no `visionTokensPerImage`, `activationDataType = if (fp32) FLOAT32 else null`, doc prefix `task: search result \| text:`, no `EmbeddingPrep` | **`app/` is stale.** Only `gpu-index` matches this table. Port before any build from `app/` |
+| 1 | `app/` vs `gpu-index/` | This table | **Closed 16 November**: `gpu-index` merged into `main`; the tree now has `EmbeddingPrep`, FLOAT32, 256/70 and the model-card document prefix | No mismatch |
 | 2 | Storage dim | 768 | 256 (`vec/semantic-256`, `dims = 256`) | Not implemented |
 | 3 | Read dim | 512 | 256 | Not implemented |
 | 4 | Document vision budget | 140 for text-document assets | 70 for all | Not implemented; requires a corpus-wide switch or a second tagged space |

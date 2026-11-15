@@ -1,4 +1,9 @@
-# Android acceleration research — GPU / NPU / TPU for embeddings and vision
+# Android acceleration research - GPU / NPU / TPU for embeddings and vision
+
+> **Historical research (11 November 2026).** The current state, configuration, measurements and
+> dead ends are owned by
+> [`research/embedding-acceleration/`](../research/embedding-acceleration/README.md). This file
+> remains the earlier external-evidence survey.
 
 Date: 11 November 2026. Targets: Pixel 9 (Tensor G4, Mali-G715, API 37) and Pixel 11 Pro
 (Tensor G6). Shipped runtimes: LiteRT 2.3.0, LiteRT-LM 0.18.0, MediaPipe tasks-vision 1.1.0,

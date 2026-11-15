@@ -226,7 +226,8 @@ qualified on the Pixel 11 Pro. What is now real:
   library's similarity distribution, not a labelled evaluation set. The BGR→RGB correction has no
   post-change measurement or threshold recalibration.
 - Documents v4 on device; the pulled DB is schema v3 and has no `media_documents` table.
-- RF-DETR/PP-OCRv6 GPU/NPU parity and latency; both run on CPU.
+- RF-DETR/PP-OCRv6 GPU/NPU parity and latency; both ran on CPU at that date. The PP-OCRv6 GPU
+  compile failure is graph-level, not a platform conclusion; no GPU OCR run exists.
 - A real notification-permission dialog tap (permission was granted via adb for qualification).
 - Full test/lint on every module and benchmarks.
 - Any sustained background indexing: Android freezes `:ml` while cached, so a rising notification
@@ -271,8 +272,9 @@ as full-library understanding.
   around the 224 `STABLEHLO_COMPOSITE` ops, not a missing artifact. Add `litert-gpu` for a supported
   path, but judge GPU only through the bake-off. NPU is AOT-only on Tensor today; do not promise a
   JIT NPU path.
-- RF-DETR and PP-OCRv6 run on CPU with no GPU/NPU parity or latency measurement on either device.
-  Start on CPU, probe GPU, and record real numbers.
+- RF-DETR and PP-OCRv6 ran on CPU with no GPU/NPU parity or latency measurement on either device.
+  Start on CPU, probe GPU, and record real numbers. For OCR, the observed GPU compile failure is a
+  graph artefact (`TRANSPOSE_CONV` in the DB head), not a prohibition on GPU OCR.
 - Face clustering quality is unproven with buffalo_s on this library; keep conservative review and
   never auto-name.
 - Object/text results enlarge the catalog and search paths; migrations and FTS changes need

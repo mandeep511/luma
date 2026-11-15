@@ -21,6 +21,7 @@ Four kinds, because they need different responses:
 | **`bug`** — pass N inputs to `computeEmbedding` to save calls | The API accepts a list; "N inputs, N vectors" is the natural reading | It returns **one joint vector** over all inputs. Every photo would have been indexed as a blend of itself and its neighbour | Single-input is structural now. Enforce it at the call site type, not in review |
 | **`dead end`** — a mixed backend split (CPU text / GPU image, or any mixed space) is a free optimisation | Measured recall@5 was 0.95 (fp16) and 0.975 (fp32); every loss was a boundary move to rank 6–7 | That is enough to forbid it and far too small to *notice* in product. The role split scored 0.933 mean, **0.600 min** — `menu` lost two of five | One pinned, tagged space per corpus; `SPACE_UNDO`, never mix. "Small enough not to matter" is the failure mode |
 | **`dead end`** — a quantised artifact is the shortcut around the 388 MB bundle | 141 public quants; GGUF is 168 MB; 0.3B files everywhere | Text GGUFs are the 270M backbone; vision lives in a separate `mmproj` (529 MB Q8). MLX/CoreML are Apple-only. No published Android evidence of vision via llama.cpp/ORT. Any foreign encoder is a different space | The official LiteRT `.litertlm` is the only viable multimodal path on this device. See [`appendix/ecosystem-2026-11-15.md`](appendix/ecosystem-2026-11-15.md) §3 |
+| **`wrong`** — GPU OCR is a settled negative | Both PP-OCRv6 graphs failed `CompiledModel(Accelerator.GPU)` with explicit FP32: `ocr.det GPU open failed` / `ocr.rec GPU open failed — LiteRtException: Failed to compile model`. It was recorded as a platform conclusion | The failure is graph-level, not family-level. [PP-OCRv5-LiteRT](https://huggingface.co/litert-community/PP-OCRv5-LiteRT) runs **fully on `LITERT_CL`** on a Pixel 8a (777/777 detector and 827/827 recognizer partitions delegated, ~9 ms per graph, live Android sample), and its card documents the Mali fix: the DB head's `ConvTranspose2d` is replaced by `ZeroStuffConvT2d` because **`TRANSPOSE_CONV` is Mali-rejected**. Our PP-OCRv6 detector has the same DB head — **INFERRED, strong**. PP-OCRv6's own card validates GPU on a Galaxy S26 with explicit FP32 and says other GPU families are unvalidated | Keep CPU as the **current default**, not a conclusion. GPU OCR is blocked by the artefact; a re-authored v6 or PP-OCRv5-LiteRT is a trial. Do not claim GPU OCR works — we have not run it. Survey: `docs/research/models/ocr-2026-11-16.md` on `feature/text-copy` |
 | **`dead end`** — upgrade to the 740M for video search | 740M is the native video/audio model; 440M "has no video" | Mean-pooling **4 frames through the 440M** matched or beat the 740M's native `<|video|>` path: R@1 1.000 vs 0.929 on 40 candidates (33 stills + 7 clips), 14 queries | Pool frames, keep the model, +0 MB. Revisit only if audio becomes a product requirement |
 | **`bug`** — fp16 is a memory win | `activationDataType = null` resolves to FLOAT16 on GPU; it saved ~1.5 GiB at open | The model card forbids it ("NaN or silently degraded embeddings"). We shipped it as the default and produced degraded vectors | **FLOAT32 on GPU, always.** It is not a perf trade-off, it is a correctness requirement |
 | **`dead end`** — sweep vision tokens below 70 for speed | 70 is "just a number"; lower must be faster | 70 and 140 are the only signatures in the bundle; a request outside them fails validation rather than degrading | 70 is the floor. Buy speed elsewhere; buy quality at 140 (needs `maxInputLength ≥ 256`) |
@@ -51,6 +52,17 @@ Notes the cells cannot carry:
   it as one, and do not report it as a sweep point.
 - **Load vs encode.** The fix separated three lifetimes — process residency, engine lease, per-call
   deadline — and that separation is what made the defect impossible to reintroduce.
+- **GPU OCR.** The compile failure was real and is kept; only the *conclusion* is retracted. A graph
+  that fails `CompiledModel(GPU)` tells you about that graph, not about the GPU family. The v5
+  sibling proves the delegate can run a DB-head OCR pipeline once `TRANSPOSE_CONV` is removed; our
+  v6 detector still carries it. CPU remains the current default because no GPU-viable v6 artefact
+  has been built or run.
+- **PP-OCRv6 languages.** The supported set is Simplified Chinese, Traditional Chinese, English,
+  Japanese and 46 Latin-script languages — **no Devanagari**. "Multi-script" is an overstatement.
+  The planned second head is `devanagari_PP-OCRv5_mobile_rec` (5.6 M params, Apache-2.0), not
+  integrated.
+- **Card drift.** The PP-OCRv6 card's `examples/android/` link is stale; the live Android sample is
+  `samples/litert_model_zoo` in `google-ai-edge/litert-samples`.
 
 Related: retraction history and full evidence in
 [`appendix/ledger-2026-11-15.md`](appendix/ledger-2026-11-15.md) §11;

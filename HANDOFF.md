@@ -6,7 +6,16 @@ on-device AI. Implementation is **active again**; the 10 November documentation 
 
 ## Get up to speed
 
-Read [start here](docs/start-here.md), [project state](docs/project-state.md), [roadmap](docs/roadmap.md), [AGENTS](AGENTS.md), [workflow](docs/development/workflow.md), and the [10–11 November session record](docs/development/session-2026-11-11.md) — the last one carries the device findings, root causes, mistakes and next steps. Read the [original brief](docs/brief.md), [quality standard](docs/quality-standard.md), [spec](docs/spec.md) and the affected feature/screen/motion contracts before decisions. Use the [Windows guide](docs/development/windows.md) for this machine.
+Read [.agents/skills/taste/SKILL.md](.agents/skills/taste/SKILL.md) first — required before
+non-trivial work. It makes you state the VARIANCE / MOTION / DENSITY dial (project defaults `5 / 4 /
+7`) and pass a 10-dimension rubric at 38/50 before you call anything done. Then read
+[start here](docs/start-here.md), [project state](docs/project-state.md),
+[roadmap](docs/roadmap.md), [AGENTS](AGENTS.md), [workflow](docs/development/workflow.md), the
+[16 November session record](docs/development/session-2026-11-16.md) (current decisions and numbers)
+and the [11 November record](docs/development/session-2026-11-11.md) (device findings and root
+causes). Read the [original brief](docs/brief.md), [quality standard](docs/quality-standard.md),
+[spec](docs/spec.md) and the affected feature/screen/motion contracts before decisions. Use the
+[Windows guide](docs/development/windows.md) for this machine.
 
 ## Carry the founder's standard into every decision
 
@@ -24,20 +33,43 @@ Walk the person's actual task before coding: what are they trying to do, where w
 
 ## Current state (16 November 2026)
 
-- Branch `integration/gpu`, fast-forwarded to `main`. It contains the owner's in-flight tree frozen
-  as a WIP commit and then merged with `gpu-index`; the WIP commit is intentionally not pretty and
-  may be squashed/reworked by the owner.
+- `main` was `35f24f3` before this docs pass: the `gpu-index` merge (`fbf51d8`), its reconciliation
+  (`82e2b9d`), the post-merge docs, the taste-skill rewrite (`19d47a6`) and the model-discovery skill
+  (`35f24f3`). Run `git rev-parse HEAD` after this commit. Older worktrees are provenance, not
+  alternate sources of truth.
 - One pinned embedding space is the contract: role is intent (Index/Query share one engine shape),
   the space journal and v8 migration/rollback decide which corpus may be ranked, per-space indexes
-  carry the vectors, accelerated engines open `prep-v2-txt256-img70` with `FLOAT32`, and
-  qualification is persisted per artifact/backend/modality. A query preempts indexing at an item
-  boundary and every search reaches a terminal state.
-- Verified on this host: `:core:ml-scheduler:test`, `:core:ml:testDebugUnitTest`,
-  `:core:data:testDebugUnitTest`, `:feature:search:testDebugUnitTest`, `:app:compileDebugKotlin`
-  and `:app:assembleDebug`. No device install or performance claim.
-- Research/reproduction: [docs/research/embedding-acceleration/](docs/research/embedding-acceleration/README.md).
-- The sections below describe the 11–13 November device state and remain historical, not current
-  HEAD truth.
+  carry the vectors, and qualification is persisted per artifact/backend/modality. A query preempts
+  indexing at an item boundary and every search reaches a terminal state. Budgets, dtype, prefixes
+  and space identity are owned by
+  [02-config.md](docs/research/embedding-acceleration/02-config.md); do not restate them here.
+- Device evidence, Pixel 9 build `2026-11-16 00:09:20`: GPU drain at 32–50 images/min, a query
+  during the drain answering in 0.3–1.0 s with `unavailable=null`, and rows 1,991 → 2,095 across
+  four query bursts. Host evidence from the merge: `:core:ml-scheduler:test`, `:core:ml`,
+  `:core:data`, `:feature:search`, `:app:compileDebugKotlin` and `:app:assembleDebug` green.
+  The four pre-merge `ConductorSimulationTest` failures are historical; the 13 November run
+  recorded 70/0.
+- Not done: the 23k index on a physical phone, a labelled retrieval-agreement gate, a 30-minute
+  away drain, post-RGB face calibration, a current signed multi-device APK, lint and benchmarks.
+- Research and reproduction: [docs/research/embedding-acceleration/](docs/research/embedding-acceleration/README.md).
+  The sections below this one describe the 11–13 November state and are historical.
+
+### Branches and what each is for
+
+| Branch | Tip at this pass | Purpose |
+|---|---|---|
+| `main` | `35f24f3` + this docs commit | The integration result. Work and commit here unless a lane owns its own branch. |
+| `acceleration-audit` | `959b33d` | **Unmerged.** Labelled-relevance harness, CPU/GPU forensic comparison, exact token-budget sweep. The retrieval gate lands here. |
+| `feature/text-copy` | `d9c20cc` | **Unmerged.** OCR word-geometry and Devanagari decision; docs only, no app code. |
+| `feature/cutout-affordance` | `615b590` | **Unmerged.** Cutout affordance work. |
+| `explore/ui-ux` | `e1cecae` | **Unmerged.** UI pattern research (docs). |
+| `fix/drain-completion` | `d8e6a8d` | Reserved for the drain false-completion / re-arm hypothesis (G7). No commits yet. |
+| `feature/locked-folder` | `d8e6a8d` | Reserved for the vault. No commits yet. |
+| `gpu-index`, `cpu-perf`, `query-warm`, `grid-parity`, `search-embeddings`, `memories*`, `cutout-*`, `feature/batch-day` | merged | Provenance. Do not rebase or cherry-pick them; they are already in `main`. |
+
+Worktrees for the active and reserved branches are checked out under
+`C:/Projects/android-stuff/gallery-app/` (`acceleration-audit`, `textcopy`, `cutout`, `ui`,
+`fix-drain`, `vault`, `batchday`). Keep one Gradle invocation at a time across all of them.
 
 ## Earlier state (11 November 2026, later pass)
 
@@ -76,23 +108,24 @@ Walk the person's actual task before coding: what are they trying to do, where w
   - GPU vision path: encoder and adapter header sections parsed separately, watchdog with CPU
     fallback, debug bake-off (`SET_EMBEDDING_BACKEND`/`EMBED_BAKEOFF`). That pass defaulted to CPU;
     the 16 November merge replaces it with persisted qualification plus FLOAT32 on accelerated
-    engines. **Still no device GPU parity result or measured speedup.**
+    engines. **At that date there was no device GPU parity result or measured speedup; the 16
+    November merge and the Pixel 9 drain superseded this.**
 - **Device-observed (Pixel 9):** the `understanding` notification re-posts after open→close and its
   count rises; charging is recognized; retries are linear (30 s). The `:ml` freeze while cached is
   **fixed**: `IndexingForegroundService` (started from `MainActivity.onPause`) moved the process
   from `cch-empty` to `prcp`, and `EmbedImage invoke` continued while Gallery was hidden. The
   whole-library plan is paced (512-item pages, 150 ms) so it no longer trips "excessive binder
   traffic during cached". Still unproven: a 30+ minute away run with the screen off.
-- **Verified earlier (Pixel 11 Pro, still the only AI device evidence):** four packs downloaded and
+- **Verified earlier (Pixel 11 Pro, the AI-wave device):** four packs downloaded and
   `.ok`-verified, RF-DETR split tensors, PP-OCRv6 text, little-endian face transport (max cosine
   0.785), catalog counts `media_vectors` 1,831 / `media_objects` 1,099 rows over 685 photos (726 is
   `detect.obj` done) / `media_text` 49 / `faces` 212 / `persons` 10. Those are a partial index, not
   full-library truth.
-- **Blocked / not done:** full index on either device; GPU parity gate (the bake-off now has a
-  warm-up pass but a cold `lm-cache` makes the first invoke exceed the watchdog); labelled
-  face/relevance evaluation and post-RGB threshold; unlocked UI walk of trash, Viewer, video
-  editor, Documents and People (an emulator pass is running as a substitute); multi-device APK;
-  full suite/lint/benchmarks. Four known `ConductorSimulationTest` failures remain.
+- **Blocked / not done at that date:** full index on either device; the GPU parity gate (superseded
+  by the 16 November drain; the retrieval-agreement gate is still open); labelled face/relevance
+  evaluation and post-RGB threshold; unlocked UI walk of trash, Viewer, video editor, Documents and
+  People; multi-device APK; full suite/lint/benchmarks. The four `ConductorSimulationTest` failures
+  recorded here were historical; the 13 November run was 70/0.
 - **Freeze fix landed 12 November:** `IndexingForegroundService` is started from
   `MainActivity.onPause` (the last legal moment for an FGS start) and stopped on `onResume`/index
   completion. On device `:ml` moved from `cch-empty` to `prcp` and `EmbedImage invoke` continued
@@ -111,7 +144,8 @@ Walk the person's actual task before coding: what are they trying to do, where w
 4. Admit model-load quanta (`Governor.admitsLoad`) whenever a bulk window is open.
 5. Ignore lane bans and the 1-second duty budget for C3 inside a Finish-now window.
 6. Never close the foreground window on a transient power/thermal wait; keep it and report.
-7. CPU fallback for EmbeddingGemma (GPU stalled on this device).
+7. Accelerator loss pauses the active space; it never silently continues on CPU. CPU is a valid
+   separate corpus, not a fallback inside an accelerated one.
 8. No StrictMode screen flash; keep disk/WorkManager work off the main thread.
 9. Central `LumaScaffold`/`LumaRootScaffold`: bars and content are siblings, not magic padding.
 10. Coverage counts real results only; skipped work is separate and requeued when its model arrives.
@@ -143,8 +177,11 @@ Walk the person's actual task before coding: what are they trying to do, where w
     serialized ingest. A person can disappear between planning and the transaction.
 22. Face preprocessing is RGB (`faces.yunet-buffalo_s@2023mar-rgb`). Never mix identities across
     preprocessing versions; a version bump is a re-embed, not a silent relabel.
-23. The GPU path stays behind the CPU default until the bake-off parity gate passes. A watchdog
-    timeout is a checkpoint, not an asset failure, and a hang is a fail, not a retry.
+23. Accelerator adoption is persisted qualification, not a per-session CPU comparison; the gate is
+    retrieval agreement with distractors and a negative control, not cosine. Never mix a CPU and a
+    GPU corpus, and never flip a backend on hope. See
+    [02-config](docs/research/embedding-acceleration/02-config.md) and
+    [04-failures](docs/research/embedding-acceleration/04-failures.md).
 24. Thumbnails keep the **source aspect** (short side = cell, bounded total area at 4× the square
     cell, `ThumbnailFrame.MAX_AREA_RATIO`); the grid centre-crops that frame at the cell, and the
     viewer draws the whole frame contain-fitted at the photo's fit rect. Never store or draw a
@@ -165,31 +202,38 @@ Walk the person's actual task before coding: what are they trying to do, where w
 
 ## Work next, in parallel where independent
 
-0. **Device-check the interaction pass.** Install the current debug APK and verify the five reported
-   bugs on real photos: the right photo opens and stays anchored while the pager window grows; share
-   after a swipe sends the photo on screen; long-press selects one; the open transition has no
-   thumbnail flash; video previews keep their aspect. Then the expand flow: selected tile → viewer →
-   Select/Deselect (including deselecting the last item) → Back → still selecting → Back → normal.
-   `docs/development/ux-audit-2026-11-12.md` lists the open device checks (anamorphic video, font
-   scale 2.0, per-cell cost).
-1. **Prove background indexing end-to-end (highest impact).** The foreground service is in place
-   and `:ml` stays `prcp` while hidden; still to prove on a real phone: the count advances with the
-   screen off and the app swiped away for 30+ minutes, and the notification survives. Also confirm
-   the paced 512-item plan walk no longer trips "excessive binder traffic during cached".
-2. **Index throughput and GPU parity.** Drain visual/object/text/face work, then run the CPU-vs-GPU
-   bake-off on 20 frozen assets (`cosine ≥ 0.995` per asset, mean ≥ 0.999, p95 recorded). CPU stays
-   the default until it passes; no speedup may be claimed before.
-3. **Face quality.** Re-embed under the RGB producer version, recalibrate the 0.57 threshold against
+1. **Drain false completion (G7)** — use `fix/drain-completion`. Observe 20–30 minutes with the
+   screen off and the gates satisfied. If windows do not reopen on their own, find the re-arm defect
+   and pin it with a test; if they do, delete the row from `01-state`. Done when unattended work
+   advances without reopening the app. This is the difference between "drains while watched" and
+   "drains".
+2. **Prove a 30-minute background run on a physical phone.** The foreground service is in place and
+   `:ml` stays `prcp` while hidden; still unproven is a real away run with the screen off and the
+   notification surviving. Also confirm the paced plan walk no longer trips "excessive binder
+   traffic during cached".
+3. **Full index and the labelled retrieval gate.** Drain the 23k corpus and record honest coverage
+   from [`01-state.md`](docs/research/embedding-acceleration/01-state.md). Merge
+   `acceleration-audit` only with a corpus larger than `k`, distractors and a negative control; the
+   gate is retrieval agreement, not cosine, and no speedup may be claimed before it passes.
+4. **The vault** — use `feature/locked-folder`. Start from the user's verb, not a module name;
+   parity with the main grid (search, share, edit, delete, multi-select) is the feature, and the
+   exit path is designed before the entrance.
+5. **UI research** — use `explore/ui-ux`. State the lane and the VARIANCE / MOTION / DENSITY dial
+   before screens; this branch exists to decide, not to restyle.
+6. **Face quality.** Re-embed under the RGB producer version, recalibrate the 0.57 threshold against
    a small labelled set, then exercise naming, review, merge/split, "This is me" and revocation.
    Never auto-name.
-4. **Multi-device APK.** Build and identify a current artifact (ABIs, min/target SDK, signing) and
+7. **Interaction device pass.** Install the current debug APK and walk the long-press, pager anchor,
+   open transition, video letterbox and selection-expand flows on real photos. An emulator run is
+   not this pass.
+8. **Multi-device APK.** Build and identify a current artifact (ABIs, min/target SDK, signing) and
    state which AI packs run per ABI/device; four ABIs alone prove nothing.
-5. **Tests/lint/benchmarks** on the frozen tree: `assembleDebug testDebugUnitTest :app:lintDebug`;
-   note the four known `ConductorSimulationTest` failures and rerun focused suites after each slice.
+9. **Tests/lint/benchmarks** on the frozen tree: `assembleDebug testDebugUnitTest :app:lintDebug`.
+   Rerun focused suites after each slice; do not cite the four historical scheduler failures.
    Benchmark build on the Pixel for startup/scroll/decode/index numbers.
-6. **UI walk on an unlocked device**: All trash → Recently Deleted → restore, Viewer open flash,
-   video trim/export, Documents/Things, People states, and the notification-permission dialog.
-7. Update project state, roadmap, ledger and this handoff after each verified batch.
+10. **UI walk on an unlocked device**: All trash → Recently Deleted → restore, Viewer open flash,
+    video trim/export, Documents/Things, People states, and the notification-permission dialog.
+11. Update project state, roadmap, ledger and this handoff after each verified batch.
 
 ## Device automation
 

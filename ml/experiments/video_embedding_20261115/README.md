@@ -1,7 +1,7 @@
 # Video embedding experiment - 15 November 2026
 
 Bounded host experiment behind
-[`docs/research/embedding-acceleration/appendix/video-embedding.md`](../../docs/research/embedding-acceleration/appendix/video-embedding.md):
+[`docs/research/embedding-acceleration/appendix/video-embedding.md`](../../../docs/research/embedding-acceleration/appendix/video-embedding.md):
 can a single vector represent a whole video, and how does it compare with embedding frames separately?
 
 Model is the **real** `google/embeddinggemma-2` (ungated, Apache-2.0), bfloat16, on the laptop GPU.
