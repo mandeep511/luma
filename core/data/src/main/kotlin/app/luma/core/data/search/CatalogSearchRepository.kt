@@ -153,25 +153,34 @@ class CatalogSearchRepository(
             return@flow
         }
         val semanticStarted = System.nanoTime()
-        val (semantic, unavailable) = engine.semanticHits(plan, coarse = false)
-        Log.i(
-            "LumaSearch",
-            "semantic q=\"${query.text}\" hits=${semantic.size} unavailable=$unavailable " +
-                "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
-        )
-        val final = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
-        pace(coarseAt)
-        lastFinal = LastFinal(query, sync.version.value.lastMutation, final)
-        emit(
-            SearchResult(
-                query,
-                SearchPhase.Final,
-                final,
-                coverage,
-                partial,
-                coarseFailure ?: unavailable,
+        var emittedAt = coarseAt
+        // A cold query refines its own stream: the first emission is `Preparing` while the detached
+        // load runs, then the same query answers without another keystroke. A busy/failed runtime
+        // emits its terminal reason and the loop ends.
+        engine.semanticUpdates(plan).collect { (semantic, unavailable) ->
+            val preparing = unavailable == SearchUnavailable.Preparing
+            Log.i(
+                "LumaSearch",
+                "semantic hits=${semantic.size} unavailable=$unavailable " +
+                    "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
             )
-        )
+            val refined = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
+            pace(emittedAt)
+            if (!preparing) {
+                lastFinal = LastFinal(query, sync.version.value.lastMutation, refined)
+            }
+            emit(
+                SearchResult(
+                    query,
+                    if (preparing) SearchPhase.Refined else SearchPhase.Final,
+                    refined,
+                    coverage,
+                    partial,
+                    coarseFailure ?: unavailable,
+                )
+            )
+            emittedAt = clock.now()
+        }
     }
         .flowOn(io)
 
