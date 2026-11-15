@@ -162,7 +162,8 @@ and the bar's Close both dismiss the selection first, then the viewer.
 - `MediaDetailsRepository.observeText(id)` → `CatalogMediaDetailsRepository` (one `DetailsDao.observeOcr`).
 - `CommittedText` (`core.model`), `OcrWord` on `OcrLine`, `OcrResultLine.words`, `OcrLineCodec` v2.
 - `OcrCtc.Result` carries `tokenSteps` / `tokenProbabilities`; `OcrWordBoxes` builds them.
-- `Wire.VERSION = 9` (OCR page appends a word count per line; page word budget 20 000).
+- `Wire.VERSION = 10` (9 added the OCR page's per-line word count and the 20 000-word page
+  budget; 10 adds the cutout's `Hint.MatteLikely` control value on the same integrated branch).
 - `ViewerViewModel` injects `ViewerTextSource` (`RepositoryViewerTextSource`); `ViewerNavigation`
   passes `textSource` to `ViewerContent`.
 - No Room schema change, no new column, no vector-space change.

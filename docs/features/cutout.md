@@ -189,10 +189,12 @@ Every failure is dismissible; a missing model does not offer a fake mask.
   `SearchDao`; `cutout.hint.lifted` lives in `kv_state`.
 - Schema **v10**: `cutout_hint(media_id, revision, model, verdict, features, glowed_at, created_at)`,
   PK `(media_id, revision, model)`, index on `created_at`; `MIGRATION_9_10` creates it and recreates
-  the trigger set (the media cascade and the revision invalidation now delete hint rows). **v9 belongs
-  to `feature/locked-folder`** (`vault_entries`); this branch does not author that table or its
-  migration, so the chain here is 7 → 8 then 9 → 10 until the branches meet. The table is
-  space-independent (no `space` column) and is never touched by a space migration or `SPACE_UNDO`.
+  the trigger set (the media cascade and the revision invalidation now delete hint rows). v9 is the
+  vault's step (`vault_entries`), integrated in the same tree, so the chain is 8 → 9 → 10 and a real
+  v8 device upgrades in two steps. The table is space-independent (no `space` column) and is never
+  touched by a space migration or `SPACE_UNDO`.
+- `Wire.VERSION = 10`: the hint's `MatteLikely` is control byte 5 (text copy's OCR word boxes and
+  this value share the one 9 → 10 bump).
 - The study flag is the generated Labs setting `labs.cutout_glow` (default off), with a one-line
   reason in `design/explorations/settings/registry.js`.
 - Manifest: no new provider; `app/src/main/res/xml/reference_paths.xml` gained `cutouts/`.
@@ -219,7 +221,7 @@ Every failure is dismissible; a missing model does not offer a fake mask.
 | `core/data/.../cutout/CutoutGateTest.kt` | solid subject → Glow; full frame; sky band; 2 % speck; two islands; 0.60 area; mushy edge; degenerate alpha; every band edge; pre-inference vetoes |
 | `core/data/.../cutout/CutoutMaskStoreTest.kt` | PNG + JSON round-trip, revision miss, corrupt entry, entry and byte LRU |
 | `core/data/.../cutout/CutoutHintAuditTest.kt` | disabled writes nothing, confusion matrix, 200-photo shipping condition, hashed ids |
-| `core/data/.../CatalogCutoutHintMigrationTest.kt` | v8 → v9 table, round-trip, media cascade, revision invalidation |
+| `core/data/.../CatalogCutoutHintMigrationTest.kt` | v9 → v10 table, round-trip, media cascade, revision invalidation |
 | `core/data/.../ml/CoreMlGatewayCutoutTest.kt` | prepare→point prompt, automatic matte, no-subject, out-of-scope, model absent, lost session, disconnected runtime |
 | `feature/viewer/.../cutout/CutoutControllerTest.kt` | ready/failed states, cache per photo/revision, video, seeded hint mask reused with zero inference, press outside falls through |
 | `feature/viewer/.../cutout/CutoutHintControllerTest.kt` | warm mask zero inference, cold once, 150/1,200/2,000 timing, late mask cached but no glow, pointer/cross-fade, once-per-photo, silent terminal, retired, residency refusal, flag off, session cap and 20 s gap, three ignores → tight band, screenshot veto |

@@ -316,8 +316,9 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `pager/ViewerPagerControllerTest`, `ViewerWindowTest` | Window loading and trimming; favourites, including optimistic flips and failures; deletion and refresh |
 | `details/DetailsMapperTest`, `CatalogDetailsTest`, `DetailsCopyTest` | Repository-to-story mapping and the sentence rules |
 | `details/PhotoUnderstandingControllerTest`, `UnderstandingCopyTest` | Accepted waits for committed identity before Done; consent/model/runtime failures; consent revocation; switching photo cancels the old observation; copy never claims understanding while queued |
-| `cutout/CutoutControllerTest`, `cutout/CutoutOverlayTest` | Point cutout state/caching, failure mapping, video, suggestion gating (calibration, score, opt-out, one-shot, expiry), bar actions |
-| `text/TextSelectionControllerTest` | All-lines default, tap/handle ranges, NoBoxes vs NotRead, video, close |
+| `cutout/CutoutControllerTest`, `cutout/CutoutOverlayTest` | Point cutout state/caching, failure mapping, video, bar actions |
+| `cutout/CutoutHintControllerTest`, `cutout/CutoutHintOverlayTest` | The automatic-subject hint: gate, timing, once-per-photo, residency, pointer hold, session cap, flag off; the overlay has no click target |
+| `text/TextGeometryTest`, `text/TextSelectionControllerTest` | Screen↔normalized mapping under fit/zoom; all-lines default, word/line/paragraph widening, copy payload, NoBoxes vs NotRead, video, close |
 | `app/navigation/ViewerAiSetupNavigationTest` | Settings is pushed over the exact Viewer entry; Back restores that same entry |
 | `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
 | `image/ThumbPlacementTest` | The placeholder is the whole frame, contain-fitted and centred; a disagreeing aspect is letterboxed, never stretched |

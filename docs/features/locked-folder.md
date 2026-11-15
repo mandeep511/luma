@@ -282,12 +282,14 @@ Catalog version 8 → 9.
   no schema change is needed for it.
 - The migration creates the table and its index. Triggers are unchanged; `HIDDEN_LOCKED` moves a
   row out of `date_buckets`/`memory_buckets` through the existing `hidden` watch.
-- Exported schema is committed under `core/database/schemas` (v9).
+- Exported schema is committed under `core/database/schemas` (v9; the integrated tree is v10 after
+  the cutout's 9 → 10 step).
 
 ## 8. Tests
 
-- `CatalogMigrationTest` (existing): v1 → current opens, so v8 → v9 is exercised with an existing
-  library; `CatalogVectorMigrationTest` pins the downgrade refusal at the new version.
+- `CatalogMigrationTest` (existing): v1 → current opens, so v8 → v9 → v10 is exercised with an
+  existing library, and the test now asserts both new tables exist; `CatalogVectorMigrationTest`
+  pins the downgrade refusal at the new version.
 - `VaultTest` (core:data, 8 cases): commit point, failed delete rollback, crash recovery for
   MOVING and PENDING_DELETE, `applyBatch` preserves the locked bit, library API refuses a locked
   photo while the door is closed, locked rows absent from `visibleIdsPage` and global FTS, vault
