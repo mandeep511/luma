@@ -244,6 +244,17 @@ past `OnDisk`, the query waited until its deadline, and cancel/retype repeated f
 still wait for a window. Keep this asymmetry: a load that a visible request is waiting on must be
 admissible on its own, or the feature simply never runs.
 
+**Compiled engine prep (15 November 2026).** `EmbeddingGemmaSlot` opens LiteRT-LM with
+`maxInputLength = 128` and `visionTokensPerImage = 70`, the model-default activation dtype (FP32 was
+a retired parity experiment and costs ~1.5 GiB extra open transient), and a compiled-artifact cache
+under `lm-cache/prep-v2-txt128-img70/`. The marker is part of the cache key so a token-budget change
+can never reuse a compiled signature prepared for the old budget; `EmbeddingPrep.marker()` is the
+single source of that string. If a reopen after the old engine was closed fails (CPU fallback,
+watchdog recovery), a `needsRecovery` flag makes the next item retry the reopen instead of failing
+`not prepared` for the rest of the session. `EmbeddingRole`/`pinnedTo` keep the index (vision-only)
+and query (text-only) plan projections named and tested; the shipped runtime still opens one CPU
+engine and does not switch per role.
+
 ---
 
 ## 3. Per-asset analysis DAG

@@ -73,11 +73,16 @@ internal constructor(
     packs: ModelPackManager,
     private val backends: EmbeddingBackendResolver,
     private val engines: EmbeddingEngineFactory = RealEmbeddingEngines,
+    /**
+     * The portable weights. Injectable so a JVM test can verify a kilobyte-sized fixture instead of
+     * allocating the shipped 388 MB artifact.
+     */
+    portableArtifact: PackFile = ModelCatalog.Semantic,
 ) :
     FileSlot(
         SlotIds.Semantic,
         "embeddinggemma-2-tv-440m@e301f74d",
-        listOf(ModelCatalog.Semantic),
+        listOf(portableArtifact),
         packs,
         // Load quanta stay on the big-core lane: the mixed CPU/GPU engine can still spend most of
         // its time in CPU vision, and GPU-lane admission would delay background loading.
@@ -103,6 +108,13 @@ internal constructor(
     /** The first image invoke also pays vision-graph and shader setup. */
     private var firstVisionInvoke = true
 
+    /**
+     * A reopen failed after the old engine was closed (CPU fallback, watchdog recovery). The next
+     * compute must retry that reopen instead of failing with `not prepared`, which would brick the
+     * lease for the whole session.
+     */
+    private var needsRecovery = false
+
     private var invokeLane: ExecutorService? = null
 
     /** The plan the live engine was opened with (for diagnostics/tests). */
@@ -116,6 +128,7 @@ internal constructor(
             abandoned = null
             closeEngine()
             releasePending = false
+            needsRecovery = false
             val plan = backends.resolve(file())
             android.util.Log.i(
                 "LumaIndex",
@@ -141,14 +154,22 @@ internal constructor(
     private fun openEngine(plan: BackendPlan): EmbeddingEngineHandle {
         // Compiled-artifact cache: LiteRT-LM reuses prepared kernels/weights across loads. A
         // missing directory fails engine creation, so create it first. It is output-neutral.
+        // The prep marker is part of the path so a token-budget change can never reuse a compiled
+        // signature prepared for the old budget.
         val cacheDir =
-            File(file().parentFile, "lm-cache").apply { mkdirs() }
+            File(file().parentFile, "lm-cache/${EmbeddingPrep.marker()}").apply { mkdirs() }
         val config =
             EmbeddingEngineConfig(
                 modelPath = file().absolutePath,
                 backend = backends.lmBackend(plan.text),
                 visionBackend = backends.lmBackend(plan.vision),
                 cacheDir = cacheDir.absolutePath,
+                maxInputLength = EmbeddingPrep.MAX_INPUT_LENGTH,
+                visionTokensPerImage = EmbeddingPrep.VISION_TOKENS_PER_IMAGE,
+                // Production keeps the model default activation dtype. FLOAT32 is diagnostic only:
+                // the retired cosine-parity gate forced it, and it costs ~1.5 GiB extra open-time
+                // transient on this model.
+                activationDataType = null,
             )
         val e = engines.create(config)
         try {
@@ -208,6 +229,14 @@ internal constructor(
             throw EmbeddingInvokeTimeout("debug bake-off in progress")
         }
         recoverIfSettled()
+        if (needsRecovery) {
+            // A previous reopen failed after the old engine was closed. Retry that reopen on the
+            // next item rather than surfacing `not prepared` forever.
+            needsRecovery = true
+            engine = openEngine(backends.plan)
+            needsRecovery = false
+            firstVisionInvoke = true
+        }
         val backend = if (vision) backends.plan.vision else backends.plan.text
         val current = checkNotNull(engine) { "not prepared" }
         if (backend == ResolvedBackend.Cpu) {
@@ -236,7 +265,9 @@ internal constructor(
     private fun fallbackToCpu(cause: Throwable, input: InputData): FloatArray {
         closeEngine()
         backends.noteFallback(cause)
+        needsRecovery = true
         engine = openEngine(backends.plan)
+        needsRecovery = false
         firstVisionInvoke = true
         return checkNotNull(engine) { "not prepared" }.computeEmbedding(listOf(input))
     }
@@ -259,7 +290,9 @@ internal constructor(
         // Safe now: the native call has returned, so the engine can be closed.
         closeEngine()
         if (!releasePending) {
+            needsRecovery = true
             engine = openEngine(backends.plan)
+            needsRecovery = false
             firstVisionInvoke = true
         }
         releasePending = false
