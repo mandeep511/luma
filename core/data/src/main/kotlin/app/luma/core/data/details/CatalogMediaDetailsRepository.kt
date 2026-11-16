@@ -386,6 +386,16 @@ class CatalogMediaDetailsRepository(
                 "MediaStore DATE_TAKEN",
             )
         }
+        // A restored photo's date is the vault snapshot, not whatever the provider re-derived.
+        if (row.dateSource == DateSource.VaultRestore.ordinal) {
+            return d(
+                row.sortTakenMillis,
+                DetailDateSource.GalleryRecord,
+                null,
+                true,
+                "Restored from Locked",
+            )
+        }
         FileNameDates.parse(row.displayName)?.let { (millis, hasTime) ->
             return d(millis, DetailDateSource.FileName, null, hasTime, "File name")
         }

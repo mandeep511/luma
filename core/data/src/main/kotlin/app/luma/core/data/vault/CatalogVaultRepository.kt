@@ -19,6 +19,7 @@ import app.luma.core.database.model.MediaEntity
 import app.luma.core.database.model.VaultEntryEntity
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
+import app.luma.core.model.DateSource
 import app.luma.core.model.UndoToken
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -280,6 +281,7 @@ class CatalogVaultRepository(
         withContext(io) {
             mutex.withLock {
                 var restored = 0
+                var reused = 0
                 var discarded = 0
                 var failed = 0
                 val details = ArrayList<String>()
@@ -293,10 +295,14 @@ class CatalogVaultRepository(
                     }
                     when (val outcome = restoreInternal(entry.mediaId)) {
                         is Outcome.Success -> {
+                            val restore = outcome.value
                             restored++
+                            if (restore.mode == RestoreMode.ReusedSource) reused++
                             details +=
                                 "restored ${entry.mediaId} ${entry.displayName} -> " +
-                                    "${entry.relativePath ?: "Pictures/Luma"}"
+                                    "${entry.relativePath ?: "Pictures/Luma"} " +
+                                    "(${restore.mode.logName}, ${restore.dateResult.logName}; " +
+                                    "${restore.note})"
                         }
                         is Outcome.Failure -> {
                             failed++
@@ -309,22 +315,23 @@ class CatalogVaultRepository(
                 details.forEach { Log.i(TAG, it) }
                 Log.i(
                     TAG,
-                    "VAULT_RESTORE done: restored=$restored discarded=$discarded failed=$failed",
+                    "VAULT_RESTORE done: restored=$restored reused=$reused " +
+                        "discarded=$discarded failed=$failed",
                 )
-                VaultRestoreReport(restored, discarded, failed, details)
+                VaultRestoreReport(restored, discarded, failed, details, reused)
             }
         }
 
     /**
-     * Restores one photo without the confirmation UI. The new MediaStore row gets a new URI and
-     * source key; the catalog id (and therefore the user's sense of the same photo) is preserved,
-     * and the revision bump invalidates derived OCR/vector rows that belonged to the old file.
+     * Restores one photo without the confirmation UI. The library row keeps the catalog id (and
+     * therefore the user's sense of the same photo); its dates are re-applied from the vault
+     * snapshot and pinned, so a later MediaStore scan cannot move it to the restore day.
      */
-    private suspend fun restoreInternal(mediaId: Long): Outcome<Unit> {
+    private suspend fun restoreInternal(mediaId: Long): Outcome<LibraryRestore> {
         val entry = vault.entry(mediaId) ?: return Outcome.Failure(LumaError.NotFound)
         val file = File(dir, entry.fileName)
         if (!file.isFile) return Outcome.Failure(LumaError.NotFound)
-        val uri =
+        val restore =
             when (val restored = gateway.restoreToLibrary(entry, file)) {
                 is Outcome.Success -> restored.value
                 is Outcome.Failure -> return Outcome.Failure(restored.error)
@@ -332,14 +339,32 @@ class CatalogVaultRepository(
         val media = dao.byId(mediaId)
         db.withWriteTransaction {
             if (media != null) {
+                // A re-scanned source can already have its own catalog row. Merge it into the
+                // vaulted identity before the source key changes, so exactly one row remains.
+                val merged = dao.deleteOtherWithKey(entry.sourceId, restore.sourceKey, mediaId)
+                if (merged > 0) {
+                    Log.i(
+                        TAG,
+                        "restore ${entry.mediaId}: merged $merged duplicate catalog row(s) " +
+                            "for source ${restore.sourceKey}",
+                    )
+                }
                 dao.update(
                     listOf(
                         media.copy(
-                            uri = uri,
-                            sourceItemKey = uri.substringAfterLast('/'),
+                            uri = restore.uri,
+                            sourceItemKey = restore.sourceKey,
                             revision = media.revision + 1,
                             hidden = media.hidden and MediaEntity.HIDDEN_LOCKED.inv(),
                             accessible = 1,
+                            // The vault snapshot is the authority, not MediaProvider.
+                            dateTakenMillis = entry.dateTakenMillis,
+                            dateAddedMillis = entry.dateAddedMillis,
+                            dateModifiedMillis = entry.dateModifiedMillis,
+                            sortTakenMillis = entry.sortTakenMillis,
+                            dateSource = DateSource.VaultRestore.ordinal,
+                            dayTaken = entry.dayTaken,
+                            exifPending = 0,
                         )
                     )
                 )
@@ -347,7 +372,7 @@ class CatalogVaultRepository(
             vault.delete(mediaId)
         }
         file.delete()
-        return Outcome.Success(Unit)
+        return Outcome.Success(restore)
     }
 
     /** Returns the photo to the library: the only state after a failed commit/delete. */

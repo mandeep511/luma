@@ -33,8 +33,8 @@ interface VaultSourceGateway {
     /** Permanent source delete. Consent comes back as [WriteAttempt.NeedsConsent]. */
     suspend fun deleteSource(uri: String, ticket: Long): WriteAttempt<Unit>
 
-    /** Re-creates a library item from the private file. Returns the new content URI. */
-    suspend fun restoreToLibrary(entry: VaultEntryEntity, file: File): Outcome<String>
+    /** Re-creates a library item from the private file, reusing or replacing its source row. */
+    suspend fun restoreToLibrary(entry: VaultEntryEntity, file: File): Outcome<LibraryRestore>
 }
 
 @Inject
@@ -45,6 +45,7 @@ class AndroidVaultSourceGateway(
     private val writer: MediaStoreWriter,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
 ) : VaultSourceGateway {
+    private val restorer = VaultRestorer(MediaStoreRestoreStore(writer))
     override suspend fun copyToPrivate(sourceUri: String, target: File): Outcome<Long> =
         withContext(io) {
             try {
@@ -104,47 +105,104 @@ class AndroidVaultSourceGateway(
     override suspend fun restoreToLibrary(
         entry: VaultEntryEntity,
         file: File,
-    ): Outcome<String> =
-        withContext(io) {
-            val folder = entry.relativePath?.takeIf { it.isNotBlank() } ?: "Pictures/Luma"
-            // MediaProvider owns DATE_ADDED/DATE_MODIFIED and overwrites them on insert (measured
-            // on API 36), but DATE_TAKEN is honoured and the date policy prefers it. Writing the
-            // photo's effective date there is what keeps its day across the sync that follows.
-            val effectiveTaken =
-                entry.dateTakenMillis?.takeIf { it > 0 }
-                    ?: entry.sortTakenMillis.takeIf { it > 0 }
-            val dest =
-                writer.createPending(
-                    volume = MediaStore.VOLUME_EXTERNAL_PRIMARY,
-                    video = entry.kind == 1,
-                    displayName = entry.displayName,
-                    mimeType = entry.mimeType,
-                    folderPath = folder,
-                    dateTakenMillis = effectiveTaken,
-                    dateAddedMillis = entry.dateAddedMillis,
-                    dateModifiedMillis = entry.dateModifiedMillis,
-                ) ?: return@withContext Outcome.Failure(LumaError.NoSpace)
-            try {
-                val copied = writer.copyBytes(Uri.fromFile(file).toString(), dest)
-                if (copied <= 0) {
-                    writer.discardOwn(dest)
-                    return@withContext Outcome.Failure(LumaError.Io("nothing was written"))
-                }
-                if (!writer.publish(dest)) {
-                    writer.discardOwn(dest)
-                    return@withContext Outcome.Failure(LumaError.Io("could not publish the photo"))
-                }
-                Outcome.Success(dest)
-            } catch (e: IOException) {
-                writer.discardOwn(dest)
-                Outcome.Failure(LumaError.Io(e.message))
-            } catch (e: SecurityException) {
-                writer.discardOwn(dest)
-                Outcome.Failure(LumaError.AccessRevoked)
-            }
-        }
+    ): Outcome<LibraryRestore> = restorer.restore(entry, file)
 
     private companion object {
         const val CHUNK = 256 * 1024
     }
 }
+
+/**
+ * The MediaStore half of a restore. The duplicate rule and the date verification live in
+ * [VaultRestorer]; this adapter only performs the row operations it asks for.
+ */
+private class MediaStoreRestoreStore(private val writer: MediaStoreWriter) : VaultRestoreStore {
+    override suspend fun findExact(uri: String): RestoreRow? = writer.row(uri)?.toRestoreRow()
+
+    override suspend fun findSameFile(
+        displayName: String,
+        folderPath: String,
+        sizeBytes: Long,
+        video: Boolean,
+    ): RestoreRow? =
+        writer
+            .findRow(
+                volume = MediaStore.VOLUME_EXTERNAL_PRIMARY,
+                video = video,
+                displayName = displayName,
+                folderPath = folderPath,
+                sizeBytes = sizeBytes,
+            )
+            ?.toRestoreRow()
+
+    override suspend fun insert(
+        entry: VaultEntryEntity,
+        file: File,
+        effectiveTakenMillis: Long?,
+    ): String? {
+        val dest =
+            writer.createPending(
+                volume = MediaStore.VOLUME_EXTERNAL_PRIMARY,
+                video = entry.kind == 1,
+                displayName = entry.displayName,
+                mimeType = entry.mimeType,
+                folderPath = folderOf(entry),
+                dateTakenMillis = effectiveTakenMillis,
+                dateAddedMillis = entry.dateAddedMillis,
+                dateModifiedMillis = entry.dateModifiedMillis,
+            ) ?: return null
+        return try {
+            val copied = writer.copyBytes(Uri.fromFile(file).toString(), dest)
+            if (copied <= 0) {
+                writer.discardOwn(dest)
+                return null
+            }
+            if (!writer.publish(dest)) {
+                writer.discardOwn(dest)
+                return null
+            }
+            dest
+        } catch (_: IOException) {
+            writer.discardOwn(dest)
+            null
+        } catch (_: SecurityException) {
+            writer.discardOwn(dest)
+            null
+        }
+    }
+
+    override suspend fun overwrite(
+        row: RestoreRow,
+        entry: VaultEntryEntity,
+        file: File,
+        effectiveTakenMillis: Long?,
+    ): Boolean =
+        writer.overwrite(
+            uri = row.uri,
+            sourceUri = Uri.fromFile(file).toString(),
+            displayName = entry.displayName,
+            mimeType = entry.mimeType,
+            folderPath = folderOf(entry),
+            takenMillis = effectiveTakenMillis,
+            addedMillis = entry.dateAddedMillis,
+            modifiedMillis = entry.dateModifiedMillis,
+        )
+
+    override suspend fun readDates(uri: String) = writer.dates(uri)
+
+    override suspend fun updateDates(
+        uri: String,
+        takenMillis: Long?,
+        addedMillis: Long?,
+        modifiedMillis: Long?,
+    ): Boolean = writer.updateDates(uri, takenMillis, addedMillis, modifiedMillis)
+
+    override suspend fun deleteRow(uri: String): Boolean = writer.deleteRow(uri)
+
+    private fun folderOf(entry: VaultEntryEntity): String =
+        entry.relativePath?.takeIf { it.isNotBlank() } ?: "Pictures/Luma"
+}
+
+private fun app.luma.core.media.mediastore.StoreRow.toRestoreRow(): RestoreRow =
+    RestoreRow(uri, displayName, relativePath, sizeBytes)
+

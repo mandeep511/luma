@@ -6,12 +6,20 @@ import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.util.SystemClock
 import app.luma.core.data.util.UndoRegistry
 import app.luma.core.data.vault.CatalogVaultRepository
+import app.luma.core.data.vault.LibraryRestore
+import app.luma.core.data.vault.RestoreDateResult
+import app.luma.core.data.vault.RestoreMode
 import app.luma.core.data.vault.VaultSourceGateway
 import app.luma.core.data.vault.VaultTimelineRepository
 import app.luma.core.database.model.MediaEntity
 import app.luma.core.database.model.VaultEntryEntity
+import app.luma.core.media.date.MediaDateResolver
+import app.luma.core.model.DateSource
 import app.luma.core.model.MediaId
+import app.luma.core.model.MediaItem
+import app.luma.core.model.MediaKind
 import app.luma.core.model.MediaSort
+import app.luma.core.model.SourceId
 import app.luma.core.model.TimelineDay
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -327,14 +335,114 @@ class VaultTest {
         assertTrue(gateway.deleted.isEmpty())
     }
 
-    private suspend fun seedOne(name: String): Long {
+    @Test
+    fun restorePinsTheSnapshotDayAndTheSyncCannotRedateIt() = runBlocking {
+        val taken = 1_791_518_400_000L // 2026-10-09 12:00:00 UTC
+        val id = seedOne("pinned-day.jpg", takenMillis = taken, sortMillis = taken)
+        val before = catalog.db.mediaDao().byId(id)!!
+        repo.moveIn(listOf(MediaId(id)))
+
+        val report = repo.restoreAll()
+
+        assertEquals(1, report.restored)
+        assertEquals(0, report.reused)
+        val row = catalog.db.mediaDao().byId(id)!!
+        assertEquals(taken, row.dateTakenMillis)
+        assertEquals(taken, row.sortTakenMillis)
+        assertEquals(before.dayTaken, row.dayTaken)
+        assertEquals(DateSource.VaultRestore.ordinal, row.dateSource)
+
+        // A provider re-scan reports the restore day. The pin must survive that update.
+        val restoredDay = System.currentTimeMillis()
+        val item =
+            MediaItem(
+                id = MediaId(id),
+                sourceId = SourceId(row.sourceId),
+                sourceItemKey = row.sourceItemKey,
+                uri = row.uri,
+                displayName = row.displayName,
+                relativePath = row.relativePath,
+                mimeType = row.mimeType,
+                kind = MediaKind.Image,
+                sizeBytes = row.sizeBytes,
+                widthPx = row.widthPx,
+                heightPx = row.heightPx,
+                orientationDegrees = row.orientationDegrees,
+                dateTakenMillis = null,
+                dateAddedMillis = restoredDay,
+                dateModifiedMillis = restoredDay,
+                sortTimeMillis = restoredDay,
+                dateSource = DateSource.Added,
+                folderId = null,
+                durationMillis = null,
+                revision = row.revision + 1,
+            )
+        catalog.syncer.applyBatch(row.sourceId, listOf(item), catalog.zone, exifEligible = false)
+
+        val after = catalog.db.mediaDao().byId(id)!!
+        assertEquals(taken, after.sortTakenMillis)
+        assertEquals(taken, after.dateTakenMillis)
+        assertEquals(before.dayTaken, after.dayTaken)
+        assertEquals(DateSource.VaultRestore.ordinal, after.dateSource)
+    }
+
+    @Test
+    fun restoreReusesAnExistingSourceAndMergesTheDuplicateCatalogRow() = runBlocking {
+        val taken = 1_791_518_400_000L
+        val id = seedOne("sample-one.png", takenMillis = taken, sortMillis = taken)
+        repo.moveIn(listOf(MediaId(id)))
+        // A re-scan of the still-existing source produced its own row under the new key.
+        val duplicateId =
+            seedOne("sample-one.png", sourceItemKey = "1000273486", takenMillis = taken, sortMillis = taken)
+        gateway.restoreMode = RestoreMode.ReusedSource
+        gateway.restoreSourceKey = "1000273486"
+
+        val report = repo.restoreAll()
+
+        assertEquals(1, report.restored)
+        assertEquals(1, report.reused)
+        assertEquals("1000273486", catalog.db.mediaDao().byId(id)!!.sourceItemKey)
+        assertEquals(taken, catalog.db.mediaDao().byId(id)!!.sortTakenMillis)
+        // The vaulted identity wins; the re-scanned duplicate row is gone.
+        assertNull(catalog.db.mediaDao().byId(duplicateId))
+        assertTrue(catalog.db.vaultDao().all().isEmpty())
+    }
+
+    @Test
+    fun restoreInsertsOneCopyWhenTheSourceWasDeleted() = runBlocking {
+        val taken = 1_791_518_400_000L
+        val id = seedOne("deleted-source.png", takenMillis = taken, sortMillis = taken)
+        repo.moveIn(listOf(MediaId(id)))
+        gateway.restoreMode = RestoreMode.InsertedCopy
+        gateway.restoreSourceKey = "42"
+
+        val report = repo.restoreAll()
+
+        assertEquals(1, report.restored)
+        assertEquals(0, report.reused)
+        val row = catalog.db.mediaDao().byId(id)!!
+        assertEquals("42", row.sourceItemKey)
+        assertEquals(taken, row.sortTakenMillis)
+        assertEquals(DateSource.VaultRestore.ordinal, row.dateSource)
+    }
+
+    private suspend fun seedOne(
+        name: String,
+        sourceItemKey: String = name,
+        takenMillis: Long? = null,
+        sortMillis: Long = 0L,
+    ): Long {
+        val day =
+            if (sortMillis > 0)
+                MediaDateResolver.dayOf(sortMillis, catalog.zone, System.currentTimeMillis())
+            else TimelineDay.UNDATED
         catalog.db
             .mediaDao()
             .insert(
                 listOf(
                     MediaEntity(
                         sourceId = 1,
-                        sourceItemKey = name,
+                        sourceItemKey = sourceItemKey,
                         uri = "content://test/1",
                         displayName = name,
                         relativePath = null,
@@ -344,14 +452,14 @@ class VaultTest {
                         widthPx = 1,
                         heightPx = 1,
                         orientationDegrees = 0,
-                        dateTakenMillis = 0,
-                        dateAddedMillis = 0,
-                        dateModifiedMillis = 0,
-                        sortTakenMillis = 0,
-                        dateSource = 0,
-                        dayTaken = TimelineDay.UNDATED,
-                        dayAdded = TimelineDay.UNDATED,
-                        dayModified = TimelineDay.UNDATED,
+                        dateTakenMillis = takenMillis,
+                        dateAddedMillis = sortMillis,
+                        dateModifiedMillis = sortMillis,
+                        sortTakenMillis = sortMillis,
+                        dateSource = if (takenMillis != null) DateSource.Taken.ordinal else 0,
+                        dayTaken = day,
+                        dayAdded = day,
+                        dayModified = day,
                         folderId = null,
                         durationMillis = null,
                         revision = 1,
@@ -364,6 +472,8 @@ class VaultTest {
     private class FakeGateway : VaultSourceGateway {
         val deleted = ArrayList<String>()
         var failDelete = false
+        var restoreMode = RestoreMode.InsertedCopy
+        var restoreSourceKey: String? = null
 
         override suspend fun copyToPrivate(sourceUri: String, target: File): Outcome<Long> {
             target.writeText("jpeg")
@@ -380,6 +490,15 @@ class VaultTest {
         override suspend fun restoreToLibrary(
             entry: VaultEntryEntity,
             file: File,
-        ): Outcome<String> = Outcome.Success("content://media/restored/${entry.mediaId}")
+        ): Outcome<LibraryRestore> =
+            Outcome.Success(
+                LibraryRestore(
+                    uri = "content://media/restored/${entry.mediaId}",
+                    sourceKey = restoreSourceKey ?: entry.mediaId.toString(),
+                    mode = restoreMode,
+                    dateResult = RestoreDateResult.ProviderAcceptedUpdate,
+                    note = "fake",
+                )
+            )
     }
 }

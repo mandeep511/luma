@@ -18,6 +18,9 @@ public enum class MediaKind {
  *   moment, so they are approximate capture times and are labelled as such.
  * - [Unknown]: no trustworthy time at all. Such items go into an explicit Undated group instead of
  *   acquiring fabricated precision.
+ * - [VaultRestore]: the date came back from the Locked folder's own snapshot when the photo was
+ *   restored. MediaStore may have re-dated the new row; this source says "do not re-derive it".
+ *   Appended after [Unknown] so stored ordinals keep their meaning.
  */
 public enum class DateSource {
     Taken,
@@ -25,6 +28,7 @@ public enum class DateSource {
     Modified,
     Added,
     Unknown,
+    VaultRestore,
 }
 
 /**

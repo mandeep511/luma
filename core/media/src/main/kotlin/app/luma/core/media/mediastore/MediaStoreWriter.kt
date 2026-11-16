@@ -2,6 +2,7 @@ package app.luma.core.media.mediastore
 
 import android.app.RecoverableSecurityException
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.IntentSender
@@ -33,6 +34,21 @@ sealed interface StoreWrite {
 
     data class Failed(val message: String?) : StoreWrite
 }
+
+/** Dates a MediaStore row reports, read back after an insert or an update. */
+data class StoreDates(
+    val takenMillis: Long?,
+    val addedSeconds: Long?,
+    val modifiedSeconds: Long?,
+)
+
+/** The fields a vault restore needs from an existing source row. */
+data class StoreRow(
+    val uri: String,
+    val displayName: String,
+    val relativePath: String?,
+    val sizeBytes: Long,
+)
 
 /**
  * Every MediaStore mutation Gallery performs: trash/restore/delete requests, in-place moves, and
@@ -162,11 +178,199 @@ class MediaStoreWriter(
         }
 
     /**
+     * Reads the row at [uri], or null when it is gone or is not a MediaStore content row (a
+     * synthetic source or a `file://` URI). Used to decide whether a restore may reuse the source.
+     */
+    suspend fun row(uri: String): StoreRow? =
+        withContext(io) {
+            if (Uri.parse(uri).scheme != "content") return@withContext null
+            try {
+                resolver.query(Uri.parse(uri), ROW_PROJECTION, null, null, null)?.use { c ->
+                    if (!c.moveToFirst()) return@withContext null
+                    StoreRow(
+                        uri = uri,
+                        displayName = c.getString(0).orEmpty(),
+                        relativePath = if (c.isNull(1)) null else c.getString(1),
+                        sizeBytes = c.getLong(2),
+                    )
+                }
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+        }
+
+    /**
+     * Finds a row with the same name, folder and size, even when its id differs from the one the
+     * vault snapshot remembers. A scan that re-added a file after its row was deleted lands here.
+     */
+    suspend fun findRow(
+        volume: String,
+        video: Boolean,
+        displayName: String,
+        folderPath: String,
+        sizeBytes: Long,
+    ): StoreRow? =
+        withContext(io) {
+            val collection =
+                if (video) MediaStore.Video.Media.getContentUri(volume)
+                else MediaStore.Images.Media.getContentUri(volume)
+            val where =
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
+                    "${MediaStore.MediaColumns.SIZE} = ?"
+            val args =
+                arrayOf(displayName, MediaPaths.toMediaStore(folderPath), sizeBytes.toString())
+            try {
+                resolver.query(collection, ROW_PROJECTION, where, args, null)?.use { c ->
+                    if (!c.moveToFirst()) return@withContext null
+                    StoreRow(
+                        uri = ContentUris.withAppendedId(collection, c.getLong(3)).toString(),
+                        displayName = c.getString(0).orEmpty(),
+                        relativePath = if (c.isNull(1)) null else c.getString(1),
+                        sizeBytes = c.getLong(2),
+                    )
+                }
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+        }
+
+    /** The dates a row reports right now; null when it is gone. */
+    suspend fun dates(uri: String): StoreDates? =
+        withContext(io) {
+            try {
+                resolver
+                    .query(
+                        Uri.parse(uri),
+                        arrayOf(
+                            MediaStore.MediaColumns.DATE_TAKEN,
+                            MediaStore.MediaColumns.DATE_ADDED,
+                            MediaStore.MediaColumns.DATE_MODIFIED,
+                        ),
+                        null,
+                        null,
+                        null,
+                    )
+                    ?.use { c ->
+                        if (!c.moveToFirst()) return@withContext null
+                        StoreDates(
+                            takenMillis = if (c.isNull(0)) null else c.getLong(0),
+                            addedSeconds = if (c.isNull(1)) null else c.getLong(1),
+                            modifiedSeconds = if (c.isNull(2)) null else c.getLong(2),
+                        )
+                    }
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+        }
+
+    /**
+     * Writes the dates a row should carry. MediaProvider may ignore `DATE_ADDED`/`DATE_MODIFIED`
+     * (they are provider-owned); the caller must re-read to know what actually stuck.
+     */
+    suspend fun updateDates(
+        uri: String,
+        takenMillis: Long?,
+        addedMillis: Long?,
+        modifiedMillis: Long?,
+    ): Boolean =
+        withContext(io) {
+            val values =
+                ContentValues(3).apply {
+                    if (takenMillis != null && takenMillis > 0) {
+                        put(MediaStore.MediaColumns.DATE_TAKEN, takenMillis)
+                    }
+                    if (addedMillis != null && addedMillis > 0) {
+                        put(MediaStore.MediaColumns.DATE_ADDED, addedMillis / 1_000)
+                    }
+                    if (modifiedMillis != null && modifiedMillis > 0) {
+                        put(MediaStore.MediaColumns.DATE_MODIFIED, modifiedMillis / 1_000)
+                    }
+                }
+            if (values.size() == 0) return@withContext true
+            try {
+                resolver.update(Uri.parse(uri), values, null, null) > 0
+            } catch (_: IllegalArgumentException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+
+    /**
+     * Reuses an existing row for a restore: streams the vault bytes over it, restores the snapshot
+     * name, mime, folder and capture date, and clears pending/trash flags. Returns false when the
+     * row cannot be written (a foreign item), so the caller can delete it instead of duplicating it.
+     */
+    suspend fun overwrite(
+        uri: String,
+        sourceUri: String,
+        displayName: String,
+        mimeType: String,
+        folderPath: String,
+        takenMillis: Long?,
+        addedMillis: Long?,
+        modifiedMillis: Long?,
+    ): Boolean =
+        withContext(io) {
+            try {
+                val copied = copyBytes(sourceUri, uri)
+                if (copied <= 0) return@withContext false
+                val values =
+                    ContentValues(8).apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                        put(
+                            MediaStore.MediaColumns.RELATIVE_PATH,
+                            MediaPaths.toMediaStore(folderPath),
+                        )
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            put(MediaStore.MediaColumns.IS_TRASHED, 0)
+                        }
+                        if (takenMillis != null && takenMillis > 0) {
+                            put(MediaStore.MediaColumns.DATE_TAKEN, takenMillis)
+                        }
+                        if (addedMillis != null && addedMillis > 0) {
+                            put(MediaStore.MediaColumns.DATE_ADDED, addedMillis / 1_000)
+                        }
+                        if (modifiedMillis != null && modifiedMillis > 0) {
+                            put(MediaStore.MediaColumns.DATE_MODIFIED, modifiedMillis / 1_000)
+                        }
+                    }
+                resolver.update(Uri.parse(uri), values, null, null) > 0
+            } catch (_: IOException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+        }
+
+    /** Direct delete, used only to make room for a restore; false when the row is not writable. */
+    suspend fun deleteRow(uri: String): Boolean =
+        withContext(io) {
+            try {
+                resolver.delete(Uri.parse(uri), null, null) > 0
+            } catch (_: IllegalArgumentException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+
+    /**
      * Streams [source] into [dest] in 256 KiB chunks, cancellable between chunks. Returns the
      * number of bytes written. Never touches [source] beyond reading it.
      */
-    suspend fun copyBytes(source: String, dest: String): Long =
-        withContext(io) {
+    suspend fun copyBytes(source: String, dest: String): Long =        withContext(io) {
             val buffer = ByteArray(COPY_CHUNK)
             var total = 0L
             val input =
@@ -311,5 +515,13 @@ class MediaStoreWriter(
     private companion object {
         const val COPY_CHUNK = 256 * 1024
         const val NAME_CHUNK = 400
+
+        val ROW_PROJECTION =
+            arrayOf(
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH,
+                MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns._ID,
+            )
     }
 }

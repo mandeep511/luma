@@ -80,6 +80,8 @@ data class VaultRestoreReport(
     /** Entries that could not be restored and were left exactly as they were. */
     val failed: Int,
     val details: List<String>,
+    /** Restores that reused the still-existing source row instead of inserting a copy. */
+    val reused: Int = 0,
 )
 
 /** The user's answer for a source delete that needs the system dialog. */
