@@ -111,6 +111,9 @@ class MediaStoreWriter(
     /**
      * Inserts an `IS_PENDING = 1` row (invisible to other apps, auto-cleaned by MediaStore if
      * abandoned). Returns its URI, or null when the volume refused the insert.
+     *
+     * The dates are the original photo's, not "now": a restore that silently re-dates a photo is a
+     * data loss the library shows months later. They are applied before the copy is published.
      */
     suspend fun createPending(
         volume: String,
@@ -118,6 +121,9 @@ class MediaStoreWriter(
         displayName: String,
         mimeType: String,
         folderPath: String,
+        dateTakenMillis: Long? = null,
+        dateAddedMillis: Long? = null,
+        dateModifiedMillis: Long? = null,
     ): String? =
         withContext(io) {
             traceSection("MediaStore.createPending") {
@@ -125,7 +131,7 @@ class MediaStoreWriter(
                     if (video) MediaStore.Video.Media.getContentUri(volume)
                     else MediaStore.Images.Media.getContentUri(volume)
                 val values =
-                    ContentValues(4).apply {
+                    ContentValues(7).apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                         put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                         put(
@@ -133,6 +139,15 @@ class MediaStoreWriter(
                             MediaPaths.toMediaStore(folderPath),
                         )
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        if (dateTakenMillis != null && dateTakenMillis > 0) {
+                            put(MediaStore.MediaColumns.DATE_TAKEN, dateTakenMillis)
+                        }
+                        if (dateAddedMillis != null && dateAddedMillis > 0) {
+                            put(MediaStore.MediaColumns.DATE_ADDED, dateAddedMillis / 1_000)
+                        }
+                        if (dateModifiedMillis != null && dateModifiedMillis > 0) {
+                            put(MediaStore.MediaColumns.DATE_MODIFIED, dateModifiedMillis / 1_000)
+                        }
                     }
                 try {
                     resolver.insert(collection, values)?.toString()

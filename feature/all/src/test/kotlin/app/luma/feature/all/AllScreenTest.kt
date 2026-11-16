@@ -234,6 +234,7 @@ class AllScreenTest {
                             sync,
                             NoVault,
                             NoVaultSession,
+                            NoVaultSetup,
                             NoShareFacts,
                             trash,
                             thumbnails,
@@ -667,8 +668,14 @@ class AllScreenTest {
     fun lockedSurfaceIsTheSameScreenAndTheDoorReplacesTheGridUntilUnlocked() {
         var exited = false
         show(surface = GridSurface.Locked, onExitLocked = { exited = true })
-        // The door is content, and the library grid is not underneath it.
-        assertTrue(rule.onAllNodesWithText("Locked").fetchSemanticsNodes().isNotEmpty())
+        // The door is content, and the library grid is not underneath it. Robolectric has no
+        // secure lock screen, so the honest door says what is missing instead of faking a prompt.
+        assertTrue(
+            rule.onAllNodesWithText("Locked needs a screen lock").fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(
+            rule.onAllNodesWithText("Open security settings").fetchSemanticsNodes().isNotEmpty()
+        )
         assertEquals(0, rule.onAllNodesWithTag(ALL_GRID_TEST_TAG).fetchSemanticsNodes().size)
         // Whatever the host has enrolled, Cancel is a real way out (not a dead end).
         rule.onAllNodesWithText("Cancel").fetchSemanticsNodes().firstOrNull()?.let {
@@ -936,6 +943,9 @@ private object NoVault : VaultRepository {
 
     override suspend fun purgeShareCache() = Unit
 
+    override suspend fun restoreAll() =
+        app.luma.core.data.api.VaultRestoreReport(0, 0, 0, emptyList())
+
     override suspend fun recover() = Unit
 }
 
@@ -946,6 +956,14 @@ private object NoVaultSession : VaultSession {
 
     override fun lock() = Unit
 }
+
+private val NoVaultSetup =
+    app.luma.core.vault.VaultSetupStore(
+        app.luma.core.preferences.SourceSettingsStore(
+            app.luma.core.preferences.InMemorySettingsSource(),
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        )
+    )
 
 private object NoShareFacts : ShareFactsRepository {
     override suspend fun facts(ids: List<MediaId>) = ShareFacts(0, 0, 0, 0)

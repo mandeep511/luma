@@ -52,6 +52,8 @@ dependencies {
     implementation(projects.core.data)
     implementation(projects.core.designsystem)
     implementation(projects.core.model)
+    // The first-use Locked gate and the one prompt configuration.
+    implementation(projects.core.vault)
     // The Metro graph lives here, so every module contributing to AppScope must be a direct dep.
     implementation(projects.core.database)
     implementation(projects.core.imageloading)

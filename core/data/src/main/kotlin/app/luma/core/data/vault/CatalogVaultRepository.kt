@@ -1,6 +1,7 @@
 package app.luma.core.data.vault
 
 import android.content.Context
+import android.util.Log
 import androidx.room3.withWriteTransaction
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
@@ -8,6 +9,7 @@ import app.luma.core.common.LumaError
 import app.luma.core.common.Outcome
 import app.luma.core.data.api.VaultMoveResult
 import app.luma.core.data.api.VaultRepository
+import app.luma.core.data.api.VaultRestoreReport
 import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.util.Clock
 import app.luma.core.data.util.UndoRegistry
@@ -34,10 +36,10 @@ import kotlinx.coroutines.withContext
 /**
  * The one atomic Locked-folder implementation.
  *
- * Crash safety is the four-step protocol in `docs/features/locked-folder.md` §5.6:
- * MOVING row → private file → (hidden bit + READY) in one transaction → source delete. Recovery
- * resolves every window toward "the photo is in exactly one place": a MOVING row is discarded (the
- * source was never touched), a READY row with a pending delete retries the delete or rolls back.
+ * Crash safety is the four-step protocol in `docs/features/locked-folder.md` §5.6: MOVING row →
+ * private file → (hidden bit + READY) in one transaction → source delete. Recovery resolves every
+ * window toward "the photo is in exactly one place": a MOVING row is discarded (the source was
+ * never touched), a READY row with a pending delete retries the delete or rolls back.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -96,9 +98,7 @@ class CatalogVaultRepository(
                 if (attempted.isEmpty() && lastError != null && skippedVideos == 0) {
                     WriteAttempt.Failed(lastError)
                 } else {
-                    WriteAttempt.Completed(
-                        VaultMoveResult(attempted.size, skippedVideos, token)
-                    )
+                    WriteAttempt.Completed(VaultMoveResult(attempted.size, skippedVideos, token))
                 }
             }
         }
@@ -167,8 +167,7 @@ class CatalogVaultRepository(
                 vault.update(row.copy(state = VaultEntryEntity.READY, pendingDelete = 0))
                 MoveStep.Moved
             }
-            is WriteAttempt.NeedsConsent ->
-                MoveStep.Consent(deletion.intentSender, deletion.ticket)
+            is WriteAttempt.NeedsConsent -> MoveStep.Consent(deletion.intentSender, deletion.ticket)
             is WriteAttempt.Failed -> {
                 rollback(media.id, final)
                 MoveStep.Failed(deletion.error)
@@ -176,12 +175,15 @@ class CatalogVaultRepository(
         }
     }
 
-    override suspend fun onMoveConsent(ticket: Long, granted: Boolean): WriteAttempt<VaultMoveResult> =
+    override suspend fun onMoveConsent(
+        ticket: Long,
+        granted: Boolean,
+    ): WriteAttempt<VaultMoveResult> =
         withContext(io) {
             mutex.withLock {
-                val mediaId = pendingConsent.remove(ticket) ?: return@withLock WriteAttempt.Failed(
-                    LumaError.NotFound
-                )
+                val mediaId =
+                    pendingConsent.remove(ticket)
+                        ?: return@withLock WriteAttempt.Failed(LumaError.NotFound)
                 val entry = vault.entry(mediaId)
                 if (entry == null) return@withLock WriteAttempt.Failed(LumaError.NotFound)
                 if (!granted) {
@@ -191,8 +193,7 @@ class CatalogVaultRepository(
                 when (val deletion = gateway.deleteSource(entry.sourceUri, ticket)) {
                     is WriteAttempt.Completed -> {
                         vault.update(entry.copy(pendingDelete = 0))
-                        val token =
-                            undo.register(OWNER) { restoreInternal(mediaId) }
+                        val token = undo.register(OWNER) { restoreInternal(mediaId) }
                         WriteAttempt.Completed(VaultMoveResult(1, 0, token))
                     }
                     is WriteAttempt.NeedsConsent -> {
@@ -271,6 +272,50 @@ class CatalogVaultRepository(
         }
 
     /**
+     * The permanent, non-UI recovery path. A locked folder whose door is broken must never be a
+     * one-way trip: this puts every committed entry back into the library and discards the
+     * half-moved ones, then says exactly what happened in logcat.
+     */
+    override suspend fun restoreAll(): VaultRestoreReport =
+        withContext(io) {
+            mutex.withLock {
+                var restored = 0
+                var discarded = 0
+                var failed = 0
+                val details = ArrayList<String>()
+                for (entry in vault.all()) {
+                    if (entry.state == VaultEntryEntity.MOVING) {
+                        // The source was never touched, so discarding the row and file is lossless.
+                        rollback(entry.mediaId, File(dir, entry.fileName))
+                        discarded++
+                        details += "discarded MOVING ${entry.mediaId} ${entry.displayName}"
+                        continue
+                    }
+                    when (val outcome = restoreInternal(entry.mediaId)) {
+                        is Outcome.Success -> {
+                            restored++
+                            details +=
+                                "restored ${entry.mediaId} ${entry.displayName} -> " +
+                                    "${entry.relativePath ?: "Pictures/Luma"}"
+                        }
+                        is Outcome.Failure -> {
+                            failed++
+                            details +=
+                                "left in Locked ${entry.mediaId} ${entry.displayName}: " +
+                                    outcome.error
+                        }
+                    }
+                }
+                details.forEach { Log.i(TAG, it) }
+                Log.i(
+                    TAG,
+                    "VAULT_RESTORE done: restored=$restored discarded=$discarded failed=$failed",
+                )
+                VaultRestoreReport(restored, discarded, failed, details)
+            }
+        }
+
+    /**
      * Restores one photo without the confirmation UI. The new MediaStore row gets a new URI and
      * source key; the catalog id (and therefore the user's sense of the same photo) is preserved,
      * and the revision bump invalidates derived OCR/vector rows that belonged to the old file.
@@ -324,7 +369,10 @@ class CatalogVaultRepository(
                 }
                 // READY but the source delete never confirmed. Retry; on any non-success restore
                 // the photo to the library rather than claiming it is hidden.
-                for (entry in vault.all().filter { it.state == VaultEntryEntity.READY && it.pendingDelete == 1 }) {
+                for (entry in
+                    vault.all().filter {
+                        it.state == VaultEntryEntity.READY && it.pendingDelete == 1
+                    }) {
                     val deletion = gateway.deleteSource(entry.sourceUri, tickets.getAndIncrement())
                     if (deletion is WriteAttempt.Completed) {
                         vault.update(entry.copy(pendingDelete = 0))
@@ -361,5 +409,6 @@ class CatalogVaultRepository(
 
     private companion object {
         const val OWNER = "vault"
+        const val TAG = "LumaVault"
     }
 }

@@ -2,7 +2,6 @@ package app.luma.core.data
 
 import androidx.room3.RoomRawQuery
 import app.luma.core.common.Outcome
-import app.luma.core.data.api.VaultMoveResult
 import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.util.SystemClock
 import app.luma.core.data.util.UndoRegistry
@@ -45,8 +44,7 @@ class VaultTest {
         File(context.cacheDir, "locked-share").deleteRecursively()
     }
 
-    @After
-    fun close() = catalog.close()
+    @After fun close() = catalog.close()
 
     @Test
     fun moveInIsOnePlaceAndSurvivesAMoveOut() = runBlocking {
@@ -96,7 +94,8 @@ class VaultTest {
     fun recoveryDiscardsAnInterruptedMoveAndKeepsTheSource() = runBlocking {
         val id = seedOne("interrupted.jpg")
         val fileName = "$id-1.jpg"
-        catalog.db.vaultDao()
+        catalog.db
+            .vaultDao()
             .insert(
                 VaultEntryEntity(
                     mediaId = id,
@@ -221,20 +220,27 @@ class VaultTest {
         val id = seedOne("receipt-aadhaar.jpg")
         repo.moveIn(listOf(MediaId(id)))
         val hits =
-            catalog.db.searchDao()
+            catalog.db
+                .searchDao()
                 .ids(
                     RoomRawQuery(
                         "SELECT m.id FROM media_fts f JOIN media m ON m.id = f.rowid " +
                             "WHERE media_fts MATCH ? AND m.accessible = 1 AND m.hidden = 0"
-                    ) { it.bindText(1, "aadhaar") }
+                    ) {
+                        it.bindText(1, "aadhaar")
+                    }
                 )
         assertFalse(hits.contains(id))
-        catalog.db.searchDao().ids(
-            RoomRawQuery(
-                "SELECT m.id FROM media_fts f JOIN media m ON m.id = f.rowid " +
-                    "WHERE media_fts MATCH ? AND m.accessible = 1 AND m.hidden & 4 = 4"
-            ) { it.bindText(1, "aadhaar") }
-        )
+        catalog.db
+            .searchDao()
+            .ids(
+                RoomRawQuery(
+                    "SELECT m.id FROM media_fts f JOIN media m ON m.id = f.rowid " +
+                        "WHERE media_fts MATCH ? AND m.accessible = 1 AND m.hidden & 4 = 4"
+                ) {
+                    it.bindText(1, "aadhaar")
+                }
+            )
         // Locked search is the vault's own filename path, not global FTS.
         val vault = VaultTimelineRepository(catalog.db, Dispatchers.Default)
         vault.setQuery("aadhaar")
@@ -252,13 +258,83 @@ class VaultTest {
         assertFalse(File(context.noBackupFilesDir, "locked/$name").exists())
     }
 
+    @Test
+    fun restoreAllPutsEveryCommittedPhotoBackAndLeavesNoRow() = runBlocking {
+        val first = seedOne("restore-a.jpg")
+        val second = seedOne("restore-b.jpg")
+        repo.moveIn(listOf(MediaId(first), MediaId(second)))
+        assertEquals(2, catalog.db.vaultDao().all().size)
+
+        val report = repo.restoreAll()
+
+        assertEquals(2, report.restored)
+        assertEquals(0, report.discarded)
+        assertEquals(0, report.failed)
+        assertEquals(2, report.details.size)
+        assertTrue(catalog.db.vaultDao().all().isEmpty())
+        for (id in listOf(first, second)) {
+            val row = catalog.db.mediaDao().byId(id)!!
+            assertEquals(0, row.hidden and MediaEntity.HIDDEN_LOCKED)
+            assertEquals("content://media/restored/$id", row.uri)
+        }
+        assertTrue(File(context.noBackupFilesDir, "locked").listFiles().orEmpty().isEmpty())
+        assertEquals(
+            2,
+            catalog.db.mediaDao().visibleIdsPage(0, 100).count { it == first || it == second },
+        )
+    }
+
+    @Test
+    fun restoreAllDiscardsAHalfMovedRowWithoutTouchingItsSource() = runBlocking {
+        val id = seedOne("moving.jpg")
+        catalog.db
+            .vaultDao()
+            .insert(
+                VaultEntryEntity(
+                    mediaId = id,
+                    fileName = "half-moved.jpg",
+                    state = VaultEntryEntity.MOVING,
+                    pendingDelete = 1,
+                    sourceUri = "content://test/1",
+                    relativePath = null,
+                    displayName = "moving.jpg",
+                    mimeType = "image/jpeg",
+                    kind = 0,
+                    sizeBytes = 4,
+                    widthPx = 1,
+                    heightPx = 1,
+                    orientationDegrees = 0,
+                    dateTakenMillis = 0,
+                    dateAddedMillis = 0,
+                    dateModifiedMillis = 0,
+                    sortTakenMillis = 0,
+                    dayTaken = TimelineDay.UNDATED,
+                    revision = 1,
+                    sourceId = 1,
+                    folderId = null,
+                    lockedAtMillis = 0,
+                )
+            )
+
+        val report = repo.restoreAll()
+
+        assertEquals(0, report.restored)
+        assertEquals(1, report.discarded)
+        assertNull(catalog.db.vaultDao().entry(id))
+        // The source was never deleted: the photo is still a library photo.
+        val row = catalog.db.mediaDao().byId(id)!!
+        assertEquals(0, row.hidden and MediaEntity.HIDDEN_LOCKED)
+        assertTrue(gateway.deleted.isEmpty())
+    }
+
     private suspend fun seedOne(name: String): Long {
-        catalog.db.mediaDao()
+        catalog.db
+            .mediaDao()
             .insert(
                 listOf(
                     MediaEntity(
                         sourceId = 1,
-                        sourceItemKey = "1",
+                        sourceItemKey = name,
                         uri = "content://test/1",
                         displayName = name,
                         relativePath = null,

@@ -1,7 +1,6 @@
 package app.luma.core.data.api
 
 import android.content.IntentSender
-import app.luma.core.common.LumaError
 import app.luma.core.common.Outcome
 import app.luma.core.model.MediaId
 import app.luma.core.model.UndoToken
@@ -11,8 +10,8 @@ import kotlinx.coroutines.flow.Flow
  * The Locked folder's data contract. One implementation owns the atomic move in/out, the private
  * file directory and recovery; All, Folders and the Viewer call this, never a private file.
  *
- * Threading and failure conventions are the same as the other `core.data.api` interfaces: main-safe,
- * expected failures as [Outcome]/[WriteAttempt], cancellation propagates.
+ * Threading and failure conventions are the same as the other `core.data.api` interfaces:
+ * main-safe, expected failures as [Outcome]/[WriteAttempt], cancellation propagates.
  */
 interface VaultRepository {
     /** Committed locked photos (a MOVING row is not counted). */
@@ -50,6 +49,14 @@ interface VaultRepository {
     /** Removes every temporary share copy. */
     suspend fun purgeShareCache()
 
+    /**
+     * Puts every entry back into the library, one at a time, with its original name, date and
+     * folder. READY entries are restored; MOVING entries are discarded (their source was never
+     * touched). This is the non-UI recovery path: a locked folder whose door is broken must never
+     * be a one-way trip.
+     */
+    suspend fun restoreAll(): VaultRestoreReport
+
     /** Resolves interrupted moves. Idempotent; called at app start and after unlock. */
     suspend fun recover()
 }
@@ -59,6 +66,20 @@ data class VaultMoveResult(
     val moved: Int,
     val skippedVideos: Int,
     val undo: UndoToken?,
+)
+
+/**
+ * What a recovery run did, one line per entry. Used by the debug broadcast and by the honest log;
+ * never shown as a fabricated "all good".
+ */
+data class VaultRestoreReport(
+    /** READY entries whose bytes went back into MediaStore and whose row is gone. */
+    val restored: Int,
+    /** MOVING entries discarded (their source was never touched). */
+    val discarded: Int,
+    /** Entries that could not be restored and were left exactly as they were. */
+    val failed: Int,
+    val details: List<String>,
 )
 
 /** The user's answer for a source delete that needs the system dialog. */
@@ -74,44 +95,4 @@ interface VaultSession {
     fun unlock()
 
     fun lock()
-}
-
-/** Authentication availability, mapped to honest copy by the UI (no dead Unlock button). */
-sealed interface VaultAuthAvailability {
-    /** Biometric or device credential is enrolled. */
-    data object Ready : VaultAuthAvailability
-
-    /** No usable biometric but the device has a secure lock screen. */
-    data object CredentialOnly : VaultAuthAvailability
-
-    /** No biometric and no secure lock: Locked cannot be opened until one is set. */
-    data object NoSecureLock : VaultAuthAvailability
-}
-
-/** Pure mapping from the platform's availability codes; unit tested. */
-fun vaultAuthAvailability(
-    biometricCode: Int,
-    canUseCredential: Boolean,
-): VaultAuthAvailability =
-    when {
-        biometricCode == 0 -> VaultAuthAvailability.Ready
-        canUseCredential -> VaultAuthAvailability.CredentialOnly
-        else -> VaultAuthAvailability.NoSecureLock
-    }
-
-/** User-facing outcome of the system prompt; copy is owned by the screen. */
-sealed interface VaultAuthResult {
-    data object Unlocked : VaultAuthResult
-
-    data object Cancelled : VaultAuthResult
-
-    /** Too many attempts; the device credential remains the platform's fallback. */
-    data object LockedOut : VaultAuthResult
-
-    /** Biometrics disabled by policy until the user unlocks with a credential/PIN. */
-    data object PermanentlyLockedOut : VaultAuthResult
-
-    data class Unavailable(val reason: String?) : VaultAuthResult
-
-    data class Failed(val message: String?) : VaultAuthResult
 }

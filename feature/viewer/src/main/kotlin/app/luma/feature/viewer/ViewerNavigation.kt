@@ -82,6 +82,11 @@ fun ViewerScreen(
      * The current photo left the collection while the viewer was open (prune it from selection).
      */
     onMediaGone: (MediaId) -> Unit = {},
+    /**
+     * The host's first-use gate for a Move to Locked. It runs the setup once, then calls [move];
+     * moving out of Locked never asks for setup. Null runs the move directly (previews, tests).
+     */
+    beforeVaultMove: ((move: () -> Unit) -> Unit)? = null,
 ) {
     val pager = viewModel.pager
     LaunchedEffect(mediaId, origin) { pager.start(mediaId, origin) }
@@ -179,7 +184,10 @@ fun ViewerScreen(
                             perform = { id ->
                                 if (origin is app.luma.core.model.ViewerOrigin.Locked)
                                     viewModel.moveOutOfLocked(id)
-                                else viewModel.moveToLocked(id)
+                                else {
+                                    val move = { viewModel.moveToLocked(id) }
+                                    beforeVaultMove?.invoke(move) ?: move()
+                                }
                             },
                         ),
                 )

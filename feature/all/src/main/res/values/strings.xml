@@ -135,7 +135,7 @@
     <string name="all_locked_search_empty">No locked photo has that name.</string>
     <string name="all_locked_sheet_description">Locked is separate from any app lock. Your screen lock is the only key.</string>
     <plurals name="all_locked_msg_moved_in">
-        <item quantity="one">Moved %s photo to Locked</item>
+        <item quantity="one">Moved to Locked</item>
         <item quantity="other">Moved %s photos to Locked</item>
     </plurals>
     <plurals name="all_locked_msg_moved_out">
