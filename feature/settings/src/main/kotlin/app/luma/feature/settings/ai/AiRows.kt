@@ -367,9 +367,18 @@ private fun ModelsList(c: SettingsController) {
     val models by
         remember(c) { sampledModels(c) }.collectAsStateWithLifecycle(c.env.ai.models.value)
     Column {
-        models.forEach { m ->
-            key(m.id) {
-                ModelItem(m, c)
+        val rows = models
+        if (rows == null) {
+            // Nothing until the disk probe answers: a zero or "not downloaded" here would be a lie.
+            SettingsFootnote(
+                "Checking which models are on this phone",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        } else {
+            rows.forEach { m ->
+                key(m.id) {
+                    ModelItem(m, c)
+                }
             }
         }
         SettingsFootnote(

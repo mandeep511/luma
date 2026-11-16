@@ -11,9 +11,12 @@ import app.luma.core.data.LibraryStatus
 import app.luma.core.data.LibrarySync
 import app.luma.core.data.MediaRepository
 import app.luma.core.data.api.CollectionsRepository
+import app.luma.core.data.api.DeviceStorage
+import app.luma.core.data.api.DeviceStorageSource
 import app.luma.core.data.api.FoldersRepository
 import app.luma.core.data.api.IndexingControl
 import app.luma.core.data.api.IndexingStatusSource
+import app.luma.core.data.api.SearchRepository
 import app.luma.core.data.api.TrashRepository
 import app.luma.core.data.api.WriteAttempt
 import app.luma.core.imageloading.LoadPriority
@@ -39,7 +42,10 @@ import app.luma.core.model.MediaSort
 import app.luma.core.model.MoveEvent
 import app.luma.core.model.MovePlan
 import app.luma.core.model.Progress
+import app.luma.core.model.SearchCoverage
 import app.luma.core.model.SearchQuery
+import app.luma.core.model.SearchResult
+import app.luma.core.model.SearchSuggestion
 import app.luma.core.model.SourceId
 import app.luma.core.model.SourceKind
 import app.luma.core.model.TimelineItem
@@ -49,7 +55,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
@@ -457,6 +465,10 @@ internal class FakeIndexing(status: IndexingStatus = IndexingStatus.Idle) :
     override val status: StateFlow<IndexingStatus> = state
     var resumed = 0
 
+    fun set(value: IndexingStatus) {
+        state.value = value
+    }
+
     override suspend fun finishNow(): Outcome<Unit> = Outcome.Success(Unit)
 
     override suspend fun pause(): Outcome<Unit> = Outcome.Success(Unit)
@@ -464,6 +476,34 @@ internal class FakeIndexing(status: IndexingStatus = IndexingStatus.Idle) :
     override suspend fun resume(): Outcome<Unit> {
         resumed++
         return Outcome.Success(Unit)
+    }
+}
+
+internal class FakeSearchCoverage(private val coverageFlow: Flow<SearchCoverage>) :
+    SearchRepository {
+    override fun search(query: SearchQuery): Flow<SearchResult> = emptyFlow()
+
+    override fun suggestions(prefix: String): Flow<List<SearchSuggestion>> = flowOf(emptyList())
+
+    override fun observeCoverage(): Flow<SearchCoverage> = coverageFlow
+
+    override fun observeRecent(): Flow<List<SearchQuery>> = flowOf(emptyList())
+
+    override suspend fun recordRecent(query: SearchQuery): Outcome<Unit> = Outcome.Success(Unit)
+
+    override suspend fun clearRecent(): Outcome<Unit> = Outcome.Success(Unit)
+
+    override fun prewarm() = Unit
+}
+
+/** A storage fact the test owns; [refresh] counts calls so resume can be asserted. */
+internal class FakeStorage(initial: DeviceStorage? = null) : DeviceStorageSource {
+    val state = MutableStateFlow(initial)
+    override val storage: StateFlow<DeviceStorage?> = state
+    var refreshed = 0
+
+    override suspend fun refresh() {
+        refreshed++
     }
 }
 

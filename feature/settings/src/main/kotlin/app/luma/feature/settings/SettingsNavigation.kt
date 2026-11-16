@@ -96,6 +96,8 @@ fun SettingsScreen(
     // Android's permission can change while Settings is backgrounded (the app-settings round trip).
     LifecycleResumeEffect(library) {
         (library ?: controller.library).refreshPhotoAccess()
+        // Free space and attached volumes change outside the app too; never keep the old number.
+        controller.refreshDeviceFacts()
         onPauseOrDispose {}
     }
     SettingsContent(controller, onBack)

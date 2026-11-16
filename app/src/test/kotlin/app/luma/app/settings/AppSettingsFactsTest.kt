@@ -1,5 +1,6 @@
 package app.luma.app.settings
 
+import app.luma.core.data.api.DeviceStorage
 import app.luma.core.media.mediastore.MediaVolume
 import app.luma.core.ml.api.RuntimeState
 import app.luma.core.model.IndexSpace
@@ -12,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,6 +37,11 @@ class AppSettingsFactsTest {
         override val connectedFolders = MutableStateFlow(0)
         override val firstProvider = MutableStateFlow<String?>(null)
         override val diagnosticsBytes = MutableStateFlow<Long?>(null)
+        var deviceRefreshes = 0
+
+        override suspend fun refreshDeviceFacts() {
+            deviceRefreshes++
+        }
     }
 
     private val visual =
@@ -171,5 +178,14 @@ class AppSettingsFactsTest {
     fun firstProviderIsTheFirstEnabledRealProvider() {
         val source = FakeSource().apply { firstProvider.value = "OpenRouter" }
         assertEquals("OpenRouter", facts(source).firstProvider.value)
+    }
+
+    /** Settings refreshes the device facts on resume; a value measured once is stale, not truth. */
+    @Test
+    fun deviceFactsAreRemeasuredOnDemand() = runBlocking {
+        val source = FakeSource()
+        val f = facts(source)
+        f.refreshDeviceFacts()
+        assertEquals(1, source.deviceRefreshes)
     }
 }

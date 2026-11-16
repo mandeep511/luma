@@ -25,11 +25,19 @@ const val PHONE = "w412dp-h915dp-port-420dpi"
 const val SNAPSHOTS = "src/test/snapshots"
 
 /** A fresh in-memory environment (fakes everywhere), optionally seeded with stored tokens. */
-fun testEnvironment(seed: Map<String, String> = emptyMap()): SettingsEnvironment {
+fun testEnvironment(
+    seed: Map<String, String> = emptyMap(),
+    ai: app.luma.feature.settings.ai.AiEnvironment =
+        app.luma.feature.settings.ai.FakeAiEnvironment(),
+    privacy: app.luma.feature.settings.privacy.PrivacyEnvironment =
+        app.luma.feature.settings.privacy.FakePrivacyEnvironment(),
+): SettingsEnvironment {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     return SettingsEnvironment(
         SourceSettingsStore(InMemorySettingsSource(seed), scope),
         InMemorySecretStore(),
+        ai = ai,
+        privacy = privacy,
     )
 }
 

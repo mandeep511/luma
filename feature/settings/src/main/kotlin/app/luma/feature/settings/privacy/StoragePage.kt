@@ -109,7 +109,7 @@ private val Rows =
         "storage.rebuild_index" to
             Row_(
                 StorageCategory.Index,
-                "Search and face index",
+                "Photo catalog and index",
                 "Rebuilt from your photos",
                 "Rebuild",
                 "Nothing indexed yet",
@@ -169,13 +169,15 @@ private fun sizeState(c: SettingsController, category: StorageCategory): State<L
 private fun categoryUnavailable(c: SettingsController, category: StorageCategory): State<Boolean> {
     val sizes = c.env.privacy.storage.collectAsStateWithLifecycle()
     return remember(sizes, category) {
-        derivedStateOf(structuralEqualityPolicy()) { sizes.value?.unavailable?.contains(category) == true }
+        derivedStateOf(structuralEqualityPolicy()) {
+            sizes.value?.unavailable?.contains(category) == true
+        }
     }
 }
 
 /**
- * The "Gallery uses …" headline and the stacked bar. The page header already carries the
- * "photos aren't counted here" lead, so it is not repeated here.
+ * The "Gallery uses …" headline and the stacked bar. The page header already carries the "photos
+ * aren't counted here" lead, so it is not repeated here.
  *
  * The bar draws the same measured bytes over the phone's measured capacity as the headline. When
  * the capacity is unknown the bar is not drawn at all, so it can never imply 100 % used.
@@ -397,7 +399,9 @@ private fun TrashRow(c: SettingsController) {
     )
 }
 
-/** Privacy & data summary row: "Gallery uses 1.9 GB of 256 GB · Trash holds 1.2 GB" plus a thin bar. */
+/**
+ * Privacy & data summary row: "Gallery uses 1.9 GB of 256 GB · Trash holds 1.2 GB" plus a thin bar.
+ */
 @Composable
 internal fun StorageSummaryRow(c: SettingsController) {
     val sizes by c.env.privacy.storage.collectAsState()

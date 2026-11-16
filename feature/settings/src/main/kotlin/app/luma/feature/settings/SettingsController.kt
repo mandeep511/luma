@@ -102,6 +102,11 @@ class SettingsController(
 
     fun <T> observe(key: SettingKey<T>): StateFlow<T> = env.store.observe(key)
 
+    /** Free space and attached volumes are facts, not settings: re-measure them on resume. */
+    fun refreshDeviceFacts() {
+        scope.launch { env.facts.refreshDeviceFacts() }
+    }
+
     fun <T> set(key: SettingKey<T>, value: T) {
         scope.launch { write(key, value) }
     }

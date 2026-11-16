@@ -248,11 +248,11 @@
 
     <!-- Recently deleted -->
     <plurals name="folders_trash_subtitle">
-        <item quantity="one">%1$s item · kept for 30 days</item>
-        <item quantity="other">%1$s items · kept for 30 days</item>
+        <item quantity="one">%1$s item</item>
+        <item quantity="other">%1$s items</item>
     </plurals>
     <string name="folders_trash_empty_title">Trash is empty</string>
-    <string name="folders_trash_empty_body">Photos you trash stay here for 30 days, then go for good. Photos on an SD card use that card’s own trash.</string>
+    <string name="folders_trash_empty_body">Photos you trash stay here until their keep time runs out, then go for good. Android\'s own trash keeps items for 30 days.</string>
     <string name="folders_recent_activity">Recent file activity</string>
     <plurals name="folders_days_left">
         <item quantity="one">%1$s day left</item>
@@ -275,8 +275,8 @@
     <string name="folders_sources_title">Sources</string>
     <string name="folders_storage_internal">Internal storage</string>
     <string name="folders_storage_reading">Checking…</string>
-    <string name="folders_storage_status">%1$s available of %2$s</string>
-    <string name="folders_storage_used">Storage used</string>
+    <string name="folders_storage_status">%1$s available on this device · %2$s total</string>
+    <string name="folders_storage_used">%1$s used of %2$s</string>
     <plurals name="folders_source_status">
         <item quantity="one">%1$s folders · %2$s item</item>
         <item quantity="other">%1$s folders · %2$s items</item>
@@ -308,6 +308,6 @@
     <string name="folders_activity_copy_stopped">Copy to %1$s stopped after %2$s of %3$s</string>
     <string name="folders_activity_finish">Finish %1$s</string>
     <string name="folders_trash_capability_default">Recoverable where the storage supports it.</string>
-    <string name="folders_trash_capability_has">%1$s: kept for 30 days, then deleted.</string>
+    <string name="folders_trash_capability_has">%1$s: recoverable from Trash.</string>
     <string name="folders_trash_capability_none">%1$s: no Trash. Deleting here is permanent.</string>
 </resources>

@@ -57,7 +57,7 @@
         <item quantity="one">Move %s item to Trash?</item>
         <item quantity="other">Move %s items to Trash?</item>
     </plurals>
-    <string name="all_trash_body">Items stay in Recently deleted for 30 days and can be restored.</string>
+    <string name="all_trash_body">Items stay in Recently deleted and can be restored until their keep time runs out.</string>
     <string name="all_trash_confirm">Move to Trash</string>
     <string name="all_cancel">Cancel</string>
     <string name="all_undo">Undo</string>

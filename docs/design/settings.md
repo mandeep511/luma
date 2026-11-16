@@ -127,7 +127,7 @@ Rows are flat on the canvas, not inside `LumaRowGroup` cards. Section labels and
 - **Theme** (`LumaThemePicker`, new): three 3:4 preview tiles, 12dp gaps, full width minus margins: Match Android (diagonal light/dark split), Light, Dark. Selected: 2dp bronze inner ring and a 20dp bronze check badge bottom-right; not colour alone. Changing applies immediately (whole-app theme swap, the one intentional full repaint).
 - Viewer background (sheet): Always dark (default, "Photos read best on a dark surround") / Match theme.
 - Soft light in headers (switch).
-- **Photos per row** (`LumaGridDensityPicker`, new): live 132dp preview of the real grid shape above a 4-segment control (2 / 3 / 4 / 5). Subtitle "{n} per row. Pinch the grid to change it any time." The preview changes column count only; tiles are not recreated.
+- **Photos per row** (`LumaGridDensityPicker`, new): live 132dp preview of the real grid shape above a 4-segment control (3 / 4 / 5 / 7). Subtitle "{n} per row. Pinch the grid to change it any time." The preview changes column count only; tiles are not recreated.
 - Thumbnail shape (segmented): Square / Whole photo.
 - Places next to dates (switch, subtitle shows the real format "24 Aug 2026 · Goa").
 - Motion (sheet): Match Android / Less motion. Haptics (switch). Gentle date snapping (switch).
@@ -418,7 +418,7 @@ Numbers use the locale's grouping and tabular figures. Money keeps two decimals.
 | `appearance.theme` | Theme | Appearance | Segmented | Match Android | Match Android / Light / Dark |  | `LumaThemePicker` (new) |
 | `appearance.viewer_bg` | Viewer background | Appearance | Sheet (radio) | Always dark | Always dark / Match theme |  |  |
 | `appearance.header_light` | Soft light in headers | Appearance | Switch | On |  |  |  |
-| `appearance.grid_columns` | Photos per row | Appearance | Grid density | 3 per row | 2 per row / 3 per row / 4 per row / 5 per row | All > View options > Photos per row | `LumaGridDensityPicker` (new) |
+| `appearance.grid_columns` | Photos per row | Appearance | Grid density | 3 per row | 3 per row / 4 per row / 5 per row / 7 per row | All > View options > Photos per row | `LumaGridDensityPicker` (new) |
 | `appearance.thumb_shape` | Thumbnail shape | Appearance | Segmented | Square | Square / Whole photo | All > View options |  |
 | `appearance.places_with_dates` | Places next to dates | Appearance | Switch | On |  |  |  |
 | `appearance.motion` | Motion | Appearance | Sheet (radio) | Match Android | Match Android / Less motion |  |  |

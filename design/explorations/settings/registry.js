@@ -191,7 +191,7 @@
     { k: "appearance.header_light", l: "Soft light in headers", t: "switch", d: true,
       sub: "A faint, still light behind page titles", syn: ["background", "motif", "decoration"] },
     { k: "appearance.grid_columns", l: "Photos per row", t: "grid", d: 3, v: 4,
-      o: [[2, "2"], [3, "3"], [4, "4"], [5, "5"]],
+      o: [[3, "3"], [4, "4"], [5, "5"], [7, "7"]],
       sub: (v) => v + " per row. Pinch the grid to change it any time.",
       syn: ["density", "grid size", "columns", "thumbnail size", "bigger", "smaller", "zoom"],
       from: ["All > View options > Photos per row"], comp: "LumaGridDensityPicker", newComp: true },

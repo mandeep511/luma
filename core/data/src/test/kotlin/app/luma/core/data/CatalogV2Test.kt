@@ -48,7 +48,12 @@ class CatalogV2Test {
     private val clock = Clock { TestCatalog.NOW }
     private val undo = UndoRegistry()
     private val writer = MediaStoreWriter(RuntimeEnvironment.getApplication(), Dispatchers.IO)
-    private val trash = CatalogTrashRepository(db, writer, undo, clock, Dispatchers.IO)
+    private val settings =
+        app.luma.core.preferences.SourceSettingsStore(
+            app.luma.core.preferences.InMemorySettingsSource(),
+            scope,
+        )
+    private val trash = CatalogTrashRepository(db, writer, undo, clock, Dispatchers.IO, settings)
     private val folders =
         CatalogFoldersRepository(
             db,
@@ -119,6 +124,19 @@ class CatalogV2Test {
         assertEquals(0, trash.observeCount().first())
         // A token is single-use.
         assertTrue(trash.undo(token) is Outcome.Failure)
+    }
+
+    /**
+     * The "Keep deleted items for" setting is the deletion path's policy, not just a label:
+     * Gallery-managed trash expires at trashedAt + the configured days.
+     */
+    @Test
+    fun galleryManagedTrashExpiresAfterTheConfiguredKeepDays() = runBlocking {
+        settings.set(app.luma.core.preferences.SettingKeys.LibraryTrashDays, 7)
+        catalog.seed(10)
+        assertTrue(trash.trash((1L..3L).map(::MediaId)) is WriteAttempt.Completed)
+        val item = trash.observeTrash().first().first()
+        assertEquals(7L * 24 * 60 * 60 * 1000, item.expiresAtMillis - item.trashedAtMillis)
     }
 
     @Test

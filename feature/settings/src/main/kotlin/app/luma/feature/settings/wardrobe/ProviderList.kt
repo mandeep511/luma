@@ -75,7 +75,7 @@ fun routeCopy(
         on.isNotEmpty() ->
             "Online first, with ${on.first().name}" to
                 if (eligible) "Preferred in settings. Previews cost money and need a connection."
-                else "This phone can't make previews itself, so online providers are used."
+                else "On-device previews aren't available in this build, so online is used."
         providers.isNotEmpty() -> "No provider is on" to "Turn one on or add one."
         else -> "No provider yet" to "Add a provider to make previews online."
     }
@@ -154,7 +154,9 @@ private fun LocalRow(number: Int, eligible: Boolean) {
             )
             StatusLine(
                 if (eligible) ProviderStatus.Ready else ProviderStatus.Unavailable,
-                if (eligible) "Ready" else "Can't make previews (needs 12 GB of memory)",
+                // [WardrobeEnvironment.onDeviceEligible] means "available in this build", not
+                // "this phone failed a memory test". Say the true reason.
+                if (eligible) "Ready" else "Not available on this build",
             )
         }
     }

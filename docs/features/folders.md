@@ -72,7 +72,7 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 - Pinning/excluding one folder must not recompose other cards (`FolderProbe` test). Selection toggles recompose only the toggled cell and the count text.
 - Pixels arrive via `ThumbnailPainter` (read in draw). Cover `ref` flips once per card.
 - Move progress is read only inside `MoveProgressLine` lambdas (<= ~4 Hz from the repo). Never read `progressDone` in a screen-level composable.
-- No I/O, hashing or JSON on main. `StatFs` runs on IO. No allocations in cell composition (no per-cell strings except `remember`ed captions).
+- No I/O, hashing or JSON on main. The shared `DeviceStorageSource` measures free space on IO. No allocations in cell composition (no per-cell strings except `remember`ed captions).
 
 ## How to extend
 
@@ -81,6 +81,11 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 - **New Organize step:** add an `OrganizeStage`, a transition in `OrganizeController`, a sheet in `OrganizeSheets.kt`, a branch in `OrganizeHost`.
 - **New edge state:** add a branch in `DetailContent` / `EmptyFolders` (priority order in empty-edge-states.md), strings, one test.
 - **New source row on Sources:** extend `SourceRow`/`buildSourceRows`, render in `Sources.kt`.
+- **Any number on Sources:** read the owning fact, not a copy. Free space comes from the shared
+  `DeviceStorageSource` (the same flow Settings → Library reads), and "Photo understanding" counts
+  committed Visual vectors from `SearchRepository.observeCoverage()` (the same `SearchCoverage` the
+  Search line shows) — never `IndexingStatus.understood`, which is pass-relative ledger progress and
+  reads zero until the runtime answers. A fact that has not reported shows no line.
 - **New string:** `res/values/strings.xml` (`folders_` prefix); plurals for any count.
 
 ## Gotchas and TODOs
@@ -91,7 +96,9 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 - Cancelling a running move (Stop) leaves moved items moved; reload shows truth.
 - Trash writes chunk both the hidden-bit update and the trash mirror at 900 rows, so a large
   select-all stays inside SQLite's bind-variable budget; the system-trash consent request still
-  carries every URI in one list.
+  carries every URI in one list. Gallery-managed rows expire after the user's `library.trash_days`
+  (read at trash time); MediaStore rows follow Android's own 30-day trash. Recently deleted states
+  each item's real "days left" and never promises one fixed period for a mixed list.
 - List-detail selected row keeps `contentSecondary` (spec wants `contentSecondaryOnTint`).
 - Hinge/posture come from `:app` via `splitAt`; no `androidx.window` dependency here.
 - TODO: grid/list toggle and sort for the root, breadcrumbs/hierarchy browse, drag-and-drop onto folder rows, folder cover picker, per-source "Show source" sheet, interrupted-move resume (needs ledger), pin reorder UI (`reorderPinned`).

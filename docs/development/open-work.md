@@ -78,6 +78,43 @@ skills — `.agents/skills/taste` (v2.0) and `.agents/skills/model-discovery`.
 
 ---
 
+## Needs a contract change
+
+### Runtime connectivity on the shared indexing status
+
+**Problem.** `IndexingStatus` / `RuntimeSnapshot` (`core:model`, `core:data`) carry a phase and a
+`WaitReason` but no "the `:ml` process has not answered" state. When the link is down,
+`MlIndexingStatusSource.build()` falls through to `Waiting` and invents `WaitReason.Charger`, so
+Folders → Sources says "Waiting for a charger" and People's stage line can say "0 of N photos
+scanned" while the catalog already holds vectors and faces. Settings AI copy and the indexing
+notification read the same status, so this is one contract change, not three UI fixes.
+
+**Field.**
+- `RuntimeSnapshot.connected: Boolean` — the producer fact; `UnavailableMlGateway` emits `false`.
+- `IndexingStatus.runtimeConnected: Boolean?` — `null` means "no current answer from `:ml`"
+  (startup, restart, process death); `true`/`false` otherwise. Null is never treated as
+  `IndexingPhase.Idle` and never as a wait reason.
+
+**Semantics.**
+- `runtimeConnected == false` outranks phase and wait: no charger, battery, thermal or "paused"
+  claim, and no determinate progress.
+- `runtimeConnected == null` renders as absence, not as zero: no "0 of N", no ETA.
+- Coverage counts stay committed-catalog facts (`SearchRepository.observeCoverage()`); they do not
+  depend on connectivity and must keep rendering when it is `false`.
+
+**Producer.** `MlIndexingStatusSource` (`core/data/indexing/MlIndexing.kt`) maps `MlGateway`
+connectivity into both fields and stops inventing `WaitReason.Charger` when disconnected.
+
+**Readers.** `feature/folders` Sources headline; `feature/people` stage line (`peopleStage`);
+Settings AI readiness copy (`fix/progress-truth`); `IndexNotice` mapping and
+`IndexingForegroundService`; the onboarding ring (`IndexingProgressSource`).
+
+**Tests.** Disconnected `MlIndexingStatusSource` → `runtimeConnected = false` and no invented wait
+reason; Sources and People render absence (no number, no charger claim); committed coverage counts
+are unchanged.
+
+---
+
 ## Next actions, in order
 
 1. Install `wave/2026-11-16` and judge the four features. Keep/cut each.

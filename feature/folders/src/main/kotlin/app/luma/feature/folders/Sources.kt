@@ -2,8 +2,6 @@ package app.luma.feature.folders
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
-import android.os.StatFs
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.compose.foundation.background
@@ -32,14 +30,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.luma.core.data.LibraryStatus
 import app.luma.core.data.LibrarySync
+import app.luma.core.data.api.DeviceStorage
+import app.luma.core.data.api.DeviceStorageSource
 import app.luma.core.data.api.FoldersRepository
 import app.luma.core.data.api.IndexingControl
 import app.luma.core.data.api.IndexingStatusSource
+import app.luma.core.data.api.SearchRepository
 import app.luma.core.model.Capabilities
 import app.luma.core.model.FolderSummary
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.IndexingStatus
 import app.luma.core.model.MediaAccessLevel
+import app.luma.core.model.SearchCoverage
+import app.luma.core.model.SearchSpaceCoverage
 import app.luma.core.model.SourceKind
 import app.luma.core.model.WaitReason
 import app.luma.designsystem.component.LumaButton
@@ -62,14 +66,12 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** One storage source as Sources shows it. Unavailable is a state, never a deletion. */
 @Immutable
@@ -86,8 +88,6 @@ public data class SourceRow(
     /** True when deletions here can be recovered (system or Gallery-managed trash). */
     val hasTrash: Boolean,
 )
-
-@Immutable public data class StorageInfo(val freeBytes: Long, val totalBytes: Long)
 
 /** Pure grouping of folder rows into source rows. Runs on a background dispatcher. */
 internal fun buildSourceRows(all: List<FolderSummary>): List<SourceRow> {
@@ -123,6 +123,8 @@ public class SourcesViewModel(
     private val indexingSource: IndexingStatusSource,
     private val indexingControl: IndexingControl,
     private val activitySource: FileActivitySource,
+    private val search: SearchRepository,
+    private val storageSource: DeviceStorageSource,
 ) : ViewModel() {
     public val sources: StateFlow<List<SourceRow>> =
         folders
@@ -134,28 +136,28 @@ public class SourcesViewModel(
     public val library: StateFlow<LibraryStatus> = sync.status
     public val indexing: StateFlow<IndexingStatus> = indexingSource.status
 
+    /**
+     * Committed Visual coverage, the same fact the Search coverage line and Settings read. The
+     * runtime ledger in [indexing] is pass progress; it reads zero until the runtime answers, so it
+     * must never be the number under "Photo understanding". Null until the catalog reports.
+     */
+    public val coverage: StateFlow<SearchCoverage?> =
+        search
+            .observeCoverage()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     public val activity: StateFlow<List<FileActivity>> =
         activitySource
             .observeRecent(ACTIVITY_LIMIT)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val storageState = MutableStateFlow<StorageInfo?>(null)
-    public val storage: StateFlow<StorageInfo?> = storageState
+    /** The one device-storage fact Settings → Library reads too; never a second measurement. */
+    public val storage: StateFlow<DeviceStorage?> = storageSource.storage
 
-    /** StatFs is a syscall: off the main thread, on every resume (free space changes). */
+    /** Free space changes: re-measure on resume, off the main thread, through the shared owner. */
     public fun refresh() {
         sync.refreshAccess()
-        viewModelScope.launch {
-            storageState.value =
-                withContext(Dispatchers.IO) {
-                    try {
-                        val stat = StatFs(Environment.getDataDirectory().path)
-                        StorageInfo(stat.availableBytes, stat.totalBytes)
-                    } catch (e: IllegalArgumentException) {
-                        null // an unreadable path shows "Checking…" rather than crashing
-                    }
-                }
-        }
+        viewModelScope.launch { storageSource.refresh() }
     }
 
     /** Low priority: opening photos stays fast while understanding catches up. */
@@ -215,7 +217,7 @@ public fun SourcesScreen(
                         AccessRow(vm.library, manageAccess)
                     }
                     item(key = "indexing", contentType = 3) {
-                        IndexingRow(vm.indexing, vm::resumeIndexing)
+                        IndexingRow(vm.indexing, vm.coverage, vm::resumeIndexing)
                     }
                     item(key = "activity-title", contentType = 4) {
                         SectionLabel(stringResource(R.string.folders_recent_activity))
@@ -247,7 +249,7 @@ private fun SectionLabel(text: String) {
 
 /** Reads its own flow: free space is the only thing here that changes while the screen is open. */
 @Composable
-private fun StorageRow(storage: StateFlow<StorageInfo?>) {
+private fun StorageRow(storage: StateFlow<DeviceStorage?>) {
     val info by storage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val i = info
@@ -266,11 +268,17 @@ private fun StorageRow(storage: StateFlow<StorageInfo?>) {
             icon = LumaIcons.Phone,
         )
         if (i != null && i.totalBytes > 0) {
-            val used = ((i.totalBytes - i.freeBytes).toFloat() / i.totalBytes).coerceIn(0f, 1f)
+            val usedBytes = (i.totalBytes - i.freeBytes).coerceAtLeast(0L)
+            val used = (usedBytes.toFloat() / i.totalBytes).coerceIn(0f, 1f)
             LumaLinearProgress(
                 progress = { used },
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                contentDescription = stringResource(R.string.folders_storage_used),
+                contentDescription =
+                    stringResource(
+                        R.string.folders_storage_used,
+                        Formatter.formatShortFileSize(context, usedBytes),
+                        Formatter.formatShortFileSize(context, i.totalBytes),
+                    ),
             )
         }
     }
@@ -341,18 +349,23 @@ private fun AccessRow(library: StateFlow<LibraryStatus>, onManage: () -> Unit) {
 
 /** Reads the indexing status in this leaf only (coarse steps, at most ~4 Hz). */
 @Composable
-private fun IndexingRow(source: StateFlow<IndexingStatus>, onResume: () -> Unit) {
+private fun IndexingRow(
+    source: StateFlow<IndexingStatus>,
+    coverage: StateFlow<SearchCoverage?>,
+    onResume: () -> Unit,
+) {
     val s by source.collectAsStateWithLifecycle()
+    val cov by coverage.collectAsStateWithLifecycle()
     val fmt = remember { NumberFormat.getInstance() }
     val headline = stringResource(indexingHeadline(s))
     val counts =
-        if (s.total > 0)
+        understandingCounts(cov)?.let {
             stringResource(
                 R.string.folders_indexing_counts,
-                fmt.format(s.searchable),
-                fmt.format(s.total),
+                fmt.format(it.indexed),
+                fmt.format(it.total),
             )
-        else null
+        }
     val paused = s.phase == IndexingPhase.Paused || s.phase == IndexingPhase.Waiting
     Column(Modifier.padding(horizontal = 16.dp)) {
         LumaStatusRow(
@@ -373,6 +386,23 @@ private fun IndexingRow(source: StateFlow<IndexingStatus>, onResume: () -> Unit)
             },
         )
     }
+}
+
+/**
+ * What "Photo understanding" may count: committed Visual embeddings out of the accessible photos,
+ * from the same [SearchCoverage] the Search coverage line shows. Null while coverage has not
+ * reported, for an empty library, and while photo understanding is off (the headline already says
+ * that; "0 of N" next to "Needs your permission" would read as a failure).
+ */
+internal data class UnderstandingCounts(val indexed: Int, val total: Int)
+
+internal fun understandingCounts(coverage: SearchCoverage?): UnderstandingCounts? {
+    if (coverage == null) return null
+    val visual: SearchSpaceCoverage = coverage.space(IndexSpace.Visual)
+    if (!visual.consented) return null
+    val total = visual.total.coerceAtLeast(0)
+    if (total <= 0) return null
+    return UnderstandingCounts(visual.indexed.coerceIn(0, total), total)
 }
 
 internal fun indexingHeadline(s: IndexingStatus): Int =

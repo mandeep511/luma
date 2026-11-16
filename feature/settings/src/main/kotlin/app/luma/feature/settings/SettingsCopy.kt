@@ -62,6 +62,22 @@ object SettingsCopy {
     fun plural(n: Int, one: String, many: String = one + "s"): String =
         "${count(n)} ${if (n == 1) one else many}"
 
+    /**
+     * Library → Sources storage line. Free bytes on the volume the library writes to, its total,
+     * and how many photos Gallery shows (the count is library-wide, so it says so). The same fact
+     * and words as the Sources screen; a number that is not measured yet says so instead of showing
+     * a placeholder.
+     */
+    fun internalStorage(freeBytes: Long?, totalBytes: Long?, photos: Int?): String =
+        when {
+            freeBytes != null && totalBytes != null ->
+                "${bytes(freeBytes)} available on this device · ${bytes(totalBytes)} total · " +
+                    (photos?.let { plural(it, "photo") + " in Gallery" }
+                        ?: "photo count unavailable")
+            freeBytes != null -> "${bytes(freeBytes)} available on this device"
+            else -> "Storage size isn't available yet"
+        }
+
     /** Human label for a stored token of [d]: the option label, On/Off, money, list size. */
     fun valueLabel(d: SettingDescriptor, token: String?): String {
         val t = token ?: d.key?.defaultToken
@@ -122,7 +138,8 @@ object SettingsCopy {
                 }
             "library.trash_days" ->
                 s.observe(SettingKeys.LibraryTrashDays).map {
-                    "$it days on SD cards and connected folders. Android keeps its own trash for 30 days."
+                    "$it days for new deletions on SD cards and connected folders. Android's " +
+                        "own trash keeps its items for 30 days."
                 }
             "edit.pinned_ratios" ->
                 s.observe(SettingKeys.EditPinnedRatios).map {
@@ -245,16 +262,10 @@ object SettingsCopy {
                 }
             "library.internal" ->
                 f.library.map {
-                    val free = it.internalFreeBytes
-                    val total = it.internalTotalBytes
-                    when {
-                        free != null && total != null ->
-                            "${bytes(free)} available of ${bytes(total)} · " +
-                                (it.photosVisible?.let { n -> plural(n, "photo") }
-                                    ?: "photo count unavailable")
-                        free != null -> "${bytes(free)} available"
-                        else -> "Storage size isn't available yet"
-                    }
+                    // The same words the Sources row uses: one fact, one label. "Available" is the
+                    // room a new photo has; "Gallery uses" is a different number on Storage &
+                    // cache.
+                    internalStorage(it.internalFreeBytes, it.internalTotalBytes, it.photosVisible)
                 }
             "library.include_sd" ->
                 f.library.map {
@@ -286,12 +297,15 @@ object SettingsCopy {
                 }
             "ai.models" ->
                 c.env.ai.models.map { ms ->
-                    val available = ms.filter { it.state != ModelState.Unavailable }
-                    if (ms.isEmpty()) "No models in this build"
-                    else
-                        "${plural(ms.size, "pack")} · " +
-                            "${bytes(available.sumOf { it.downloadedBytes })} of " +
-                            bytes(available.sumOf { it.totalBytes })
+                    if (ms == null) "Checking which models are on this phone"
+                    else {
+                        val available = ms.filter { it.state != ModelState.Unavailable }
+                        if (ms.isEmpty()) "No models in this build"
+                        else
+                            "${plural(ms.size, "pack")} · " +
+                                "${bytes(available.sumOf { it.downloadedBytes })} of " +
+                                bytes(available.sumOf { it.totalBytes })
+                    }
                 }
             "gen.activity" ->
                 combine(c.env.wardrobe.activity, f.spentCents) { rows, spent ->
@@ -309,7 +323,9 @@ object SettingsCopy {
                                 ?.let { s -> " since $s" } ?: "")
                 }
             "privacy.clear_searches" ->
-                c.env.privacy.recentSearchCount.map { plural(it, "search", "searches") }
+                c.env.privacy.recentSearchCount.map { n ->
+                    if (n == null) "Checking recent searches" else plural(n, "search", "searches")
+                }
             else -> null
         }
     }

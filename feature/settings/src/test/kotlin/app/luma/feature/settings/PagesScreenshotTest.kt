@@ -1,6 +1,7 @@
 package app.luma.feature.settings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -88,6 +89,21 @@ class PagesScreenshotTest {
     @Test fun people() = shoot("people", page("ai.people"))
 
     @Test fun models() = shoot("models", page("ai.models"))
+
+    /**
+     * Nothing until the disk probe answers: never "0 B" or "Not downloaded" for an installed pack.
+     */
+    @Test
+    fun modelsSayCheckingUntilTheDiskProbeAnswers() {
+        val ai = app.luma.feature.settings.ai.FakeAiEnvironment()
+        ai.models.value = null
+        val c = testController(testEnvironment(ai = ai), page("ai.models"))
+        rule.setContent {
+            LumaTheme { SettingsContent(c) {} }
+        }
+        rule.onNodeWithText("Checking which models are on this phone").assertIsDisplayed()
+        rule.onNodeWithText("Not downloaded", substring = true).assertDoesNotExist()
+    }
 
     @Test fun wardrobe() = shoot("wardrobe", page("wardrobe"))
 

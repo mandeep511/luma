@@ -48,8 +48,10 @@ interface PrivacyEnvironment {
     /** Diagnostics bytes recorded on this phone, or null when the store cannot report it. */
     val diagnosticsBytes: StateFlow<Long?>
 
-    /** Recent searches kept on the phone. */
-    val recentSearchCount: StateFlow<Int>
+    /**
+     * Recent searches kept on the phone, or null until the catalog reports (never a stand-in 0).
+     */
+    val recentSearchCount: StateFlow<Int?>
 
     /** Starts measuring (first open of Storage & cache); idempotent while one is running. */
     suspend fun measure()
@@ -109,7 +111,7 @@ class FakePrivacyEnvironment(
     private val full = sizes
     override val storage = MutableStateFlow<StorageSizes?>(if (measuring) null else sizes)
     override val diagnosticsBytes = MutableStateFlow<Long?>(sizes[StorageCategory.Diagnostics])
-    override val recentSearchCount = MutableStateFlow(12)
+    override val recentSearchCount = MutableStateFlow<Int?>(12)
     val log = mutableListOf<String>()
 
     override suspend fun measure() {

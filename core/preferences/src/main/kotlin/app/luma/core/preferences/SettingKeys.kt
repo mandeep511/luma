@@ -16,8 +16,11 @@ object SettingKeys {
     /** Soft light in headers */
     val AppearanceHeaderLight: SettingKey<Boolean> = SettingKey.boolean("appearance.header_light", true)
 
-    /** Photos per row */
-    val AppearanceGridColumns: SettingKey<Int> = SettingKey.int("appearance.grid_columns", 3, setOf("2", "3", "4", "5"))
+    /**
+     * Photos per row. The set is `feature/all`'s DENSITIES; `GridDensityTest` asserts they match.
+     */
+    val AppearanceGridColumns: SettingKey<Int> =
+        SettingKey.int("appearance.grid_columns", 3, setOf("3", "4", "5", "7"))
 
     /** Thumbnail shape */
     val AppearanceThumbShape: SettingKey<String> = SettingKey.string("appearance.thumb_shape", "square", setOf("square", "full"))

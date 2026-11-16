@@ -7,6 +7,7 @@ import app.luma.app.ai.SearchSetupCoordinator
 import app.luma.core.data.LibrarySync
 import app.luma.core.data.MediaRepository
 import app.luma.core.data.TimelineRepository
+import app.luma.core.data.api.DeviceStorageSource
 import app.luma.core.data.api.GenerationService
 import app.luma.core.data.api.IndexingControl
 import app.luma.core.data.api.IndexingStatusSource
@@ -64,6 +65,7 @@ class AppSettingsEnvironmentFactory(
     private val librarySync: LibrarySync,
     private val volumes: MediaStoreVolumes,
     private val permissions: MediaPermissions,
+    private val storage: DeviceStorageSource,
     private val generation: GenerationService,
     private val diagnostics: DiagnosticsHost,
 ) : SettingsEnvironmentFactory {
@@ -85,8 +87,7 @@ class AppSettingsEnvironmentFactory(
                     }
                 },
             )
-        val privacy =
-            AppPrivacyEnvironment(appContext, trash, media, search, diagnostics, scope)
+        val privacy = AppPrivacyEnvironment(appContext, trash, media, search, diagnostics, scope)
         val wardrobe =
             GenerationServiceWardrobe(
                 generation = generation,
@@ -107,7 +108,6 @@ class AppSettingsEnvironmentFactory(
             AppSettingsFacts(
                 source =
                     RepositoriesSettingsFactsSource(
-                        context = appContext,
                         indexing = indexing,
                         search = search,
                         modelVerified = models.verified,
@@ -121,6 +121,8 @@ class AppSettingsEnvironmentFactory(
                         settings = settings,
                         volumes = volumes,
                         permissions = permissions,
+                        storage = storage,
+                        scope = scope,
                         diagnosticsBytes = privacy.diagnosticsBytes,
                     ),
                 versionName = installedVersionName(appContext),

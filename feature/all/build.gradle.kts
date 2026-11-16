@@ -27,12 +27,13 @@ dependencies {
     // The Locked door: BiometricPrompt with the device-credential fallback.
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
+    // The saved grid density (appearance.grid_columns): Settings writes it, the grid reads it.
+    implementation(projects.core.preferences)
 
     // Screen tests drive the real catalog (in-memory Room on the bundled SQLite JVM driver) with
     // the synthetic library.
     testImplementation(projects.core.database)
     testImplementation(projects.core.media)
-    testImplementation(projects.core.preferences)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
