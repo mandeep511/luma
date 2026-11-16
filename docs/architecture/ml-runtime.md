@@ -527,7 +527,7 @@ fresh install adopts an empty CPU space; migrating that empty corpus costs one G
 else, but indexing done on CPU *before* the switch is wasted work (not a second GPU drain) — so the
 rollout should choose the index backend before the first large drain.
 
-**Two invariants the device run added (15 November, after the first install).**
+**Three invariants the device runs added (15 November, revised 16 November).**
 
 1. *The node key qualifies the version only for a space that is not the adopted CPU corpus.* The
    plain v8 upgrade keeps the old key, so the completed rows stay done; a migration changes the key
@@ -539,6 +539,15 @@ rollout should choose the index backend before the first large drain.
    rollback. Ingestion writes it only for a published store; `FlatVectorIndex.publish` re-points it
    for that store in the same transaction as the activation, and only for assets that have a row in
    it.
+3. *A stale-key comparison uses the key the DAG is producing.* `requeueStaleKeys` must be given the
+   same `versionOf` as the runtime DAG (`spaceVersionOf`), not the slot's bare version. On a
+   tokenised (GPU/NPU) active space the bare version never equals a committed row's key, so every
+   launch requeued the whole `embed.image` corpus; the following migration resume re-keyed it to the
+   token, leaving every row `Queued` under the correct key. Measured across relaunches: done
+   2,789 → 16 → 9 while every row kept one unchanged token key and 2,825 vectors stayed in the
+   active space. A re-seed is result-aware: a vector present in the write space with a committed
+   ledger row for the current fingerprint is adopted, never re-embedded. Guards:
+   `RoomLedgerStaleKeyTest`, `LedgerReseedTest`.
 
 **Accelerator loss.** If the index backend disappears (invoke watchdog, init failure, fallback), the
 slot reports the role that owned it, the host persists `Paused`, and indexing stops: no CPU reopen

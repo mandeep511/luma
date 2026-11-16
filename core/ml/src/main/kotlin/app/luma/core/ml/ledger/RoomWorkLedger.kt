@@ -96,6 +96,14 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         }
     }
 
+    override suspend fun adoptResults(seeds: List<Seed>) {
+        if (seeds.isEmpty()) return
+        val now = wall.millis()
+        db.withWriteTransaction {
+            for (s in seeds) dao.adoptKey(s.fp.hex, s.node, s.nodeKey, now)
+        }
+    }
+
     override suspend fun claim(
         node: String,
         limit: Int,
@@ -324,15 +332,23 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
      * stale root are deliberately left alone in this pass. Dependents with one input are otherwise
      * keyed from the completed upstream digest, the same shape the shipped DAG uses.
      *
+     * [hasResult] is the same result-aware seam as [WorkLedger.reseedRoots], for roots only: a stale
+     * root whose output is still present for this asset in the space being written is **adopted**
+     * (moved to the new key, kept `Done`) instead of re-queued. That is what makes a producer-version
+     * bump cheap for `embed.image`: its vector belongs to a [app.luma.core.ml.space.VectorSpace], not
+     * to the model-version string, so a key move must not re-embed it. Dependents keep the
+     * key-is-the-result rule and are always re-queued when stale.
+     *
      * Idempotent: a row already on the current key is left untouched. Bounded per page and run on
      * the runtime's IO/control path, never in a UI transaction.
      *
-     * @return rows returned to Queued.
+     * @return rows returned to Queued (adopted rows are not counted).
      */
     suspend fun requeueStaleKeys(
         dag: AnalysisDag,
         versionOf: (ModelId) -> String?,
         pageSize: Int = 2_000,
+        hasResult: (node: String, assetId: Long) -> Boolean = { _, _ -> false },
     ): Int {
         var requeued = 0
         val nodes = dag.nodes.values.toList()
@@ -340,7 +356,7 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         // the dependent with the new key. Doing dependents first would embed stale upstream data
         // once and then throw the result away.
         for (node in nodes.filter { it.inputs.isEmpty() }) {
-            requeued += requeueStaleRoots(node, versionOf, pageSize)
+            requeued += requeueStaleRoots(node, versionOf, pageSize, hasResult)
         }
         for (node in nodes.filter { it.inputs.size == 1 }) {
             requeued += requeueStaleDependents(node, versionOf, pageSize)
@@ -352,6 +368,7 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         node: NodeDef,
         versionOf: (ModelId) -> String?,
         pageSize: Int,
+        hasResult: (node: String, assetId: Long) -> Boolean,
     ): Int {
         val expected = NodeKeys.key(node, node.model?.let(versionOf), emptyList())
         var requeued = 0
@@ -362,11 +379,18 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
             val now = wall.millis()
             val stale = rows.filter { it.nodeKey != expected }
             if (stale.isNotEmpty()) {
-                db.withWriteTransaction {
-                    for (row in stale) dao.requeueStale(row.assetFp, node.id, expected, now)
+                val keep = ArrayList<RootKeyRow>(stale.size)
+                val redo = ArrayList<RootKeyRow>(stale.size)
+                for (row in stale) {
+                    val id = row.assetId
+                    if (id != null && hasResult(node.id, id)) keep += row else redo += row
                 }
+                db.withWriteTransaction {
+                    for (row in keep) dao.adoptKey(row.assetFp, node.id, expected, now)
+                    for (row in redo) dao.requeueStale(row.assetFp, node.id, expected, now)
+                }
+                requeued += redo.size
             }
-            requeued += stale.size
             afterFp = rows.last().assetFp
             if (rows.size < pageSize) break
         }
