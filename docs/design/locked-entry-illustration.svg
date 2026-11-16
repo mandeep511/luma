@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380" role="img" aria-label="The View options button in the top bar leads to the Locked row">
+  <title>Where Locked lives</title>
+  <desc>A miniature of the All top bar and the View options sheet. The grid icon in the top bar is ringed in bronze, and a bronze line leads from it to the Locked row in the sheet.</desc>
+
+  <!-- canvas -->
+  <rect width="640" height="380" rx="20" fill="#F6F2EB"/>
+
+  <!-- ============ top bar (cropped, no fake phone chrome) ============ -->
+  <text x="48" y="72" font-family="Georgia, 'Times New Roman', serif" font-size="26" fill="#30261B">All</text>
+
+  <!-- grid icon: four cells -->
+  <g fill="#30261B" opacity="0.85">
+    <rect x="560" y="44" width="9" height="9" rx="2"/>
+    <rect x="573" y="44" width="9" height="9" rx="2"/>
+    <rect x="560" y="57" width="9" height="9" rx="2"/>
+    <rect x="573" y="57" width="9" height="9" rx="2"/>
+  </g>
+
+  <!-- the one bold moment: a bronze ring on the entry -->
+  <circle cx="571" cy="55" r="23" fill="none" stroke="#7A542E" stroke-width="1.5" opacity="0.95"/>
+  <circle cx="571" cy="55" r="23" fill="#7A542E" opacity="0.06"/>
+
+  <!-- connector: the mechanism, not decoration -->
+  <path d="M571 80 C 571 128, 470 132, 330 168"
+        fill="none" stroke="#7A542E" stroke-width="1.2" opacity="0.4"/>
+  <circle cx="330" cy="168" r="2.6" fill="#7A542E" opacity="0.6"/>
+
+  <!-- ============ the sheet ============ -->
+  <rect x="48" y="150" width="544" height="186" rx="18" fill="#FFFCF6" stroke="#30261B" stroke-opacity="0.08"/>
+
+  <!-- drag handle -->
+  <rect x="296" y="166" width="48" height="4" rx="2" fill="#30261B" opacity="0.18"/>
+
+  <!-- sheet title -->
+  <text x="72" y="196" font-family="-apple-system, 'Segoe UI', Roboto, sans-serif" font-size="11"
+        letter-spacing="0.9" fill="#30261B" fill-opacity="0.55">VIEW OPTIONS</text>
+
+  <!-- Locked row: the destination -->
+  <rect x="64" y="210" width="512" height="52" rx="10" fill="#7A542E" opacity="0.07"/>
+  <line x1="64" y1="210" x2="576" y2="210" stroke="#7A542E" stroke-width="1" opacity="0.5"/>
+  <line x1="64" y1="262" x2="576" y2="262" stroke="#7A542E" stroke-width="1" opacity="0.5"/>
+
+  <!-- lock glyph -->
+  <g transform="translate(84, 228)" fill="none" stroke="#7A542E" stroke-width="1.6">
+    <rect x="0" y="7" width="16" height="12" rx="2.5"/>
+    <path d="M3.5 7 V4.5 a4.5 4.5 0 0 1 9 0 V7"/>
+  </g>
+
+  <text x="112" y="242" font-family="-apple-system, 'Segoe UI', Roboto, sans-serif" font-size="16"
+        font-weight="600" fill="#7A542E">Locked</text>
+
+  <!-- chevron -->
+  <path d="M544 232 l6 6 -6 6" fill="none" stroke="#7A542E" stroke-width="1.6" opacity="0.8"/>
+
+  <!-- the other rows, deliberately quiet -->
+  <text x="72" y="292" font-family="-apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14"
+        fill="#30261B" fill-opacity="0.45">Recently deleted</text>
+  <text x="72" y="322" font-family="-apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14"
+        fill="#30261B" fill-opacity="0.45">More settings</text>
+
+  <!-- caption -->
+  <text x="48" y="366" font-family="-apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5"
+        fill="#30261B" fill-opacity="0.6">Find it later: View options &#8594; Locked</text>
+</svg>
