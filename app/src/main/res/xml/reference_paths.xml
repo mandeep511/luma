@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="reference_capture" path="reference-capture/" />
     <cache-path name="cutouts" path="cutouts/" />
+    <!-- Locked share copies only; purged when the session locks. -->
+    <cache-path name="locked_share" path="locked-share/" />
 </paths>

@@ -73,7 +73,25 @@ interface MediaDao {
 
     @Query("SELECT * FROM media WHERE id = :id") suspend fun byId(id: Long): MediaEntity?
 
-    @Query("SELECT uri FROM media WHERE id IN (:ids) AND accessible = 1")
+    /** Photos in [ids] whose EXIF metadata has a recorded location. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM media_metadata md JOIN media m ON m.id = md.media_id
+        WHERE m.id IN (:ids) AND md.latitude IS NOT NULL AND md.longitude IS NOT NULL
+        """
+    )
+    suspend fun countWithLocation(ids: List<Long>): Int
+
+    /** Photos in [ids] whose metadata row does not exist yet, so location is unknown, not absent. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM media m WHERE m.id IN (:ids)
+          AND NOT EXISTS (SELECT 1 FROM media_metadata md WHERE md.media_id = m.id)
+        """
+    )
+    suspend fun countWithUnreadLocation(ids: List<Long>): Int
+
+    @Query("SELECT uri FROM media WHERE id IN (:ids) AND accessible = 1 AND hidden = 0")
     suspend fun urisOf(ids: List<Long>): List<String>
 
     @Query(
@@ -110,6 +128,7 @@ interface MediaDao {
         """
         SELECT id, source_item_key FROM media
         WHERE source_id = :sourceId AND id > :afterId
+          AND (hidden & 4) = 0
           AND id NOT IN (SELECT media_id FROM trash WHERE system = 1)
         ORDER BY id LIMIT :limit
         """
@@ -120,6 +139,7 @@ interface MediaDao {
     @Query(
         """
         SELECT COUNT(*) FROM media WHERE source_id = :sourceId AND accessible = 1
+          AND (hidden & 4) = 0
           AND id NOT IN (SELECT media_id FROM trash WHERE system = 1)
         """
     )
@@ -128,7 +148,8 @@ interface MediaDao {
     @Query(
         """
         SELECT id, uri, mime_type FROM media
-        WHERE exif_pending = 1 AND accessible = 1 AND id > :afterId ORDER BY id LIMIT :limit
+        WHERE exif_pending = 1 AND accessible = 1 AND hidden = 0 AND id > :afterId
+        ORDER BY id LIMIT :limit
         """
     )
     suspend fun exifCandidates(afterId: Long, limit: Int): List<ExifCandidate>
@@ -177,7 +198,8 @@ interface MediaDao {
     )
     suspend fun folderlessPage(afterId: Long, limit: Int): List<FolderlessRow>
 
-    @Query("UPDATE media SET folder_id = :folderId, hidden = :hidden WHERE id = :id")
+    /** Folder/exclusion bits are replaced; the Locked bit is never cleared by a folder pass. */
+    @Query("UPDATE media SET folder_id = :folderId, hidden = (hidden & 4) | :hidden WHERE id = :id")
     suspend fun assignFolder(id: Long, folderId: Long, hidden: Int)
 
     @Query("UPDATE media SET hidden = hidden | :bit WHERE id IN (:ids) AND (hidden & :bit) = 0")

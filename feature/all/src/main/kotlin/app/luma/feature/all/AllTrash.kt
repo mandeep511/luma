@@ -101,6 +101,18 @@ internal sealed interface AllMessage {
     /** The system consent dialog was declined: nothing changed. */
     data object ConsentDeclined : AllMessage
 
+    data class MovedToLocked(
+        val count: Int,
+        val skippedVideos: Int,
+        val undo: UndoToken?,
+    ) : AllMessage
+
+    data class MovedOut(val count: Int) : AllMessage
+
+    data class DeletedFromLocked(val count: Int) : AllMessage
+
+    data object VideosNotMoved : AllMessage
+
     data class Failed(val error: LumaError) : AllMessage
 }
 
@@ -131,6 +143,20 @@ internal fun AllMessage.render(res: Resources): RenderedMessage =
             )
         AllMessage.ConsentDeclined ->
             RenderedMessage(res.getString(R.string.all_msg_consent_declined), null)
+        is AllMessage.MovedToLocked ->
+            RenderedMessage(
+                res.plural(R.plurals.all_locked_msg_moved_in, count),
+                if (undo != null) res.getString(R.string.all_undo) else null,
+            )
+        is AllMessage.MovedOut ->
+            RenderedMessage(
+                res.plural(R.plurals.all_locked_msg_moved_out, count),
+                null,
+            )
+        is AllMessage.DeletedFromLocked ->
+            RenderedMessage(res.plural(R.plurals.all_locked_msg_deleted, count), null)
+        AllMessage.VideosNotMoved ->
+            RenderedMessage(res.getString(R.string.all_locked_video_skipped), null)
         is AllMessage.Failed ->
             RenderedMessage(res.getString(error.messageRes()), null, LumaSnackbarTone.Error)
     }

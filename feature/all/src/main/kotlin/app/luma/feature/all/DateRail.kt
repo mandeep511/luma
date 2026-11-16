@@ -154,31 +154,35 @@ internal fun DateRail(
             onBubbleClick = onOpenDatePicker,
             monthLabel = monthLabel,
             ticks = ticks,
-            modifier =
-                Modifier.fillMaxSize().semantics {
-                    contentDescription = monthYear
-                    customActions =
-                        listOf(
-                            CustomAccessibilityAction("Choose a date") {
-                                currentPicker()
-                                true
-                            },
-                            CustomAccessibilityAction("Previous month") {
-                                stepMonth(layout, grid, +1)
-                                true
-                            },
-                            CustomAccessibilityAction("Next month") {
-                                stepMonth(layout, grid, -1)
-                                true
-                            },
-                        )
-                },
+            // The drawing layer is full-screen by design; it carries no semantics, so TalkBack
+            // focus never becomes a grid-sized control.
+            modifier = Modifier.fillMaxSize(),
         )
         if (interactive) {
             Box(
                 Modifier.align(Alignment.TopEnd)
                     .width(scrub.railHitWidth)
                     .fillMaxHeight()
+                    // The 48dp strip is the accessible control; its semantics no longer cover the
+                    // photo grid. Actions match the scrub, picker and month steps.
+                    .semantics {
+                        contentDescription = monthYear
+                        customActions =
+                            listOf(
+                                CustomAccessibilityAction("Choose a date") {
+                                    currentPicker()
+                                    true
+                                },
+                                CustomAccessibilityAction("Previous month") {
+                                    stepMonth(layout, grid, +1)
+                                    true
+                                },
+                                CustomAccessibilityAction("Next month") {
+                                    stepMonth(layout, grid, -1)
+                                    true
+                                },
+                            )
+                    }
                     .pointerInput(layout, attraction, motion) {
                         val thumbHalf = scrub.thumbHeight.toPx() / 2f
                         val tracker = VelocityTracker()

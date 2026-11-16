@@ -67,6 +67,7 @@ object ViewerOriginSerializer : KSerializer<ViewerOrigin> {
                 is ViewerOrigin.Collection -> Wire("collection", value.id, value.sort.ordinal)
                 is ViewerOrigin.Person -> Wire("person", value.id)
                 ViewerOrigin.Documents -> Wire("documents")
+                is ViewerOrigin.Locked -> Wire("locked", sort = value.sort.ordinal)
                 is ViewerOrigin.Search -> Wire("search", search = value.query.toWire())
                 ViewerOrigin.Single -> Wire("single")
             }
@@ -84,6 +85,7 @@ object ViewerOriginSerializer : KSerializer<ViewerOrigin> {
             "collection" -> ViewerOrigin.Collection(wire.id, sort)
             "person" -> ViewerOrigin.Person(wire.id)
             "documents" -> ViewerOrigin.Documents
+            "locked" -> ViewerOrigin.Locked(sort)
             "search" ->
                 ViewerOrigin.Search(
                     wire.search?.toQuery()

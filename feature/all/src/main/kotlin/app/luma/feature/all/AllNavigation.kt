@@ -1,9 +1,12 @@
 package app.luma.feature.all
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.WindowManager
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,8 +15,10 @@ import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -48,15 +54,19 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.data.TimelineAnchor
+import app.luma.core.data.api.ShareFacts
 import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
@@ -65,11 +75,16 @@ import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDialog
+import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
+import app.luma.designsystem.component.LumaSearchField
+import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.component.LumaRootScaffold
 import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.rememberLumaRootInsets
@@ -86,6 +101,12 @@ import kotlinx.serialization.Serializable
 
 /** Navigation 3 key: the root All surface. */
 @Serializable data object AllRoute : NavKey
+
+/**
+ * The Locked folder. A child task, not a fourth root: it replaces root chrome, has its own door,
+ * and reuses the All screen with [GridSurface.Locked].
+ */
+@Serializable data object LockedRoute : NavKey
 
 /** Resource id used by Macrobenchmark / Baseline Profile journeys. Keep in sync with :benchmark. */
 const val ALL_GRID_TEST_TAG: String = "all_grid"
@@ -157,17 +178,59 @@ fun AllScreen(
         null,
     /** The Memories line in the scrolling header; `:app` supplies it only on the root All task. */
     memoriesLine: (@Composable () -> Unit)? = null,
+    /**
+     * Which media set this screen shows. The same composable, grid, selection, gestures and rail
+     * run both; only the copy and the two scope-specific actions differ.
+     */
+    surface: GridSurface = GridSurface.Library,
+    /** Leaves the Locked route. The door's Cancel/Back uses it; null on the library. */
+    onExitLocked: (() -> Unit)? = null,
+    /** Opens the Locked folder. Library only; null inside Locked. */
+    onOpenLocked: (() -> Unit)? = null,
+    /** Reports a sort change so the host can open the viewer in the same order. */
+    onSortChanged: ((MediaSort) -> Unit)? = null,
 ) {
     val vm = viewModel
-    val window = vm.window
+    val window = vm.windowFor(surface)
     val grid = rememberLazyGridState()
     val snackbar = remember { LumaSnackbarHostState() }
     CollectAllMessages(vm.messages, snackbar, vm::undo)
     AllConsentEffect(vm.consentRequests, vm::onConsentResult)
+    AllConsentEffect(vm.vaultConsentRequests, vm::onVaultConsentResult)
     var columns by rememberSaveable { mutableIntStateOf(DEFAULT_COLUMNS) }
     val memory =
         rememberSaveable(saver = ScreenMemory.saver(grid, window, { vm.sort })) { ScreenMemory() }
-    LaunchedEffect(vm) { vm.onScreenStart(memory.sort, memory.anchor) }
+    LaunchedEffect(vm, surface) { vm.onScreenStart(surface, memory.sort, memory.anchor) }
+
+    // The door closes on process death by construction (the session is in memory) and here for
+    // backgrounding or leaving the route. FLAG_SECURE covers the recents snapshot while inside.
+    var lockedOpen by remember { mutableStateOf(false) }
+    if (surface == GridSurface.Locked) {
+        val activity = LocalContext.current.findActivity()
+        val lifecycle = LocalLifecycleOwner.current
+        DisposableEffect(activity, lifecycle) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            val observer =
+                LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_STOP) {
+                        lockedOpen = false
+                        vm.lockVault()
+                    }
+                }
+            lifecycle.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.lifecycle.removeObserver(observer)
+                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                vm.lockVault()
+            }
+        }
+    } else {
+        // Entering the library never inherits a previous screen's secure flag.
+        val activity = LocalContext.current.findActivity()
+        DisposableEffect(activity) {
+            onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        }
+    }
     // The viewer's close hand-off: one scroll, while its fade still covers the grid, so the grid is
     // already on the last-read photo when it becomes visible. Never per swipe. The row lands below
     // the status bar with a reveal margin, not flush against it. The same offset is used by the
@@ -224,8 +287,17 @@ fun AllScreen(
     }
 
     val status by vm.status.collectAsStateWithLifecycle()
+    val vaultCount by vm.vaultCount.collectAsState()
     val layout = window.layout
     SideEffect { selection.total = layout.mediaCount }
+
+    // Locked search is a filename filter over the locked set, not the library search surface.
+    var lockedQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(lockedQuery) {
+        if (surface != GridSurface.Locked) return@LaunchedEffect
+        delay(160)
+        vm.setVaultQuery(lockedQuery)
+    }
 
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -294,6 +366,7 @@ fun AllScreen(
                 videoLabel = videoLabel,
                 // Consume a held press so releasing it cannot accidentally choose a photo.
                 onLongClick = if (picker != null) ({}) else null,
+                secure = surface == GridSurface.Locked,
                 onExpand =
                     if (picker == null) {
                         { item ->
@@ -314,6 +387,9 @@ fun AllScreen(
     // A confirmation is transient and pinned to the exact ids it described when it opened: process
     // recreation keeps the selection, not a dialog the user had not confirmed.
     var pendingTrash by remember { mutableStateOf<PendingTrash?>(null) }
+    var pendingLockedDelete by remember { mutableStateOf<LongArray?>(null) }
+    var pendingLockedMoveOut by remember { mutableStateOf<LongArray?>(null) }
+    var shareRequest by remember { mutableStateOf<ShareRequest?>(null) }
     var returnTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     BackHandler(enabled = selection.active && picker == null) { selection.clear() }
@@ -380,14 +456,22 @@ fun AllScreen(
         }
 
     val mode by
-        remember(vm) {
+        remember(vm, surface) {
             derivedStateOf {
-                when {
-                    !vm.ready -> ContentMode.Loading
-                    window.layout.mediaCount > 0 -> ContentMode.Grid
-                    status.access == MediaAccessLevel.None -> ContentMode.Permission
-                    status.syncing || !status.discoveryComplete -> ContentMode.Discovering
-                    else -> ContentMode.Empty
+                if (surface == GridSurface.Locked) {
+                    when {
+                        !vm.ready -> ContentMode.Loading
+                        window.layout.mediaCount > 0 -> ContentMode.Grid
+                        else -> ContentMode.Empty
+                    }
+                } else {
+                    when {
+                        !vm.ready -> ContentMode.Loading
+                        window.layout.mediaCount > 0 -> ContentMode.Grid
+                        status.access == MediaAccessLevel.None -> ContentMode.Permission
+                        status.syncing || !status.discoveryComplete -> ContentMode.Discovering
+                        else -> ContentMode.Empty
+                    }
                 }
             }
         }
@@ -406,9 +490,12 @@ fun AllScreen(
     LumaRootScaffold(
         modifier = modifier,
         dock = dock,
-        dockVisible = picker == null && !selection.active,
+        dockVisible = surface == GridSurface.Library && picker == null && !selection.active,
         snackbar = snackbar,
-        swipe = paging?.swipe(pagingEnabled, grid.isScrollInProgress),
+        swipe =
+            if (surface == GridSurface.Library)
+                paging?.swipe(pagingEnabled, grid.isScrollInProgress)
+            else null,
         overlays = {
             ViewOptionsSheet(
                 visible = showViewOptions,
@@ -419,7 +506,10 @@ fun AllScreen(
                     columns = next
                     grid.requestScrollToItem(anchorIndex)
                 },
-                onSort = vm::selectSort,
+                onSort = { next ->
+                    vm.selectSort(next)
+                    onSortChanged?.invoke(next)
+                },
                 onDismiss = { showViewOptions = false },
                 debugTools = debugTools,
                 onMoreSettings =
@@ -430,13 +520,21 @@ fun AllScreen(
                         }
                     },
                 onOpenRecentlyDeleted =
-                    onOpenRecentlyDeleted?.let { navigate ->
+                    onOpenRecentlyDeleted?.takeIf { surface == GridSurface.Library }?.let { navigate ->
                         {
                             showViewOptions = false
                             navigate()
                         }
                     },
                 recentlyDeletedCount = vm.trashCount,
+                onOpenLocked =
+                    onOpenLocked?.takeIf { surface == GridSurface.Library }?.let { navigate ->
+                        {
+                            showViewOptions = false
+                            navigate()
+                        }
+                    },
+                lockedCount = vm.vaultCount,
             )
             DatePickerSheet(
                 visible = showDatePicker,
@@ -457,13 +555,25 @@ fun AllScreen(
             }
         },
     ) { rootInsets ->
+        if (surface == GridSurface.Locked && !lockedOpen) {
+            VaultDoor(
+                count = vaultCount,
+                onUnlocked = {
+                    lockedOpen = true
+                    vm.onVaultUnlocked()
+                },
+                onExit = { onExitLocked?.invoke() },
+            )
+            return@LumaRootScaffold
+        }
         val contentPadding = remember(rootInsets) { rootInsets.contentPadding(OUTER_INSET) }
         val hostPanel = accessPanel
         // A None grant takes precedence over stale catalog rows: revocation while running must
         // show the recovery panel, not photos the app can no longer read. Partial only takes over
         // when nothing is selected (PartialNone); partial-with-photos keeps the grid.
         val showHostPanel =
-            vm.ready &&
+            surface == GridSurface.Library &&
+                vm.ready &&
                 hostPanel != null &&
                 when (status.access) {
                     MediaAccessLevel.None -> true
@@ -517,6 +627,13 @@ fun AllScreen(
                                     onClose = picker.onCancel,
                                     closeContentDescription =
                                         stringResource(R.string.all_cancel_selection),
+                                )
+                            } else if (surface == GridSurface.Locked && !selection.active) {
+                                LockedTopBar(
+                                    count = vaultCount,
+                                    query = lockedQuery,
+                                    onQuery = { lockedQuery = it },
+                                    onExit = { onExitLocked?.invoke() },
                                 )
                             } else if (selection.active) {
                                 LumaSelectionTopBar(
@@ -598,7 +715,14 @@ fun AllScreen(
                                     // shift; the
                                     // chrome above already consumes the bar's space.
                                     title = {
-                                        if (picker == null && !selection.active) {
+                                        if (surface == GridSurface.Locked) {
+                                            if (mode == ContentMode.Empty) {
+                                                LockedEmpty(
+                                                    searching = lockedQuery.isNotBlank(),
+                                                    onExit = { onExitLocked?.invoke() },
+                                                )
+                                            }
+                                        } else if (picker == null && !selection.active) {
                                             TitleBlock(
                                                 vm = vm,
                                                 layout = layout,
@@ -616,7 +740,14 @@ fun AllScreen(
                                 if (
                                     mode == ContentMode.Grid && picker == null && !selection.active
                                 ) {
-                                    PrefetchEffect(grid, window, pipeline, columns, cellPx)
+                                    PrefetchEffect(
+                                        grid,
+                                        window,
+                                        pipeline,
+                                        columns,
+                                        cellPx,
+                                        secure = surface == GridSurface.Locked,
+                                    )
                                     DateRail(
                                         layout = layout,
                                         grid = grid,
@@ -676,6 +807,7 @@ fun AllScreen(
         } else if (selection.active) {
             SelectionChrome(
                 selection = selection,
+                locked = surface == GridSurface.Locked,
                 // The always-available way into the selection viewer, independent of cell density.
                 // Same contract as the tile's expand affordance: the viewer keeps selection mode
                 // alive whatever happens inside it, so Back lands on a grid still selecting.
@@ -687,11 +819,33 @@ fun AllScreen(
                         }
                     } else null,
                 onShare = {
+                    val ids = selection.explicitIds()
                     scope.launch {
-                        val uris = vm.shareUris(selection.explicitIds())
-                        if (uris.isNotEmpty()) context.share(uris)
+                        if (ids.isEmpty()) return@launch
+                        shareRequest =
+                            ShareRequest(
+                                ids = ids,
+                                facts = vm.shareFacts(ids),
+                                locked = surface == GridSurface.Locked,
+                            )
                     }
                 },
+                onMoveToLocked =
+                    if (surface == GridSurface.Library) {
+                        {
+                            val ids = selection.explicitIds()
+                            selection.clear()
+                            vm.moveToLocked(ids)
+                        }
+                    } else null,
+                onMoveOut =
+                    if (surface == GridSurface.Locked) {
+                        { pendingLockedMoveOut = selection.explicitIds() }
+                    } else null,
+                onDelete =
+                    if (surface == GridSurface.Locked) {
+                        { pendingLockedDelete = selection.explicitIds() }
+                    } else null,
                 // Pin both the ids and the layout the count came from, so a catalog change behind
                 // the dialog can never widen a select-all.
                 onTrash = { pendingTrash = PendingTrash(selection.snapshot(), layout) },
@@ -726,6 +880,78 @@ fun AllScreen(
                 )
             }
         }
+
+        pendingLockedDelete?.let { ids ->
+            if (ids.isEmpty()) {
+                SideEffect { pendingLockedDelete = null }
+            } else {
+                val numbers = remember { NumberFormat.getIntegerInstance() }
+                LumaDialog(
+                    title =
+                        pluralStringResource(
+                            R.plurals.all_locked_delete_title,
+                            ids.size,
+                            numbers.format(ids.size),
+                        ),
+                    body = stringResource(R.string.all_locked_delete_body),
+                    confirmLabel = stringResource(R.string.all_locked_delete_confirm),
+                    dismissLabel = stringResource(R.string.all_cancel),
+                    icon = LumaIcons.Trash,
+                    onConfirm = {
+                        pendingLockedDelete = null
+                        vm.deleteFromLocked(ids)
+                        selection.clear()
+                    },
+                    onDismissRequest = { pendingLockedDelete = null },
+                )
+            }
+        }
+
+        pendingLockedMoveOut?.let { ids ->
+            if (ids.isEmpty()) {
+                SideEffect { pendingLockedMoveOut = null }
+            } else {
+                val numbers = remember { NumberFormat.getIntegerInstance() }
+                LumaDialog(
+                    title =
+                        pluralStringResource(
+                            R.plurals.all_locked_move_out_title,
+                            ids.size,
+                            numbers.format(ids.size),
+                        ),
+                    body = stringResource(R.string.all_locked_move_out_body),
+                    confirmLabel = stringResource(R.string.all_locked_move_out_confirm),
+                    dismissLabel = stringResource(R.string.all_cancel),
+                    icon = LumaIcons.FolderFilled,
+                    onConfirm = {
+                        pendingLockedMoveOut = null
+                        vm.moveOutOfLocked(ids)
+                        selection.clear()
+                    },
+                    onDismissRequest = { pendingLockedMoveOut = null },
+                )
+            }
+        }
+
+        shareRequest?.let { request ->
+            ShareReceiptSheet(
+                visible = true,
+                facts = request.facts,
+                locked = request.locked,
+                onConfirm = {
+                    shareRequest = null
+                    scope.launch {
+                        if (request.locked) {
+                            context.shareFiles(vm.prepareLockedShare(request.ids))
+                        } else {
+                            val uris = vm.shareUris(request.ids)
+                            if (uris.isNotEmpty()) context.share(uris)
+                        }
+                    }
+                },
+                onDismiss = { shareRequest = null },
+            )
+        }
     }
 }
 
@@ -753,6 +979,13 @@ private fun BoxScope.PickerChrome(picker: AllPhotoPicker, selection: SelectionSt
 
 /** The exact selection and timeline snapshot the Trash dialog described when it opened. */
 private class PendingTrash(val selection: SelectionSnapshot, val layout: TimelineLayout)
+
+/** The pre-chooser receipt: what would leave, and whether it leaves Locked's protection. */
+private class ShareRequest(
+    val ids: LongArray,
+    val facts: ShareFacts,
+    val locked: Boolean,
+)
 
 private enum class ContentMode {
     Loading,
@@ -792,19 +1025,111 @@ private fun TitleBlock(
     }
 }
 
+/**
+ * The Locked header, always above the grid (a search field that scrolls away would make the
+ * in-folder search undiscoverable). Back is the door out; the count is the catalog's own.
+ */
+@Composable
+private fun LockedTopBar(
+    count: Int,
+    query: String,
+    onQuery: (String) -> Unit,
+    onExit: () -> Unit,
+) {
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxWidth().statusBarsPadding()
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LumaIconButton(
+                icon = LumaIcons.ArrowBack,
+                contentDescription = stringResource(R.string.all_cancel),
+                onClick = onExit,
+            )
+            LumaText(
+                stringResource(R.string.all_locked),
+                style = LumaTheme.typography.display,
+                modifier = Modifier.weight(1f),
+            )
+            LumaText(
+                if (count > 0)
+                    pluralStringResource(
+                        R.plurals.all_locked_count,
+                        count,
+                        numbers.format(count),
+                    )
+                else stringResource(R.string.all_locked_empty_title),
+                style = LumaTheme.typography.caption,
+                color = LumaTheme.colors.contentSecondary,
+            )
+        }
+        LumaSearchField(
+            value = query,
+            onValueChange = onQuery,
+            placeholder = stringResource(R.string.all_locked_search),
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Empty Locked is not "no photos": it teaches the one move that fills it. */
+@Composable
+private fun LockedEmpty(searching: Boolean, onExit: () -> Unit) {
+    LumaStatePanel(
+        kind = app.luma.designsystem.component.LumaStateKind.Empty,
+        title =
+            stringResource(
+                if (searching) R.string.all_locked_search_empty
+                else R.string.all_locked_empty_title
+            ),
+        body =
+            if (searching) null else stringResource(R.string.all_locked_empty_body),
+        material = app.luma.designsystem.component.LumaStateMaterial.None,
+        modifier = Modifier.fillMaxWidth(),
+        action =
+            if (searching) null
+            else {
+                {
+                    LumaButton(
+                        text = stringResource(R.string.all_locked_choose),
+                        onClick = onExit,
+                        style = LumaButtonStyle.Secondary,
+                    )
+                }
+            },
+    )
+}
+
+private fun android.content.Context.findActivity(): Activity? {
+    var current: android.content.Context? = this
+    while (current is android.content.ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
+}
+
 /** Selection count (its own leaf: the count changes, nothing else recomposes) and actions. */
 @Composable
 private fun BoxScope.SelectionChrome(
     selection: SelectionState,
+    locked: Boolean,
     onOpen: ((Long) -> Unit)?,
     onShare: () -> Unit,
+    onMoveToLocked: (() -> Unit)?,
+    onMoveOut: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
     onTrash: () -> Unit,
     trashEnabled: () -> Boolean,
 ) {
     val canAct = selection.count > 0
     // Exactly one explicitly selected photo: the bar offers a full-size Open next to Share and
-    // Trash. This is the path that works in every density; the tile affordance is only a bonus in
-    // cells large enough to carry a second target. Null on picker tasks (no viewer).
+    // the scope action. This is the path that works in every density; the tile affordance is only
+    // a bonus in cells large enough to carry a second target. Null on picker tasks (no viewer).
     val openId = if (canAct) onOpen?.let { selection.onlySelected() } else null
     LumaActionBar(
         modifier =
@@ -815,9 +1140,8 @@ private fun BoxScope.SelectionChrome(
                 icon = LumaIcons.FitScreen,
                 label = stringResource(R.string.all_open),
                 onClick = { onOpen(openId) },
-                // Equal shares keep three actions (Open / Share / Trash) inside a 360dp bar at
-                // font scale 2.0; labels ellipsize rather than clip, and the 64dp min height
-                // keeps every target above 48dp.
+                // Equal shares keep the bar inside a 360dp screen at font scale 2.0; labels
+                // ellipsize rather than clip, and the 64dp min height keeps every target >48dp.
                 modifier = Modifier.weight(1f),
             )
         }
@@ -828,13 +1152,41 @@ private fun BoxScope.SelectionChrome(
             enabled = canAct && !selection.allSelected,
             modifier = Modifier.weight(1f),
         )
-        LumaToolbarAction(
-            icon = LumaIcons.Trash,
-            label = stringResource(R.string.all_trash),
-            onClick = onTrash,
-            enabled = canAct && trashEnabled(),
-            modifier = Modifier.weight(1f),
-        )
+        if (locked) {
+            LumaToolbarAction(
+                icon = LumaIcons.FolderFilled,
+                label = stringResource(R.string.all_locked_move_out),
+                onClick = { onMoveOut?.invoke() },
+                enabled = canAct,
+                modifier = Modifier.weight(1f),
+            )
+            // Destructive, so it is one step behind a bar action and away from the resting thumb
+            // until the confirm names the consequence.
+            LumaToolbarAction(
+                icon = LumaIcons.Trash,
+                label = stringResource(R.string.all_locked_delete),
+                onClick = { onDelete?.invoke() },
+                enabled = canAct && !selection.allSelected,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            onMoveToLocked?.let { move ->
+                LumaToolbarAction(
+                    icon = LumaIcons.Lock,
+                    label = stringResource(R.string.all_locked_move),
+                    onClick = move,
+                    enabled = canAct && !selection.allSelected,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            LumaToolbarAction(
+                icon = LumaIcons.Trash,
+                label = stringResource(R.string.all_trash),
+                onClick = onTrash,
+                enabled = canAct && trashEnabled(),
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -880,6 +1232,23 @@ private fun ReturnPill(
         onClick = { onReturn(target) },
         modifier = modifier,
     )
+}
+
+/** Private share copies become one-shot readable FileProvider URIs. */
+private fun android.content.Context.shareFiles(paths: List<String>) {
+    val uris =
+        paths.mapNotNull { path ->
+            runCatching {
+                    androidx.core.content.FileProvider.getUriForFile(
+                        this,
+                        "$packageName.reference",
+                        java.io.File(path),
+                    )
+                        .toString()
+                }
+                .getOrNull()
+        }
+    if (uris.isNotEmpty()) share(uris)
 }
 
 private fun android.content.Context.share(uris: List<String>) {

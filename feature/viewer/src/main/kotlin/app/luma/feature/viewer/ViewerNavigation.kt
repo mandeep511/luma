@@ -163,6 +163,23 @@ fun ViewerScreen(
                     selection = selection,
                     cutout = viewModel.cutouts,
                     collections = viewModel.collections,
+                    lockAction =
+                        app.luma.feature.viewer.ViewerLockAction(
+                            label =
+                                if (origin is app.luma.core.model.ViewerOrigin.Locked)
+                                    androidx.compose.ui.res.stringResource(
+                                        R.string.viewer_move_out_locked
+                                    )
+                                else
+                                    androidx.compose.ui.res.stringResource(
+                                        R.string.viewer_move_to_locked
+                                    ),
+                            perform = { id ->
+                                if (origin is app.luma.core.model.ViewerOrigin.Locked)
+                                    viewModel.moveOutOfLocked(id)
+                                else viewModel.moveToLocked(id)
+                            },
+                        ),
                 )
         }
     }
@@ -209,5 +226,8 @@ internal fun noticeText(res: Resources, n: ViewerNotice): String {
         NoticeKind.NeedsConsent -> res.getString(R.string.viewer_notice_needs_consent)
         NoticeKind.NeedsModel -> res.getString(R.string.viewer_notice_needs_model)
         NoticeKind.Failed -> res.getString(R.string.viewer_notice_failed)
+        NoticeKind.MovedToLocked -> res.getString(R.string.viewer_notice_moved_to_locked)
+        NoticeKind.MovedOutOfLocked -> res.getString(R.string.viewer_notice_moved_out_locked)
+        NoticeKind.VaultNeedsConsent -> res.getString(R.string.viewer_notice_locked_needs_consent)
     }
 }

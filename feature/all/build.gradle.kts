@@ -22,6 +22,9 @@ tasks.withType<Test>().configureEach {
 dependencies {
     // Permission request launcher and BackHandler.
     implementation(libs.androidx.activity.compose)
+    // The Locked door: BiometricPrompt with the device-credential fallback.
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment)
 
     // Screen tests drive the real catalog (in-memory Room on the bundled SQLite JVM driver) with
     // the synthetic library.

@@ -137,6 +137,8 @@ class FakePipeline : ThumbnailPipeline {
     override fun setInteracting(active: Boolean) = Unit
 
     override fun onTrimMemory(level: Int) = Unit
+
+    override fun purgeSecure() = Unit
 }
 
 fun hit(id: Long, score: Float = 1f): SearchHit =

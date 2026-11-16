@@ -68,4 +68,77 @@
     <string name="all_pick_photo">Choose a photo</string>
     <string name="all_use_photos">Use photos</string>
     <string name="all_more_settings">More in Settings</string>
+
+    <plurals name="all_share_receipt_title">
+        <item quantity="one">Share %s photo?</item>
+        <item quantity="other">Share %s photos?</item>
+    </plurals>
+    <plurals name="all_share_receipt_count">
+        <item quantity="one">%s photo</item>
+        <item quantity="other">%s photos</item>
+    </plurals>
+    <plurals name="all_share_receipt_location">
+        <item quantity="one">%s with a location</item>
+        <item quantity="other">%s with a location</item>
+    </plurals>
+    <plurals name="all_share_receipt_location_unknown">
+        <item quantity="one">Location not checked for %s photo</item>
+        <item quantity="other">Location not checked for %s photos</item>
+    </plurals>
+    <string name="all_share_receipt_library_note">The originals stay in your library.</string>
+    <string name="all_share_receipt_locked_note">Sharing makes a copy outside Locked. The originals stay in Locked until you move or delete them.</string>
+    <string name="all_share_receipt_confirm">Share originals</string>
+
+    <string name="all_locked">Locked</string>
+    <string name="all_locked_move">Move to Locked</string>
+    <string name="all_locked_move_short">Locked</string>
+    <string name="all_locked_move_out">Move out of Locked</string>
+    <string name="all_locked_delete">Delete from Locked</string>
+    <plurals name="all_locked_count">
+        <item quantity="one">%s photo</item>
+        <item quantity="other">%s photos</item>
+    </plurals>
+    <string name="all_locked_locks_when_you_leave">Locks when you leave</string>
+    <string name="all_locked_door_body">Photos here stay out of your library, search and other apps\' pickers.</string>
+    <string name="all_locked_unlock">Unlock</string>
+    <string name="all_locked_unlock_credential">Unlock with your screen lock</string>
+    <string name="all_locked_no_lock">Locked needs a screen lock</string>
+    <string name="all_locked_no_lock_body">Set a PIN, pattern or password in Android settings. Until then, Locked cannot be opened.</string>
+    <string name="all_locked_open_security">Open security settings</string>
+    <string name="all_locked_cancelled_body">Nothing was unlocked.</string>
+    <string name="all_locked_lockout">Too many attempts. Unlock with your screen lock.</string>
+    <string name="all_locked_lockout_permanent">Biometrics are locked. Use your screen lock, or reset them in Settings.</string>
+    <string name="all_locked_error_body">Couldn\'t check just now. Try again.</string>
+    <string name="all_locked_empty_title">Nothing here yet</string>
+    <string name="all_locked_empty_body">Select photos in your library, then choose Move to Locked.</string>
+    <string name="all_locked_choose">Choose photos</string>
+    <string name="all_locked_search">Search locked photos by name</string>
+    <string name="all_locked_search_empty">No locked photo has that name.</string>
+    <string name="all_locked_sheet_description">Locked is separate from any app lock. Your screen lock is the only key.</string>
+    <plurals name="all_locked_msg_moved_in">
+        <item quantity="one">Moved %s photo to Locked</item>
+        <item quantity="other">Moved %s photos to Locked</item>
+    </plurals>
+    <plurals name="all_locked_msg_moved_out">
+        <item quantity="one">Moved %s photo out of Locked</item>
+        <item quantity="other">Moved %s photos out of Locked</item>
+    </plurals>
+    <string name="all_locked_msg_nothing_moved">Nothing was moved.</string>
+    <plurals name="all_locked_msg_deleted">
+        <item quantity="one">Deleted %s photo from Locked</item>
+        <item quantity="other">Deleted %s photos from Locked</item>
+    </plurals>
+    <string name="all_locked_video_skipped">Videos can\'t be moved to Locked yet.</string>
+    <plurals name="all_locked_delete_title">
+        <item quantity="one">Delete %s photo from Locked?</item>
+        <item quantity="other">Delete %s photos from Locked?</item>
+    </plurals>
+    <string name="all_locked_delete_body">This removes the private copy for good. It cannot be undone.</string>
+    <string name="all_locked_delete_confirm">Delete</string>
+    <plurals name="all_locked_move_out_title">
+        <item quantity="one">Move %s photo out of Locked?</item>
+        <item quantity="other">Move %s photos out of Locked?</item>
+    </plurals>
+    <string name="all_locked_move_out_body">The photo returns to your library and is no longer protected by Locked.</string>
+    <string name="all_locked_move_out_confirm">Move out</string>
 </resources>

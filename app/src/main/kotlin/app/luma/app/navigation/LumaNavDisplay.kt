@@ -72,6 +72,8 @@ import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.all.AllFirstGrid
 import app.luma.feature.all.AllPhotoPicker
 import app.luma.feature.all.AllRoute
+import app.luma.feature.all.GridSurface
+import app.luma.feature.all.LockedRoute
 import app.luma.feature.all.AllScreen
 import app.luma.feature.all.SelectionState
 import app.luma.feature.all.ViewerReturnRequest
@@ -252,6 +254,7 @@ internal data class RootReselect(val index: Int, val token: Long)
 internal fun List<NavKey>.viewerOrigin(): ViewerOrigin =
     when (val entry = lastOrNull()) {
         is AllRoute -> ViewerOrigin.All()
+        LockedRoute -> ViewerOrigin.Locked()
         is FolderDetailRoute -> ViewerOrigin.Folder(entry.folderId)
         is CollectionRoute -> ViewerOrigin.Collection(entry.collectionId)
         is PersonRoute -> ViewerOrigin.Person(entry.personId)
@@ -287,6 +290,20 @@ fun LumaNavDisplay(
     onMemoriesLinkConsumed: () -> Unit = {},
 ) {
     val backStack = rememberNavBackStack(AllRoute)
+    // The door closes on ON_STOP; a viewer over Locked must not survive that lock on return.
+    val appContext = LocalContext.current.applicationContext as LumaApplication
+    androidx.lifecycle.compose.LifecycleEventEffect(
+        androidx.lifecycle.Lifecycle.Event.ON_START
+    ) {
+        val top = backStack.lastOrNull()
+        if (
+            !appContext.graph.vaultSession.isUnlocked &&
+                top is ViewerRoute &&
+                top.origin is app.luma.core.model.ViewerOrigin.Locked
+        ) {
+            backStack.removeLastOrNull()
+        }
+    }
     LaunchedEffect(destination) {
         when {
             destination == IndexScheduler.DESTINATION_INDEXING -> {
@@ -457,6 +474,44 @@ fun LumaNavDisplay(
             )
         }
     val scope = rememberCoroutineScope()
+    // Folders' batch bar has its own selection model; the move itself still goes through the one
+    // VaultRepository and reports a delete-consent dialog here. All and Locked own their snackbar.
+    val vaultRepo = (context.applicationContext as LumaApplication).graph.vaultRepository
+    var vaultTicket by remember { mutableStateOf<Long?>(null) }
+    val vaultConsentLauncher =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+        ) { result ->
+            val ticket = vaultTicket
+            vaultTicket = null
+            if (ticket != null) {
+                scope.launch {
+                    vaultRepo.onMoveConsent(
+                        ticket,
+                        result.resultCode == android.app.Activity.RESULT_OK,
+                    )
+                }
+            }
+        }
+    val moveToLocked: (LongArray) -> Unit =
+        remember(scope, vaultRepo, vaultConsentLauncher) {
+            { ids ->
+                scope.launch {
+                    when (val attempt = vaultRepo.moveIn(ids.map(::MediaId))) {
+                        is app.luma.core.data.api.WriteAttempt.NeedsConsent -> {
+                            vaultTicket = attempt.ticket
+                            vaultConsentLauncher.launch(
+                                androidx.activity.result.IntentSenderRequest.Builder(
+                                        attempt.intentSender
+                                    )
+                                    .build()
+                            )
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
     // The viewer's pixel lane, for the tap-time warm-up. It needs only the tile's identity and
     // URI (no catalog read), and the warm decode is bounded by the viewer's own preview cap.
     val viewerImages = (context.applicationContext as LumaApplication).graph.viewerImages
@@ -591,6 +646,7 @@ fun LumaNavDisplay(
                                             AccessPanelHost(kind, recovery)
                                         }
                                     },
+                                    onOpenLocked = { backStack.add(LockedRoute) },
                                     memoriesLine = {
                                         AllMemoriesLine(
                                             onOpen = { id ->
@@ -598,6 +654,52 @@ fun LumaNavDisplay(
                                             }
                                         )
                                     },
+                                )
+                            }
+                        }
+                        entry<LockedRoute> {
+                            // The same All screen, one surface flag. The viewer origin is Locked,
+                            // so a swipe can never cross into the library.
+                            var lockedSort by rememberSaveable {
+                                mutableStateOf(app.luma.core.model.MediaSort.Taken)
+                            }
+                            Box(Modifier.fillMaxSize()) {
+                                AllScreen(
+                                    surface = GridSurface.Locked,
+                                    onExitLocked = back,
+                                    onOpenMedia = { id ->
+                                        backStack.add(
+                                            ViewerRoute(
+                                                id.value,
+                                                origin = ViewerOrigin.Locked(lockedSort),
+                                            )
+                                        )
+                                    },
+                                    onOpenMediaWithSort = { id, sort ->
+                                        lockedSort = sort
+                                        backStack.add(
+                                            ViewerRoute(
+                                                id.value,
+                                                origin = ViewerOrigin.Locked(sort),
+                                            )
+                                        )
+                                    },
+                                    onOpenMediaInSelection = { id ->
+                                        backStack.add(
+                                            ViewerRoute(
+                                                id.value,
+                                                origin = ViewerOrigin.Locked(lockedSort),
+                                                selecting = true,
+                                            )
+                                        )
+                                    },
+                                    onSortChanged = { lockedSort = it },
+                                    selection = selection,
+                                    viewerReturn = viewerReturn,
+                                    onViewerReturnHandled = { viewerReturn = null },
+                                    onPrefetch = prefetch,
+                                    onFirstGrid = receiveFirstGrid,
+                                    firstGridGhost = ghost,
                                 )
                             }
                         }
@@ -657,6 +759,7 @@ fun LumaNavDisplay(
                                     )
                                 },
                                 onOpenSources = { backStack.add(SourcesRoute) },
+                                onMoveToLocked = moveToLocked,
                             )
                         }
                         entry<CollectionRoute> {
@@ -796,9 +899,10 @@ fun LumaNavDisplay(
                                         // is at the reveal line or is the opened photo). If it
                                         // fades, the grid is positioned underneath; if it flies,
                                         // moving the grid would invalidate the flight target.
+                                        val previous = backStack.getOrNull(backStack.lastIndex - 1)
                                         val underAll =
                                             backStack.size >= 2 &&
-                                                backStack[backStack.lastIndex - 1] is AllRoute
+                                                (previous is AllRoute || previous is LockedRoute)
                                         if (underAll) {
                                             viewerReturn =
                                                 ViewerReturnRequest(
@@ -819,9 +923,10 @@ fun LumaNavDisplay(
                             // Only All exposes tile rects. Any other entry under the viewer (a
                             // folder, a collection, a search result) gets no target, so the
                             // viewer fades rather than flying to the hidden All grid's tile.
+                            val previous = backStack.getOrNull(backStack.lastIndex - 1)
                             val underAll =
                                 backStack.size >= 2 &&
-                                    backStack[backStack.lastIndex - 1] is AllRoute
+                                    (previous is AllRoute || previous is LockedRoute)
                             val returnTarget =
                                 remember(underAll) {
                                     if (underAll) AllViewerReturnTarget { firstGrid } else null

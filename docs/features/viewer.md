@@ -294,6 +294,16 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   - video mute isn't persisted
 - **Hand-off URLs:** the URLs in `details/DetailsSheets.kt` need product confirmation.
 
+## 8a. Locked action in More (16 November 2026)
+
+The More sheet carries one scope action: **Move to Locked** for a library photo and **Move out of
+Locked** for a Locked photo. It calls `VaultRepository` from `ViewerViewModel`; it is not a second
+share or file path. The action is present for every origin, including `ViewerOrigin.Single`
+(Memories and other single-photo surfaces), so a photo can be put away from wherever it is read.
+A source delete that needs Android's dialog reports `VaultNeedsConsent` and tells the user to
+finish from the grid (only the grid host launches that dialog). See
+[locked-folder.md](locked-folder.md).
+
 ## 9. Tests
 Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with goldens in `src/test/snapshots`; the app route test is in `app/src/test`.
 

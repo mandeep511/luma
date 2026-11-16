@@ -22,6 +22,11 @@ data class ThumbnailKey(
     val revision: Long,
     val rotationDegrees: Int,
     val recipeHash: Long = 0L,
+    /**
+     * Locked-folder content. A secure key uses a separate memory-only LRU and never reads or writes
+     * the normal thumbnail disk cache, so a private preview cannot survive in `cacheDir/thumbs`.
+     */
+    val secure: Boolean = false,
 )
 
 /** Size is the on-screen cell size in pixels, never the camera resolution. */
@@ -77,6 +82,12 @@ interface ThumbnailPipeline {
 
     /** Respond to ComponentCallbacks2 levels: drop prefetch, then shrink memory cache. */
     fun onTrimMemory(level: Int)
+
+    /**
+     * Drops every secure (Locked-folder) bitmap from memory. Called when the vault session locks;
+     * secure entries are never on disk, so this is the whole purge.
+     */
+    fun purgeSecure()
 }
 
 fun interface PrefetchHandle {

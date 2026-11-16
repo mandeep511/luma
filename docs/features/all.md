@@ -181,6 +181,17 @@ Record with `-Proborazzi.test.record=true`; goldens are in `src/test/snapshots/`
 
 **Quarantined (12 November 2026):** `AllScreenTest.firstGridBridgePublishesRealBoundsAndOnlyCachedPixelsWithoutRebindingShell` hangs under Robolectric — 25+ minutes with no assertion failure — and blocked the whole module suite. It is `@Ignore`d with the reason in its KDoc; the grid-bridge contract is still covered by the three passing recomposition/scroll tests above. Re-enable it when the Robolectric/Compose-clock interaction is understood.
 
+## Locked folder (16 November 2026)
+
+The same `AllScreen` also renders `GridSurface.Locked` (`LockedRoute`). It uses a second
+`TimelineWindow` over `VaultTimelineRepository`, the same `TimelineGrid`, `SelectionState`,
+`GridGestures`, `DateRail`, `ViewOptionsSheet` and `ViewerRoute` (`ViewerOrigin.Locked`). The
+surface flag changes copy and the two scope actions only: library selection offers **Move to
+Locked**, Locked selection offers **Move out of Locked** and **Delete**; both share the share
+receipt. The door (`VaultDoor`) owns `BiometricPrompt` + device credential and replaces the grid
+until a real check succeeds. The full contract, invariants, parity matrix, migration and
+UNVERIFIED device list are in [locked-folder.md](locked-folder.md).
+
 ## Catalog photo tasks (11 October 2026)
 
 `AllScreen` accepts optional `AllPhotoPicker`: a single photo returns its real catalog ID immediately; multi-photo tasks require explicit taps and an enabled **Use photos** confirmation. Video taps and held presses never choose a photo or enter root batch actions. The task replaces root title/dock/share/select-all controls with a cancel top bar and, for multiple selection, the confirm action. It reuses the bounded timeline window and thumbnail pipeline rather than loading the library into a result list.
