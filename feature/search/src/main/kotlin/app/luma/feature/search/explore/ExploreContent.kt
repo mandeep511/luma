@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -461,9 +459,7 @@ private fun AddSpaceSheet(
         title = stringResource(R.string.explore_add_space),
     ) {
         val kinds = controller.addable
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             if (kinds.isEmpty()) {
                 LumaText(
                     stringResource(R.string.explore_add_nothing),
@@ -512,12 +508,7 @@ private fun PlacesSheet(controller: ExploreController, onOpenSearch: (() -> Unit
         val formatter = rememberCountFormat()
         val count = shown.count ?: 0
         val openSearch = onOpenSearch
-        Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             LumaText(
                 if (count > 0)
                     pluralStringResource(

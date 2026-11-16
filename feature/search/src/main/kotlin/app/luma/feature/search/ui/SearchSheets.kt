@@ -75,6 +75,8 @@ internal fun FiltersSheet(controller: SearchController) {
         visible = controller.filtersOpen,
         onDismissRequest = { controller.filtersOpen = false },
         title = stringResource(R.string.search_filters_title),
+        // This sheet owns its scroll so Reset and Done stay pinned above the navigation bar.
+        scrollableBody = false,
     ) {
         val scope = controller.scope
         val names = controller.personNames
@@ -285,7 +287,6 @@ internal fun CoverageSheet(
             }
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

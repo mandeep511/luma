@@ -88,7 +88,7 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
   an honest "no tile", never a guess. A half-clipped tile still flies, because the window clips it
   exactly as the grid does.
 - **Trash.** The selection bar's Trash asks first ("Move N items to Trash?") and then calls `AllViewModel.trashSelection(SelectionSnapshot)`. The ViewModel resolves the snapshot against the exact timeline layout: explicit ids directly, or a bounded 1,000-row keyset walk for an inverted select-all. `AllTrashController` calls the existing `TrashRepository`; MediaStore sources raise the system consent dialog through `AllConsentEffect`, everything else completes immediately. Nothing is permanently deleted here — the result carries the repository's `UndoToken`. On success the timeline re-snapshots at the current anchor (so rows leave without a jump) and a snackbar says "N items moved to Trash" with **Undo**; Undo restores the same token and re-snapshots. A declined dialog or a failure never claims success; failures use the same plain-language `LumaError` copy as Folders.
-- **Recently deleted entry.** View options offers "Recently deleted", which pushes `RecentlyDeletedRoute` above the All entry. The back stack keeps All's scroll, sort and anchor, so Back returns to exactly the same place. The screen itself (restore, Delete forever, Empty, 30-day groups, empty state, consent) lives in `:feature:folders`; All does not duplicate it.
+- **Recently deleted entry.** View options offers "Recently deleted" in the places group above the display settings, which pushes `RecentlyDeletedRoute` above the All entry. The back stack keeps All's scroll, sort and anchor, so Back returns to exactly the same place. The screen itself (restore, Delete forever, Empty, 30-day groups, empty state, consent) lives in `:feature:folders`; All does not duplicate it.
 - **Restore.** `ScreenMemory`'s saver computes the anchor at save time. `onScreenStart` lands on it after the first layout. In-process returns use the saveable `LazyGridState`.
 - **Chrome and insets.** `AllScreen` composes `LumaRootScaffold`, which owns the root dock, its clearance and the window insets. The grid pads with `LumaRootInsets.contentPadding(OUTER_INSET)`; the date rail and Return pill use `LumaRootInsets.contentBottom`. The root header is the grid's title item (it scrolls); while selecting or picking, the selection bar is a Column sibling above the grid and `dockVisible = false`, so no row hides under the bar or the dock. All never reads `dock.contentClearance` or applies status-bar padding itself. Since 14 November 2026 the scaffold also hosts the All/Folders/Explore swipe (`paging?.swipe(…)`, gated by `RootPageGesture`) and the active-tab reselect (`reselectToken` → `animateScrollToItem(0)`), both suppressed by a sheet, dialog, picker task or batch selection. See [interaction polish](../development/interaction-polish-2026-11-14.md).
 
@@ -201,6 +201,21 @@ The app's `CatalogPhotoPickerBroker` has one pending request and a saveable toke
 Confirmation suspends while `CatalogPhotoSelectionValidator` rechecks only the distinct selected IDs against current visible photo rows, in queries of at most 900 IDs. Validation runs outside the broker lock; after it returns, the original task identity/token must still match. Any revoked, hidden, deleted, inaccessible or non-photo selection cancels the whole result; catalog failure or malformed validator output also returns null. Valid results keep explicit selection order. Cancelling validation propagates cancellation and releases its pending caller. The navigation callback launches completion in its existing coroutine scope.
 
 Behavioral tests cover single/multiple selection, video and held-press rejection, hidden root/batch chrome, cancel, stale tokens without lookup, deduplicated IDs, concurrent callers, suspended-validation races and fail-closed results. The [verification ledger](../development/verification-ledger.md) records the historical 13 broker and 2 validator cases, plus separately scoped integration evidence. The shared host callback remains saved/uncommitted; these results do not qualify every caller or the complete current app flow.
+
+## View options order and reachability (16 November 2026)
+
+The sheet now reads as two groups: places, then display settings. **Locked** is the first row, with
+its real count and visible at zero; **Recently deleted** follows it; a hairline separates both from
+Density and Sort. Both are doors, not preferences, and the old order pushed them below the fold on a
+short phone or at font scale 2.0.
+
+`LumaBottomSheet` now scrolls its body while the handle and title stay fixed, and it disables nested
+overscroll, so a tall sheet — including the debug tools block — reaches every row without a one-off
+wrapper in this call site. Drag-to-dismiss still works from the handle, the title and the body; an
+inner scrollable hands its leftover drag to the sheet. The last row clears the navigation-bar inset.
+Tests: `ViewOptionsSheetTest` (font scale 2.0, 320dp height, debug tools, group order, zero count) and
+`LumaBottomSheetScrollTest` (a tall body reaches its last row, the title stays fixed, a fitting body
+has no scroll range, and a body drag dismisses). Real-device feel is still pending.
 
 ## Recently deleted count in View options (11 November 2026)
 

@@ -26,6 +26,7 @@ import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
+import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSegmentedControl
 import app.luma.designsystem.foundation.LumaText
@@ -61,6 +62,16 @@ internal fun ViewOptionsSheet(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Places first, then display settings. Locked and Recently deleted are doors, not
+            // preferences; the hairline is the category boundary, and it keeps the doors above
+            // the fold at every font scale and phone height.
+            onOpenLocked?.let { navigate -> LockedRow(count = lockedCount, onClick = navigate) }
+            onOpenRecentlyDeleted?.let { navigate ->
+                RecentlyDeletedRow(count = recentlyDeletedCount, onClick = navigate)
+            }
+            if (onOpenLocked != null || onOpenRecentlyDeleted != null)
+                LumaDivider(inset = LumaTheme.spacing.screenMargin)
+
             LumaText(
                 stringResource(R.string.all_density),
                 style = LumaTheme.typography.controlSmall,
@@ -88,10 +99,6 @@ internal fun ViewOptionsSheet(
                 style = LumaTheme.typography.caption,
                 color = LumaTheme.colors.contentSecondary,
             )
-            onOpenLocked?.let { navigate -> LockedRow(count = lockedCount, onClick = navigate) }
-            onOpenRecentlyDeleted?.let { navigate ->
-                RecentlyDeletedRow(count = recentlyDeletedCount, onClick = navigate)
-            }
             onMoreSettings?.let { navigate ->
                 LumaListRow(title = stringResource(R.string.all_more_settings), onClick = navigate)
             }

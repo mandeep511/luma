@@ -1,6 +1,7 @@
 package app.luma.feature.all
 
 import androidx.biometric.BiometricPrompt
+import app.luma.core.data.api.VaultAuthAvailability
 import app.luma.core.data.api.VaultAuthResult
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -44,5 +45,26 @@ class VaultAuthStateTest {
     @Test
     fun anUnknownPlatformErrorIsAFailureNotSilence() {
         assertEquals(VaultAuthResult.Failed(null), vaultAuthResult(9999))
+    }
+
+    @Test
+    fun noScreenLockIsNamedEvenAfterAStaleError() {
+        assertEquals(
+            VaultDoorCopy.NoScreenLock,
+            vaultDoorCopy(VaultAuthAvailability.NoSecureLock, "Couldn't check just now."),
+        )
+    }
+
+    @Test
+    fun anErrorOnlyReplacesTheBodyWhenTheDoorCanOpen() {
+        assertEquals(
+            VaultDoorCopy.Message,
+            vaultDoorCopy(VaultAuthAvailability.Ready, "Couldn't check just now."),
+        )
+        assertEquals(
+            VaultDoorCopy.Message,
+            vaultDoorCopy(VaultAuthAvailability.CredentialOnly, "Too many attempts."),
+        )
+        assertEquals(VaultDoorCopy.Default, vaultDoorCopy(VaultAuthAvailability.Ready, null))
     }
 }

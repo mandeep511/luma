@@ -33,9 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -779,9 +777,7 @@ private fun StorySheet(
     onHideDates: (MemoryItem) -> Unit,
 ) {
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "More actions") {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             LumaListRow(
                 title = "Why this",
                 supporting = reasonFor(card, item),
@@ -855,7 +851,6 @@ private fun CoverPicker(
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Choose a cover") {
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 8.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -940,7 +935,6 @@ private fun TitleEditor(
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Name this memory") {
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

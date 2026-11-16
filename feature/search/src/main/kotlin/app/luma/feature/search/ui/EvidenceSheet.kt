@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -76,12 +74,7 @@ internal fun EvidenceSheet(controller: SearchController, actions: ResultActions)
         title = stringResource(R.string.search_evidence_title),
     ) {
         val hit = shown ?: return@LumaBottomSheet
-        Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             EvidencePhoto(hit, actions)
             Spacer(Modifier.height(16.dp))
             for (e in hit.evidence) EvidenceRow(e, controller)

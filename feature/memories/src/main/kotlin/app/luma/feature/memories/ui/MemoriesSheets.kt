@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,9 +45,7 @@ internal fun MemoryCardSheet(
     onSettings: () -> Unit,
 ) {
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "More actions") {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             LumaListRow(
                 title = "Why this",
                 supporting = whyText(card),
@@ -91,9 +87,7 @@ internal fun MemorySettingsSheet(
 ) {
     var clearing by remember { mutableStateOf(false) }
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Memories") {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             LumaText(
                 "Memories are built on this phone from your photos' dates. Nothing is uploaded.",
                 style = LumaTheme.typography.body,
@@ -208,10 +202,7 @@ private fun SectionTitle(text: String) {
 internal fun MemoryHowSheet(visible: Boolean, onDismiss: () -> Unit) {
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "How memories work") {
         Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             body(
