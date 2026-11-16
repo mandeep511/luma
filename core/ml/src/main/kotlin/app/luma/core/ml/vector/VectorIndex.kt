@@ -364,7 +364,20 @@ public class VectorIndex(
         return FloatArray(dims) { d -> seg.i8.get(base + d) * scale[d] }
     }
 
-    public fun contains(assetId: Long): Boolean = vectorOf(assetId) != null
+    /**
+     * True when [assetId] has a live (non-tombstoned, non-hidden) row. Allocation-free: a re-seed
+     * asks this once per asset and must not dequantize a vector to answer it.
+     */
+    public fun contains(assetId: Long): Boolean {
+        val row =
+            synchronized(lock) {
+                rowsOf[assetId]?.let { if (it.size == 0) null else it[it.size - 1] }
+            } ?: return false
+        if (row >= count) return false
+        val seg = segments[row / segmentRows]
+        val r = row % segmentRows
+        return ((seg.mask[r ushr 6] ushr (r and 63)) and 1L) == 0L
+    }
 
     /**
      * Three-stage search. [onCoarse] receives the stage-B order (anytime partial). [query] must be

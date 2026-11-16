@@ -143,6 +143,13 @@ public class VectorSpaceIndex(
     public fun vectorOf(assetId: Long, committedThrough: Long = Long.MAX_VALUE): FloatArray? =
         writeRef?.vectorOf(assetId, committedThrough)
 
+    /**
+     * Whether the space being written has a live row for [assetId]. False before [bind] and for a
+     * row in any other space: only the space a re-seed is about to write may answer "already
+     * present", which is what makes a new space seed everything.
+     */
+    public fun contains(assetId: Long): Boolean = writeRef?.contains(assetId) ?: false
+
     /** Newest row of [assetId] in the active space; the query path. */
     public fun activeVectorOf(assetId: Long, committedThrough: Long = Long.MAX_VALUE): FloatArray? =
         activeRef?.vectorOf(assetId, committedThrough)

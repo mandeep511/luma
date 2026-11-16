@@ -235,10 +235,13 @@ data class StaleKeyRow(
 
 /**
  * One committed root row: roots have no input digest, so their key depends only on the producer.
+ * [assetId] is one asset that shares the fingerprint, so a result-aware caller can ask the store
+ * that owns the output whether the result is still present.
  */
 data class RootKeyRow(
     @ColumnInfo(name = "asset_fp") val assetFp: String,
     @ColumnInfo(name = "node_key") val nodeKey: String,
+    @ColumnInfo(name = "asset_id") val assetId: Long?,
 )
 
 /** One completed upstream row with no dependent row yet; used to backfill a newly armed node. */
@@ -482,14 +485,26 @@ interface LedgerDao {
     /** Committed root rows, paged by fingerprint (a producer bump invalidates these directly). */
     @Query(
         """
-        SELECT asset_fp AS asset_fp, node_key AS node_key
-        FROM ml_work_item
-        WHERE node = :node AND state = 2 AND asset_fp > :afterFp
-        ORDER BY asset_fp
+        SELECT w.asset_fp AS asset_fp, w.node_key AS node_key, MIN(a.asset_id) AS asset_id
+        FROM ml_work_item w LEFT JOIN ml_asset a ON a.fp = w.asset_fp
+        WHERE w.node = :node AND w.state = 2 AND w.asset_fp > :afterFp
+        GROUP BY w.asset_fp, w.node_key
+        ORDER BY w.asset_fp
         LIMIT :limit
         """
     )
     suspend fun committedRoots(node: String, afterFp: String, limit: Int): List<RootKeyRow>
+
+    /**
+     * Moves a committed result to the key it is being re-seeded under. State, evidence and attempts
+     * are untouched: the result is the same, only the work identity moved. Never touches a queued,
+     * running or failed row.
+     */
+    @Query(
+        "UPDATE ml_work_item SET node_key = :nodeKey, updated_at = :now " +
+            "WHERE asset_fp = :fp AND node = :node AND state = 2"
+    )
+    suspend fun adoptKey(fp: String, node: String, nodeKey: String, now: Long)
 
     /**
      * Re-queues one row under its re-derived key and clears the previous run's evidence. Attempts

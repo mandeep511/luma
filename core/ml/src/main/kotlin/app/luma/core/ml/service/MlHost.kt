@@ -65,6 +65,7 @@ import app.luma.core.ml.api.UiSignal
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.ContentFp
 import app.luma.core.ml.scheduler.CostModel
+import app.luma.core.ml.scheduler.FingerprintedAsset
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.MemoryBudget
 import app.luma.core.ml.scheduler.MemoryReading
@@ -76,6 +77,7 @@ import app.luma.core.ml.scheduler.ResidencyManager
 import app.luma.core.ml.scheduler.RuntimePrefs
 import app.luma.core.ml.scheduler.UsePredictor
 import app.luma.core.ml.scheduler.WallClock
+import app.luma.core.ml.scheduler.WorkState
 import app.luma.core.ml.space.FileSpaceJournal
 import app.luma.core.ml.space.MigrationProgress
 import app.luma.core.ml.space.SpaceGate
@@ -356,6 +358,33 @@ class MlHost private constructor(private val context: Context) {
     }
 
     /**
+     * Result probe for root re-seeding. A root is skipped only when its output is genuinely present
+     * for this asset in the **space being written** — steady state that is the active space, during
+     * a migration it is the target, whose own directory starts empty (so a new space still seeds
+     * everything).
+     *
+     * Only `embed.image` is space-owned. The other roots' result identity is their node key, which
+     * [app.luma.core.ml.ledger.RoomWorkLedger.seed] already compares; inventing a second answer
+     * here would either be a no-op or skip stale work after a real producer bump.
+     */
+    private suspend fun reseedResultPresent(node: String, asset: FingerprintedAsset): Boolean {
+        if (node != AnalysisDag.EMBED_IMAGE) return false
+        // Cheap in-memory check first: most assets have no vector during a first drain.
+        if (!semanticIndex.contains(asset.id)) return false
+        // The ledger row is the commit point. A vector without one is an uncommitted WAL tail; a
+        // row under another fingerprint means the file changed and this vector no longer answers.
+        return ledger.get(asset.fp, node)?.state == WorkState.Done
+    }
+
+    /**
+     * The same probe for the producer-bump pass, which already knows the row is `Done`. It moves a
+     * still-present vector to the current key instead of re-queueing it; a failed or missing row is
+     * never seen here (the query is `state = done`).
+     */
+    private fun staleRootResultPresent(node: String, assetId: Long): Boolean =
+        node == AnalysisDag.EMBED_IMAGE && semanticIndex.contains(assetId)
+
+    /**
      * Bind the semantic index to the record's active and write spaces, and (re)arm a migration that
      * was interrupted. Runs off the main thread; call after [MlRuntime.start] so seeded rows have
      * loops.
@@ -403,9 +432,13 @@ class MlHost private constructor(private val context: Context) {
                     "active=${effective.active.marker()} write=${effective.writeSpace.marker()} " +
                     "batches=${effective.completedBatches}",
             )
-            // Re-arm the roots under the (possibly new) key; `seed` is idempotent, so replaying a
-            // resumed drain re-queues nothing that is already done.
-            ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
+            // Re-arm the roots under the (possibly new) key. A resumed drain re-queues only what the
+            // space being written does not already hold; a committed vector is adopted, not redone.
+            ledger.reseedRoots(
+                runtime.dag,
+                setOf(app.luma.core.model.IndexSpace.Visual),
+                hasResult = ::reseedResultPresent,
+            )
             ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
             runtime.notifyWorkQueued()
         }
@@ -427,20 +460,27 @@ class MlHost private constructor(private val context: Context) {
                 if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
             )
             // WAL recovery: truncate vectors past the last committed seq (section 1.6). The semantic
-            // index binds to the record's spaces in [resumeSpace]; the face index has no spaces.
+            // index binds to the record's spaces below; the face index has no spaces.
             faceIndex.recover((ledger.maxPayloadRef(AnalysisDag.EMBED_FACES) + 1).toInt())
             // Crash attribution: what was in flight when a native crash killed us.
             flight.previous?.let { (fp, node) ->
                 if (exits.nativeCrashLast) ledger.fail(ContentFp(fp), node, crashAttributed = true)
             }
             flight.clear()
+            // Bind the index before the stale-key pass so its result probe can see the space that
+            // will be written. resumeSpace() binds again (idempotent) and may roll back an unstarted
+            // migration, in which case its re-seed reconciles the restored key.
+            spaceGate.record()?.let { semanticIndex.bind(it.active, it.writeSpace) }
             // A producer bump (new embedder/model version) changes dependent node keys while the
             // upstream rows stay Done, so nothing would ever re-run them. Re-queue that stale work
             // before the stream loops start and before coverage is published.
             val stale =
                 ledger.requeueStaleKeys(
                     runtime.dag,
-                    versionOf = { runtime.residency.descriptor(it)?.version },
+                    // The expected key must be the one the DAG is producing. Comparing against the
+                    // bare model version re-queued a tokenised space's whole corpus on every start.
+                    versionOf = ::spaceVersionOf,
+                    hasResult = ::staleRootResultPresent,
                 )
             if (stale > 0) {
                 android.util.Log.i("LumaIndex", "producer bump requeued $stale stale rows")
@@ -676,7 +716,8 @@ class MlHost private constructor(private val context: Context) {
             val stale =
                 ledger.requeueStaleKeys(
                     runtime.dag,
-                    versionOf = { runtime.residency.descriptor(it)?.version },
+                    versionOf = ::spaceVersionOf,
+                    hasResult = ::staleRootResultPresent,
                 )
             if (stale > 0) {
                 android.util.Log.i("LumaIndex", "producer bump requeued $stale stale rows")
@@ -1312,10 +1353,15 @@ class MlHost private constructor(private val context: Context) {
         // corpus keeps its files, its header and every row.
         semanticIndex.bind(record.active, record.writeSpace)
         runtime.rebuildDag()
-        // The node key changed, so the whole corpus needs root rows under the new key. The ledger
-        // does that itself, in asset order, in bounded pages: the drain is resumable even if no
-        // app-issued plan arrives.
-        val seeded = ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
+        // The node key changed, so the corpus needs root rows under the new key. The target's own
+        // index directory is empty here, so the probe answers false and every asset seeds — that is
+        // what makes a migration correct. A resumed target seeds only the tail it does not hold.
+        val seeded =
+            ledger.reseedRoots(
+                runtime.dag,
+                setOf(app.luma.core.model.IndexSpace.Visual),
+                hasResult = ::reseedResultPresent,
+            )
         val backfilled = ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
         runtime.notifyWorkQueued()
         android.util.Log.i(
@@ -1355,8 +1401,13 @@ class MlHost private constructor(private val context: Context) {
         runtime.rebuildDag()
         // Re-seed the restored key: every row that the migration re-keyed is written back to the
         // old identity, so no queued target row can ever be produced (or committed) in the old
-        // space. `seed` is idempotent for rows already done under that key.
-        ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
+        // space. A result the restored space still holds is adopted, not re-embedded; a queued
+        // target row has no committed result to adopt and is re-run in the restored space.
+        ledger.reseedRoots(
+            runtime.dag,
+            setOf(app.luma.core.model.IndexSpace.Visual),
+            hasResult = ::reseedResultPresent,
+        )
         ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
         runtime.notifyWorkQueued()
         android.util.Log.i(
@@ -1386,7 +1437,12 @@ class MlHost private constructor(private val context: Context) {
         android.util.Log.i("LumaSpace", "resumed state=${resumed.state} write=${resumed.writeSpace.marker()}")
         semanticIndex.bind(resumed.active, resumed.writeSpace)
         runtime.rebuildDag()
-        ledger.reseedRoots(runtime.dag, setOf(app.luma.core.model.IndexSpace.Visual))
+        // Resume the same target: adopt what its directory already holds, seed only the tail.
+        ledger.reseedRoots(
+            runtime.dag,
+            setOf(app.luma.core.model.IndexSpace.Visual),
+            hasResult = ::reseedResultPresent,
+        )
         ledger.seedMissingDependents(runtime.dag, ::spaceVersionOf)
         runtime.notifyWorkQueued()
     }

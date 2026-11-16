@@ -113,6 +113,18 @@ public interface WorkLedger {
      */
     public suspend fun seed(seeds: List<Seed>)
 
+    /**
+     * Moves an already-committed result to the key it is being re-seeded under, **without re-running
+     * it**. This is the other half of [reseedRoots]: when a node's output is owned by something
+     * other than its key (the semantic vector belongs to a vector space, not to the model-version
+     * string), a key move must not discard a result that is still valid.
+     *
+     * Only rows already `Done` are touched; a queued, running, failed or missing row is left for
+     * [seed]. The caller is responsible for proving the result is genuinely present in the space or
+     * revision it will be consumed from — see [reseedRoots].
+     */
+    public suspend fun adoptResults(seeds: List<Seed>)
+
     /** Claims up to [limit] queued (or lease-expired running) items of [node], best rank first. */
     public suspend fun claim(
         node: String,
@@ -164,30 +176,45 @@ public interface WorkLedger {
 
     /**
      * Re-seeds every root row for the DAG's **current** keys from durable fingerprints. Used when a
-     * node's key changes wholesale (a space migration) and no app-issued plan can be relied on: the
-     * ledger re-queues the corpus itself, ordered by asset id, in bounded pages.
+     * node's key changes wholesale (a space migration, a producer bump) and no app-issued plan can
+     * be relied on: the ledger re-queues the corpus itself, ordered by asset id, in bounded pages.
      *
-     * Idempotent — [seed] leaves a row with the same key untouched — so a crash mid-reseed replays
-     * harmlessly. Returns the number of root rows created or re-queued.
+     * [hasResult] is the result-aware seam. It answers "is this node's output already present for
+     * this asset in the space/revision being written?" A present result is [adoptResults]ed to the
+     * current key and never queued; a missing one is [seed]ed. The default answers false, so a
+     * caller with no result store keeps the original seed-everything behaviour. A result from a
+     * **different space** or an **older revision** must answer false, and a failed row must never
+     * be reported as present: only a durable result counts.
+     *
+     * Idempotent — [seed] leaves a row with the same key untouched and [adoptResults] only moves a
+     * `Done` row — so a crash mid-reseed replays harmlessly. Returns the number of root rows
+     * seeded (missing results only).
      */
     public suspend fun reseedRoots(
         dag: AnalysisDag,
         spaces: Set<IndexSpace>,
         pageSize: Int = 500,
+        hasResult: suspend (node: String, asset: FingerprintedAsset) -> Boolean = { _, _ -> false },
     ): Int {
-        var created = 0
+        var seeded = 0
         var after = 0L
         while (true) {
             val page = fingerprintedAfter(after, pageSize)
             if (page.isEmpty()) break
-            val seeds = ArrayList<Seed>(page.size)
-            for (row in page) seeds += dag.rootSeeds(row.fp, row.rank, spaces)
-            if (seeds.isNotEmpty()) seed(seeds)
-            created += seeds.size
+            val present = ArrayList<Seed>(page.size)
+            val missing = ArrayList<Seed>(page.size)
+            for (row in page) {
+                for (seed in dag.rootSeeds(row.fp, row.rank, spaces)) {
+                    if (hasResult(seed.node, row)) present += seed else missing += seed
+                }
+            }
+            if (present.isNotEmpty()) adoptResults(present)
+            if (missing.isNotEmpty()) seed(missing)
+            seeded += missing.size
             after = page.last().id
             if (page.size < pageSize) break
         }
-        return created
+        return seeded
     }
 }
 
@@ -268,6 +295,15 @@ public class InMemoryLedger : WorkLedger {
                     null,
                     s.rank,
                 )
+        }
+    }
+
+    override suspend fun adoptResults(seeds: List<Seed>): Unit = mutex.withLock {
+        for (s in seeds) {
+            val k = s.fp.hex to s.node
+            val cur = items[k] ?: continue
+            if (cur.state != WorkState.Done || cur.nodeKey == s.nodeKey) continue
+            items[k] = cur.copy(nodeKey = s.nodeKey)
         }
     }
 
