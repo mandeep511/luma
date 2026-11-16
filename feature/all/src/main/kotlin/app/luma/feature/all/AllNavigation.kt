@@ -192,6 +192,12 @@ fun AllScreen(
     onExitLocked: (() -> Unit)? = null,
     /** Opens the Locked folder. Library only; null inside Locked. */
     onOpenLocked: (() -> Unit)? = null,
+    /**
+     * The host's first-use gate: it runs the Locked setup once and then calls [move]. All never
+     * decides whether the explainer is due; it only reports the intent. Null runs [move] directly
+     * (previews, tests and the picker task).
+     */
+    beforeMoveToLocked: ((move: () -> Unit) -> Unit)? = null,
     /** Reports a sort change so the host can open the viewer in the same order. */
     onSortChanged: ((MediaSort) -> Unit)? = null,
 ) {
@@ -292,6 +298,7 @@ fun AllScreen(
 
     val status by vm.status.collectAsStateWithLifecycle()
     val vaultCount by vm.vaultCount.collectAsState()
+    val unlockMethod by vm.unlockMethod.collectAsState()
     val layout = window.layout
     SideEffect { selection.total = layout.mediaCount }
 
@@ -659,6 +666,7 @@ fun AllScreen(
         if (surface == GridSurface.Locked && !lockedOpen) {
             VaultDoor(
                 count = vaultCount,
+                method = unlockMethod,
                 onUnlocked = {
                     lockedOpen = true
                     vm.onVaultUnlocked()
@@ -945,8 +953,13 @@ fun AllScreen(
                     if (surface == GridSurface.Library) {
                         {
                             val ids = selection.explicitIds()
-                            selection.clear()
-                            vm.moveToLocked(ids)
+                            // The setup runs before anything leaves the grid, so cancelling it
+                            // returns the owner to the same selection with the photo unmoved.
+                            val perform = {
+                                selection.clear()
+                                vm.moveToLocked(ids)
+                            }
+                            beforeMoveToLocked?.invoke(perform) ?: perform()
                         }
                     } else null,
                 onMoveOut =

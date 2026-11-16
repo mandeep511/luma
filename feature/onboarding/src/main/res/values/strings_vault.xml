@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- First use of Move to Locked: explain, show where it lives, choose, prove, then move. -->
+    <string name="onb_vault_title">Locked</string>
+    <string name="onb_vault_not_now">Not now</string>
+    <string name="onb_vault_continue">Continue</string>
+
+    <!-- Step 1: what it does, and what it does not. Three statements, no reassurance copy. -->
+    <string name="onb_vault_point_hidden">Hidden from your library, search and other apps\' pickers.</string>
+    <string name="onb_vault_point_locks">Locks when you leave the app.</string>
+    <string name="onb_vault_point_not_encrypted">Not encrypted at rest — a private copy inside Gallery, not a scrambled file.</string>
+
+    <!-- Step 2: where to find it later. The miniature is the answer to "I'll never find this again". -->
+    <string name="onb_vault_find_title">Where it lives</string>
+    <string name="onb_vault_find_body">Not a tab. The grid button in the top bar opens View options, and Locked is the first row.</string>
+    <string name="onb_vault_find_caption">Find it later: View options → Locked</string>
+    <string name="onb_vault_illustration">View options, then Locked</string>
+    <string name="onb_vault_all">All</string>
+    <string name="onb_vault_view_options">View options</string>
+    <string name="onb_vault_locked">Locked</string>
+    <string name="onb_vault_recently_deleted">Recently deleted</string>
+    <string name="onb_vault_more_settings">More settings</string>
+
+    <!-- Step 3: one decision. -->
+    <string name="onb_vault_choose_title">How should Locked open?</string>
+    <string name="onb_vault_choose_biometric">Fingerprint or face</string>
+    <string name="onb_vault_choose_biometric_support">Your screen lock stays as the fallback.</string>
+    <string name="onb_vault_choose_biometric_weak">Only a weak biometric is enrolled here. Your screen lock will carry the check.</string>
+    <string name="onb_vault_choose_credential">Screen lock only</string>
+    <string name="onb_vault_choose_credential_support">PIN, pattern or password every time.</string>
+    <string name="onb_vault_choose_none_enrolled">No fingerprint or face is enrolled on this device.</string>
+    <string name="onb_vault_choose_note">Gallery never sees your fingerprint or face. Android only answers yes or no.</string>
+
+    <!-- Step 4: prove it once, then the pending move completes. -->
+    <string name="onb_vault_prove_title">Check it once</string>
+    <string name="onb_vault_prove_body">Locked will ask the same way every time you open it.</string>
+    <string name="onb_vault_prove_cancelled">No check yet. Nothing has moved.</string>
+    <string name="onb_vault_prove_try_again">Try again</string>
+    <string name="onb_vault_prove_use_screen_lock">Use my screen lock</string>
+    <string name="onb_vault_prove_locked_out">Too many attempts. Use your screen lock.</string>
+    <string name="onb_vault_prove_locked_out_permanent">Biometrics are locked. Use your screen lock, or reset them in Settings.</string>
+    <string name="onb_vault_prove_unavailable">Couldn\'t check just now. Try again.</string>
+    <string name="onb_vault_no_lock_title">Locked needs a screen lock</string>
+    <string name="onb_vault_no_lock_body">Set a PIN, pattern or password in Android settings. Until then, Locked cannot be opened.</string>
+    <string name="onb_vault_open_security">Open security settings</string>
+</resources>

@@ -11,7 +11,6 @@ import app.luma.core.common.Outcome
 import app.luma.core.data.api.WriteAttempt
 import app.luma.core.database.model.VaultEntryEntity
 import app.luma.core.media.mediastore.MediaStoreWriter
-import app.luma.core.media.mediastore.StoreWrite
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -115,6 +114,9 @@ class AndroidVaultSourceGateway(
                     displayName = entry.displayName,
                     mimeType = entry.mimeType,
                     folderPath = folder,
+                    dateTakenMillis = entry.dateTakenMillis,
+                    dateAddedMillis = entry.dateAddedMillis,
+                    dateModifiedMillis = entry.dateModifiedMillis,
                 ) ?: return@withContext Outcome.Failure(LumaError.NoSpace)
             try {
                 val copied = writer.copyBytes(Uri.fromFile(file).toString(), dest)

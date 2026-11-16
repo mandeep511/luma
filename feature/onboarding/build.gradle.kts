@@ -23,6 +23,9 @@ dependencies {
     // Permission request launcher, BackHandler.
     implementation(libs.androidx.activity.compose)
 
+    // The Locked first-use setup proves the check with the one platform prompt.
+    implementation(projects.core.vault)
+
     // Consent sink writes the Photo understanding settings (SettingKeys.Ai*).
     implementation(projects.core.preferences)
 

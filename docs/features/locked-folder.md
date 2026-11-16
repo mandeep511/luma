@@ -1,8 +1,9 @@
-# Locked folder (`feature/all` + `core/data`)
+# Locked folder (`feature/all` + `core/data` + `core/vault`)
 
-Status: implemented on `feature/locked-folder`; device behaviour is UNVERIFIED. This doc is the
-brief, the design contract, and the evidence ledger for the Locked folder. It follows the
-[quality standard](../quality-standard.md) and the project [taste skill](../../.agents/skills/taste/SKILL.md).
+Status: implemented on `fix/vault-door`; device behaviour is UNVERIFIED in this pass (the phone was
+not attached for the final run). This doc is the brief, the design contract, and the evidence
+ledger for the Locked folder. It follows the [quality standard](../quality-standard.md) and the
+project [taste skill](../../.agents/skills/taste/SKILL.md).
 
 ## Brief (written before code)
 
@@ -70,6 +71,7 @@ credential as an allowed fallback. No app-wide unlock grants access.
 | Lockout | Door | "Too many attempts. Unlock with your screen lock." Device credential remains offered where the platform allows. |
 | Permanent lockout | Door | "Biometrics are locked. Use your screen lock, or reset them in Settings." Honest, no timer invented. |
 | Hardware unavailable / error | Door | Calm line with "Try again"; fallback to credential when available. |
+| No biometrics enrolled, secure lock present | Door | "Unlock with your screen lock"; the prompt allows `DEVICE_CREDENTIAL` only, with no negative button. |
 | Backgrounded while inside | Any | Session locks on `ON_STOP`; the screen is covered with `FLAG_SECURE` while inside so recents never holds a frame. Return shows the door. |
 | Empty after search / filter | Grid | The ordinary empty search state; no lock semantics invented. |
 | Partial move failure | Grid | The photo is either in the library or in Locked. A failed delete rolls back; the snackbar says it stayed in the library. |
@@ -143,7 +145,9 @@ claim is about behaviour, not just the presence of a control.
 - **At-rest encryption is not implemented.** The private copy lives in `noBackupFilesDir`,
   excluded from backup, and is deleted when moved out. The Android sandbox is the boundary;
   the spec's "encrypted space" remains open. This is a security depth gap, not a visibility
-  claim: the file is not in MediaStore and never enters AI or the thumbnail disk cache.
+  claim: the file is not in MediaStore and never enters AI or the thumbnail disk cache. The
+  first-use setup says it plainly ("Not encrypted at rest — a private copy inside Gallery, not a
+  scrambled file") instead of implying more than the app does.
 
 ## 5. Hard invariants: how each is enforced
 
@@ -332,13 +336,157 @@ recovery/rollback, background locking and the viewer-over-Locked close — not a
 The remaining Medium-fit deductions are the video absence, filename-only search and the
 unverified device paths below.
 
-## 10. UNVERIFIED without a device
+## 10. The door's prompt contract (`core:vault`)
+
+`VaultPrompt` is the one place that builds a `BiometricPrompt`. It exists because the door crashed
+with:
+
+```
+java.lang.IllegalArgumentException: Negative text must not be set if device credential
+authentication is allowed.
+```
+
+The rule is now structural, not a comment: when `DEVICE_CREDENTIAL` is in the allowed
+authenticators, the system draws its own "Use PIN / pattern / password" action, so a negative button
+must not be set. `vaultPromptConfig` is a pure table and `VaultAuthStateTest` fails if any
+credential-allowed configuration carries a negative button.
+
+| Device state | Allowed authenticators | Negative button | Door button |
+|---|---|---|---|
+| Biometric + secure lock | `BIOMETRIC_WEAK or DEVICE_CREDENTIAL` | never | "Unlock" |
+| Secure lock only (no enrolled biometric, or the owner chose screen lock) | `DEVICE_CREDENTIAL` | never | "Unlock with your screen lock" |
+| No secure lock | no prompt | n/a | "Open security settings" |
+| API 29 | `setDeviceCredentialAllowed(true)` (the only official credential path) | never | as above |
+
+Every documented `BiometricPrompt` error is named; no raw code reaches the screen and no path
+throws into a click:
+
+| Code | Result | Copy |
+|---|---|---|
+| `ERROR_NEGATIVE_BUTTON`, `ERROR_CANCELED`, `ERROR_USER_CANCELED` | `Cancelled` | no error; the prompt is the answer |
+| `ERROR_LOCKOUT` | `LockedOut` | "Too many attempts. Unlock with your screen lock." |
+| `ERROR_LOCKOUT_PERMANENT` | `PermanentlyLockedOut` | "Biometrics are locked. Use your screen lock, or reset them in Settings." |
+| `ERROR_NO_BIOMETRICS` | `Unavailable("no biometrics")` | "Couldn't check just now. Try again." + credential fallback |
+| `ERROR_HW_NOT_PRESENT` | `Unavailable("hardware absent")` | same |
+| `ERROR_HW_UNAVAILABLE` | `Unavailable("hardware busy")` | same |
+| `ERROR_SECURITY_UPDATE_REQUIRED` | `Unavailable("security update required")` | same |
+| `ERROR_UNABLE_TO_PROCESS`, `ERROR_TIMEOUT` | `Unavailable(...)` | same |
+| unknown | `Failed(null)` | same; the platform text is never shown |
+
+`availability()`, `canAuthenticate`, the builder and `authenticate` are each wrapped: a malformed
+configuration or a second prompt becomes a door state, never a crash. On API 29 the code does not
+call `canAuthenticate(DEVICE_CREDENTIAL)` (that combination throws below API 30); the keyguard
+answers instead.
+
+**Host check:** `MainActivity` is already a `FragmentActivity`
+(`app/src/main/kotlin/app/luma/app/MainActivity.kt:31`), so `BiometricPrompt` has its required
+host. The context lookup still walks `ContextWrapper` and returns null rather than casting, and a
+null host shows "Open security settings" instead of faking a prompt.
+
+## 11. First-use setup (`feature:onboarding` + `:app`)
+
+Today a Move to Locked is the first time the owner learns the folder exists. The setup inverts
+that: the first use of the action opens a short sheet, and the move is held until the check is
+proved. `:app` owns the gate (`LumaNavDisplay`), so All, Folders and the viewer share one path; a
+feature only reports the intent (`beforeMoveToLocked` / `beforeVaultMove`).
+
+Order and exact copy (one decision per screen):
+
+1. **What it does** — title "Locked"; three statements:
+   - "Hidden from your library, search and other apps' pickers."
+   - "Locks when you leave the app."
+   - "Not encrypted at rest — a private copy inside Gallery, not a scrambled file."
+   Primary "Continue", secondary "Not now".
+2. **Where it lives** — title "Where it lives"; body "Not a tab. The grid button in the top bar
+   opens View options, and Locked is the first row."; the miniature; caption "Find it later: View
+   options → Locked". Primary "Continue", secondary "Not now".
+3. **How it opens** — title "How should Locked open?"; radio cards "Fingerprint or face" (supporting
+   "Your screen lock stays as the fallback.", or "Only a weak biometric is enrolled here. Your
+   screen lock will carry the check." when only Class 2 is enrolled) and "Screen lock only"
+   ("PIN, pattern or password every time."); note "Gallery never sees your fingerprint or face.
+   Android only answers yes or no." Primary "Continue", secondary "Not now". With no enrolled
+   biometric the biometric card is absent and the honest line is "No fingerprint or face is enrolled
+   on this device."
+4. **Prove it once** — title "Check it once"; body "Locked will ask the same way every time you
+   open it." The system prompt runs on entry. A cancel says "No check yet. Nothing has moved." (no
+   red styling) and offers "Try again"; a lockout says "Too many attempts. Use your screen lock."
+   and offers "Use my screen lock" (a credential-only proof; the chosen preference is kept).
+   Unavailable hardware says "Couldn't check just now. Try again.".
+5. **Complete the move** — only a successful proof writes the setup and then runs the pending move.
+   The grid shows the photo gone with "Moved to Locked" and Undo. Cancelling anywhere drops the
+   pending move: the photo never left the grid, and the selection is preserved because All clears
+   it only when the move actually starts.
+
+Later opens use the chosen method directly: the door reads `VaultSetupStore.method` and never shows
+the explainer again. The setup state is stored under `internal.vault_setup_complete` and
+`internal.vault_unlock_method` (not a user-facing setting, not reset by Settings › Reset).
+
+### The miniature
+
+`LockedEntryIllustration` is drawn in Compose from
+`docs/design/locked-entry-illustration.svg` (the SVG is a review reference and is not shipped). It
+uses only tokens (`canvas`, `surface`, `content`, `accent`, `divider`) so both themes work by
+construction; labels are real `Text` nodes; the ring, connector, lock and hairlines are `Canvas`.
+The scene is 640 x 380 at 1x, shrinks with width and stops growing at 0.62x. At font scale 2.0 the
+sheet grows downward with its labels (the ring and connector re-anchor to measured positions) rather
+than clipping; the instruction also exists as real caption text outside the drawing, and the whole
+drawing is one TalkBack node: "View options, then Locked".
+
+Motion is one pass: ring 280 ms, connector 320 ms starting 80 ms later, Locked row tint/hairlines
+200 ms after the connector lands. Reduced motion shows the final state; a tap or scroll on the sheet
+finishes it immediately. A tap never replays it.
+
+## 12. Recovery without the UI
+
+A locked folder whose door is broken must never be a one-way trip. The debug-only receiver
+(`app/src/debug`, never in release) accepts:
+
+```
+adb shell am broadcast -n app.luma.gallery.debug/app.luma.app.DebugVaultReceiver \
+  -a app.luma.debug.VAULT_RESTORE
+adb shell am broadcast -n app.luma.gallery.debug/app.luma.app.DebugVaultReceiver \
+  -a app.luma.debug.VAULT_RESET_SETUP
+```
+
+The explicit component (`-n`) is deliberate: an implicit manifest broadcast is restricted on
+Android 8+ and would look like a broken recovery path.
+
+`VAULT_RESTORE` calls `VaultRepository.restoreAll()`: every READY entry goes back into MediaStore
+with its original display name, relative folder and dates, the catalog row's `hidden & 4` is
+cleared and the `vault_entries` row is removed; MOVING entries are discarded (their source was never
+touched). It logs one line per entry and a summary under the `LumaVault` tag, including failures —
+it never claims success it did not have.
+
+The restore path also sets `DATE_TAKEN`, `DATE_ADDED` and `DATE_MODIFIED` on the pending MediaStore
+row before publishing, so a later rescan does not re-date the photo.
+
+## 13. Tests and evidence
+
+- `core:vault` `VaultAuthStateTest` (10 cases): every error code, the credential/negative-button
+  invariant across all method × availability pairs, the API-29 rule, availability mapping, token
+  round-trip.
+- `core:vault` `VaultSetupStoreTest`: the setup is incomplete until a proved choice is recorded;
+  reset brings the explainer back.
+- `core:data` `VaultTest` adds `restoreAllPutsEveryCommittedPhotoBackAndLeavesNoRow` and
+  `restoreAllDiscardsAHalfMovedRowWithoutTouchingItsSource`.
+- `feature:onboarding` `LockedEntryIllustrationTest` renders the miniature in light/dark and at
+  font scale 1.0/2.0 (`src/test/snapshots/locked-entry-*`).
+- `AllScreenTest.lockedSurfaceIsTheSameScreenAndTheDoorReplacesTheGridUntilUnlocked` now asserts the
+  honest no-lock door (Robolectric has no secure lock) instead of a fabricated "Locked" title.
+
+Device evidence for this pass: **none recorded** — the phone detached before the install/verify
+run. The open checks are: the crash path (View options → Locked) on the new build, the restored
+photo in All with its date and no duplicate, a full move-in through the setup including the
+credential fallback, and the kill-inside re-lock.
+
+## 14. UNVERIFIED without a device
 
 - `BiometricPrompt` against a real sensor, credential fallback, lockout codes, and the
   `FragmentActivity` host change.
 - `FLAG_SECURE` recents behaviour and the `ON_STOP` lock race.
 - MediaStore delete consent (`createDeleteRequest`) for foreign items; restore via
-  `createPending` → `copyBytes` → `publish`.
+  `createPending` → `copyBytes` → `publish`, including the restored dates.
 - The share cache grant lifetime and chooser cleanup.
 - Background index exclusion on a real 23k library.
-- Frame timing, one-handed reach, TalkBack reading order, font scale 2.0.
+- Frame timing, one-handed reach, TalkBack reading order, font scale 2.0 on a device (the JVM
+  render covers the illustration, not the whole sheet).

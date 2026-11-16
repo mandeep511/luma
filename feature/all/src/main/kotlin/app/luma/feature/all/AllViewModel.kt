@@ -28,6 +28,8 @@ import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.core.model.UndoToken
+import app.luma.core.vault.VaultSetupStore
+import app.luma.core.vault.VaultUnlockMethod
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -40,10 +42,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -83,6 +86,7 @@ class AllViewModel(
     private val sync: LibrarySync,
     private val vault: VaultRepository,
     private val vaultSession: VaultSession,
+    private val vaultSetup: VaultSetupStore,
     private val shareFactsRepository: ShareFactsRepository,
     trash: TrashRepository,
     val thumbnails: ThumbnailPipeline,
@@ -121,8 +125,7 @@ class AllViewModel(
     internal val consentRequests: Flow<PendingConsent> = consentChannel.receiveAsFlow()
 
     private val vaultConsentChannel = Channel<PendingConsent>(Channel.BUFFERED)
-    internal val vaultConsentRequests: Flow<PendingConsent> =
-        vaultConsentChannel.receiveAsFlow()
+    internal val vaultConsentRequests: Flow<PendingConsent> = vaultConsentChannel.receiveAsFlow()
     private val vaultPending = HashMap<Long, PendingConsent>()
     var vaultBusy: Boolean by mutableStateOf(false)
         private set
@@ -130,6 +133,17 @@ class AllViewModel(
     /** Committed Locked photos, from the catalog's own count (never a local tally). */
     val vaultCount: StateFlow<Int> =
         vault.observeCount().stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    /** The method chosen in the first-use setup; the door asks this way on every later open. */
+    val unlockMethod: StateFlow<VaultUnlockMethod> =
+        vaultSetup
+            .observeMethodToken()
+            .map(VaultUnlockMethod::fromToken)
+            .stateIn(
+                viewModelScope,
+                SharingStarted.Eagerly,
+                VaultUnlockMethod.fromToken(vaultSetup.observeMethodToken().value),
+            )
 
     /**
      * How many items wait in Recently deleted, from the same flow that re-snapshots the timeline.
@@ -251,8 +265,8 @@ class AllViewModel(
         viewModelScope.launch {
             val layout = window.layout
             if (layout.mediaCount == 0) return@launch
-            val anchor = timelineForSurface.anchorOf(MediaId(request.settledId), sort)
-                ?: return@launch
+            val anchor =
+                timelineForSurface.anchorOf(MediaId(request.settledId), sort) ?: return@launch
             val ordinal = timelineForSurface.ordinalOf(layout, anchor)
             val target =
                 viewerReturnOrdinal(request.openedId, request.settledId, ordinal) ?: return@launch

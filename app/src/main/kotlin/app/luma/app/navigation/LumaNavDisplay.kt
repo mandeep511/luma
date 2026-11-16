@@ -72,9 +72,9 @@ import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.all.AllFirstGrid
 import app.luma.feature.all.AllPhotoPicker
 import app.luma.feature.all.AllRoute
+import app.luma.feature.all.AllScreen
 import app.luma.feature.all.GridSurface
 import app.luma.feature.all.LockedRoute
-import app.luma.feature.all.AllScreen
 import app.luma.feature.all.SelectionState
 import app.luma.feature.all.ViewerReturnRequest
 import app.luma.feature.diagnostics.DiagnosticsRoute
@@ -116,6 +116,7 @@ import app.luma.feature.onboarding.hang.FrameHangController
 import app.luma.feature.onboarding.hang.finishHangOnTouch
 import app.luma.feature.onboarding.privacy.PrivacyRoute
 import app.luma.feature.onboarding.privacy.PrivacyScreen
+import app.luma.feature.onboarding.vault.VaultSetupSheet
 import app.luma.feature.people.PeopleRoute
 import app.luma.feature.people.PeopleScreen
 import app.luma.feature.people.PeopleTagRoute
@@ -292,9 +293,7 @@ fun LumaNavDisplay(
     val backStack = rememberNavBackStack(AllRoute)
     // The door closes on ON_STOP; a viewer over Locked must not survive that lock on return.
     val appContext = LocalContext.current.applicationContext as LumaApplication
-    androidx.lifecycle.compose.LifecycleEventEffect(
-        androidx.lifecycle.Lifecycle.Event.ON_START
-    ) {
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
         val top = backStack.lastOrNull()
         if (
             !appContext.graph.vaultSession.isUnlocked &&
@@ -477,6 +476,15 @@ fun LumaNavDisplay(
     // Folders' batch bar has its own selection model; the move itself still goes through the one
     // VaultRepository and reports a delete-consent dialog here. All and Locked own their snackbar.
     val vaultRepo = (context.applicationContext as LumaApplication).graph.vaultRepository
+    // One first-use gate for every Move to Locked (All, Folders, the viewer): the explainer runs
+    // once, then the pending move is performed by the surface that asked for it.
+    val vaultSetup = (context.applicationContext as LumaApplication).graph.vaultSetupStore
+    val vaultSetupComplete by vaultSetup.completed.collectAsStateWithLifecycle()
+    var pendingVaultMove by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val requestVaultMove: ((move: () -> Unit) -> Unit) =
+        remember(vaultSetupComplete) {
+            { move -> if (vaultSetupComplete) move() else pendingVaultMove = move }
+        }
     var vaultTicket by remember { mutableStateOf<Long?>(null) }
     val vaultConsentLauncher =
         androidx.activity.compose.rememberLauncherForActivityResult(
@@ -494,20 +502,22 @@ fun LumaNavDisplay(
             }
         }
     val moveToLocked: (LongArray) -> Unit =
-        remember(scope, vaultRepo, vaultConsentLauncher) {
+        remember(scope, vaultRepo, vaultConsentLauncher, requestVaultMove) {
             { ids ->
-                scope.launch {
-                    when (val attempt = vaultRepo.moveIn(ids.map(::MediaId))) {
-                        is app.luma.core.data.api.WriteAttempt.NeedsConsent -> {
-                            vaultTicket = attempt.ticket
-                            vaultConsentLauncher.launch(
-                                androidx.activity.result.IntentSenderRequest.Builder(
-                                        attempt.intentSender
-                                    )
-                                    .build()
-                            )
+                requestVaultMove {
+                    scope.launch {
+                        when (val attempt = vaultRepo.moveIn(ids.map(::MediaId))) {
+                            is app.luma.core.data.api.WriteAttempt.NeedsConsent -> {
+                                vaultTicket = attempt.ticket
+                                vaultConsentLauncher.launch(
+                                    androidx.activity.result.IntentSenderRequest.Builder(
+                                            attempt.intentSender
+                                        )
+                                        .build()
+                                )
+                            }
+                            else -> Unit
                         }
-                        else -> Unit
                     }
                 }
             }
@@ -647,6 +657,7 @@ fun LumaNavDisplay(
                                         }
                                     },
                                     onOpenLocked = { backStack.add(LockedRoute) },
+                                    beforeMoveToLocked = requestVaultMove,
                                     memoriesLine = {
                                         AllMemoriesLine(
                                             onOpen = { id ->
@@ -941,6 +952,7 @@ fun LumaNavDisplay(
                                 selection = if (key.selecting) viewerSelection else null,
                                 onMediaGone = { gone -> selection.set(gone.value, false) },
                                 onOpenAiSetup = { backStack.openViewerAiSetup() },
+                                beforeVaultMove = requestVaultMove,
                                 // The settled id is recorded per swipe (cheap); the grid is moved
                                 // only when the close starts, under the viewer's fade.
                                 onCurrentChanged = { returnMemory.onSettled(it.value) },
@@ -1187,6 +1199,21 @@ fun LumaNavDisplay(
                 FirstRunOverlay(firstGrid, hang, openSearch, receiveRing) {
                     backStack.add(PrivacyRoute)
                 }
+            // The first-use Locked setup sits above every surface that can start a move. It owns
+            // the pending move, so cancelling leaves the photo exactly where it was.
+            pendingVaultMove?.let { move ->
+                VaultSetupSheet(
+                    onCancel = { pendingVaultMove = null },
+                    onComplete = { method ->
+                        val pending = pendingVaultMove
+                        pendingVaultMove = null
+                        scope.launch {
+                            vaultSetup.complete(method)
+                            pending?.invoke()
+                        }
+                    },
+                )
+            }
         }
     }
 }

@@ -22,6 +22,8 @@ tasks.withType<Test>().configureEach {
 dependencies {
     // Permission request launcher and BackHandler.
     implementation(libs.androidx.activity.compose)
+    // The Locked door: one BiometricPrompt configuration and the setup state.
+    implementation(projects.core.vault)
     // The Locked door: BiometricPrompt with the device-credential fallback.
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
