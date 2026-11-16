@@ -26,15 +26,41 @@ internal enum class IndexWindowKind(val key: String, val uniqueName: String) {
     Charging("charging", "luma-index-charging"),
     Battery("battery", "luma-index-battery"),
 
-    /** A one-shot capture pass. It has no successor: the regular windows cover whatever is left. */
+    /** A one-shot capture pass (expedited, storage-only): it may not own the drain. */
     Fresh("fresh", "luma-index-fresh");
+
+    /**
+     * The chain this window hands its remaining work to when it closes on a gate or a window limit.
+     *
+     * `Fresh` is the one kind that cannot own the drain: a capture pass is expedited, carries no
+     * charging constraint and may be REPLACEd by the next capture, so a successor on its own chain
+     * would either run outside policy or be cancelled by the next photo. It hands the corpus to the
+     * charging chain instead — the one chain `schedule()` always keeps.
+     *
+     * This property is the whole fix for 16 November 2026, 09:36. `follow()` used to return early
+     * for `Fresh`, so a gate close on a capture pass — or on any work item enqueued by a build that
+     * predated [IndexScheduler.KEY_WINDOW], which also maps to `Fresh` — logged `next=successor
+     * delayMs=120000` and then never called WorkManager at all. The close line promised a successor
+     * the code had already decided not to create, the worker returned success, and the unique chain
+     * ended SUCCEEDED with 65,969 rows queued.
+     */
+    val successor: IndexWindowKind
+        get() =
+            when (this) {
+                Charging -> Charging
+                Battery -> Battery
+                Fresh -> Charging
+            }
 
     companion object {
         /**
-         * Work enqueued by a build that predates successor windows carries no key. Run it once and
-         * stop instead of guessing which unique name a successor would belong to.
+         * An unkeyed request is the charging chain, not a capture pass. Work enqueued by a build
+         * that predates successor windows carries no key; it is a full drain window that happens to
+         * be unnamed, so it must hand its work to the chain that owns the drain. Treating it as
+         * `Fresh` (the previous behaviour) made every pre-upgrade work item the one kind that could
+         * end the drain for good — which is exactly what happened after the 09:27 install.
          */
-        fun of(key: String?): IndexWindowKind = entries.firstOrNull { it.key == key } ?: Fresh
+        fun of(key: String?): IndexWindowKind = entries.firstOrNull { it.key == key } ?: Charging
     }
 }
 
@@ -82,12 +108,15 @@ internal sealed interface WindowPlan {
     data object Retry : WindowPlan
 
     /**
-     * A fresh request for the same unique work, [delayMillis] from now. A fresh request, not
-     * `Result.retry()`, so a pause never multiplies the delay by the number of times the phone has
-     * been hot. [streak] counts consecutive gate closes inside this chain, capped by
-     * [gateDelayMillis].
+     * A fresh request for [target], [delayMillis] from now. A fresh request, not `Result.retry()`,
+     * so a pause never multiplies the delay by the number of times the phone has been hot. [streak]
+     * counts consecutive gate closes inside this chain, capped by [gateDelayMillis].
      */
-    data class Follow(val delayMillis: Long, val streak: Int) : WindowPlan
+    data class Follow(
+        val target: IndexWindowKind,
+        val delayMillis: Long,
+        val streak: Int,
+    ) : WindowPlan
 }
 
 /** Three samples at least this far apart, ~10 s of `Complete`, before completion is believed. */
@@ -137,7 +166,7 @@ internal fun planWindow(
         // Work is left and the gate is open: the next window starts at once unless the last window
         // only ended because the user was holding the phone (then it waits like a gate). The ~9 min
         // window was the pacing, not a pause, so it adds no delay of its own.
-        is WindowEnd.Continue -> WindowPlan.Follow(end.delayMillis, streak = 0)
+        is WindowEnd.Continue -> WindowPlan.Follow(window.successor, end.delayMillis, streak = 0)
         is WindowEnd.Gate ->
             // A battery window cannot satisfy a charger gate. The app's own schedule() owns that
             // decision ("Only while charging" turned on); appending another window would keep the
@@ -145,7 +174,7 @@ internal fun planWindow(
             if (window == IndexWindowKind.Battery && end.reason == WaitReason.Charger) {
                 WindowPlan.Finish
             } else {
-                WindowPlan.Follow(gateDelayMillis(gateStreak), gateStreak + 1)
+                WindowPlan.Follow(window.successor, gateDelayMillis(gateStreak), gateStreak + 1)
             }
     }
 
@@ -257,5 +286,6 @@ private fun WindowPlan.describe(): String =
     when (this) {
         WindowPlan.Finish -> "next=none"
         WindowPlan.Retry -> "next=retry backoff=workmanager-linear"
-        is WindowPlan.Follow -> "next=successor delayMs=$delayMillis streak=$streak attempt=0"
+        is WindowPlan.Follow ->
+            "next=successor target=${target.key} delayMs=$delayMillis streak=$streak attempt=0"
     }

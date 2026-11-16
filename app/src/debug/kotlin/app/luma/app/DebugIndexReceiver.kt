@@ -4,9 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import app.luma.core.data.ml.Embedding
 import app.luma.core.data.search.FlatVectorIndex
 import app.luma.core.data.search.SearchAttributes
@@ -15,7 +12,6 @@ import app.luma.core.ml.client.MlClient
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.work.IndexScheduler
-import app.luma.core.ml.work.IndexWorker
 import app.luma.core.ml.work.ModelDownloadWorker
 import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.FaceGroupingConsent
@@ -132,14 +128,14 @@ class DebugIndexReceiver : BroadcastReceiver() {
                 IndexScheduler.indexFreshCapture(context)
                 Log.i("LumaIndex", "debug index worker enqueued")
             }
-            ACTION_BACKGROUND -> {
-                WorkManager.getInstance(context)
-                    .enqueueUniqueWork(
-                        "luma-debug-background-index",
-                        ExistingWorkPolicy.REPLACE,
-                        OneTimeWorkRequestBuilder<IndexWorker>().build(),
-                    )
-                Log.i("LumaIndex", "debug background index enqueued")
+            ACTION_BACKGROUND,
+            ACTION_BACKGROUND_ARMED -> {
+                // Arm a *keyed* capture window, exactly as the app does when it closes on a new
+                // photo. The previous version enqueued an unkeyed request under a non-window unique
+                // name, which is how a debug arming produced `window=fresh` on a row named
+                // `luma-index-charging` — and how the successor was lost for 8 minutes.
+                IndexScheduler.indexFreshCapture(context)
+                Log.i("LumaIndex", "debug background index enqueued window=fresh")
             }
             ACTION_DOWNLOAD -> {
                 val pack = intent.getStringExtra("pack") ?: return
@@ -382,6 +378,9 @@ class DebugIndexReceiver : BroadcastReceiver() {
         const val ACTION_STATE = "app.luma.debug.INDEX_STATE"
         const val ACTION_WORKER = "app.luma.debug.INDEX_WORKER"
         const val ACTION_BACKGROUND = "app.luma.debug.INDEX_BACKGROUND"
+
+        /** The name the qualification notes use; same action, so the documented command works. */
+        const val ACTION_BACKGROUND_ARMED = "app.luma.debug.BACKGROUND"
         const val ACTION_DOWNLOAD = "app.luma.debug.DOWNLOAD_PACK"
         const val ACTION_SET_AI = "app.luma.debug.SET_AI"
         const val ACTION_PLAN = "app.luma.debug.INDEX_PLAN"
