@@ -19,11 +19,13 @@ import app.luma.core.ml.work.IndexWorker
 import app.luma.core.ml.work.ModelDownloadWorker
 import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.SearchQuery
 import app.luma.core.preferences.SettingKeys
 import java.io.File
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -49,7 +51,10 @@ class DebugIndexReceiver : BroadcastReceiver() {
                         val plan = engine.plan(SearchQuery(text = q))
                         val start = android.os.SystemClock.elapsedRealtime()
                         val result = engine.semanticHits(plan, coarse = false)
-                        Log.i("LumaSearchDebug", "interactive semantic hits=${result.first.size} unavailable=${result.second} encoder=${app.graph.mlGateway.textEncoderState()} ms=${android.os.SystemClock.elapsedRealtime() - start}")
+                        Log.i(
+                            "LumaSearchDebug",
+                            "interactive semantic hits=${result.first.size} unavailable=${result.second} encoder=${app.graph.mlGateway.textEncoderState()} ms=${android.os.SystemClock.elapsedRealtime() - start}",
+                        )
                     } catch (error: Exception) {
                         Log.e("LumaSearchDebug", "interactive semantic probe failed", error)
                     } finally {
@@ -64,9 +69,13 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     try {
                         client.connect()
                         kotlinx.coroutines.delay(500)
-                        if (intent.hasExtra("pause")) client.setBulkPaused(intent.getBooleanExtra("pause", false))
+                        if (intent.hasExtra("pause"))
+                            client.setBulkPaused(intent.getBooleanExtra("pause", false))
                         val state = client.state.value
-                        Log.i("LumaSearchDebug", "runtime connected=${state.connected} mode=${state.mode} thermal=${state.thermalHeadroom} residency=${state.residency}")
+                        Log.i(
+                            "LumaSearchDebug",
+                            "runtime connected=${state.connected} mode=${state.mode} thermal=${state.thermalHeadroom} residency=${state.residency}",
+                        )
                     } finally {
                         client.disconnect()
                         pending.finish()
@@ -121,12 +130,21 @@ class DebugIndexReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_STATE -> {
-                val status = app.graph.indexingStatus.status.value
-                Log.i(
-                    "LumaIndex",
-                    "debug status phase=${status.phase} wait=${status.waitingFor} " +
-                        "spaces=${status.spaces} percent=${status.percent}",
-                )
+                app.onboardingScope.launch {
+                    val status = app.graph.indexingStatus.status.value
+                    // The user-facing number is vectors in the active space; the ledger's per-run
+                    // count is engineer-only and never reaches a notification or a screen.
+                    val ledger =
+                        app.graph.mlGateway.coverage(IndexSpace.Visual).firstOrNull()?.let {
+                            "ledger=${it.done}/${it.total}"
+                        } ?: "ledger=unreported"
+                    Log.i(
+                        "LumaIndex",
+                        "debug status phase=${status.phase} wait=${status.waitingFor} " +
+                            "searchable=${status.searchable}/${status.total} " +
+                            "percent=${status.percent} $ledger spaces=${status.spaces}",
+                    )
+                }
             }
             ACTION_WORKER -> {
                 IndexScheduler.indexFreshCapture(context)
@@ -215,9 +233,7 @@ class DebugIndexReceiver : BroadcastReceiver() {
                                 val v = FlatVectorIndex.normalized(e.vector)
                                 out.appendLine("model=${e.model}")
                                 out.appendLine("dim=${v.size}")
-                                out.appendLine(
-                                    "norm=" + sqrt(v.sumOf { (it * it).toDouble() })
-                                )
+                                out.appendLine("norm=" + sqrt(v.sumOf { (it * it).toDouble() }))
                                 out.appendLine("vector=" + v.joinToString(","))
                                 // Raw ranked list, no floor and no UI cut, so the caller can see
                                 // the real score distribution rather than only surviving hits.
@@ -256,32 +272,33 @@ class DebugIndexReceiver : BroadcastReceiver() {
                                         }
                                     if (colour != null && item != null) {
                                         val stored = index.vectorsFor(scanned.map { it.mediaId })
-                                        val rows =
-                                            scanned.mapNotNull { candidate ->
-                                                val vector =
-                                                    stored[candidate.mediaId]
-                                                        ?: return@mapNotNull null
-                                                doubleArrayOf(
-                                                    candidate.mediaId.toDouble(),
-                                                    dot(v, vector).toDouble(),
-                                                    dot(colour, vector).toDouble(),
-                                                    dot(item, vector).toDouble(),
-                                                )
-                                            }
+                                        val rows = scanned.mapNotNull { candidate ->
+                                            val vector =
+                                                stored[candidate.mediaId] ?: return@mapNotNull null
+                                            doubleArrayOf(
+                                                candidate.mediaId.toDouble(),
+                                                dot(v, vector).toDouble(),
+                                                dot(colour, vector).toDouble(),
+                                                dot(item, vector).toDouble(),
+                                            )
+                                        }
                                         val topFull = rows.maxOf { it[1] }.coerceAtLeast(1e-3)
                                         val topColour = rows.maxOf { it[2] }.coerceAtLeast(1e-3)
                                         val topItem = rows.maxOf { it[3] }.coerceAtLeast(1e-3)
                                         out.appendLine(
                                             "componentTop full=$topFull colour=$topColour item=$topItem"
                                         )
-                                        rows.sortedByDescending { it[1] }.take(20).forEach { r ->
-                                            val cRatio = r[2] / topColour
-                                            val iRatio = r[3] / topItem
-                                            val pass = cRatio >= 0.90 && iRatio >= 0.90
-                                            out.appendLine(
-                                                "component=${r[0].toLong()},${r[1]},${cRatio},${iRatio},$pass"
-                                            )
-                                        }
+                                        rows
+                                            .sortedByDescending { it[1] }
+                                            .take(20)
+                                            .forEach { r ->
+                                                val cRatio = r[2] / topColour
+                                                val iRatio = r[3] / topItem
+                                                val pass = cRatio >= 0.90 && iRatio >= 0.90
+                                                out.appendLine(
+                                                    "component=${r[0].toLong()},${r[1]},${cRatio},${iRatio},$pass"
+                                                )
+                                            }
                                     }
                                 }
                             }
@@ -303,9 +320,7 @@ class DebugIndexReceiver : BroadcastReceiver() {
                 app.onboardingScope.launch {
                     try {
                         val report =
-                            app.graph.faceCalibration.report(
-                                AnalysisVersions.FacesYuNetArcFaceR50
-                            )
+                            app.graph.faceCalibration.report(AnalysisVersions.FacesYuNetArcFaceR50)
                         for (line in report.format().lineSequence()) Log.i("LumaFaceCal", line)
                         // Pull with: adb exec-out run-as <pkg> cat files/face-calibration.txt
                         File(context.filesDir, "face-calibration.txt").writeText(report.format())

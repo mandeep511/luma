@@ -290,7 +290,8 @@ open class CoreMlGateway(
         return when {
             // "Ready" means this query can encode now. The engine is open from Prepared onwards;
             // Hot only adds the warm-up, and demanding that last step made a tight memory budget
-            // (another model pinned above Mapped) starve every query even though the encoder worked.
+            // (another model pinned above Mapped) starve every query even though the encoder
+            // worked.
             residency.level.ordinal >= ResidencyLevel.Prepared.ordinal -> TextEncoderState.Ready
             residency.level == ResidencyLevel.Absent -> TextEncoderState.Missing
             else -> TextEncoderState.Preparing
@@ -298,8 +299,8 @@ open class CoreMlGateway(
     }
 
     /**
-     * The durable space publication record. Fail closed: an unreadable record is [Rebuilding], never
-     * "active with an unknown space" — that would let a query rank against whatever is warm.
+     * The durable space publication record. Fail closed: an unreadable record is [Rebuilding],
+     * never "active with an unknown space" — that would let a query rank against whatever is warm.
      */
     override fun semanticSpace(): SemanticSpace {
         val now = System.nanoTime()
@@ -316,8 +317,9 @@ open class CoreMlGateway(
                             if (record.state == SpaceState.Active) SemanticSpaceState.Active
                             else SemanticSpaceState.Rebuilding,
                         storeId = VectorSpaceStore.id(record.writeSpace),
-                        token = "${record.state}|${record.active.marker()}|" +
-                            record.writeSpace.marker(),
+                        token =
+                            "${record.state}|${record.active.marker()}|" +
+                                record.writeSpace.marker(),
                     )
                 }
             } catch (t: Throwable) {
@@ -391,7 +393,8 @@ open class CoreMlGateway(
                     val row = dao.byId(mediaId.value)
                     // The identity is written with the space's store id, so a vector from a space
                     // that is no longer active does not count as "indexed" for this photo.
-                    val storeId = semanticSpace().storeId ?: app.luma.core.ml.api.ImageVectorPage.MODEL
+                    val storeId =
+                        semanticSpace().storeId ?: app.luma.core.ml.api.ImageVectorPage.MODEL
                     row != null &&
                         row.accessible == 1 &&
                         row.hidden == 0 &&
@@ -713,8 +716,7 @@ open class CoreMlGateway(
                                         if (
                                             app.luma.core.ml.api.ImageVectorPage.isSupportedStoreId(
                                                 page.model
-                                            ) &&
-                                                page.records.isNotEmpty()
+                                            ) && page.records.isNotEmpty()
                                         )
                                             emit(
                                                 page.records.map {
@@ -847,6 +849,9 @@ open class CoreMlGateway(
                             },
                     waitingFor = state.waitingFor,
                     etaMinutes = null,
+                    charging = if (state.connected) state.charging else null,
+                    onlyWhileCharging = state.onlyWhileCharging,
+                    firstIndexDone = state.firstIndexDone,
                 )
             }
             .distinctUntilChanged()
@@ -937,7 +942,9 @@ open class CoreMlGateway(
         const val DIMS = 256
         const val MODEL_TEXT = app.luma.core.ml.api.ImageVectorPage.MODEL
 
-        /** The publication record is a small file; one second is far below any human-relevant lag. */
+        /**
+         * The publication record is a small file; one second is far below any human-relevant lag.
+         */
         const val SPACE_CACHE_NANOS = 1_000_000_000L
         const val SPACE_POLL_MILLIS = 2_000L
 

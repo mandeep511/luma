@@ -106,9 +106,9 @@ data class IndexingFacts(
  * calls it from a `combine` on Default.
  *
  * Visual coverage comes from [IndexingStatus.spaces], never the aggregate
- * [IndexingStatus.understood] (that also counts Faces, Text and Provenance). "Waiting for a
- * charger" needs an actual charger wait, or a known-unplugged phone before its first full pass
- * (D22); an unknown charger state is never reported as waiting.
+ * [IndexingStatus.searchable] (that is the visual searchable count; Faces, Text and Objects have
+ * their own). "Waiting for a charger" needs an actual charger wait, or a known-unplugged phone
+ * before its first full index (D22); an unknown charger state is never reported as waiting.
  */
 fun IndexingStatus.toFacts(
     batteryPercent: Int?,

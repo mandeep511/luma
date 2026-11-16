@@ -138,7 +138,8 @@ See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
 | `core/data/src/test/.../ml/CoreMlGatewayUnderstandingTest.kt` | Consent off queues nothing; faces off still accepts Visual/Viewport; unverified pack, disconnected runtime and hidden/missing media refuse; committed identity must match the current revision |
 | `core/ml-scheduler/src/test/.../ConductorSimulationTest.kt` | I2 preemption bound, Gesture stops bulk, supersession, coalescing and inheritance, EEVDF weights, duty cycle, charger rule, hint warm-up, kill -9 resume (zero lost, only the in-flight batch redone) |
 | `.../GovernorTest.kt`, `ResidencyLedgerDagTest.kt`, `RuntimeRequeueCoverageTest.kt`, `wire/WireTest.kt` | Hysteresis, caps, AIMD and bans, D2 policy; eviction value, pins and revokes, single-heavy; ledger leases and quarantine; DAG gates and early cutoff; skipped-vs-done coverage and re-arm on verified weights; codec round-trips |
-| `core/ml-scheduler/src/test/.../notice/IndexNoticeTest.kt` | The notification state table: consent off, model missing, first pass on/off the charger, Only while charging, the real battery floor and percent, thermal/saver/storage/in-use waits, pause, completion only when the ledger proves it, and no fake fraction |
+| `core/ml-scheduler/src/test/.../notice/IndexNoticeTest.kt` | The notification state table: consent off, model missing, charging-only on/off, live `processing`, the real battery floor and percent, thermal/saver/storage/in-use waits, user pause, completion leaving no notification, no per-run count, and a ledger re-seed that cannot change the sentence |
+| `core/model/src/test/.../IndexProgressTest.kt` | The one model: wait-reason mapping, consent/model precedence, clamping, no counts when the total is unknown, and monotonic `searchable` across a ledger re-seed |
 | `core/ml/src/test/.../VectorIndexTest.kt`, `models/ModelsTest.kt` | Three-stage recall, exact filters, WAL truncation, masks across restarts; YuNet decode and NMS, Umeyama, pack verification |
 
 Run: `./gradlew :core:ml-scheduler:test :core:ml:testDebugUnitTest`. All tests use the `fake/` harness (`Burner.Delay` for virtual time, `Burner.Spin` for real load on a device) and run without a phone.
@@ -195,6 +196,36 @@ thermal headroom, Battery Saver, storage or the user. Every surface now resolves
   channel stays low-importance, `setSilent(true)` and `setOnlyAlertOnce(true)`.
 - Settings (root status sentence and AI & search header) use the same wait reason and policy, so
   "working when you're not using Gallery" cannot appear while the runtime is waiting for a charger.
+
+### One progress model: vectors, not work done in a run (16 November 2026)
+
+The 13 November table fixed the *words* but not the *number*. The notification counted ledger work
+items completed in the current run while the Search footer and Settings counted committed vectors in
+the active space, so after a ledger re-seed the shade read `240 of 23562 first pass` beside
+`2,825 of 23,560 photo searchable` on the same phone.
+
+There is now one model, `IndexProgress` in `:core:model`, computed once by
+`MlIndexingStatusSource` and carried on `IndexingStatus.progress`:
+
+| Field | Meaning |
+|---|---|
+| `searchable` | assets with a vector in the **active** space (`media_vectors` joined to the active `vector_spaces` row) |
+| `total` | visible photos — the same `observeVisibleCount()` the All grid's title shows |
+| `processing` | live in-flight assets; null when a surface cannot prove it (never the ledger's counter) |
+| `phase` | `Idle` / `Running` / `Paused` / `Complete` |
+| `pauseReason` | `Charging` / `Thermal` / `InUse` / `Battery` / `Saver` / `Storage` / `Consent` / `Model` |
+
+`indexProgress(...)` is the only mapping from runtime facts to phase and reason. The ledger's
+`done/total` is engineer-only now: it restarts when the ledger is re-seeded and must never reach a
+notification, a footer, Settings, onboarding or a widget. `observeActiveImageVectorCount()` also
+excludes inactive spaces, so a migration target that is still draining cannot inflate the number.
+
+The background worker and the app-process keeper cannot read the catalog, so the app publishes the
+model to `IndexProgressFeed` while it is hidden (`IndexProgressRelay`); the notification resolves the
+same `IndexNotice` table from that snapshot. The `:ml`-process `FinishNowService` cannot see the feed
+and therefore says what is happening without a number rather than printing the per-run count.
+
+`docs/design/notifications.md` §5.1 carries the exact copy for every state.
 
 ### Silent stop: why background indexing froze at a count (11 November 2026, Pixel 9)
 

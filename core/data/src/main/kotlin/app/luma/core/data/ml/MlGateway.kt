@@ -140,11 +140,14 @@ interface MlGateway {
     /**
      * The persisted semantic-space record. Ranking is allowed only when [SemanticSpace.state] is
      * [SemanticSpaceState.Active]; anything else is an honest "rebuilding" for the UI, never "no
-     * results". Read from the same durable journal the `:ml` process writes, so both processes agree.
+     * results". Read from the same durable journal the `:ml` process writes, so both processes
+     * agree.
      */
     fun semanticSpace(): SemanticSpace = SemanticSpace.Unknown
 
-    /** Emits when the published space changes (a migration completes). Used to activate its rows. */
+    /**
+     * Emits when the published space changes (a migration completes). Used to activate its rows.
+     */
     fun semanticSpaceUpdates(): Flow<SemanticSpace> = emptyFlow()
 
     /**
@@ -229,6 +232,12 @@ data class RuntimeSnapshot(
     val phase: IndexingPhase,
     val waitingFor: WaitReason?,
     val etaMinutes: Int?,
+    /** Charger state, or null when the runtime has not proven it. */
+    val charging: Boolean? = null,
+    /** The user's "Only while charging" choice; the first index is charging-only regardless. */
+    val onlyWhileCharging: Boolean = false,
+    /** The first full index has finished once, ever. */
+    val firstIndexDone: Boolean = false,
 ) {
     companion object {
         val Idle = RuntimeSnapshot(IndexingPhase.Idle, null, null)

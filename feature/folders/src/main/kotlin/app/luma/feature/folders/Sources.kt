@@ -349,7 +349,7 @@ private fun IndexingRow(source: StateFlow<IndexingStatus>, onResume: () -> Unit)
         if (s.total > 0)
             stringResource(
                 R.string.folders_indexing_counts,
-                fmt.format(s.understood),
+                fmt.format(s.searchable),
                 fmt.format(s.total),
             )
         else null

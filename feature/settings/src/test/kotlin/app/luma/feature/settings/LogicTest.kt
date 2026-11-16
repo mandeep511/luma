@@ -46,11 +46,11 @@ class BatteryMathTest {
         )
         assertTrue(BatteryMath.estimate(50, 40, true, 312, 6)!!.startsWith("Charging now"))
         assertEquals(
-            "Every photo is understood.",
+            "Every photo is searchable.",
             BatteryMath.estimate(50, 40, true, 0, 0, hasCoverage = true),
         )
         assertEquals(
-            "Not indexed yet.",
+            "Nothing searchable yet.",
             BatteryMath.estimate(50, 40, true, 0, 0, hasCoverage = false),
         )
     }
@@ -184,12 +184,12 @@ class SmallRulesTest {
         val idx = IndexingFacts(48_210, 48_522, 312, true, false, 78, false, 6)
         assertEquals(
             "Search is ready." to
-                " ${SettingsCopy.count(48_210)} photos understood; ${SettingsCopy.count(312)} left · on battery above 50%.",
+                " ${SettingsCopy.count(48_210)} photos searchable; ${SettingsCopy.count(312)} left · on battery above 50%.",
             SettingsCopy.statusSentence(true, idx),
         )
         assertEquals("Photo understanding is off.", SettingsCopy.statusSentence(false, idx).first)
         assertEquals(
-            "Every photo is understood.",
+            "Every photo is searchable.",
             SettingsCopy.statusSentence(true, idx.copy(done = 48_522)).first,
         )
         assertEquals("6 minutes", SettingsCopy.duration(6))
@@ -203,7 +203,7 @@ class SmallRulesTest {
         val s =
             IndexingStatus(
                 IndexingPhase.Waiting,
-                understood = 60,
+                searchable = 60,
                 total = 200,
                 spaces =
                     listOf(

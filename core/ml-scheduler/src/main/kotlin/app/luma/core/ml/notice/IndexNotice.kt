@@ -1,16 +1,20 @@
 package app.luma.core.ml.notice
 
 import app.luma.core.ml.api.BulkPhase
+import app.luma.core.model.IndexPauseReason
+import app.luma.core.model.IndexPhase
+import app.luma.core.model.IndexProgress
+import app.luma.core.model.IndexingPhase
 import app.luma.core.model.WaitReason
+import app.luma.core.model.indexProgress
 
 /**
- * What the photo-understanding notification says, derived only from the runtime snapshot and the
- * user's power policy. Pure JVM so the whole state table is unit-tested without Android.
+ * What the photo-understanding notification says, derived from the same [IndexProgress] the app's
+ * own surfaces render plus the user's power policy. Pure JVM so the whole state table is
+ * unit-tested without Android.
  *
- * The notification is the one surface that runs while the user cannot see Settings. It therefore
- * never repeats a fixed "continues while charging" promise: every body names what the worker will
- * actually do next (first pass on a charger, only-while-charging, the battery floor, a thermal or
- * saver wait, a paused run, or completion).
+ * The number is **cumulative vectors in the active space**, never work done in a run: a ledger
+ * re-seed cannot make it go backwards. "First pass" is internal jargon and no longer appears.
  */
 public enum class IndexNoticeKind {
     /** Consent is off. Nothing will run until it is turned back on. */
@@ -19,46 +23,32 @@ public enum class IndexNoticeKind {
     ModelMissing,
     /** Disconnected or not seeded yet: no honest phase is known. */
     Preparing,
-    /** Nothing is left to schedule. */
+    /** Nothing is left to schedule. No notification is left behind. */
     Idle,
-    /** The first full index is running on a charger. */
-    RunningFirstPass,
-    /** "Only while charging" is on and the phone is plugged in. */
-    RunningChargingOnly,
-    /** Battery work is allowed and the phone is currently charging. */
-    RunningCharging,
-    /** Battery work is allowed and the phone is on battery above the floor. */
-    RunningOnBattery,
-    /** Power policy is unknown; never claim which rule is in force. */
-    RunningUnknown,
-    /** First full index, unplugged; it runs only on a charger. */
-    WaitingFirstPassCharger,
-    /** "Only while charging" and unplugged. */
-    WaitingChargerOnly,
-    /** The runtime says charger, but neither the first pass nor the setting explains it. */
+    /** Work is moving. */
+    Running,
+    /** Waiting for a charger (first index, or "Only while charging"). */
     WaitingCharger,
     /** Below the user's battery floor. */
     WaitingBattery,
+    /** Battery Saver is on. */
+    WaitingSaver,
     /** Thermal headroom is gone. */
     WaitingThermal,
-    /** Battery saver is on. */
-    WaitingPowerSaver,
     /** Free storage is low. */
     WaitingStorage,
-    /** Gallery is being used, so bulk work waits for idle. */
-    WaitingDeviceInUse,
+    /** Gallery is being used. Surfaces suppress this rather than nag. */
+    WaitingInUse,
     /** The user paused understanding. */
     Paused,
-    /** Every photo has a committed result. */
+    /** Every photo that can be read is searchable; nothing more will happen. */
     Complete,
-    /** The runtime scheduled everything, but some photos had no result (skip or failure). */
-    Resolved,
     /** "Finish now" hit its foreground-service time budget. */
     Stopped,
 }
 
 public enum class IndexNoticeTitle {
-    Understanding,
+    PhotoUnderstanding,
     FinishingNow,
     WaitingCharger,
     WaitingBattery,
@@ -68,8 +58,7 @@ public enum class IndexNoticeTitle {
     WaitingInUse,
     Paused,
     Stopped,
-    Complete,
-    UpToDate,
+    Finished,
     Off,
     ModelMissing,
     Preparing,
@@ -81,38 +70,49 @@ public enum class IndexNoticeTitle {
  * arguments instead of English strings, so copy edits stay in `res/values`.
  */
 public enum class IndexNoticeBody {
-    RunningFirstPass,
+    /** `searchable, total` */
     RunningChargingOnly,
-    RunningCharging,
-    RunningOnBattery,
-    RunningUnknown,
+    /** `searchable, total` */
+    RunningIndexing,
+    /** `searchable, total` — the active-space count fell and is being rebuilt. */
+    Rechecking,
+    /** `searchable, total, processing` */
+    RunningChargingOnlyProcessing,
+    /** `searchable, total, processing` */
+    RunningProcessing,
+    /** No trustworthy counts yet. */
     Working,
-    WaitingFirstPassCharger,
-    WaitingFirstPassChargerNoCount,
-    WaitingChargerOnly,
-    WaitingChargerOnlyNoCount,
+    /** `searchable, total` */
     WaitingCharger,
     WaitingChargerNoCount,
+    /** `searchable, total, floor, percent` */
     WaitingBattery,
+    /** `searchable, total, floor` */
     WaitingBatteryUnknown,
+    /** `floor` */
     WaitingBatteryNoCount,
+    /** `searchable, total` */
+    WaitingSaver,
+    WaitingSaverNoCount,
+    /** `searchable, total` */
     WaitingThermal,
     WaitingThermalNoCount,
-    WaitingPowerSaver,
-    WaitingPowerSaverNoCount,
+    /** `searchable, total` */
     WaitingStorage,
     WaitingStorageNoCount,
-    WaitingDeviceInUse,
-    WaitingDeviceInUseNoCount,
+    /** `searchable, total` */
+    WaitingInUse,
+    WaitingInUseNoCount,
+    /** `searchable, total` */
     Paused,
     PausedNoCount,
+    /** `searchable, total` when known, otherwise no args. */
+    Stopped,
     Complete,
-    Resolved,
+    Idle,
     Off,
     ModelMissing,
     Preparing,
-    Idle,
-    Stopped,
 }
 
 /** Lock-screen text. Never counts or names. */
@@ -124,7 +124,7 @@ public enum class IndexNoticePublic {
     Off,
 }
 
-/** Progress is present only when it is a real ledger fraction. */
+/** Progress is present only when it is a real searchable-of-total fraction. */
 public sealed interface IndexNoticeProgress {
     /** No bar at all (off, model missing, nothing to do). */
     public data object None : IndexNoticeProgress
@@ -132,8 +132,8 @@ public sealed interface IndexNoticeProgress {
     /** Running with no trustworthy denominator yet. */
     public data object Indeterminate : IndexNoticeProgress
 
-    /** A real `done/total` from the Visual ledger. */
-    public data class Determinate(val done: Int, val total: Int) : IndexNoticeProgress
+    /** The real fraction: active-space vectors over visible photos. */
+    public data class Determinate(val searchable: Int, val total: Int) : IndexNoticeProgress
 }
 
 public data class IndexNoticeText(val body: IndexNoticeBody, val args: List<Int> = emptyList())
@@ -145,6 +145,16 @@ public data class IndexNotice(
     val progress: IndexNoticeProgress,
     val public: IndexNoticePublic,
 ) {
+    /**
+     * False for states that must not post a new line: nothing to do, complete, or a pause the user
+     * caused by using their own phone. Services suppress or cancel instead of nagging.
+     */
+    val visible: Boolean
+        get() =
+            kind != IndexNoticeKind.Idle &&
+                kind != IndexNoticeKind.Complete &&
+                kind != IndexNoticeKind.WaitingInUse
+
     public companion object {
         /** Initial notification before the runtime has reported anything. Never a promise. */
         public val Preparing: IndexNotice =
@@ -161,7 +171,11 @@ public data class IndexNotice(
 /**
  * Everything the mapper needs. [phase] null means "not connected / not reported yet", which is
  * distinct from [BulkPhase.Idle]. [modelPresent] null means the runtime has not proven either way.
- * [done]/[total] are the Visual ledger's committed counts.
+ *
+ * [searchable] is the active-space vector count and [total] the visible-photo count; both come from
+ * the same [IndexProgress] the UI renders. [searchable] null means no surface has reported yet, so
+ * the body omits numbers rather than printing a per-run count. [processing] is live in-flight work,
+ * null when the surface cannot prove it.
  */
 public data class IndexNoticeInput(
     val phase: BulkPhase?,
@@ -173,8 +187,11 @@ public data class IndexNoticeInput(
     val batteryFloor: Int,
     val understandingEnabled: Boolean,
     val modelPresent: Boolean?,
-    val done: Int,
+    val searchable: Int?,
     val total: Int,
+    val processing: Int? = null,
+    /** The active-space count fell and is being rebuilt; the drop is named, not hidden. */
+    val rechecking: Boolean = false,
     /** True only while the user-started "Finish now" service owns the notification. */
     val finishNow: Boolean = false,
     /** Finish now hit its foreground-service budget; it is not going to restart by itself. */
@@ -182,14 +199,28 @@ public data class IndexNoticeInput(
 )
 
 /**
- * The state table. Precedence matters: consent and a missing model are facts that outrank every
- * phase; a user pause outranks a power wait because it is the reason nothing will move; a real
- * completion is only claimed when the ledger proves it.
+ * The state table. Precedence matters: a real completion or a stop outranks a phase; consent and a
+ * missing model are facts that outrank every phase; a user pause outranks a power wait because it
+ * is the reason nothing will move.
  */
 public fun indexNotice(input: IndexNoticeInput): IndexNotice {
-    val total = input.total.coerceAtLeast(0)
-    val done = if (total > 0) input.done.coerceIn(0, total) else 0
-    val countsKnown = total > 0
+    val progress =
+        indexProgress(
+            searchable = input.searchable ?: 0,
+            total = input.total,
+            processing = input.processing,
+            phase = input.phase.toIndexingPhase() ?: IndexingPhase.Idle,
+            waitingFor = input.waitingFor,
+            charging = input.charging,
+            onlyWhileCharging = input.onlyWhileCharging,
+            firstIndexDone = input.firstIndexDone,
+            consent = input.understandingEnabled,
+            modelPresent = input.modelPresent,
+            rechecking = input.rechecking,
+        )
+    val counts = input.searchable != null && progress.hasCounts
+    val title =
+        if (input.finishNow) IndexNoticeTitle.FinishingNow else IndexNoticeTitle.PhotoUnderstanding
 
     fun notice(
         kind: IndexNoticeKind,
@@ -201,87 +232,28 @@ public fun indexNotice(input: IndexNoticeInput): IndexNotice {
             kind = kind,
             title = title,
             text = body,
-            progress = progressOf(kind, done, total),
+            progress = progressOf(kind, counts, progress),
             public = public,
         )
 
-    fun waitingBody(kind: IndexNoticeKind): IndexNoticeText =
-        when (kind) {
-            IndexNoticeKind.WaitingFirstPassCharger ->
-                if (countsKnown)
-                    IndexNoticeText(
-                        IndexNoticeBody.WaitingFirstPassCharger,
-                        listOf(done, total),
-                    )
-                else IndexNoticeText(IndexNoticeBody.WaitingFirstPassChargerNoCount)
-            IndexNoticeKind.WaitingChargerOnly ->
-                if (countsKnown)
-                    IndexNoticeText(IndexNoticeBody.WaitingChargerOnly, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.WaitingChargerOnlyNoCount)
-            IndexNoticeKind.WaitingCharger ->
-                if (countsKnown)
-                    IndexNoticeText(IndexNoticeBody.WaitingCharger, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.WaitingChargerNoCount)
-            IndexNoticeKind.WaitingBattery ->
-                when {
-                    !countsKnown ->
-                        IndexNoticeText(
-                            IndexNoticeBody.WaitingBatteryNoCount,
-                            listOf(input.batteryFloor),
-                        )
-                    input.batteryPercent == null ->
-                        IndexNoticeText(
-                            IndexNoticeBody.WaitingBatteryUnknown,
-                            listOf(done, total, input.batteryFloor),
-                        )
-                    else ->
-                        IndexNoticeText(
-                            IndexNoticeBody.WaitingBattery,
-                            listOf(done, total, input.batteryFloor, input.batteryPercent),
-                        )
-                }
-            IndexNoticeKind.WaitingThermal ->
-                if (countsKnown)
-                    IndexNoticeText(IndexNoticeBody.WaitingThermal, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.WaitingThermalNoCount)
-            IndexNoticeKind.WaitingPowerSaver ->
-                if (countsKnown)
-                    IndexNoticeText(IndexNoticeBody.WaitingPowerSaver, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.WaitingPowerSaverNoCount)
-            IndexNoticeKind.WaitingStorage ->
-                if (countsKnown)
-                    IndexNoticeText(IndexNoticeBody.WaitingStorage, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.WaitingStorageNoCount)
-            IndexNoticeKind.WaitingDeviceInUse ->
-                if (countsKnown)
-                    IndexNoticeText(IndexNoticeBody.WaitingDeviceInUse, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.WaitingDeviceInUseNoCount)
-            else -> IndexNoticeText(IndexNoticeBody.Preparing)
-        }
-
-    fun waiting(kind: IndexNoticeKind): IndexNotice =
-        notice(
-            kind,
-            when (kind) {
-                IndexNoticeKind.WaitingBattery -> IndexNoticeTitle.WaitingBattery
-                IndexNoticeKind.WaitingThermal -> IndexNoticeTitle.CoolingDown
-                IndexNoticeKind.WaitingPowerSaver -> IndexNoticeTitle.WaitingSaver
-                IndexNoticeKind.WaitingStorage -> IndexNoticeTitle.WaitingSpace
-                IndexNoticeKind.WaitingDeviceInUse -> IndexNoticeTitle.WaitingInUse
-                else -> IndexNoticeTitle.WaitingCharger
-            },
-            waitingBody(kind),
-            IndexNoticePublic.Waiting,
+    if (input.phase == null) {
+        return notice(
+            IndexNoticeKind.Preparing,
+            IndexNoticeTitle.Preparing,
+            IndexNoticeText(IndexNoticeBody.Preparing),
+            IndexNoticePublic.InProgress,
         )
-
+    }
     if (input.stopped) {
         return notice(
             IndexNoticeKind.Stopped,
             IndexNoticeTitle.Stopped,
-            IndexNoticeText(
-                IndexNoticeBody.Stopped,
-                if (countsKnown) listOf(done, total) else emptyList(),
-            ),
+            if (counts)
+                IndexNoticeText(
+                    IndexNoticeBody.Stopped,
+                    listOf(progress.searchable, progress.total),
+                )
+            else IndexNoticeText(IndexNoticeBody.Stopped),
             IndexNoticePublic.Waiting,
         )
     }
@@ -301,204 +273,169 @@ public fun indexNotice(input: IndexNoticeInput): IndexNotice {
             IndexNoticePublic.Waiting,
         )
     }
-    val phase =
-        input.phase
-            ?: return notice(
-                IndexNoticeKind.Preparing,
-                IndexNoticeTitle.Preparing,
-                IndexNoticeText(IndexNoticeBody.Preparing),
-                IndexNoticePublic.InProgress,
-            )
 
-    when (phase) {
-        BulkPhase.Paused ->
-            return notice(
-                IndexNoticeKind.Paused,
-                IndexNoticeTitle.Paused,
-                if (countsKnown) IndexNoticeText(IndexNoticeBody.Paused, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.PausedNoCount),
-                IndexNoticePublic.Paused,
-            )
-        BulkPhase.Complete -> {
-            // The phase alone is not proof: the ledger must show every photo has a real result.
-            // A resolved-but-partial index (skips, failures) says so instead of claiming success.
-            if (countsKnown && done < total)
-                return notice(
-                    IndexNoticeKind.Resolved,
-                    IndexNoticeTitle.UpToDate,
-                    IndexNoticeText(IndexNoticeBody.Resolved, listOf(done, total)),
-                    IndexNoticePublic.Finished,
-                )
-            return notice(
+    return when (progress.phase) {
+        IndexPhase.Complete ->
+            notice(
                 IndexNoticeKind.Complete,
-                IndexNoticeTitle.Complete,
-                if (countsKnown) IndexNoticeText(IndexNoticeBody.Complete, listOf(total))
-                else IndexNoticeText(IndexNoticeBody.Idle),
+                IndexNoticeTitle.Finished,
+                IndexNoticeText(IndexNoticeBody.Complete),
                 IndexNoticePublic.Finished,
             )
-        }
-        BulkPhase.Idle ->
-            return notice(
+        IndexPhase.Idle ->
+            notice(
                 IndexNoticeKind.Idle,
-                IndexNoticeTitle.UpToDate,
+                IndexNoticeTitle.Finished,
                 IndexNoticeText(IndexNoticeBody.Idle),
                 IndexNoticePublic.Finished,
             )
-        BulkPhase.Waiting -> {
-            val reason = input.waitingFor
-            val kind =
-                when (reason) {
-                    WaitReason.Charger ->
-                        when {
-                            !input.firstIndexDone -> IndexNoticeKind.WaitingFirstPassCharger
-                            input.onlyWhileCharging -> IndexNoticeKind.WaitingChargerOnly
-                            else -> IndexNoticeKind.WaitingCharger
-                        }
-                    WaitReason.BatteryLow -> IndexNoticeKind.WaitingBattery
-                    WaitReason.PowerSaver -> IndexNoticeKind.WaitingPowerSaver
-                    WaitReason.Thermal -> IndexNoticeKind.WaitingThermal
-                    WaitReason.Storage -> IndexNoticeKind.WaitingStorage
-                    WaitReason.DeviceInUse -> IndexNoticeKind.WaitingDeviceInUse
-                    WaitReason.Model ->
-                        return notice(
-                            IndexNoticeKind.ModelMissing,
-                            IndexNoticeTitle.ModelMissing,
-                            IndexNoticeText(IndexNoticeBody.ModelMissing),
-                            IndexNoticePublic.Waiting,
-                        )
-                    WaitReason.Consent ->
-                        return notice(
-                            IndexNoticeKind.Off,
-                            IndexNoticeTitle.Off,
-                            IndexNoticeText(IndexNoticeBody.Off),
-                            IndexNoticePublic.Off,
-                        )
-                    null ->
-                        return notice(
-                            IndexNoticeKind.Preparing,
-                            IndexNoticeTitle.Preparing,
-                            IndexNoticeText(IndexNoticeBody.Preparing),
-                            IndexNoticePublic.InProgress,
-                        )
-                }
-            return waiting(kind)
-        }
-        BulkPhase.Running -> return running(input, done, total, countsKnown, ::notice)
+        IndexPhase.Running -> running(input, progress, counts, title, ::notice)
+        IndexPhase.Paused -> paused(input, progress, counts, ::notice)
     }
 }
 
 private fun running(
     input: IndexNoticeInput,
-    done: Int,
-    total: Int,
-    countsKnown: Boolean,
+    progress: IndexProgress,
+    counts: Boolean,
+    title: IndexNoticeTitle,
     notice: (IndexNoticeKind, IndexNoticeTitle, IndexNoticeText, IndexNoticePublic) -> IndexNotice,
 ): IndexNotice {
-    fun body(key: IndexNoticeBody, vararg args: Int): IndexNoticeText =
-        IndexNoticeText(key, if (countsKnown) args.toList() else emptyList())
-    val title =
-        if (input.finishNow) IndexNoticeTitle.FinishingNow else IndexNoticeTitle.Understanding
+    val processing = input.processing?.takeIf { it > 0 }
+    val args = listOfNotNull(progress.searchable, progress.total, processing)
+    val body =
+        when {
+            !counts -> IndexNoticeText(IndexNoticeBody.Working)
+            progress.rechecking ->
+                IndexNoticeText(
+                    IndexNoticeBody.Rechecking,
+                    listOf(progress.searchable, progress.total),
+                )
+            processing != null && input.onlyWhileCharging ->
+                IndexNoticeText(IndexNoticeBody.RunningChargingOnlyProcessing, args)
+            processing != null -> IndexNoticeText(IndexNoticeBody.RunningProcessing, args)
+            input.onlyWhileCharging -> IndexNoticeText(IndexNoticeBody.RunningChargingOnly, args)
+            else -> IndexNoticeText(IndexNoticeBody.RunningIndexing, args)
+        }
+    return notice(IndexNoticeKind.Running, title, body, IndexNoticePublic.InProgress)
+}
 
-    if (!input.firstIndexDone) {
-        // The first full pass is charging-only. A Running phase with no charger is a cold-start
-        // race; never promise work that the governor will stop at the next quantum.
-        return if (input.charging == false)
-            notice(
-                IndexNoticeKind.WaitingFirstPassCharger,
+private fun paused(
+    input: IndexNoticeInput,
+    progress: IndexProgress,
+    counts: Boolean,
+    notice: (IndexNoticeKind, IndexNoticeTitle, IndexNoticeText, IndexNoticePublic) -> IndexNotice,
+): IndexNotice {
+    val countsArgs = listOf(progress.searchable, progress.total)
+    fun of(
+        kind: IndexNoticeKind,
+        title: IndexNoticeTitle,
+        withCounts: IndexNoticeBody,
+        noCounts: IndexNoticeBody,
+        public: IndexNoticePublic = IndexNoticePublic.Waiting,
+    ): IndexNotice =
+        notice(
+            kind,
+            title,
+            if (counts) IndexNoticeText(withCounts, countsArgs) else IndexNoticeText(noCounts),
+            public,
+        )
+    return when (progress.pauseReason) {
+        IndexPauseReason.Charging ->
+            of(
+                IndexNoticeKind.WaitingCharger,
                 IndexNoticeTitle.WaitingCharger,
-                if (countsKnown)
-                    IndexNoticeText(IndexNoticeBody.WaitingFirstPassCharger, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.WaitingFirstPassChargerNoCount),
-                IndexNoticePublic.Waiting,
+                IndexNoticeBody.WaitingCharger,
+                IndexNoticeBody.WaitingChargerNoCount,
             )
-        else
-            notice(
-                IndexNoticeKind.RunningFirstPass,
-                title,
-                if (countsKnown) body(IndexNoticeBody.RunningFirstPass, done, total)
-                else IndexNoticeText(IndexNoticeBody.Working),
-                IndexNoticePublic.InProgress,
+        IndexPauseReason.Thermal ->
+            of(
+                IndexNoticeKind.WaitingThermal,
+                IndexNoticeTitle.CoolingDown,
+                IndexNoticeBody.WaitingThermal,
+                IndexNoticeBody.WaitingThermalNoCount,
             )
-    }
-    if (input.onlyWhileCharging) {
-        return if (input.charging == false)
-            notice(
-                IndexNoticeKind.WaitingChargerOnly,
-                IndexNoticeTitle.WaitingCharger,
-                if (countsKnown)
-                    IndexNoticeText(IndexNoticeBody.WaitingChargerOnly, listOf(done, total))
-                else IndexNoticeText(IndexNoticeBody.WaitingChargerOnlyNoCount),
-                IndexNoticePublic.Waiting,
+        IndexPauseReason.Saver ->
+            of(
+                IndexNoticeKind.WaitingSaver,
+                IndexNoticeTitle.WaitingSaver,
+                IndexNoticeBody.WaitingSaver,
+                IndexNoticeBody.WaitingSaverNoCount,
             )
-        else
-            notice(
-                IndexNoticeKind.RunningChargingOnly,
-                title,
-                if (countsKnown) body(IndexNoticeBody.RunningChargingOnly, done, total)
-                else IndexNoticeText(IndexNoticeBody.Working),
-                IndexNoticePublic.InProgress,
+        IndexPauseReason.Storage ->
+            of(
+                IndexNoticeKind.WaitingStorage,
+                IndexNoticeTitle.WaitingSpace,
+                IndexNoticeBody.WaitingStorage,
+                IndexNoticeBody.WaitingStorageNoCount,
             )
-    }
-    return when {
-        input.charging == null ->
-            notice(
-                IndexNoticeKind.RunningUnknown,
-                title,
-                if (countsKnown) body(IndexNoticeBody.RunningUnknown, done, total)
-                else IndexNoticeText(IndexNoticeBody.Working),
-                IndexNoticePublic.InProgress,
+        IndexPauseReason.InUse ->
+            of(
+                IndexNoticeKind.WaitingInUse,
+                IndexNoticeTitle.WaitingInUse,
+                IndexNoticeBody.WaitingInUse,
+                IndexNoticeBody.WaitingInUseNoCount,
             )
-        input.charging ->
-            notice(
-                IndexNoticeKind.RunningCharging,
-                title,
-                if (countsKnown)
-                    body(IndexNoticeBody.RunningCharging, done, total, input.batteryFloor)
-                else IndexNoticeText(IndexNoticeBody.Working),
-                IndexNoticePublic.InProgress,
-            )
-        input.batteryPercent != null && input.batteryPercent < input.batteryFloor ->
+        IndexPauseReason.Battery -> {
+            val floor = input.batteryFloor
+            val body =
+                when {
+                    !counts -> IndexNoticeText(IndexNoticeBody.WaitingBatteryNoCount, listOf(floor))
+                    input.batteryPercent == null ->
+                        IndexNoticeText(
+                            IndexNoticeBody.WaitingBatteryUnknown,
+                            countsArgs + floor,
+                        )
+                    else ->
+                        IndexNoticeText(
+                            IndexNoticeBody.WaitingBattery,
+                            countsArgs + listOf(floor, input.batteryPercent),
+                        )
+                }
             notice(
                 IndexNoticeKind.WaitingBattery,
                 IndexNoticeTitle.WaitingBattery,
-                if (countsKnown)
-                    IndexNoticeText(
-                        IndexNoticeBody.WaitingBattery,
-                        listOf(done, total, input.batteryFloor, input.batteryPercent),
-                    )
-                else
-                    IndexNoticeText(
-                        IndexNoticeBody.WaitingBatteryNoCount,
-                        listOf(input.batteryFloor),
-                    ),
+                body,
                 IndexNoticePublic.Waiting,
             )
-        else ->
-            notice(
-                IndexNoticeKind.RunningOnBattery,
-                title,
-                if (countsKnown)
-                    body(IndexNoticeBody.RunningOnBattery, done, total, input.batteryFloor)
-                else IndexNoticeText(IndexNoticeBody.Working),
-                IndexNoticePublic.InProgress,
+        }
+        // Consent and Model are decided before the phase, so a paused phase here is the user's own.
+        IndexPauseReason.Consent,
+        IndexPauseReason.Model,
+        null ->
+            of(
+                IndexNoticeKind.Paused,
+                IndexNoticeTitle.Paused,
+                IndexNoticeBody.Paused,
+                IndexNoticeBody.PausedNoCount,
+                IndexNoticePublic.Paused,
             )
     }
 }
 
+private fun BulkPhase?.toIndexingPhase(): IndexingPhase? =
+    when (this) {
+        null -> null
+        BulkPhase.Idle -> IndexingPhase.Idle
+        BulkPhase.Running -> IndexingPhase.Running
+        BulkPhase.Waiting -> IndexingPhase.Waiting
+        BulkPhase.Paused -> IndexingPhase.Paused
+        BulkPhase.Complete -> IndexingPhase.Complete
+    }
+
 private fun progressOf(
     kind: IndexNoticeKind,
-    done: Int,
-    total: Int,
+    counts: Boolean,
+    progress: IndexProgress,
 ): IndexNoticeProgress =
     when {
-        kind == IndexNoticeKind.Off || kind == IndexNoticeKind.ModelMissing ->
-            IndexNoticeProgress.None
+        !counts -> IndexNoticeProgress.Indeterminate
+        kind == IndexNoticeKind.Off ||
+            kind == IndexNoticeKind.ModelMissing ||
+            kind == IndexNoticeKind.Complete ||
+            kind == IndexNoticeKind.Idle -> IndexNoticeProgress.None
         // A disconnected runtime may still hold the last coverage value; a stale fraction would
         // look like live progress. Stay indeterminate until the next real snapshot arrives.
         kind == IndexNoticeKind.Preparing -> IndexNoticeProgress.Indeterminate
-        total > 0 -> IndexNoticeProgress.Determinate(done, total)
-        kind == IndexNoticeKind.Complete ||
-            kind == IndexNoticeKind.Idle ||
-            kind == IndexNoticeKind.Stopped -> IndexNoticeProgress.None
-        else -> IndexNoticeProgress.Indeterminate
+        else -> IndexNoticeProgress.Determinate(progress.searchable, progress.total)
     }

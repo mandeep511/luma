@@ -40,7 +40,12 @@ class FinishNowService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    /** (understood, total) from the visual-search coverage, the space the notification counts. */
+    /**
+     * The Visual space's runtime coverage, used only for model presence and the durable pending
+     * count. The visible numbers come from the app process's [IndexProgressFeed], which this
+     * `:ml`-process service cannot see: it therefore says what is happening without a count rather
+     * than printing the ledger's per-run counter.
+     */
     private fun coverage(): app.luma.core.ml.api.Coverage =
         host.runtime.coverage(IndexSpace.Visual).value
 
@@ -82,10 +87,10 @@ class FinishNowService : Service() {
                     .collect { notice ->
                         when (notice.kind) {
                             IndexNoticeKind.Complete,
-                            IndexNoticeKind.Resolved -> finish(Ending.Finished)
+                            IndexNoticeKind.Idle -> finish(Ending.Finished)
+                            // A user pause ends the run. A power/thermal wait keeps the window and
+                            // says why it is waiting; those are `Waiting*`, not `Paused`.
                             IndexNoticeKind.Paused -> finish(Ending.Paused)
-                            // A transient power/thermal wait must not cancel an in-flight model
-                            // load or a quantum. Keep the window and say why it is waiting.
                             else -> {
                                 val now = System.currentTimeMillis()
                                 if (now - lastPost >= 1_000) {

@@ -82,14 +82,14 @@ fun readinessTitle(enabled: Boolean, f: IndexingFacts): String =
     when {
         !enabled -> "Photo understanding is off"
         !f.searchModelOnDisk -> "Search model isn't on this phone"
-        !f.hasCoverage -> "Not indexed yet"
+        !f.hasCoverage -> "Nothing searchable yet"
         else -> "Search is ready"
     }
 
-/** "12,000 of 48,522 photos understood"; null when there is no coverage to count. */
+/** "12,000 of 48,522 photos searchable"; null when there is no coverage to count. */
 fun readinessCount(f: IndexingFacts): String? =
     if (!f.hasCoverage) null
-    else "${SettingsCopy.count(f.done)} of ${SettingsCopy.count(f.total)} photos understood"
+    else "${SettingsCopy.count(f.done)} of ${SettingsCopy.count(f.total)} photos searchable"
 
 /** The third line: what is happening, or the specific reason it is not. */
 fun readinessStateLine(
@@ -101,7 +101,7 @@ fun readinessStateLine(
         !f.searchModelOnDisk -> "It downloads on Wi-Fi, or when you allow mobile data."
         !f.hasCoverage ->
             "Understanding ${SettingsCopy.progressClause(f, chargingOnly, batteryFloor)}."
-        f.left == 0 -> "Every photo is understood"
+        f.left == 0 -> "Every photo is searchable"
         else ->
             "${SettingsCopy.count(f.left)} left · " +
                 SettingsCopy.progressClause(f, chargingOnly, batteryFloor)

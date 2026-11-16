@@ -89,18 +89,25 @@ Columns: **ID** (stable notification ID per job type; per-job jobs use a hash of
 
 Posted while the `mediaProcessing` FGS runs after the user taps "Finish now" (Explore › Index or the first-run sheet), or starts an equivalent explicit long run. **Amended 11 November 2026:** quiet background indexing through WorkManager also uses this channel. When the app is not visible and a bulk window is actually running, the worker posts a low-importance, determinate ongoing notification and removes it when the app returns, the work pauses or the window closes. It is a normal notification, not an FGS. Background indexing never interrupts, never sounds and never claims completion. The first full index waits for a charger, so its rows below are charging-only; the battery rows apply to explicit runs after the first full index has finished (top-ups, re-indexing after a model change, newly added sources).
 
-| State | Title | Text | Expanded | Progress | Actions | Tap | Public | Lifetime |
-|---|---|---|---|---|---|---|---|---|
-| Running, charging only (first full index, or "Only while charging" on) | Understanding your photos | 4,200 of 8,240. Runs only while charging. | The last 12 months are ready to search. Older photos follow. Runs only while charging. | determinate; point at the "last 12 months" boundary (recent-first priority makes the point meaningful); tracker sparkle | Pause (plus Also on battery after the first full index) | `gallery://settings/understanding` | Understanding your photos / In progress | ongoing |
-| Running, battery allowed (after the first full index) | Understanding your photos | 4,200 of 8,240. Pauses below 50% battery. | …Keeps going on battery until 50%. | same | Pause, Only while charging | same | same | ongoing |
-| SD card added | Adding photos from SD card | 86 of 1,204. Your other photos are done. | | determinate, tracker SD | Pause | same | Adding photos / In progress | ongoing |
-| Running, background (app not visible, WorkManager) | Understanding your photos | 4,200 of 8,240 · Continues while you're away. | | determinate; indeterminate only until the total is known ("Getting your photos ready.") | none | app launch | Understanding your photos / In progress | ongoing; removed on return, pause or end; 30 min safety timeout |
-| Waiting for charger (service stopped) | Continues when charging | 4,200 of 8,240 done. Search already works for these. | | none | Settings | same | Photo understanding / Waiting | 2 h |
-| Thermal pause | Paused to keep your phone cool | 4,200 of 8,240 done. Continues on its own when it cools down. | | none | Settings | same | Photo understanding / Paused | 2 h |
-| Paused by user | Photo understanding paused | 4,200 of 8,240 done. Resume here or from Explore. | | none | Resume | `gallery://explore/index` | Photo understanding / Paused | 1 h |
-| Finished (first full index only) | Your photos are ready to search | 8,240 photos understood, including people and text. | | none | Try search | `gallery://search` | Photo understanding / Finished | 4 h |
+| State | Title | Text | Progress | Public | Lifetime |
+|---|---|---|---|---|---|
+| Running, "Only while charging" on (or the first full index) | Photo understanding | 2,825 of 23,560 searchable · charging | determinate (searchable / visible photos) | In progress | ongoing |
+| Running, charging-only off | Photo understanding | 2,825 of 23,560 searchable · indexing | determinate | In progress | ongoing |
+| Running, work in flight | Photo understanding | 2,825 of 23,560 searchable · 240 processing · charging | determinate; `processing` is a sub-count | In progress | ongoing |
+| Running, counts not reported yet | Photo understanding | Working on your photos. | indeterminate | In progress | ongoing |
+| Waiting for a charger | Waiting for a charger | 2,825 of 23,560 searchable | determinate snapshot | Waiting | ongoing |
+| Below the battery floor | Waiting for battery | 50% needed (now 31%) · 2,825 of 23,560 searchable | determinate snapshot | Waiting | ongoing |
+| Battery Saver on | Paused | Battery Saver is on · 2,825 of 23,560 searchable | determinate snapshot | Waiting | ongoing |
+| Thermal pause | Paused | Phone is warm · 2,825 of 23,560 searchable | determinate snapshot | Waiting | ongoing |
+| Waiting for free space | Waiting for free space | 2,825 of 23,560 searchable | determinate snapshot | Waiting | ongoing |
+| Paused by the user | Paused | 2,825 of 23,560 searchable · resume in Settings | determinate snapshot | Paused | ongoing |
+| Using the phone | — | **no new line** (the last honest state stays; no nag) | — | — | — |
+| Complete | — | **no notification** (the service stops; no "100%" trophy) | — | — | — |
+| Finish now, out of budget | Finish now stopped | 2,825 of 23,560 searchable | none | Waiting | 2 h |
 
-- "Also on battery" / "Only while charging" is offered only after the first full index has finished (the first pass always waits for a charger). It flips the setting in place (the action label changes; the text updates), and is mirrored in Settings › Photo understanding. The battery threshold (default 50%) is user-set there; the text always states the current number.
+- One number everywhere: `searchable` is active-space vectors, `total` is the visible-photo count the All grid's title shows. The ledger's per-run `done` is engineer-only (`DebugIndexReceiver` logs it) and never appears in a notification or a screen. A ledger re-seed therefore cannot make the number go backwards.
+- `processing` is shown only when a surface can prove in-flight work; absent means omitted, never the pass counter. The `:ml`-process Finish now service cannot read the catalog, so its copy names the state without a number.
+- "Also on battery" / "Only while charging" is offered only after the first full index has finished. It flips the setting in place (the action label changes; the text updates), and is mirrored in Settings › Photo understanding. The battery threshold (default 50%) is user-set there; the text always states the current number.
 - Battery saver, low battery (< threshold) or thermal ≥ severe stop the service; Gallery posts the matching waiting state once, not repeatedly.
 - The battery-threshold note is part of the text, not a separate notification.
 

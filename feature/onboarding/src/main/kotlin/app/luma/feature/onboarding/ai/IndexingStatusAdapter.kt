@@ -73,7 +73,7 @@ class FakeIndexEnvironmentSource(initial: IndexEnvironment = IndexEnvironment())
 fun progressOf(status: IndexingStatus, env: IndexEnvironment): IndexProgress {
     val first = env.firstIndexComplete || status.phase == IndexingPhase.Complete
     val visual = status.spaces.firstOrNull { it.space == IndexSpace.Visual }
-    val understood = visual?.done ?: status.understood
+    val understood = visual?.done ?: status.searchable
     val accessible = visual?.total ?: status.total
 
     val tooLittleSpace = env.freeMb > 0 && env.freeMb < env.packMb + IndexProgress.SPACE_MARGIN_MB

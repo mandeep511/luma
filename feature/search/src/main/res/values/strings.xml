@@ -48,7 +48,7 @@
     <string name="search_coverage_learning">%1$s of %2$s photos searchable</string>
     <!-- The quiet footer while a query runs against a partial index. It says what the query
          actually searched, never "only exact results". -->
-    <string name="search_coverage_searched">Searched %1$s of %2$s · indexing continues</string>
+    <string name="search_coverage_searched">Searched %1$s of %2$s · the rest aren\'t searchable yet</string>
     <string name="search_coverage_done">All %1$s photos searchable</string>
     <string name="search_coverage_queued">Model on this phone · %1$s queued</string>
     <string name="search_coverage_off">Dates, places and file names work now</string>

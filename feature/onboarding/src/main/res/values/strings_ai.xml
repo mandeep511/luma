@@ -34,7 +34,7 @@
     <string name="onb_ai_fact_download_offline">Starts when you\'re back online</string>
     <string name="onb_ai_fact_space_title">Needs %1$s MB free</string>
     <string name="onb_ai_fact_space_body">%1$s MB free now. Browsing works as usual.</string>
-    <string name="onb_ai_fact_power_title">The first pass waits for a charger</string>
+    <string name="onb_ai_fact_power_title">The first index runs on a charger</string>
     <string name="onb_ai_fact_power_body">After that, new photos are added above %1$d%% battery. Pauses when your phone is warm or saving battery</string>
     <string name="onb_ai_fact_privacy_title">Your photos stay on this phone</string>
     <string name="onb_ai_fact_privacy_link">What leaves this phone</string>
@@ -42,8 +42,8 @@
     <string name="onb_ai_disclosure_expanded">Expanded</string>
     <string name="onb_ai_disclosure_collapsed">Collapsed</string>
     <string name="onb_ai_how_newest">Newest photos first, so recent ones are searchable soonest. Dates, places and file names work straight away.</string>
-    <string name="onb_ai_how_background">When you leave Gallery it keeps going quietly in the background: the first pass on a charger, then under the power settings you choose. To watch progress in the notification shade, use Finish now.</string>
-    <string name="onb_ai_how_threshold">After the first pass, keep going on battery above %1$d%%</string>
+    <string name="onb_ai_how_background">When you leave Gallery it keeps going quietly in the background: the first index on a charger, then under the power settings you choose. To watch progress in the notification shade, use Finish now.</string>
+    <string name="onb_ai_how_threshold">After the first index, keep going on battery above %1$d%%</string>
     <string name="onb_ai_how_space">Once done, it takes about 3 MB of space for every 10,000 photos.</string>
     <string name="onb_ai_turn_on">Turn on</string>
     <string name="onb_ai_turn_on_wait_wifi">Turn on (waits for Wi-Fi)</string>
@@ -78,14 +78,14 @@
     <string name="onb_ai_ready_action">Try it</string>
     <string name="onb_ai_done_title">Your photos are ready to search</string>
     <plurals name="onb_ai_done_caption">
-        <item quantity="one">All %1$s understood.</item>
-        <item quantity="other">All %1$s understood.</item>
+        <item quantity="one">All %1$s searchable.</item>
+        <item quantity="other">All %1$s searchable.</item>
     </plurals>
     <plurals name="onb_ai_done_people">
         <item quantity="one">including %1$s person. Name them whenever you like.</item>
         <item quantity="other">including %1$s people. Name them whenever you like.</item>
     </plurals>
-    <string name="onb_ai_done_caption_people">All %1$s understood, %2$s</string>
+    <string name="onb_ai_done_caption_people">All %1$s searchable, %2$s</string>
     <string name="onb_ai_done_action">Search</string>
 
     <!-- Coverage line (§9.4). %1$s and %2$s are live-count slots, filled in place. -->
@@ -103,7 +103,7 @@
     <string name="onb_ai_pause_thermal">Paused to keep your phone cool.</string>
     <string name="onb_ai_pause_saver">Paused while battery saver is on.</string>
     <string name="onb_ai_pause_charger">Waiting for a charger.</string>
-    <string name="onb_ai_pause_battery">Waiting for %1$d%% battery (after it).</string>
+    <string name="onb_ai_pause_battery">Waiting for %1$d%% battery.</string>
     <plurals name="onb_ai_status_paused">
         <item quantity="one">%3$s %1$s of %2$s photo is searchable.</item>
         <item quantity="other">%3$s %1$s of %2$s photos are searchable.</item>

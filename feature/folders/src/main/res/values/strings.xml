@@ -292,7 +292,7 @@
     <string name="folders_indexing_finishing">Finishing now</string>
     <string name="folders_indexing_complete">Ready</string>
     <string name="folders_indexing_paused">Paused</string>
-    <string name="folders_indexing_counts">%1$s of %2$s accessible photos</string>
+    <string name="folders_indexing_counts">%1$s of %2$s photos searchable</string>
     <string name="folders_indexing_resume">Resume when ready</string>
     <string name="folders_wait_charger">Waiting for a charger</string>
     <string name="folders_wait_battery">Paused: battery is low</string>

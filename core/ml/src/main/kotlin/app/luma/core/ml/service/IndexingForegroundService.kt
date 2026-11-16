@@ -32,9 +32,13 @@ import kotlinx.coroutines.launch
  *
  * It also owns the notification while it is alive. The previous version posted a fixed "Getting
  * your photos ready" on start and never changed it, so an unplugged, charging-only phone spent half
- * an hour claiming work that was not running. It now samples the same runtime state and Visual
- * coverage the worker uses and resolves the same pure [IndexNotice] table, so the text is always
- * the next real condition (charger, battery floor, thermal, saver, paused, complete).
+ * an hour claiming work that was not running. It now samples the same runtime state the worker uses
+ * and resolves the same pure [IndexNotice] table, with the counts published by the app process
+ * ([IndexProgressFeed]), so the text is always the next real condition (charger, battery floor,
+ * thermal, saver, paused, complete).
+ *
+ * States with nothing to show — complete, idle, or a pause the user caused by using their own phone
+ * — stop the service instead of posting a line the user did not ask for.
  *
  * It is started from `onPause` (the app is still foreground there, which is what makes the FGS
  * start legal on Android 12+) and stopped when the app returns or the index completes.
@@ -43,8 +47,6 @@ class IndexingForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var client: MlClient? = null
     private var watcher: Job? = null
-    private var firstIndexDoneAtStart: Boolean? = null
-    private var postedTerminal = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!MlNotifications.canPost(this)) {
@@ -84,14 +86,15 @@ class IndexingForegroundService : Service() {
                 }
                 .distinctUntilChanged()
                 .collect { notice ->
-                    if (firstIndexDoneAtStart == null) {
-                        firstIndexDoneAtStart = client.state.value.firstIndexDone
-                    }
-                    when (notice.kind) {
+                    when {
                         // Consent is off: there is nothing to keep alive or to claim.
-                        IndexNoticeKind.Off -> stopSelf()
-                        IndexNoticeKind.Complete,
-                        IndexNoticeKind.Resolved -> completeFirstIndex(notice)
+                        notice.kind == IndexNoticeKind.Off -> stopSelf()
+                        // The user is using their own phone. Keep the last honest line; posting
+                        // "paused because you're using it" is noise the user caused.
+                        notice.kind == IndexNoticeKind.WaitingInUse -> Unit
+                        // Complete or idle: nothing left to say. Stopping releases the UID; the
+                        // worker re-promotes if work returns.
+                        !notice.visible -> stopSelf()
                         else ->
                             MlNotifications.post(
                                 this@IndexingForegroundService,
@@ -106,26 +109,6 @@ class IndexingForegroundService : Service() {
         }
     }
 
-    /**
-     * The first full index just finished while the app was hidden. That is the one completion worth
-     * a dismissible status; a routine top-up should not leave "all photos understood" behind.
-     */
-    private fun completeFirstIndex(notice: IndexNotice): Boolean {
-        val state = client?.state?.value ?: return false
-        val wasDone = firstIndexDoneAtStart ?: state.firstIndexDone
-        if (!wasDone && state.firstIndexDone) {
-            MlNotifications.post(
-                this,
-                MlNotifications.STATUS_ID,
-                MlNotifications.status(this, notice),
-            )
-            postedTerminal = true
-        }
-        // Nothing left: stop holding the UID. A routine top-up leaves no completion status.
-        stopSelf()
-        return true
-    }
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
@@ -135,9 +118,7 @@ class IndexingForegroundService : Service() {
         client?.disconnect()
         client = null
         scope.cancel()
-        if (!postedTerminal) {
-            MlNotifications.cancel(this, MlNotifications.BACKGROUND_ID)
-        }
+        MlNotifications.cancel(this, MlNotifications.BACKGROUND_ID)
         super.onDestroy()
     }
 

@@ -28,7 +28,7 @@ import java.util.Locale
  *
  * Copy is never assembled here: [IndexNotice] already encodes what the runtime and the user's
  * policy make true next. This object only resolves that notice into resources and keeps the channel
- * quiet, low-importance and determinate exactly when the ledger has a real fraction.
+ * quiet, low-importance and determinate exactly when there is a real searchable-of-total fraction.
  */
 internal object MlNotifications {
     const val CHANNEL = "understanding"
@@ -75,7 +75,8 @@ internal object MlNotifications {
 
     /**
      * Ongoing progress: low importance, silent, never a heads-up. Determinate only for a real
-     * `done/total`; an unknown denominator stays indeterminate instead of inventing a percentage.
+     * searchable-of-total fraction; an unknown denominator stays indeterminate instead of inventing
+     * a percentage.
      */
     fun notice(context: Context, notice: IndexNotice): Notification =
         build(context, notice, ongoing = true)
@@ -106,7 +107,7 @@ internal object MlNotifications {
                 .setContentIntent(launchIntent(context))
         when (val progress = notice.progress) {
             is IndexNoticeProgress.Determinate ->
-                builder.setProgress(progress.total, progress.done, false)
+                builder.setProgress(progress.total, progress.searchable, false)
             IndexNoticeProgress.Indeterminate -> builder.setProgress(0, 0, true)
             IndexNoticeProgress.None -> Unit
         }
@@ -124,7 +125,7 @@ internal object MlNotifications {
     private fun title(context: Context, title: IndexNoticeTitle): String =
         context.getString(
             when (title) {
-                IndexNoticeTitle.Understanding -> R.string.ml_understanding_title
+                IndexNoticeTitle.PhotoUnderstanding -> R.string.ml_understanding_title
                 IndexNoticeTitle.FinishingNow -> R.string.ml_finishing_now_title
                 IndexNoticeTitle.WaitingCharger -> R.string.ml_waiting_charger_title
                 IndexNoticeTitle.WaitingBattery -> R.string.ml_waiting_battery_title
@@ -134,8 +135,7 @@ internal object MlNotifications {
                 IndexNoticeTitle.WaitingInUse -> R.string.ml_waiting_in_use_title
                 IndexNoticeTitle.Paused -> R.string.ml_paused_title
                 IndexNoticeTitle.Stopped -> R.string.ml_stopped_title
-                IndexNoticeTitle.Complete -> R.string.ml_finished_title
-                IndexNoticeTitle.UpToDate -> R.string.ml_up_to_date_title
+                IndexNoticeTitle.Finished -> R.string.ml_finished_title
                 IndexNoticeTitle.Off -> R.string.ml_off_title
                 IndexNoticeTitle.ModelMissing -> R.string.ml_model_missing_title
                 IndexNoticeTitle.Preparing -> R.string.ml_preparing_title
@@ -148,35 +148,27 @@ internal object MlNotifications {
         fun count(index: Int): String = n.format(args[index])
         fun percent(index: Int): String = n.format(args[index])
         return when (notice.text.body) {
-            IndexNoticeBody.RunningFirstPass ->
-                context.getString(R.string.ml_body_running_first_pass, count(0), count(1))
             IndexNoticeBody.RunningChargingOnly ->
                 context.getString(R.string.ml_body_running_charging_only, count(0), count(1))
-            IndexNoticeBody.RunningCharging ->
+            IndexNoticeBody.RunningIndexing ->
+                context.getString(R.string.ml_body_running_indexing, count(0), count(1))
+            IndexNoticeBody.Rechecking ->
+                context.getString(R.string.ml_body_rechecking, count(0), count(1))
+            IndexNoticeBody.RunningChargingOnlyProcessing ->
                 context.getString(
-                    R.string.ml_body_running_charging,
+                    R.string.ml_body_running_charging_only_processing,
                     count(0),
                     count(1),
-                    percent(2),
+                    count(2),
                 )
-            IndexNoticeBody.RunningOnBattery ->
+            IndexNoticeBody.RunningProcessing ->
                 context.getString(
-                    R.string.ml_body_running_battery,
+                    R.string.ml_body_running_processing,
                     count(0),
                     count(1),
-                    percent(2),
+                    count(2),
                 )
-            IndexNoticeBody.RunningUnknown ->
-                context.getString(R.string.ml_body_running, count(0), count(1))
             IndexNoticeBody.Working -> context.getString(R.string.ml_body_working)
-            IndexNoticeBody.WaitingFirstPassCharger ->
-                context.getString(R.string.ml_body_waiting_first_pass, count(0), count(1))
-            IndexNoticeBody.WaitingFirstPassChargerNoCount ->
-                context.getString(R.string.ml_body_waiting_first_pass_no_count)
-            IndexNoticeBody.WaitingChargerOnly ->
-                context.getString(R.string.ml_body_waiting_charger_only, count(0), count(1))
-            IndexNoticeBody.WaitingChargerOnlyNoCount ->
-                context.getString(R.string.ml_body_waiting_charger_only_no_count)
             IndexNoticeBody.WaitingCharger ->
                 context.getString(R.string.ml_body_waiting_charger, count(0), count(1))
             IndexNoticeBody.WaitingChargerNoCount ->
@@ -198,39 +190,32 @@ internal object MlNotifications {
                 )
             IndexNoticeBody.WaitingBatteryNoCount ->
                 context.getString(R.string.ml_body_waiting_battery_no_count, percent(0))
+            IndexNoticeBody.WaitingSaver ->
+                context.getString(R.string.ml_body_waiting_saver, count(0), count(1))
+            IndexNoticeBody.WaitingSaverNoCount ->
+                context.getString(R.string.ml_body_waiting_saver_no_count)
             IndexNoticeBody.WaitingThermal ->
                 context.getString(R.string.ml_body_waiting_thermal, count(0), count(1))
             IndexNoticeBody.WaitingThermalNoCount ->
                 context.getString(R.string.ml_body_waiting_thermal_no_count)
-            IndexNoticeBody.WaitingPowerSaver ->
-                context.getString(R.string.ml_body_waiting_saver, count(0), count(1))
-            IndexNoticeBody.WaitingPowerSaverNoCount ->
-                context.getString(R.string.ml_body_waiting_saver_no_count)
             IndexNoticeBody.WaitingStorage ->
                 context.getString(R.string.ml_body_waiting_storage, count(0), count(1))
             IndexNoticeBody.WaitingStorageNoCount ->
                 context.getString(R.string.ml_body_waiting_storage_no_count)
-            IndexNoticeBody.WaitingDeviceInUse ->
+            IndexNoticeBody.WaitingInUse ->
                 context.getString(R.string.ml_body_waiting_in_use, count(0), count(1))
-            IndexNoticeBody.WaitingDeviceInUseNoCount ->
+            IndexNoticeBody.WaitingInUseNoCount ->
                 context.getString(R.string.ml_body_waiting_in_use_no_count)
             IndexNoticeBody.Paused -> context.getString(R.string.ml_paused_text, count(0), count(1))
             IndexNoticeBody.PausedNoCount -> context.getString(R.string.ml_paused_no_count)
-            IndexNoticeBody.Complete ->
-                context.resources.getQuantityString(
-                    R.plurals.ml_body_complete,
-                    args.firstOrNull() ?: 0,
-                    count(0),
-                )
+            IndexNoticeBody.Stopped ->
+                if (args.size >= 2) context.getString(R.string.ml_body_stopped, count(0), count(1))
+                else context.getString(R.string.ml_body_stopped_no_count)
+            IndexNoticeBody.Complete -> context.getString(R.string.ml_body_complete)
             IndexNoticeBody.Off -> context.getString(R.string.ml_body_off)
             IndexNoticeBody.ModelMissing -> context.getString(R.string.ml_body_model_missing)
             IndexNoticeBody.Preparing -> context.getString(R.string.ml_understanding_preparing)
             IndexNoticeBody.Idle -> context.getString(R.string.ml_body_idle)
-            IndexNoticeBody.Resolved ->
-                context.getString(R.string.ml_body_resolved, count(0), count(1))
-            IndexNoticeBody.Stopped ->
-                if (args.size >= 2) context.getString(R.string.ml_body_stopped, count(0), count(1))
-                else context.getString(R.string.ml_body_stopped_no_count)
         }
     }
 

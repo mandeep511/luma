@@ -15,11 +15,13 @@ import app.luma.core.data.people.PeopleConsent
 import app.luma.core.data.util.throttleLatest
 import app.luma.core.database.LumaDatabase
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.IndexPhase
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.IndexingStatus
 import app.luma.core.model.SpaceCoverage
 import app.luma.core.model.WaitReason
+import app.luma.core.model.indexProgress
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
 import dev.zacsweers.metro.AppScope
@@ -55,12 +57,25 @@ class MlIndexingStatusSource(
     @ApplicationScope scope: CoroutineScope,
     @Dispatcher(LumaDispatcher.IO) io: CoroutineDispatcher,
 ) : IndexingStatusSource {
+    /**
+     * High-water mark of the last displayed searchable count, so a vector-space rollback reads as a
+     * re-check rather than a silent backwards jump. Read and written on the status flow's single
+     * collector (IO), never on the main thread.
+     */
+    private var lastSearchable: Int? = null
+    private var lastTotal: Int = 0
+
     private fun progress(ml: MlGateway, space: IndexSpace): Flow<SpaceProgress?> =
         ml.coverage(space).map<SpaceProgress, SpaceProgress?> { it }.onStart { emit(null) }
 
     override val status: StateFlow<IndexingStatus> =
         combine(
-                db.mediaDao().observeVisibleCount(),
+                combine(
+                    db.mediaDao().observeVisibleCount(),
+                    db.searchDao().observeActiveImageVectorCount(),
+                ) { photos, vectors ->
+                    photos to vectors
+                },
                 ml.runtime.onStart { emit(RuntimeSnapshot.Idle) },
                 db.searchDao().observeKv(PeopleConsent.KEY).map(PeopleConsent::parse),
                 settings.observe(SettingKeys.AiUnderstandEnabled),
@@ -79,16 +94,23 @@ class MlIndexingStatusSource(
                         IndexSpace.Provenance to p,
                     )
                 },
-            ) { total, runtime, consent, understandingEnabled, spaces ->
-                build(total, runtime, consent, understandingEnabled, spaces)
+            ) { counts, runtime, consent, understandingEnabled, spaces ->
+                build(counts.first, counts.second, runtime, consent, understandingEnabled, spaces)
             }
             .distinctUntilChanged()
             .throttleLatest(250)
             .flowOn(io)
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), IndexingStatus.Idle)
 
+    /**
+     * One computation for every user-facing surface. The Visual count is the catalog's active-space
+     * vector rows (what the user can actually find), never the ledger's per-run `done`, which
+     * restarts when the ledger is re-seeded. [IndexingStatus.progress] is that model; the rest of
+     * the status is the per-space detail the Coverage sheet and People still read.
+     */
     private fun build(
         total: Int,
+        vectorRows: Int,
         runtime: RuntimeSnapshot,
         consent: FaceGroupingConsent,
         understandingEnabled: Boolean,
@@ -98,22 +120,23 @@ class MlIndexingStatusSource(
             if (space == IndexSpace.Faces) consent == FaceGroupingConsent.Granted
             else understandingEnabled
         }
+        val visual = spaces.firstOrNull { (space, _) -> space == IndexSpace.Visual }?.second
+        val searchable = minOf(vectorRows, total).coerceAtLeast(0)
         val coverage = enabled.map { (space, p) ->
             SpaceCoverage(
                 space,
-                (p?.done ?: 0).coerceAtMost(total),
+                if (space == IndexSpace.Visual) searchable else (p?.done ?: 0).coerceAtMost(total),
                 p?.total ?: total,
                 p?.modelMissing,
             )
         }
-        val understood = if (coverage.isEmpty()) 0 else coverage.minOf { it.done }
-        val percent =
-            if (total == 0 || coverage.isEmpty()) 0
-            else
-                (coverage.sumOf { it.done.toLong() * 100 / maxOf(1, it.total) } / coverage.size)
-                    .toInt()
-                    .coerceIn(0, 100)
-        val complete = total > 0 && coverage.isNotEmpty() && coverage.all { it.complete }
+        // Completion is the scheduler's claim ("nothing left to schedule"), which includes skips;
+        // it is not "every photo has a vector". Read it from the ledger, before the Visual row is
+        // replaced with the searchable count.
+        val complete =
+            total > 0 &&
+                enabled.isNotEmpty() &&
+                enabled.all { (_, p) -> (p?.done ?: 0) >= (p?.total ?: total) }
         val phase =
             when {
                 runtime.phase != IndexingPhase.Idle -> runtime.phase
@@ -128,14 +151,41 @@ class MlIndexingStatusSource(
                 phase == IndexingPhase.Waiting -> WaitReason.Charger
                 else -> null
             }
+        val progress =
+            indexProgress(
+                searchable = searchable,
+                total = total,
+                processing = null,
+                phase = phase,
+                waitingFor = waiting,
+                charging = runtime.charging,
+                onlyWhileCharging = runtime.onlyWhileCharging,
+                firstIndexDone = runtime.firstIndexDone,
+                consent = understandingEnabled,
+                modelPresent = visual?.modelMissing?.let { !it },
+            )
+        // A drop with an unchanged photo total is a vector-space event (rollback/undo), not a photo
+        // deletion. Name it as a re-check while the runtime is actually rebuilding; once work
+        // stops, the lower number is simply the new truth.
+        val high = lastSearchable
+        val dropped = high != null && searchable < high && total >= lastTotal
+        lastTotal = total
+        val rechecking = dropped && progress.phase == IndexPhase.Running
+        when {
+            high == null || searchable >= high -> lastSearchable = searchable
+            progress.phase != IndexPhase.Running -> lastSearchable = null
+        }
+        val shown = progress.copy(rechecking = rechecking)
+        val percent = if (total <= 0) 0 else (shown.fraction * 100).toInt().coerceIn(0, 100)
         return IndexingStatus(
             phase = phase,
-            understood = understood,
+            searchable = searchable,
             total = total,
             spaces = coverage,
             waitingFor = waiting,
             percent = percent,
             etaMinutes = runtime.etaMinutes,
+            progress = shown,
         )
     }
 }

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +41,7 @@ class IndexingConsentStatusTest {
             val status = source.awaitStatus()
             assertEquals(WaitReason.Charger, status.waitingFor)
             assertEquals(understandingSpaces, status.spaces.map { it.space })
-            assertEquals(0, status.understood)
+            assertEquals(0, status.searchable)
             assertEquals(0, status.percent)
         }
     }
@@ -79,7 +80,7 @@ class IndexingConsentStatusTest {
                 val status = source.awaitStatus()
                 assertEquals(WaitReason.Consent, status.waitingFor)
                 assertTrue(status.spaces.isEmpty())
-                assertEquals(0, status.understood)
+                assertEquals(0, status.searchable)
                 assertEquals(0, status.percent)
             }
         }
@@ -101,13 +102,13 @@ class IndexingConsentStatusTest {
                 override fun coverage(space: IndexSpace) =
                     flowOf(SpaceProgress(if (space == IndexSpace.Faces) 0 else 1, 1))
             }
-        withStatus(true, FaceGroupingConsent.Declined, ml) { source, _, _ ->
+        withStatus(true, FaceGroupingConsent.Declined, ml, seedVector = true) { source, _, _ ->
             val status = source.awaitStatus {
                 it.spaces.size == 4 && it.spaces.all { row -> row.done == 1 }
             }
             assertEquals(IndexingPhase.Complete, status.phase)
             assertEquals(null, status.waitingFor)
-            assertEquals(1, status.understood)
+            assertEquals(1, status.searchable)
             assertEquals(100, status.percent)
         }
     }
@@ -119,13 +120,43 @@ class IndexingConsentStatusTest {
                 override fun coverage(space: IndexSpace) =
                     flowOf(SpaceProgress(if (space == IndexSpace.Faces) 1 else 0, 1))
             }
-        withStatus(false, FaceGroupingConsent.Granted, ml) { source, _, _ ->
+        withStatus(false, FaceGroupingConsent.Granted, ml, seedVector = true) { source, _, _ ->
             val status = source.awaitStatus { it.spaces.singleOrNull()?.done == 1 }
             assertEquals(listOf(IndexSpace.Faces), status.spaces.map { it.space })
             assertEquals(IndexingPhase.Complete, status.phase)
             assertEquals(null, status.waitingFor)
-            assertEquals(1, status.understood)
+            assertEquals(1, status.searchable)
             assertEquals(100, status.percent)
+        }
+    }
+
+    @Test
+    fun aVectorDropWhileRunningReadsAsARecheckNotABackwardsJump() = runBlocking {
+        val ml =
+            object : MlGateway by UnavailableMlGateway() {
+                override val runtime = flowOf(RuntimeSnapshot(IndexingPhase.Running, null, null))
+            }
+        withStatus(true, FaceGroupingConsent.Declined, ml, seedVector = true) { source, _, catalog
+            ->
+            val first = source.awaitStatus { it.searchable == 1 }
+            assertFalse(first.progress.rechecking)
+            // A space rollback: a new model becomes active with no rows yet, so the searchable
+            // count falls while the visible-photo total stays exactly the same.
+            catalog.db
+                .searchDao()
+                .upsertSpace(
+                    app.luma.core.database.model.VectorSpaceEntity(
+                        space = "image",
+                        model = "rolled-back-model",
+                        dims = 256,
+                        scales = ByteArray(256 * 4),
+                        active = true,
+                    )
+                )
+            catalog.db.searchDao().deactivateOtherModels("image", "rolled-back-model")
+            val after = source.awaitStatus { it.searchable == 0 }
+            assertTrue("a drop with an unchanged total is a re-check", after.progress.rechecking)
+            assertEquals(1, after.total)
         }
     }
 
@@ -190,6 +221,7 @@ class IndexingConsentStatusTest {
         understanding: Boolean,
         faces: FaceGroupingConsent?,
         ml: MlGateway = UnavailableMlGateway(),
+        seedVector: Boolean = false,
         block: suspend (MlIndexingStatusSource, SourceSettingsStore, TestCatalog) -> Unit,
     ) {
         val job = SupervisorJob()
@@ -197,6 +229,7 @@ class IndexingConsentStatusTest {
         TestCatalog().use { catalog ->
             try {
                 catalog.seed(1)
+                if (seedVector) catalog.seedActiveVector()
                 val settings = SourceSettingsStore(InMemorySettingsSource(), scope)
                 settings.awaitLoaded()
                 settings.set(SettingKeys.AiUnderstandEnabled, understanding)

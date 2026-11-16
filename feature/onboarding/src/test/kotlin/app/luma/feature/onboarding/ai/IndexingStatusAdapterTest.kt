@@ -19,7 +19,7 @@ class IndexingStatusAdapterTest {
     ) =
         IndexingStatus(
             phase = phase,
-            understood = visualDone / 2,
+            searchable = visualDone / 2,
             total = total * 2,
             spaces = listOf(SpaceCoverage(IndexSpace.Visual, visualDone, total)),
             waitingFor = waiting,
