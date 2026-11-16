@@ -2,6 +2,7 @@ package app.luma.core.data
 
 import androidx.room3.RoomRawQuery
 import app.luma.core.common.Outcome
+import app.luma.core.common.LumaError
 import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.util.SystemClock
 import app.luma.core.data.util.UndoRegistry
@@ -95,6 +96,36 @@ class VaultTest {
         val row = catalog.db.mediaDao().byId(id)!!
         assertEquals(0, row.hidden and MediaEntity.HIDDEN_LOCKED)
         assertNull(catalog.db.vaultDao().entry(id))
+        assertTrue(File(context.noBackupFilesDir, "locked").listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun moveInLeavesTheLibraryTimelineAndEntersTheLockedOne() = runBlocking {
+        val id = seedOne("grid.jpg", sortMillis = 1_787_596_200_000L)
+        val locked = VaultTimelineRepository(catalog.db, Dispatchers.Default)
+        val libraryBefore = catalog.timeline.layout(MediaSort.Taken).mediaCount
+        assertEquals(1, libraryBefore)
+
+        repo.moveIn(listOf(MediaId(id)))
+        assertEquals(0, catalog.timeline.layout(MediaSort.Taken).mediaCount)
+        val lockedLayout = locked.layout(MediaSort.Taken)
+        assertEquals(1, lockedLayout.mediaCount)
+        assertEquals(id, locked.block(lockedLayout, 0, 8, null).items.single().id.value)
+
+        repo.moveOut(listOf(MediaId(id)))
+        assertEquals(1, catalog.timeline.layout(MediaSort.Taken).mediaCount)
+        assertEquals(0, locked.layout(MediaSort.Taken).mediaCount)
+    }
+
+    @Test
+    fun aFailedCopyLeavesThePhotoInExactlyOnePlace() = runBlocking {
+        val id = seedOne("nospace.jpg", sortMillis = 1_787_596_200_000L)
+        gateway.failCopy = LumaError.NoSpace
+        val attempt = repo.moveIn(listOf(MediaId(id)))
+        assertTrue(attempt is WriteAttempt.Failed)
+        assertEquals(LumaError.NoSpace, (attempt as WriteAttempt.Failed).error)
+        assertNull(catalog.db.vaultDao().entry(id))
+        assertEquals(0, catalog.db.mediaDao().byId(id)!!.hidden and MediaEntity.HIDDEN_LOCKED)
         assertTrue(File(context.noBackupFilesDir, "locked").listFiles().orEmpty().isEmpty())
     }
 
@@ -472,10 +503,14 @@ class VaultTest {
     private class FakeGateway : VaultSourceGateway {
         val deleted = ArrayList<String>()
         var failDelete = false
+        var failCopy: LumaError? = null
         var restoreMode = RestoreMode.InsertedCopy
         var restoreSourceKey: String? = null
 
         override suspend fun copyToPrivate(sourceUri: String, target: File): Outcome<Long> {
+            failCopy?.let {
+                return Outcome.Failure(it)
+            }
             target.writeText("jpeg")
             return Outcome.Success(4)
         }

@@ -66,4 +66,14 @@ class ViewerNoticeMappingTest {
         assertEquals(LumaError.NoSpace, notice.error)
         assertFalse(outcome.removedFromOrigin())
     }
+
+    @Test
+    fun aRefusedMoveIsTheOneVaultMoveFailureNotice() {
+        val outcome = PhotoActionOutcome.MoveFailed(LumaError.NoSpace)
+        val notice = outcome.toViewerNotice()!!
+
+        assertEquals(NoticeKind.VaultMoveFailed, notice.kind)
+        assertEquals(LumaError.NoSpace, notice.error)
+        assertFalse(outcome.removedFromOrigin())
+    }
 }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import app.luma.core.common.LumaError
 import app.luma.core.data.action.PhotoActionOutcome
 import app.luma.core.data.action.PhotoConsentRequest
 import app.luma.core.model.UndoToken
@@ -49,7 +50,13 @@ internal sealed interface AllMessage {
 
     data object VideosNotMoved : AllMessage
 
-    data class Failed(val error: app.luma.core.common.LumaError) : AllMessage
+    /**
+     * A vault move failed and changed nothing. [LumaError.NoSpace] earns its own line because the
+     * photo stays put for a reason the owner can act on (space), not because of a bug.
+     */
+    data class MoveFailed(val error: LumaError) : AllMessage
+
+    data class Failed(val error: LumaError) : AllMessage
 }
 
 /** The snackbar a finished write earns; null while consent is still pending. */
@@ -67,6 +74,7 @@ internal fun PhotoActionOutcome.toMessage(): AllMessage? =
         is PhotoActionOutcome.DeletedFromLocked ->
             if (deleted == 0) AllMessage.NothingMoved else AllMessage.DeletedFromLocked(deleted)
         PhotoActionOutcome.Declined -> AllMessage.ConsentDeclined
+        is PhotoActionOutcome.MoveFailed -> AllMessage.MoveFailed(error)
         is PhotoActionOutcome.Failed -> AllMessage.Failed(error)
         is PhotoActionOutcome.NeedsConsent -> null
     }
@@ -114,6 +122,14 @@ internal fun AllMessage.render(res: Resources): RenderedMessage =
         AllMessage.VideosNotMoved ->
             RenderedMessage(
                 photoActionMessage(res, PhotoActionMessage.VideosNotMoved, 0),
+                null,
+            )
+        is AllMessage.MoveFailed ->
+            RenderedMessage(
+                res.getString(
+                    if (error == LumaError.NoSpace) R.string.all_locked_move_no_space
+                    else R.string.all_locked_move_failed
+                ),
                 null,
             )
         is AllMessage.Failed ->

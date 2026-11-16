@@ -112,4 +112,6 @@
     <string name="all_locked_search">Search locked photos by name</string>
     <string name="all_locked_search_empty">No locked photo has that name.</string>
     <string name="all_locked_sheet_description">Locked is separate from any app lock. Your screen lock is the only key.</string>
+    <string name="all_locked_move_failed">Couldn\'t move this photo.</string>
+    <string name="all_locked_move_no_space">Not enough space to move this photo.</string>
 </resources>

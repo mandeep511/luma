@@ -85,6 +85,12 @@ enum class NoticeKind {
 
     /** A clip cannot be moved to Locked; the stills path is deliberate. */
     VideosNotMoved,
+
+    /**
+     * A move in or out changed nothing: one calm line, the photo stays where it was. This is the
+     * only way a vault move failure is expressed; the generic [Failed] is for other commands.
+     */
+    VaultMoveFailed,
 }
 
 /** Which repository an undo goes back to. */

@@ -586,9 +586,11 @@ class AllViewModel(
         }
         viewModelScope.launch {
             // Locked photos move in and out without a MediaStore sync, so the vault's own count
-            // is the relayout signal for every surface: a move started in the viewer over All
-            // still has to take the photo out of the library grid underneath. The first value
-            // describes the layout we already read.
+            // is the relayout signal. Every surface's ViewModel collects it: the move changes the
+            // library timeline (the row leaves All) and the locked timeline (it arrives) at once,
+            // and the surface that is behind another route must already be right when it returns.
+            // A move started in the viewer over All still has to take the photo out of the grid
+            // underneath. The first value describes the layout we already read.
             var first = true
             vault.observeCount().collect {
                 if (first) {

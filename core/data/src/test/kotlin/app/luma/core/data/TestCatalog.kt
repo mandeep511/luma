@@ -2,6 +2,7 @@ package app.luma.core.data
 
 import androidx.room3.Room
 import app.luma.core.data.sync.SourceSyncer
+import app.luma.core.database.CatalogWrites
 import app.luma.core.database.LumaDatabase
 import app.luma.core.database.model.SourceEntity
 import app.luma.core.media.date.ExifDateSource
@@ -33,6 +34,7 @@ internal class TestCatalog(
             )
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()
+            .also { CatalogWrites.makeTimeoutsVisible(it) }
 
     val commits = AtomicLong()
     val mutations = AtomicLong()

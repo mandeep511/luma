@@ -313,6 +313,11 @@ Move to Locked; the grid still reports the skip for a mixed selection.
   and its **Undo** token. Inside Locked it is **Delete from Locked**, confirmed with the same
   permanent-delete copy, and it returns no Undo. A declined system dialog says "Nothing was
   changed." and leaves the photo on screen.
+- **A refused move says one calm line.** A thrown or refused `moveIn`/`moveOut` returns
+  `PhotoActionOutcome.MoveFailed` from the runner and surfaces as `NoticeKind.VaultMoveFailed`
+  ("Couldn't move this photo.", or "Not enough space to move this photo." for `LumaError.NoSpace`);
+  the photo stays on screen and nothing changes. That is the one expression of a move failure; the
+  generic `Failed` notice remains for other commands.
 - **Move in/out reuses the vault path.** Move to Locked goes through the host's first-use gate and
   the shared runner's `VaultRepository.moveIn`/`onMoveConsent` handshake, including the system
   delete dialog the viewer can now launch itself. Move out of Locked asks first and then calls

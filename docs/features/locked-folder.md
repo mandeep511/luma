@@ -222,6 +222,26 @@ exists. See §6 for the exact shared changes.
 The source is never deleted before step 3 commits, and the private copy is never visible in
 Locked before step 3. Recovery resolves every crash window in one direction.
 
+**Every step that writes runs through `LumaDatabase.criticalWrite`** (`core:database`). The body is
+database work only; the byte copy stays outside it. A move is started by a tap and may be cancelled
+by the screen that started it (viewer close, route pop), so a transaction that has begun must reach
+its terminal state. The catalog's single writer connection is too precious to be abandoned
+half-acquired: on 16 November 2026 a starved writer stalled every catalog write for 30+ minutes and
+the move silently never inserted its `MOVING` row.
+
+### 5.7 Refresh after a move
+
+The vault's own count flow (`VaultDao.observeLockedCount`) is the invalidation signal. Every
+`AllViewModel` collects it; a committed move changes the count, so the library timeline drops the
+row and the locked timeline gains it **in place**, keeping the scroll anchor and selection. No
+full reload, and the surface behind another route is already correct when it returns. Date buckets,
+folders, collections and search are trigger- or query-derived, so they follow the same commit. A
+failed move changes nothing and therefore refreshes nothing.
+
+Failure is one calm line: *"Couldn't move this photo."*, or *"Not enough space to move this
+photo."* when the writer reports `NoSpace`. No spinner, no error panel, and the photo stays exactly
+where it was.
+
 ## 6. Shared components and why they do not drift
 
 | Shared change | Why | Drift guard |

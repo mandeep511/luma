@@ -326,6 +326,22 @@ class ViewerViewModel(
         viewModelScope.launch { block() }
     }
 
+    /**
+     * A vault move must report a write that could not land, not die with the coroutine: one calm
+     * line, the photo stays where it was.
+     */
+    private fun vaultCommand(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                notify(ViewerNotice(NoticeKind.VaultMoveFailed))
+            }
+        }
+    }
+
     private fun notify(notice: ViewerNotice) {
         noticeChannel.trySend(notice)
     }
@@ -367,6 +383,7 @@ internal fun PhotoActionOutcome.toViewerNotice(): ViewerNotice? =
             if (deleted == 0) ViewerNotice(NoticeKind.NothingMoved)
             else ViewerNotice(NoticeKind.DeletedFromLocked, count = deleted)
         PhotoActionOutcome.Declined -> ViewerNotice(NoticeKind.NothingChanged)
+        is PhotoActionOutcome.MoveFailed -> ViewerNotice(NoticeKind.VaultMoveFailed, error = error)
         is PhotoActionOutcome.Failed -> ViewerNotice(NoticeKind.Failed, error = error)
         is PhotoActionOutcome.NeedsConsent -> null
     }

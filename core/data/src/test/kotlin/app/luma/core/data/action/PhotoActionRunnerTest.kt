@@ -88,6 +88,24 @@ class PhotoActionRunnerTest {
     }
 
     @Test
+    fun aRefusedMoveIsAMoveFailureNotAGenericWriteFailure() = runTest {
+        vault.moveInAttempt = { WriteAttempt.Failed(LumaError.NoSpace) }
+
+        val outcome = runner.moveToLocked(listOf(MediaId(5)))
+
+        assertEquals(PhotoActionOutcome.MoveFailed(LumaError.NoSpace), outcome)
+    }
+
+    @Test
+    fun aThrownMoveIsNamedRatherThanLost() = runTest {
+        vault.moveInAttempt = { throw IllegalStateException("writer unavailable") }
+
+        val outcome = runner.moveToLocked(listOf(MediaId(5)))
+
+        assertTrue(outcome is PhotoActionOutcome.MoveFailed)
+    }
+
+    @Test
     fun moveInConsentGrantCompletesThroughTheVault() = runTest {
         vault.moveInAttempt = { consent(ticket = 21) }
         val pending = runner.moveToLocked(listOf(MediaId(5)))

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
+import app.luma.core.common.LumaError
 import app.luma.core.data.action.PhotoConsentRequest
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
@@ -284,6 +285,11 @@ internal fun noticeText(res: Resources, n: ViewerNotice): String {
         NoticeKind.Failed ->
             n.error?.let { photoActionErrorText(res, it) }
                 ?: res.getString(R.string.viewer_notice_failed)
+        NoticeKind.VaultMoveFailed ->
+            res.getString(
+                if (n.error == LumaError.NoSpace) R.string.viewer_notice_move_no_space
+                else R.string.viewer_notice_move_failed
+            )
         NoticeKind.MovedToLocked ->
             photoActionMessage(res, PhotoActionMessage.MovedToLocked, n.count)
         NoticeKind.MovedOutOfLocked ->
