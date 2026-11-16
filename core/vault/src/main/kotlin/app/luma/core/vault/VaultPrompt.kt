@@ -75,30 +75,18 @@ class VaultPrompt(private val activity: FragmentActivity) {
     fun availability(): VaultAuthAvailability {
         val manager = BiometricManager.from(activity)
         val secure = keyguard()?.isDeviceSecure == true
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val both = runCatching {
-                manager.canAuthenticate(
-                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                )
-            }
-                .getOrDefault(BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED)
-            if (both == BiometricManager.BIOMETRIC_SUCCESS) VaultAuthAvailability.Ready
-            else if (secure) VaultAuthAvailability.CredentialOnly
-            else VaultAuthAvailability.NoSecureLock
-        } else {
-            // API 29 cannot ask for DEVICE_CREDENTIAL alone; the keyguard is the honest answer.
-            val biometric = runCatching {
-                manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            }
-                .getOrDefault(BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED)
-            when {
-                biometric == BiometricManager.BIOMETRIC_SUCCESS && secure ->
-                    VaultAuthAvailability.Ready
-                secure -> VaultAuthAvailability.CredentialOnly
-                else -> VaultAuthAvailability.NoSecureLock
-            }
+        // Ask about biometrics alone. A combined BIOMETRIC_WEAK|DEVICE_CREDENTIAL query returns
+        // SUCCESS whenever the credential exists, which would claim biometrics that are not
+        // enrolled and offer "Fingerprint or face" on a PIN-only phone.
+        val biometric = runCatching {
+            manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
         }
+            .getOrDefault(BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED)
+        if (biometric == BiometricManager.BIOMETRIC_SUCCESS && secure) {
+            return VaultAuthAvailability.Ready
+        }
+        if (secure) return VaultAuthAvailability.CredentialOnly
+        return VaultAuthAvailability.NoSecureLock
     }
 
     /**

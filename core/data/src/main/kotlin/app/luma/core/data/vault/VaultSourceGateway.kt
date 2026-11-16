@@ -107,6 +107,12 @@ class AndroidVaultSourceGateway(
     ): Outcome<String> =
         withContext(io) {
             val folder = entry.relativePath?.takeIf { it.isNotBlank() } ?: "Pictures/Luma"
+            // MediaProvider owns DATE_ADDED/DATE_MODIFIED and overwrites them on insert (measured
+            // on API 36), but DATE_TAKEN is honoured and the date policy prefers it. Writing the
+            // photo's effective date there is what keeps its day across the sync that follows.
+            val effectiveTaken =
+                entry.dateTakenMillis?.takeIf { it > 0 }
+                    ?: entry.sortTakenMillis.takeIf { it > 0 }
             val dest =
                 writer.createPending(
                     volume = MediaStore.VOLUME_EXTERNAL_PRIMARY,
@@ -114,7 +120,7 @@ class AndroidVaultSourceGateway(
                     displayName = entry.displayName,
                     mimeType = entry.mimeType,
                     folderPath = folder,
-                    dateTakenMillis = entry.dateTakenMillis,
+                    dateTakenMillis = effectiveTaken,
                     dateAddedMillis = entry.dateAddedMillis,
                     dateModifiedMillis = entry.dateModifiedMillis,
                 ) ?: return@withContext Outcome.Failure(LumaError.NoSpace)
