@@ -62,6 +62,17 @@ object CutoutRender {
             Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
         }
 
+    /**
+     * The photo itself, opaque, for the "Copy photo" fallback when the catalog has no content URI
+     * to hand the clipboard. Always a private copy: the loader's preview is cached and must never
+     * be recycled by the caller. Bounded to [MAX_SIDE] like every other file-side action.
+     */
+    suspend fun photo(item: MediaItem, images: ViewerImageLoader): Bitmap? =
+        withContext(Dispatchers.Default) {
+            val preview = images.preview(item, MAX_SIDE) ?: return@withContext null
+            preview.copy(Bitmap.Config.ARGB_8888, false)
+        }
+
     /** Bounded encode to PNG bytes; returns null instead of throwing to the caller. */
     fun encodePng(bitmap: Bitmap): ByteArray? = runCatching {
         java.io.ByteArrayOutputStream(1 shl 20).use { out ->

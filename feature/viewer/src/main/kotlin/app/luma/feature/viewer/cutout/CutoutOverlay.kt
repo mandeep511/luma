@@ -9,19 +9,19 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
@@ -53,7 +54,6 @@ import app.luma.core.model.MediaItem
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaListRow
-import app.luma.designsystem.component.LumaProgressRing
 import app.luma.designsystem.component.LumaTextField
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaText
@@ -72,14 +72,19 @@ import kotlinx.coroutines.launch
  * never allocates. A soft under-stroke and a crisp bronze line read as a pencil outline, never
  * marching ants (there is no repeating dash and no loop).
  *
- * [fadeInMillis] is non-zero only when this contour replaces the hint's glow: the light becomes the
- * edge it was tracing, at the same geometry, in 120 ms.
+ * [fadeInMillis] is the Ready arrival (120 ms in the viewer). [reveal] is the press's bottom-up
+ * edge: the line is clipped to it, so it can never appear above the air that uncovered it.
  */
 @Composable
 fun CutoutContour(
     cutout: Cutout,
     zoom: ViewerZoomState?,
     fadeInMillis: Int = 0,
+    /**
+     * 0..1 from the bottom of the photo. The outline is revealed upward with the press, so it
+     * arrives with the subject instead of appearing whole after a wait. 1 means fully drawn.
+     */
+    reveal: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     val colors = LumaTheme.colors
@@ -137,17 +142,61 @@ fun CutoutContour(
         }
         if (cutout.contour.size < 4) return@Canvas
         val scale = max(0.35f, zoom?.scale ?: 1f)
-        val fade = appear.value
-        drawIntoCanvas { canvas ->
-            val native = canvas.nativeCanvas
-            haloPaint.color = haloColor
-            haloPaint.alpha = (120 * fade).toInt()
-            haloPaint.strokeWidth = 5f / scale
-            inkPaint.color = inkColor
-            inkPaint.alpha = (225 * fade).toInt()
-            inkPaint.strokeWidth = 1.6f / scale
-            native.drawPath(path, haloPaint)
-            native.drawPath(path, inkPaint)
+        // The press reveal and the 120 ms Ready fade are the same bottom-up arrival: the edge is
+        // never allowed to appear above the air that uncovered it.
+        val fade = minOf(appear.value, reveal())
+        if (fade <= 0f) return@Canvas
+        clipRect(top = size.height * (1f - fade)) {
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                haloPaint.color = haloColor
+                haloPaint.alpha = (120 * fade).toInt()
+                haloPaint.strokeWidth = 5f / scale
+                inkPaint.color = inkColor
+                inkPaint.alpha = (225 * fade).toInt()
+                inkPaint.strokeWidth = 1.6f / scale
+                native.drawPath(path, haloPaint)
+                native.drawPath(path, inkPaint)
+            }
+        }
+    }
+}
+
+/**
+ * The press reveal's air: a low warm veil over the part of the photo the press has uncovered, with
+ * a feathered leading edge that travels upward with [reveal]. It is drawn in the photo box, below
+ * the contour, and it never intercepts a touch. Eight feather bands instead of a per-frame shader:
+ * the draw allocates nothing.
+ */
+@Composable
+fun CutoutRevealVeil(reveal: () -> Float, veil: () -> Float, modifier: Modifier = Modifier) {
+    val color = LumaTheme.colors.content
+    Canvas(modifier) {
+        val p = reveal().coerceIn(0f, 1f)
+        val a = veil().coerceIn(0f, 1f)
+        if (p <= 0f || a <= 0f) return@Canvas
+        val top = size.height * (1f - p)
+        val feather = 56.dp.toPx().coerceAtMost(size.height - top)
+        val steps = 8
+        for (i in 0 until steps) {
+            val t = i.toFloat() / steps
+            drawRect(
+                color = color.copy(alpha = (0.07f * a * t).coerceIn(0f, 1f)),
+                topLeft = androidx.compose.ui.geometry.Offset(0f, top + feather * t),
+                size =
+                    androidx.compose.ui.geometry.Size(
+                        size.width,
+                        (feather / steps + 1f).coerceAtMost(size.height - top),
+                    ),
+            )
+        }
+        val solidTop = top + feather
+        if (solidTop < size.height) {
+            drawRect(
+                color = color.copy(alpha = (0.07f * a).coerceIn(0f, 1f)),
+                topLeft = androidx.compose.ui.geometry.Offset(0f, solidTop),
+                size = androidx.compose.ui.geometry.Size(size.width, size.height - solidTop),
+            )
         }
     }
 }
@@ -161,8 +210,8 @@ fun CutoutContour(
  * - Core: 1.5 dp Bronze300 at 88 %, in 80 ms later over 200 ms.
  * - Hold 640 ms; core leaves over 420 ms, bloom 40 ms after it. 1,300 ms total.
  *
- * A touch exits in 90 ms; a press inside the contour cross-fades to the static `Ready` edge in
- * 120 ms. Reduced motion is the core alone at 70 %, 120 ms in/out, 1,600 ms hold.
+ * A touch exits in 90 ms; a press inside the contour cross-fades to the static `Ready` edge in 120
+ * ms. Reduced motion is the core alone at 70 %, 120 ms in/out, 1,600 ms hold.
  *
  * No clickable, no semantics, no pointer input: a Canvas cannot consume a touch, and a tap still
  * means what it meant before.
@@ -183,8 +232,12 @@ fun CutoutHintGlow(
     val d = density.density
     val colors = LumaTheme.colors
     val pearl = colors.content.luminance() < 0.5f
-    val bloomColor = remember(pearl, colors) { (if (pearl) colors.canvas else LumaPalette.Parchment100).toArgb() }
-    val coreColor = remember(pearl, colors) { (if (pearl) colors.accent else LumaPalette.Bronze300).toArgb() }
+    val bloomColor =
+        remember(pearl, colors) {
+            (if (pearl) colors.canvas else LumaPalette.Parchment100).toArgb()
+        }
+    val coreColor =
+        remember(pearl, colors) { (if (pearl) colors.accent else LumaPalette.Bronze300).toArgb() }
 
     val progress = remember { Animatable(0f) }
     val path = remember { android.graphics.Path() }
@@ -250,9 +303,7 @@ fun CutoutHintGlow(
                 corePaint.color = coreColor
                 corePaint.strokeWidth = 1.5f * d / scale
                 corePaint.alpha =
-                    (0.70f * coreEnvelope(t, total, easeIn, easeOut) * 255)
-                        .toInt()
-                        .coerceIn(0, 255)
+                    (0.70f * coreEnvelope(t, total, easeIn, easeOut) * 255).toInt().coerceIn(0, 255)
                 native.drawPath(path, corePaint)
                 return@drawIntoCanvas
             }
@@ -287,7 +338,11 @@ private fun bloomEnvelope(t: Float, easeIn: CubicBezierEasing, easeOut: CubicBez
     when {
         t <= BLOOM_IN_MS -> easeIn.transform((t / BLOOM_IN_MS).coerceIn(0f, 1f))
         t <= BLOOM_OUT_START_MS -> 1f
-        t <= TOTAL_MS -> 1f - easeOut.transform(((t - BLOOM_OUT_START_MS) / (TOTAL_MS - BLOOM_OUT_START_MS)).coerceIn(0f, 1f))
+        t <= TOTAL_MS ->
+            1f -
+                easeOut.transform(
+                    ((t - BLOOM_OUT_START_MS) / (TOTAL_MS - BLOOM_OUT_START_MS)).coerceIn(0f, 1f)
+                )
         else -> 0f
     }
 
@@ -335,13 +390,22 @@ private const val REDUCED_TOTAL_MS = 1_840f
 private const val REDUCED_FADE_MS = 120f
 private const val REDUCED_HOLD_END_MS = 1_720f
 
-
-/** The action bar. Only shown after a mask lands; the photo is not dimmed before this. */
+/**
+ * The subject's action card. It appears after the reveal completes and is anchored to the subject
+ * by the caller (not to a screen edge), so the two verbs sit where the held thing is. The primary
+ * pair is exactly **Copy photo** and **Copy sticker**; the rest of the cutout's verbs stay one
+ * disclosure away rather than competing for the same line.
+ *
+ * [CutoutPhase.Working] draws nothing: the photo's own bottom-up reveal is the wait. A
+ * [CutoutPhase.Waiting] line is a calm "not now", never an error and never a spinner.
+ */
 @Composable
 fun CutoutActionBar(
     ui: CutoutUi,
-    item: MediaItem,
-    onCopy: () -> Unit,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onCopyPhoto: () -> Unit,
+    onCopySticker: () -> Unit,
     onShare: () -> Unit,
     onSave: () -> Unit,
     onCollection: () -> Unit,
@@ -350,52 +414,92 @@ fun CutoutActionBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = LumaTheme.colors
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(24.dp)
     when (ui.phase) {
-        CutoutPhase.Idle -> Unit
-        CutoutPhase.Working -> {
-            StatusPill(
-                text = stringResource(R.string.cutout_working),
-                accent = true,
-                modifier = modifier,
-            )
-        }
-        CutoutPhase.Ready -> {
-            val scroll = rememberScrollState()
+        CutoutPhase.Idle,
+        CutoutPhase.Working -> Unit
+        CutoutPhase.Waiting -> {
+            val text =
+                stringResource(
+                    when (ui.availability) {
+                        is app.luma.core.data.ml.CutoutAvailability.BatteryLow ->
+                            R.string.cutout_wait_battery_low
+                        app.luma.core.data.ml.CutoutAvailability.TooWarm ->
+                            R.string.cutout_wait_too_warm
+                        else -> R.string.cutout_wait_busy
+                    }
+                )
             Row(
                 modifier
                     .clip(shape)
                     .background(colors.surfaceOverlay)
                     .border(1.dp, colors.divider, shape)
-                    .horizontalScroll(scroll)
-                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Action(
-                    icon = LumaIcons.Copy,
-                    label = stringResource(R.string.cutout_copy),
-                    onClick = onCopy,
+                LumaText(
+                    text,
+                    color = colors.contentSecondary,
+                    style = LumaTheme.typography.caption,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-                Action(
-                    icon = LumaIcons.Share,
-                    label = stringResource(R.string.cutout_share),
-                    onClick = onShare,
-                )
-                Action(
-                    icon = LumaIcons.Download,
-                    label = stringResource(R.string.cutout_save),
-                    onClick = onSave,
-                )
-                Action(
-                    icon = LumaIcons.Collection,
-                    label = stringResource(R.string.cutout_collection),
-                    onClick = onCollection,
-                )
-                Action(
-                    icon = LumaIcons.Pencil,
-                    label = stringResource(R.string.cutout_edit),
-                    onClick = onEdit,
-                )
+            }
+        }
+        CutoutPhase.Ready -> {
+            val actions = stringResource(R.string.cutout_actions)
+            Column(
+                modifier
+                    .clip(shape)
+                    .background(colors.surfaceOverlay)
+                    .border(1.dp, colors.divider, shape)
+                    .padding(4.dp)
+                    .semantics { contentDescription = actions },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Action(
+                        icon = LumaIcons.Image,
+                        label = stringResource(R.string.cutout_copy_photo),
+                        onClick = onCopyPhoto,
+                        minWidth = 104.dp,
+                    )
+                    Action(
+                        icon = LumaIcons.Copy,
+                        label = stringResource(R.string.cutout_copy_sticker),
+                        onClick = onCopySticker,
+                        minWidth = 104.dp,
+                    )
+                    MoreAction(expanded = expanded, onClick = onToggleExpanded)
+                }
+                if (expanded) {
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Action(
+                            icon = LumaIcons.Share,
+                            label = stringResource(R.string.cutout_share),
+                            onClick = onShare,
+                            minWidth = 68.dp,
+                        )
+                        Action(
+                            icon = LumaIcons.Download,
+                            label = stringResource(R.string.cutout_save),
+                            onClick = onSave,
+                            minWidth = 68.dp,
+                        )
+                        Action(
+                            icon = LumaIcons.Collection,
+                            label = stringResource(R.string.cutout_collection),
+                            onClick = onCollection,
+                            minWidth = 68.dp,
+                        )
+                        Action(
+                            icon = LumaIcons.Pencil,
+                            label = stringResource(R.string.cutout_edit),
+                            onClick = onEdit,
+                            minWidth = 68.dp,
+                        )
+                    }
+                }
             }
         }
         CutoutPhase.Failed -> {
@@ -406,8 +510,6 @@ fun CutoutActionBar(
                             R.string.cutout_model_missing
                         app.luma.core.data.ml.SubjectCutoutFailure.RuntimeUnavailable ->
                             R.string.cutout_runtime_unavailable
-                        app.luma.core.data.ml.SubjectCutoutFailure.Throttled ->
-                            R.string.cutout_throttled
                         app.luma.core.data.ml.SubjectCutoutFailure.TooLarge ->
                             R.string.cutout_too_large
                         app.luma.core.data.ml.SubjectCutoutFailure.Video -> R.string.cutout_video
@@ -447,45 +549,48 @@ private fun Action(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
+    minWidth: androidx.compose.ui.unit.Dp = 74.dp,
 ) {
     val colors = LumaTheme.colors
     Column(
-        Modifier.widthIn(min = 74.dp)
-            .height(56.dp)
-            .clip(RoundedCornerShape(24.dp))
+        Modifier.widthIn(min = minWidth)
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(20.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
-            .padding(vertical = 7.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         LumaIcon(icon, null, tint = colors.content, size = 20.dp)
         Spacer(Modifier.height(2.dp))
-        LumaText(label, color = colors.content, style = LumaTheme.typography.caption, maxLines = 1)
+        LumaText(
+            label,
+            color = colors.content,
+            style = LumaTheme.typography.caption,
+            maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
 @Composable
-private fun StatusPill(
-    text: String,
-    accent: Boolean,
-    modifier: Modifier = Modifier,
-) {
+private fun MoreAction(expanded: Boolean, onClick: () -> Unit) {
     val colors = LumaTheme.colors
-    val shape = RoundedCornerShape(28.dp)
-    Row(
-        modifier
-            .clip(shape)
-            .background(colors.surfaceOverlay)
-            .border(1.dp, colors.divider, shape)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val label = stringResource(R.string.cutout_more_actions)
+    Box(
+        Modifier.size(48.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
     ) {
-        if (accent) {
-            LumaProgressRing(progress = null, size = 16.dp, strokeWidth = 1.5.dp)
-            Spacer(Modifier.width(10.dp))
-        }
-        LumaText(text, color = colors.content, style = LumaTheme.typography.caption)
+        LumaIcon(
+            if (expanded) LumaIcons.ChevronUp else LumaIcons.ChevronDown,
+            null,
+            tint = colors.contentSecondary,
+            size = 20.dp,
+        )
     }
 }
 

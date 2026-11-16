@@ -1,6 +1,7 @@
 package app.luma.feature.viewer.cutout
 
 import app.luma.core.data.cutout.CutoutGeometry
+import app.luma.core.data.ml.CutoutAvailability
 import app.luma.core.data.ml.MlGateway
 import app.luma.core.data.ml.SubjectCutoutFailure
 import app.luma.core.data.ml.SubjectCutoutResult
@@ -11,8 +12,10 @@ import app.luma.core.model.MediaKind
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormPoint
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +41,13 @@ class Cutout(
 enum class CutoutPhase {
     Idle,
 
+    /**
+     * The phone cannot start a cutout right now (warm, low battery or the runtime is busy). This is
+     * **not** a failure: the subject is still there, nothing was queued, and the line retires
+     * itself. The viewer must never render it as an error or block the photo for it.
+     */
+    Waiting,
+
     /** One interactive job is running. Chrome stays as it was; no dim, no lift. */
     Working,
 
@@ -54,6 +64,8 @@ data class CutoutUi(
     val cutout: Cutout? = null,
     val failure: SubjectCutoutFailure? = null,
     val point: NormPoint? = null,
+    /** The pre-flight refusal for [CutoutPhase.Waiting]; null for every other phase. */
+    val availability: CutoutAvailability? = null,
     /** Monotonic request id: a stale result can never replace a newer gesture. */
     val generation: Long = 0,
 )
@@ -75,6 +87,7 @@ class CutoutController(
 
     private val sequence = AtomicLong(0)
     private var job: Job? = null
+    private var refusalJob: Job? = null
 
     /** Bounded cache: one mask per photo, valid only for the revision it came from. */
     private val cache =
@@ -94,7 +107,24 @@ class CutoutController(
         cache[cutout.mediaId.value] = cutout
     }
 
-    /** Long-press at a normalized photo point. The tap point is the positive prompt. */
+    /**
+     * True when a long-press at [point] on this [mediaId] and [revision] would reach
+     * [CutoutPhase.Ready] from the seeded mask with no inference. The hint uses this as its
+     * absolute promise test: no outline is drawn unless the press it teaches can actually produce
+     * actions.
+     */
+    fun pressWouldProduce(mediaId: MediaId, revision: Long, point: NormPoint): Boolean {
+        val cut = cache[mediaId.value]?.takeIf { it.revision == revision } ?: return false
+        return CutoutGeometry.contains(cut.alpha, cut.maskWidth, cut.maskHeight, point)
+    }
+
+    /**
+     * Long-press at a normalized photo point. The tap point is the positive prompt.
+     *
+     * The power/thermal gate is checked **before** [CutoutPhase.Working] is published, so a phone
+     * that cannot run the model never shows a reveal, a spinner or an error; it gets one calm
+     * [CutoutPhase.Waiting] line and nothing is queued.
+     */
     fun request(item: MediaItem, point: NormPoint) {
         if (item.kind != MediaKind.Image) {
             mutable.value =
@@ -102,6 +132,8 @@ class CutoutController(
             return
         }
         job?.cancel()
+        refusalJob?.cancel()
+        refusalJob = null
         val gen = sequence.incrementAndGet()
         val cached = cache[item.id.value]?.takeIf { it.revision == item.revision }
         if (
@@ -118,8 +150,24 @@ class CutoutController(
             onDetected?.invoke()
             return
         }
-        mutable.value = CutoutUi(phase = CutoutPhase.Working, point = point, generation = gen)
+        // The pre-flight is cheap and off-main. Until it answers, nothing is published: no reveal,
+        // no copy. A release during the check bumps the generation and the answer is dropped.
+        mutable.value = CutoutUi(phase = CutoutPhase.Idle, point = point, generation = gen)
         job = scope.launch {
+            val availability =
+                try {
+                    ml.cutoutAvailability()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    CutoutAvailability.Ready
+                }
+            if (mutable.value.generation != gen) return@launch
+            if (availability != CutoutAvailability.Ready) {
+                refuse(availability, point, gen)
+                return@launch
+            }
+            mutable.value = CutoutUi(phase = CutoutPhase.Working, point = point, generation = gen)
             val result = ioCutout {
                 ml.segmentSubject(
                     item.id,
@@ -151,14 +199,49 @@ class CutoutController(
                     onDetected?.invoke()
                 }
                 is SubjectCutoutResult.Failure ->
-                    mutable.value =
-                        CutoutUi(
-                            phase = CutoutPhase.Failed,
-                            failure = result.reason,
-                            point = point,
-                            generation = gen,
-                        )
+                    if (result.reason == SubjectCutoutFailure.Throttled) {
+                        // The gate was checked first; a refusal that still leaks through is
+                        // contention, not a failure. Say it calmly and once.
+                        refuse(CutoutAvailability.Busy, point, gen)
+                    } else {
+                        mutable.value =
+                            CutoutUi(
+                                phase = CutoutPhase.Failed,
+                                failure = result.reason,
+                                point = point,
+                                generation = gen,
+                            )
+                    }
             }
+        }
+    }
+
+    /**
+     * The finger lifted before the reveal committed. Drop the pending job and the state, but keep a
+     * ready cutout: once the mask has landed the gesture is already complete.
+     */
+    fun cancelWorking() {
+        val phase = mutable.value.phase
+        if (phase != CutoutPhase.Working && phase != CutoutPhase.Idle) return
+        job?.cancel()
+        job = null
+        mutable.value = CutoutUi(generation = sequence.incrementAndGet())
+    }
+
+    /** One calm line, no error, no queue. It retires itself so it can never become a nag. */
+    private fun refuse(availability: CutoutAvailability, point: NormPoint, gen: Long) {
+        mutable.value =
+            CutoutUi(
+                phase = CutoutPhase.Waiting,
+                availability = availability,
+                point = point,
+                generation = gen,
+            )
+        refusalJob?.cancel()
+        refusalJob = scope.launch {
+            delay(REFUSAL_MS)
+            if (mutable.value.generation == gen && mutable.value.phase == CutoutPhase.Waiting)
+                mutable.value = CutoutUi()
         }
     }
 
@@ -166,6 +249,8 @@ class CutoutController(
     fun dismiss() {
         job?.cancel()
         job = null
+        refusalJob?.cancel()
+        refusalJob = null
         mutable.value = CutoutUi()
     }
 
@@ -178,10 +263,10 @@ class CutoutController(
     private suspend fun ioCutout(block: suspend () -> SubjectCutoutResult): SubjectCutoutResult =
         try {
             // The runtime has its own deadline; this is the UI's final bound so a wedged binder
-            // call cannot leave the bar saying "Finding the subject…" forever.
+            // call cannot leave the reveal waiting forever. A timeout is contention, not failure.
             withTimeoutOrNull(UI_TIMEOUT_MS) { block() }
                 ?: SubjectCutoutResult.Failure(SubjectCutoutFailure.Throttled)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             SubjectCutoutResult.Failure(SubjectCutoutFailure.Failed)
@@ -204,5 +289,8 @@ class CutoutController(
 
     private companion object {
         const val UI_TIMEOUT_MS = 12_000L
+
+        /** A calm refusal is one line, once. Long enough to read, short enough to never nag. */
+        const val REFUSAL_MS = 4_500L
     }
 }

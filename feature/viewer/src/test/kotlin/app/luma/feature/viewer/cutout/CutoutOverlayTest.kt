@@ -57,15 +57,22 @@ class CutoutOverlayTest {
         )
 
     @Test
-    fun readyBarOffersEveryActionAndCopyRuns() {
-        var copied = 0
+    fun readyCardOffersTheTwoCopyVerbsAndDisclosesTheRest() {
+        var photoCopies = 0
+        var stickerCopies = 0
         val item = SampleMedia.photo(1)
         rule.setContent {
+            val expanded =
+                androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(false)
+                }
             LumaTheme(darkTheme = false, reducedMotion = false) {
                 CutoutActionBar(
                     ui = CutoutUi(phase = CutoutPhase.Ready, cutout = cutout(item)),
-                    item = item,
-                    onCopy = { copied++ },
+                    expanded = expanded.value,
+                    onToggleExpanded = { expanded.value = !expanded.value },
+                    onCopyPhoto = { photoCopies++ },
+                    onCopySticker = { stickerCopies++ },
                     onShare = {},
                     onSave = {},
                     onCollection = {},
@@ -74,14 +81,20 @@ class CutoutOverlayTest {
                 )
             }
         }
-        rule.onNodeWithText("Copy").assertIsDisplayed()
+        rule.onNodeWithText("Copy photo").assertIsDisplayed()
+        rule.onNodeWithText("Copy sticker").assertIsDisplayed()
+        rule.onNodeWithText("Copy photo").performClick()
+        rule.onNodeWithText("Copy sticker").performClick()
+        rule.waitForIdle()
+        assertEquals(1, photoCopies)
+        assertEquals(1, stickerCopies)
+
+        // The rest of the cutout's verbs are one disclosure away, not a competing row.
+        rule.onNodeWithContentDescription("More actions").performClick()
         rule.onNodeWithText("Share").assertIsDisplayed()
         rule.onNodeWithText("Save cutout").assertIsDisplayed()
         rule.onNodeWithText("Add to collection").assertIsDisplayed()
         rule.onNodeWithText("Edit").assertIsDisplayed()
-        rule.onNodeWithText("Copy").performClick()
-        rule.waitForIdle()
-        assertEquals(1, copied)
     }
 
     @Test
@@ -98,8 +111,10 @@ class CutoutOverlayTest {
                 LumaTheme(darkTheme = false, reducedMotion = false) {
                     CutoutActionBar(
                         ui = CutoutUi(phase = CutoutPhase.Ready, cutout = cutout(item)),
-                        item = item,
-                        onCopy = {},
+                        expanded = true,
+                        onToggleExpanded = {},
+                        onCopyPhoto = {},
+                        onCopySticker = {},
                         onShare = {},
                         onSave = {},
                         onCollection = {},
@@ -109,7 +124,8 @@ class CutoutOverlayTest {
                 }
             }
         }
-        rule.onNodeWithText("Copy").assertIsDisplayed()
+        rule.onNodeWithText("Copy photo").assertIsDisplayed()
+        rule.onNodeWithText("Copy sticker").assertIsDisplayed()
         rule.onNodeWithText("Share").assertIsDisplayed()
     }
 
@@ -124,8 +140,10 @@ class CutoutOverlayTest {
                             phase = CutoutPhase.Failed,
                             failure = SubjectCutoutFailure.NoSubject,
                         ),
-                    item = item,
-                    onCopy = {},
+                    expanded = false,
+                    onToggleExpanded = {},
+                    onCopyPhoto = {},
+                    onCopySticker = {},
                     onShare = {},
                     onSave = {},
                     onCollection = {},
@@ -135,6 +153,50 @@ class CutoutOverlayTest {
             }
         }
         rule.onNodeWithText("No subject there", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aRefusalIsCalmAndNeverShowsASpinner() {
+        rule.setContent {
+            LumaTheme(darkTheme = true, reducedMotion = false) {
+                CutoutActionBar(
+                    ui =
+                        CutoutUi(
+                            phase = CutoutPhase.Waiting,
+                            availability = app.luma.core.data.ml.CutoutAvailability.TooWarm,
+                        ),
+                    expanded = false,
+                    onToggleExpanded = {},
+                    onCopyPhoto = {},
+                    onCopySticker = {},
+                    onShare = {},
+                    onSave = {},
+                    onCollection = {},
+                    onEdit = {},
+                    onCancel = {},
+                )
+            }
+        }
+        rule.onNodeWithText("The phone is warm", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Finding the subject", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun copyPhotoHandsTheOriginalContentUriAndItsMimeToTheClip() {
+        val item =
+            SampleMedia.photo(1)
+                .copy(
+                    uri = "content://media/external/images/media/1",
+                    mimeType = "image/jpeg",
+                )
+
+        val clip = CutoutActions.photoClip(item)
+        assertEquals(1, clip?.itemCount)
+        assertEquals("image/jpeg", clip?.description?.getMimeType(0))
+        assertEquals(
+            "content://media/external/images/media/1",
+            clip?.getItemAt(0)?.uri?.toString(),
+        )
     }
 
     @Test

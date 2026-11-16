@@ -96,7 +96,11 @@ class ViewerViewModel(
     /** Subject cutout state. ViewModel-owned so a rotation keeps the mask and its actions. */
     val cutouts = app.luma.feature.viewer.cutout.CutoutController(ml, viewModelScope)
 
-    /** The automatic-subject hint. Default-off: with the flag off it never asks for a mask. */
+    /**
+     * The automatic-subject hint. Default-off, and **draws nothing in production**: it only
+     * prepares and seeds the mask so the first long-press is instant. The visible highlight is the
+     * long-press reveal, which always leads to actions.
+     */
     val hints =
         app.luma.feature.viewer.cutout.CutoutHintController(
             ml,
@@ -104,6 +108,7 @@ class ViewerViewModel(
             settings,
             cutouts,
             viewModelScope,
+            glow = false,
         )
 
     val pager =

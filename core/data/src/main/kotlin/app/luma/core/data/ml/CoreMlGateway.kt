@@ -1,5 +1,10 @@
 package app.luma.core.data.ml
 
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
 import app.luma.core.data.analysis.AnalysisPaging
 import app.luma.core.data.cutout.CutoutGeometry
 import app.luma.core.ml.api.AssetId
@@ -290,7 +295,8 @@ open class CoreMlGateway(
         return when {
             // "Ready" means this query can encode now. The engine is open from Prepared onwards;
             // Hot only adds the warm-up, and demanding that last step made a tight memory budget
-            // (another model pinned above Mapped) starve every query even though the encoder worked.
+            // (another model pinned above Mapped) starve every query even though the encoder
+            // worked.
             residency.level.ordinal >= ResidencyLevel.Prepared.ordinal -> TextEncoderState.Ready
             residency.level == ResidencyLevel.Absent -> TextEncoderState.Missing
             else -> TextEncoderState.Preparing
@@ -298,8 +304,8 @@ open class CoreMlGateway(
     }
 
     /**
-     * The durable space publication record. Fail closed: an unreadable record is [Rebuilding], never
-     * "active with an unknown space" — that would let a query rank against whatever is warm.
+     * The durable space publication record. Fail closed: an unreadable record is [Rebuilding],
+     * never "active with an unknown space" — that would let a query rank against whatever is warm.
      */
     override fun semanticSpace(): SemanticSpace {
         val now = System.nanoTime()
@@ -316,8 +322,9 @@ open class CoreMlGateway(
                             if (record.state == SpaceState.Active) SemanticSpaceState.Active
                             else SemanticSpaceState.Rebuilding,
                         storeId = VectorSpaceStore.id(record.writeSpace),
-                        token = "${record.state}|${record.active.marker()}|" +
-                            record.writeSpace.marker(),
+                        token =
+                            "${record.state}|${record.active.marker()}|" +
+                                record.writeSpace.marker(),
                     )
                 }
             } catch (t: Throwable) {
@@ -391,7 +398,8 @@ open class CoreMlGateway(
                     val row = dao.byId(mediaId.value)
                     // The identity is written with the space's store id, so a vector from a space
                     // that is no longer active does not count as "indexed" for this photo.
-                    val storeId = semanticSpace().storeId ?: app.luma.core.ml.api.ImageVectorPage.MODEL
+                    val storeId =
+                        semanticSpace().storeId ?: app.luma.core.ml.api.ImageVectorPage.MODEL
                     row != null &&
                         row.accessible == 1 &&
                         row.hidden == 0 &&
@@ -482,6 +490,44 @@ open class CoreMlGateway(
             }
 
     override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
+
+    /**
+     * The two facts the owner meets as "too warm / not enough battery", read before anything is
+     * queued. This is the calm pre-flight: a warm phone or a battery under the user's floor refuses
+     * the gesture instead of turning into a scheduler error after a spinner. Unknown readings are
+     * [Ready]; refusing on a reading we could not take would be a worse lie than trying.
+     */
+    override suspend fun cutoutAvailability(): CutoutAvailability =
+        withContext(Dispatchers.Default) {
+            val power = context.getSystemService(PowerManager::class.java)
+            if (power != null && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+                return@withContext CutoutAvailability.TooWarm
+            }
+            // The governor also treats a forecast above 0.85 as hot before the status reaches
+            // SEVERE; read the same fact so the pre-flight does not promise a job the scheduler
+            // will refuse.
+            if (power != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val headroom = runCatching { power.getThermalHeadroom(10) }.getOrDefault(Float.NaN)
+                if (headroom.isFinite() && headroom > 0.85f) {
+                    return@withContext CutoutAvailability.TooWarm
+                }
+            }
+            val percent = batteryPercent() ?: return@withContext CutoutAvailability.Ready
+            val floor = settings.observe(app.luma.core.preferences.SettingKeys.AiBatteryFloor).value
+            if (percent < floor) CutoutAvailability.BatteryLow(percent, floor)
+            else CutoutAvailability.Ready
+        }
+
+    /** Sticky battery broadcast; cheap, no receiver registration, null when unavailable. */
+    private fun batteryPercent(): Int? {
+        val intent =
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                ?: return null
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return null
+        return (level * 100 / scale).coerceIn(0, 100)
+    }
 
     override fun holdMatteWarm(): AutoCloseable? {
         val state = ml.state.value
@@ -727,8 +773,7 @@ open class CoreMlGateway(
                                         if (
                                             app.luma.core.ml.api.ImageVectorPage.isSupportedStoreId(
                                                 page.model
-                                            ) &&
-                                                page.records.isNotEmpty()
+                                            ) && page.records.isNotEmpty()
                                         )
                                             emit(
                                                 page.records.map {
@@ -951,7 +996,9 @@ open class CoreMlGateway(
         const val DIMS = 256
         const val MODEL_TEXT = app.luma.core.ml.api.ImageVectorPage.MODEL
 
-        /** The publication record is a small file; one second is far below any human-relevant lag. */
+        /**
+         * The publication record is a small file; one second is far below any human-relevant lag.
+         */
         const val SPACE_CACHE_NANOS = 1_000_000_000L
         const val SPACE_POLL_MILLIS = 2_000L
 

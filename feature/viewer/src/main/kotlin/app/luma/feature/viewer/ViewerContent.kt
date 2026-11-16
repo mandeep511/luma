@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
@@ -81,6 +82,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -115,6 +117,7 @@ import app.luma.feature.viewer.chrome.ViewerTopBar
 import app.luma.feature.viewer.chrome.ViewerTopScrim
 import app.luma.feature.viewer.cutout.CutoutActionBar
 import app.luma.feature.viewer.cutout.CutoutActions
+import app.luma.feature.viewer.cutout.CutoutAnchor
 import app.luma.feature.viewer.cutout.CutoutCollectionSheet
 import app.luma.feature.viewer.cutout.CutoutContour
 import app.luma.feature.viewer.cutout.CutoutController
@@ -124,6 +127,7 @@ import app.luma.feature.viewer.cutout.CutoutHintPhase
 import app.luma.feature.viewer.cutout.CutoutHintUi
 import app.luma.feature.viewer.cutout.CutoutPhase
 import app.luma.feature.viewer.cutout.CutoutRender
+import app.luma.feature.viewer.cutout.CutoutRevealVeil
 import app.luma.feature.viewer.cutout.CutoutUi
 import app.luma.feature.viewer.details.DetailsActions
 import app.luma.feature.viewer.details.MediaDetails
@@ -291,6 +295,10 @@ fun ViewerContent(
     val textState = textController.state.collectAsStateWithLifecycle(TextUi.Idle)
     val textPresence by textController.presence.collectAsStateWithLifecycle(TextPresence.Unknown)
     var collectionOpen by remember { mutableStateOf(false) }
+    var cutoutExpanded by remember { mutableStateOf(false) }
+    // The card's measured size feeds its own anchor; one measurement per Ready state, never per
+    // frame. It keeps the subject attachment correct at 2× type and in RTL.
+    var cutoutCardSize by remember { mutableStateOf(Size.Zero) }
     // One file-side action at a time: a double tap must not write two PNGs or open two choosers.
     var cutoutBusy by remember { mutableStateOf(false) }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -318,10 +326,31 @@ fun ViewerContent(
         if (reduced) lift.snapTo(target)
         else lift.animateTo(target, spring(Spring.DampingRatioNoBouncy, ViewerMotion.CARRY))
     }
-    val cutoutActive =
+    // The subject card arrives after the reveal, not before it: it fades and lifts 8 dp into its
+    // anchor. Both values are read in graphicsLayer, so no layout is animated.
+    val actionsAlpha = remember { Animatable(0f) }
+    LaunchedEffect(cutoutUi.phase, cutoutUi.generation) {
+        if (cutoutUi.phase == CutoutPhase.Ready) {
+            actionsAlpha.snapTo(0f)
+            actionsAlpha.animateTo(
+                1f,
+                tween(
+                    durationMillis = if (reduced) 120 else 200,
+                    delayMillis = if (reduced) 0 else 60,
+                ),
+            )
+        } else {
+            actionsAlpha.snapTo(0f)
+            cutoutExpanded = false
+            cutoutCardSize = Size.Zero
+        }
+    }
+    // A refusal is visible but not modal: it never catches the photo's gestures or blocks paging.
+    val cutoutBlocking =
         cutoutUi.phase == CutoutPhase.Working ||
             cutoutUi.phase == CutoutPhase.Ready ||
             cutoutUi.phase == CutoutPhase.Failed
+    val cutoutVisible = cutoutBlocking || cutoutUi.phase == CutoutPhase.Waiting
     val textActive by remember { derivedStateOf { textState.value !is TextUi.Idle } }
 
     fun textReadyFor(item: MediaItem): Boolean {
@@ -570,7 +599,7 @@ fun ViewerContent(
 
     fun close() {
         if (textActive) return textController.close()
-        if (cutoutActive) {
+        if (cutoutVisible) {
             hint?.cancel()
             return cutout?.dismiss() ?: Unit
         }
@@ -591,7 +620,7 @@ fun ViewerContent(
 
     PredictiveBackHandler(
         enabled =
-            onBack != null && motion.phase != ViewerPhase.Closing && !cutoutActive && !textActive
+            onBack != null && motion.phase != ViewerPhase.Closing && !cutoutVisible && !textActive
     ) { events ->
         val closingPane = paneOpen
         val closingDetails = !closingPane && details.isOpen
@@ -622,7 +651,7 @@ fun ViewerContent(
 
     // The overlay owns Back while it is up; the viewer's own back (and its predictive animation)
     // resumes as soon as it is gone. This is composed after the predictive handler on purpose.
-    BackHandler(enabled = cutoutActive || textActive) {
+    BackHandler(enabled = cutoutVisible || textActive) {
         when {
             textActive -> textController.close()
             else -> {
@@ -761,7 +790,16 @@ fun ViewerContent(
                         scope = scope,
                         canDismiss = onBack != null,
                         onOpenInfo = { openInfo() },
-                        cutoutUi = if (cutoutUi.cutout?.mediaId == item.id) cutoutUi else null,
+                        // The phase drives the press reveal even before a mask exists; a Ready
+                        // cutout is only handed to the page whose media it belongs to.
+                        cutoutUi =
+                            if (
+                                isCurrent &&
+                                    (cutoutUi.phase != CutoutPhase.Ready ||
+                                        cutoutUi.cutout?.mediaId == item.id)
+                            )
+                                cutoutUi
+                            else null,
                         lift = { lift.value },
                         textActive = textActive,
                         canSelectText = textReadyFor(item),
@@ -802,6 +840,7 @@ fun ViewerContent(
                         onPhotoDown = { point -> hint?.onPointerDown(point) },
                         onPhotoUp = { hint?.onPointerUp() },
                         onHintPassComplete = { hint?.onPassComplete() },
+                        onCutoutRelease = { cutout?.cancelWorking() },
                         onDismiss = { vx, vy, zoom ->
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
@@ -817,7 +856,7 @@ fun ViewerContent(
 
             // Cutout scrim: a tap anywhere outside the action bar cancels. It is above the pager
             // and below the bar, so paging and zoom are paused while the subject is lifted.
-            if (cutoutActive && current != null && !details.isOpen && !paneOpen) {
+            if (cutoutBlocking && current != null && !details.isOpen && !paneOpen) {
                 Box(
                     Modifier.matchParentSize().pointerInput(cutoutUi.generation) {
                         detectTapGestures(onTap = { cutout?.dismiss() })
@@ -890,7 +929,7 @@ fun ViewerContent(
                     Modifier.align(Alignment.TopCenter),
                 )
                 ViewerBottomScrim(
-                    if (cutoutActive || textActive) ({ 0f }) else chromeAlpha,
+                    if (cutoutVisible || textActive) ({ 0f }) else chromeAlpha,
                     Modifier.align(Alignment.BottomCenter),
                 )
                 when (viewerLayout) {
@@ -907,7 +946,7 @@ fun ViewerContent(
                                 modifier = Modifier.align(Alignment.TopCenter),
                             )
                         }
-                        if (!cutoutActive && !textActive) {
+                        if (!cutoutVisible && !textActive) {
                             ViewerBottomBar(
                                 favourite = favourite,
                                 alpha = chromeAlpha,
@@ -952,7 +991,7 @@ fun ViewerContent(
                                 )
                             }
                         }
-                        if (!cutoutActive && !textActive) {
+                        if (!cutoutVisible && !textActive) {
                             ViewerActionColumn(
                                 favourite = favourite,
                                 alpha = chromeAlpha,
@@ -980,7 +1019,7 @@ fun ViewerContent(
                                 modifier = Modifier.align(Alignment.TopCenter),
                             )
                         }
-                        if (!cutoutActive && !textActive) {
+                        if (!cutoutVisible && !textActive) {
                             ViewerFloatingActions(
                                 favourite = favourite,
                                 alpha = chromeAlpha,
@@ -1040,9 +1079,14 @@ fun ViewerContent(
             }
         }
 
-        // Cutout actions: above the pager, below the details and More surfaces. The photo is not
-        // dimmed here; the small bar is the intent.
-        if (current != null && cutoutActive) {
+        // Cutout actions: the card belongs to the subject, so it is anchored to the mask's own
+        // box, not to the bottom edge. A refusal is a quiet line at the bottom that never blocks
+        // the photo; a failure keeps its dismissible row. The photo is never dimmed.
+        if (
+            current != null &&
+                cutoutVisible &&
+                (cutoutUi.phase != CutoutPhase.Ready || cutoutUi.cutout?.mediaId == current.id)
+        ) {
             val item = current
             cutout?.let { controller ->
                 val render: suspend () -> android.graphics.Bitmap? = {
@@ -1061,24 +1105,118 @@ fun ViewerContent(
                         }
                     }
                 }
+                val cut = cutoutUi.cutout
+                val subjectCard =
+                    cutoutUi.phase == CutoutPhase.Ready && cut != null && viewport != Size.Zero
+                val cardModifier =
+                    if (subjectCard) {
+                        val fit = fitRect(viewport, item)
+                        val pageZoom = zooms[item.id.value]
+                        val cardWidth =
+                            cutoutCardSize.width.takeIf { it > 0f }
+                                ?: with(density) { 264.dp.toPx() }
+                        val cardHeight =
+                            cutoutCardSize.height.takeIf { it > 0f }
+                                ?: with(density) { (if (cutoutExpanded) 128.dp else 68.dp).toPx() }
+                        val margin = with(density) { 12.dp.toPx() }
+                        val gap = with(density) { 10.dp.toPx() }
+                        // The card appears at a state transition, never per frame; the zoom is
+                        // frozen while the cutout owns the gesture, so reading it here is safe.
+                        val anchor =
+                            remember(
+                                cutoutUi.generation,
+                                fit,
+                                cutoutExpanded,
+                                cutoutCardSize,
+                                viewport,
+                            ) {
+                                CutoutAnchor.forSubject(
+                                    fitLeft = fit.left,
+                                    fitTop = fit.top,
+                                    fitWidth = fit.width,
+                                    fitHeight = fit.height,
+                                    bbox = cut.bbox,
+                                    scale = pageZoom?.scale ?: 1f,
+                                    offsetX = pageZoom?.offsetX ?: 0f,
+                                    offsetY = pageZoom?.offsetY ?: 0f,
+                                    viewportWidth = viewport.width,
+                                    viewportHeight = viewport.height,
+                                    cardWidth = cardWidth,
+                                    cardHeight = cardHeight,
+                                    margin = margin,
+                                    gap = gap,
+                                )
+                            }
+                        Modifier.align(Alignment.TopStart)
+                            .offset {
+                                IntOffset(anchor.x.roundToInt(), anchor.y.roundToInt())
+                            }
+                            .graphicsLayer {
+                                alpha = actionsAlpha.value
+                                translationY = (1f - actionsAlpha.value) * 8.dp.toPx()
+                            }
+                            .onSizeChanged {
+                                cutoutCardSize = Size(it.width.toFloat(), it.height.toFloat())
+                            }
+                    } else {
+                        Modifier.align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(bottom = 20.dp)
+                    }
                 CutoutActionBar(
                     ui = cutoutUi,
-                    item = item,
-                    onCopy = {
+                    expanded = cutoutExpanded,
+                    onToggleExpanded = { cutoutExpanded = !cutoutExpanded },
+                    onCopyPhoto = {
                         runFileAction {
-                            val bitmap = render() ?: return@runFileAction
+                            if (!CutoutActions.copyPhoto(context, item)) {
+                                // No content URI on this source: copy a bounded, opaque preview
+                                // rather than claim a photo that was never handed over.
+                                val bitmap = CutoutRender.photo(item, images)
+                                val file =
+                                    if (bitmap != null) {
+                                        CutoutActions.stage(context, item, bitmap)
+                                    } else {
+                                        null
+                                    }
+                                bitmap?.recycle()
+                                if (file == null || !CutoutActions.copyPhoto(context, file)) {
+                                    snackbar.show(
+                                        context.getString(R.string.cutout_copy_photo_failed)
+                                    )
+                                    return@runFileAction
+                                }
+                            }
+                            snackbar.show(context.getString(R.string.cutout_copied_photo))
+                        }
+                    },
+                    onCopySticker = {
+                        runFileAction {
+                            val bitmap = render()
+                            if (bitmap == null) {
+                                snackbar.show(
+                                    context.getString(R.string.cutout_copy_sticker_failed)
+                                )
+                                return@runFileAction
+                            }
                             val file = CutoutActions.stage(context, item, bitmap)
                             bitmap.recycle()
-                            if (file != null && CutoutActions.copy(context, file)) {
-                                snackbar.show(context.getString(R.string.cutout_copied))
+                            if (file != null && CutoutActions.copySticker(context, file)) {
+                                snackbar.show(context.getString(R.string.cutout_copied_sticker))
                             } else {
-                                snackbar.show(context.getString(R.string.cutout_copy_failed))
+                                snackbar.show(
+                                    context.getString(R.string.cutout_copy_sticker_failed)
+                                )
                             }
                         }
                     },
                     onShare = {
                         runFileAction {
-                            val bitmap = render() ?: return@runFileAction
+                            val bitmap = render()
+                            if (bitmap == null) {
+                                snackbar.show(context.getString(R.string.cutout_failed))
+                                return@runFileAction
+                            }
                             val file = CutoutActions.stage(context, item, bitmap)
                             bitmap.recycle()
                             if (
@@ -1095,7 +1233,11 @@ fun ViewerContent(
                     },
                     onSave = {
                         runFileAction {
-                            val bitmap = render() ?: return@runFileAction
+                            val bitmap = render()
+                            if (bitmap == null) {
+                                snackbar.show(context.getString(R.string.cutout_save_failed))
+                                return@runFileAction
+                            }
                             val saved =
                                 CutoutActions.saveToPictures(
                                     context,
@@ -1117,10 +1259,7 @@ fun ViewerContent(
                         onNavigate(ViewerDestination.Editor(item.id))
                     },
                     onCancel = { controller.dismiss() },
-                    modifier =
-                        Modifier.align(Alignment.BottomCenter)
-                            .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(bottom = 20.dp),
+                    modifier = cardModifier,
                 )
             }
         }
@@ -1284,6 +1423,8 @@ private fun ViewerPage(
     onPhotoDown: (NormPoint?) -> Unit,
     onPhotoUp: () -> Unit,
     onHintPassComplete: () -> Unit,
+    /** The finger lifted before the reveal committed: drop the pending cutout, keep a ready one. */
+    onCutoutRelease: () -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -1338,6 +1479,50 @@ private fun ViewerPage(
             if (isVideo) 0f else zoom.offsetY,
             normOut,
         )
+
+    // The press reveal: 0 at the bottom of the photo, 1 when the air has moved all the way up.
+    // It is driven by the same gesture owner as the long-press (never a second one), reverses from
+    // wherever it is when the finger lifts, and snaps under reduced motion.
+    var pressHeld by remember(item.id) { mutableStateOf(false) }
+    // A rotation can restore a Working request with no finger down. The gesture already happened;
+    // the reveal completes rather than cancelling work the user asked for.
+    var pressSeen by remember(item.id) { mutableStateOf(false) }
+    val reveal = remember { Animatable(0f) }
+    val veil = remember { Animatable(0f) }
+    val releaseCutout by rememberUpdatedState(onCutoutRelease)
+    LaunchedEffect(cutoutUi?.phase, pressHeld) {
+        val phase = cutoutUi?.phase
+        if (reduced) {
+            reveal.snapTo(
+                if (phase == CutoutPhase.Working || phase == CutoutPhase.Ready) 1f else 0f
+            )
+            return@LaunchedEffect
+        }
+        when {
+            phase == CutoutPhase.Working && pressHeld ->
+                reveal.animateTo(1f, tween(REVEAL_MS, easing = LumaEasing.Standard))
+            phase == CutoutPhase.Working -> {
+                if (!pressSeen) {
+                    // Restored mid-flight (rotation): finish the reveal, do not cancel the job.
+                    reveal.animateTo(1f, tween(REVEAL_MS, easing = LumaEasing.Standard))
+                } else if (reveal.value < REVEAL_COMMIT) {
+                    // Before the reveal commits, letting go settles it back and drops the request.
+                    // Once the photo is fully uncovered the gesture is committed: the mask may
+                    // still be on its way, and the card will arrive with it.
+                    reveal.animateTo(0f, tween(RELEASE_MS, easing = LumaEasing.Standard))
+                    releaseCutout()
+                }
+            }
+            phase == CutoutPhase.Ready ->
+                reveal.animateTo(1f, tween(CONTOUR_MS, easing = LumaEasing.Standard))
+            else -> reveal.animateTo(0f, tween(RELEASE_MS, easing = LumaEasing.Standard))
+        }
+    }
+    LaunchedEffect(cutoutUi?.phase, reduced) {
+        if (reduced) veil.snapTo(0f)
+        else if (cutoutUi?.phase == CutoutPhase.Working) veil.animateTo(1f, tween(120))
+        else veil.animateTo(0f, tween(220))
+    }
 
     val handler =
         remember(item.id) {
@@ -1503,12 +1688,24 @@ private fun ViewerPage(
                             !pagerState.isScrollInProgress &&
                             motion.phase == ViewerPhase.Open
                     ) {
-                        normAt(down.position.x, down.position.y)?.let { longPress(it) }
+                        val point = normAt(down.position.x, down.position.y)
+                        if (point != null) {
+                            // The finger is still down: the reveal may start as soon as the
+                            // controller publishes Working. The same owner reports the release.
+                            pressHeld = true
+                            pressSeen = true
+                            longPress(point)
+                        }
                     }
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            pressHeld = false
+                            break
+                        }
                         if (!change.pressed) {
+                            pressHeld = false
                             change.consume()
                             break
                         }
@@ -1613,6 +1810,13 @@ private fun ViewerPage(
                     displayLongPx = displayLongPx,
                 )
             }
+            if (!reduced && isCurrent) {
+                CutoutRevealVeil(
+                    reveal = { reveal.value },
+                    veil = { veil.value },
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
             val hintState = hintUi
             if (isCurrent && hintState != null && hintState.contour.isNotEmpty()) {
                 CutoutHintGlow(
@@ -1626,14 +1830,15 @@ private fun ViewerPage(
                     modifier = Modifier.matchParentSize(),
                 )
             }
-            val cut = cutoutUi?.cutout
+            val cut = cutoutUi?.cutout?.takeIf { it.mediaId == item.id }
             if (isCurrent && cut != null) {
                 CutoutContour(
                     cutout = cut,
                     zoom = zoom,
-                    // The Ready edge fades in over 120 ms: when it replaces the hint's glow this is
-                    // the cross-fade, and elsewhere it is a quiet state change, never a snap.
+                    // The Ready edge fades in over 120 ms and is revealed bottom-up with the
+                    // press: the line arrives with the air, never whole before it.
                     fadeInMillis = 120,
+                    reveal = { reveal.value },
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -1874,6 +2079,14 @@ private val TILE_CORNER = 4.dp
 private val PANE_EXPANDED = 360.dp
 private val PANE_LANDSCAPE = 320.dp
 private const val PANE_MS = 240
+
+// The cutout reveal. These are the design targets for the one bold moment; every one is a guess
+// until measured on a device at 1x (the Pixel 9 benchmark build), and the task record says so.
+private const val REVEAL_MS = 380
+private const val RELEASE_MS = 180
+private const val CONTOUR_MS = 260
+/** Past this point the press is committed: release no longer settles it back. */
+private const val REVEAL_COMMIT = 0.92f
 
 /** Why the text surface cannot show boxes, in the same words the details sheet uses. */
 @Composable

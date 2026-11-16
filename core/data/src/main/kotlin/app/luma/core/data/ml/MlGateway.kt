@@ -88,7 +88,7 @@ interface MlGateway {
      * The mask never leaves the UI process: [SubjectCutoutResult.Ok] carries alpha at the model's
      * output resolution plus the normalized bbox and coverage the overlay needs. [score] is the
      * producer's own number; [calibrated] is false on this build unless the slot reports a
-     * calibrated confidence, so the suggestion path never treats an uncalibrated score as proof.
+     * calibrated confidence, so no UI path may treat an uncalibrated score as proof.
      */
     suspend fun segmentSubject(
         mediaId: MediaId,
@@ -96,9 +96,18 @@ interface MlGateway {
         supersedeKey: String? = null,
     ): SubjectCutoutResult = SubjectCutoutResult.Failure(SubjectCutoutFailure.RuntimeUnavailable)
 
-    /** Automatic subject matte for one still (the suggestion path); no prompt is sent. */
+    /** Automatic subject matte for one still (the hint's silent prefetch); no prompt is sent. */
     suspend fun segmentAll(mediaId: MediaId): SubjectCutoutResult =
         segmentSubject(mediaId, point = null, supersedeKey = null)
+
+    /**
+     * Whether a cutout may start right now, checked *before* any work is queued. It reads the two
+     * facts the owner meets as "too warm / not enough battery": the platform's thermal severity and
+     * the user's AI battery floor. Cheap, app-side, so a refusal is a calm sentence before the
+     * gesture starts instead of a scheduler error after it. Never starts inference, never loads a
+     * model, and never blocks on an unknown reading (unknown is [Ready]).
+     */
+    suspend fun cutoutAvailability(): CutoutAvailability = CutoutAvailability.Ready
 
     /**
      * A C1 residency hold for the automatic matte (`subject.matte`, ormbg) while a viewer page is
@@ -149,11 +158,14 @@ interface MlGateway {
     /**
      * The persisted semantic-space record. Ranking is allowed only when [SemanticSpace.state] is
      * [SemanticSpaceState.Active]; anything else is an honest "rebuilding" for the UI, never "no
-     * results". Read from the same durable journal the `:ml` process writes, so both processes agree.
+     * results". Read from the same durable journal the `:ml` process writes, so both processes
+     * agree.
      */
     fun semanticSpace(): SemanticSpace = SemanticSpace.Unknown
 
-    /** Emits when the published space changes (a migration completes). Used to activate its rows. */
+    /**
+     * Emits when the published space changes (a migration completes). Used to activate its rows.
+     */
     fun semanticSpaceUpdates(): Flow<SemanticSpace> = emptyFlow()
 
     /**
@@ -313,6 +325,27 @@ enum class SubjectCutoutFailure {
 
     /** The runtime reported an internal failure. */
     Failed,
+}
+
+/**
+ * The pre-flight answer for a user-started cutout. [Ready] means "begin"; every other case is a
+ * calm, temporary "not now" and must never be rendered as an error: the subject is still there and
+ * the photo is untouched. A refusal is not a failure.
+ */
+sealed interface CutoutAvailability {
+    data object Ready : CutoutAvailability
+
+    /** The platform reports [android.os.PowerManager.THERMAL_STATUS_SEVERE] or hotter. */
+    data object TooWarm : CutoutAvailability
+
+    /** The battery is below the user's floor (`AI & search › Battery floor`). */
+    data class BatteryLow(val percent: Int, val floorPercent: Int) : CutoutAvailability
+
+    /**
+     * The runtime refused for a reason the pre-flight could not see (contention or a deadline).
+     * Still a calm "not now", never an error: nothing was produced and the subject is untouched.
+     */
+    data object Busy : CutoutAvailability
 }
 
 /**
