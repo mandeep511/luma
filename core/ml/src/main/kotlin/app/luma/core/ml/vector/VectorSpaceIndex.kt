@@ -154,6 +154,16 @@ public class VectorSpaceIndex(
     public fun activeVectorOf(assetId: Long, committedThrough: Long = Long.MAX_VALUE): FloatArray? =
         activeRef?.vectorOf(assetId, committedThrough)
 
+    /** Newest live row for [assetId] in the **active** space; null before [bind] or when absent. */
+    public fun activeSeqOf(assetId: Long): Long? = activeRef?.seqOf(assetId)
+
+    /** Vector at exactly [row] in the **active** space; null when absent, masked or unfsynced. */
+    public fun activeVectorAt(row: Long): FloatArray? = activeRef?.vectorAt(row)
+
+    /** Distinct asset ids with a live row in the active space. Stable across re-embedding. */
+    public val activeLiveAssets: Int
+        get() = activeRef?.liveAssets ?: 0
+
     /** Ranks only against the published (active) space. */
     public fun search(
         query: FloatArray,

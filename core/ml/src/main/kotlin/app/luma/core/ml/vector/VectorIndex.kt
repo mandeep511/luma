@@ -57,6 +57,14 @@ public class VectorIndex(
     private val segments = CopyOnWriteArrayList<Segment>()
 
     @Volatile private var count: Int = 0
+
+    /**
+     * Rows whose bytes are fsynced. [count] advances when [append] writes to the mapped segments;
+     * this advances only in [recover] (already-durable rows) and after [flush] fsyncs. A recovery
+     * may treat a row below this watermark as durable; a row above it is still an uncommitted WAL
+     * tail even though it is readable from memory.
+     */
+    @Volatile private var durableRows: Int = 0
     private val rowsOf = HashMap<Long, IntArrayList>()
     private val hidden = HashSet<Long>()
     private val lock = Any()
@@ -132,6 +140,9 @@ public class VectorIndex(
                 if (f.name.startsWith("seg-") && n >= maxOf(segCount, 1)) f.delete()
             }
             count = rows
+            // Everything below the recovered watermark was already durable before this process
+            // opened the index; nothing above it exists yet.
+            durableRows = rows
             for (row in 0 until rows) {
                 val seg = segments[row / segmentRows]
                 val id = seg.ids.getLong((row % segmentRows) * 8)
@@ -282,6 +293,9 @@ public class VectorIndex(
             // before the ledger commit, so a restart can never shrink a written corpus to a
             // misleading ledger hint (see [recover]).
             writeRows(count)
+            // The segment data for every row below [count] is fsynced above; only now may a
+            // recovery certify those rows without inventing durability.
+            durableRows = count
         }
     }
 
@@ -365,19 +379,47 @@ public class VectorIndex(
     }
 
     /**
-     * True when [assetId] has a live (non-tombstoned, non-hidden) row. Allocation-free: a re-seed
-     * asks this once per asset and must not dequantize a vector to answer it.
+     * Dequantized vector at exactly [row], or null when that row is past the durable tail or
+     * tombstoned/hidden. The recovery uses this instead of [vectorOf] so the vector it reads is the
+     * same durable row it validated with [seqOf], never a newer unfsynced append.
      */
-    public fun contains(assetId: Long): Boolean {
+    public fun vectorAt(row: Long): FloatArray? {
+        if (row < 0 || row >= durableRows) return null
+        val idx = row.toInt()
+        val seg = segments[idx / segmentRows]
+        val r = idx % segmentRows
+        if ((seg.mask[r ushr 6] ushr (r and 63)) and 1L != 0L) return null
+        val base = r * dims
+        return FloatArray(dims) { d -> seg.i8.get(base + d) * scale[d] }
+    }
+
+    /**
+     * Newest live row for [assetId] that is also **durable** ([durableRows]): null when it has no
+     * row, the row is tombstoned/hidden, or the row is past the fsynced tail. Allocation-free: the
+     * recovery probe asks this per asset.
+     */
+    public fun seqOf(assetId: Long): Long? = synchronized(lock) { seqLocked(assetId) }
+
+    private fun seqLocked(assetId: Long): Long? {
         val row =
-            synchronized(lock) {
-                rowsOf[assetId]?.let { if (it.size == 0) null else it[it.size - 1] }
-            } ?: return false
-        if (row >= count) return false
+            rowsOf[assetId]?.let { if (it.size == 0) null else it[it.size - 1] } ?: return null
+        if (row >= durableRows) return null
         val seg = segments[row / segmentRows]
         val r = row % segmentRows
-        return ((seg.mask[r ushr 6] ushr (r and 63)) and 1L) == 0L
+        if (((seg.mask[r ushr 6] ushr (r and 63)) and 1L) != 0L) return null
+        return row.toLong()
     }
+
+    /** True when [assetId] has a live (non-tombstoned, non-hidden) row. */
+    public fun contains(assetId: Long): Boolean = seqOf(assetId) != null
+
+    /**
+     * Number of distinct asset ids with a live row. Unlike [size] (which counts physical rows,
+     * including tombstones left by re-embedding), this is stable when the same asset is embedded
+     * again and is the count a recovery can compare before and after.
+     */
+    public val liveAssets: Int
+        get() = synchronized(lock) { rowsOf.keys.count { seqLocked(it) != null } }
 
     /**
      * Three-stage search. [onCoarse] receives the stage-B order (anytime partial). [query] must be
