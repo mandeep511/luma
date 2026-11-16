@@ -73,7 +73,11 @@ class ViewerViewModel(
     private val ml: MlGateway,
     val images: ViewerImageLoader,
     val details: ViewerDetailsSource,
+    val text: app.luma.feature.viewer.text.ViewerTextSource,
     val collections: app.luma.core.data.api.CollectionsRepository,
+    private val vault: app.luma.core.data.api.VaultRepository,
+    /** The hint's durable memory and disk mask cache (one instance app-wide). */
+    private val hintStore: app.luma.core.data.cutout.CutoutHintStore,
     @Dispatcher(LumaDispatcher.Default) private val default: CoroutineDispatcher,
 ) : ViewModel(), DetailsActions {
     private val noticeChannel = Channel<ViewerNotice>(Channel.BUFFERED)
@@ -90,7 +94,17 @@ class ViewerViewModel(
         PhotoUnderstandingController(ml, settings, viewModelScope, ::notify)
 
     /** Subject cutout state. ViewModel-owned so a rotation keeps the mask and its actions. */
-    val cutouts = app.luma.feature.viewer.cutout.CutoutController(ml, settings, viewModelScope)
+    val cutouts = app.luma.feature.viewer.cutout.CutoutController(ml, viewModelScope)
+
+    /** The automatic-subject hint. Default-off: with the flag off it never asks for a mask. */
+    val hints =
+        app.luma.feature.viewer.cutout.CutoutHintController(
+            ml,
+            hintStore,
+            settings,
+            cutouts,
+            viewModelScope,
+        )
 
     val pager =
         ViewerPagerController(
@@ -214,6 +228,32 @@ class ViewerViewModel(
             .distinctUntilChanged()
             .flowOn(default)
 
+    /** Move the settled photo between the library and Locked from the viewer's own More sheet. */
+    fun moveToLocked(id: MediaId) {
+        command {
+            when (val attempt = vault.moveIn(listOf(id))) {
+                is app.luma.core.data.api.WriteAttempt.Completed -> {
+                    attempt.value.undo?.let { token ->
+                        notify(ViewerNotice(NoticeKind.MovedToLocked, undo = UndoRef.Vault(token)))
+                    } ?: notify(ViewerNotice(NoticeKind.MovedToLocked))
+                }
+                is app.luma.core.data.api.WriteAttempt.NeedsConsent ->
+                    notify(ViewerNotice(NoticeKind.VaultNeedsConsent))
+                is app.luma.core.data.api.WriteAttempt.Failed ->
+                    notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
+    fun moveOutOfLocked(id: MediaId) {
+        command {
+            when (vault.moveOut(listOf(id))) {
+                is Outcome.Success -> notify(ViewerNotice(NoticeKind.MovedOutOfLocked))
+                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+            }
+        }
+    }
+
     /** Snackbar Undo. */
     fun undo(ref: UndoRef) {
         command {
@@ -221,6 +261,7 @@ class ViewerViewModel(
                 when (ref) {
                     is UndoRef.Edits -> edits.undo(ref.token)
                     is UndoRef.People -> people.undo(ref.token)
+                    is UndoRef.Vault -> vault.undo(ref.token)
                 }
             r.failed()
         }

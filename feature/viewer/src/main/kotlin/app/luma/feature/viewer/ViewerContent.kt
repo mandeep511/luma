@@ -2,9 +2,12 @@ package app.luma.feature.viewer
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
@@ -16,6 +19,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +65,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -111,6 +118,10 @@ import app.luma.feature.viewer.cutout.CutoutActions
 import app.luma.feature.viewer.cutout.CutoutCollectionSheet
 import app.luma.feature.viewer.cutout.CutoutContour
 import app.luma.feature.viewer.cutout.CutoutController
+import app.luma.feature.viewer.cutout.CutoutHintController
+import app.luma.feature.viewer.cutout.CutoutHintGlow
+import app.luma.feature.viewer.cutout.CutoutHintPhase
+import app.luma.feature.viewer.cutout.CutoutHintUi
 import app.luma.feature.viewer.cutout.CutoutPhase
 import app.luma.feature.viewer.cutout.CutoutRender
 import app.luma.feature.viewer.cutout.CutoutUi
@@ -126,9 +137,15 @@ import app.luma.feature.viewer.pager.ViewerPageGestureHandler
 import app.luma.feature.viewer.pager.ViewerPagerAnchor
 import app.luma.feature.viewer.pager.ViewerWindow
 import app.luma.feature.viewer.pager.viewerPageGestures
+import app.luma.feature.viewer.text.TextCopyResult
+import app.luma.feature.viewer.text.TextFailure
+import app.luma.feature.viewer.text.TextGeometry
+import app.luma.feature.viewer.text.TextPresence
 import app.luma.feature.viewer.text.TextSelectionController
+import app.luma.feature.viewer.text.TextSelectionNotice
 import app.luma.feature.viewer.text.TextSelectionOverlay
 import app.luma.feature.viewer.text.TextUi
+import app.luma.feature.viewer.text.ViewerTextSource
 import app.luma.feature.viewer.transition.ViewerFlight
 import app.luma.feature.viewer.transition.ViewerHole
 import app.luma.feature.viewer.transition.ViewerMotion
@@ -146,9 +163,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Discrete viewer layouts (adaptive-layouts.md "Viewer"); the continuous size never recomposes. */
 enum class ViewerLayout {
@@ -194,6 +213,8 @@ fun ViewerContent(
     favourite: Boolean,
     images: ViewerImageLoader,
     detailsSource: ViewerDetailsSource,
+    /** The committed OCR row only, for long-press-to-copy. Null hides the text affordances. */
+    textSource: ViewerTextSource? = null,
     onPageSettled: (MediaId) -> Unit,
     onToggleFavourite: () -> Unit,
     onNavigate: (ViewerDestination) -> Unit,
@@ -215,8 +236,12 @@ fun ViewerContent(
     selection: ViewerSelection? = null,
     /** Subject cutout state machine (ViewModel-owned). Null in previews: the gesture is inert. */
     cutout: CutoutController? = null,
+    /** The automatic-subject hint (ViewModel-owned). Null in previews: no glow, no inference. */
+    hint: CutoutHintController? = null,
     /** Collection repository for the cutout's "Add to collection" sheet. */
     collections: CollectionsRepository? = null,
+    /** One Locked action in the More sheet; null hides it (unknown origin, previews, tests). */
+    lockAction: ViewerLockAction? = null,
 ) {
     val density = LocalDensity.current
     val reduced = LumaTheme.motion.reduced
@@ -257,12 +282,34 @@ fun ViewerContent(
             cutout?.state ?: kotlinx.coroutines.flow.MutableStateFlow(CutoutUi())
         }
     val cutoutUi by cutoutState.collectAsStateWithLifecycle(CutoutUi())
+    val hintState =
+        remember(hint) {
+            hint?.ui ?: kotlinx.coroutines.flow.MutableStateFlow(CutoutHintUi())
+        }
+    val hintUi by hintState.collectAsStateWithLifecycle(CutoutHintUi())
     val textController = remember { TextSelectionController(scope) }
-    val textUi by textController.state.collectAsStateWithLifecycle(TextUi.Idle)
+    val textState = textController.state.collectAsStateWithLifecycle(TextUi.Idle)
+    val textPresence by textController.presence.collectAsStateWithLifecycle(TextPresence.Unknown)
     var collectionOpen by remember { mutableStateOf(false) }
     // One file-side action at a time: a double tap must not write two PNGs or open two choosers.
     var cutoutBusy by remember { mutableStateOf(false) }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
+    // Traceable clipboard metadata: where the characters came from and which revision was read.
+    val copyExtras: (MediaItem) -> PersistableBundle = { item ->
+        PersistableBundle().apply {
+            putString(TEXT_EXTRA_SOURCE, item.uri)
+            putLong(TEXT_EXTRA_MEDIA_ID, item.id.value)
+            putLong(TEXT_EXTRA_REVISION, item.revision)
+            putInt(TEXT_EXTRA_LINES, textController.lineCount())
+            if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    textController.isSensitive()
+            ) {
+                // A clipboard preview may mask card numbers, emails and phone numbers.
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+    }
     // The carried photo lifts by 2% when a mask lands; read only in graphicsLayer, snapped under
     // reduced motion. The photo stays opaque: no wash, no dim.
     val lift = remember { Animatable(1f) }
@@ -274,29 +321,65 @@ fun ViewerContent(
     val cutoutActive =
         cutoutUi.phase == CutoutPhase.Working ||
             cutoutUi.phase == CutoutPhase.Ready ||
-            cutoutUi.phase == CutoutPhase.Suggestion ||
             cutoutUi.phase == CutoutPhase.Failed
-    val textActive = textUi !is TextUi.Idle
+    val textActive by remember { derivedStateOf { textState.value !is TextUi.Idle } }
+
+    fun textReadyFor(item: MediaItem): Boolean {
+        val ready = textPresence as? TextPresence.Ready ?: return false
+        return ready.itemId == item.id && ready.revision == item.revision
+    }
 
     DisposableEffect(cutout, view) {
         cutout?.onDetected = { haptics.perform(view, LumaHapticEvent.Detent) }
         onDispose { cutout?.onDetected = null }
     }
-    // Suggestions are quiet: never on a zoomed/paging page, never over details, never while a
-    // selection is being made. The controller re-checks on its own before asking the runtime.
-    LaunchedEffect(cutout, details.isOpen, paneOpen, selecting, motion.phase) {
+    // The same tick the cutout gives when a mask lands, at the moment a word is taken.
+    DisposableEffect(textController, view) {
+        textController.onSelect = { haptics.perform(view, LumaHapticEvent.Detent) }
+        onDispose {
+            textController.onSelect = null
+            textController.release()
+        }
+    }
+    // The hint's residency hold lives exactly as long as this viewer.
+    DisposableEffect(hint) {
+        hint?.onViewerEnter()
+        onDispose { hint?.onViewerExit() }
+    }
+    // A hint is quiet: never on a zoomed/paging page, never over details, never while a
+    // selection or a text selection is being made. The controller re-checks on its own before
+    // asking the runtime.
+    LaunchedEffect(
+        hint,
+        details.isOpen,
+        paneOpen,
+        selecting,
+        motion.phase,
+        pagerState.isScrollInProgress,
+        textActive,
+        reduced,
+    ) {
         val open = details.isOpen || paneOpen
-        cutout?.suggestionsAllowed =
-            !open && !selecting && !reduced && motion.phase == ViewerPhase.Open
-        if (open || selecting || reduced) cutout?.suppressSuggestions()
+        hint?.hintsAllowed =
+            !open &&
+                !selecting &&
+                !textActive &&
+                !reduced &&
+                motion.phase == ViewerPhase.Open &&
+                !pagerState.isScrollInProgress
+        if (open || selecting || textActive || reduced || motion.phase != ViewerPhase.Open) {
+            hint?.cancel()
+        }
     }
     // Details › Text › Select text. The overlay reads the same source, then the sheet gets out of
     // the way so the boxes sit on the photo.
-    LaunchedEffect(detailsActions, detailsSource) {
+    LaunchedEffect(detailsActions, textSource) {
         detailsActions.textSelectionRequests().collect { id ->
             val item = currentWindow.items.firstOrNull { it.id == id } ?: return@collect
             if (paneOpen) paneOpen = false else details.snapTo(0f)
-            textController.open(item, detailsSource)
+            // One overlay at a time: a cutout bar and a text bar would share the bottom edge.
+            cutout?.dismiss()
+            textController.open(item, textSource)
         }
     }
     // A page drag ends any cutout or text overlay; both are about the photo under them.
@@ -305,6 +388,7 @@ fun ViewerContent(
             .collect { scrolling ->
                 if (scrolling) {
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                 }
             }
@@ -325,8 +409,20 @@ fun ViewerContent(
         window.items.getOrNull(window.indexOf(currentId))
             ?: ViewerPagerAnchor.replacement(window, pagerState.currentPage)
 
-    LaunchedEffect(current?.id) {
-        current?.let { cutout?.onSettled(it) }
+    LaunchedEffect(current?.id, motion.phase) {
+        if (motion.phase == ViewerPhase.Open) current?.let { hint?.onSettled(it) }
+    }
+
+    // The first successful lift retires the hint for the whole library.
+    LaunchedEffect(cutoutUi.phase) {
+        if (cutoutUi.phase == CutoutPhase.Ready) hint?.onLifted()
+    }
+    // One indexed read per settled photo: the long-press needs the stored words synchronously and
+    // TalkBack needs to know whether there is text at all. Cancelled on the next page.
+    LaunchedEffect(current?.id, current?.revision, textSource) {
+        val item = current
+        if (item == null || textSource == null) textController.release()
+        else textController.follow(item, textSource)
     }
 
     motion.onClosed = {
@@ -376,11 +472,12 @@ fun ViewerContent(
                     if (next.id == currentId) return@collect
                     zooms[currentId.value]?.reset(null, animated = false)
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                     currentId = next.id
                     currentSettled(next.id)
                     flight.onSettle(next.id.value)?.let { returnTarget?.ensureVisible(it) }
-                    cutout?.onSettled(next)
+                    hint?.onSettled(next)
                     return@collect
                 }
                 if (windowChanged) {
@@ -410,6 +507,7 @@ fun ViewerContent(
                 zooms[currentId.value]?.reset(null, animated = false)
                 if (item.id != currentId) {
                     cutout?.dismiss()
+                    hint?.cancel()
                     textController.close()
                 }
                 currentId = item.id
@@ -417,7 +515,7 @@ fun ViewerContent(
                 // One follow per settled page: the grid brings this tile into its laid-out window
                 // while it is covered, so the close flight has a rect to land on. Never per drag.
                 flight.onSettle(item.id.value)?.let { returnTarget?.ensureVisible(it) }
-                cutout?.onSettled(item)
+                hint?.onSettled(item)
             }
     }
     // The open: grow from the tile in the frame the viewport is known.
@@ -472,7 +570,10 @@ fun ViewerContent(
 
     fun close() {
         if (textActive) return textController.close()
-        if (cutoutActive) return cutout?.dismiss() ?: Unit
+        if (cutoutActive) {
+            hint?.cancel()
+            return cutout?.dismiss() ?: Unit
+        }
         val item = current ?: return currentBack?.invoke() ?: Unit
         val fit = fitRect(viewport, item)
         // Land on the tile only when it is already at the return's resting line (or this is the
@@ -524,7 +625,10 @@ fun ViewerContent(
     BackHandler(enabled = cutoutActive || textActive) {
         when {
             textActive -> textController.close()
-            else -> cutout?.dismiss()
+            else -> {
+                hint?.cancel()
+                cutout?.dismiss()
+            }
         }
     }
 
@@ -659,10 +763,45 @@ fun ViewerContent(
                         onOpenInfo = { openInfo() },
                         cutoutUi = if (cutoutUi.cutout?.mediaId == item.id) cutoutUi else null,
                         lift = { lift.value },
-                        onCutoutPoint = { point ->
-                            if (cutout != null && !details.isOpen && !paneOpen && !selecting)
-                                cutout.request(item, point)
+                        textActive = textActive,
+                        canSelectText = textReadyFor(item),
+                        onSelectTextAction = { textController.open(item, textSource) },
+                        // One long-press grammar: a glowing hint resolves first (its own
+                        // press-inside hold or exit), then text takes the word, then the cutout.
+                        onLongPress = { point ->
+                            if (
+                                !details.isOpen &&
+                                    !paneOpen &&
+                                    !selecting &&
+                                    motion.phase == ViewerPhase.Open
+                            ) {
+                                hint?.pressInside(point)
+                                if (textController.beginAt(item, point)) {
+                                    // selected; the controller fired the tick
+                                } else if (textController.isActive()) {
+                                    // a long press away from the words ends the selection
+                                    textController.close()
+                                } else {
+                                    cutout?.request(item, point)
+                                }
+                            }
                         },
+                        onDragText = textController::extendTo,
+                        onTapText = { point -> textController.tap(point) },
+                        onDoubleTapText = { point ->
+                            // Double-tap on the chosen words widens (word -> line -> paragraph);
+                            // anywhere else it is still the viewer's zoom.
+                            if (textController.isInside(point)) textController.widen()
+                            else {
+                                textController.close()
+                                false
+                            }
+                        },
+                        onDismissText = textController::close,
+                        hintUi = if (isCurrent) hintUi else null,
+                        onPhotoDown = { point -> hint?.onPointerDown(point) },
+                        onPhotoUp = { hint?.onPointerUp() },
+                        onHintPassComplete = { hint?.onPassComplete() },
                         onDismiss = { vx, vy, zoom ->
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
@@ -746,24 +885,29 @@ fun ViewerContent(
                 // A constant, theme-owned fade under the chrome: the date/Back and the action bar
                 // stay legible on white skies, documents and panoramas in both viewer themes. It
                 // rides the chrome alpha, so hiding chrome hides the scrim with it.
-                ViewerTopScrim(chromeAlpha, Modifier.align(Alignment.TopCenter))
+                ViewerTopScrim(
+                    if (textActive) ({ 0f }) else chromeAlpha,
+                    Modifier.align(Alignment.TopCenter),
+                )
                 ViewerBottomScrim(
-                    if (cutoutActive) ({ 0f }) else chromeAlpha,
+                    if (cutoutActive || textActive) ({ 0f }) else chromeAlpha,
                     Modifier.align(Alignment.BottomCenter),
                 )
                 when (viewerLayout) {
                     ViewerLayout.Portrait -> {
-                        ViewerTopBar(
-                            title = title,
-                            subtitle = null,
-                            alpha = chromeAlpha,
-                            interactive = interactive,
-                            onBack = { close() },
-                            onTitleClick = { openInfo() },
-                            onMore = { moreOpen = true },
-                            modifier = Modifier.align(Alignment.TopCenter),
-                        )
-                        if (!cutoutActive) {
+                        if (!textActive) {
+                            ViewerTopBar(
+                                title = title,
+                                subtitle = null,
+                                alpha = chromeAlpha,
+                                interactive = interactive,
+                                onBack = { close() },
+                                onTitleClick = { openInfo() },
+                                onMore = { moreOpen = true },
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        }
+                        if (!cutoutActive && !textActive) {
                             ViewerBottomBar(
                                 favourite = favourite,
                                 alpha = chromeAlpha,
@@ -780,33 +924,35 @@ fun ViewerContent(
                     }
                     ViewerLayout.Landscape -> {
                         // Back top-start; the date bottom-start; actions down the end edge.
-                        ViewerTopBar(
-                            title = "",
-                            subtitle = null,
-                            alpha = chromeAlpha,
-                            interactive = interactive,
-                            onBack = { close() },
-                            onTitleClick = { openInfo() },
-                            onMore = { moreOpen = true },
-                            modifier = Modifier.align(Alignment.TopStart).padding(end = 64.dp),
-                            showMore = false,
-                        )
-                        Column(
-                            Modifier.align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(end = 64.dp)
-                        ) {
-                            Box(Modifier.graphicsLayer { alpha = chromeAlpha() }) {
-                                videoControls()
-                            }
-                            ViewerCornerCaption(
-                                title = title,
+                        if (!textActive) {
+                            ViewerTopBar(
+                                title = "",
+                                subtitle = null,
                                 alpha = chromeAlpha,
                                 interactive = interactive,
-                                onClick = { openInfo() },
+                                onBack = { close() },
+                                onTitleClick = { openInfo() },
+                                onMore = { moreOpen = true },
+                                modifier = Modifier.align(Alignment.TopStart).padding(end = 64.dp),
+                                showMore = false,
                             )
+                            Column(
+                                Modifier.align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .padding(end = 64.dp)
+                            ) {
+                                Box(Modifier.graphicsLayer { alpha = chromeAlpha() }) {
+                                    videoControls()
+                                }
+                                ViewerCornerCaption(
+                                    title = title,
+                                    alpha = chromeAlpha,
+                                    interactive = interactive,
+                                    onClick = { openInfo() },
+                                )
+                            }
                         }
-                        if (!cutoutActive) {
+                        if (!cutoutActive && !textActive) {
                             ViewerActionColumn(
                                 favourite = favourite,
                                 alpha = chromeAlpha,
@@ -822,17 +968,19 @@ fun ViewerContent(
                         }
                     }
                     ViewerLayout.Expanded -> {
-                        ViewerTopBar(
-                            title = title,
-                            subtitle = null,
-                            alpha = chromeAlpha,
-                            interactive = interactive,
-                            onBack = { close() },
-                            onTitleClick = { toggleInfo() },
-                            onMore = { moreOpen = true },
-                            modifier = Modifier.align(Alignment.TopCenter),
-                        )
-                        if (!cutoutActive) {
+                        if (!textActive) {
+                            ViewerTopBar(
+                                title = title,
+                                subtitle = null,
+                                alpha = chromeAlpha,
+                                interactive = interactive,
+                                onBack = { close() },
+                                onTitleClick = { toggleInfo() },
+                                onMore = { moreOpen = true },
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        }
+                        if (!cutoutActive && !textActive) {
                             ViewerFloatingActions(
                                 favourite = favourite,
                                 alpha = chromeAlpha,
@@ -853,7 +1001,7 @@ fun ViewerContent(
 
             // Selection context (opened from a selected tile's expand affordance): the control
             // follows the current photo and never depends on the selection being non-empty.
-            if (selecting && selection != null && current != null) {
+            if (selecting && selection != null && current != null && !textActive) {
                 val item = current
                 ViewerSelectionPill(
                     selected = selection.isSelected(item.id.value),
@@ -968,7 +1116,6 @@ fun ViewerContent(
                         controller.dismiss()
                         onNavigate(ViewerDestination.Editor(item.id))
                     },
-                    onLift = { controller.liftSuggestion() },
                     onCancel = { controller.dismiss() },
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
@@ -997,24 +1144,37 @@ fun ViewerContent(
             )
         }
 
-        if (current != null && textActive) {
-            TextSelectionOverlay(
-                ui = textUi,
+        if (current != null) {
+            TextSelectionHost(
+                state = textState,
                 item = current,
                 zoom = zooms[current.id.value],
                 viewport = viewport,
-                onTapLine = textController::tapLine,
-                onDragHandle = { start, line ->
-                    if (start) textController.dragStart(line) else textController.dragEnd(line)
-                },
-                onSelectAll = textController::selectAll,
                 onCopy = {
                     val text = textController.copyText()
-                    if (text.isNotBlank()) {
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("Text", text))
-                        scope.launch {
-                            snackbar.show(context.getString(R.string.text_select_copied))
-                        }
+                    when {
+                        text.isBlank() -> TextCopyResult.Empty
+                        clipboard == null -> TextCopyResult.Failed
+                        else ->
+                            try {
+                                // The label names the photo, and the extras carry the source,
+                                // revision and line count so a paste can be traced back. Not every
+                                // target reads extras; the label always survives.
+                                val clip =
+                                    ClipData.newPlainText(
+                                        context.getString(
+                                            R.string.text_copy_label,
+                                            current.displayName,
+                                        ),
+                                        text,
+                                    )
+                                clip.description.extras = copyExtras(current)
+                                clipboard.setPrimaryClip(clip)
+                                haptics.perform(view, LumaHapticEvent.Confirm)
+                                TextCopyResult.Copied
+                            } catch (_: Exception) {
+                                TextCopyResult.Failed
+                            }
                     }
                 },
                 onSearch = {
@@ -1025,6 +1185,10 @@ fun ViewerContent(
                     }
                 },
                 onClose = { textController.close() },
+                onSelectAll = textController::selectAll,
+                onWiden = { textController.widen() },
+                onStepLine = { textController.stepLine(it) },
+                onHandleDrag = textController::dragHandle,
             )
         }
 
@@ -1032,6 +1196,7 @@ fun ViewerContent(
             MoreSheet(
                 visible = moreOpen,
                 item = current,
+                canSelectText = textReadyFor(current),
                 onDismiss = { moreOpen = false },
                 onDetails = {
                     moreOpen = false
@@ -1041,6 +1206,14 @@ fun ViewerContent(
                     moreOpen = false
                     detailsActions.selectText(current.id)
                 },
+                onLock =
+                    lockAction?.let { action ->
+                        {
+                            moreOpen = false
+                            action.perform(current.id)
+                        }
+                    },
+                lockLabel = lockAction?.label,
             )
             // Above the details sheet, the pane and More, so an Undo from a details action is
             // reachable for the shared host's full undo window
@@ -1098,7 +1271,19 @@ private fun ViewerPage(
     onOpenInfo: () -> Unit,
     cutoutUi: CutoutUi?,
     lift: () -> Float,
-    onCutoutPoint: (NormPoint) -> Unit,
+    textActive: Boolean,
+    canSelectText: Boolean,
+    onSelectTextAction: () -> Unit,
+    /** One long press: the hint resolves, then text, then the cutout (the caller arbitrates). */
+    onLongPress: (NormPoint) -> Unit,
+    onDragText: (NormPoint) -> Unit,
+    onTapText: (NormPoint) -> Boolean,
+    onDoubleTapText: (NormPoint) -> Boolean,
+    onDismissText: () -> Unit,
+    hintUi: CutoutHintUi?,
+    onPhotoDown: (NormPoint?) -> Unit,
+    onPhotoUp: () -> Unit,
+    onHintPassComplete: () -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -1128,6 +1313,32 @@ private fun ViewerPage(
     val currentFlag by rememberUpdatedState(isCurrent)
     val detailsFlag by rememberUpdatedState(detailsGesture)
     val dismiss by rememberUpdatedState(onDismiss)
+    val textOpen by rememberUpdatedState(textActive)
+    val longPress by rememberUpdatedState(onLongPress)
+    val textDrag by rememberUpdatedState(onDragText)
+    val textTap by rememberUpdatedState(onTapText)
+    val textDoubleTap by rememberUpdatedState(onDoubleTapText)
+    val dismissText by rememberUpdatedState(onDismissText)
+    val textAction by rememberUpdatedState(onSelectTextAction)
+    // A long press owns the rest of its gesture; this keeps detectTapGestures from also firing a
+    // tap on the up (it returns the up before checking consumption).
+    val longPressGuard = remember { booleanArrayOf(false) }
+    val normOut = remember { FloatArray(2) }
+
+    fun normAt(x: Float, y: Float): NormPoint? =
+        TextGeometry.screenToNorm(
+            x,
+            y,
+            fit.left,
+            fit.top,
+            fit.width,
+            fit.height,
+            if (isVideo) 1f else zoom.scale,
+            if (isVideo) 0f else zoom.offsetX,
+            if (isVideo) 0f else zoom.offsetY,
+            normOut,
+        )
+
     val handler =
         remember(item.id) {
             object : ViewerPageGestureHandler {
@@ -1166,7 +1377,12 @@ private fun ViewerPage(
                         )
                 }
 
-                override fun onDismissStart(at: Offset) = motion.beginDrag(at.x, at.y)
+                override fun onDismissStart(at: Offset) {
+                    // The selection is drawn in screen space; a dismiss drag would leave it behind
+                    // the moving photo. Close it, then let the drag own the frame.
+                    dismissText()
+                    motion.beginDrag(at.x, at.y)
+                }
 
                 override fun onDismissDrag(delta: Offset, velocity: Float) {
                     motion.dragBy(delta.x, delta.y)
@@ -1203,35 +1419,107 @@ private fun ViewerPage(
     val actionZoomIn = stringResource(R.string.viewer_action_zoom_in)
     val actionDetails = stringResource(R.string.viewer_action_show_details)
     val actionChrome = stringResource(R.string.viewer_action_toggle_chrome)
+    val actionSelectText = stringResource(R.string.viewer_action_select_text)
     val zoomed = zoom.isZoomed
     val zoomedLabel = stringResource(R.string.viewer_zoomed)
     val openInfo by rememberUpdatedState(onOpenInfo)
-    val cutoutPoint by rememberUpdatedState(onCutoutPoint)
+    val photoDown by rememberUpdatedState(onPhotoDown)
+    val photoUp by rememberUpdatedState(onPhotoUp)
 
     Box(
         Modifier.fillMaxSize()
             .viewerPageGestures(handler)
             .pointerInput(item.id) {
                 detectTapGestures(
-                    onTap = { motion.toggleChrome() },
-                    onDoubleTap = { if (!isVideo) zoom.doubleTap(scope, it.x, it.y) },
-                    onLongPress = { offset ->
-                        // Long-press is a cutout prompt only on a settled, unzoomed-by-gesture,
-                        // fully open page. detectTapGestures cancels on touch slop, and the pager
-                        // check keeps a page drag from turning into a prompt.
-                        if (
-                            !isVideo &&
-                                currentFlag &&
-                                !pagerState.isScrollInProgress &&
-                                motion.phase == ViewerPhase.Open
-                        ) {
-                            val out = FloatArray(2)
-                            if (zoom.imagePoint(offset.x, offset.y, out)) {
-                                cutoutPoint(NormPoint(out[0], out[1]))
-                            }
+                    // The hint tracks the pointer itself: inside its contour it holds for the
+                    // long-press it taught, elsewhere the gesture wins.
+                    onPress = { offset ->
+                        val out = FloatArray(2)
+                        photoDown(
+                            if (zoom.imagePoint(offset.x, offset.y, out)) NormPoint(out[0], out[1])
+                            else null
+                        )
+                        tryAwaitRelease()
+                        photoUp()
+                    },
+                    onTap = { offset ->
+                        // A long press consumed this gesture; never let its up toggle chrome.
+                        if (longPressGuard[0]) return@detectTapGestures
+                        if (textOpen) {
+                            // Inside keeps the selection, outside dismisses. Always consumed.
+                            textTap(normAt(offset.x, offset.y) ?: NormPoint(-1f, -1f))
+                        } else {
+                            motion.toggleChrome()
                         }
                     },
+                    onDoubleTap = { offset ->
+                        if (textOpen) {
+                            val point = normAt(offset.x, offset.y)
+                            // On the chosen words a double-tap widens the selection; anywhere
+                            // else it is still the viewer's zoom.
+                            if (point != null && textDoubleTap(point)) return@detectTapGestures
+                        }
+                        if (!isVideo) zoom.doubleTap(scope, offset.x, offset.y)
+                    },
                 )
+            }
+            .pointerInput(item.id) {
+                // Long-press owns tap-then-drag: word under the finger, then extend by word.
+                // The platform timeout is read, never hard-coded; touch slop or a second finger
+                // cancels into the page's existing pinch/pan/dismiss arbitration.
+                val slopPx = viewConfiguration.touchSlop
+                val timeout = viewConfiguration.longPressTimeoutMillis
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    longPressGuard[0] = false
+                    var movedX = 0f
+                    var movedY = 0f
+                    var last = down.position
+                    // null means the platform long-press timeout elapsed; false means the gesture
+                    // became a drag, a lift or a second finger before the threshold.
+                    val endedEarly =
+                        withTimeoutOrNull(timeout) {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) return@withTimeoutOrNull true
+                                if (event.changes.count { it.pressed } > 1)
+                                    return@withTimeoutOrNull true
+                                movedX += change.position.x - last.x
+                                movedY += change.position.y - last.y
+                                last = change.position
+                                if (abs(movedX) > slopPx || abs(movedY) > slopPx)
+                                    return@withTimeoutOrNull true
+                            }
+                            @Suppress("UNREACHABLE_CODE") false
+                        }
+                    if (endedEarly != null) return@awaitEachGesture
+                    // Even an ineligible long press owns the rest of its gesture: it must not turn
+                    // into a tap or a drag, which is what detectTapGestures guaranteed before.
+                    longPressGuard[0] = true
+                    if (
+                        !isVideo &&
+                            currentFlag &&
+                            !pagerState.isScrollInProgress &&
+                            motion.phase == ViewerPhase.Open
+                    ) {
+                        normAt(down.position.x, down.position.y)?.let { longPress(it) }
+                    }
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        // The controller ignores a move that stays on the same word, so this is
+                        // not a recomposition per frame.
+                        if (textOpen) {
+                            normAt(change.position.x, change.position.y)?.let { textDrag(it) }
+                        }
+                        change.consume()
+                    }
+                }
             }
             .semantics {
                 contentDescription = description
@@ -1267,6 +1555,16 @@ private fun ViewerPage(
                         add(
                             CustomAccessibilityAction(actionZoomIn) {
                                 zoom.zoomStep(scope, 2f)
+                                true
+                            }
+                        )
+                    }
+                    // Only offered when a committed read with word boxes exists for this photo: no
+                    // affordance that opens an empty surface, and no hidden interactive layer.
+                    if (canSelectText && !isVideo) {
+                        add(
+                            CustomAccessibilityAction(actionSelectText) {
+                                textAction()
                                 true
                             }
                         )
@@ -1315,13 +1613,27 @@ private fun ViewerPage(
                     displayLongPx = displayLongPx,
                 )
             }
+            val hintState = hintUi
+            if (isCurrent && hintState != null && hintState.contour.isNotEmpty()) {
+                CutoutHintGlow(
+                    contour = hintState.contour,
+                    pass = hintState.pass,
+                    visible = hintState.phase == CutoutHintPhase.Glowing,
+                    crossFade = hintState.crossFade,
+                    zoom = zoom,
+                    reducedMotion = reduced,
+                    onPassComplete = onHintPassComplete,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
             val cut = cutoutUi?.cutout
             if (isCurrent && cut != null) {
                 CutoutContour(
                     cutout = cut,
                     zoom = zoom,
-                    suggestion = cutoutUi.phase == CutoutPhase.Suggestion,
-                    reducedMotion = reduced,
+                    // The Ready edge fades in over 120 ms: when it replaces the hint's glow this is
+                    // the cross-fade, and elsewhere it is a quiet state change, never a snap.
+                    fadeInMillis = 120,
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -1340,13 +1652,60 @@ private fun Modifier.fitBox(fit: Rect): Modifier = layout { measurable, constrai
     }
 }
 
+/**
+ * Reads the text state in the smallest scope that needs it: a word drag recomposes this host and
+ * its overlay only, never the pager, chrome or viewer motion.
+ */
+@Composable
+private fun TextSelectionHost(
+    state: State<TextUi>,
+    item: MediaItem,
+    zoom: ViewerZoomState?,
+    viewport: Size,
+    onCopy: () -> TextCopyResult,
+    onSearch: () -> Unit,
+    onClose: () -> Unit,
+    onSelectAll: () -> Unit,
+    onWiden: () -> Unit,
+    onStepLine: (Int) -> Unit,
+    onHandleDrag: (start: Boolean, point: NormPoint) -> Unit,
+) {
+    when (val ui = state.value) {
+        is TextUi.Lines ->
+            TextSelectionOverlay(
+                ui = ui,
+                item = item,
+                zoom = zoom,
+                viewport = viewport,
+                onCopy = onCopy,
+                onSearch = onSearch,
+                onClose = onClose,
+                onSelectAll = onSelectAll,
+                onWiden = onWiden,
+                onStepLine = onStepLine,
+                onHandleDrag = onHandleDrag,
+            )
+        is TextUi.Loading ->
+            TextSelectionNotice(
+                message = stringResource(R.string.text_select_title),
+                onClose = onClose,
+            )
+        is TextUi.Unavailable ->
+            TextSelectionNotice(message = textFailureText(ui.reason), onClose = onClose)
+        TextUi.Idle -> Unit
+    }
+}
+
 @Composable
 private fun MoreSheet(
     visible: Boolean,
     item: MediaItem,
+    canSelectText: Boolean,
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
     onSelectText: () -> Unit,
+    onLock: (() -> Unit)?,
+    lockLabel: String?,
 ) {
     val context = LocalContext.current
     Box(Modifier.fillMaxSize()) {
@@ -1361,6 +1720,13 @@ private fun MoreSheet(
                     leading = { LumaIcon(LumaIcons.Info, null) },
                     onClick = onDetails,
                 )
+                if (onLock != null && lockLabel != null) {
+                    LumaListRow(
+                        lockLabel,
+                        leading = { LumaIcon(LumaIcons.Lock, null) },
+                        onClick = onLock,
+                    )
+                }
                 LumaListRow(
                     stringResource(R.string.viewer_open_with),
                     leading = { LumaIcon(LumaIcons.Link, null) },
@@ -1389,7 +1755,7 @@ private fun MoreSheet(
                     leading = { LumaIcon(LumaIcons.Play, null) },
                     enabled = false,
                 )
-                if (item.kind == MediaKind.Image) {
+                if (item.kind == MediaKind.Image && canSelectText) {
                     LumaListRow(
                         stringResource(R.string.details_select_text),
                         leading = { LumaIcon(LumaIcons.TextSelect, null) },
@@ -1508,3 +1874,24 @@ private val TILE_CORNER = 4.dp
 private val PANE_EXPANDED = 360.dp
 private val PANE_LANDSCAPE = 320.dp
 private const val PANE_MS = 240
+
+/** Why the text surface cannot show boxes, in the same words the details sheet uses. */
+@Composable
+private fun textFailureText(reason: TextFailure): String =
+    stringResource(
+        when (reason) {
+            TextFailure.NoText -> R.string.text_select_none
+            TextFailure.NotRead -> R.string.text_select_not_read
+            TextFailure.NoBoxes -> R.string.text_select_no_boxes
+            TextFailure.Video -> R.string.text_select_video
+            TextFailure.Document -> R.string.text_select_document
+            TextFailure.OutOfScope -> R.string.cutout_out_of_scope
+            TextFailure.Failed -> R.string.cutout_failed
+        }
+    )
+
+/** Clipboard metadata keys: where the characters came from, and which revision was read. */
+private const val TEXT_EXTRA_SOURCE = "app.luma.text.sourceUri"
+private const val TEXT_EXTRA_MEDIA_ID = "app.luma.text.mediaId"
+private const val TEXT_EXTRA_REVISION = "app.luma.text.revision"
+private const val TEXT_EXTRA_LINES = "app.luma.text.lines"

@@ -29,8 +29,11 @@ internal object CatalogTriggers {
     /** Timeline-visible. */
     private fun visible(row: String) = "($row.accessible = 1 AND $row.hidden = 0)"
 
-    /** Counted in its folder: in scope and not in Trash (excluded folders still count). */
-    private fun inFolder(row: String) = "($row.accessible = 1 AND ($row.hidden & 1) = 0)"
+    /**
+     * Counted in its folder: in scope, not in Trash and not in Locked (excluded folders still
+     * count). A locked photo must not leave a cover or a count behind in Folders.
+     */
+    private fun inFolder(row: String) = "($row.accessible = 1 AND ($row.hidden & 5) = 0)"
 
     private fun bucketIncrement(row: String) =
         """
@@ -70,7 +73,7 @@ internal object CatalogTriggers {
         UPDATE folders SET item_count = MAX(item_count - 1, 0) WHERE id = $row.folder_id;
         UPDATE folders SET (cover_media_id, latest_sort_time) = (
           SELECT id, sort_taken FROM media
-          WHERE folder_id = $row.folder_id AND accessible = 1 AND (hidden & 1) = 0
+          WHERE folder_id = $row.folder_id AND accessible = 1 AND (hidden & 5) = 0
           ORDER BY sort_taken DESC, id DESC LIMIT 1)
         WHERE id = $row.folder_id AND cover_media_id = $row.id;
         """
@@ -225,7 +228,7 @@ internal object CatalogTriggers {
                 WHERE id = OLD.folder_id AND ${inFolder("OLD")};
               UPDATE folders SET (cover_media_id, latest_sort_time) = (
                 SELECT id, sort_taken FROM media
-                WHERE folder_id = OLD.folder_id AND accessible = 1 AND (hidden & 1) = 0
+                WHERE folder_id = OLD.folder_id AND accessible = 1 AND (hidden & 5) = 0
                 ORDER BY sort_taken DESC, id DESC LIMIT 1)
                 WHERE id = OLD.folder_id AND cover_media_id = OLD.id;
               UPDATE collections SET item_count = MAX(0, item_count - 1)
@@ -248,6 +251,7 @@ internal object CatalogTriggers {
               DELETE FROM media_objects WHERE media_id = OLD.id;
               DELETE FROM media_documents WHERE media_id = OLD.id;
               DELETE FROM media_vectors WHERE media_id = OLD.id;
+              DELETE FROM cutout_hint WHERE media_id = OLD.id;
               DELETE FROM ai_provenance WHERE media_id = OLD.id;
               DELETE FROM edit_recipes WHERE media_id = OLD.id;
               DELETE FROM wardrobe_scans WHERE media_id = OLD.id;
@@ -270,6 +274,7 @@ internal object CatalogTriggers {
               DELETE FROM media_text WHERE media_id = NEW.id;
               DELETE FROM media_objects WHERE media_id = NEW.id;
               DELETE FROM media_documents WHERE media_id = NEW.id;
+              DELETE FROM cutout_hint WHERE media_id = NEW.id;
               UPDATE media_fts SET ocr = '' WHERE rowid = NEW.id;
             END
             """,

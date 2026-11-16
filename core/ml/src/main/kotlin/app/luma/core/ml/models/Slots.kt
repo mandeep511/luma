@@ -30,8 +30,7 @@ private const val MB = 1024L * 1024L
 private const val MS = 1_000_000L
 
 /** Stable slot ids (ml-runtime.md preamble). */
-object SlotIds {
-    val Semantic = ModelId("embedder.semantic")
+object SlotIds {    val Semantic = ModelId("embedder.semantic")
     val Objects = ModelId("detector.object")
     val Faces = ModelId("detector.face")
     val FaceEmbed = ModelId("embedder.face")
@@ -1257,23 +1256,39 @@ class EdgeTamSegmenter(packs: ModelPackManager) :
     }
 }
 
-/** BiRefNet_lite fp16 ONNX: [1,3,1024,1024] ImageNet-normalized -> logits; sigmoid -> alpha. */
-class BiRefNetMatte(packs: ModelPackManager) :
+/**
+ * Producer identity of the automatic matte, recorded with every hint row and folded into the disk
+ * cache key: a new pin or preprocessing change invalidates stale promises instead of silently
+ * mixing model versions. One owner, read by both the slot and the hint store.
+ */
+object MatteProducer {
+    const val ORMBG: String = "ormbg@8dfdacc4-rgb-gpu"
+}
+
+/**
+ * ormbg (ISNet) fp32 LiteRT on the GPU delegate: `[1,3,1024,1024]` NCHW RGB `x/255` -> alpha
+ * `[1,1,1024,1024]` in 0..1 (min-max normalized). 246/246 nodes, one partition, Apache-2.0.
+ *
+ * `hotBytes` is 176 MB of weights plus a conservative 272 MB of GPU buffers. The card's 941 MB peak
+ * is its **CPU** run; GPU residency on a phone is UNVERIFIED, so admission budgets the estimate
+ * rather than pretending it is measured. First load compiles shaders (~2.6 s on a Pixel 8a).
+ */
+class OrmbgMatte(packs: ModelPackManager) :
     FileSlot(
         SlotIds.Matte,
-        "birefnet_lite@de15b22b",
-        listOf(ModelCatalog.BiRefNetLite),
+        MatteProducer.ORMBG,
+        listOf(ModelCatalog.Ormbg),
         packs,
-        Lane.CpuBig,
-        600 * MB,
-        1_500 * MS,
+        Lane.Gpu,
+        hotBytes = 448 * MB,
+        loadNanos = 2_600 * MS,
     ),
     SubjectMatte {
     override val inputSize: Int = 1024
-    @Volatile private var runner: OnnxRunner? = null
+    @Volatile private var runner: LiteRtRunner? = null
 
     override fun open() {
-        runner = OnnxRunner(file().absolutePath, threads = 4)
+        runner = LiteRtRunner(file().absolutePath, gpu = true)
     }
 
     override fun release() {
@@ -1283,16 +1298,20 @@ class BiRefNetMatte(packs: ModelPackManager) :
 
     override fun matte(rgb: FloatArray): FloatArray {
         val r = checkNotNull(runner) { "not prepared" }
-        val out =
-            r.run(
-                mapOf(
-                    r.inputNames[0] to
-                        Tensor(rgb, longArrayOf(1, 3, inputSize.toLong(), inputSize.toLong()))
-                )
-            )
-        // The last output is the finest prediction.
-        val logits = out.getValue(r.outputNames.last()).data
-        return FloatArray(logits.size) { Geometry.sigmoid(logits[it]) }
+        require(rgb.size == 3 * inputSize * inputSize) { "matte input must be 1x3x1024x1024" }
+        val raw = r.run(rgb)
+        // The card specifies min-max normalization; a constant output is an empty matte, never a
+        // fabricated subject.
+        var lo = Float.MAX_VALUE
+        var hi = -Float.MAX_VALUE
+        for (v in raw) {
+            if (v < lo) lo = v
+            if (v > hi) hi = v
+        }
+        val span = hi - lo
+        if (!span.isFinite() || span <= 1e-6f) return FloatArray(raw.size)
+        val inv = 1f / span
+        return FloatArray(raw.size) { ((raw[it] - lo) * inv).coerceIn(0f, 1f) }
     }
 }
 

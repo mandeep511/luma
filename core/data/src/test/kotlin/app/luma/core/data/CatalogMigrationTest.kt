@@ -100,6 +100,10 @@ class CatalogMigrationTest {
             )
             assertEquals(0, count("SELECT COUNT(*) FROM memory_stories"))
             assertEquals(0, count("SELECT COUNT(*) FROM memory_place_blocks"))
+            // The integrated chain reaches v10: the vault's table (8 -> 9) and the cutout hint's
+            // table (9 -> 10) both exist on a real v1 device upgrade.
+            assertEquals(0, count("SELECT COUNT(*) FROM vault_entries"))
+            assertEquals(0, count("SELECT COUNT(*) FROM cutout_hint"))
             assertEquals(
                 1,
                 count(

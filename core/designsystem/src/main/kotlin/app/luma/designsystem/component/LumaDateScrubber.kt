@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
@@ -45,41 +46,75 @@ import kotlin.math.roundToInt
 /**
  * Editorial date group header (mock 01): serif "24 Aug 2026", muted " · Goa", then a hairline to
  * the edge. One text node plus a draw call; cheap enough to repeat across a 50k timeline.
+ *
+ * **The day as a handle.** Pass [selectedCount] and the header stops being a label: it reads
+ * "{count} · {date}" with tabular figures and the hairline becomes the accent (bronze) rule.
+ * [onClick] is independent of that: while selection mode offers the action, a plain date header is
+ * still tappable, and [onClickLabel]/[stateDescription] tell TalkBack what the tap does and how much
+ * of the day is already in. Both null is the non-selecting timeline: a plain, inert date.
  */
 @Composable
 fun LumaDateHeader(
     date: String,
     modifier: Modifier = Modifier,
     place: String? = null,
+    /** Photos of this day in the selection, or null for a plain date label. */
+    selectedCount: Int? = null,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    stateDescription: String? = null,
 ) {
     val colors = LumaTheme.colors
+    // Two independent facts: the header *looks* like a handle while its day is held, and it is
+    // tappable while selection mode offers the action. A day that is not held yet is a plain date
+    // that still answers a tap.
+    val handle = selectedCount != null
+    val base = LumaTheme.typography.date
+    // Tabular figures only where a number can change: the count reads in a steady slot while the
+    // user drops photos out of the day.
+    val style = if (handle) remember(base) { base.copy(fontFeatureSettings = "tnum") } else base
     val text =
-        remember(date, place, colors.contentSecondary) {
+        remember(date, place, selectedCount, handle, colors.content, colors.contentSecondary) {
             buildAnnotatedString {
+                if (handle) {
+                    append(selectedCount.toString())
+                    withStyle(SpanStyle(color = colors.contentSecondary)) { append(" · ") }
+                }
                 append(date)
                 if (place != null)
                     withStyle(SpanStyle(color = colors.contentSecondary)) { append(" · $place") }
             }
         }
+    val rule = if (handle) colors.accent else colors.divider
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .then(
+                if (onClick != null)
+                    Modifier.lumaClickable(
+                        onClickLabel = onClickLabel,
+                        onClick = onClick,
+                    )
+                else Modifier
+            )
             .padding(
                 start = LumaTheme.spacing.screenMargin,
                 end = LumaTheme.spacing.screenMargin,
                 top = 12.dp,
                 bottom = 6.dp,
             )
-            .semantics(mergeDescendants = true) { heading() },
+            .semantics(mergeDescendants = true) {
+                heading()
+                stateDescription?.let { this.stateDescription = it }
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LumaText(text, style = LumaTheme.typography.date, maxLines = 1)
-        val line = colors.divider
+        LumaText(text, style = style, maxLines = 1)
         Spacer(
             Modifier.weight(1f).padding(start = 16.dp).heightIn(min = 1.dp).drawBehind {
                 val y = size.height / 2f
-                drawLine(line, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                drawLine(rule, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
             }
         )
     }
@@ -161,6 +196,9 @@ class LumaRailTicks(
  * The bubble is placed only while [active] (finger on the rail), so it is not a resting tap target:
  * [onBubbleClick] fires only for a tap that lands on it mid-scrub. Hosts should open the month/date
  * picker from a plain tap on the rail (and from the date headers) instead.
+ *
+ * [heldSpans] are read-only intervals on the same photo-count scale (a held day, while the grid is
+ * selecting). The rail draws each as a bronze mark on its line; it never reads or owns selection.
  */
 @Composable
 fun LumaDateScrubber(
@@ -172,6 +210,7 @@ fun LumaDateScrubber(
     modifier: Modifier = Modifier,
     monthLabel: () -> String? = { null },
     ticks: LumaRailTicks? = null,
+    heldSpans: List<ClosedFloatingPointRange<Float>> = emptyList(),
 ) {
     lumaProbe("LumaDateScrubber")
     val scrub = LumaTheme.motion.scrub
@@ -230,6 +269,19 @@ fun LumaDateScrubber(
                     var label: TextLayoutResult? = null
                     onDrawBehind {
                         drawLayer(railLayer)
+                        // A held day is an interval of time, not a point: mark its whole span
+                        // before the thumb is drawn over it.
+                        for (span in heldSpans) {
+                            val a = top + (bottom - top) * span.start.coerceIn(0f, 1f)
+                            val b = top + (bottom - top) * span.endInclusive.coerceIn(0f, 1f)
+                            val h = (b - a).coerceAtLeast(railW * 2f)
+                            drawRoundRect(
+                                colors.accent,
+                                topLeft = Offset(cx - railW / 2f, a),
+                                size = Size(railW, h),
+                                cornerRadius = CornerRadius(railW / 2f),
+                            )
+                        }
                         val f = thumbFraction().coerceIn(0f, 1f)
                         val y = top + (bottom - top) * f
                         val w = if (active()) thumbWActive else thumbW
@@ -313,6 +365,7 @@ fun LumaDateScrubber(
     modifier: Modifier = Modifier,
     monthLabel: String? = null,
     ticks: LumaRailTicks? = null,
+    heldSpans: List<ClosedFloatingPointRange<Float>> = emptyList(),
 ) =
     LumaDateScrubber(
         thumbFraction = thumbFraction,
@@ -323,6 +376,7 @@ fun LumaDateScrubber(
         modifier = modifier,
         monthLabel = { monthLabel },
         ticks = ticks,
+        heldSpans = heldSpans,
     )
 
 @Composable

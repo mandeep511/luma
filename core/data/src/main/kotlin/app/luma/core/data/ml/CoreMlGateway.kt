@@ -483,6 +483,17 @@ open class CoreMlGateway(
 
     override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
 
+    override fun holdMatteWarm(): AutoCloseable? {
+        val state = ml.state.value
+        if (!state.connected) return null
+        // One model at a time beside the embedder: warming the 176 MB matte while a query engine is
+        // resident either evicts it or doubles the working set. The affordance simply does not
+        // appear; the explicit long-press may still load it because the user asked.
+        val semantic = state.residency.firstOrNull { it.slot == SEMANTIC_SLOT }
+        if (semantic != null && semantic.level.ordinal > ResidencyLevel.Mapped.ordinal) return null
+        return runCatching { ml.hint(Hint.MatteLikely, MATTE_HINT_TTL) }.getOrNull()
+    }
+
     /**
      * Interactive cutout. Catalog scope and bounds are checked off the main thread, then exactly
      * one encoder prepare and one prompt (or one automatic matte). The alpha is copied out of the
@@ -521,7 +532,10 @@ open class CoreMlGateway(
                     val r =
                         ml.run(
                             MlTask.SubjectMatte(asset),
-                            priority = Priority.Interactive,
+                            // C1: the automatic matte is "visible work one gesture away", not a
+                            // user-waiting C0 job. A long-press preempts it; the hint gives up at
+                            // its own 2 s cutoff and never stalls the viewer.
+                            priority = Priority.Visible,
                             deadline = CUTOUT_DEADLINE,
                         )
                 ) {
@@ -948,6 +962,12 @@ open class CoreMlGateway(
 
         /** How long a SearchLikely warm stays open. Covers a cold CPU load with room to spare. */
         val SEARCH_WARM_TTL: kotlin.time.Duration = 30.seconds
+
+        /**
+         * The matte hint's ceiling. The viewer's explicit `close` ends the intent; this bounds a
+         * close that never ran (process death, a killed activity) so 176 MB cannot be pinned.
+         */
+        val MATTE_HINT_TTL: kotlin.time.Duration = 90.seconds
 
         /** Residency is published per slot; this is the encoder a text query embeds with. */
         val SEMANTIC_SLOT = SlotIds.Semantic.value

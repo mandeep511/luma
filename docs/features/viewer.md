@@ -49,11 +49,15 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   (`Pictures/Luma`), Add to collection and Edit. Tap/scrim/Back/page-scroll cancels; the ML job is
   cancelled with the overlay. `CutoutController` caches one mask per photo **and revision**. Details:
   [cutout.md](cutout.md).
-- **Text selection (14 November 2026):** Details › Text and More › Select text open an overlay over
-  the committed OCR line boxes (`media_text.lines`, schema v6). It maps boxes through the same fit
-  and zoom on every frame, selects whole lines, and offers Copy and Search. It never runs OCR and
-  states the difference between “no text”, “not read” and “legacy row without boxes”. Words and
-  translation are gated. Details: [text-selection.md](text-selection.md).
+- **Text selection (16 November 2026):** a long-press on a selectable word takes that word; dragging
+  extends by word, a double-tap on the selected words widens word → line → paragraph, and a tap
+  outside dismisses. Word geometry is derived from the recogniser's CTC steps (no new model), gated
+  at a 0.40 mean token probability and stored with the line (`OcrLineCodec` v2; no schema change).
+  Legacy rows select by line; a photo with no read has no affordance. Copy writes the exact
+  committed characters to the clipboard with source/revision extras and an inline **Copied**
+  confirmation (no snackbar). The overlay is draw-only: pinch, pan, double-tap-zoom and
+  drag-to-dismiss still belong to this page. Details › Text and More › Select text remain as the
+  deliberate entry points. Details: [text-selection.md](text-selection.md).
 - **More › Select text** replaces the old disabled “Copy text” row; the row only exists for stills,
   and the overlay itself explains a missing or legacy read. The sheet’s Text section offers the same
   action next to “Copy text”.
@@ -294,6 +298,16 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   - video mute isn't persisted
 - **Hand-off URLs:** the URLs in `details/DetailsSheets.kt` need product confirmation.
 
+## 8a. Locked action in More (16 November 2026)
+
+The More sheet carries one scope action: **Move to Locked** for a library photo and **Move out of
+Locked** for a Locked photo. It calls `VaultRepository` from `ViewerViewModel`; it is not a second
+share or file path. The action is present for every origin, including `ViewerOrigin.Single`
+(Memories and other single-photo surfaces), so a photo can be put away from wherever it is read.
+A source delete that needs Android's dialog reports `VaultNeedsConsent` and tells the user to
+finish from the grid (only the grid host launches that dialog). See
+[locked-folder.md](locked-folder.md).
+
 ## 9. Tests
 Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with goldens in `src/test/snapshots`; the app route test is in `app/src/test`.
 
@@ -302,8 +316,9 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `pager/ViewerPagerControllerTest`, `ViewerWindowTest` | Window loading and trimming; favourites, including optimistic flips and failures; deletion and refresh |
 | `details/DetailsMapperTest`, `CatalogDetailsTest`, `DetailsCopyTest` | Repository-to-story mapping and the sentence rules |
 | `details/PhotoUnderstandingControllerTest`, `UnderstandingCopyTest` | Accepted waits for committed identity before Done; consent/model/runtime failures; consent revocation; switching photo cancels the old observation; copy never claims understanding while queued |
-| `cutout/CutoutControllerTest`, `cutout/CutoutOverlayTest` | Point cutout state/caching, failure mapping, video, suggestion gating (calibration, score, opt-out, one-shot, expiry), bar actions |
-| `text/TextSelectionControllerTest` | All-lines default, tap/handle ranges, NoBoxes vs NotRead, video, close |
+| `cutout/CutoutControllerTest`, `cutout/CutoutOverlayTest` | Point cutout state/caching, failure mapping, video, bar actions |
+| `cutout/CutoutHintControllerTest`, `cutout/CutoutHintOverlayTest` | The automatic-subject hint: gate, timing, once-per-photo, residency, pointer hold, session cap, flag off; the overlay has no click target |
+| `text/TextGeometryTest`, `text/TextSelectionControllerTest` | Screen↔normalized mapping under fit/zoom; all-lines default, word/line/paragraph widening, copy payload, NoBoxes vs NotRead, video, close |
 | `app/navigation/ViewerAiSetupNavigationTest` | Settings is pushed over the exact Viewer entry; Back restores that same entry |
 | `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
 | `image/ThumbPlacementTest` | The placeholder is the whole frame, contain-fitted and centred; a disagreeing aspect is letterboxed, never stretched |

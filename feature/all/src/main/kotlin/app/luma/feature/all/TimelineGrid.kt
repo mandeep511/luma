@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.LoadPriority
@@ -68,6 +69,10 @@ internal class CellActions(
      * affordance (photo-picker tasks, surfaces without a viewer).
      */
     val onExpand: ((TimelineItem) -> Unit)? = null,
+    /** The one day sweep for this screen: every cell reads its own slice of its clock in draw. */
+    val sweep: DaySweep = DaySweep(),
+    /** Locked-folder pixels: memory-only in the pipeline, never the normal disk cache. */
+    val secure: Boolean = false,
     var ghost: (Int) -> Boolean = { false },
 )
 
@@ -113,6 +118,8 @@ internal fun TimelineGrid(
      * composition is what guarantees a cleared hole redraws its tile immediately.
      */
     hiddenMediaId: State<Long?>? = null,
+    /** Takes or drops the whole day under a header; null on picker tasks and previews. */
+    onToggleDay: ((dayIndex: Int) -> Unit)? = null,
 ) {
     actions.ghost = ghost
     val key = remember(layout) { timelineKey(layout) }
@@ -144,18 +151,80 @@ internal fun TimelineGrid(
         if (layout.itemCount > 0) {
             items(count = layout.itemCount, key = key, span = span, contentType = type) { index ->
                 if (layout.isHeader(index)) {
-                    DayHeader(layout.day(layout.dayIndexAtItem(index)), labels)
+                    val dayIndex = layout.dayIndexAtItem(index)
+                    DayHeader(dayIndex, layout, labels, actions.selection, onToggleDay)
                 } else {
-                    MediaCell(layout.mediaOrdinalAt(index), cellPx, actions, hiddenMediaId)
+                    MediaCell(
+                        layout.mediaOrdinalAt(index),
+                        cellPx,
+                        actions,
+                        hiddenMediaId,
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * A day header. Outside selection mode it is a label. While selecting it is the handle for its day:
+ * tapping it takes or drops every photo under it, and only while it is held does it read as a count
+ * with a bronze rule. The state it announces is the day's real answer, not an estimate.
+ */
 @Composable
-private fun DayHeader(day: Int, labels: DateLabels) {
-    LumaDateHeader(date = labels.day(day))
+private fun DayHeader(
+    dayIndex: Int,
+    layout: TimelineLayout,
+    labels: DateLabels,
+    selection: SelectionState,
+    onToggleDay: ((Int) -> Unit)?,
+) {
+    val day = layout.day(dayIndex)
+    val hold = selection.holdFor(day)
+    val selectedCount =
+        if (hold == null) 0
+        else remember(hold) { derivedStateOf { selection.daySelected(hold) } }.value
+    // A hold whose photos were all dropped by hand is not a handle any more: the header goes back
+    // to a plain date instead of claiming a day of zero.
+    val held = hold != null && selectedCount > 0
+    val total = hold?.ids?.size ?: 0
+    val tappable = onToggleDay != null && selection.active && !selection.allSelected
+    LumaDateHeader(
+        date = labels.day(day),
+        selectedCount = if (held) selectedCount else null,
+        onClick = if (tappable) ({ onToggleDay(dayIndex) }) else null,
+        onClickLabel =
+            when {
+                !tappable -> null
+                held ->
+                    pluralStringResource(
+                        R.plurals.all_day_drop,
+                        total,
+                        total.toString(),
+                        labels.day(day),
+                    )
+                else ->
+                    pluralStringResource(
+                        R.plurals.all_day_take,
+                        layout.count(dayIndex),
+                        layout.count(dayIndex).toString(),
+                        labels.day(day),
+                    )
+            },
+        stateDescription =
+            when {
+                !held -> null
+                selectedCount == total ->
+                    stringResource(R.string.all_day_all_selected, total.toString())
+                else ->
+                    stringResource(
+                        R.string.all_day_some_selected,
+                        selectedCount.toString(),
+                        total.toString(),
+                    )
+            },
+        modifier = Modifier.testTag(dayHeaderTag(dayIndex)),
+    )
 }
 
 /**
@@ -215,12 +284,19 @@ private fun MediaCell(
     // One lambda per item binding and hole value, so a hole change makes the tile node redraw. The
     // node disables auto-invalidation; the value in the key is the explicit edge.
     val hidden = remember(id, isHidden) { { isHidden } }
+    // The sweep's shared clock, read in draw. The lambda identity is stable for the life of the
+    // cell, so it never invalidates a draw by itself; the state it reads does.
+    val sweepSelection =
+        remember(actions.sweep, ordinal) {
+            { actions.sweep.valueFor(ordinal) }
+        }
     Box(Modifier.fillMaxWidth()) {
         LumaMediaTile(
             painter = binding.painter,
             onClick = binding.onClick,
             onLongClick = actions.onLongClick,
             hidden = hidden,
+            sweepSelection = sweepSelection,
             modifier =
                 Modifier.graphicsLayer { alpha = if (actions.ghost(ordinal)) 0f else 1f }
                     .thumbnail(
@@ -231,6 +307,7 @@ private fun MediaCell(
                         rotationDegrees = 0,
                         uri = item?.uri.orEmpty(),
                         sizePx = cellPx,
+                        secure = actions.secure,
                     ),
             selection = tileSelection,
             badges = badges,
@@ -301,6 +378,9 @@ private fun timelineKey(layout: TimelineLayout): (Int) -> Any = { index ->
 internal val GUTTER = 4.dp
 internal val OUTER_INSET = 8.dp
 
+/** Test handle: the day header at [dayIndex], found by `onNodeWithTag`. */
+internal fun dayHeaderTag(dayIndex: Int): String = "day_header_$dayIndex"
+
 /**
  * A cell at least this large can carry the expand affordance: its 48dp target covers under a
  * quarter of the tile. Denser grids keep the whole cell as the selection toggle.
@@ -322,8 +402,9 @@ internal fun PrefetchEffect(
     pipeline: ThumbnailPipeline,
     columns: Int,
     cellPx: Int,
+    secure: Boolean = false,
 ) {
-    LaunchedEffect(grid, window, pipeline, columns, cellPx) {
+    LaunchedEffect(grid, window, pipeline, columns, cellPx, secure) {
         if (cellPx <= 0) return@LaunchedEffect
         var handle: PrefetchHandle? = null
         var last = grid.firstVisibleItemIndex
@@ -356,7 +437,7 @@ internal fun PrefetchEffect(
                         val item = window.peek(ordinal) ?: continue
                         requests +=
                             ThumbnailRequest(
-                                ThumbnailKey(item.id, item.revision, 0),
+                                ThumbnailKey(item.id, item.revision, 0, secure = secure),
                                 item.uri,
                                 cellPx,
                                 cellPx,

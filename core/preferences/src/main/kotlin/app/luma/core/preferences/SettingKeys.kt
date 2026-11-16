@@ -8,32 +8,25 @@ import kotlinx.collections.immutable.persistentListOf
 /** Every stored setting as a typed key. Per-provider templates are completed by [ProviderKeys]. */
 object SettingKeys {
     /** Theme */
-    val AppearanceTheme: SettingKey<String> =
-        SettingKey.string("appearance.theme", "system", setOf("system", "light", "dark"))
+    val AppearanceTheme: SettingKey<String> = SettingKey.string("appearance.theme", "system", setOf("system", "light", "dark"))
 
     /** Viewer background */
-    val AppearanceViewerBg: SettingKey<String> =
-        SettingKey.string("appearance.viewer_bg", "dark", setOf("dark", "theme"))
+    val AppearanceViewerBg: SettingKey<String> = SettingKey.string("appearance.viewer_bg", "dark", setOf("dark", "theme"))
 
     /** Soft light in headers */
-    val AppearanceHeaderLight: SettingKey<Boolean> =
-        SettingKey.boolean("appearance.header_light", true)
+    val AppearanceHeaderLight: SettingKey<Boolean> = SettingKey.boolean("appearance.header_light", true)
 
     /** Photos per row */
-    val AppearanceGridColumns: SettingKey<Int> =
-        SettingKey.int("appearance.grid_columns", 3, setOf("2", "3", "4", "5"))
+    val AppearanceGridColumns: SettingKey<Int> = SettingKey.int("appearance.grid_columns", 3, setOf("2", "3", "4", "5"))
 
     /** Thumbnail shape */
-    val AppearanceThumbShape: SettingKey<String> =
-        SettingKey.string("appearance.thumb_shape", "square", setOf("square", "full"))
+    val AppearanceThumbShape: SettingKey<String> = SettingKey.string("appearance.thumb_shape", "square", setOf("square", "full"))
 
     /** Places next to dates */
-    val AppearancePlacesWithDates: SettingKey<Boolean> =
-        SettingKey.boolean("appearance.places_with_dates", true)
+    val AppearancePlacesWithDates: SettingKey<Boolean> = SettingKey.boolean("appearance.places_with_dates", true)
 
     /** Motion */
-    val AppearanceMotion: SettingKey<String> =
-        SettingKey.string("appearance.motion", "system", setOf("system", "reduced"))
+    val AppearanceMotion: SettingKey<String> = SettingKey.string("appearance.motion", "system", setOf("system", "reduced"))
 
     /** Haptics */
     val AppearanceHaptics: SettingKey<Boolean> = SettingKey.boolean("appearance.haptics", true)
@@ -45,58 +38,46 @@ object SettingKeys {
     val LibraryShowNomedia: SettingKey<Boolean> = SettingKey.boolean("library.show_nomedia", false)
 
     /** Sort All by */
-    val LibrarySort: SettingKey<String> =
-        SettingKey.string("library.sort", "taken", setOf("taken", "added", "modified"))
+    val LibrarySort: SettingKey<String> = SettingKey.string("library.sort", "taken", setOf("taken", "added", "modified"))
 
     /** New photos while you browse */
-    val LibraryNewItems: SettingKey<String> =
-        SettingKey.string("library.new_items", "wait", setOf("wait", "now"))
+    val LibraryNewItems: SettingKey<String> = SettingKey.string("library.new_items", "wait", setOf("wait", "now"))
 
     /** Bursts */
-    val LibraryBursts: SettingKey<String> =
-        SettingKey.string("library.bursts", "stack", setOf("stack", "all"))
+    val LibraryBursts: SettingKey<String> = SettingKey.string("library.bursts", "stack", setOf("stack", "all"))
 
     /** Screenshots in All */
     val LibraryScreenshots: SettingKey<Boolean> = SettingKey.boolean("library.screenshots", true)
 
     /** Sort folders by */
-    val LibraryFolderSort: SettingKey<String> =
-        SettingKey.string("library.folder_sort", "recent", setOf("recent", "name", "count", "size"))
+    val LibraryFolderSort: SettingKey<String> = SettingKey.string("library.folder_sort", "recent", setOf("recent", "name", "count", "size"))
 
     /** Folder layout */
-    val LibraryFolderLayout: SettingKey<String> =
-        SettingKey.string("library.folder_layout", "flat", setOf("flat", "tree"))
+    val LibraryFolderLayout: SettingKey<String> = SettingKey.string("library.folder_layout", "flat", setOf("flat", "tree"))
 
     /** Keep deleted items for */
-    val LibraryTrashDays: SettingKey<Int> =
-        SettingKey.int("library.trash_days", 30, setOf("7", "15", "30", "60"))
+    val LibraryTrashDays: SettingKey<Int> = SettingKey.int("library.trash_days", 30, setOf("7", "15", "30", "60"))
 
     /** Ask before moving to trash */
-    val LibraryTrashConfirm: SettingKey<Boolean> =
-        SettingKey.boolean("library.trash_confirm", false)
+    val LibraryTrashConfirm: SettingKey<Boolean> = SettingKey.boolean("library.trash_confirm", false)
 
     /** SD card */
     val LibraryIncludeSd: SettingKey<Boolean> = SettingKey.boolean("library.include_sd", true)
 
     /** Connected folders */
-    val LibraryConnectedFolders: SettingKey<ImmutableList<String>> =
-        SettingKey.list("library.connected_folders")
+    val LibraryConnectedFolders: SettingKey<ImmutableList<String>> = SettingKey.list("library.connected_folders")
 
     /** Excluded folders */
-    val LibraryExcludedList: SettingKey<ImmutableList<String>> =
-        SettingKey.list("library.excluded_list")
+    val LibraryExcludedList: SettingKey<ImmutableList<String>> = SettingKey.list("library.excluded_list")
 
     /** When you tap Done */
-    val EditDone: SettingKey<String> =
-        SettingKey.string("edit.done", "recipe", setOf("recipe", "copy"))
+    val EditDone: SettingKey<String> = SettingKey.string("edit.done", "recipe", setOf("recipe", "copy"))
 
     /** Format */
-    val EditExportFormat: SettingKey<String> =
-        SettingKey.string("edit.export_format", "same", setOf("same", "jpeg", "heif", "png"))
+    val EditExportFormat: SettingKey<String> = SettingKey.string("edit.export_format", "same", setOf("same", "jpeg", "heif", "png"))
 
     /** Quality */
-    val EditExportQuality: SettingKey<String> =
-        SettingKey.string("edit.export_quality", "high", setOf("high", "standard", "small"))
+    val EditExportQuality: SettingKey<String> = SettingKey.string("edit.export_quality", "high", setOf("high", "standard", "small"))
 
     /** Keep photo details */
     val EditExportDetails: SettingKey<Boolean> = SettingKey.boolean("edit.export_details", true)
@@ -105,15 +86,13 @@ object SettingKeys {
     val EditExportLocation: SettingKey<Boolean> = SettingKey.boolean("edit.export_location", true)
 
     /** Save copies to */
-    val EditExportFolder: SettingKey<String> =
-        SettingKey.string("edit.export_folder", "beside", setOf("beside", "gallery"))
+    val EditExportFolder: SettingKey<String> = SettingKey.string("edit.export_folder", "beside", setOf("beside", "gallery"))
 
     /** Pause at 0° when straightening */
     val EditStraightenSnap: SettingKey<Boolean> = SettingKey.boolean("edit.straighten_snap", true)
 
     /** Grid lines */
-    val EditCropGrid: SettingKey<String> =
-        SettingKey.string("edit.crop_grid", "adjusting", setOf("adjusting", "always", "never"))
+    val EditCropGrid: SettingKey<String> = SettingKey.string("edit.crop_grid", "adjusting", setOf("adjusting", "always", "never"))
 
     /** Suggest frame */
     val EditSuggestFrame: SettingKey<Boolean> = SettingKey.boolean("edit.suggest_frame", true)
@@ -128,16 +107,13 @@ object SettingKeys {
     val ShareCameraDetails: SettingKey<Boolean> = SettingKey.boolean("share.camera_details", false)
 
     /** Suggest faces to hide */
-    val ShareSuggestHideFaces: SettingKey<Boolean> =
-        SettingKey.boolean("share.suggest_hide_faces", true)
+    val ShareSuggestHideFaces: SettingKey<Boolean> = SettingKey.boolean("share.suggest_hide_faces", true)
 
     /** Share size */
-    val ShareSize: SettingKey<String> =
-        SettingKey.string("share.size", "original", setOf("original", "large", "medium"))
+    val ShareSize: SettingKey<String> = SettingKey.string("share.size", "original", setOf("original", "large", "medium"))
 
     /** Understand my photos */
-    val AiUnderstandEnabled: SettingKey<Boolean> =
-        SettingKey.boolean("ai.understand_enabled", false)
+    val AiUnderstandEnabled: SettingKey<Boolean> = SettingKey.boolean("ai.understand_enabled", false)
 
     /** Keep going after you leave Gallery */
     val AiKeepGoingAway: SettingKey<Boolean> = SettingKey.boolean("ai.keep_going_away", true)
@@ -146,20 +122,13 @@ object SettingKeys {
     val AiChargingOnly: SettingKey<Boolean> = SettingKey.boolean("ai.charging_only", false)
 
     /** On battery, keep going above */
-    val AiBatteryFloor: SettingKey<Int> =
-        SettingKey.int(
-            "ai.battery_floor",
-            50,
-            setOf("20", "30", "40", "50", "60", "70", "80", "90"),
-            range = 20..90,
-        )
+    val AiBatteryFloor: SettingKey<Int> = SettingKey.int("ai.battery_floor", 50, setOf("20", "30", "40", "50", "60", "70", "80", "90"), range = 20..90)
 
     /** Read text in photos */
     val AiReadText: SettingKey<Boolean> = SettingKey.boolean("ai.read_text", true)
 
     /** Text languages */
-    val AiTextLanguages: SettingKey<String> =
-        SettingKey.string("ai.text_languages", "device", setOf("device", "latin"))
+    val AiTextLanguages: SettingKey<String> = SettingKey.string("ai.text_languages", "device", setOf("device", "latin"))
 
     /** Things you touch in the viewer */
     val AiObjectActions: SettingKey<Boolean> = SettingKey.boolean("ai.object_actions", true)
@@ -177,8 +146,7 @@ object SettingKeys {
     val AiAnticipate: SettingKey<Boolean> = SettingKey.boolean("ai.anticipate", true)
 
     /** Mark AI images in the grid */
-    val AiProvMarker: SettingKey<String> =
-        SettingKey.string("ai.prov_marker", "verified", setOf("verified", "labelled", "never"))
+    val AiProvMarker: SettingKey<String> = SettingKey.string("ai.prov_marker", "verified", setOf("verified", "labelled", "never"))
 
     /** Check Content Credentials */
     val AiProvCredentials: SettingKey<Boolean> = SettingKey.boolean("ai.prov_credentials", true)
@@ -187,12 +155,10 @@ object SettingKeys {
     val AiProvEstimates: SettingKey<Boolean> = SettingKey.boolean("ai.prov_estimates", false)
 
     /** Download models */
-    val AiModelDownloads: SettingKey<String> =
-        SettingKey.string("ai.model_downloads", "wifi", setOf("wifi", "any"))
+    val AiModelDownloads: SettingKey<String> = SettingKey.string("ai.model_downloads", "wifi", setOf("wifi", "any"))
 
     /** Whose wardrobe */
-    val WardrobePerson: SettingKey<String?> =
-        SettingKey.nullableString("wardrobe.person", null, null)
+    val WardrobePerson: SettingKey<String?> = SettingKey.nullableString("wardrobe.person", null, null)
 
     /** Look for clothes in new photos */
     val WardrobeScanNew: SettingKey<Boolean> = SettingKey.boolean("wardrobe.scan_new", true)
@@ -216,15 +182,13 @@ object SettingKeys {
     val GenSwitchAuto: SettingKey<Boolean> = SettingKey.boolean("gen.switch_auto", false)
 
     /** Send queued previews */
-    val GenQueueNetwork: SettingKey<String> =
-        SettingKey.string("gen.queue_network", "wifi", setOf("wifi", "any"))
+    val GenQueueNetwork: SettingKey<String> = SettingKey.string("gen.queue_network", "wifi", setOf("wifi", "any"))
 
     /** Tell me when a preview is ready */
     val GenNotifyReady: SettingKey<Boolean> = SettingKey.boolean("gen.notify_ready", true)
 
     /** Upload size */
-    val GenUploadSize: SettingKey<Int> =
-        SettingKey.int("gen.upload_size", 1024, setOf("1024", "1536"))
+    val GenUploadSize: SettingKey<Int> = SettingKey.int("gen.upload_size", 1024, setOf("1024", "1536"))
 
     /** Require screen unlock to use keys */
     val GenKeysUnlock: SettingKey<Boolean> = SettingKey.boolean("gen.keys_unlock", false)
@@ -248,8 +212,7 @@ object SettingKeys {
     val ProviderMonthlyCap: SettingKey<Int?> = SettingKey.money("provider.monthly_cap", null)
 
     /** Unencrypted server on my network */
-    val ProviderCleartextOk: SettingKey<Boolean> =
-        SettingKey.boolean("provider.cleartext_ok", false)
+    val ProviderCleartextOk: SettingKey<Boolean> = SettingKey.boolean("provider.cleartext_ok", false)
 
     /** Trust my own certificate */
     val ProviderTrustCa: SettingKey<Boolean> = SettingKey.boolean("provider.trust_ca", false)
@@ -264,24 +227,19 @@ object SettingKeys {
     val ReferenceSlots: SettingKey<ImmutableList<String>> = SettingKey.list("reference.slots")
 
     /** Include in previews by default */
-    val ReferenceIncludeDefault: SettingKey<Boolean> =
-        SettingKey.boolean("reference.include_default", true)
+    val ReferenceIncludeDefault: SettingKey<Boolean> = SettingKey.boolean("reference.include_default", true)
 
     /** Suggest updating after */
-    val ReferenceUpdateAfter: SettingKey<Int> =
-        SettingKey.int("reference.update_after", 12, setOf("0", "6", "12", "24"))
+    val ReferenceUpdateAfter: SettingKey<Int> = SettingKey.int("reference.update_after", 12, setOf("0", "6", "12", "24"))
 
     /** Also delete previews made on you */
-    val ReferenceDeletePreviews: SettingKey<Boolean> =
-        SettingKey.boolean("reference.delete_previews", false)
+    val ReferenceDeletePreviews: SettingKey<Boolean> = SettingKey.boolean("reference.delete_previews", false)
 
     /** Diagnostics data */
-    val PrivacyDiagnostics: SettingKey<String> =
-        SettingKey.string("privacy.diagnostics", "full", setOf("off", "basic", "full"))
+    val PrivacyDiagnostics: SettingKey<String> = SettingKey.string("privacy.diagnostics", "full", setOf("off", "basic", "full"))
 
     /** Remember recent searches */
-    val PrivacySearchHistory: SettingKey<Boolean> =
-        SettingKey.boolean("privacy.search_history", true)
+    val PrivacySearchHistory: SettingKey<Boolean> = SettingKey.boolean("privacy.search_history", true)
 
     /** Collector address */
     val CollectorEndpoint: SettingKey<String> = SettingKey.string("collector.endpoint", "")
@@ -290,20 +248,16 @@ object SettingKeys {
     val CollectorHeaders: SettingKey<String> = SettingKey.string("collector.headers", "")
 
     /** Send */
-    val CollectorNetwork: SettingKey<String> =
-        SettingKey.string("collector.network", "wifi", setOf("wifi", "any"))
+    val CollectorNetwork: SettingKey<String> = SettingKey.string("collector.network", "wifi", setOf("wifi", "any"))
 
     /** Include phone model */
-    val CollectorDeviceModel: SettingKey<Boolean> =
-        SettingKey.boolean("collector.device_model", false)
+    val CollectorDeviceModel: SettingKey<Boolean> = SettingKey.boolean("collector.device_model", false)
 
     /** Thumbnail space */
-    val StorageThumbCap: SettingKey<String> =
-        SettingKey.string("storage.thumb_cap", "auto", setOf("auto", "256", "512", "1024"))
+    val StorageThumbCap: SettingKey<String> = SettingKey.string("storage.thumb_cap", "auto", setOf("auto", "256", "512", "1024"))
 
     /** Space for unsaved previews */
-    val StoragePreviewCap: SettingKey<Int> =
-        SettingKey.int("storage.preview_cap", 500, setOf("250", "500", "1000"))
+    val StoragePreviewCap: SettingKey<Int> = SettingKey.int("storage.preview_cap", 500, setOf("250", "500", "1000"))
 
     /** Debug diagnostics */
     val LabsDebugLevel: SettingKey<Boolean> = SettingKey.boolean("labs.debug_level", false)
@@ -315,99 +269,12 @@ object SettingKeys {
     val LabsSingleProcess: SettingKey<Boolean> = SettingKey.boolean("labs.single_process", false)
 
     /** Try on-device generation */
-    val LabsLocalGeneration: SettingKey<Boolean> =
-        SettingKey.boolean("labs.local_generation", false)
+    val LabsLocalGeneration: SettingKey<Boolean> = SettingKey.boolean("labs.local_generation", false)
+
+    /** Cutout hint glow */
+    val LabsCutoutGlow: SettingKey<Boolean> = SettingKey.boolean("labs.cutout_glow", false)
 
     /** All stored keys, in registry order (per-provider templates included). */
     val all: ImmutableList<SettingKey<*>> =
-        persistentListOf(
-            AppearanceTheme,
-            AppearanceViewerBg,
-            AppearanceHeaderLight,
-            AppearanceGridColumns,
-            AppearanceThumbShape,
-            AppearancePlacesWithDates,
-            AppearanceMotion,
-            AppearanceHaptics,
-            AppearanceDateSnap,
-            LibraryShowNomedia,
-            LibrarySort,
-            LibraryNewItems,
-            LibraryBursts,
-            LibraryScreenshots,
-            LibraryFolderSort,
-            LibraryFolderLayout,
-            LibraryTrashDays,
-            LibraryTrashConfirm,
-            LibraryIncludeSd,
-            LibraryConnectedFolders,
-            LibraryExcludedList,
-            EditDone,
-            EditExportFormat,
-            EditExportQuality,
-            EditExportDetails,
-            EditExportLocation,
-            EditExportFolder,
-            EditStraightenSnap,
-            EditCropGrid,
-            EditSuggestFrame,
-            EditPinnedRatios,
-            ShareRemoveLocation,
-            ShareCameraDetails,
-            ShareSuggestHideFaces,
-            ShareSize,
-            AiUnderstandEnabled,
-            AiKeepGoingAway,
-            AiChargingOnly,
-            AiBatteryFloor,
-            AiReadText,
-            AiTextLanguages,
-            AiObjectActions,
-            AiFaces,
-            AiThisIsMe,
-            AiHiddenPeople,
-            AiAnticipate,
-            AiProvMarker,
-            AiProvCredentials,
-            AiProvEstimates,
-            AiModelDownloads,
-            WardrobePerson,
-            WardrobeScanNew,
-            GenEnabled,
-            GenPreferRemote,
-            GenProviders,
-            GenAskAbove,
-            GenMonthlyCap,
-            GenSwitchAuto,
-            GenQueueNetwork,
-            GenNotifyReady,
-            GenUploadSize,
-            GenKeysUnlock,
-            ProviderName,
-            ProviderBaseUrl,
-            ProviderApiKey,
-            ProviderModel,
-            ProviderEnabled,
-            ProviderMonthlyCap,
-            ProviderCleartextOk,
-            ProviderTrustCa,
-            ProviderEdits,
-            ProviderSeveral,
-            ReferenceSlots,
-            ReferenceIncludeDefault,
-            ReferenceUpdateAfter,
-            ReferenceDeletePreviews,
-            PrivacyDiagnostics,
-            PrivacySearchHistory,
-            CollectorEndpoint,
-            CollectorHeaders,
-            CollectorNetwork,
-            CollectorDeviceModel,
-            StorageThumbCap,
-            StoragePreviewCap,
-            LabsDebugLevel,
-            LabsMlOverlay,
-            LabsSingleProcess,
-            LabsLocalGeneration,
-        )
+        persistentListOf(AppearanceTheme, AppearanceViewerBg, AppearanceHeaderLight, AppearanceGridColumns, AppearanceThumbShape, AppearancePlacesWithDates, AppearanceMotion, AppearanceHaptics, AppearanceDateSnap, LibraryShowNomedia, LibrarySort, LibraryNewItems, LibraryBursts, LibraryScreenshots, LibraryFolderSort, LibraryFolderLayout, LibraryTrashDays, LibraryTrashConfirm, LibraryIncludeSd, LibraryConnectedFolders, LibraryExcludedList, EditDone, EditExportFormat, EditExportQuality, EditExportDetails, EditExportLocation, EditExportFolder, EditStraightenSnap, EditCropGrid, EditSuggestFrame, EditPinnedRatios, ShareRemoveLocation, ShareCameraDetails, ShareSuggestHideFaces, ShareSize, AiUnderstandEnabled, AiKeepGoingAway, AiChargingOnly, AiBatteryFloor, AiReadText, AiTextLanguages, AiObjectActions, AiFaces, AiThisIsMe, AiHiddenPeople, AiAnticipate, AiProvMarker, AiProvCredentials, AiProvEstimates, AiModelDownloads, WardrobePerson, WardrobeScanNew, GenEnabled, GenPreferRemote, GenProviders, GenAskAbove, GenMonthlyCap, GenSwitchAuto, GenQueueNetwork, GenNotifyReady, GenUploadSize, GenKeysUnlock, ProviderName, ProviderBaseUrl, ProviderApiKey, ProviderModel, ProviderEnabled, ProviderMonthlyCap, ProviderCleartextOk, ProviderTrustCa, ProviderEdits, ProviderSeveral, ReferenceSlots, ReferenceIncludeDefault, ReferenceUpdateAfter, ReferenceDeletePreviews, PrivacyDiagnostics, PrivacySearchHistory, CollectorEndpoint, CollectorHeaders, CollectorNetwork, CollectorDeviceModel, StorageThumbCap, StoragePreviewCap, LabsDebugLevel, LabsMlOverlay, LabsSingleProcess, LabsLocalGeneration, LabsCutoutGlow)
 }

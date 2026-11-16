@@ -254,6 +254,10 @@ private fun defaultStateDescription(state: LumaTileState): String? =
  *   selection mode starts, so focus spreads outward from the finger
  *   ([app.luma.designsystem.theme.LumaLens.rippleDelayMillis] of the tile's distance from the
  *   long-pressed tile). Ignored on lazy reuse (off-screen tiles get rings at once).
+ * @param sweepSelection the shared progress of a day sweep (the date header taking or dropping the
+ *   whole day), read in draw: 0..1 drives this tile's ring, inset and check instead of its own
+ *   settlement spring, or [Float.NaN] when the tile keeps its spring. One shared clock over many
+ *   tiles is what makes a whole day arrive as one 160 ms sweep; nothing here animates layout.
  *
  * Lens motion (motion.md 8f): press feedback is a warm wash with fixed photo bounds, so a viewer
  * flight starts at the image's actual drawn rect. A selected tile locks focus (the 4dp inset and
@@ -278,6 +282,7 @@ fun LumaMediaTile(
     alpha: () -> Float = LumaTileOpaque,
     hidden: () -> Boolean = LumaTileShown,
     selectionRevealDelayMillis: Int = 0,
+    sweepSelection: (() -> Float)? = null,
 ) {
     val shape = LumaTheme.shapes.gridTile
     val indication = remember(shape) { LumaIndication(shape) }
@@ -321,6 +326,7 @@ fun LumaMediaTile(
                     alpha,
                     hidden,
                     selectionRevealDelayMillis,
+                    sweepSelection,
                 )
             )
     )
@@ -335,12 +341,33 @@ private data class MediaTileElement(
     val alpha: () -> Float,
     val hidden: () -> Boolean,
     val revealDelayMillis: Int,
+    val sweepSelection: (() -> Float)?,
 ) : ModifierNodeElement<MediaTileNode>() {
     override fun create() =
-        MediaTileNode(painter, selection, badges, state, fileName, alpha, hidden, revealDelayMillis)
+        MediaTileNode(
+            painter,
+            selection,
+            badges,
+            state,
+            fileName,
+            alpha,
+            hidden,
+            revealDelayMillis,
+            sweepSelection,
+        )
 
     override fun update(node: MediaTileNode) =
-        node.update(painter, selection, badges, state, fileName, alpha, hidden, revealDelayMillis)
+        node.update(
+            painter,
+            selection,
+            badges,
+            state,
+            fileName,
+            alpha,
+            hidden,
+            revealDelayMillis,
+            sweepSelection,
+        )
 
     override fun InspectorInfo.inspectableProperties() {
         name = "lumaMediaTile"
@@ -379,6 +406,7 @@ private class MediaTileNode(
     private var alpha: () -> Float,
     private var hidden: () -> Boolean,
     private var revealDelayMillis: Int,
+    private var sweepSelection: (() -> Float)?,
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     override val shouldAutoInvalidate: Boolean
@@ -463,6 +491,7 @@ private class MediaTileNode(
         alpha: () -> Float,
         hidden: () -> Boolean,
         revealDelayMillis: Int,
+        sweepSelection: (() -> Float)?,
     ) {
         val selectionChanged = selection != this.selection
         val stateChanged = state != this.state
@@ -473,7 +502,8 @@ private class MediaTileNode(
                 stateChanged ||
                 fileName !== this.fileName ||
                 alpha !== this.alpha ||
-                hidden !== this.hidden
+                hidden !== this.hidden ||
+                sweepSelection !== this.sweepSelection
         this.painter = painter
         this.badges = badges
         this.state = state
@@ -481,6 +511,7 @@ private class MediaTileNode(
         this.alpha = alpha
         this.hidden = hidden
         this.revealDelayMillis = revealDelayMillis
+        this.sweepSelection = sweepSelection
         if (justReset) {
             // A different media item now owns this node: jump straight to its state.
             justReset = false
@@ -569,7 +600,11 @@ private class MediaTileNode(
         val radius = currentValueOf(LocalLumaShapes).gridTileRadius.toPx()
         // Reuse is complete once a frame draws; a later selection change animates normally.
         justReset = false
-        val sel = selected
+        // A running day sweep owns this tile's ring: one shared clock instead of a spring, so a
+        // whole day arrives as one motion. NaN means "not mine", and the tile keeps its own
+        // settlement. Both reads are snapshot state, so the sweep invalidates draw only.
+        val swept = sweepSelection?.invoke() ?: Float.NaN
+        val sel = if (swept.isNaN()) selected else swept
         val mode = modeBadge
         val veilAlpha = veil
         val kind = state.kind

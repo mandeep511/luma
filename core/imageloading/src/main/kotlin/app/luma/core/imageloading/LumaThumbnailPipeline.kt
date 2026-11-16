@@ -34,6 +34,17 @@ class LumaThumbnailPipeline(
             it.allocationByteCount.toLong()
         }
 
+    /**
+     * Locked-folder pixels only. Separate from [memory] so [purgeSecure] is a complete purge and a
+     * secure decode can never be served from (or written to) the normal disk cache.
+     */
+    private val secureMemory =
+        ByteLruCache<ThumbnailKey, Bitmap>(budgets.memoryCacheBytes / 4) {
+            it.allocationByteCount.toLong()
+        }
+
+    private fun cacheFor(key: ThumbnailKey) = if (key.secure) secureMemory else memory
+
     private data class Work(val key: ThumbnailKey, val sizePx: Int)
 
     private val scheduler =
@@ -56,7 +67,7 @@ class LumaThumbnailPipeline(
         get() = memory.sizeBytes
 
     override fun peek(key: ThumbnailKey, widthPx: Int, heightPx: Int): Bitmap? {
-        val cached = memory[key] ?: return null
+        val cached = cacheFor(key)[key] ?: return null
         val wanted = ThumbnailSizes.bucketFor(maxOf(widthPx, heightPx))
         // Anything at least half the wanted size beats a placeholder (density changes, viewer
         // return); the caller upgrades with load() when it is not sharp enough. The short side is
@@ -66,7 +77,7 @@ class LumaThumbnailPipeline(
 
     override suspend fun load(request: ThumbnailRequest): ThumbnailResult {
         val px = maxOf(request.widthPx, request.heightPx)
-        memory[request.key]?.let {
+        cacheFor(request.key)[request.key]?.let {
             if (ThumbnailSizes.isSharpEnough(it, px)) return ThumbnailResult.Ready(it, true)
         }
         val work = Work(request.key, ThumbnailSizes.bucketFor(px))
@@ -83,7 +94,7 @@ class LumaThumbnailPipeline(
         val jobs = requests.map { r ->
             scope.launch {
                 val px = maxOf(r.widthPx, r.heightPx)
-                val cached = memory[r.key]
+                val cached = cacheFor(r.key)[r.key]
                 if (cached != null && ThumbnailSizes.isSharpEnough(cached, px)) return@launch
                 try {
                     scheduler.submit(Work(r.key, ThumbnailSizes.bucketFor(px)), r.uri, r.priority)
@@ -118,10 +129,12 @@ class LumaThumbnailPipeline(
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
                 scheduler.dropQueued(LoadPriority.Prefetch)
                 memory.clear()
+                secureMemory.clear()
             }
             level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
                 scheduler.dropQueued(LoadPriority.Prefetch)
                 memory.trimToFraction(0.5f)
+                secureMemory.clear()
             }
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
                 scheduler.dropQueued(LoadPriority.Prefetch)
@@ -131,20 +144,28 @@ class LumaThumbnailPipeline(
         }
     }
 
+    override fun purgeSecure() {
+        secureMemory.clear()
+    }
+
     private suspend fun produce(work: Work, uri: String): ThumbnailResult {
         // Another request may have produced a sharp enough copy while this one queued.
-        memory[work.key]?.let {
+        cacheFor(work.key)[work.key]?.let {
             if (ThumbnailSizes.shortSide(it) >= work.sizePx) return ThumbnailResult.Ready(it, true)
         }
-        val name = ThumbnailDiskCache.nameFor(work.key, work.sizePx)
-        disk?.lookup(name)?.let { file ->
-            val hit = decoder.decodeFile(file, work.sizePx)
-            if (hit != null) {
-                hit.scratch?.let(decoder::release)
-                remember(work.key, hit.display)
-                return ThumbnailResult.Ready(hit.display, false)
+        // Private pixels never touch the normal thumbnail cache, in either direction.
+        val disk = if (work.key.secure) null else disk
+        val name = disk?.let { ThumbnailDiskCache.nameFor(work.key, work.sizePx) }
+        if (disk != null && name != null) {
+            disk.lookup(name)?.let { file ->
+                val hit = decoder.decodeFile(file, work.sizePx)
+                if (hit != null) {
+                    hit.scratch?.let(decoder::release)
+                    remember(work.key, hit.display)
+                    return ThumbnailResult.Ready(hit.display, false)
+                }
+                disk.invalidate(name)
             }
-            disk.invalidate(name)
         }
         val decoded =
             try {
@@ -157,7 +178,7 @@ class LumaThumbnailPipeline(
         if (scratch != null) {
             // Write-behind, bounded: during a long fling pending writes would each pin a scratch
             // bitmap, so beyond a few in flight the entry is simply not persisted this time.
-            if (disk != null && pendingWrites.incrementAndGet() <= MAX_PENDING_WRITES) {
+            if (disk != null && name != null && pendingWrites.incrementAndGet() <= MAX_PENDING_WRITES) {
                 scope.launch(writer) {
                     try {
                         disk.write(name) { out -> decoder.encode(scratch, out) }
@@ -167,7 +188,7 @@ class LumaThumbnailPipeline(
                     }
                 }
             } else {
-                if (disk != null) pendingWrites.decrementAndGet()
+                if (disk != null && name != null) pendingWrites.decrementAndGet()
                 decoder.release(scratch)
             }
         }
@@ -177,12 +198,13 @@ class LumaThumbnailPipeline(
     /** Keeps the larger of the cached and the new bitmap for [key]. */
     private fun remember(key: ThumbnailKey, bitmap: Bitmap) =
         traceSection("Thumb.cachePut") {
-            val existing = memory[key]
+            val cache = cacheFor(key)
+            val existing = cache[key]
             if (
                 existing == null ||
                     ThumbnailSizes.shortSide(existing) <= ThumbnailSizes.shortSide(bitmap)
             )
-                memory.put(key, bitmap)
+                cache.put(key, bitmap)
         }
 
     private companion object {

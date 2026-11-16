@@ -91,6 +91,14 @@ class OcrIngestionTest {
                             "PNR K7QZ2M",
                             app.luma.core.model.NormBox(0.1f, 0.2f, 0.5f, 0.28f),
                             0.94f,
+                            listOf(
+                                app.luma.core.model.OcrWord(
+                                    0,
+                                    3,
+                                    app.luma.core.model.NormBox(0.1f, 0.2f, 0.2f, 0.28f),
+                                    0.95f,
+                                )
+                            ),
                         ),
                         app.luma.core.model.OcrLine(
                             "Gate 14",

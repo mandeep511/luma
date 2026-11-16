@@ -77,8 +77,10 @@ fun Modifier.thumbnail(
     rotationDegrees: Int,
     uri: String,
     sizePx: Int,
+    secure: Boolean = false,
 ): Modifier =
-    this then ThumbnailElement(pipeline, painter, mediaId, revision, rotationDegrees, uri, sizePx)
+    this then
+        ThumbnailElement(pipeline, painter, mediaId, revision, rotationDegrees, uri, sizePx, secure)
 
 private data class ThumbnailElement(
     val pipeline: ThumbnailPipeline,
@@ -88,12 +90,13 @@ private data class ThumbnailElement(
     val rotation: Int,
     val uri: String,
     val sizePx: Int,
+    val secure: Boolean,
 ) : ModifierNodeElement<ThumbnailNode>() {
     override fun create() =
-        ThumbnailNode(pipeline, painter, mediaId, revision, rotation, uri, sizePx)
+        ThumbnailNode(pipeline, painter, mediaId, revision, rotation, uri, sizePx, secure)
 
     override fun update(node: ThumbnailNode) =
-        node.update(pipeline, painter, mediaId, revision, rotation, uri, sizePx)
+        node.update(pipeline, painter, mediaId, revision, rotation, uri, sizePx, secure)
 
     override fun InspectorInfo.inspectableProperties() {
         name = "thumbnail"
@@ -110,6 +113,7 @@ private class ThumbnailNode(
     var rotation: Int,
     var uri: String,
     var sizePx: Int,
+    var secure: Boolean,
 ) : Modifier.Node() {
     private var job: Job? = null
     private var key: ThumbnailKey? = null
@@ -131,6 +135,7 @@ private class ThumbnailNode(
         rotation: Int,
         uri: String,
         sizePx: Int,
+        secure: Boolean,
     ) {
         val changed =
             pipeline !== this.pipeline ||
@@ -138,7 +143,8 @@ private class ThumbnailNode(
                 mediaId != this.mediaId ||
                 revision != this.revision ||
                 rotation != this.rotation ||
-                sizePx != this.sizePx
+                sizePx != this.sizePx ||
+                secure != this.secure
         this.pipeline = pipeline
         this.painter = painter
         this.mediaId = mediaId
@@ -146,6 +152,7 @@ private class ThumbnailNode(
         this.rotation = rotation
         this.uri = uri
         this.sizePx = sizePx
+        this.secure = secure
         if (changed && isAttached) {
             job?.cancel()
             job = null
@@ -163,8 +170,11 @@ private class ThumbnailNode(
                 this.key?.takeIf {
                     it.mediaId.value == mediaId &&
                         it.revision == revision &&
-                        it.rotationDegrees == rotation
-                } ?: ThumbnailKey(MediaId(mediaId), revision, rotation).also { this.key = it }
+                        it.rotationDegrees == rotation &&
+                        it.secure == secure
+                } ?: ThumbnailKey(MediaId(mediaId), revision, rotation, secure = secure).also {
+                    this.key = it
+                }
             val cached = pipeline.peek(key, sizePx, sizePx)
             painter.show(cached)
             if (cached != null && ThumbnailSizes.isSharpEnough(cached, sizePx)) return

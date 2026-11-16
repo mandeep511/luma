@@ -4,13 +4,18 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,15 +24,24 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room3.Room
+import app.luma.core.common.Outcome
 import app.luma.core.data.CatalogMediaRepository
 import app.luma.core.data.CatalogTimelineRepository
+import app.luma.core.data.api.ShareFacts
+import app.luma.core.data.api.ShareFactsRepository
+import app.luma.core.data.api.VaultMoveResult
+import app.luma.core.data.api.VaultRepository
+import app.luma.core.data.api.VaultSession
+import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.sync.CatalogLibrarySync
+import app.luma.core.data.vault.VaultTimelineRepository
 import app.luma.core.database.LumaDatabase
 import app.luma.core.imageloading.BitmapPool
 import app.luma.core.imageloading.CacheBudgets
@@ -46,9 +60,12 @@ import app.luma.core.media.date.ExifDateReader
 import app.luma.core.media.mediastore.MediaStoreVolumes
 import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
+import app.luma.core.model.MediaItem
+import app.luma.core.model.UndoToken
 import app.luma.designsystem.theme.LumaTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.text.NumberFormat
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -57,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -65,6 +83,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Ignore
@@ -209,8 +229,12 @@ class AllScreenTest {
                     initializer {
                         AllViewModel(
                             CatalogTimelineRepository(db, Dispatchers.Default),
-                            CatalogMediaRepository(db.mediaDao()),
+                            VaultTimelineRepository(db, Dispatchers.Default),
+                            CatalogMediaRepository(db.mediaDao(), NoVaultSession),
                             sync,
+                            NoVault,
+                            NoVaultSession,
+                            NoShareFacts,
                             trash,
                             thumbnails,
                         )
@@ -246,15 +270,19 @@ class AllScreenTest {
         onRecentlyDeleted: (() -> Unit)? = null,
         selection: SelectionState = SelectionState(),
         onOpenMediaInSelection: ((MediaId) -> Unit)? = null,
+        surface: GridSurface = GridSurface.Library,
+        onExitLocked: (() -> Unit)? = null,
     ): AllViewModel {
         val vm = viewModel(if (real) realPipeline() else pipeline)
-        rule.runOnUiThread { vm.onScreenStart(null, null) }
+        rule.runOnUiThread { vm.onScreenStart(surface, null, null) }
         rule.setContent {
             LumaTheme(darkTheme = dark) {
                 AllScreen(
                     onOpenMedia = {},
                     viewModel = vm,
                     picker = picker,
+                    surface = surface,
+                    onExitLocked = onExitLocked,
                     onFirstGrid = firstGrid,
                     onOpenSettings = onSettings,
                     onMoreSettings = onMoreSettings,
@@ -266,14 +294,18 @@ class AllScreenTest {
         }
         // Generous: the first test of a JVM pays Robolectric native-graphics and font warmup.
         try {
-            rule.waitUntil(WARMUP_TIMEOUT) { vm.ready && vm.window.layout.mediaCount == 3_000 }
+            rule.waitUntil(WARMUP_TIMEOUT) {
+                vm.ready && (surface == GridSurface.Locked || vm.window.layout.mediaCount == 3_000)
+            }
         } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
             throw AssertionError(
                 "Catalog readiness timed out: ready=${vm.ready}, count=${vm.window.layout.mediaCount}, status=${vm.status.value}",
                 timeout,
             )
         }
-        rule.waitUntil(WARMUP_TIMEOUT) { vm.window.peek(0) != null }
+        if (surface == GridSurface.Library) {
+            rule.waitUntil(WARMUP_TIMEOUT) { vm.window.peek(0) != null }
+        }
         rule.waitForIdle()
         return vm
     }
@@ -284,7 +316,9 @@ class AllScreenTest {
     fun hostAccessPanelReplacesTheLegacyPanelWhenNoPhotosAreVisible() {
         runBlocking { sync.clearSynthetic() }
         val vm = viewModel()
-        rule.runOnUiThread { vm.onScreenStart(null, null) }
+        rule.runOnUiThread {
+            vm.onScreenStart(app.luma.feature.all.GridSurface.Library, null, null)
+        }
         var panelLevel: MediaAccessLevel? = null
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
@@ -310,7 +344,9 @@ class AllScreenTest {
     @Test
     fun aNoneGrantHidesStaleRowsBehindTheRecoveryPanel() {
         val vm = viewModel()
-        rule.runOnUiThread { vm.onScreenStart(null, null) }
+        rule.runOnUiThread {
+            vm.onScreenStart(app.luma.feature.all.GridSurface.Library, null, null)
+        }
         rule.setContent {
             LumaTheme(darkTheme = false, reducedMotion = true) {
                 AllScreen(
@@ -337,6 +373,132 @@ class AllScreenTest {
         rule.onNodeWithContentDescription("Settings").assertDoesNotExist()
         rule.onNodeWithContentDescription("Cancel selection").performClick()
         rule.onNodeWithContentDescription("Settings").assertExists()
+    }
+
+    @Test
+    fun tappingTheDayHeaderTakesExactlyThatDay() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        val dayCount = layout.count(0)
+        val day = layout.day(0)
+        val neighbour = requireNotNull(vm.window.peek(dayCount)).id.value
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.runOnIdle { assertEquals(1, selection.count) }
+
+        val composedBefore = total()
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.count == dayCount }
+        rule.runOnIdle {
+            val composed = total() - composedBefore
+            assertTrue(
+                "the sweep recomposes the day's own cells, never the grid ($composed for $dayCount)",
+                composed <= dayCount * 3 + 6,
+            )
+            for (ordinal in 0 until dayCount) {
+                val id = requireNotNull(vm.window.peek(ordinal)).id.value
+                assertTrue("ordinal $ordinal is under the header", selection.isSelected(id))
+            }
+            assertFalse("the next day is never implied", selection.isSelected(neighbour))
+            assertEquals(DayState.Full, selection.dayState(requireNotNull(selection.holdFor(day))))
+        }
+        // The header is now a count, not a label.
+        val labels = DateLabels(Locale.getDefault(), "Undated")
+        rule.onNodeWithText("$dayCount · ${labels.day(day)}").assertExists()
+        val sentence = if (dayCount == 1) "1 photo · one day" else "$dayCount photos · one day"
+        rule.onNodeWithText(sentence).assertExists()
+    }
+
+    @Test
+    fun aSecondTapOnTheDayHeaderDropsOnlyThatDay() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        val dayCount = layout.count(0)
+        // A photo outside the day, selected by hand. It must survive the day being dropped.
+        val outside = Long.MAX_VALUE - 1
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.runOnIdle { selection.set(outside, true) }
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.count == dayCount + 1 }
+
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.count == 1 }
+        rule.runOnIdle {
+            assertTrue("a selection outside the day is untouched", selection.isSelected(outside))
+            assertNull(selection.holdFor(layout.day(0)))
+            assertTrue("selection mode stays while something is selected", selection.active)
+        }
+    }
+
+    @Test
+    fun theDayHeaderReportsFullPartialAndNone() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        val dayCount = layout.count(0)
+        val day = layout.day(0)
+        val labels = DateLabels(Locale.getDefault(), "Undated")
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.count == dayCount }
+        val hold = requireNotNull(selection.holdFor(day))
+        rule
+            .onNodeWithTag(dayHeaderTag(0))
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "All $dayCount selected",
+                )
+            )
+
+        // Drop one photo out of the held day by tapping its tile.
+        rule.onAllNodesWithContentDescription("Photo")[1].performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.daySelected(hold) == dayCount - 1 }
+        rule.runOnIdle { assertEquals(DayState.Partial, selection.dayState(hold)) }
+        rule
+            .onNodeWithTag(dayHeaderTag(0))
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "${dayCount - 1} of $dayCount selected",
+                )
+            )
+        rule.onNodeWithText("${dayCount - 1} · ${labels.day(day)}").assertExists()
+
+        // Leaving selection mode restores a plain date and keeps nothing selected.
+        rule.onNodeWithContentDescription("Cancel selection").performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { !selection.active }
+        rule.runOnIdle {
+            assertEquals(0, selection.count)
+            assertTrue(selection.holds.isEmpty())
+        }
+        rule.onNodeWithTag(dayHeaderTag(0)).assertTextEquals(labels.day(day))
+        rule.onNodeWithTag(dayHeaderTag(0)).assertHasNoClickAction()
+    }
+
+    @Test
+    fun theDateRailMarksTheHeldDay() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        require(layout.itemCount > 60) { "the rail needs a library long enough to exist" }
+
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.onNodeWithTag(dayHeaderTag(0)).performClick()
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.holds.isNotEmpty() }
+
+        // The rail is a read-only indicator while selecting: its span is the day, and it takes no
+        // scrub gesture.
+        rule.runOnIdle {
+            val spans = heldDaySpans(layout, selection)
+            assertEquals(1, spans.size)
+            assertTrue(spans[0].start >= 0f && spans[0].endInclusive <= 1f)
+            assertTrue(spans[0].endInclusive > spans[0].start)
+        }
     }
 
     @Test
@@ -502,17 +664,37 @@ class AllScreenTest {
     }
 
     @Test
+    fun lockedSurfaceIsTheSameScreenAndTheDoorReplacesTheGridUntilUnlocked() {
+        var exited = false
+        show(surface = GridSurface.Locked, onExitLocked = { exited = true })
+        // The door is content, and the library grid is not underneath it.
+        assertTrue(rule.onAllNodesWithText("Locked").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, rule.onAllNodesWithTag(ALL_GRID_TEST_TAG).fetchSemanticsNodes().size)
+        // Whatever the host has enrolled, Cancel is a real way out (not a dead end).
+        rule.onAllNodesWithText("Cancel").fetchSemanticsNodes().firstOrNull()?.let {
+            rule.onNodeWithText("Cancel").performClick()
+            assertTrue(exited)
+        }
+    }
+
+    @Test
     fun dateRailAccessibilityTargetDoesNotCoverThePhotoGrid() {
         show()
-        val rail = rule.onNode(
-            SemanticsMatcher("date rail actions") { node ->
-                node.config.contains(SemanticsActions.CustomActions) &&
-                    node.config[SemanticsActions.CustomActions].any { it.label == "Choose a date" }
-            },
-            useUnmergedTree = true,
-        )
+        val rail =
+            rule.onNode(
+                SemanticsMatcher("date rail actions") { node ->
+                    node.config.contains(SemanticsActions.CustomActions) &&
+                        node.config[SemanticsActions.CustomActions].any {
+                            it.label == "Choose a date"
+                        }
+                },
+                useUnmergedTree = true,
+            )
         val bounds = rail.getUnclippedBoundsInRoot()
-        assertTrue("The rail must not occlude photo accessibility nodes: $bounds", bounds.width.value <= 48f)
+        assertTrue(
+            "The rail must not occlude photo accessibility nodes: $bounds",
+            bounds.width.value <= 48f,
+        )
     }
 
     @Test
@@ -621,7 +803,7 @@ class AllScreenTest {
         rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
         rule.onNodeWithText("1 selected").assertIsDisplayed()
         rule.onNodeWithText("Select all").performClick()
-        rule.onNodeWithText("$count selected").assertIsDisplayed()
+        rule.onNodeWithText("All $count").assertIsDisplayed()
         rule.onNodeWithText("Deselect all").assertIsDisplayed()
 
         rule.onNodeWithText("Trash").performClick()
@@ -730,5 +912,43 @@ class AllScreenTest {
         override fun setInteracting(active: Boolean) = Unit
 
         override fun onTrimMemory(level: Int) = Unit
+
+        override fun purgeSecure() = Unit
     }
+}
+
+private object NoVault : VaultRepository {
+    override fun observeCount() = MutableStateFlow(0)
+
+    override suspend fun moveIn(ids: List<MediaId>) =
+        WriteAttempt.Completed(VaultMoveResult(0, 0, null))
+
+    override suspend fun onMoveConsent(ticket: Long, granted: Boolean) =
+        WriteAttempt.Completed(VaultMoveResult(0, 0, null))
+
+    override suspend fun moveOut(ids: List<MediaId>) = Outcome.Success(0)
+
+    override suspend fun delete(ids: List<MediaId>) = Outcome.Success(0)
+
+    override suspend fun undo(token: UndoToken) = Outcome.Success(Unit)
+
+    override suspend fun prepareShare(ids: List<MediaId>) = Outcome.Success(emptyList<String>())
+
+    override suspend fun purgeShareCache() = Unit
+
+    override suspend fun recover() = Unit
+}
+
+private object NoVaultSession : VaultSession {
+    override val isUnlocked: Boolean = false
+
+    override fun unlock() = Unit
+
+    override fun lock() = Unit
+}
+
+private object NoShareFacts : ShareFactsRepository {
+    override suspend fun facts(ids: List<MediaId>) = ShareFacts(0, 0, 0, 0)
+
+    override suspend fun items(ids: List<MediaId>): List<MediaItem> = emptyList()
 }

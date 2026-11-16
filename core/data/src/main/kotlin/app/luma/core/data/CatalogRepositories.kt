@@ -10,6 +10,7 @@ import app.luma.core.database.dao.MediaDao
 import app.luma.core.database.dao.TimelineRow
 import app.luma.core.database.dao.TimelineSql
 import app.luma.core.database.model.FolderEntity
+import app.luma.core.data.api.VaultSession
 import app.luma.core.database.model.MediaEntity
 import app.luma.core.model.DateSource
 import app.luma.core.model.Folder
@@ -143,13 +144,21 @@ class CatalogTimelineRepository(
 
 @Inject
 @ContributesBinding(AppScope::class)
-class CatalogMediaRepository(private val dao: MediaDao) : MediaRepository {
-    override suspend fun item(id: MediaId): MediaItem? = dao.byId(id.value)?.toModel()
+class CatalogMediaRepository(
+    private val dao: MediaDao,
+    private val vaultSession: VaultSession,
+) : MediaRepository {
+    /** A Locked row may only be read through an unlocked session (never a restored route). */
+    private fun MediaEntity.visibleToViewer(): Boolean =
+        hidden and MediaEntity.HIDDEN_LOCKED == 0 || vaultSession.isUnlocked
+
+    override suspend fun item(id: MediaId): MediaItem? =
+        dao.byId(id.value)?.takeIf { it.visibleToViewer() }?.toModel()
 
     override suspend fun items(ids: List<MediaId>): List<MediaItem> {
         if (ids.isEmpty()) return emptyList()
         val rows = dao.byIds(ids.map { it.value }).associateBy { it.id }
-        return ids.mapNotNull { rows[it.value]?.toModel() }
+        return ids.mapNotNull { rows[it.value]?.takeIf { row -> row.visibleToViewer() }?.toModel() }
     }
 
     override suspend fun uris(ids: Collection<MediaId>): List<String> =

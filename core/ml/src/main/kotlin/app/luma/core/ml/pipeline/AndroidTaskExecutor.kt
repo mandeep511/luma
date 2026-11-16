@@ -83,7 +83,12 @@ internal object Priors {
     const val FACE_EMBED = 40 * MS
     const val SEG_ENCODE = 450 * MS
     const val SEG_DECODE = 30 * MS
-    const val MATTE = 1_500 * MS
+    /**
+     * ormbg (ISNet) on the GPU delegate. The card's 246 ms Pixel 8a invoke + readback plus our
+     * resize/NCHW/upscale is ~360 ms wall; the ~1.5 s BiRefNet prior was ONNX CPU. GPU-resident
+     * node count is documented, wall time on a G4 is still UNVERIFIED.
+     */
+    const val MATTE = 360 * MS
 
     /**
      * PP-OCRv6 Small on CPU. The model card measured 61.6 ms (det 640) and 4.7 ms (rec 320) medians
@@ -164,6 +169,13 @@ internal constructor(
                         )
                 )
             Hint.WardrobeBuilder -> HintPlan.None
+            Hint.MatteLikely ->
+                HintPlan(
+                    // Prepared opens and compiles the GPU graph; Hot would only add a warm-up that
+                    // this slot does not implement. The caller's C1 bounded wait owns the rest.
+                    warm = listOf(SlotIds.Matte to ResidencyLevel.Prepared),
+                    warmClass = JobClass.C1,
+                )
         }
 
     override suspend fun onForget(assets: List<AssetId>) {
@@ -848,7 +860,9 @@ internal constructor(
         ) {
             val bmp = images.decode(ref, size)
             try {
-                Tensors.nchw(bmp, size, input, Tensors.IMAGENET_MEAN, Tensors.IMAGENET_STD)
+                // ormbg: RGB, x/255, no mean/std (model card). The old ImageNet transform was
+                // BiRefNet's and would feed ormbg an out-of-distribution input.
+                Tensors.nchw(bmp, size, input, Tensors.ZERO, Tensors.ONE)
             } finally {
                 bmp.recycle()
             }
@@ -861,7 +875,7 @@ internal constructor(
                 scope.quantum(
                     QuantumSpec.single(
                         QuantumKind.InvokeSegment,
-                        Lane.CpuBig,
+                        Lane.Gpu,
                         Priors.MATTE,
                         "matte",
                         costKey = "matte",

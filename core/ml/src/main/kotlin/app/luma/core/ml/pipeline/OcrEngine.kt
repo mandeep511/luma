@@ -10,6 +10,7 @@ import app.luma.core.ml.models.ocr.OcrGeometry
 import app.luma.core.ml.models.ocr.OcrPreprocess
 import app.luma.core.ml.models.ocr.OcrQuad
 import app.luma.core.ml.models.ocr.OcrResultLine
+import app.luma.core.ml.models.ocr.OcrWordBoxes
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.QuantumKind
 import app.luma.core.ml.scheduler.QuantumScope
@@ -88,7 +89,16 @@ class OcrEngine(
                     )
                 // Keep spaces and punctuation exactly as decoded; drop only lines with no tokens.
                 if (ctc.text.isNotBlank()) {
-                    lines += OcrResultLine(ctc.text, ctc.confidence ?: 0f, crop.quad)
+                    val words =
+                        OcrWordBoxes.build(
+                            result = ctc,
+                            vocabulary = recognizer.vocabulary,
+                            steps = recognition.steps,
+                            timeScale = crop.timeScale,
+                            quad = crop.quad,
+                            rotated = crop.rotated,
+                        )
+                    lines += OcrResultLine(ctc.text, ctc.confidence ?: 0f, crop.quad, words)
                 }
             } finally {
                 FloatPool.give(crop.input)
@@ -141,7 +151,12 @@ class OcrEngine(
         }
     }
 
-    private class Crop(val input: FloatArray, val quad: FloatArray)
+    private class Crop(
+        val input: FloatArray,
+        val quad: FloatArray,
+        val timeScale: Float,
+        val rotated: Boolean,
+    )
 
     /** Map one detection to bitmap pixels, re-fit its min-area rect, warp and normalize it. */
     private fun lineCrop(pass: DetPass, quad: OcrQuad): Crop? {
@@ -188,7 +203,7 @@ class OcrEngine(
             recHeight,
             input,
         )
-        return Crop(input, normalized)
+        return Crop(input, normalized, recWidth.toFloat() / content, size.rotateCcw)
     }
 
     companion object {

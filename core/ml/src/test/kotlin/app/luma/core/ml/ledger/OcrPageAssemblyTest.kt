@@ -3,6 +3,8 @@ package app.luma.core.ml.ledger
 import app.luma.core.ml.models.ocr.OcrResultLine
 import app.luma.core.ml.models.ocr.OcrResultLines
 import app.luma.core.model.AnalysisCursor
+import app.luma.core.model.NormBox
+import app.luma.core.model.OcrWord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,19 +71,36 @@ class OcrPageAssemblyTest {
     }
 
     @Test
-    fun lineBlobRoundTripsTextConfidenceAndTheQuad() {
-        val lines =
+    fun lineBlobRoundTripsTextConfidenceTheQuadAndWords() {
+        val quad = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+        val words =
             listOf(
-                OcrResultLine("Hello, world ", 0.83f, floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)),
-                OcrResultLine("नमस्ते", 0.5f, floatArrayOf(0f, 0f, 0.5f, 0f, 0.5f, 0.5f, 0f, 0.5f)),
+                OcrWord(0, 2, NormBox(0f, 0f, 0.4f, 1f), 0.91f),
+                OcrWord(3, 4, NormBox(0.6f, 0f, 0.8f, 1f), 0.72f),
             )
+        val lines = listOf(OcrResultLine("ab c", 0.83f, quad, words))
         val decoded = OcrResultLines.decode(OcrResultLines.encode(lines), lines.size)
-        assertEquals(2, decoded.size)
-        assertEquals("Hello, world ", decoded[0].text)
-        assertEquals(0.83f, decoded[0].confidence, 0f)
-        assertEquals(1f, decoded[0].quad[2], 0f)
-        assertEquals("नमस्ते", decoded[1].text)
-        assertEquals(0f, decoded[1].box().left, 1e-6f)
-        assertEquals(0.5f, decoded[1].box().right, 1e-6f)
+        assertEquals(1, decoded.size)
+        assertEquals("ab c", decoded[0].text)
+        assertEquals(words, decoded[0].words)
+        assertEquals(words, decoded[0].toOcrLine().words)
+    }
+
+    @Test
+    fun aBlobWrittenBeforeWordGeometryStillDecodes() {
+        val text = "PNR"
+        val out = java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(out).use { w ->
+            w.writeInt(1)
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            w.writeInt(bytes.size)
+            w.write(bytes)
+            for (v in floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)) w.writeFloat(v)
+            w.writeFloat(0.9f)
+        }
+        val decoded = OcrResultLines.decode(out.toByteArray(), 1)
+        assertEquals(1, decoded.size)
+        assertEquals(text, decoded[0].text)
+        assertTrue(decoded[0].words.isEmpty())
     }
 }

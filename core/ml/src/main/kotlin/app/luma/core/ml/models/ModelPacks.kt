@@ -147,13 +147,22 @@ object ModelCatalog {
             20_958_208,
         )
 
-    val BiRefNetLite =
+    private const val ORMBG_REPO = "litert-community/ormbg-LiteRT"
+    private const val ORMBG_REV = "8dfdacc4ebceafd4d55195fdbd3baf8470610518"
+
+    /**
+     * ormbg (ISNet) fp32 LiteRT: fixed 1024² NCHW, 246/246 nodes on the GPU delegate, Apache-2.0.
+     * Replaces BiRefNet_lite for the automatic matte: the ONNX fp16 graph had no GPU path in our
+     * build and a 1,500 ms slot prior. It has no quality head either; the mask gate over the alpha
+     * is the only signal (see docs/research/models/segmentation-2026-11-16.md).
+     */
+    val Ormbg =
         PackFile.hf(
-            repo = "onnx-community/BiRefNet_lite-ONNX",
-            revision = "de15b22ba131738a16dff04aab8bdf8dc32e3ac1",
-            path = "onnx/model_fp16.onnx",
-            sha256 = "d39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402",
-            bytes = 114_538_221,
+            repo = ORMBG_REPO,
+            revision = ORMBG_REV,
+            path = "ormbg.tflite",
+            sha256 = "f6e359cf35c55e7bf216eb3141f6d76828667a5e8e67a929f53e9f7f38fae030",
+            bytes = 176_240_148,
         )
 
     /**
@@ -249,10 +258,10 @@ object ModelCatalog {
                 EdgeTamEncoderData,
                 EdgeTamDecoder,
                 EdgeTamDecoderData,
-                BiRefNetLite,
+                Ormbg,
                 MagicTouch,
             ),
-            "Apache-2.0 (EdgeTAM); MIT (BiRefNet); MediaPipe model card terms",
+            "Apache-2.0 (EdgeTAM, ormbg); MediaPipe model card terms",
         )
 
     val packs: List<ModelPack> =

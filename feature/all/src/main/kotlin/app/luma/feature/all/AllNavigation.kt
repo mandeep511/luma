@@ -1,19 +1,24 @@
 package app.luma.feature.all
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.collection.MutableLongSet
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,15 +54,19 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.data.TimelineAnchor
+import app.luma.core.data.api.ShareFacts
 import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
@@ -65,20 +75,30 @@ import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDialog
+import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaRootScaffold
+import app.luma.designsystem.component.LumaSearchField
 import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.rememberLumaRootInsets
+import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaDurations
+import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaHapticEvent
+import app.luma.designsystem.theme.LumaMotion
 import app.luma.designsystem.theme.LumaTheme
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import java.text.NumberFormat
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -86,6 +106,12 @@ import kotlinx.serialization.Serializable
 
 /** Navigation 3 key: the root All surface. */
 @Serializable data object AllRoute : NavKey
+
+/**
+ * The Locked folder. A child task, not a fourth root: it replaces root chrome, has its own door,
+ * and reuses the All screen with [GridSurface.Locked].
+ */
+@Serializable data object LockedRoute : NavKey
 
 /** Resource id used by Macrobenchmark / Baseline Profile journeys. Keep in sync with :benchmark. */
 const val ALL_GRID_TEST_TAG: String = "all_grid"
@@ -157,17 +183,58 @@ fun AllScreen(
         null,
     /** The Memories line in the scrolling header; `:app` supplies it only on the root All task. */
     memoriesLine: (@Composable () -> Unit)? = null,
+    /**
+     * Which media set this screen shows. The same composable, grid, selection, gestures and rail
+     * run both; only the copy and the two scope-specific actions differ.
+     */
+    surface: GridSurface = GridSurface.Library,
+    /** Leaves the Locked route. The door's Cancel/Back uses it; null on the library. */
+    onExitLocked: (() -> Unit)? = null,
+    /** Opens the Locked folder. Library only; null inside Locked. */
+    onOpenLocked: (() -> Unit)? = null,
+    /** Reports a sort change so the host can open the viewer in the same order. */
+    onSortChanged: ((MediaSort) -> Unit)? = null,
 ) {
     val vm = viewModel
-    val window = vm.window
+    val window = vm.windowFor(surface)
     val grid = rememberLazyGridState()
     val snackbar = remember { LumaSnackbarHostState() }
     CollectAllMessages(vm.messages, snackbar, vm::undo)
     AllConsentEffect(vm.consentRequests, vm::onConsentResult)
+    AllConsentEffect(vm.vaultConsentRequests, vm::onVaultConsentResult)
     var columns by rememberSaveable { mutableIntStateOf(DEFAULT_COLUMNS) }
     val memory =
         rememberSaveable(saver = ScreenMemory.saver(grid, window, { vm.sort })) { ScreenMemory() }
-    LaunchedEffect(vm) { vm.onScreenStart(memory.sort, memory.anchor) }
+    LaunchedEffect(vm, surface) { vm.onScreenStart(surface, memory.sort, memory.anchor) }
+
+    // The door closes on process death by construction (the session is in memory) and here for
+    // backgrounding or leaving the route. FLAG_SECURE covers the recents snapshot while inside.
+    var lockedOpen by remember { mutableStateOf(false) }
+    if (surface == GridSurface.Locked) {
+        val activity = LocalContext.current.findActivity()
+        val lifecycle = LocalLifecycleOwner.current
+        DisposableEffect(activity, lifecycle) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    lockedOpen = false
+                    vm.lockVault()
+                }
+            }
+            lifecycle.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.lifecycle.removeObserver(observer)
+                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                vm.lockVault()
+            }
+        }
+    } else {
+        // Entering the library never inherits a previous screen's secure flag.
+        val activity = LocalContext.current.findActivity()
+        DisposableEffect(activity) {
+            onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        }
+    }
     // The viewer's close hand-off: one scroll, while its fade still covers the grid, so the grid is
     // already on the last-read photo when it becomes visible. Never per swipe. The row lands below
     // the status bar with a reveal margin, not flush against it. The same offset is used by the
@@ -224,8 +291,17 @@ fun AllScreen(
     }
 
     val status by vm.status.collectAsStateWithLifecycle()
+    val vaultCount by vm.vaultCount.collectAsState()
     val layout = window.layout
     SideEffect { selection.total = layout.mediaCount }
+
+    // Locked search is a filename filter over the locked set, not the library search surface.
+    var lockedQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(lockedQuery) {
+        if (surface != GridSurface.Locked) return@LaunchedEffect
+        delay(160)
+        vm.setVaultQuery(lockedQuery)
+    }
 
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -253,6 +329,7 @@ fun AllScreen(
     val view = LocalView.current
     val haptics = LumaTheme.haptics
     val scope = rememberCoroutineScope()
+    val motion = LumaTheme.motion
     val photoLabel = stringResource(R.string.all_photo)
     val videoLabel = stringResource(R.string.all_video)
     val currentOpen by rememberUpdatedState(onOpenMedia)
@@ -260,12 +337,18 @@ fun AllScreen(
     val currentPicker by rememberUpdatedState(picker)
     val currentOpenInSelection by rememberUpdatedState(onOpenMediaInSelection)
     val currentPrefetch by rememberUpdatedState(onPrefetch)
+    // The one day sweep for this screen: one clock every cell of a taken or dropped day reads in
+    // draw, so the day arrives as one motion instead of a pop of independent springs.
+    val daySweep = remember { DaySweep() }
+    var sweepJob by remember { mutableStateOf<Job?>(null) }
+    val inFlightDays = remember { HashMap<Int, Job>() }
     val actions =
         remember(window, selection, pipeline, photoLabel, videoLabel, picker != null) {
             CellActions(
                 window = window,
                 selection = selection,
                 pipeline = pipeline,
+                sweep = daySweep,
                 onOpen = {
                     val task = currentPicker
                     if (task == null) {
@@ -294,6 +377,7 @@ fun AllScreen(
                 videoLabel = videoLabel,
                 // Consume a held press so releasing it cannot accidentally choose a photo.
                 onLongClick = if (picker != null) ({}) else null,
+                secure = surface == GridSurface.Locked,
                 onExpand =
                     if (picker == null) {
                         { item ->
@@ -314,7 +398,96 @@ fun AllScreen(
     // A confirmation is transient and pinned to the exact ids it described when it opened: process
     // recreation keeps the selection, not a dialog the user had not confirmed.
     var pendingTrash by remember { mutableStateOf<PendingTrash?>(null) }
+    var pendingLockedDelete by remember { mutableStateOf<LongArray?>(null) }
+    var pendingLockedMoveOut by remember { mutableStateOf<LongArray?>(null) }
+    var shareRequest by remember { mutableStateOf<ShareRequest?>(null) }
     var returnTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    // ---- The day pivot (research: "the day closes") ------------------------------------------
+    // The header under selection is the handle for its day. Taking it resolves that day's ids
+    // against the layout the header was under, adds them in one change, and sweeps the rings down
+    // from the header; dropping it removes exactly those ids and sweeps them back up. The
+    // selection model is untouched: holds are ids in the one id set.
+    val onToggleDay: (Int) -> Unit = { dayIndex ->
+        val current = window.layout
+        if (dayIndex in 0 until current.dayCount) {
+            val day = current.day(dayIndex)
+            val held = selection.holdFor(day)
+            if (held != null) {
+                val changed =
+                    changedOrdinals(
+                        held.startOrdinal,
+                        held.ids,
+                        selection::isSelected,
+                        want = false,
+                    )
+                val windowStart = held.sweepStart(current)
+                selection.releaseHold(held)
+                inFlightDays.remove(dayIndex)?.cancel()
+                haptics.perform(view, LumaHapticEvent.SelectionOff)
+                if (windowStart != null) {
+                    sweepJob?.cancel()
+                    daySweep.begin(
+                        windowStart,
+                        held.ids.size,
+                        columns,
+                        changed,
+                        rise = false,
+                    )
+                    sweepJob = launchSweep(scope, daySweep, motion)
+                }
+                // Same rule as a tapped tile: a selection that empties leaves the mode.
+                selection.exitIfEmpty()
+            } else if (!selection.allSelected) {
+                // A second tap while the day is still resolving means "never mind".
+                val pending = inFlightDays.remove(dayIndex)
+                if (pending != null && pending.isActive) {
+                    pending.cancel()
+                } else {
+                    inFlightDays[dayIndex] = scope.launch {
+                        // Resident ids need no query at all; that is the ordinary case,
+                        // because the header is on screen with its photos.
+                        val ids = vm.dayIdsNow(current, dayIndex) ?: vm.dayIds(current, dayIndex)
+                        // The mode ended or the grid moved on since the tap: this answer is
+                        // for a surface the user is no longer looking at.
+                        if (!selection.active) return@launch
+                        if (window.layout !== current) return@launch
+                        if (ids.isEmpty()) return@launch
+                        val start = current.mediaStart(dayIndex)
+                        val changed =
+                            changedOrdinals(start, ids, selection::isSelected, want = true)
+                        selection.hold(
+                            DayHold(
+                                day = day,
+                                startOrdinal = start,
+                                ids = ids,
+                                snapshotSeq = current.snapshotSeq,
+                            )
+                        )
+                        haptics.perform(view, LumaHapticEvent.SelectionOn)
+                        sweepJob?.cancel()
+                        daySweep.begin(start, ids.size, columns, changed, rise = true)
+                        sweepJob = launchSweep(scope, daySweep, motion)
+                    }
+                }
+            }
+        }
+    }
+
+    // Leaving selection mode (Back, the cross, the last photo): a take still in flight must not
+    // paint rings onto photos that are no longer selected, so it stops. A *drop* is allowed to
+    // finish — it is drawing the selection away from a day that is already gone, which is exactly
+    // the moment the day lets go. A day still resolving never lands.
+    LaunchedEffect(selection.active) {
+        if (!selection.active) {
+            if (daySweep.rising) {
+                sweepJob?.cancel()
+                daySweep.cancel()
+            }
+            inFlightDays.values.forEach(Job::cancel)
+            inFlightDays.clear()
+        }
+    }
 
     BackHandler(enabled = selection.active && picker == null) { selection.clear() }
     BackHandler(enabled = picker != null) { picker?.onCancel?.invoke() }
@@ -380,14 +553,22 @@ fun AllScreen(
         }
 
     val mode by
-        remember(vm) {
+        remember(vm, surface) {
             derivedStateOf {
-                when {
-                    !vm.ready -> ContentMode.Loading
-                    window.layout.mediaCount > 0 -> ContentMode.Grid
-                    status.access == MediaAccessLevel.None -> ContentMode.Permission
-                    status.syncing || !status.discoveryComplete -> ContentMode.Discovering
-                    else -> ContentMode.Empty
+                if (surface == GridSurface.Locked) {
+                    when {
+                        !vm.ready -> ContentMode.Loading
+                        window.layout.mediaCount > 0 -> ContentMode.Grid
+                        else -> ContentMode.Empty
+                    }
+                } else {
+                    when {
+                        !vm.ready -> ContentMode.Loading
+                        window.layout.mediaCount > 0 -> ContentMode.Grid
+                        status.access == MediaAccessLevel.None -> ContentMode.Permission
+                        status.syncing || !status.discoveryComplete -> ContentMode.Discovering
+                        else -> ContentMode.Empty
+                    }
                 }
             }
         }
@@ -406,9 +587,12 @@ fun AllScreen(
     LumaRootScaffold(
         modifier = modifier,
         dock = dock,
-        dockVisible = picker == null && !selection.active,
+        dockVisible = surface == GridSurface.Library && picker == null && !selection.active,
         snackbar = snackbar,
-        swipe = paging?.swipe(pagingEnabled, grid.isScrollInProgress),
+        swipe =
+            if (surface == GridSurface.Library)
+                paging?.swipe(pagingEnabled, grid.isScrollInProgress)
+            else null,
         overlays = {
             ViewOptionsSheet(
                 visible = showViewOptions,
@@ -419,7 +603,10 @@ fun AllScreen(
                     columns = next
                     grid.requestScrollToItem(anchorIndex)
                 },
-                onSort = vm::selectSort,
+                onSort = { next ->
+                    vm.selectSort(next)
+                    onSortChanged?.invoke(next)
+                },
                 onDismiss = { showViewOptions = false },
                 debugTools = debugTools,
                 onMoreSettings =
@@ -430,13 +617,25 @@ fun AllScreen(
                         }
                     },
                 onOpenRecentlyDeleted =
-                    onOpenRecentlyDeleted?.let { navigate ->
-                        {
-                            showViewOptions = false
-                            navigate()
-                        }
-                    },
+                    onOpenRecentlyDeleted
+                        ?.takeIf { surface == GridSurface.Library }
+                        ?.let { navigate ->
+                            {
+                                showViewOptions = false
+                                navigate()
+                            }
+                        },
                 recentlyDeletedCount = vm.trashCount,
+                onOpenLocked =
+                    onOpenLocked
+                        ?.takeIf { surface == GridSurface.Library }
+                        ?.let { navigate ->
+                            {
+                                showViewOptions = false
+                                navigate()
+                            }
+                        },
+                lockedCount = vm.vaultCount,
             )
             DatePickerSheet(
                 visible = showDatePicker,
@@ -457,13 +656,25 @@ fun AllScreen(
             }
         },
     ) { rootInsets ->
+        if (surface == GridSurface.Locked && !lockedOpen) {
+            VaultDoor(
+                count = vaultCount,
+                onUnlocked = {
+                    lockedOpen = true
+                    vm.onVaultUnlocked()
+                },
+                onExit = { onExitLocked?.invoke() },
+            )
+            return@LumaRootScaffold
+        }
         val contentPadding = remember(rootInsets) { rootInsets.contentPadding(OUTER_INSET) }
         val hostPanel = accessPanel
         // A None grant takes precedence over stale catalog rows: revocation while running must
         // show the recovery panel, not photos the app can no longer read. Partial only takes over
         // when nothing is selected (PartialNone); partial-with-photos keeps the grid.
         val showHostPanel =
-            vm.ready &&
+            surface == GridSurface.Library &&
+                vm.ready &&
                 hostPanel != null &&
                 when (status.access) {
                     MediaAccessLevel.None -> true
@@ -517,6 +728,13 @@ fun AllScreen(
                                     onClose = picker.onCancel,
                                     closeContentDescription =
                                         stringResource(R.string.all_cancel_selection),
+                                )
+                            } else if (surface == GridSurface.Locked && !selection.active) {
+                                LockedTopBar(
+                                    count = vaultCount,
+                                    query = lockedQuery,
+                                    onQuery = { lockedQuery = it },
+                                    onExit = { onExitLocked?.invoke() },
                                 )
                             } else if (selection.active) {
                                 LumaSelectionTopBar(
@@ -594,11 +812,20 @@ fun AllScreen(
                                     // The viewer's hole by media id, read here as well as in the
                                     // tile's draw so clearing it always redraws the tile.
                                     hiddenMediaId = firstGrid.hiddenMediaId,
+                                    // The date header is the batch handle while selecting.
+                                    onToggleDay = if (picker == null) onToggleDay else null,
                                     // The title item stays at index 0 so timeline indices never
                                     // shift; the
                                     // chrome above already consumes the bar's space.
                                     title = {
-                                        if (picker == null && !selection.active) {
+                                        if (surface == GridSurface.Locked) {
+                                            if (mode == ContentMode.Empty) {
+                                                LockedEmpty(
+                                                    searching = lockedQuery.isNotBlank(),
+                                                    onExit = { onExitLocked?.invoke() },
+                                                )
+                                            }
+                                        } else if (picker == null && !selection.active) {
                                             TitleBlock(
                                                 vm = vm,
                                                 layout = layout,
@@ -613,35 +840,50 @@ fun AllScreen(
                                         }
                                     },
                                 )
-                                if (
-                                    mode == ContentMode.Grid && picker == null && !selection.active
-                                ) {
-                                    PrefetchEffect(grid, window, pipeline, columns, cellPx)
-                                    DateRail(
-                                        layout = layout,
-                                        grid = grid,
-                                        labels = labels,
-                                        pipeline = pipeline,
-                                        onDeepJump = { index, offset ->
-                                            returnTarget = index to offset
-                                        },
-                                        onOpenDatePicker = { showDatePicker = true },
-                                        modifier =
-                                            Modifier.statusBarsPadding()
-                                                .padding(
-                                                    top = 96.dp,
-                                                    bottom = rootInsets.contentBottom,
-                                                ),
-                                    )
-                                    FloatingMonth(
-                                        grid = grid,
-                                        layout = layout,
-                                        labels = labels,
-                                        modifier =
-                                            Modifier.align(Alignment.TopStart)
-                                                .statusBarsPadding()
-                                                .padding(start = 16.dp, top = 8.dp),
-                                    )
+                                if (mode == ContentMode.Grid && picker == null) {
+                                    if (!selection.active) {
+                                        PrefetchEffect(
+                                            grid,
+                                            window,
+                                            pipeline,
+                                            columns,
+                                            cellPx,
+                                            secure = surface == GridSurface.Locked,
+                                        )
+                                        FloatingMonth(
+                                            grid = grid,
+                                            layout = layout,
+                                            labels = labels,
+                                            modifier =
+                                                Modifier.align(Alignment.TopStart)
+                                                    .statusBarsPadding()
+                                                    .padding(start = 16.dp, top = 8.dp),
+                                        )
+                                    }
+                                    // While a day is held the rail is the one place the
+                                    // selection is expressed in the library's own coordinates:
+                                    // it marks the day's interval and stops being a scrubber.
+                                    val heldSpans = heldDaySpans(layout, selection)
+                                    if (!selection.active || heldSpans.isNotEmpty()) {
+                                        DateRail(
+                                            layout = layout,
+                                            grid = grid,
+                                            labels = labels,
+                                            pipeline = pipeline,
+                                            heldSpans = heldSpans,
+                                            scrubbable = !selection.active,
+                                            onDeepJump = { index, offset ->
+                                                returnTarget = index to offset
+                                            },
+                                            onOpenDatePicker = { showDatePicker = true },
+                                            modifier =
+                                                Modifier.statusBarsPadding()
+                                                    .padding(
+                                                        top = 96.dp,
+                                                        bottom = rootInsets.contentBottom,
+                                                    ),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -676,6 +918,7 @@ fun AllScreen(
         } else if (selection.active) {
             SelectionChrome(
                 selection = selection,
+                locked = surface == GridSurface.Locked,
                 // The always-available way into the selection viewer, independent of cell density.
                 // Same contract as the tile's expand affordance: the viewer keeps selection mode
                 // alive whatever happens inside it, so Back lands on a grid still selecting.
@@ -687,11 +930,33 @@ fun AllScreen(
                         }
                     } else null,
                 onShare = {
+                    val ids = selection.explicitIds()
                     scope.launch {
-                        val uris = vm.shareUris(selection.explicitIds())
-                        if (uris.isNotEmpty()) context.share(uris)
+                        if (ids.isEmpty()) return@launch
+                        shareRequest =
+                            ShareRequest(
+                                ids = ids,
+                                facts = vm.shareFacts(ids),
+                                locked = surface == GridSurface.Locked,
+                            )
                     }
                 },
+                onMoveToLocked =
+                    if (surface == GridSurface.Library) {
+                        {
+                            val ids = selection.explicitIds()
+                            selection.clear()
+                            vm.moveToLocked(ids)
+                        }
+                    } else null,
+                onMoveOut =
+                    if (surface == GridSurface.Locked) {
+                        { pendingLockedMoveOut = selection.explicitIds() }
+                    } else null,
+                onDelete =
+                    if (surface == GridSurface.Locked) {
+                        { pendingLockedDelete = selection.explicitIds() }
+                    } else null,
                 // Pin both the ids and the layout the count came from, so a catalog change behind
                 // the dialog can never widen a select-all.
                 onTrash = { pendingTrash = PendingTrash(selection.snapshot(), layout) },
@@ -726,6 +991,78 @@ fun AllScreen(
                 )
             }
         }
+
+        pendingLockedDelete?.let { ids ->
+            if (ids.isEmpty()) {
+                SideEffect { pendingLockedDelete = null }
+            } else {
+                val numbers = remember { NumberFormat.getIntegerInstance() }
+                LumaDialog(
+                    title =
+                        pluralStringResource(
+                            R.plurals.all_locked_delete_title,
+                            ids.size,
+                            numbers.format(ids.size),
+                        ),
+                    body = stringResource(R.string.all_locked_delete_body),
+                    confirmLabel = stringResource(R.string.all_locked_delete_confirm),
+                    dismissLabel = stringResource(R.string.all_cancel),
+                    icon = LumaIcons.Trash,
+                    onConfirm = {
+                        pendingLockedDelete = null
+                        vm.deleteFromLocked(ids)
+                        selection.clear()
+                    },
+                    onDismissRequest = { pendingLockedDelete = null },
+                )
+            }
+        }
+
+        pendingLockedMoveOut?.let { ids ->
+            if (ids.isEmpty()) {
+                SideEffect { pendingLockedMoveOut = null }
+            } else {
+                val numbers = remember { NumberFormat.getIntegerInstance() }
+                LumaDialog(
+                    title =
+                        pluralStringResource(
+                            R.plurals.all_locked_move_out_title,
+                            ids.size,
+                            numbers.format(ids.size),
+                        ),
+                    body = stringResource(R.string.all_locked_move_out_body),
+                    confirmLabel = stringResource(R.string.all_locked_move_out_confirm),
+                    dismissLabel = stringResource(R.string.all_cancel),
+                    icon = LumaIcons.FolderFilled,
+                    onConfirm = {
+                        pendingLockedMoveOut = null
+                        vm.moveOutOfLocked(ids)
+                        selection.clear()
+                    },
+                    onDismissRequest = { pendingLockedMoveOut = null },
+                )
+            }
+        }
+
+        shareRequest?.let { request ->
+            ShareReceiptSheet(
+                visible = true,
+                facts = request.facts,
+                locked = request.locked,
+                onConfirm = {
+                    shareRequest = null
+                    scope.launch {
+                        if (request.locked) {
+                            context.shareFiles(vm.prepareLockedShare(request.ids))
+                        } else {
+                            val uris = vm.shareUris(request.ids)
+                            if (uris.isNotEmpty()) context.share(uris)
+                        }
+                    }
+                },
+                onDismiss = { shareRequest = null },
+            )
+        }
     }
 }
 
@@ -753,6 +1090,13 @@ private fun BoxScope.PickerChrome(picker: AllPhotoPicker, selection: SelectionSt
 
 /** The exact selection and timeline snapshot the Trash dialog described when it opened. */
 private class PendingTrash(val selection: SelectionSnapshot, val layout: TimelineLayout)
+
+/** The pre-chooser receipt: what would leave, and whether it leaves Locked's protection. */
+private class ShareRequest(
+    val ids: LongArray,
+    val facts: ShareFacts,
+    val locked: Boolean,
+)
 
 private enum class ContentMode {
     Loading,
@@ -792,19 +1136,107 @@ private fun TitleBlock(
     }
 }
 
+/**
+ * The Locked header, always above the grid (a search field that scrolls away would make the
+ * in-folder search undiscoverable). Back is the door out; the count is the catalog's own.
+ */
+@Composable
+private fun LockedTopBar(
+    count: Int,
+    query: String,
+    onQuery: (String) -> Unit,
+    onExit: () -> Unit,
+) {
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LumaIconButton(
+                icon = LumaIcons.ArrowBack,
+                contentDescription = stringResource(R.string.all_cancel),
+                onClick = onExit,
+            )
+            LumaText(
+                stringResource(R.string.all_locked),
+                style = LumaTheme.typography.display,
+                modifier = Modifier.weight(1f),
+            )
+            LumaText(
+                if (count > 0)
+                    pluralStringResource(
+                        R.plurals.all_locked_count,
+                        count,
+                        numbers.format(count),
+                    )
+                else stringResource(R.string.all_locked_empty_title),
+                style = LumaTheme.typography.caption,
+                color = LumaTheme.colors.contentSecondary,
+            )
+        }
+        LumaSearchField(
+            value = query,
+            onValueChange = onQuery,
+            placeholder = stringResource(R.string.all_locked_search),
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Empty Locked is not "no photos": it teaches the one move that fills it. */
+@Composable
+private fun LockedEmpty(searching: Boolean, onExit: () -> Unit) {
+    LumaStatePanel(
+        kind = app.luma.designsystem.component.LumaStateKind.Empty,
+        title =
+            stringResource(
+                if (searching) R.string.all_locked_search_empty else R.string.all_locked_empty_title
+            ),
+        body = if (searching) null else stringResource(R.string.all_locked_empty_body),
+        material = app.luma.designsystem.component.LumaStateMaterial.None,
+        modifier = Modifier.fillMaxWidth(),
+        action =
+            if (searching) null
+            else {
+                {
+                    LumaButton(
+                        text = stringResource(R.string.all_locked_choose),
+                        onClick = onExit,
+                        style = LumaButtonStyle.Secondary,
+                    )
+                }
+            },
+    )
+}
+
+private fun android.content.Context.findActivity(): Activity? {
+    var current: android.content.Context? = this
+    while (current is android.content.ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
+}
+
 /** Selection count (its own leaf: the count changes, nothing else recomposes) and actions. */
 @Composable
 private fun BoxScope.SelectionChrome(
     selection: SelectionState,
+    locked: Boolean,
     onOpen: ((Long) -> Unit)?,
     onShare: () -> Unit,
+    onMoveToLocked: (() -> Unit)?,
+    onMoveOut: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
     onTrash: () -> Unit,
     trashEnabled: () -> Boolean,
 ) {
     val canAct = selection.count > 0
     // Exactly one explicitly selected photo: the bar offers a full-size Open next to Share and
-    // Trash. This is the path that works in every density; the tile affordance is only a bonus in
-    // cells large enough to carry a second target. Null on picker tasks (no viewer).
+    // the scope action. This is the path that works in every density; the tile affordance is only
+    // a bonus in cells large enough to carry a second target. Null on picker tasks (no viewer).
     val openId = if (canAct) onOpen?.let { selection.onlySelected() } else null
     LumaActionBar(
         modifier =
@@ -815,9 +1247,8 @@ private fun BoxScope.SelectionChrome(
                 icon = LumaIcons.FitScreen,
                 label = stringResource(R.string.all_open),
                 onClick = { onOpen(openId) },
-                // Equal shares keep three actions (Open / Share / Trash) inside a 360dp bar at
-                // font scale 2.0; labels ellipsize rather than clip, and the 64dp min height
-                // keeps every target above 48dp.
+                // Equal shares keep the bar inside a 360dp screen at font scale 2.0; labels
+                // ellipsize rather than clip, and the 64dp min height keeps every target >48dp.
                 modifier = Modifier.weight(1f),
             )
         }
@@ -828,13 +1259,41 @@ private fun BoxScope.SelectionChrome(
             enabled = canAct && !selection.allSelected,
             modifier = Modifier.weight(1f),
         )
-        LumaToolbarAction(
-            icon = LumaIcons.Trash,
-            label = stringResource(R.string.all_trash),
-            onClick = onTrash,
-            enabled = canAct && trashEnabled(),
-            modifier = Modifier.weight(1f),
-        )
+        if (locked) {
+            LumaToolbarAction(
+                icon = LumaIcons.FolderFilled,
+                label = stringResource(R.string.all_locked_move_out),
+                onClick = { onMoveOut?.invoke() },
+                enabled = canAct,
+                modifier = Modifier.weight(1f),
+            )
+            // Destructive, so it is one step behind a bar action and away from the resting thumb
+            // until the confirm names the consequence.
+            LumaToolbarAction(
+                icon = LumaIcons.Trash,
+                label = stringResource(R.string.all_locked_delete),
+                onClick = { onDelete?.invoke() },
+                enabled = canAct && !selection.allSelected,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            onMoveToLocked?.let { move ->
+                LumaToolbarAction(
+                    icon = LumaIcons.Lock,
+                    label = stringResource(R.string.all_locked_move),
+                    onClick = move,
+                    enabled = canAct && !selection.allSelected,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            LumaToolbarAction(
+                icon = LumaIcons.Trash,
+                label = stringResource(R.string.all_trash),
+                onClick = onTrash,
+                enabled = canAct && trashEnabled(),
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -842,6 +1301,20 @@ private fun BoxScope.SelectionChrome(
 private fun selectionTitle(selection: SelectionState): String {
     val count = selection.count
     val numbers = remember { NumberFormat.getIntegerInstance() }
+    if (selection.allSelected) {
+        // Inverted select-all is the whole result, not a day: name it as a scope, not a guess.
+        return stringResource(R.string.all_selected_all, numbers.format(count))
+    }
+    val days = selection.heldDayCount()
+    if (days > 0) {
+        // "24 photos · one day": the photos that are in, and the one thing they have in common.
+        // Both numbers are tabular, so the sentence does not jitter as photos are taken or dropped.
+        val photos = pluralStringResource(R.plurals.all_count, count, numbers.format(count))
+        val scope =
+            if (days == 1) stringResource(R.string.all_scope_one_day)
+            else pluralStringResource(R.plurals.all_scope_days, days, numbers.format(days))
+        return stringResource(R.string.all_scope_joiner, photos, scope)
+    }
     return pluralStringResource(R.plurals.all_selected_count, count, numbers.format(count))
 }
 
@@ -882,6 +1355,22 @@ private fun ReturnPill(
     )
 }
 
+/** Private share copies become one-shot readable FileProvider URIs. */
+private fun android.content.Context.shareFiles(paths: List<String>) {
+    val uris = paths.mapNotNull { path ->
+        runCatching {
+            androidx.core.content.FileProvider.getUriForFile(
+                    this,
+                    "$packageName.reference",
+                    java.io.File(path),
+                )
+                .toString()
+        }
+            .getOrNull()
+    }
+    if (uris.isNotEmpty()) share(uris)
+}
+
 private fun android.content.Context.share(uris: List<String>) {
     val parsed = uris.map(Uri::parse)
     val intent =
@@ -898,6 +1387,28 @@ private fun android.content.Context.share(uris: List<String>) {
         }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/**
+ * Runs the one sweep clock: [LumaDurations.SELECTION] of shared progress, which every cell of the
+ * day reads in draw. Reduced motion has no sweep at all — the day changes state and each tile keeps
+ * the short fade it always has — so nothing travels and nothing is slower.
+ */
+private fun launchSweep(scope: CoroutineScope, sweep: DaySweep, motion: LumaMotion): Job? {
+    if (motion.reduced) {
+        sweep.finish()
+        return null
+    }
+    return scope.launch {
+        animate(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = tween(LumaDurations.SELECTION, easing = LumaEasing.Standard),
+        ) { value, _ ->
+            sweep.progress = value
+        }
+        sweep.finish()
+    }
 }
 
 /** Bridges the ViewModel to the grid's scroll state (see [GridController]). */

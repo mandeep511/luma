@@ -97,6 +97,8 @@ public fun FolderDetailScreen(
     onOpenMedia: (MediaId) -> Unit,
     modifier: Modifier = Modifier,
     onOpenSources: () -> Unit = {},
+    /** One canonical batch entry: the same VaultRepository the All grid uses. */
+    onMoveToLocked: (LongArray) -> Unit = {},
     onAddPhotosHere: ((FolderId) -> Unit)? = null,
     onOpenMediaWithSort: ((MediaId, MediaSort) -> Unit)? = null,
     viewModel: FolderDetailViewModel = metroViewModel(),
@@ -105,6 +107,7 @@ public fun FolderDetailScreen(
     MediaGridScreen(
         source = GridSource.OfFolder(folderId),
         onBack = onBack,
+        onMoveToLocked = onMoveToLocked,
         onOpenMedia = { id ->
             if (onOpenMediaWithSort != null) onOpenMediaWithSort(id, viewModel.sort)
             else onOpenMedia(id)
@@ -131,6 +134,7 @@ public fun CollectionScreen(
     MediaGridScreen(
         source = GridSource.OfCollection(collectionId),
         onBack = onBack,
+        onMoveToLocked = {},
         onOpenMedia = { id ->
             if (onOpenMediaWithSort != null) onOpenMediaWithSort(id, viewModel.sort)
             else onOpenMedia(id)
@@ -149,6 +153,7 @@ private fun MediaGridScreen(
     onBack: (() -> Unit)?,
     onOpenMedia: (MediaId) -> Unit,
     onOpenSources: () -> Unit,
+    onMoveToLocked: (LongArray) -> Unit,
     onAddPhotosHere: (() -> Unit)?,
     modifier: Modifier,
     vm: FolderDetailViewModel,
@@ -316,6 +321,12 @@ private fun MediaGridScreen(
                     }
                 },
                 onOrganize = { vm.organize.open(selection.snapshot()) },
+                onMoveToLocked = {
+                    val explicit = selection.snapshot().takeUnless { it.allSelected }?.ids
+                    selection.clear()
+                    if (explicit != null) onMoveToLocked(explicit)
+                },
+
                 onRemove = {
                     vm.removeFromCollection(selection.snapshot())
                     selection.clear()
@@ -496,6 +507,7 @@ private fun SelectionActionBar(
     onShare: () -> Unit,
     onOrganize: () -> Unit,
     onRemove: () -> Unit,
+    onMoveToLocked: () -> Unit,
     onTrash: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -513,6 +525,12 @@ private fun SelectionActionBar(
             label = stringResource(R.string.folders_organize),
             onClick = onOrganize,
             enabled = canAct,
+        )
+        LumaToolbarAction(
+            icon = LumaIcons.Lock,
+            label = stringResource(R.string.folders_move_to_locked),
+            onClick = onMoveToLocked,
+            enabled = canAct && !selection.allSelected,
         )
         if (isCollection) {
             LumaToolbarAction(
