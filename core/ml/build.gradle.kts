@@ -12,6 +12,15 @@ plugins {
 // `luma.android.aidl` convention if a second module ever needs AIDL.
 android { buildFeatures { aidl = true } }
 
+// The successor tests assert WorkManager rows, not call counts: work-testing supplies
+// WorkManagerTestInitHelper, and Robolectric supplies the Context and a real WorkDatabase.
+android { testOptions { unitTests.isIncludeAndroidResources = true } }
+
+tasks.withType<Test>().configureEach {
+    // Robolectric SDK 36 reaches into FileDescriptor internals; JDK 17+ needs the package opened.
+    jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED")
+}
+
 dependencies {
     api(projects.core.mlScheduler)
     api(projects.core.model)
@@ -29,4 +38,9 @@ dependencies {
     implementation(libs.litert.npu.google.tensor)
     implementation(libs.mediapipe.tasks.vision)
     implementation(libs.onnxruntime.android)
+
+    // WorkManager on the host JVM: the drain's invariant is "a row exists", so the test needs the
+    // real enqueue path (APPEND/KEEP semantics included), not a mock.
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.work.testing)
 }

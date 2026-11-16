@@ -18,6 +18,7 @@
                 <action android:name="app.luma.debug.INDEX_STATE" />
                 <action android:name="app.luma.debug.INDEX_WORKER" />
                 <action android:name="app.luma.debug.INDEX_BACKGROUND" />
+              <action android:name="app.luma.debug.BACKGROUND" />
                 <action android:name="app.luma.debug.DOWNLOAD_PACK" />
                 <action android:name="app.luma.debug.SET_AI" />
                 <action android:name="app.luma.debug.INDEX_PLAN" />

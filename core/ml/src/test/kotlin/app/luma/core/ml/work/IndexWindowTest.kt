@@ -154,15 +154,58 @@ class IndexWindowTest {
     @Test
     fun aWindowLimitContinuesWithoutADelay() {
         assertEquals(
-            WindowPlan.Follow(0L, streak = 0),
+            WindowPlan.Follow(IndexWindowKind.Charging, 0L, streak = 0),
             planWindow(WindowEnd.Continue(1_200), IndexWindowKind.Charging, gateStreak = 3),
         )
         // A window that only ran out while the user held the phone waits like a gate.
         assertEquals(
-            WindowPlan.Follow(GATE_FIRST_DELAY_MILLIS, streak = 0),
+            WindowPlan.Follow(IndexWindowKind.Charging, GATE_FIRST_DELAY_MILLIS, streak = 0),
             planWindow(
                 WindowEnd.Continue(1_200, GATE_FIRST_DELAY_MILLIS),
                 IndexWindowKind.Charging,
+                gateStreak = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun aCapturePassHandsTheDrainToTheChargingChain() {
+        // 16 November 2026, 09:36: a `window=fresh` gate close planned a successor and the enqueue
+        // path silently refused it, because Fresh was the one kind with no successor. A capture
+        // pass cannot own the drain (it is expedited, unconstrained and REPLACEable), so it must
+        // name the chain that does.
+        assertEquals(IndexWindowKind.Charging, IndexWindowKind.Fresh.successor)
+        assertEquals(
+            WindowPlan.Follow(IndexWindowKind.Charging, GATE_FIRST_DELAY_MILLIS, streak = 1),
+            planWindow(
+                WindowEnd.Gate(WaitReason.Thermal, 65_969),
+                IndexWindowKind.Fresh,
+                gateStreak = 0,
+            ),
+        )
+        assertEquals(
+            WindowPlan.Follow(IndexWindowKind.Charging, 0L, streak = 0),
+            planWindow(WindowEnd.Continue(65_969), IndexWindowKind.Fresh, gateStreak = 0),
+        )
+        // Charging and battery chains stay on their own names: a battery window must not inherit a
+        // charging constraint or vice versa.
+        assertEquals(IndexWindowKind.Charging, IndexWindowKind.Charging.successor)
+        assertEquals(IndexWindowKind.Battery, IndexWindowKind.Battery.successor)
+    }
+
+    @Test
+    fun workFromABuildWithoutAWindowKeyIsADrainWindowNotACapture() {
+        // The row that actually stalled: enqueued at 09:21 by a build whose `schedule()` put no
+        // KEY_WINDOW in the input data, kept across the 09:27 install by KEEP, then run by the new
+        // code. Mapping null to Fresh made it the one kind that could end the drain for good.
+        assertEquals(IndexWindowKind.Charging, IndexWindowKind.of(null))
+        assertEquals(IndexWindowKind.Charging, IndexWindowKind.of("not-a-kind"))
+        assertEquals(IndexWindowKind.Fresh, IndexWindowKind.of(IndexWindowKind.Fresh.key))
+        assertEquals(
+            WindowPlan.Follow(IndexWindowKind.Charging, GATE_FIRST_DELAY_MILLIS, streak = 1),
+            planWindow(
+                WindowEnd.Gate(WaitReason.Thermal, 65_969),
+                IndexWindowKind.of(null),
                 gateStreak = 0,
             ),
         )
@@ -203,9 +246,8 @@ class IndexWindowTest {
         )
         assertEquals(IndexWindowKind.Charging, IndexWindowKind.of("charging"))
         assertEquals(IndexWindowKind.Battery, IndexWindowKind.of("battery"))
-        // Work enqueued before successor windows existed runs once and stops; it cannot guess a
-        // name.
-        assertEquals(IndexWindowKind.Fresh, IndexWindowKind.of(null))
+        // An unkeyed request is the drain's own window (see the test below), never a capture.
+        assertEquals(IndexWindowKind.Charging, IndexWindowKind.of(null))
     }
 
     @Test
@@ -220,9 +262,16 @@ class IndexWindowTest {
 
         val gate =
             WindowEnd.Gate(WaitReason.Thermal, 20_528)
-                .describe(IndexWindowKind.Charging, WindowPlan.Follow(120_000, 1), 295_876)
+                .describe(
+                    IndexWindowKind.Charging,
+                    WindowPlan.Follow(IndexWindowKind.Charging, 120_000, 1),
+                    295_876,
+                )
         assertTrue(gate, gate.contains("decision=gate reason=Thermal"))
         assertTrue(gate, gate.contains("source=durable-ledger"))
-        assertTrue(gate, gate.contains("next=successor delayMs=120000 streak=1 attempt=0"))
+        assertTrue(
+            gate,
+            gate.contains("next=successor target=charging delayMs=120000 streak=1 attempt=0"),
+        )
     }
 }

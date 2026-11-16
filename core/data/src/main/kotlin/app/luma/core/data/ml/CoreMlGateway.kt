@@ -142,6 +142,11 @@ open class CoreMlGateway(
                             ml.state.value.firstIndexDone,
                             policy,
                         )
+                    } else {
+                        // Consent off cancels the drain *and* its watchdog: a delayed successor or
+                        // a periodic re-arm would otherwise keep waking `:ml` for work the user
+                        // switched off.
+                        app.luma.core.ml.work.IndexScheduler.stop(context)
                     }
                     runCatching { control.setIndexPolicy(policy) }
                     if (policy.understandingEnabled) {

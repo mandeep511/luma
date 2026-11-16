@@ -313,6 +313,98 @@ Tests: `IndexWindowTest` (completion claims, sample spacing, gates, plans, the e
 rows blocked on a missing model publish `WaitReason.Model`) in `:core:ml-scheduler`. Device
 verification is still owed: two ledger row samples across a window close.
 
+### The successor was logged but never enqueued (16 November 2026, 09:36, Pixel 9)
+
+The fix above corrected the *decision* and not the *scheduling*. At 09:36:35 a window closed with
+
+```
+bulk window end window=fresh elapsedMs=479873 remaining=65969 source=durable-ledger
+  decision=gate reason=Thermal confidence=measured next=successor delayMs=120000 streak=1 attempt=0
+```
+
+and then nothing ran for 8+ minutes while the thermal forecast fell from 0.81 to 0.77 (gate open).
+`no_backup/androidx.work.workdb` held exactly one `WorkSpec`, state 2 (`SUCCEEDED`),
+`run_attempt_count=16`, named `luma-index-charging`. The database wins.
+
+**Mechanism.** `IndexScheduler.follow()` began `if (window == IndexWindowKind.Fresh) return`. The
+close line is emitted from `WindowEnd.describe()` *before* that branch, so it printed the plan's
+promise (`next=successor`) while the enqueue path returned without calling WorkManager at all: no
+insert, no dependency row, no `Operation`, nothing to prune. The worker then returned
+`Result.success()`, so the unique chain ended `SUCCEEDED` with 65,969 rows queued. It was not
+ordering, not a cancelled scope, not `KEEP`/`REPLACE`, not retention, and not a `:ml` gate — the
+call was skipped.
+
+`window=fresh` was not a capture pass. The row had been enqueued at **09:21:05** by the build
+before the fix, whose `schedule()` put no `KEY_WINDOW` in the input data; the fixed build was
+installed at **09:27:02**, its `schedule()` ran with `KEEP`, found that row `ENQUEUED` and kept it,
+and at 09:27:17 the new code ran it. `IndexWindowKind.of(null)` mapped "no key" to `Fresh` — the one
+kind with no successor — so **the migration itself guaranteed the stall**: every work item that
+predates `KEY_WINDOW` was a window that could end the drain for good.
+
+**Fix.** The successor is a property of the close, not of the kind. `IndexWindowKind.successor`
+maps `Charging → Charging`, `Battery → Battery`, `Fresh → Charging` (a capture pass is expedited,
+unconstrained and `REPLACE`able, so it must not own the drain), and `of(null)` is `Charging`, not
+`Fresh`. `WindowPlan.Follow` now names its `target` chain. `IndexScheduler.close()` is the single
+close seam: it enqueues with `APPEND`, **awaits the `Operation`** (the database commit, not the
+call), then reads the row back by id and returns `Successor(id, window, state)`. The worker logs
+`bulk window successor window=… name=… id=… state=ENQUEUED delayMs=… streak=…`, so logcat and the
+work database can be reconciled. If the row is not `ENQUEUED`/`BLOCKED`/`RUNNING` — the commit
+failed, or the leaf was cancelled/failed, which makes `APPEND` produce a cancelled successor — the
+worker returns `Result.retry()` instead of success, so *this* work stays `ENQUEUED`. That is the
+invariant: a gate or continue close leaves one runnable successor, or the current work stays
+scheduled.
+
+**Watchdog.** `IndexWatchdogWorker` (periodic, 15 min, charging, `KEEP`) is the backstop for the
+fourth stall. It binds `:ml` (starts the process, loads no model), reads one published
+`RuntimeState` (whose `bulkRemaining` is the durable ledger count) and arms a window only when all
+of: app not visible, consent on, not paused, `pending > 0`, and no window row in
+`ENQUEUED`/`RUNNING`/`BLOCKED` across every chain. It arms exactly what `schedule()` would — the
+charging chain always, the battery chain only when the policy allows — so it never invents a
+window. `KEEP` plus that pre-check makes two triggers yield one window. It emits one line per run
+(`index watchdog decision=enqueue reason=pending pending=22696 scheduled=0 armed=…`), and
+`IndexScheduler.stop()` cancels it with the chains when consent goes off. It does not second-guess
+thermal: a gated window is cheap and appends its own successor.
+
+**Second finding, same file.** The battery request has required device idle since it was
+introduced, and `OneTimeWorkRequest.Builder` throws `IllegalArgumentException: Cannot set backoff
+criteria on an idle mode job`. Building the battery window with `setBackoffCriteria` therefore threw
+*before any enqueue*: the battery chain was never created, and the throw escaped `schedule()` inside
+the gateway's policy collector. The battery chain now keeps WorkManager's default backoff (it only
+reaches it on a dead binder). This affects "Only while charging" turned off; it is not the cause of
+the 09:36 stall, which ran the charging chain.
+
+**Tests** (`:core:ml`, `work-testing` + Robolectric): `IndexSuccessorTest` asserts rows after a gate
+close, a continue close, a capture-pass gate (successor on `luma-index-charging`, none on
+`luma-index-fresh`), an unkeyed legacy row, completion/stop (none), a dead binder (no row),
+`APPEND` onto a finished chain, and a cancelled chain (reported not committed);
+`IndexSuccessorInWorkerTest` commits from inside a running worker and asserts the successor survives
+its parent's success (threaded executor, because a synchronous one would measure the harness);
+`IndexWatchdogTest` covers pending-with-nothing-scheduled, a second trigger, an existing window,
+every refusing gate, the battery-chain policy, the log line, and consent-off cancellation.
+
+**Device verification (pending — the phone was taken at 09:55 on 16 November 2026):**
+
+1. Install `fix/drain-successor` and arm a keyed window:
+   `adb shell am broadcast -n app.luma.gallery.debug/.DebugIndexReceiver -a app.luma.debug.BACKGROUND`
+   (the debug receiver now arms through `IndexScheduler.indexFreshCapture`, so the row carries
+   `KEY_WINDOW=fresh`; the old unkeyed request is gone).
+2. Let it run until it closes on a gate (or `MAX_RUN_MS`), then pull the database:
+   `adb exec-out run-as app.luma.gallery.debug cat no_backup/androidx.work.workdb > workdb`
+   (`-wal`/`-shm` too) and query `WorkSpec`, `WorkName`, `Dependency`. Expect **two** rows for the
+   target chain (or the same row `ENQUEUED` again) with state `0`/`1`/`4`, plus
+   `bulk window successor … id=<that row>` in logcat.
+3. Wait for the next `bulk loop start embed.image`; the gap from the close line must be **2–5
+   minutes** (`delayMs=120000/240000/300000`), not 45.
+4. Sample `databases/luma-ml.db` twice, ≥3 min apart:
+   `select state, count(*) from ml_work_item where node='embed.image' group by state;` — `state=0`
+   must fall.
+5. Leave the device draining and record battery/thermal (`dumpsys battery`,
+   `dumpsys thermalservice`) at both samples.
+
+**Open, not fixed here.** This install re-seeded ~2.8k already-embedded assets as queued while
+2,825 vectors remained. The progress display's lie about that is `fix/progress-truth` (cumulative
+vectors); the wasted re-embedding belongs to the ledger seeding logic.
+
 ### Android froze the `:ml` process (11 November 2026, Pixel 9)
 
 Two system behaviours explain the remaining stalls, and neither is an inference bug:
