@@ -2,7 +2,6 @@ package app.luma.core.data.vault
 
 import android.content.Context
 import android.util.Log
-import androidx.room3.withWriteTransaction
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.LumaError
@@ -14,6 +13,7 @@ import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.util.Clock
 import app.luma.core.data.util.UndoRegistry
 import app.luma.core.database.LumaDatabase
+import app.luma.core.database.criticalWrite
 import app.luma.core.database.dao.VaultDao
 import app.luma.core.database.model.MediaEntity
 import app.luma.core.database.model.VaultEntryEntity
@@ -144,7 +144,7 @@ class CatalogVaultRepository(
                 folderId = media.folderId,
                 lockedAtMillis = clock.now(),
             )
-        db.withWriteTransaction { vault.insert(row) }
+        db.criticalWrite { vault.insert(row) }
         val final = File(dir, row.fileName)
         val temp = File(dir, ".${row.fileName}.part")
         val copied = gateway.copyToPrivate(media.uri, temp)
@@ -159,7 +159,7 @@ class CatalogVaultRepository(
             return MoveStep.Failed(LumaError.Io("could not store the photo"))
         }
         // Commit point: the row leaves the library and enters Locked in one transaction.
-        db.withWriteTransaction {
+        db.criticalWrite {
             dao.setHiddenBit(listOf(media.id), MediaEntity.HIDDEN_LOCKED)
             vault.update(row.copy(state = VaultEntryEntity.READY))
         }
@@ -230,7 +230,7 @@ class CatalogVaultRepository(
                 for (id in ids) {
                     val entry = vault.entry(id.value) ?: continue
                     try {
-                        db.withWriteTransaction {
+                        db.criticalWrite {
                             vault.delete(id.value)
                             dao.deleteByIds(listOf(id.value))
                         }
@@ -337,7 +337,7 @@ class CatalogVaultRepository(
                 is Outcome.Failure -> return Outcome.Failure(restored.error)
             }
         val media = dao.byId(mediaId)
-        db.withWriteTransaction {
+        db.criticalWrite {
             if (media != null) {
                 // A re-scanned source can already have its own catalog row. Merge it into the
                 // vaulted identity before the source key changes, so exactly one row remains.
@@ -377,7 +377,7 @@ class CatalogVaultRepository(
 
     /** Returns the photo to the library: the only state after a failed commit/delete. */
     private suspend fun rollback(mediaId: Long, file: File) {
-        db.withWriteTransaction {
+        db.criticalWrite {
             dao.clearHiddenBit(listOf(mediaId), MediaEntity.HIDDEN_LOCKED)
             vault.delete(mediaId)
         }

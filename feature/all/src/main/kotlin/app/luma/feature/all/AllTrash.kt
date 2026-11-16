@@ -113,6 +113,12 @@ internal sealed interface AllMessage {
 
     data object VideosNotMoved : AllMessage
 
+    /**
+     * A vault move failed and changed nothing. [LumaError.NoSpace] earns its own line because the
+     * photo stays put for a reason the owner can act on (space), not because of a bug.
+     */
+    data class MoveFailed(val error: LumaError) : AllMessage
+
     data class Failed(val error: LumaError) : AllMessage
 }
 
@@ -157,6 +163,14 @@ internal fun AllMessage.render(res: Resources): RenderedMessage =
             RenderedMessage(res.plural(R.plurals.all_locked_msg_deleted, count), null)
         AllMessage.VideosNotMoved ->
             RenderedMessage(res.getString(R.string.all_locked_video_skipped), null)
+        is AllMessage.MoveFailed ->
+            RenderedMessage(
+                res.getString(
+                    if (error == LumaError.NoSpace) R.string.all_locked_move_no_space
+                    else R.string.all_locked_move_failed
+                ),
+                null,
+            )
         is AllMessage.Failed ->
             RenderedMessage(res.getString(error.messageRes()), null, LumaSnackbarTone.Error)
     }

@@ -198,6 +198,11 @@ object DatabaseProviders {
         LumaDatabase.configure(Room.databaseBuilder<LumaDatabase>(context, "luma-catalog.db"))
             .setQueryCoroutineContext(ioDispatcher)
             .build()
+            .also {
+                // Best effort here; the pool is usually created on first use, and every critical
+                // write retries the switch until it lands. See CatalogWrites.
+                CatalogWrites.makeTimeoutsVisible(it)
+            }
 
     @Provides fun provideMediaDao(db: LumaDatabase): MediaDao = db.mediaDao()
 

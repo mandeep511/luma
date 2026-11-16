@@ -506,17 +506,30 @@ fun LumaNavDisplay(
             { ids ->
                 requestVaultMove {
                     scope.launch {
-                        when (val attempt = vaultRepo.moveIn(ids.map(::MediaId))) {
-                            is app.luma.core.data.api.WriteAttempt.NeedsConsent -> {
-                                vaultTicket = attempt.ticket
-                                vaultConsentLauncher.launch(
-                                    androidx.activity.result.IntentSenderRequest.Builder(
-                                            attempt.intentSender
-                                        )
-                                        .build()
-                                )
+                        try {
+                            when (val attempt = vaultRepo.moveIn(ids.map(::MediaId))) {
+                                is app.luma.core.data.api.WriteAttempt.NeedsConsent -> {
+                                    vaultTicket = attempt.ticket
+                                    vaultConsentLauncher.launch(
+                                        androidx.activity.result.IntentSenderRequest.Builder(
+                                                attempt.intentSender
+                                            )
+                                            .build()
+                                    )
+                                }
+                                else -> Unit
                             }
-                            else -> Unit
+                        } catch (c: kotlinx.coroutines.CancellationException) {
+                            throw c
+                        } catch (t: Throwable) {
+                            // The Folders surface owns the photo's own snackbar; this path must at
+                            // least never die silently with the coroutine. All and Locked report
+                            // the same failure with their calm line.
+                            android.util.Log.w(
+                                "LumaVault",
+                                "move to Locked failed; the photo was left in the library",
+                                t,
+                            )
                         }
                     }
                 }

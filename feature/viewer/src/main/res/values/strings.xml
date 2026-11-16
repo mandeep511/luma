@@ -118,4 +118,5 @@
     <string name="viewer_notice_needs_model">The search model isn\'t ready on this phone. Set it up in AI &amp; search.</string>
     <string name="viewer_open_ai_settings">Open AI settings</string>
     <string name="viewer_notice_failed">Couldn\'t do that. Nothing was changed.</string>
+    <string name="viewer_notice_move_failed">Couldn\'t move this photo.</string>
 </resources>

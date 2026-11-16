@@ -75,6 +75,9 @@ enum class NoticeKind {
 
     /** The source needs Android's delete dialog, which only the grid host can launch. */
     VaultNeedsConsent,
+
+    /** A move in or out changed nothing: one calm line, the photo stays where it was. */
+    VaultMoveFailed,
 }
 
 /** Which repository an undo goes back to. */

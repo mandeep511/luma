@@ -148,6 +148,8 @@
         <item quantity="other">Deleted %s photos from Locked</item>
     </plurals>
     <string name="all_locked_video_skipped">Videos can\'t be moved to Locked yet.</string>
+    <string name="all_locked_move_failed">Couldn\'t move this photo.</string>
+    <string name="all_locked_move_no_space">Not enough space to move this photo.</string>
     <plurals name="all_locked_delete_title">
         <item quantity="one">Delete %s photo from Locked?</item>
         <item quantity="other">Delete %s photos from Locked?</item>
