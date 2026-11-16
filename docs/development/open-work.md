@@ -1,22 +1,25 @@
-# Open work — branches and unmerged features
+# Open work - branches and unmerged features
 
 A living index of work that exists but is **not on `main`**. One row per branch, with what it does,
 what is verified, and what is not. When a branch merges, delete its row and let the commit carry the
-detail — this file is a queue, not a history.
+detail - this file is a queue, not a history.
 
-Last updated: 2026-11-16, after the overnight wave.
+Last updated: 2026-11-16, after the seven-branch integration into `wave/2026-11-16`.
 
 ---
 
-## The one branch to try
+## The branch to install
 
-| Branch | Tip | Contains |
-|---|---|---|
-| **`wave/2026-11-16`** | `c365e25` | The integrated wave: Locked Folder, text copy, the day pivot, and the cutout affordance (glow **off**). DB **v10**, wire **v10**. Builds green: 1,283 tests, 0 failures. |
+| Branch | Contains |
+|---|---|
+| **`wave/2026-11-16`** | The integrated wave: Locked Folder, text copy, the day pivot, the cutout affordance (glow **off**) and the seven overnight fixes merged below. DB **v10**, wire **v10**. Gradle gate green: 1,500 tests, 0 failures, 2 `@Ignore`d. |
 
-`main` (`6a1ed80`) holds the drain-completion fix only. The wave is the branch to install and judge.
+Merged into the wave, in order: `fix/vault-door` (`c3f887c`), `feature/cutout-delight` (`bb5509e`),
+`fix/locked-entry` (`492cfaf`), `fix/progress-truth` (`f4db285`), `fix/ground-truth` (`7c1a79f`),
+`fix/drain-successor` (`9f6d42b`), `fix/reseed-skip` (`feecd8b`). `main` (`6a1ed80`) still holds the
+drain-completion fix only; the wave is what to install and judge.
 
-**The install is one-way.** The phone was on DB v8; the wave runs `8→10`. After installing, an older
+**The install is one-way.** The phone was on DB v8; the wave runs `8 → 10`. After installing, an older
 build cannot open the database.
 
 ---
@@ -25,56 +28,83 @@ build cannot open the database.
 
 | Feature | Source branch | Verified | Not verified |
 |---|---|---|---|
-| **Locked Folder** — private surface, own door, full grid parity | `feature/locked-folder` `16dad1d` | DB v9 `vault_entries`, move in/out, crash recovery, secure thumbnails, `VaultTest`, `VaultAuthStateTest`, `ThumbnailPipelineTest`, migration chain | Biometric/credential unlock, real SAF move, FLAG_SECURE recents, ON_STOP race, TalkBack |
-| **Text copy** — long-press a word, widen to line/paragraph | `feature/text-copy` `c9875f7` | CTC word boxes, threshold 0.40, clipboard provenance, gesture map, unit tests | Real-photo word accuracy, haptics, TalkBack order, Devanagari-only photos |
-| **Day pivot** — the date header as a batch unit in selection | `feature/batch-day` `8772347` | Scope model, 160 ms draw-only sweep, copy strings, `DayPivotTest` + `AllScreenTest` | Sweep feel, haptics, rail legibility, font scale 2.0 / RTL, a day of thousands |
-| **Cutout affordance** — glow hint for long-press cutout | `feature/cutout-affordance` `c4f6417` | ormbg swap, alpha gate, audit, hint state machine, caches, `cutout_hint` v10 | Everything device-side; glow is **default off** behind `Labs › Cutout hint glow` |
+| **Locked Folder** - private surface, own door, full grid parity | `feature/locked-folder` `16dad1d` | DB v9 `vault_entries`, move in/out, crash recovery, secure thumbnails, `VaultTest`, `VaultAuthStateTest`, `ThumbnailPipelineTest`, migration chain | Biometric unlock, real SAF move, FLAG_SECURE recents, ON_STOP race, TalkBack |
+| **Text copy** - long-press a word, widen to line/paragraph | `feature/text-copy` `c9875f7` | CTC word boxes, threshold 0.40, clipboard provenance, gesture map, unit tests | Real-photo word accuracy, haptics, TalkBack order, Devanagari-only photos |
+| **Day pivot** - the date header as a batch unit in selection | `feature/batch-day` `8772347` | Scope model, 160 ms draw-only sweep, copy strings, `DayPivotTest` + `AllScreenTest` | Sweep feel, haptics, rail legibility, font scale 2.0 / RTL, a day of thousands |
+| **Cutout affordance** - glow hint for long-press cutout | `feature/cutout-affordance` `c4f6417` | ormbg swap, alpha gate, audit, hint state machine, caches, `cutout_hint` v10 | Everything device-side; glow is **default off** behind `Labs > Cutout hint glow` |
+| **Locked door** - total door, photo recovery, first-use setup | `fix/vault-door` `c3f887c` | Prompt configuration table (a credential prompt never carries a negative button), every platform error mapped, `NoScreenLock` named, `restoreAll`, setup gate and illustration, `core:vault` prompt/state tests, `VaultTest` restore cases | The owner's photo restore, a biometric (not credential) prompt on hardware, delete consent for foreign items |
+| **Cutout delight** - reveal, gate pre-check, calm refusals, Copy photo/sticker | `feature/cutout-delight` `bb5509e` | Controller/gate/hint unit tests, anchor and overlay tests, Copy photo clip test | Real mask quality, reveal feel, a warm/low-battery refusal on a physical phone |
+| **Sheet scroll and entry order** | `fix/locked-entry` `492cfaf` | `LumaBottomSheetScrollTest`, `ViewOptionsSheetTest` (font scale 2.0, 320dp, debug tools, group order, zero count) | Real-device feel |
+| **One progress number** | `fix/progress-truth` `f4db285` | `IndexProgressTest`, `IndexNoticeTest`, `IndexingConsentStatusTest`; notification copy is `N of M searchable` | A notification captured on a device with the drain actually running |
+| **Storage and counts truth** | `fix/ground-truth` `7c1a79f` | One `DeviceStorage` fact, committed coverage in the Sources row, density is one owner (3/4/5/7), trash retention from `library.trash_days`, nullable "Checking..." states, `FlashStateTest`, `GridDensityTest` | A real phone's trash expiry and storage number |
+| **Drain successor** | `fix/drain-successor` `9f6d42b` | The successor commit is awaited and read back; 15-minute watchdog; `IndexSuccessorTest`, `IndexSuccessorInWorkerTest`, `IndexWatchdogTest` | A watched 30-minute background drain |
+| **Ledger reseed** | `fix/reseed-skip` `feecd8b` | `versionOf` at both stale-key call sites, `adoptResults`, result-aware `reseedRoots`, `LedgerReseedTest` 9/0, `RoomLedgerStaleKeyTest` 2/0 | The same evidence on a physical device after a real relaunch |
 
 ### Three deliberate gaps to decide on
 
 1. **Locked Folder is not encrypted at rest.** App-sandboxed and excluded from backup, not encrypted.
    The spec's encrypted space is open.
 2. **Videos are not admitted** to Locked.
-3. **Search inside Locked is filename-only** — no OCR, no vectors, by design.
+3. **Search inside Locked is filename-only** - no OCR, no vectors, by design.
 
 ---
 
-## Open fixes (not in the wave)
+## This pass's device evidence (emulator, API 36)
 
-| Branch | Tip | State |
-|---|---|---|
-| `fix/drain-successor` | `6a1ed80` + work in progress | **In flight.** The drain still stops: the window close logs `next=successor delayMs=120000` but **no successor is enqueued** — `WorkSpec` shows one row, `state=2 (SUCCEEDED)`. Fixing the enqueue, adding a 15-minute watchdog, and adding `work-testing` tests. Device verification pending. |
-| `fix/progress-truth` | `6a1ed80` + work in progress | **In flight.** The notification said `240 of 23562 first pass` while the UI said `2825 of 23560`. Replacing pass-relative counts with **cumulative vectors** (`embedded / total`, plus `processing`), one model for every surface, and copy grounded in settings and live state. |
+The owner's Pixel 9 was **not attached** for this run. The device available was the API 36 AVD
+(`sdk_gphone64_x86_64`, 1080×2400, 420 dpi). Everything below was measured there; nothing below is a
+substitute for the owner's photo or for a Tensor G4 run.
 
-### The two root causes behind those numbers
-
-- **The successor is lost at close.** The decision is honest (`source=durable-ledger`, `decision=gate`),
-  but the enqueue does not survive the worker returning. Until this is fixed the corpus still stops
-  silently — the original complaint.
-- **The ledger re-seeds already-embedded assets.** After an install, ~2.8k photos with vectors were
-  queued again. The progress change stops the *display* from lying about it; the **wasted re-embedding
-  is still open** and belongs with the seeding logic.
+- Install: `adb install -r` (no uninstall, no `pm clear`). `lastUpdateTime=2026-11-16 14:03:23`,
+  on-device APK SHA-256 `f32e9b470cb497594cb5470a5d31fa36439d4ce73291a4cf4767fdfee220b7af`
+  (matches the host APK).
+- Cold launch: no FATAL; catalog `user_version = 10`, 60 tables, `vault_entries` present, no migration
+  error on a fresh database.
+- Door: View options → **Locked opens**. With no screen lock it shows "Locked needs a screen lock" and
+  "Open security settings"; with a PIN it shows "Unlock with your screen lock", the credential prompt
+  opens (no `IllegalArgumentException`), and the PIN lands on the empty Locked surface. No FATAL.
+- First use: Move to Locked on a photo opens the setup explainer ("Hidden from your library, search
+  and other apps' pickers", "Not encrypted at rest"), then "Where it lives", then "How should Locked
+  open?" with **only** "Screen lock only" and "No fingerprint or face is enrolled on this device."
+  Cancelling keeps the photo in All.
+- Density: View options reads Locked → Recently deleted → hairline → 3/4/5/7 → Sort → explainer →
+  More → debug.
+- Restore: `VAULT_RESTORE done: restored=1 discarded=0 failed=0`; `vault_entries` empty; the catalog
+  row's `hidden` is 0; the photo is back in All. **But** with a source the app did not own: MediaStore
+  keeps the original row **and** the restored copy, named `... (1).png`, and the restored row's
+  `datetaken` is `NULL`, so the catalog re-dates it to the restore time (the All header showed
+  "16 Nov 2026" instead of the source's "9 Oct 2026"). The `DATE_TAKEN` fix did **not** preserve the
+  day on this emulator. A foreign item also needs the platform delete consent to avoid the duplicate;
+  that path was not exercised.
+- Cutout: long-press on a photo showed no spinner, no error, one calm line - "The phone is warm. Let
+  it cool for a minute - the subject will still be here." (The AVD reports skin ≈30 °C, so "warm" is
+  the emulator's own threshold, not a hot phone.) The model packs are not installed, so a real reveal
+  was not possible.
+- Search: "sample" answered from filenames (3 photos). The Coverage sheet reads Visual "0 of 3 photos
+  searchable", Text "0 of 3 photos checked for text", People "0 of 3 photos checked for faces".
+  Semantic results (and their footer) need the embedding pack and consent, which this install does
+  not have.
+- Notification: none. Photo understanding is off, so no drain ran; the fresh install also has
+  `POST_NOTIFICATIONS` at `importance=NONE`. The string table is `N of M searchable` (unit-tested),
+  but no device capture exists.
+- Idle: charging, level 100 %, 25 °C battery / 30.1 °C skin, `Thermal Status: 0`.
 
 ---
 
-## Research branches (docs only, no code)
+## Open, in order
 
-| Branch | Tip | Contains |
-|---|---|---|
-| `explore/ui-ux` | `e1cecae` | `docs/research/competitive/gallery-patterns-2026-11-16.md` — decompiled Gallery 1.9.4 and Photos 8.0.0 strings, three patterns to steal, second-maximum refusals, three signature moments, 8–12 ranked proposals |
-| `acceleration-audit` | `959b33d` | Retrieval-agreement harness, embedding-space forensics, labelled-relevance harness, acceleration reports and patches |
-
-Also on `main`: the research series at `docs/research/embedding-acceleration/` (state → config →
-measurements → failures → design → reproduce), the model surveys at `docs/research/models/`
-(segmentation, OCR), the cutout spec at `docs/research/cutout-affordance-2026-11-16.md`, and the two
-skills — `.agents/skills/taste` (v2.0) and `.agents/skills/model-discovery`.
-
----
-
-## Merged and retained as provenance
-
-`gpu-index` `6c4a209` · `cpu-perf` `3b612d3` · `query-warm` `597892d` · `grid-parity` `f72174b` ·
-`memories-integration` `5f5c63c` · `search-embeddings` `4dfb089` · `fix/drain-completion` `0a7916f`.
+1. **The owner's photo.** It is still in the vault on the detached Pixel 9 (media id `23574`,
+   `IMG-20261116-WA0001.jpg`, 16 Nov 2026 02:12:56 IST). Run the restore there when the phone is
+   attached and prove: the summary line, empty `vault_entries`, one MediaStore row, `hidden = 0`, the
+   photo under 16 Nov 2026.
+2. **Restore day preservation.** Measured failing above: `DATE_TAKEN` is `NULL` after restore and the
+   catalog takes the restore time. Until fixed, a restore moves a photo to today. The owner's photo
+   happens to be from today, so its All header will look right for the wrong reason.
+3. **Foreign-item source delete.** A move from a folder Gallery does not own left the original in
+   MediaStore and produced a `... (1)` duplicate on restore. The consent path needs a device test and,
+   if it is not shown by the viewer/setup continuation, a fix.
+4. The 30-minute background drain on a physical phone, and the full 23k index.
+5. Locked encryption, videos and Locked search are still the three deliberate gaps above.
 
 ---
 
@@ -90,8 +120,8 @@ scanned" while the catalog already holds vectors and faces. Settings AI copy and
 notification read the same status, so this is one contract change, not three UI fixes.
 
 **Field.**
-- `RuntimeSnapshot.connected: Boolean` — the producer fact; `UnavailableMlGateway` emits `false`.
-- `IndexingStatus.runtimeConnected: Boolean?` — `null` means "no current answer from `:ml`"
+- `RuntimeSnapshot.connected: Boolean` - the producer fact; `UnavailableMlGateway` emits `false`.
+- `IndexingStatus.runtimeConnected: Boolean?` - `null` means "no current answer from `:ml`"
   (startup, restart, process death); `true`/`false` otherwise. Null is never treated as
   `IndexingPhase.Idle` and never as a wait reason.
 
@@ -117,8 +147,8 @@ are unchanged.
 
 ## Next actions, in order
 
-1. Install `wave/2026-11-16` and judge the four features. Keep/cut each.
-2. Land `fix/drain-successor` — the corpus must not stop unattended.
-3. Land `fix/progress-truth` — one number, everywhere, grounded in state.
-4. Fix the ledger re-seed so already-embedded photos are not queued again.
-5. Decide the Locked Folder encryption question before calling it private.
+1. Attach the Pixel 9 and run the owner's restore; fix the two restore defects it exposes.
+2. Watch a 30-minute background drain on that phone; confirm the successor row exists after the
+   close and that the ledger does not re-seed complete photos on the next launch.
+3. Decide the Locked Folder encryption question before calling it private.
+4. Land the runtime-connectivity contract above.

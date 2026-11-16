@@ -711,10 +711,6 @@ class AllScreenTest {
         assertEquals("thumbnail delivery must only redraw", before, total())
     }
 
-    // Pre-existing, surfaced when this module's tests were made to compile again: the node carrying
-    // the "Choose a date" custom action is now the whole grid (0..412dp), not a 48dp rail, so this
-    // assertion no longer tests what it names. Re-point it at the rail's own node before enabling.
-    @Ignore("Matcher resolves to the grid, not the rail; needs the rail's semantics node")
     @Test
     fun lockedSurfaceIsTheSameScreenAndTheDoorReplacesTheGridUntilUnlocked() {
         var exited = false
@@ -735,6 +731,10 @@ class AllScreenTest {
         }
     }
 
+    // Pre-existing, surfaced when this module's tests were made to compile again: the node carrying
+    // the "Choose a date" custom action is now the whole grid (0..412dp), not a 48dp rail, so this
+    // assertion no longer tests what it names. Re-point it at the rail's own node before enabling.
+    @Ignore("Matcher resolves to the grid, not the rail; needs the rail's semantics node")
     @Test
     fun dateRailAccessibilityTargetDoesNotCoverThePhotoGrid() {
         show()

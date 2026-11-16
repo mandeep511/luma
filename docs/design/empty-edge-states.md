@@ -171,7 +171,7 @@ The prototype covers the 26 required states. These rows are specified here only:
 | `move_interrupted` | Process died mid-move | Sources › Recent file activity row and a one-time snackbar | **Move to Goa stopped after 3 of 8** / The 3 moved photos are in Goa. The other 5 haven't changed. | **Finish moving 5** / Details | Snackbar + row | `error.recovered[move × resume]` |
 | `source_changed` | Viewed item moved or removed by another app | Viewer · cached photo at 50% · note card | **This photo was moved or removed by another app** / Gallery didn't change it. If it was moved, it will appear in its new folder. | **Next photo** / Recent file activity | The cached photo | `sync.items[deleted]` |
 | `filters_empty` | Active view options or lenses hide everything | Current surface · Panel (Ink) | **Nothing matches these filters** / Videos only · SD card hides all 12,584 photos. | **Clear filters** / Edit filters | Ink | — |
-| `thermal_paused` | Thermal governor pauses analysis (mock 18) | Sources › Photo understanding (existing) and the search status line | Paused to keep your phone cool · **4,200 of 8,240** accessible photos | **Resume when ready** (low priority) / — | Line | `ml.thermal_ms` |
+| `thermal_paused` | Thermal governor pauses analysis (mock 18) | Sources › Photo understanding (existing) and the search status line | Paused to keep your phone cool · **4,200 of 8,240** photos searchable | **Resume when ready** (low priority) / — | Line | `ml.thermal_ms` |
 
 ### Search reformulation rules (`search_no_results`)
 

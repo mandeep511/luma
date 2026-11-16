@@ -444,8 +444,8 @@ class SourcesScreenTest {
             )
         )
         show()
-        rule.onNodeWithText("4,200 of 8,240 accessible photos").assertIsDisplayed()
-        rule.onAllNodesWithText("0 of 8,240 accessible photos").assertCountEquals(0)
+        rule.onNodeWithText("4,200 of 8,240 photos searchable").assertIsDisplayed()
+        rule.onAllNodesWithText("0 of 8,240 photos searchable").assertCountEquals(0)
     }
 
     /** Both storage surfaces read one measurement, labelled with what it is. */
