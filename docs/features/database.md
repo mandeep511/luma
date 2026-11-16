@@ -67,6 +67,20 @@ media INSERT/UPDATE/DELETE + favorites ─▶ memory_buckets (per kind/day count
 - Triggers must stay O(log n) per row: index probes only, no aggregates over `media` (the cover
   probe reads the first row of an index range).
 
+### The writer floor (`CatalogWrites`)
+One writer connection serves every write. Two rules keep a starved writer from becoming a silent
+stall (the 16 November 2026 incident: no catalog write landed for over half an hour and the vault
+move never inserted its row):
+
+- **Contention throws.** Room 3.0.3 defaults to `onTimeout = PRINT_AND_RETRY`, so an acquire
+  timeout printed a stack trace and retried forever. `CatalogWrites.makeTimeoutsVisible` switches
+  the pool to throw at open (Room exposes no builder option; the switch is best-effort and logged if
+  a future version moves the internals). A contended write now fails, and the surface reports it.
+- **A started transaction finishes.** `LumaDatabase.criticalWrite` wraps a DB-only transaction in
+  `NonCancellable`, so a caller's deadline or screen cancellation cannot abandon it half-acquired.
+  Use it for short, committed transitions (vault moves, the vector index's sequence watermark) —
+  never for a body that copies bytes, calls MediaStore or awaits a flow.
+
 ## 6. How to extend
 - **Add a column/table:** edit or add the entity, add it to `@Database(entities)` → bump
   `version` → add `MIGRATION_n_n+1` to `Migrations.ALL`, mirroring Room's DDL (`Migrations.table/index`

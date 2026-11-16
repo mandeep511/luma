@@ -235,7 +235,7 @@ class ViewerViewModel(
 
     /** Move the settled photo between the library and Locked from the viewer's own More sheet. */
     fun moveToLocked(id: MediaId) {
-        command {
+        vaultCommand {
             when (val attempt = vault.moveIn(listOf(id))) {
                 is app.luma.core.data.api.WriteAttempt.Completed -> {
                     attempt.value.undo?.let { token ->
@@ -245,16 +245,16 @@ class ViewerViewModel(
                 is app.luma.core.data.api.WriteAttempt.NeedsConsent ->
                     notify(ViewerNotice(NoticeKind.VaultNeedsConsent))
                 is app.luma.core.data.api.WriteAttempt.Failed ->
-                    notify(ViewerNotice(NoticeKind.Failed))
+                    notify(ViewerNotice(NoticeKind.VaultMoveFailed))
             }
         }
     }
 
     fun moveOutOfLocked(id: MediaId) {
-        command {
+        vaultCommand {
             when (vault.moveOut(listOf(id))) {
                 is Outcome.Success -> notify(ViewerNotice(NoticeKind.MovedOutOfLocked))
-                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.VaultMoveFailed))
             }
         }
     }
@@ -274,6 +274,22 @@ class ViewerViewModel(
 
     private fun command(block: suspend () -> Unit) {
         viewModelScope.launch { block() }
+    }
+
+    /**
+     * A vault move must report a write that could not land, not die with the coroutine: one calm
+     * line, the photo stays where it was.
+     */
+    private fun vaultCommand(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                notify(ViewerNotice(NoticeKind.VaultMoveFailed))
+            }
+        }
     }
 
     private fun notify(notice: ViewerNotice) {

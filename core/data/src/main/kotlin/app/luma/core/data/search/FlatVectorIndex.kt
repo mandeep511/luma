@@ -7,6 +7,7 @@ import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.traceSection
 import app.luma.core.data.util.Clock
 import app.luma.core.database.LumaDatabase
+import app.luma.core.database.criticalWrite
 import app.luma.core.database.model.KvEntity
 import app.luma.core.database.model.MediaVectorEntity
 import app.luma.core.database.model.VectorSpaceEntity
@@ -132,7 +133,11 @@ class FlatVectorIndex(
             if (loadedSeq > 0L) {
                 // Bootstrap catalogs from versions that allocated solely from MAX(seq), before
                 // their last row can disappear. Keep this independent of resident lifetime.
-                db.withWriteTransaction {
+                //
+                // Critical: this runs from `search()`, which SearchEngine wraps in its semantic
+                // deadline. A plain write cancelled by that deadline can abandon the catalog's
+                // only writer permit; the body is one KV upsert, so it always completes.
+                db.criticalWrite {
                     val persisted = dao.kv(SEQUENCE_KEY)?.toLongOrNull() ?: 0L
                     if (loadedSeq > persisted)
                         dao.putKv(KvEntity(SEQUENCE_KEY, loadedSeq.toString()))

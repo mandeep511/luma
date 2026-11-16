@@ -37,6 +37,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -373,8 +374,14 @@ class AllViewModel(
                         }
                         vaultConsentChannel.send(PendingConsent(attempt.intentSender, ticket))
                     }
-                    is WriteAttempt.Failed -> outbox.trySend(AllMessage.Failed(attempt.error))
+                    is WriteAttempt.Failed -> reportVaultFailure(attempt.error)
                 }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                // A write that could not land (for example a starved catalog writer) is a failure,
+                // not a no-op: say so once and leave the photo exactly where it was.
+                reportVaultFailure(vaultFailure(t))
             } finally {
                 vaultBusy = false
             }
@@ -388,16 +395,22 @@ class AllViewModel(
                 outbox.trySend(AllMessage.Failed(LumaError.NotFound))
                 return@launch
             }
-            when (val attempt = vault.onMoveConsent(ticket, granted)) {
-                is WriteAttempt.Completed -> handleVaultMove(attempt.value)
-                is WriteAttempt.NeedsConsent -> {
-                    synchronized(vaultPending) {
-                        vaultPending[attempt.ticket] =
-                            PendingConsent(attempt.intentSender, attempt.ticket)
+            try {
+                when (val attempt = vault.onMoveConsent(ticket, granted)) {
+                    is WriteAttempt.Completed -> handleVaultMove(attempt.value)
+                    is WriteAttempt.NeedsConsent -> {
+                        synchronized(vaultPending) {
+                            vaultPending[attempt.ticket] =
+                                PendingConsent(attempt.intentSender, attempt.ticket)
+                        }
+                        vaultConsentChannel.send(PendingConsent(attempt.intentSender, attempt.ticket))
                     }
-                    vaultConsentChannel.send(PendingConsent(attempt.intentSender, attempt.ticket))
+                    is WriteAttempt.Failed -> reportVaultFailure(attempt.error)
                 }
-                is WriteAttempt.Failed -> outbox.trySend(AllMessage.Failed(attempt.error))
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                reportVaultFailure(vaultFailure(t))
             }
         }
     }
@@ -412,8 +425,12 @@ class AllViewModel(
                         relayoutMutex.withLock { keepAnchor() }
                         outbox.trySend(AllMessage.MovedOut(result.value))
                     }
-                    is Outcome.Failure -> outbox.trySend(AllMessage.Failed(result.error))
+                    is Outcome.Failure -> reportVaultFailure(result.error)
                 }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                reportVaultFailure(vaultFailure(t))
             } finally {
                 vaultBusy = false
             }
@@ -432,6 +449,10 @@ class AllViewModel(
                     }
                     is Outcome.Failure -> outbox.trySend(AllMessage.Failed(result.error))
                 }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                outbox.trySend(AllMessage.Failed(vaultFailure(t)))
             } finally {
                 vaultBusy = false
             }
@@ -465,6 +486,19 @@ class AllViewModel(
                 )
         }
     }
+
+    /** One calm line; the repository has already left the photo in exactly one place. */
+    private fun reportVaultFailure(error: LumaError) {
+        outbox.trySend(AllMessage.MoveFailed(error))
+    }
+
+    private fun vaultFailure(t: Throwable): LumaError =
+        when {
+            t is android.database.sqlite.SQLiteFullException -> LumaError.NoSpace
+            t.message?.contains("SQLITE_FULL", ignoreCase = true) == true -> LumaError.NoSpace
+            t.message?.contains("disk is full", ignoreCase = true) == true -> LumaError.NoSpace
+            else -> LumaError.Io(t.message)
+        }
 
     /** Undo for a move snackbar (Locked in or out). */
     internal fun undoVault(token: UndoToken) {
@@ -638,17 +672,17 @@ class AllViewModel(
         }
         viewModelScope.launch {
             // Locked photos move in and out without a MediaStore sync, so the vault's own count
-            // is the relayout signal while that surface is showing. The first value describes the
-            // layout we already read.
+            // is the relayout signal. Every surface's ViewModel collects it: the move changes the
+            // library timeline (the row leaves All) and the locked timeline (it arrives) at once,
+            // and the surface that is behind another route must already be right when it returns.
+            // The first value describes the layout we already read.
             var first = true
             vault.observeCount().collect {
                 if (first) {
                     first = false
                     return@collect
                 }
-                if (surface == GridSurface.Locked) {
-                    relayoutMutex.withLock { keepAnchor() }
-                }
+                relayoutMutex.withLock { keepAnchor() }
             }
         }
         viewModelScope.launch {

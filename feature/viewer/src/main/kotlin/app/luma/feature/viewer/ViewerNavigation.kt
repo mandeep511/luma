@@ -236,6 +236,7 @@ internal fun noticeText(res: Resources, n: ViewerNotice): String {
         NoticeKind.NeedsConsent -> res.getString(R.string.viewer_notice_needs_consent)
         NoticeKind.NeedsModel -> res.getString(R.string.viewer_notice_needs_model)
         NoticeKind.Failed -> res.getString(R.string.viewer_notice_failed)
+        NoticeKind.VaultMoveFailed -> res.getString(R.string.viewer_notice_move_failed)
         NoticeKind.MovedToLocked -> res.getString(R.string.viewer_notice_moved_to_locked)
         NoticeKind.MovedOutOfLocked -> res.getString(R.string.viewer_notice_moved_out_locked)
         NoticeKind.VaultNeedsConsent -> res.getString(R.string.viewer_notice_locked_needs_consent)
