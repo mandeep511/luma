@@ -5,6 +5,7 @@ import app.luma.core.data.cutout.CutoutGate
 import app.luma.core.data.cutout.CutoutHintRepository
 import app.luma.core.data.cutout.GateStats
 import app.luma.core.data.cutout.Verdict
+import app.luma.core.data.ml.CutoutAvailability
 import app.luma.core.data.ml.MlGateway
 import app.luma.core.data.ml.SubjectCutoutResult
 import app.luma.core.data.ml.SubjectCutoutSource
@@ -13,6 +14,8 @@ import app.luma.core.model.MediaKind
 import app.luma.core.model.NormPoint
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsStore
+import kotlin.math.max
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,17 +25,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
 
 /**
- * The cutout hint: a brief glow around the automatic mask's own contour, at 1.2 s after the page
- * settles, once per photo, ever. It is not an action and not a control — it has no tap target, no
- * pill, no semantics. It teaches the long-press and then gets out of the way.
+ * The cutout hint: in a shipping build, a **silent mask prefetch** — the automatic matte is
+ * computed and seeded once per photo so the first long-press is instant. It draws nothing. A
+ * research glow around the same contour exists behind [glow], but it is not shipped.
  *
- * The glow ships behind a default-off flag. Until the 200-photo calibration reaches precision ≥
- * 0.90 at recall ≥ 0.50, [SettingKeys.LabsCutoutGlow] stays false and the affordance remains
- * long-press → `Finding the subject.` → the shipped terminal copy. The gate, the audit and this
- * state machine are live and testable with the flag on.
+ * The glow is a research instrument and is **off by construction** in the shipping viewer ([glow]
+ * is false in `ViewerViewModel`). An unsolicited outline that shows no actions is a promise
+ * withheld; the owner's rule is absolute: a highlight appears only when the long-press it teaches
+ * lands on the seeded mask and produces actions. Even with [glow] true, the pass is emitted only
+ * after `pressWouldProduce` proves that press. With [glow] false the hint still prepares and seeds
+ * the mask silently, so the first long-press is instant and nothing is drawn. Until the 200-photo
+ * calibration reaches precision ≥ 0.90 at recall ≥ 0.50, [SettingKeys.LabsCutoutGlow] stays false
+ * as well.
  *
  * Timing (from the spec, verbatim): compute at 150 ms; cue at 1,200 ms; hard cutoff 2,000 ms.
  * During the ~360 ms compute: nothing. No ring, no hairline, no progress copy — a progress
@@ -45,6 +51,12 @@ class CutoutHintController(
     private val settings: SettingsStore,
     private val cutout: CutoutController,
     private val scope: CoroutineScope,
+    /**
+     * Whether the pass may draw at all. False in production: the hint's only job here is to prepare
+     * and seed the mask, so a long-press is instant. True only for the calibration instrument and
+     * its tests, and even then the promise test below must pass.
+     */
+    private val glow: Boolean = false,
     private val clock: () -> Long = System::currentTimeMillis,
     /** Monotonic milliseconds; virtual time in tests, `System.nanoTime` in production. */
     private val mono: () -> Long = { System.nanoTime() / 1_000_000L },
@@ -54,7 +66,7 @@ class CutoutHintController(
     private val mutable = MutableStateFlow(CutoutHintUi())
     val ui: StateFlow<CutoutHintUi> = mutable.asStateFlow()
 
-    /** Both switches must be on: the study flag and the existing "Things you touch" opt-out. */
+    /** The study flag; [enabledNow] also requires the existing "Things you touch" opt-out. */
     val enabled: StateFlow<Boolean> = settings.observe(SettingKeys.LabsCutoutGlow)
 
     private val objectActions = settings.observe(SettingKeys.AiObjectActions)
@@ -75,7 +87,9 @@ class CutoutHintController(
     private var passSeq: Long = 0L
     private var heldForLongPress = false
 
-    /** Session policy, in memory on purpose: a "session" is one viewer, not the process lifetime. */
+    /**
+     * Session policy, in memory on purpose: a "session" is one viewer, not the process lifetime.
+     */
     private var sessionGlows: Int = 0
     private var ignoredGlows: Int = 0
     private var lastGlowWall: Long = 0L
@@ -104,7 +118,10 @@ class CutoutHintController(
 
     fun onTrimMemory() = store.onTrimMemory()
 
-    /** A new page settled. One attempt per `(id, revision)`; the row and cache remember earlier ones. */
+    /**
+     * A new page settled. One attempt per `(id, revision)`; the row and cache remember earlier
+     * ones.
+     */
     fun onSettled(item: MediaItem) {
         if (item.id.value == lastSettledId && item.revision == lastSettledRevision) return
         cancel()
@@ -118,154 +135,178 @@ class CutoutHintController(
         val revision = item.revision
         lastSettledId = id.value
         lastSettledRevision = revision
-        job =
-            scope.launch {
-                // Compute starts 150 ms after the page settles, so the mask is ready before the cue.
-                delay(DEBOUNCE_MS)
+        job = scope.launch {
+            // Compute starts 150 ms after the page settles, so the mask is ready before the cue.
+            delay(DEBOUNCE_MS)
 
-                // The veto is cheap and needs the catalog; it runs before any inference.
-                val facts = withContext(io) { store.facts(item) }
-                CutoutGate.veto(facts)?.let { reason ->
-                    val stats = GateStats.empty(aspect(item))
-                    withContext(io) {
-                        store.record(id, revision, stats, Verdict.Silent(reason))
-                    }
-                    store.recordAudit(
-                        id = id,
-                        revision = revision,
-                        stats = stats,
-                        verdict = Verdict.Silent(reason),
-                        computedMask = false,
-                        gateMillis = 0,
-                        maskMillis = 0,
-                        source = "veto",
-                    )
-                    return@launch
+            // The hint is speculative work: a warm phone or a low battery must never pay for
+            // it. The explicit gesture still checks the same gate and says so calmly.
+            val availability =
+                try {
+                    ml.cutoutAvailability()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    CutoutAvailability.Ready
                 }
-                if (withContext(io) { store.isRetired() }) return@launch
-                val row = withContext(io) { store.hint(id, revision) }
-                if (row != null &&
-                    (row.glowedAt != null || row.verdict.startsWith(SILENT_PREFIX))
-                ) {
-                    // Once per photo, ever: a glowed photo never glows again; a silent verdict is
-                    // terminal for this revision/model and is not retried.
-                    return@launch
-                }
+            if (availability != CutoutAvailability.Ready) return@launch
 
-                var source = "memory"
-                var maskMillis = 0
-                var decided: Verdict? = null
-
-                var resolved = memory.firstOrNull { it.id == id && it.revision == revision }
-                if (resolved == null) {
-                    resolved =
-                        withContext(io) { store.cachedMask(id, revision) }
-                    if (resolved != null) {
-                        source = "disk"
-                        remember(resolved)
-                    }
+            // The veto is cheap and needs the catalog; it runs before any inference.
+            val facts = withContext(io) { store.facts(item) }
+            CutoutGate.veto(facts)?.let { reason ->
+                val stats = GateStats.empty(aspect(item))
+                withContext(io) {
+                    store.record(id, revision, stats, Verdict.Silent(reason))
                 }
-
-                if (resolved == null) {
-                    // Residency refused the matte: no mask, no glow. The explicit gesture may still
-                    // load it because the user asked; the hint never does.
-                    if (matteLease == null) return@launch
-                    source = "inference"
-                    val started = mono()
-                    val result =
-                        try {
-                            ml.segmentAll(id)
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            null
-                        }
-                    maskMillis = (mono() - started).toInt()
-                    if (result !is SubjectCutoutResult.Ok) return@launch
-                    if (result.revision != revision) return@launch
-                    val stats = CutoutGate.statsOf(result.alpha, result.width, result.height)
-                    val verdict = CutoutGate.evaluate(stats)
-                    val built =
-                        CachedMask(
-                            id = id,
-                            revision = revision,
-                            model = store.modelVersion,
-                            width = result.width,
-                            height = result.height,
-                            alpha = result.alpha,
-                            contour = result.contour,
-                            stats = stats,
-                            verdict = verdict,
-                        )
-                    // The mask is cached whether or not the gate glows: a mask too ambiguous to
-                    // promise is still a real mask, and a press inside it should be instant.
-                    withContext(io) { store.cacheMask(built) }
-                    remember(built)
-                    cutout.seed(built.toCutout())
-                    withContext(io) { store.record(id, revision, stats, verdict) }
-                    val gateStart = mono()
-                    decided = CutoutGate.evaluate(stats)
-                    store.recordAudit(
-                        id = id,
-                        revision = revision,
-                        stats = stats,
-                        verdict = decided,
-                        computedMask = true,
-                        gateMillis = (mono() - gateStart).toInt(),
-                        maskMillis = maskMillis,
-                        source = source,
-                    )
-                    resolved = built
-                }
-
-                val mask = resolved
-                if (decided == null) {
-                    // A cached mask is still gated here: the band can change after calibration, and
-                    // the stored verdict is evidence, not a standing permission.
-                    val gateStart = mono()
-                    val fresh = CutoutGate.evaluate(mask.stats)
-                    store.recordAudit(
-                        id = id,
-                        revision = revision,
-                        stats = mask.stats,
-                        verdict = fresh,
-                        computedMask = true,
-                        gateMillis = (mono() - gateStart).toInt(),
-                        maskMillis = 0,
-                        source = source,
-                    )
-                    decided = fresh
-                }
-                if (decided !is Verdict.Glow) return@launch
-                if (ignoredGlows >= IGNORED_BEFORE_TIGHT &&
-                    !CutoutGate.inTightGlowBand(mask.stats)
+                store.recordAudit(
+                    id = id,
+                    revision = revision,
+                    stats = stats,
+                    verdict = Verdict.Silent(reason),
+                    computedMask = false,
+                    gateMillis = 0,
+                    maskMillis = 0,
+                    source = "veto",
                 )
-                    return@launch
-
-                currentMask = mask
-                cutout.seed(mask.toCutout())
-
-                val elapsed = mono() - settledAtMono
-                // Hard cutoff: a mask that arrives later is cached but does not glow on this open.
-                if (elapsed >= CUTOFF_MS) return@launch
-                val cueIn = max(0L, CUE_MS - elapsed)
-                if (cueIn > 0) delay(cueIn)
-                if (!hintsAllowed || !enabledNow() || sessionCapReached()) return@launch
-
-                val now = clock()
-                sessionGlows++
-                lastGlowWall = now
-                // Written when the glow starts: a viewer closed mid-animation counts as shown.
-                withContext(io) { store.markGlowed(id, revision, now) }
-                passSeq++
-                mutable.value =
-                    CutoutHintUi(
-                        phase = CutoutHintPhase.Glowing,
-                        contour = mask.contour,
-                        crossFade = false,
-                        pass = passSeq,
-                    )
+                return@launch
             }
+            if (withContext(io) { store.isRetired() }) return@launch
+            val row = withContext(io) { store.hint(id, revision) }
+            val terminal =
+                row != null && (row.glowedAt != null || row.verdict.startsWith(SILENT_PREFIX))
+
+            var source = "memory"
+            var maskMillis = 0
+            var decided: Verdict? = null
+
+            var resolved = memory.firstOrNull { it.id == id && it.revision == revision }
+            if (resolved == null) {
+                resolved = withContext(io) { store.cachedMask(id, revision) }
+                if (resolved != null) {
+                    source = "disk"
+                    remember(resolved)
+                }
+            }
+            if (terminal) {
+                // A terminal row may not glow or re-audit again, but its cached mask is still the
+                // real cutout: seed it so the next long-press is instant.
+                resolved?.let {
+                    currentMask = it
+                    cutout.seed(it.toCutout())
+                }
+                // Once per photo, ever: a glowed photo never glows again; a silent verdict is
+                // terminal for this revision/model and is not retried.
+                return@launch
+            }
+
+            if (resolved == null) {
+                // Residency refused the matte: no mask, no glow. The explicit gesture may still
+                // load it because the user asked; the hint never does.
+                if (matteLease == null) return@launch
+                source = "inference"
+                val started = mono()
+                val result =
+                    try {
+                        ml.segmentAll(id)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                maskMillis = (mono() - started).toInt()
+                if (result !is SubjectCutoutResult.Ok) return@launch
+                if (result.revision != revision) return@launch
+                val stats = CutoutGate.statsOf(result.alpha, result.width, result.height)
+                val verdict = CutoutGate.evaluate(stats)
+                val built =
+                    CachedMask(
+                        id = id,
+                        revision = revision,
+                        model = store.modelVersion,
+                        width = result.width,
+                        height = result.height,
+                        alpha = result.alpha,
+                        contour = result.contour,
+                        stats = stats,
+                        verdict = verdict,
+                    )
+                // The mask is cached whether or not the gate glows: a mask too ambiguous to
+                // promise is still a real mask, and a press inside it should be instant.
+                withContext(io) { store.cacheMask(built) }
+                remember(built)
+                withContext(io) { store.record(id, revision, stats, verdict) }
+                val gateStart = mono()
+                decided = CutoutGate.evaluate(stats)
+                store.recordAudit(
+                    id = id,
+                    revision = revision,
+                    stats = stats,
+                    verdict = decided,
+                    computedMask = true,
+                    gateMillis = (mono() - gateStart).toInt(),
+                    maskMillis = maskMillis,
+                    source = source,
+                )
+                resolved = built
+            }
+
+            val mask = resolved
+            if (decided == null) {
+                // A cached mask is still gated here: the band can change after calibration, and
+                // the stored verdict is evidence, not a standing permission.
+                val gateStart = mono()
+                val fresh = CutoutGate.evaluate(mask.stats)
+                store.recordAudit(
+                    id = id,
+                    revision = revision,
+                    stats = mask.stats,
+                    verdict = fresh,
+                    computedMask = true,
+                    gateMillis = (mono() - gateStart).toInt(),
+                    maskMillis = 0,
+                    source = source,
+                )
+                decided = fresh
+            }
+            // Seed the mask whether or not the gate would glow: the gate withholds the light, not
+            // the cutout. A press inside a silent mask is still instant.
+            currentMask = mask
+            val prepared = mask.toCutout()
+            cutout.seed(prepared)
+
+            if (decided !is Verdict.Glow) return@launch
+            if (ignoredGlows >= IGNORED_BEFORE_TIGHT && !CutoutGate.inTightGlowBand(mask.stats))
+                return@launch
+
+            // The shipping hint prepares the mask and draws nothing. The glow is a research
+            // instrument, and even then it may not appear unless a long-press at the subject
+            // it outlines resolves to the seeded mask and its actions.
+            if (!glow) return@launch
+            val box = prepared.bbox ?: return@launch
+            val centre = NormPoint((box.left + box.right) / 2f, (box.top + box.bottom) / 2f)
+            if (!cutout.pressWouldProduce(id, revision, centre)) return@launch
+
+            val elapsed = mono() - settledAtMono
+            // Hard cutoff: a mask that arrives later is cached but does not glow on this open.
+            if (elapsed >= CUTOFF_MS) return@launch
+            val cueIn = max(0L, CUE_MS - elapsed)
+            if (cueIn > 0) delay(cueIn)
+            if (!hintsAllowed || !enabledNow() || sessionCapReached()) return@launch
+
+            val now = clock()
+            sessionGlows++
+            lastGlowWall = now
+            // Written when the glow starts: a viewer closed mid-animation counts as shown.
+            withContext(io) { store.markGlowed(id, revision, now) }
+            passSeq++
+            mutable.value =
+                CutoutHintUi(
+                    phase = CutoutHintPhase.Glowing,
+                    contour = mask.contour,
+                    crossFade = false,
+                    pass = passSeq,
+                )
+        }
     }
 
     /**
@@ -274,20 +315,24 @@ class CutoutHintController(
      * long-press the hint taught, and [pressInside] answers it.
      */
     fun onPointerDown(point: NormPoint?) {
+        // With the glow off there is no cue to resolve: a touch must not cancel the silent
+        // prefetch, which is the one thing the hint still does in a shipping build.
+        if (!glow) return
         if (mutable.value.phase != CutoutHintPhase.Glowing) {
             // A touch while the mask is still computing cancels the job and the cue.
             onTouch()
             return
         }
         val mask = currentMask
-        if (point != null &&
-            mask != null &&
-            app.luma.core.data.cutout.CutoutGeometry.contains(
-                mask.alpha,
-                mask.width,
-                mask.height,
-                point,
-            )
+        if (
+            point != null &&
+                mask != null &&
+                app.luma.core.data.cutout.CutoutGeometry.contains(
+                    mask.alpha,
+                    mask.width,
+                    mask.height,
+                    point,
+                )
         ) {
             heldForLongPress = true
             return
@@ -297,6 +342,7 @@ class CutoutHintController(
 
     /** The finger left without a long-press: the tap/scroll wins, exit in 90 ms. */
     fun onPointerUp() {
+        if (!glow) return
         if (heldForLongPress && mutable.value.phase == CutoutHintPhase.Glowing) onTouch()
         heldForLongPress = false
     }
@@ -319,6 +365,7 @@ class CutoutHintController(
      * gesture the hint taught. The glow then cross-fades to the static `Ready` contour in 120 ms.
      */
     fun pressInside(point: NormPoint): Boolean {
+        if (!glow) return false
         val mask = currentMask ?: return false
         if (mutable.value.phase != CutoutHintPhase.Glowing) return false
         val inside =
@@ -345,8 +392,7 @@ class CutoutHintController(
             return
         }
         ignoredGlows++
-        mutable.value =
-            CutoutHintUi(phase = CutoutHintPhase.Shown, pass = mutable.value.pass)
+        mutable.value = CutoutHintUi(phase = CutoutHintPhase.Shown, pass = mutable.value.pass)
     }
 
     /** The user lifted a cutout: the lesson landed. Retire the hint for the whole library. */

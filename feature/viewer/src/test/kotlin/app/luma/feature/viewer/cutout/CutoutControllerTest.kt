@@ -1,5 +1,6 @@
 package app.luma.feature.viewer.cutout
 
+import app.luma.core.data.ml.CutoutAvailability
 import app.luma.core.data.ml.SubjectCutoutFailure
 import app.luma.core.data.ml.SubjectCutoutResult
 import app.luma.core.data.ml.SubjectCutoutSource
@@ -10,6 +11,7 @@ import app.luma.core.model.NormBox
 import app.luma.core.model.NormPoint
 import app.luma.feature.viewer.fake.SampleMedia
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -65,6 +67,10 @@ class CutoutControllerTest {
         var allCalls = 0
         var next: SubjectCutoutResult = SubjectCutoutResult.Failure(SubjectCutoutFailure.NoSubject)
         var lastPoint: NormPoint? = null
+        var availability: CutoutAvailability = CutoutAvailability.Ready
+        var pointDelayMs = 0L
+
+        override suspend fun cutoutAvailability(): CutoutAvailability = availability
 
         override suspend fun segmentSubject(
             mediaId: MediaId,
@@ -73,6 +79,7 @@ class CutoutControllerTest {
         ): SubjectCutoutResult {
             pointCalls++
             lastPoint = point
+            if (pointDelayMs > 0) kotlinx.coroutines.delay(pointDelayMs)
             return next
         }
 
@@ -189,5 +196,84 @@ class CutoutControllerTest {
         runCurrent()
         assertEquals(SubjectCutoutFailure.Video, controller.state.value.failure)
         assertEquals(0, gateway.pointCalls)
+    }
+
+    @Test
+    fun aWarmPhoneIsRefusedBeforeAnyWorkIsQueued() = runTest {
+        val gateway = FakeGateway()
+        val item = SampleMedia.photo(1)
+        gateway.availability = CutoutAvailability.TooWarm
+        val controller = CutoutController(gateway, backgroundScope)
+
+        controller.request(item, NormPoint(0.5f, 0.5f))
+        runCurrent()
+
+        assertEquals(CutoutPhase.Waiting, controller.state.value.phase)
+        assertEquals(CutoutAvailability.TooWarm, controller.state.value.availability)
+        assertEquals("nothing was inferred", 0, gateway.pointCalls)
+        assertTrue(controller.state.value.cutout == null)
+    }
+
+    @Test
+    fun aLowBatteryIsRefusedWithItsOwnCalmReason() = runTest {
+        val gateway = FakeGateway()
+        val item = SampleMedia.photo(1)
+        gateway.availability = CutoutAvailability.BatteryLow(percent = 18, floorPercent = 50)
+        val controller = CutoutController(gateway, backgroundScope)
+
+        controller.request(item, NormPoint(0.5f, 0.5f))
+        runCurrent()
+
+        assertEquals(CutoutPhase.Waiting, controller.state.value.phase)
+        assertEquals(
+            CutoutAvailability.BatteryLow(18, 50),
+            controller.state.value.availability,
+        )
+        assertEquals(0, gateway.pointCalls)
+    }
+
+    @Test
+    fun aRuntimeThrottleIsACalmWaitNotAFailure() = runTest {
+        val gateway = FakeGateway()
+        val item = SampleMedia.photo(1)
+        gateway.next = SubjectCutoutResult.Failure(SubjectCutoutFailure.Throttled)
+        val controller = CutoutController(gateway, backgroundScope)
+
+        controller.request(item, NormPoint(0.5f, 0.5f))
+        runCurrent()
+
+        assertEquals(CutoutPhase.Waiting, controller.state.value.phase)
+        assertEquals(CutoutAvailability.Busy, controller.state.value.availability)
+        assertTrue(controller.state.value.failure == null)
+    }
+
+    @Test
+    fun releasingBeforeTheRevealCommitsDropsTheRequest() = runTest {
+        val gateway = FakeGateway()
+        val item = SampleMedia.photo(1)
+        gateway.pointDelayMs = 1_000
+        val controller = CutoutController(gateway, backgroundScope)
+
+        controller.request(item, NormPoint(0.5f, 0.5f))
+        runCurrent()
+        assertEquals(CutoutPhase.Working, controller.state.value.phase)
+
+        controller.cancelWorking()
+        assertEquals(CutoutPhase.Idle, controller.state.value.phase)
+
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(CutoutPhase.Idle, controller.state.value.phase)
+    }
+
+    @Test
+    fun aSeededMaskAnswersTheHintPreflight() = runTest {
+        val gateway = FakeGateway()
+        val item = SampleMedia.photo(1)
+        val controller = CutoutController(gateway, backgroundScope)
+        controller.seed(automaticCutout(item))
+
+        assertTrue(controller.pressWouldProduce(item.id, item.revision, NormPoint(0.5f, 0.5f)))
+        assertTrue(!controller.pressWouldProduce(item.id, item.revision, NormPoint(0.02f, 0.02f)))
     }
 }

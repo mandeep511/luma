@@ -34,8 +34,8 @@ import org.junit.Test
 
 /**
  * The hint fires only when it should. These tests pin the spec's timing (150 / 1,200 / 2,000 ms),
- * the once-per-photo rule, the session caps and the residency refusal — without a device, a
- * matte model or a filesystem.
+ * the once-per-photo rule, the session caps and the residency refusal — without a device, a matte
+ * model or a filesystem.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CutoutHintControllerTest {
@@ -73,13 +73,17 @@ class CutoutHintControllerTest {
         private fun key(id: MediaId, revision: Long) = "${id.value}:$revision"
 
         override fun open() = Unit
+
         override fun onTrimMemory() = Unit
+
         override fun cachedMask(id: MediaId, revision: Long) = caches[key(id, revision)]
+
         override fun cacheMask(mask: CachedMask) {
             caches[key(mask.id, mask.revision)] = mask
         }
 
         override suspend fun hint(id: MediaId, revision: Long) = rows[key(id, revision)]
+
         override suspend fun record(
             id: MediaId,
             revision: Long,
@@ -99,6 +103,7 @@ class CutoutHintControllerTest {
         }
 
         override suspend fun isRetired() = retired
+
         override suspend fun retire() {
             retired = true
         }
@@ -119,6 +124,7 @@ class CutoutHintControllerTest {
         }
 
         override fun label(mediaId: MediaId, honest: Boolean) = Unit
+
         override fun calibration(): AuditSummary? = null
     }
 
@@ -127,6 +133,7 @@ class CutoutHintControllerTest {
         var allCalls = 0
         var delayMs = 0L
         var admits = true
+
         override fun holdMatteWarm(): AutoCloseable? = if (admits) AutoCloseable {} else null
 
         override suspend fun segmentAll(mediaId: MediaId): SubjectCutoutResult {
@@ -182,6 +189,8 @@ class CutoutHintControllerTest {
                 settings = settings(backgroundScope, enabled),
                 cutout = CutoutController(gateway, backgroundScope),
                 scope = backgroundScope,
+                // These tests cover the research glow; production passes false.
+                glow = true,
                 clock = { clock.now },
                 mono = { testScheduler.currentTime },
                 io = StandardTestDispatcher(testScheduler),
@@ -215,6 +224,40 @@ class CutoutHintControllerTest {
     }
 
     @Test
+    fun withGlowOffTheMaskIsPreparedAndNothingIsDrawn() = runTest {
+        val repo = FakeRepo()
+        repo.cacheMask(mask())
+        val gateway = FakeGateway(resultFor(null, 1))
+        val cutout = CutoutController(gateway, backgroundScope)
+        val hint =
+            CutoutHintController(
+                ml = gateway,
+                store = repo,
+                settings = settings(backgroundScope, enabled = true),
+                cutout = cutout,
+                scope = backgroundScope,
+                glow = false,
+                clock = { 1_000_000L },
+                mono = { testScheduler.currentTime },
+                io = StandardTestDispatcher(testScheduler),
+            )
+        runCurrent()
+        hint.onViewerEnter()
+        val item = SampleMedia.photo(1, takenMillis = 0)
+
+        hint.onSettled(item)
+        advanceTimeBy(1_250)
+        runCurrent()
+
+        assertEquals("the shipping hint draws nothing", CutoutHintPhase.Idle, hint.ui.value.phase)
+        // It did its real job: the mask is seeded, so the first long-press needs no inference.
+        cutout.request(item, NormPoint(0.5f, 0.5f))
+        runCurrent()
+        assertEquals(CutoutPhase.Ready, cutout.state.value.phase)
+        assertEquals(SubjectCutoutSource.Automatic, cutout.state.value.cutout!!.source)
+    }
+
+    @Test
     fun aColdMaskIsComputedExactlyOnceAndGlowsAtTheCue() = runTest {
         val repo = FakeRepo()
         val cached = mask()
@@ -227,7 +270,11 @@ class CutoutHintControllerTest {
         controller.onSettled(item)
         advanceTimeBy(1_100)
         runCurrent()
-        assertEquals("nothing moves before the cue", CutoutHintPhase.Idle, controller.ui.value.phase)
+        assertEquals(
+            "nothing moves before the cue",
+            CutoutHintPhase.Idle,
+            controller.ui.value.phase,
+        )
 
         advanceTimeBy(200)
         runCurrent()
@@ -468,9 +515,10 @@ class CutoutHintControllerTest {
 
     @Test
     fun aScreenshotIsVetoedBeforeInferenceAndRecordedSilent() = runTest {
-        val repo = FakeRepo().also {
-            it.facts = HintFacts(video = false, document = false, screenshot = true, 1080, 2400)
-        }
+        val repo =
+            FakeRepo().also {
+                it.facts = HintFacts(video = false, document = false, screenshot = true, 1080, 2400)
+            }
         val gateway = FakeGateway(resultFor(mask(), 1))
         val controller = controller(repo, gateway, Clock())
         controller.onViewerEnter()

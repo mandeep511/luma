@@ -1,14 +1,19 @@
 # Subject cutout (viewer)
 
 ## 1. What it does
-A long-press on a still asks the on-device segmenter for the object under the finger; a quiet
-contour appears, the photo lifts 2 %, and Copy / Share / Save / Add to collection / Edit are offered.
-The original file is never modified.
+A long-press on a still asks the on-device segmenter for the object under the finger. The photo is
+uncovered **from the bottom upward** while the finger is down (the reveal is the wait; nothing
+spins), the subject's existing contour arrives with it, and a small card anchored to the subject
+offers **Copy photo** and **Copy sticker**. Share / Save cutout / Add to collection / Edit stay one
+disclosure away under the card's chevron. The original file is never modified.
 
-A second, **default-off** affordance exists: the cutout hint. One or two seconds after a photo opens,
-the automatic matte's own contour may glow once, for 1,300 ms, teaching the long-press. It has no tap
-target, no pill, no copy and no lift. It ships only after its gate is calibrated (see §6). Until then
-the shipping behaviour is exactly long-press → `Finding the subject.` → the honest failure copy.
+**The automatic highlight is off by construction (2026-11-16 owner pass).** The hint still exists
+behind its default-off Labs flag, but in production it only prepares and seeds the mask; it draws
+nothing. An unsolicited outline that shows no actions is a promise withheld, and the absolute rule is:
+*a highlight appears only when the long-press it teaches lands on the seeded mask and produces
+actions.* The only shipping highlight is therefore the `Ready` contour produced by a real
+long-press. The research glow remains testable with `CutoutHintController(glow = true)` and still
+passes the same promise preflight before it may draw.
 
 ## 2. Entry points
 | API | File |
@@ -36,11 +41,15 @@ the mask and its pending actions.
 long-press (screen px)
   → ViewerZoomState.imagePoint (fit + zoom inverse) → NormPoint
   → CutoutController.request(item, point)
+  → MlGateway.cutoutAvailability()                 ← cheap pre-flight, before any queue
+        Ready?  → CutoutUi.Working → bottom-up press reveal (no spinner)
+        TooWarm / BatteryLow? → CutoutUi.Waiting(calm line, 4.5 s, no job)
   → MlGateway.segmentSubject(id, point, "viewer.cutout:{id}")
         :ml: SegmentPrepare (encoder, one per asset+revision)
              SegmentPoint(one +1 point)  → Mask(1024², score)
         mask copied to ByteArray, bbox/coverage/contour measured off-main
-  → CutoutUi.Ready(cutout) → contour drawn in the photo box, 1.02 carry lift
+  → CutoutUi.Ready(cutout) → existing contour arrives bottom-up, 1.02 carry lift
+  → subject-anchored card: Copy photo / Copy sticker (+ More disclosure)
   → action renders only on demand (mask × decoded preview → transparent PNG)
 ```
 - `segmentAll` uses `MlTask.SubjectMatte` (automatic, no prompt) on the **ormbg (ISNet)** slot:
@@ -58,14 +67,30 @@ long-press (screen px)
   pass, Douglas–Peucker, ≤360 points. It is a closed normalized polyline, built off-main.
 
 ## 4. Visual & gesture rules
+- **The press reveal (the one bold moment).** On the long-press, a low warm veil and the subject
+  contour are uncovered from the **bottom of the photo upward**, tied to the press. `Animatable` 0 →
+  1 over **380 ms** (`LumaEasing.Standard`); release before **0.92** reverses over **180 ms** and
+  cancels the pending job; after that the gesture is committed and the card arrives when the mask
+  does. The contour is the existing `CutoutGeometry.contour` clipped to the same rising edge, with a
+  **260 ms** arrival after the mask lands. Only transform/opacity/draw are animated; no layout.
+  **All four numbers are design guesses until measured on a device.**
 - **Contour:** drawn *inside* the photo box so fit, zoom, pan, EXIF orientation, dismiss and the
   lift all come from one transform. A 1 px-blurred canvas halo plus a crisp bronze 1.6 px line,
   both scaled by `1/zoom.scale` so the weight stays 4dp/1.6dp on screen. Round joins, no dash,
   no repeating animation. The Ready edge fades in over 120 ms; there is no sweep.
+- **No spinner, no caption:** `Working` draws nothing but the reveal. The old bottom status pill is
+  gone; an indeterminate ring where the system knows nothing is a lie.
 - **Lift:** `Animatable` 1 → 1.02 on `LumaSprings.carry`; translation is compensated so the photo
   scales about its centre. Reduced motion snaps. The photo stays fully opaque.
-- **No dim until intent:** the scrim is a transparent tap catcher; only the small action bar
-  appears. Tap/scrim/back/page-scroll dismisses; `BackHandler` owns Back while the overlay is up.
+- **Actions belong to the subject:** the card is placed just below the subject's `bbox`, flips above
+  it when the subject is low, and clamps inside the viewport (`CutoutAnchor`, pure and unit-tested).
+  It fades and lifts 8 dp into place over 200 ms after the reveal. It never sits on the screen edge
+  unless the subject is at the edge.
+- **No dim until intent:** the scrim is a transparent tap catcher; only the small card appears.
+  Tap/scrim/back/page-scroll dismisses; `BackHandler` owns Back while the overlay is up.
+- **A refusal is not modal:** `Waiting` is a single calm line at the bottom that never catches the
+  photo's gestures, never blocks paging, and retires itself after **4.5 s**. No red, no icon, no
+  spinner.
 - **Haptic:** one `Detent` tick when a mask lands.
 - **Not triggered** while paging (`pagerState.isScrollInProgress`), while details/pane is open,
   on video, or before the page is `Open`. The long-press detector cancels on touch slop or a second
@@ -77,9 +102,13 @@ long-press (screen px)
   instead of starting a cutout. Both overlays share the `Detent` tick.
 
 ## 5. Actions
+The card's primary pair is exactly **Copy photo** and **Copy sticker**; the chevron discloses the
+rest. Every action is real; none is a label over a missing capability.
+
 | Action | Path | Notes |
 |---|---|---|
-| Copy | `CutoutActions.stage` → `copy` | `ClipData.newUri` FileProvider URI; system clipboard grants read |
+| **Copy photo** | `CutoutActions.photoClip` → `copyPhoto` | the original photo's content URI and catalog MIME as a `ClipData` URI (full quality, no decode). If the source has no content URI, a bounded opaque preview is staged and copied; the UI never claims a copy that did not happen |
+| **Copy sticker** | `CutoutActions.stage` → `copySticker` | a transparent PNG (`image/png`) whose alpha is the subject mask, carried as a `ClipData` URI. The system grants read. Paste targets that honour alpha get a sticker; a target that flattens onto white is making its own rendering choice |
 | Share | stage → `Intent.ACTION_SEND` | `image/png`, read grant, chooser “Share cutout” |
 | Save cutout | render → `saveToPictures` | transparent PNG in `Pictures/Luma`, `IS_PENDING` published |
 | Add to collection | `CutoutCollectionSheet` | manual collections only; creates one with the item as first member |
@@ -88,15 +117,25 @@ long-press (screen px)
 
 Staged files live in `cacheDir/cutouts/`; `reference_paths.xml` exposes only that path through the
 existing `${applicationId}.reference` FileProvider. `CutoutStaging.prune` keeps the three newest.
+`Copy sticker` was verified only by build and unit test in this pass; the real paste targets are
+**unverified without a device**.
 
 ## 6. The hint: gate, timing, repeat policy
 
 **Shipping condition (not a caveat).** The glow ships only after its gate reaches precision ≥ 0.90 at
-≥ 50 % recall on ≥ 200 of our own labelled photos. Until that calibration exists it stays behind
-**Labs › Cutout hint glow** (`labs.cutout_glow`, default **off**) and the affordance remains
-long-press → `Finding the subject.` → the shipped terminal copy. The gate, audit and state machine
-are live and tested with the flag on. No automatic matte has a quality or IoU head; the four
-statistics are an honest *reject* filter, never a promise.
+≥ 50 % recall on ≥ 200 of our own labelled photos. It also needs a product reason to exist: the
+owner rejected an unsolicited outline that shows no actions, so the shipping viewer passes
+`glow = false` to `CutoutHintController` and the hint only prepares the mask. The Labs switch
+(`labs.cutout_glow`, default **off**) now gates that silent prefetch, not a visible glow. The gate,
+audit and state machine remain live and tested with `glow = true`. No automatic matte has a quality
+or IoU head; the four statistics are an honest *reject* filter, never a promise.
+
+**Preflight before any work.** Both the explicit gesture and the hint call
+`MlGateway.cutoutAvailability()` first. `TooWarm` (thermal status ≥ `SEVERE`, or a forecast above
+0.85) or `BatteryLow` (below `AI & search › Battery floor`) refuses before a job is queued: no
+reveal, no spinner, no red error. The explicit path shows one calm `Waiting` line for 4.5 s. A
+`Throttled` that still leaks through the runtime is mapped to the same calm `Busy` line, never to
+`Failed`.
 
 **The four statistics** (one pass over a ≤256² box-averaged downsample, off-main):
 
@@ -164,7 +203,9 @@ honest" per photo; `AuditSummary` computes the confusion matrix and `meetsShippi
 | `OutOfScope` | “This photo can’t be opened right now.” |
 | `Video` | “Videos can’t be cut out.” (gesture never starts) |
 | `TooLarge` | “This photo is too large to cut out on this phone.” (>60 MP) |
-| `Throttled` | “The phone is too warm or too low on power…” |
+| `Throttled` | **not a failure**: `Waiting(Busy)` — “The phone is busy. Try again in a minute — the subject will still be here.” |
+| Pre-flight warm | `Waiting(TooWarm)` — “The phone is warm. Let it cool for a minute — the subject will still be here.” |
+| Pre-flight low battery | `Waiting(BatteryLow)` — “The battery is low. Plug in when you can — the subject will still be here.” |
 | `Cancelled` / `SessionLost` / `Failed` | honest retry/cancel copy |
 
 Every failure is dismissible; a missing model does not offer a fake mask.
@@ -206,13 +247,18 @@ Every failure is dismissible; a missing model does not offer a fake mask.
 - The matte path is one automatic mask; multi-subject selection and negative prompts are not in
   this pass. Edge quality (hair, straps) is model-bound; validate on device.
 - Save uses the preview (≤2048 px), not a full-resolution matte composite. Document any change.
-- The glow is **off** until the 200-photo calibration clears precision 0.90 / recall 0.50.
+- The glow is **off by construction** (`glow = false`) *and* the Labs switch is off. The research
+  glow may return only with the calibration above and a product decision that it leads somewhere.
+- **The reveal numbers are guesses**: 380 ms reveal, 180 ms release, 0.92 commit, 260 ms contour,
+  220 ms veil out, 200 ms card in, 8 dp card lift, 4.5 s refusal, 0.07 veil. Measure on a Pixel 9
+  benchmark build at 1× before calling the feel done.
 - Device-only, unmeasured: ormbg G4 latency and RSS, the embedder's peak next to it, the gate's
-  precision/recall, frame time during the 1.3 s glow, and whether the first GPU compile (2.6 s)
-  ever lands inside the 2.0 s cutoff. `onTrimMemory` is not yet forwarded to the hint store (the LRU
-  is pruned on viewer open instead).
+  precision/recall, frame time during the reveal, and whether the first GPU compile (2.6 s) ever
+  lands inside the 2.0 s cutoff. `onTrimMemory` is not yet forwarded to the hint store (the LRU is
+  pruned on viewer open instead).
 - Needs device/model validation: EdgeTAM, MagicTouch and ormbg packs, cold-load latency,
-  thermal refusal, real share/clipboard targets, and large-image behaviour.
+  thermal refusal, real share/clipboard targets, alpha preservation in real paste targets, and
+  large-image behaviour.
 
 ## 11. Tests
 | Test | Covers |
@@ -223,10 +269,11 @@ Every failure is dismissible; a missing model does not offer a fake mask.
 | `core/data/.../cutout/CutoutHintAuditTest.kt` | disabled writes nothing, confusion matrix, 200-photo shipping condition, hashed ids |
 | `core/data/.../CatalogCutoutHintMigrationTest.kt` | v9 → v10 table, round-trip, media cascade, revision invalidation |
 | `core/data/.../ml/CoreMlGatewayCutoutTest.kt` | prepare→point prompt, automatic matte, no-subject, out-of-scope, model absent, lost session, disconnected runtime |
-| `feature/viewer/.../cutout/CutoutControllerTest.kt` | ready/failed states, cache per photo/revision, video, seeded hint mask reused with zero inference, press outside falls through |
-| `feature/viewer/.../cutout/CutoutHintControllerTest.kt` | warm mask zero inference, cold once, 150/1,200/2,000 timing, late mask cached but no glow, pointer/cross-fade, once-per-photo, silent terminal, retired, residency refusal, flag off, session cap and 20 s gap, three ignores → tight band, screenshot veto |
-| `feature/viewer/.../cutout/CutoutOverlayTest.kt` | all five actions, Copy callback, honest failure copy |
-| `feature/viewer/.../cutout/CutoutHintOverlayTest.kt` | no click/semantics target, empty contour draws nothing, reduced motion still draws the core |
+| `feature/viewer/.../cutout/CutoutControllerTest.kt` | ready/failed states, cache per photo/revision, video, seeded hint mask reused with zero inference, press outside falls through, pre-flight warm/low-battery refusal before inference, runtime throttle is a calm `Waiting`, release-before-commit cancels, hint preflight |
+| `feature/viewer/.../cutout/CutoutAnchorTest.kt` | below/above placement, viewport clamp, no-bbox fallback, zoom/pan transform |
+| `feature/viewer/.../cutout/CutoutHintControllerTest.kt` | warm mask zero inference, cold once, 150/1,200/2,000 timing, late mask cached but no glow, pointer/cross-fade, once-per-photo, silent terminal, retired, residency refusal, flag off, session cap and 20 s gap, three ignores → tight band, screenshot veto, **glow off prepares the mask and draws nothing** |
+| `feature/viewer/.../cutout/CutoutOverlayTest.kt` | the two copy verbs and the More disclosure, Copy photo's URI/MIME clip, RTL/2× type, honest failure copy, calm refusal with no spinner |
+| `feature/viewer/.../cutout/CutoutHintOverlayTest.kt` | no click/semantics target, empty contour draws nothing, reduced motion still draws the core (research instrument) |
 
 Run: `.\gradlew.bat :core:data:testDebugUnitTest --tests "*Cutout*"` and
 `.\gradlew.bat :feature:viewer:testDebugUnitTest --tests "*Cutout*"`.

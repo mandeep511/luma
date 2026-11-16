@@ -1,6 +1,7 @@
 package app.luma.feature.viewer.cutout
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
@@ -53,17 +54,51 @@ object CutoutActions {
         .getOrDefault(false)
 
     /**
-     * Clipboard image. The system clipboard grants read access to the URI in the clip, so the file
-     * provider's non-exported authority is enough and the cache file can be pruned later.
+     * **Copy sticker** is real: the staged file is a PNG whose alpha channel is the subject mask,
+     * and the clipboard carries that file as an `image/png` URI. Paste targets that honour alpha
+     * get a transparent sticker; a target that flattens onto white is making its own rendering
+     * choice, not receiving a different image. The system grants read access to the URI in the
+     * clip, so the provider's non-exported authority is enough and the cache file may be pruned.
      */
-    fun copy(context: Context, file: File): Boolean = runCatching {
+    fun copySticker(context: Context, file: File): Boolean =
+        copyFile(context, file, "Cutout sticker")
+
+    /** The bounded-preview fallback for **Copy photo** when the source has no content URI. */
+    fun copyPhoto(context: Context, file: File): Boolean = copyFile(context, file, "Photo")
+
+    private fun copyFile(context: Context, file: File, label: String): Boolean = runCatching {
         val uri = stageUri(context, file)
-        val clip = ClipData.newUri(context.contentResolver, "Cutout", uri)
+        val clip = ClipData(ClipDescription(label, arrayOf("image/png")), ClipData.Item(uri))
         val manager = context.getSystemService(ClipboardManager::class.java)
         manager?.setPrimaryClip(clip)
         manager != null
     }
         .getOrDefault(false)
+
+    /**
+     * **Copy photo** copies the original, full-quality photo as an `image/jpeg`/`image/png` URI. No
+     * decode, no mask, no staging: the catalog's content URI is exactly the thing the user meant.
+     * False when the source is not a readable content URI, so the caller can fall back to a bounded
+     * preview instead of claiming a copy that never happened.
+     */
+    fun copyPhoto(context: Context, item: MediaItem): Boolean = runCatching {
+        val clip = photoClip(item) ?: return@runCatching false
+        val manager = context.getSystemService(ClipboardManager::class.java)
+        manager?.setPrimaryClip(clip)
+        manager != null
+    }
+        .getOrDefault(false)
+
+    /**
+     * The **Copy photo** clip itself, separated so a unit test can prove the URI and MIME without a
+     * clipboard service. The MIME is the catalog's, not a guess; the URI is the original.
+     */
+    fun photoClip(item: MediaItem): ClipData? {
+        val uri = Uri.parse(item.uri)
+        if (uri.scheme != "content") return null
+        val mime = item.mimeType.ifBlank { "image/*" }
+        return ClipData(ClipDescription("Photo", arrayOf(mime)), ClipData.Item(uri))
+    }
 
     /**
      * Save a transparent PNG into `Pictures/Luma` as a new MediaStore item. Uses `IS_PENDING` so a
