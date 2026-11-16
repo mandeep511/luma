@@ -435,7 +435,7 @@ class SourcesScreenTest {
         indexing.set(
             IndexingStatus(
                 phase = IndexingPhase.Waiting,
-                understood = 0,
+                searchable = 0,
                 total = 8_240,
                 spaces = emptyList(),
                 waitingFor = WaitReason.Charger,
