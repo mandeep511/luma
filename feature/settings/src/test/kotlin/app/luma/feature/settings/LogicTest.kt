@@ -148,6 +148,26 @@ class SmallRulesTest {
         assertEquals(MoneyMath.MAX_CENTS, MoneyMath.plus(MoneyMath.MAX_CENTS, 100, 500))
     }
 
+    /**
+     * Library → Sources storage names the fact ("available on this device") and never invents a
+     * number when the volume was not measured. The old row rendered a mock registry string.
+     */
+    @Test
+    fun internalStorageNamesTheFactAndHasNoPlaceholder() {
+        assertEquals(
+            "3.0 GB available on this device · 128.0 GB total · 1,204 photos in Gallery",
+            SettingsCopy.internalStorage(3_000_000_000L, 128_000_000_000L, 1_204),
+        )
+        assertEquals(
+            "3.0 GB available on this device",
+            SettingsCopy.internalStorage(3_000_000_000L, null, null),
+        )
+        assertEquals(
+            "Storage size isn't available yet",
+            SettingsCopy.internalStorage(null, null, null),
+        )
+    }
+
     private fun row(enabled: Boolean) =
         ProviderRow(
             "a",

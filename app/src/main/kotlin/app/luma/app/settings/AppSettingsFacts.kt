@@ -1,10 +1,11 @@
 package app.luma.app.settings
 
 import android.content.Context
-import android.os.StatFs
 import app.luma.core.data.LibrarySync
 import app.luma.core.data.MediaRepository
 import app.luma.core.data.TimelineRepository
+import app.luma.core.data.api.DeviceStorage
+import app.luma.core.data.api.DeviceStorageSource
 import app.luma.core.data.api.GenerationService
 import app.luma.core.data.api.IndexingStatusSource
 import app.luma.core.data.api.PeopleRepository
@@ -39,14 +40,12 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
-
-/** Device storage as the Library page reports it. Null means the check did not run. */
-internal data class DeviceStorage(val freeBytes: Long, val totalBytes: Long)
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The narrow set of app facts Settings reads. Keeping this an interface lets the facts mapping be
@@ -67,18 +66,24 @@ internal interface SettingsFactsSource {
     val connectedFolders: Flow<Int>
     val firstProvider: Flow<String?>
     val diagnosticsBytes: StateFlow<Long?>
+
+    /**
+     * Re-measures the device facts a screen shows: free space on the library's volume and the
+     * attached volumes. Called on resume; a stale number is worse than none.
+     */
+    suspend fun refreshDeviceFacts() = Unit
 }
 
 /**
  * Production sources. Visual coverage comes from the same `SearchRepository.observeCoverage()` the
  * Search page reads, so Settings and Search show one canonical number; runtime ledger progress is
  * only used for the phase, wait reason and ETA. Library counts are the real catalog/trash/people
- * repositories, storage is `StatFs`, and the model flag is verified `.ok` evidence. Nothing here
- * invents a value: an unavailable source emits null and the copy says so.
+ * repositories, storage is the shared device measurement every surface reads, and the model flag is
+ * verified `.ok` evidence. Nothing here invents a value: an unavailable source emits null and the
+ * copy says so.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RepositoriesSettingsFactsSource(
-    context: Context,
     indexing: IndexingStatusSource,
     search: SearchRepository,
     modelVerified: StateFlow<Boolean>,
@@ -90,12 +95,12 @@ internal class RepositoriesSettingsFactsSource(
     people: PeopleRepository,
     generation: GenerationService,
     settings: SettingsStore,
-    volumes: MediaStoreVolumes,
+    private val volumes: MediaStoreVolumes,
     permissions: MediaPermissions,
+    private val storage: DeviceStorageSource,
+    scope: CoroutineScope,
     override val diagnosticsBytes: StateFlow<Long?>,
 ) : SettingsFactsSource {
-    private val appContext = context.applicationContext
-
     override val indexingStatus: StateFlow<IndexingStatus> = indexing.status
     override val coverage: Flow<SearchCoverage> = search.observeCoverage()
     override val modelVerified: StateFlow<Boolean> = modelVerified
@@ -135,30 +140,13 @@ internal class RepositoriesSettingsFactsSource(
             .flowOn(Dispatchers.IO)
 
     override val peopleCount: Flow<Int?> =
-        people
-            .observePeople()
-            .map { it.size }
-            .map<Int, Int?> { it }
-            .catch { emit(null) }
+        people.observePeople().map { it.size }.map<Int, Int?> { it }.catch { emit(null) }
 
-    override val attachedVolumes: Flow<List<MediaVolume>?> =
-        flow { emit(runCatching { volumes.attached() }.getOrNull()) }
-            .distinctUntilChanged()
-            .flowOn(Dispatchers.IO)
+    /** Attached volumes are re-measured with [refreshDeviceFacts], never read once and kept. */
+    override val attachedVolumes = MutableStateFlow<List<MediaVolume>?>(null)
 
-    override val deviceStorage: Flow<DeviceStorage?> =
-        flow {
-                emit(
-                    runCatching {
-                            StatFs(appContext.filesDir.path).let {
-                                DeviceStorage(it.availableBytes, it.totalBytes)
-                            }
-                        }
-                        .getOrNull()
-                )
-            }
-            .distinctUntilChanged()
-            .flowOn(Dispatchers.IO)
+    /** The one storage fact every surface reads; Settings never measures a second copy. */
+    override val deviceStorage: Flow<DeviceStorage?> = storage.storage
 
     override val connectedFolders: Flow<Int> =
         settings.observe(SettingKeys.LibraryConnectedFolders).map { it.size }
@@ -171,6 +159,17 @@ internal class RepositoriesSettingsFactsSource(
             }
             .catch { emit(null) }
             .distinctUntilChanged()
+
+    init {
+        scope.launch { refreshDeviceFacts() }
+    }
+
+    override suspend fun refreshDeviceFacts() {
+        withContext(Dispatchers.IO) {
+            attachedVolumes.value = runCatching { volumes.attached() }.getOrNull()
+        }
+        storage.refresh()
+    }
 }
 
 /**
@@ -228,11 +227,11 @@ internal class AppSettingsFacts(
 
     private val device: Flow<Device> =
         combine(source.attachedVolumes, source.deviceStorage, source.connectedFolders) {
-                volumes,
-                storage,
-                folders ->
-                Device(volumes, storage, folders)
-            }
+            volumes,
+            storage,
+            folders ->
+            Device(volumes, storage, folders)
+        }
 
     override val library: StateFlow<LibraryFacts> =
         combine(catalog, device) { c, d ->
@@ -260,6 +259,9 @@ internal class AppSettingsFacts(
 
     override val diagnosticsBytes: StateFlow<Long?> = source.diagnosticsBytes
 
+    /** Free space and attached volumes change while Settings is open; re-measure on resume. */
+    override suspend fun refreshDeviceFacts() = source.refreshDeviceFacts()
+
     /** Collector delivery is not wired, so there is no real "last tested" host yet. */
     override val collectorHost: StateFlow<String?> = MutableStateFlow<String?>(null)
 
@@ -284,8 +286,7 @@ internal class AppSettingsFacts(
 /** The installed package's version, with a build-time fallback for previews and tests. */
 internal fun installedVersionName(context: Context): String =
     runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }
         .getOrNull()
-        ?.takeIf { it.isNotBlank() }
-        ?: app.luma.app.BuildConfig.VERSION_NAME
+        ?.takeIf { it.isNotBlank() } ?: app.luma.app.BuildConfig.VERSION_NAME

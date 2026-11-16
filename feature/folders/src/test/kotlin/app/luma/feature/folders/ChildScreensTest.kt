@@ -1,23 +1,28 @@
 package app.luma.feature.folders
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import app.luma.core.data.api.DeviceStorage
 import app.luma.core.model.CollectionId
 import app.luma.core.model.FolderId
 import app.luma.core.model.IndexingPhase
 import app.luma.core.model.IndexingStatus
 import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
+import app.luma.core.model.SearchCoverage
 import app.luma.core.model.WaitReason
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -355,6 +360,14 @@ class SourcesScreenTest {
                 etaMinutes = null,
             )
         )
+
+    /** Committed Visual vectors, the durable count the Search coverage line also reads. */
+    private val coverage =
+        MutableStateFlow(
+            SearchCoverage(total = 8_240, visualIndexed = 4_200, textIndexed = 0, facesIndexed = 0)
+        )
+    private val storage =
+        FakeStorage(DeviceStorage(freeBytes = 3_000_000_000L, totalBytes = 128_000_000_000L))
     private val activity =
         FakeActivity(
             listOf(
@@ -377,6 +390,8 @@ class SourcesScreenTest {
                 indexingSource = indexing,
                 indexingControl = indexing,
                 activitySource = activity,
+                search = FakeSearchCoverage(coverage),
+                storageSource = storage,
             )
         rule.setContent { Themed(dark) { SourcesScreen(onBack = {}, viewModel = vm) } }
         rule.waitUntil(5_000) { vm.sources.value.isNotEmpty() }
@@ -407,6 +422,43 @@ class SourcesScreenTest {
         rule.onNodeWithText("Selected photos").assertIsDisplayed()
         rule.onNodeWithText("Unavailable").assertIsDisplayed()
         rule.onNodeWithText("Paused to keep your phone cool").assertIsDisplayed()
+    }
+
+    /**
+     * The runtime ledger reports no progress (the ML process has not answered), while the catalog
+     * holds committed vectors. The row must count what is indexed, not the pass-relative ledger: "0
+     * of N" beside a corpus of vectors was the bug.
+     */
+    @Test
+    fun understandingCountsCommittedVectorsNotTheRuntimeLedger() {
+        indexing.set(
+            IndexingStatus(
+                phase = IndexingPhase.Waiting,
+                understood = 0,
+                total = 8_240,
+                spaces = emptyList(),
+                waitingFor = WaitReason.Charger,
+                percent = 0,
+                etaMinutes = null,
+            )
+        )
+        show()
+        rule.onNodeWithText("4,200 of 8,240 accessible photos").assertIsDisplayed()
+        rule.onAllNodesWithText("0 of 8,240 accessible photos").assertCountEquals(0)
+    }
+
+    /** Both storage surfaces read one measurement, labelled with what it is. */
+    @Test
+    fun internalStorageIsTheDeviceVolumeAndSaysSo() {
+        show()
+        // The number's formatting belongs to the platform; the label is the contract here.
+        rule.onNodeWithText("available on this device", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun enteringSourcesRemeasuresTheSharedStorageFact() {
+        show()
+        rule.waitUntil(5_000) { storage.refreshed >= 1 }
     }
 
     @Test

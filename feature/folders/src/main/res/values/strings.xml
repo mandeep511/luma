@@ -274,8 +274,8 @@
     <string name="folders_sources_title">Sources</string>
     <string name="folders_storage_internal">Internal storage</string>
     <string name="folders_storage_reading">Checking…</string>
-    <string name="folders_storage_status">%1$s available of %2$s</string>
-    <string name="folders_storage_used">Storage used</string>
+    <string name="folders_storage_status">%1$s available on this device · %2$s total</string>
+    <string name="folders_storage_used">%1$s used of %2$s</string>
     <plurals name="folders_source_status">
         <item quantity="one">%1$s folders · %2$s item</item>
         <item quantity="other">%1$s folders · %2$s items</item>

@@ -95,10 +95,11 @@ fun StandardSettingRow(d: SettingDescriptor, c: SettingsController, arg: String?
         SettingType.List -> ValueSettingRow(d, c, arg)
         SettingType.Link -> LinkSettingRow(d, c)
         SettingType.Action,
-        SettingType.Danger -> ActionSettingRow(d, c)
+        SettingType.Danger -> ActionSettingRow(d, c, arg)
         SettingType.System ->
             SettingRow(
                 d.label,
+                subtitle = c.subtitleState(d, null),
                 staticSubtitle = d.subtitle,
                 onClick = { c.performAction(d) },
                 trailing = {
@@ -106,7 +107,15 @@ fun StandardSettingRow(d: SettingDescriptor, c: SettingsController, arg: String?
                 },
             )
         SettingType.Info ->
-            SettingRow(d.label, staticSubtitle = d.subtitle, onClick = null, role = null)
+            // Info rows are facts too (free space, counts): the registry string is a mock, so the
+            // live subtitle always wins and a not-yet-measured value shows nothing.
+            SettingRow(
+                d.label,
+                subtitle = c.subtitleState(d, arg),
+                staticSubtitle = d.subtitle,
+                onClick = null,
+                role = null,
+            )
         SettingType.Block -> Unit
     }
 }
@@ -124,6 +133,9 @@ fun SwitchSettingRow(
     val changed = c.changedState(key, d)
     SettingRow(
         d.label,
+        subtitle =
+            if (subtitleOverride == null && d.unavailable == null) c.subtitleState(d, arg)
+            else null,
         staticSubtitle = subtitleOverride ?: d.unavailable ?: d.subtitle,
         changed = changed,
         enabled = enabled,
@@ -209,9 +221,10 @@ fun LinkSettingRow(d: SettingDescriptor, c: SettingsController) {
 }
 
 @Composable
-fun ActionSettingRow(d: SettingDescriptor, c: SettingsController) {
+fun ActionSettingRow(d: SettingDescriptor, c: SettingsController, arg: String? = null) {
     SettingRow(
         d.label,
+        subtitle = c.subtitleState(d, arg),
         staticSubtitle = d.subtitle,
         danger = d.type == SettingType.Danger,
         onClick = {

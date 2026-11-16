@@ -34,11 +34,12 @@ SettingsRoute -> SettingsViewModel -> SettingsController (stack, sheet, dialog, 
 | Ports (interfaces + fakes) with an app-owned factory for AI/readiness | Feature stays independent of `:app`; Metro fails the app build if the real binding is missing; screenshots keep constructing `SettingsEnvironment` directly | Constructing `SettingsEnvironment(store, secrets)` inside the ViewModel |
 | `SearchRepository.observeCoverage()` for readiness counts | Settings and Search must show one canonical Visual number: committed `media_vectors` rows, not runtime ledger `done` (they diverge during a pass). Aggregate `understood` also mixes Faces/Text/Provenance | Runtime `IndexingStatus.spaces[Visual]` alone; aggregate `understood/total` |
 | Nullable fact fields with honest "Not available yet" copy | A plausible demo number is indistinguishable from truth; a missing source must look missing | Zero or a retained demo value for an unwired domain |
-| `LibraryFacts` from catalog + device, not the demo object | Photo count, access, trash, people, `StatFs`, attached volumes and connected folders all have real owners | Keeping `FakeSettingsFacts` as the production delegate |
+| `LibraryFacts` from catalog + device, not the demo object | Photo count, access, trash, people, the shared device-storage measurement, attached volumes and connected folders all have real owners | Keeping `FakeSettingsFacts` as the production delegate |
+| One owner for "how much room is left" | `DeviceStorageSource` (`:core:data`, `StatFs` on `filesDir` off Main) is read by Library → Sources and by Folders → Sources, so two screens cannot report two numbers for one volume. Re-measured on resume, never captured once | A second `StatFs` per screen, or a registry/mock subtitle |
 | Storage sizes from real directories and `DiagnosticsHost` | Thumbnail/model/preview/index/diagnostics bytes are measurable; a category that cannot be proven is listed in `StorageSizes.unavailable` | Reporting `0 B` for an unwired category |
-| Storage bar = measured bytes over measured internal capacity | The bar and the "Gallery uses …" sentence must show one ratio. A bar scaled to its own total always fills to 100 % and reads as a full phone; `LibraryFacts.internalTotalBytes` (`StatFs`) is the only honest denominator, and no bar is drawn while it is unknown | Filling the bar to the category sum, or guessing a device size |
+| Storage bar = measured bytes over measured internal capacity | The bar and the "Gallery uses …" sentence must show one ratio. A bar scaled to its own total always fills to 100 % and reads as a full phone; `LibraryFacts.internalTotalBytes` (the shared device measurement) is the only honest denominator, and no bar is drawn while it is unknown | Filling the bar to the category sum, or guessing a device size |
 | A size action is disabled at 0 B, with the reason in the row and on the button | Removing/clearing nothing must not open a destructive dialog for nothing; the disabled button stays composed and reachable, and its `stateDescription` speaks the one-line reason | An enabled Remove/Clear at 0 B that confirms a no-op |
-| `storage.rebuild_index` shows its measured size and "Rebuilding isn't available yet" | The size (catalog database bytes) is real and measurable; only the action has no owner. Pairing "Not available yet" with a size is self-contradictory | Hiding a real size, or showing a size next to "Not available yet" |
+| `storage.rebuild_index` shows its measured size and "Rebuilding isn't available yet" | The size (catalog database plus the committed `vec/` index) is real and measurable; only the action has no owner. Pairing "Not available yet" with a size is self-contradictory | Hiding a real size, or showing a size next to "Not available yet" |
 | Diagnostics export and collector test/reset say "Not available yet" | Those owners are not wired; the old rows either did nothing or claimed success | A no-op action that reports success |
 | Model evidence = `.ok` disk + unique work + `Ml.state` residency | Verified disk, queued work, loaded session and inference completion are different facts; a complete `.part` is not verified | Trusting file length or treating `ENQUEUED` as downloading |
 | Consent writes go through `SearchSetupCoordinator` | The switch must persist, enqueue/cancel real work and await the durable acknowledgement; a store write alone lies | Direct `SettingsStore.set` for `ai.understand_enabled` / `ai.model_downloads` |
@@ -74,8 +75,8 @@ Full guide: [feature/settings/WIRING.md](../../feature/settings/WIRING.md) (rout
 - Root All/Folders/Explore headers expose the shared 48dp, labeled Settings action; app-owned callbacks push `SettingsRoute(from = caller)` without removing the caller. All hides it during selection/picking and Explore during space editing. View options closes before opening the Appearance row through More in Settings.
 - Route registered in `app/navigation/LumaNavDisplay.kt`; `SettingsViewModel` (Metro `@ContributesIntoMap`) receives `SettingsEnvironmentFactory` and creates the environment in `viewModelScope`.
 - Production binding: `app.luma.app.settings.AppSettingsEnvironmentFactory` (`@Inject @SingleIn @ContributesBinding(AppScope::class)`) plus `AppSettingsBindings` exposing `LumaApplication.searchSetup`.
-- `RepositoriesSettingsFactsSource` feeds `AppSettingsFacts`: `SearchRepository.observeCoverage()` (canonical Visual), `IndexingStatusSource` (phase/wait/ETA), `Ml.state` (battery/charger), verified model evidence, `LibrarySync` + `MediaPermissions` (access), `TimelineRepository` (visible photos), `TrashRepository`, `PeopleRepository`, `MediaStoreVolumes` + `StatFs` + connected folders (sources/storage), and `GenerationService` (first provider).
-- `AppPrivacyEnvironment` measures thumbnails (`cacheDir/thumbs`), models (`filesDir/models`), generated previews (`filesDir/generated`, split by the render metadata's `saved` flag), the catalog DB, telemetry usage and trash. `DiagnosticsHost` deletes diagnostics; `TrashRepository.empty()` empties trash; `SearchRepository.clearRecent()` clears searches.
+- `RepositoriesSettingsFactsSource` feeds `AppSettingsFacts`: `SearchRepository.observeCoverage()` (canonical Visual), `IndexingStatusSource` (phase/wait/ETA), `Ml.state` (battery/charger), verified model evidence, `LibrarySync` + `MediaPermissions` (access), `TimelineRepository` (visible photos), `TrashRepository`, `PeopleRepository`, `DeviceStorageSource` + `MediaStoreVolumes` + connected folders (sources/storage), and `GenerationService` (first provider). Free space and attached volumes are re-measured from `SettingsScreen`'s resume effect (`SettingsFacts.refreshDeviceFacts()`), never captured once.
+- `AppPrivacyEnvironment` measures thumbnails (`cacheDir/thumbs`), models (`filesDir/models`), generated previews (`filesDir/generated`, split by the render metadata's `saved` flag), the catalog DB plus the committed `noBackupFilesDir/vec` index, telemetry usage and trash. `DiagnosticsHost` deletes diagnostics; `TrashRepository.empty()` empties trash; `SearchRepository.clearRecent()` clears searches.
 - `AppAboutEnvironment` reads the installed version and builds licences from `catalogSpecs()`.
 - `GenerationServiceWardrobe` uses the real `GenerationService` and `ReferencePhotoStore`: providers, health, references and removal are real; activity is an honest empty list until a generation log exists, spend stays null, and the reference picker is unavailable from Settings (`canPickReference = false`), so no Add button lies.
 - `:app` depends on `:core:preferences` directly.
@@ -102,7 +103,7 @@ Run: `./gradlew :feature:settings:testDebugUnitTest`; shots `:feature:settings:r
 - `ModelPackSpecsTest.kt` (app): every catalog pack (including future text/objects) becomes a row; the unpublished-object note is derived from pins; the editing pack is published now that MagicTouch is pinned.
 - `ModelPackPromotionTest.kt` (core/ml): an update replaces the live model only after the shadow pack fully verifies.
 - `SearchWorkMappingTest.kt` (app): WorkManager state/attempt/progress/output mapping, including storage bytes and per-pack unique work names.
-- `AppSettingsFactsTest.kt` (app): disconnected runtime leaves battery/charge unknown, connected values pass through, model verification reaches facts; `SearchCoverage` overrides runtime ledger progress so Settings matches Search; library photo/access/trash/people/`StatFs`/volume/source counts come from their flows; unavailable sources stay null (no demo spend, collector host or diagnostics bytes).
+- `AppSettingsFactsTest.kt` (app): disconnected runtime leaves battery/charge unknown, connected values pass through, model verification reaches facts; `SearchCoverage` overrides runtime ledger progress so Settings matches Search; library photo/access/trash/people/device-storage/volume/source counts come from their flows; device facts are re-measured on demand; unavailable sources stay null (no demo spend, collector host or diagnostics bytes).
 - `ModelsTest.kt` (core/ml): the MagicTouch pin is the immutable `int8/1/` URL with the documented bytes/hash and never `/latest/`.
 - `ModelDiskTruthTest.kt` (app): pinned EmbeddingGemma identity, `.ok` marker semantics, complete `.part` never verified.
 - `AppSettingsBindingTest.kt` (app): app factory implements the feature port.
@@ -144,17 +145,18 @@ and its behaviour while the app is hidden.
 
 `AppSettingsFacts` no longer delegates to `FakeSettingsFacts`. It reads the canonical
 `SearchRepository.observeCoverage()` Visual count (the same number Search shows), the real library
-counts (`TimelineRepository`, `MediaPermissions`, `TrashRepository`, `PeopleRepository`), device
-storage (`StatFs`), attached volumes plus connected folders, the first enabled provider, verified
-model evidence, diagnostics bytes from the telemetry host and the installed version. Preview spend
-and collector delivery evidence have no source yet and stay null, so the copy says "not available
-yet" instead of showing demo values. Wardrobe now uses `GenerationServiceWardrobe` over the real
-provider and reference stores; its activity list is honestly empty and its Add/replace actions are
-hidden until the Wardrobe picker route is handed to Settings.
+counts (`TimelineRepository`, `MediaPermissions`, `TrashRepository`, `PeopleRepository`), the
+shared device-storage measurement, attached volumes plus connected folders, the first enabled
+provider, verified model evidence, diagnostics bytes from the telemetry host and the installed
+version. Preview spend and collector delivery evidence have no source yet and stay null, so the copy
+says "not available yet" instead of showing demo values. Wardrobe now uses
+`GenerationServiceWardrobe` over the real provider and reference stores; its activity list is
+honestly empty and its Add/replace actions are hidden until the Wardrobe picker route is handed to
+Settings.
 
-`AppPrivacyEnvironment` measures the real thumbnail, model, generated-preview, catalog-database,
-telemetry and trash sizes. It clears thumbnails/models/unsaved previews, empties trash, clears
-recent searches and deletes diagnostics. Categories whose bytes cannot be proven are listed in
+`AppPrivacyEnvironment` measures the real thumbnail, model, generated-preview, catalog-database
+(plus the committed `vec/` index), telemetry and trash sizes. It clears thumbnails/models/unsaved
+previews, empties trash, clears recent searches and deletes diagnostics. Categories whose bytes cannot be proven are listed in
 `StorageSizes.unavailable` and shown as "Not available yet", not `0 B`. Index rebuild, diagnostics
 export and the collector test/reset are disabled in their rows because no owner exists yet; the old
 rows either did nothing or reported success.
@@ -177,16 +179,18 @@ extracted to `privacy/StorageMath.kt`:
 - **One lead sentence.** The "Your photos aren't counted here…" line is the registry page `lead`,
   rendered once by the page header. `StorageHeader` no longer prints it a second time below the
   headline.
-- **No contradiction on the index row.** "Search and face index" now shows its measured size (the
-  catalog database bytes, `StorageCategory.Index`) with the subtitle "Rebuilding isn't available
-  yet"; the unavailable action is named, and a size is never paired with "Not available yet". A
-  category whose bytes cannot be proven still shows "Not available yet" and no size.
+- **No contradiction on the index row.** "Photo catalog and index" shows its measured size (the
+  catalog database plus the committed `vec/` index, `StorageCategory.Index`) with the subtitle
+  "Rebuilding isn't available yet"; the unavailable action is named, and a size is never paired with
+  "Not available yet". A category whose bytes cannot be proven still shows "Not available yet" and
+  no size.
 - **One ratio for the bar and the sentence.** The header reads "Gallery uses {bytes}" with the
   caption "of {capacity} on this phone", and the stacked bar divides the same measured bytes by the
-  phone's measured internal capacity (`LibraryFacts.internalTotalBytes`, `StatFs`). When a category
-  cannot be measured the headline says "at least". When the capacity is unknown neither the caption
-  nor the bar is drawn, so the bar can no longer fill to 100 % while the numbers say 18.7 MB. The
-  Privacy & data summary row uses the same helpers and the same sentence.
+  phone's measured internal capacity (`LibraryFacts.internalTotalBytes`, the shared device
+  measurement). When a category cannot be measured the headline says "at least". When the capacity
+  is unknown neither the caption nor the bar is drawn, so the bar can no longer fill to 100 % while
+  the numbers say 18.7 MB. The Privacy & data summary row uses the same helpers and the same
+  sentence.
 - **No destructive action at 0 B.** Thumbnails/Models/Unsaved previews actions are disabled when
   their measured size is 0 B. The row subtitle carries the reason ("Nothing cached to clear",
   "Nothing downloaded to remove", "Nothing unsaved to clear"), the button stays composed (dimmed,
@@ -251,3 +255,42 @@ message appeared over the status bar. The host is now a full-size Box with the s
 `BottomCenter`, `navigationBarsPadding()` and the existing 72dp clearance. Toasts/snackbars never
 cross the system bars anywhere in the app; the editor and onboarding hosts were audited in the same
 pass.
+
+## 16 November 2026 — no value that is not derived from live state
+
+A ground-truth sweep found two surfaces disagreeing about one device and a class of mock strings
+that could reach the screen:
+
+- **Internal storage had two owners and a mock.** Library → Sources rendered the registry's static
+  subtitle ("142 GB available of 256 GB · 47,102 photos") because `SettingType.Info` rows ignored
+  `SettingsCopy.dynamicSubtitle`; Folders → Sources measured the volume itself on resume. Both now
+  read one `DeviceStorageSource` (`:core:data`, `StatFs` on `filesDir` off Main), and the copy is
+  the same on both screens: "… available on this device · … total". The row says "Storage size isn't
+  available yet" until the volume is measured; it never shows a placeholder.
+- **Info, Switch, Action and System rows honour their live subtitle.** A live id whose row type
+  skipped `subtitleState` could show its registry mock; the mock subtitles for every live id were
+  removed from `SettingsRegistryData`, so a flow that has not emitted shows nothing instead of a
+  demo number.
+- **Device facts refresh.** `SettingsFacts.refreshDeviceFacts()` re-measures free space and attached
+  volumes from the screen's resume effect; a value captured once per Settings session is no longer
+  possible. `attachedVolumes` is a `StateFlow` for the same reason.
+- **Storage & cache index row.** "Photo catalog and index" measures the catalog DB plus the committed
+  `noBackupFilesDir/vec` index, instead of the DB alone under a label that promised the index.
+- **On-device generation.** The unavailable "This phone" row said "needs 12 GB of memory";
+  `WardrobeEnvironment.onDeviceEligible` means "available in this build", so the row now says
+  "Not available on this build".
+
+Tests: `SmallRulesTest.internalStorageNamesTheFactAndHasNoPlaceholder` (the words and the honest
+absence), `AppSettingsFactsTest.deviceFactsAreRemeasuredOnDemand`,
+`FoldersModelsTest.understandingCountsCommittedCoverageAndHidesWhatItCannotCount` and the two
+`SourcesScreenTest` cases that pin committed coverage over the runtime ledger and the shared storage
+label.
+
+**Deferred, with the reason:** Settings → Appearance → "Photos per row" writes
+`appearance.grid_columns` (2/3/4/5) but `feature:all` keeps its own `columns` at 3 and offers
+3/4/5/7 in View options; the grid neither reads nor persists the setting. Giving the grid one owner
+(seed without a layout jump, write on pinch, agree on the value set) is a behaviour change in All's
+navigation, not a copy fix, and needs its own tests. `LibraryTrashDays` is likewise a visible setting
+that `CatalogTrashRepository` does not read (retention is the 30-day constant), so the row describes a
+policy the deletion path does not yet implement.
+

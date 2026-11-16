@@ -185,6 +185,12 @@ interface SettingsFacts {
     /** "2 Sep": when diagnostics recording started, or empty. */
     val diagnosticsSinceLabel: String
         get() = ""
+
+    /**
+     * Re-measures device facts a screen shows (free space on the library's volume, attached
+     * volumes). Main-safe; called on resume, because a number measured once is stale, not truth.
+     */
+    suspend fun refreshDeviceFacts() {}
 }
 
 /** Demo facts for previews and tests only. Production never delegates to this class. */

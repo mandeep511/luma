@@ -34,8 +34,9 @@ import org.json.JSONObject
  * Real Storage & cache measurement and the actions that have a real owner today.
  *
  * Measured: the thumbnail cache, downloaded model packs, generated previews (split by the render
- * metadata's `saved` flag), the catalog database, telemetry segments and the trash count. A category
- * whose bytes cannot be proven is listed in [StorageSizes.unavailable] rather than shown as zero.
+ * metadata's `saved` flag), the catalog database, telemetry segments and the trash count. A
+ * category whose bytes cannot be proven is listed in [StorageSizes.unavailable] rather than shown
+ * as zero.
  *
  * Actions: thumbnails/models/unsaved previews are deleted, trash is emptied through
  * [TrashRepository], recent searches are cleared through [SearchRepository] and diagnostics are
@@ -57,10 +58,7 @@ internal class AppPrivacyEnvironment(
     override val diagnosticsBytes = MutableStateFlow<Long?>(null)
 
     override val recentSearchCount =
-        search
-            .observeRecent()
-            .map { it.size }
-            .stateIn(scope, SharingStarted.Eagerly, 0)
+        search.observeRecent().map { it.size }.stateIn(scope, SharingStarted.Eagerly, 0)
 
     init {
         scope.launch {
@@ -153,7 +151,8 @@ internal class AppPrivacyEnvironment(
                         StorageCategory.Models to directoryBytes(modelsDir()),
                         StorageCategory.UnsavedPreviews to previews.unsaved,
                         StorageCategory.SavedPreviews to previews.saved,
-                        StorageCategory.Index to databaseBytes(),
+                        StorageCategory.Index to
+                            (databaseBytes() + directoryBytes(vectorIndexDir())),
                         StorageCategory.Diagnostics to (diagnosticBytes ?: 0L),
                     ),
                 trashItems = trashItems,
@@ -178,10 +177,13 @@ internal class AppPrivacyEnvironment(
 
     private data class Previews(val saved: Long, val unsaved: Long, val complete: Boolean)
 
-    /** Reads the render metadata rather than guessing from file names; unreadable meta is unknown. */
+    /**
+     * Reads the render metadata rather than guessing from file names; unreadable meta is unknown.
+     */
     private fun previewBytes(): Previews {
         val dir = previewsDir()
-        val metas = dir.listFiles { file -> file.name.endsWith(".json") } ?: return Previews(0L, 0L, true)
+        val metas =
+            dir.listFiles { file -> file.name.endsWith(".json") } ?: return Previews(0L, 0L, true)
         var saved = 0L
         var unsaved = 0L
         var complete = true
@@ -201,15 +203,17 @@ internal class AppPrivacyEnvironment(
     private fun clearUnsavedPreviews(): Long {
         val dir = previewsDir()
         var freed = 0L
-        dir.listFiles { file -> file.name.endsWith(".json") }?.forEach { metaFile ->
-            val meta = runCatching { JSONObject(metaFile.readText()) }.getOrNull() ?: return@forEach
-            if (meta.optBoolean("saved", false)) return@forEach
-            val imageName = meta.optString("file", "")
-            val image = if (imageName.isEmpty()) null else File(dir, imageName)
-            freed += image?.length() ?: 0L
-            image?.delete()
-            metaFile.delete()
-        }
+        dir.listFiles { file -> file.name.endsWith(".json") }
+            ?.forEach { metaFile ->
+                val meta =
+                    runCatching { JSONObject(metaFile.readText()) }.getOrNull() ?: return@forEach
+                if (meta.optBoolean("saved", false)) return@forEach
+                val imageName = meta.optString("file", "")
+                val image = if (imageName.isEmpty()) null else File(dir, imageName)
+                freed += image?.length() ?: 0L
+                image?.delete()
+                metaFile.delete()
+            }
         return freed
     }
 
@@ -220,8 +224,7 @@ internal class AppPrivacyEnvironment(
     }
 
     private fun directoryBytes(dir: File): Long =
-        if (!dir.isDirectory) 0L
-        else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        if (!dir.isDirectory) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     private fun databaseBytes(): Long {
         val base = appContext.getDatabasePath("luma-catalog.db")
@@ -229,6 +232,12 @@ internal class AppPrivacyEnvironment(
             if (it.isFile) it.length() else 0L
         }
     }
+
+    /**
+     * The committed vector indexes the ML process keeps beside the catalog (semantic + face).
+     * "Photo catalog and index" measures both stores; the database alone under-reported the index.
+     */
+    private fun vectorIndexDir(): File = File(appContext.noBackupFilesDir, "vec")
 
     private fun thumbsDir(): File = File(appContext.cacheDir, "thumbs")
 

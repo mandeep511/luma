@@ -2,16 +2,63 @@ package app.luma.feature.folders
 
 import app.luma.core.common.LumaError
 import app.luma.core.model.Capabilities
+import app.luma.core.model.IndexSpace
+import app.luma.core.model.SearchCoverage
+import app.luma.core.model.SearchSpaceCoverage
 import app.luma.core.model.SourceKind
 import app.luma.core.model.UndoToken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Pure partitioning logic: no Android, no coroutines. */
 class FoldersModelsTest {
     private val now = 1_800_000_000_000L
+
+    /**
+     * "Photo understanding" counts committed Visual vectors from the same coverage Search shows. A
+     * runtime ledger at zero must not erase a corpus that already has vectors, and a state that
+     * cannot be counted (off, empty, not reported) shows no number instead of zero.
+     */
+    @Test
+    fun understandingCountsCommittedCoverageAndHidesWhatItCannotCount() {
+        assertEquals(
+            UnderstandingCounts(indexed = 4_200, total = 8_240),
+            understandingCounts(
+                SearchCoverage(
+                    total = 8_240,
+                    visualIndexed = 4_200,
+                    textIndexed = 0,
+                    facesIndexed = 0,
+                )
+            ),
+        )
+        assertNull(understandingCounts(null))
+        assertNull(understandingCounts(SearchCoverage(0, 0, 0, 0)))
+        // Photo understanding off: the headline says so; a "0 of N" beside it would read as
+        // failure.
+        assertNull(
+            understandingCounts(
+                SearchCoverage(
+                    total = 10,
+                    visualIndexed = 0,
+                    textIndexed = 0,
+                    facesIndexed = 0,
+                    spaces =
+                        listOf(
+                            SearchSpaceCoverage(
+                                space = IndexSpace.Visual,
+                                total = 10,
+                                indexed = 0,
+                                consented = false,
+                            )
+                        ),
+                )
+            )
+        )
+    }
 
     @Test
     fun pinnedFollowPinOrderAndLeaveTheRest() {
