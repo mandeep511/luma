@@ -201,7 +201,7 @@ internal class SourceSyncer(
                                 (e.hidden and
                                     (MediaEntity.HIDDEN_TRASHED or MediaEntity.HIDDEN_LOCKED)) or
                                     excludedBit
-                            updates +=
+                            val update =
                                 item.toEntity(
                                     e.id,
                                     sourceId,
@@ -211,6 +211,12 @@ internal class SourceSyncer(
                                     folder?.id,
                                     hidden,
                                 )
+                            // A restored photo keeps the vault snapshot's date. MediaProvider
+                            // re-dates the new source row; the catalog is the authority here.
+                            updates +=
+                                if (e.dateSource == DateSource.VaultRestore.ordinal)
+                                    update.pinnedToVaultSnapshot(e)
+                                else update
                         }
                         else -> {
                             if (e.accessible == 0) revive += e.id
@@ -461,6 +467,24 @@ internal class SourceSyncer(
             error == LumaError.AccessRevoked || error == LumaError.SourceUnavailable
     }
 }
+
+/**
+ * A restored row's dates came back from the Locked folder's snapshot. MediaProvider may re-date
+ * the new source row, so a sync update must not re-derive them; the pin is durable until the user
+ * changes the date explicitly.
+ */
+private fun MediaEntity.pinnedToVaultSnapshot(existing: ExistingRow): MediaEntity =
+    copy(
+        dateTakenMillis = existing.dateTakenMillis,
+        dateAddedMillis = existing.dateAddedMillis,
+        dateModifiedMillis = existing.dateModifiedMillis,
+        sortTakenMillis = existing.sortTakenMillis,
+        dateSource = existing.dateSource,
+        dayTaken = existing.dayTaken,
+        dayAdded = existing.dayAdded,
+        dayModified = existing.dayModified,
+        exifPending = 0,
+    )
 
 internal fun MediaItem.toEntity(
     id: Long,

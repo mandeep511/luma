@@ -643,6 +643,9 @@ internal fun catalogDetails(item: MediaItem, zone: ZoneId, today: LocalDate): Me
                 local(item.dateTakenMillis ?: item.sortTimeMillis, zone, DateSourceKind.CameraClock)
             DateSource.Added -> local(item.dateAddedMillis, zone, DateSourceKind.Added)
             DateSource.Modified -> local(item.dateModifiedMillis, zone, DateSourceKind.FileModified)
+            // Restored from Locked: the gallery's own record is the source, not the provider.
+            DateSource.VaultRestore ->
+                local(item.sortTimeMillis, zone, DateSourceKind.GalleryRecord)
             DateSource.Unknown -> null
         }
     val screenshot = origin is StoryOrigin.Screenshot

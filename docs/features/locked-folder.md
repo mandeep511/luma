@@ -452,17 +452,28 @@ adb shell am broadcast -n app.luma.gallery.debug/app.luma.app.DebugVaultReceiver
 The explicit component (`-n`) is deliberate: an implicit manifest broadcast is restricted on
 Android 8+ and would look like a broken recovery path.
 
-`VAULT_RESTORE` calls `VaultRepository.restoreAll()`: every READY entry goes back into MediaStore
-with its original display name, relative folder and dates, the catalog row's `hidden & 4` is
-cleared and the `vault_entries` row is removed; MOVING entries are discarded (their source was never
-touched). It logs one line per entry and a summary under the `LumaVault` tag, including failures —
-it never claims success it did not have.
+`VAULT_RESTORE` calls `VaultRepository.restoreAll()`: every READY entry goes back into MediaStore,
+the catalog row's `hidden & 4` is cleared and the `vault_entries` row is removed; MOVING entries are
+discarded (their source was never touched). It logs one line per entry and a summary
+(`restored / reused / discarded / failed`) under the `LumaVault` tag, including failures and which
+duplicate case happened — it never claims success it did not have.
 
-The restore path writes the photo's effective date (`dateTaken`, or the catalog's sort time when
-the source never reported a capture date) into MediaStore's `DATE_TAKEN`. That is the field the
-date policy prefers, so the day survives the sync that follows the restore. `DATE_ADDED` and
-`DATE_MODIFIED` are owned by MediaProvider and are overwritten with the restore time even when
-inserted (measured on API 36); the catalog's own dates are the authority for All's timeline.
+**Duplicate rule.** The vault snapshot remembers the source row (`source_uri` / `source_item_key`).
+On restore, `VaultRestorer` tries that exact row, then a row with the same name, folder and size (a
+scan can re-add a file under a new id). If the row exists and is writable it is **reused** (bytes
+overwritten, snapshot name/folder/date restored, pending/trash cleared); the catalog's re-scanned
+duplicate row is deleted in the same transaction, so exactly one row remains. If the row exists but
+cannot be written it is **deleted before one copy is inserted**. If deleting is also refused the
+restorer inserts nothing (that would clone the photo) and leaves the entry in Locked with an honest
+failure. If no source row exists, exactly one copy is inserted and the log says so.
+
+**Date rule (measured).** On API 36 the provider **dropped `DATE_TAKEN` on insert and ignored the
+follow-up update**; `DATE_ADDED` was overwritten with the restore time as well. The restorer still
+writes `DATE_TAKEN`/`DATE_ADDED` and re-reads the row, and reports `date kept on insert`,
+`date accepted on update`, or `provider re-dated; snapshot pinned`. MediaProvider is therefore not
+the authority: `restoreInternal` re-applies `date_taken`, `sort_taken`, `date_source =
+VaultRestore` and `day_taken` from the vault snapshot, and `SourceSyncer` keeps those dates for a
+row whose source is `VaultRestore` instead of re-deriving them on a later scan.
 
 ## 13. Tests and evidence
 
@@ -471,8 +482,15 @@ inserted (measured on API 36); the catalog's own dates are the authority for All
   round-trip.
 - `core:vault` `VaultSetupStoreTest`: the setup is incomplete until a proved choice is recorded;
   reset brings the explainer back.
-- `core:data` `VaultTest` adds `restoreAllPutsEveryCommittedPhotoBackAndLeavesNoRow` and
-  `restoreAllDiscardsAHalfMovedRowWithoutTouchingItsSource`.
+- `core:data` `VaultTest` (13 cases) adds `restoreAllPutsEveryCommittedPhotoBackAndLeavesNoRow`,
+  `restoreAllDiscardsAHalfMovedRowWithoutTouchingItsSource`, and the two measured checks:
+  `restorePinsTheSnapshotDayAndTheSyncCannotRedateIt` (the catalog `sort_taken`/`day_taken`/
+  `date_source` survive a provider re-scan), `restoreReusesAnExistingSourceAndMergesTheDuplicateCatalogRow`,
+  and `restoreInsertsOneCopyWhenTheSourceWasDeleted`.
+- `core:data` `VaultRestorerTest` (5 cases): insert → re-read → explicit update (the provider drops
+  `DATE_TAKEN` on insert), a provider that refuses both honestly reports `SnapshotOnly`, an existing
+  source is reused with one row, an unwritable source is deleted before one copy is inserted, and an
+  unwritable/undeletable source leaves the photo in Locked instead of duplicating it.
 - `feature:onboarding` `LockedEntryIllustrationTest` renders the miniature in light/dark and at
   font scale 1.0/2.0 (`src/test/snapshots/locked-entry-*`).
 - `AllScreenTest.lockedSurfaceIsTheSameScreenAndTheDoorReplacesTheGridUntilUnlocked` now asserts the
@@ -482,21 +500,30 @@ Device evidence for this pass:
 
 - **Physical Pixel 9: none recorded.** The phone detached before the install/verify run, and the
   owner's photo is still safe in the vault on it. See §12 for the one-command recovery.
-- **Emulator (Pixel-class AVD, API 36, PIN `1234`, one pushed JPEG):**
+- **Emulator (Pixel-class AVD, API 36, PIN `1234`, the measured 9 Oct fixtures):**
   - View options → Locked opens the door. No `IllegalArgumentException` (the old crash path).
   - On a PIN-only device the door says "Unlock with your screen lock"; the system prompt appears,
     accepts the PIN and opens the Locked grid.
   - The first-use setup ran Explain → Where it lives (miniature) → How it opens (biometrics absent,
     the honest line shown) → Check it once (auto prompt) → move. The grid emptied and the snackbar
     said "Moved to Locked" with Undo.
-  - View options showed "Locked — 1 photo"; the unlocked grid showed it under "Nov 16, 2026".
   - Home → return while inside Locked showed the door again.
-  - `VAULT_RESTORE` logged `restored 1 vault-test.jpg -> Pictures/` and
-    `restored=1 discarded=0 failed=0`; MediaStore held exactly one row for that name; `vault_entries`
-    was empty; the catalog row's `hidden` was 0.
-  - Measured: MediaProvider overwrote `DATE_ADDED`/`DATE_MODIFIED` with the restore time even when
-    inserted (API 36). The `DATE_TAKEN` fix was built after the last emulator run; re-verifying it
-    is open.
+  - **Date fix, normal path:** moved `2026-11-16-sample-one.png` (catalog day 9 Oct) into Locked and
+    ran `VAULT_RESTORE`. After insert, the log measured `taken=null … (snapshot taken=1791562060000)`;
+    after the explicit date update it was still `taken=null`, so `provider re-dated; snapshot
+    pinned`. `vault_entries` was empty, the catalog row had `sort_taken = 1791562060000`,
+    `date_source = 5` (`VaultRestore`) and `day_taken = 20735`, and All showed the photo under
+    **Oct 9, 2026** — not today.
+  - **Duplicate fix, source still exists:** re-added `2026-11-16-sample-two.png` to `Pictures/` after
+    it was locked, so the source row (id 87) existed again. `VAULT_RESTORE` logged
+    `merged 1 duplicate catalog row(s) for source 87` and
+    `restored 23556 … (reused source, provider re-dated; snapshot pinned; reused source content://…/87)`,
+    `VAULT_RESTORE done: restored=1 reused=1 discarded=0 failed=0`. MediaStore held exactly **one**
+    row for the name (no `(1)`), the duplicate catalog row was gone, and All showed it under
+    **Oct 9, 2026**.
+  - The first attempt on that foreign row, before media write access was granted, logged
+    `source … exists but cannot be replaced; left in Locked` and `failed=1` — no duplicate was
+    created.
 - **Not verified:** the owner's actual photo restore, move-out from Locked, force-stop re-lock
   (Home/return was verified) and the physical-phone paths above.
 
@@ -507,8 +534,9 @@ Device evidence for this pass:
 - `FLAG_SECURE` recents behaviour and the `ON_STOP` lock race.
 - MediaStore delete consent (`createDeleteRequest`) for foreign items on the physical phone; the
   emulator exercised it for an own item.
-- Restore via `createPending` → `copyBytes` → `publish`, the `DATE_TAKEN` preservation fix, and the
-  exact owner photo (all still on the phone's vault).
+- Restore via `createPending` → `copyBytes` → `publish` on the physical phone's provider (the
+  emulator measured DATE_TAKEN refused on insert and update; the catalog pin is the authority), and
+  the exact owner photo (still on the phone's vault).
 - Move-out from Locked and force-stop re-lock on a device (Home/return re-lock was verified on the
   emulator).
 - Background index exclusion on a real 23k library.

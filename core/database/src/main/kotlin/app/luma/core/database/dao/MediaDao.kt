@@ -34,6 +34,12 @@ data class ExistingRow(
     @ColumnInfo(name = "exif_pending") val exifPending: Int,
     val hidden: Int,
     @ColumnInfo(name = "folder_id") val folderId: Long?,
+    /** Kept so a restored row can re-apply the vault snapshot instead of the provider's dates. */
+    @ColumnInfo(name = "date_taken") val dateTakenMillis: Long?,
+    @ColumnInfo(name = "date_added") val dateAddedMillis: Long,
+    @ColumnInfo(name = "date_modified") val dateModifiedMillis: Long,
+    @ColumnInfo(name = "day_added") val dayAdded: Int,
+    @ColumnInfo(name = "day_modified") val dayModified: Int,
 )
 
 data class KeyRow(val id: Long, @ColumnInfo(name = "source_item_key") val sourceItemKey: String)
@@ -97,7 +103,8 @@ interface MediaDao {
     @Query(
         """
         SELECT id, source_item_key, revision, accessible, date_source, sort_taken,
-               day_taken, exif_pending, hidden, folder_id
+               day_taken, exif_pending, hidden, folder_id, date_taken, date_added,
+               date_modified, day_added, day_modified
         FROM media WHERE source_id = :sourceId AND source_item_key IN (:keys)
         """
     )
@@ -123,6 +130,15 @@ interface MediaDao {
     suspend fun markSourceInaccessible(sourceId: Long): Int
 
     @Query("DELETE FROM media WHERE id IN (:ids)") suspend fun deleteByIds(ids: List<Long>)
+
+    /**
+     * Removes a second catalog row for a source key that a restore is about to adopt. The vaulted
+     * identity wins; the re-scanned duplicate is the copy. Delete triggers clean its side tables.
+     */
+    @Query(
+        "DELETE FROM media WHERE source_id = :sourceId AND source_item_key = :key AND id != :exceptId"
+    )
+    suspend fun deleteOtherWithKey(sourceId: Long, key: String, exceptId: Long): Int
 
     @Query("DELETE FROM media WHERE source_id = :sourceId") suspend fun deleteSource(sourceId: Long)
 
