@@ -689,10 +689,10 @@ internal val GeneratedDescriptors: ImmutableList<SettingDescriptor> =
             dynamicSubtitle = true,
             options =
                 persistentListOf(
-                    SettingOption("2", "2 per row", null),
                     SettingOption("3", "3 per row", null),
                     SettingOption("4", "4 per row", null),
                     SettingOption("5", "5 per row", null),
+                    SettingOption("7", "7 per row", null),
                 ),
             synonyms =
                 persistentListOf(

@@ -64,17 +64,20 @@ class ModelPackMonitor(
     private val specs = catalogSpecs(catalog)
 
     // Resolved on the IO lane: `filesDir` and ModelPackManager creation must not touch Main while
-    // Settings is opening. Initial rows use catalog bytes only.
+    // Settings is opening. Rows stay null until the first probe answers.
     private val files: ModelPackFiles by lazy {
-        filesOverride ?: DiskModelPackFiles(File(appContext.filesDir, ModelDownloadWorker.MODELS_DIR))
+        filesOverride
+            ?: DiskModelPackFiles(File(appContext.filesDir, ModelDownloadWorker.MODELS_DIR))
     }
     private val runner: PackActionRunner by lazy {
         PackActionRunner(catalog, files, queue, refreshRuntime)
     }
 
-    private val initialDisk =
-        catalog.associate { it.id to PackDisk(totalBytes = it.totalBytes) }
-    private val disk = MutableStateFlow(initialDisk)
+    /**
+     * Disk evidence, or null until the first probe answers. A null map is "not measured yet":
+     * [rows] stays null and the UI says so instead of drawing "0 B / not downloaded".
+     */
+    private val disk = MutableStateFlow<Map<String, PackDisk>?>(null)
     private val work = MutableStateFlow<Map<String, SearchWorkState>>(emptyMap())
     private val verifying = MutableStateFlow<Set<String>>(emptySet())
 
@@ -86,27 +89,31 @@ class ModelPackMonitor(
             }
             .distinctUntilChanged()
 
-    /** True only when the search embedder itself is verified on disk. */
+    /** True only when the search embedder itself is verified on disk; false until proven. */
     val verified: StateFlow<Boolean> =
-        disk.map { packs -> searchEmbedderVerified(packs) }
+        disk
+            .map { packs -> packs?.let(::searchEmbedderVerified) ?: false }
             .distinctUntilChanged()
             .stateIn(scope, SharingStarted.Eagerly, false)
 
-    /** Every catalog pack, in display order. */
-    val rows: StateFlow<ImmutableList<ModelRow>> =
-        combine(disk, work, residentByPack, verifying) { disk, work, resident, verifying ->
-                specs.map { spec ->
-                    modelPackRow(
-                        spec = spec,
-                        disk = disk[spec.id] ?: PackDisk(totalBytes = spec.totalBytes),
-                        work = work[spec.id] ?: SearchWorkState(),
-                        resident = resident[spec.id] == true,
-                        verifying = spec.id in verifying,
-                    )
+    /** Every catalog pack in display order, or null until the disk probe has answered. */
+    val rows: StateFlow<ImmutableList<ModelRow>?> =
+        combine(disk, work, residentByPack, verifying) { packs, work, resident, verifying ->
+                packs?.let { evidence ->
+                    specs
+                        .map { spec ->
+                            modelPackRow(
+                                spec = spec,
+                                disk = evidence[spec.id] ?: PackDisk(totalBytes = spec.totalBytes),
+                                work = work[spec.id] ?: SearchWorkState(),
+                                resident = resident[spec.id] == true,
+                                verifying = spec.id in verifying,
+                            )
+                        }
+                        .toImmutableList()
                 }
-                    .toImmutableList()
             }
-            .stateIn(scope, SharingStarted.Eagerly, initialRows())
+            .stateIn(scope, SharingStarted.Eagerly, null)
 
     init {
         scope.launch {
@@ -146,18 +153,6 @@ class ModelPackMonitor(
             refresh()
         }
     }
-
-    private fun initialRows(): ImmutableList<ModelRow> =
-        specs
-            .map { spec ->
-                modelPackRow(
-                    spec = spec,
-                    disk = PackDisk(totalBytes = spec.totalBytes),
-                    work = SearchWorkState(),
-                    resident = false,
-                )
-            }
-            .toImmutableList()
 
     private suspend fun observeWork() =
         kotlinx.coroutines.coroutineScope {
@@ -225,8 +220,8 @@ class ModelPackMonitor(
 typealias SearchPackMonitor = ModelPackMonitor
 
 /**
- * Readiness needs the semantic embedder, not an optional object detector that shares the pack.
- * If the catalog ever moves the embedder out of the search pack, fall back to pack-level evidence.
+ * Readiness needs the semantic embedder, not an optional object detector that shares the pack. If
+ * the catalog ever moves the embedder out of the search pack, fall back to pack-level evidence.
  */
 internal fun searchEmbedderVerified(packs: Map<String, PackDisk>): Boolean {
     val search = packs[ModelCatalog.SearchPack.id] ?: return false

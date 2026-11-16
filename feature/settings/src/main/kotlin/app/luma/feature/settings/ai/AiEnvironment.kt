@@ -318,8 +318,11 @@ private fun detailWithNote(detail: String?, note: String?): String? =
 
 /** What the AI pages ask of the app. Every call is main-safe. */
 interface AiEnvironment {
-    /** Every catalog pack, in display order. Changes only on coarse steps. */
-    val models: StateFlow<ImmutableList<ModelRow>>
+    /**
+     * Every catalog pack, in display order, or null until the disk probe has answered. A null list
+     * means "not measured yet"; the UI must not draw zeros for it.
+     */
+    val models: StateFlow<ImmutableList<ModelRow>?>
 
     /** Named people for "This is me" (excludes hidden people). Empty is an honest state. */
     val people: StateFlow<ImmutableList<PersonOption>>
@@ -347,7 +350,7 @@ class FakeAiEnvironment(
     models: List<ModelRow> = defaultModelRows(),
     people: List<PersonOption> = emptyList(),
 ) : AiEnvironment {
-    override val models = MutableStateFlow(models.toImmutableList())
+    override val models = MutableStateFlow<ImmutableList<ModelRow>?>(models.toImmutableList())
     override val people = MutableStateFlow(people.toImmutableList())
     override val me = MutableStateFlow<PersonOption?>(null)
     var finished = 0

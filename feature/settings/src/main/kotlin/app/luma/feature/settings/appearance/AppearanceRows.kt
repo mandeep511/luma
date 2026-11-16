@@ -191,14 +191,21 @@ private fun DrawScope.drawTheme(token: String) {
 }
 
 /**
- * `LumaGridDensityPicker`: a live preview of the grid above a 2/3/4/5 control. The preview reads
- * the column count in draw only, so changing it redraws a 132dp box and nothing else.
+ * `LumaGridDensityPicker`: a live preview of the grid above a 3/4/5/7 control. The preview reads
+ * the column count in draw only, so changing it redraws a 132dp box and nothing else. A value the
+ * control does not offer (an older build's 2) is shown as the first stop, never as a number the
+ * grid would not render.
  */
 @Composable
 private fun GridDensityPicker(d: SettingDescriptor, c: SettingsController, arg: String?) {
     val columns = c.state(SettingKeys.AppearanceGridColumns)
     val changed = c.changedState(SettingKeys.AppearanceGridColumns, d)
     val labels = remember(d.id) { d.options.map { it.label.substringBefore(' ') } }
+    val index =
+        remember(d.id, columns.value) {
+            d.options.indexOfFirst { it.token == columns.value.toString() }.coerceAtLeast(0)
+        }
+    val shown = d.options[index].token.toInt()
     val tile = LumaTheme.colors.surfacePlaceholder
     val tileAlt = LumaTheme.colors.accentContainer
     val bg = LumaTheme.colors.surface
@@ -215,7 +222,7 @@ private fun GridDensityPicker(d: SettingDescriptor, c: SettingsController, arg: 
                         .clip(LumaTheme.shapes.control)
                         .drawBehind {
                             drawRect(bg)
-                            val n = columns.value.coerceIn(2, 5)
+                            val n = shown.coerceAtLeast(1)
                             val gap = 3.dp.toPx()
                             val cell = (size.width - gap * (n + 1)) / n
                             var row = 0
@@ -232,10 +239,9 @@ private fun GridDensityPicker(d: SettingDescriptor, c: SettingsController, arg: 
                             }
                         }
                 )
-                val index = d.options.indexOfFirst { it.token == columns.value.toString() }
                 LumaSegmentedControl(
                     labels = labels,
-                    selectedIndex = index.coerceAtLeast(0),
+                    selectedIndex = index,
                     onSelect = { i ->
                         c.set(SettingKeys.AppearanceGridColumns, d.options[i].token.toInt())
                     },

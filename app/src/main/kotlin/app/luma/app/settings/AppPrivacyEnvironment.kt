@@ -58,7 +58,7 @@ internal class AppPrivacyEnvironment(
     override val diagnosticsBytes = MutableStateFlow<Long?>(null)
 
     override val recentSearchCount =
-        search.observeRecent().map { it.size }.stateIn(scope, SharingStarted.Eagerly, 0)
+        search.observeRecent().map { it.size }.stateIn(scope, SharingStarted.Eagerly, null)
 
     init {
         scope.launch {

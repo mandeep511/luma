@@ -23,6 +23,8 @@ import app.luma.core.model.SourceId
 import app.luma.core.model.SourceKind
 import app.luma.core.model.TrashItem
 import app.luma.core.model.UndoToken
+import app.luma.core.preferences.SettingKeys
+import app.luma.core.preferences.SettingsStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -41,6 +43,10 @@ import kotlinx.coroutines.withContext
  * Trash over MediaStore's system trash (Android 11+, `createTrashRequest`) with a Gallery-managed
  * trash for everything else (Android 10, synthetic and future non-MediaStore sources).
  *
+ * Retention: Gallery-managed items expire after the user's `library.trash_days` (read at trash
+ * time); MediaStore items follow Android's own 30-day trash, which Gallery cannot change. The
+ * setting therefore describes a policy the deletion path actually applies.
+ *
  * Optimistic: [trash] hides the rows (`media.hidden` Trash bit) and writes the mirror row in one
  * transaction *before* asking for consent, so the items leave All, Folders and Search at once. A
  * denied consent puts them back exactly. Consent tickets live in memory: a process death while the
@@ -56,6 +62,7 @@ class CatalogTrashRepository(
     private val undo: UndoRegistry,
     private val clock: Clock,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
+    private val settings: SettingsStore,
 ) : TrashRepository {
     private val mediaDao = db.mediaDao()
     private val libraryDao = db.libraryDao()
@@ -99,18 +106,23 @@ class CatalogTrashRepository(
             val system = rows.filter { isSystem(sources[it.sourceId]) }
             val systemIds = system.mapTo(HashSet(system.size * 2)) { it.id }
             val all = rows.map { it.id }
-            val mirror =
-                rows.map { r ->
-                    TrashEntity(
-                        mediaId = r.id,
-                        sourceId = r.sourceId,
-                        originalRelativePath = r.relativePath,
-                        trashedAtMillis = now,
-                        expiresAtMillis = now + RETENTION_MS,
-                        system = r.id in systemIds,
-                        confirmed = r.id !in systemIds,
-                    )
-                }
+            // Gallery-managed trash obeys the user's "Keep deleted items for" setting; MediaStore's
+            // own trash is run by Android for 30 days and Gallery cannot change it.
+            settings.awaitLoaded()
+            val galleryRetentionMs =
+                settings.observe(SettingKeys.LibraryTrashDays).value.coerceIn(1, 365) * DAY_MS
+            val mirror = rows.map { r ->
+                val system = r.id in systemIds
+                TrashEntity(
+                    mediaId = r.id,
+                    sourceId = r.sourceId,
+                    originalRelativePath = r.relativePath,
+                    trashedAtMillis = now,
+                    expiresAtMillis = now + if (system) SYSTEM_RETENTION_MS else galleryRetentionMs,
+                    system = system,
+                    confirmed = !system,
+                )
+            }
             db.withWriteTransaction {
                 for (chunk in all.bindChunks()) mediaDao.setHiddenBit(
                     chunk,
@@ -310,8 +322,9 @@ class CatalogTrashRepository(
 
     /**
      * Expiry: the platform purges system-trash items itself (30 days on Android 11+); Gallery drops
-     * their catalog rows. Gallery-managed rows of MediaStore sources delete their file when
-     * possible (owned items); others stay hidden until the user empties Trash.
+     * their catalog rows. Gallery-managed rows expire at `trashedAt + library.trash_days` and
+     * delete their file when possible (owned items); others stay hidden until the user empties
+     * Trash.
      */
     suspend fun purgeExpired(): Int =
         withContext(io) {
@@ -388,8 +401,11 @@ class CatalogTrashRepository(
 
     private companion object {
         const val OWNER = "trash"
-        const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
-        const val RETRY_MS = 24L * 60 * 60 * 1000
+        const val DAY_MS = 24L * 60 * 60 * 1000
+
+        /** Android's own trash keeps MediaStore items for 30 days; Gallery cannot change it. */
+        const val SYSTEM_RETENTION_MS = 30L * DAY_MS
+        const val RETRY_MS = DAY_MS
         const val PURGE_PAGE = 200
     }
 }

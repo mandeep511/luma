@@ -19,6 +19,8 @@ import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineLayout
+import app.luma.core.preferences.SettingKeys
+import app.luma.core.preferences.SettingsStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -65,11 +67,55 @@ class AllViewModel(
     private val sync: LibrarySync,
     trash: TrashRepository,
     val thumbnails: ThumbnailPipeline,
+    private val settings: SettingsStore,
 ) : ViewModel() {
     val window = TimelineWindow(timeline, viewModelScope)
     val status: StateFlow<LibraryStatus> = sync.status
     val requestedPermissions: Array<String>
         get() = sync.requestedPermissions
+
+    /**
+     * The grid density, the one owner of `appearance.grid_columns` for the grid. Settings →
+     * Appearance writes the same key, so the two surfaces cannot disagree.
+     *
+     * A pinch or View-sheet choice updates this flow in the same frame (the grid re-measures with
+     * the gesture's anchor) and persists in the background; a change made in Settings arrives
+     * through the same store flow and is adopted here.
+     */
+    private val columnState = MutableStateFlow(DEFAULT_COLUMNS)
+    val columns: StateFlow<Int> = columnState.asStateFlow()
+
+    /**
+     * False until the settings file has been read. The grid stays in its loading state until then,
+     * so it can never lay out at the default and reflow to the saved density.
+     */
+    var densityLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    init {
+        viewModelScope.launch {
+            settings.awaitLoaded()
+            val saved = settings.observe(SettingKeys.AppearanceGridColumns).value
+            val normalized = gridColumns(saved)
+            columnState.value = normalized
+            densityLoaded = true
+            // An older build offered 2 per row; the grid cannot name that stop, so make the stored
+            // value one the sheet and the grid both agree on.
+            if (normalized != saved) settings.set(SettingKeys.AppearanceGridColumns, normalized)
+        }
+        viewModelScope.launch {
+            settings.observe(SettingKeys.AppearanceGridColumns).collect {
+                columnState.value = gridColumns(it)
+            }
+        }
+    }
+
+    /** Writes the user's density (pinch, View sheet) through the same key Settings edits. */
+    fun setColumns(value: Int) {
+        if (value !in DENSITIES) return
+        columnState.value = value
+        viewModelScope.launch { settings.set(SettingKeys.AppearanceGridColumns, value) }
+    }
 
     var sort: MediaSort by mutableStateOf(MediaSort.Taken)
         private set
@@ -205,7 +251,8 @@ class AllViewModel(
                 viewerReturnOrdinal(request.openedId, request.settledId, ordinal) ?: return@launch
             val index = FIRST_TIMELINE_INDEX + layout.itemIndexOfOrdinal(target)
             val c = controller
-            if (c != null) c.scrollTo(index, revealOffsetPx) else pendingScroll = index to revealOffsetPx
+            if (c != null) c.scrollTo(index, revealOffsetPx)
+            else pendingScroll = index to revealOffsetPx
         }
     }
 

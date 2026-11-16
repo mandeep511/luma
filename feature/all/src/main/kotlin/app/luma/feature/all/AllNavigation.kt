@@ -164,7 +164,9 @@ fun AllScreen(
     val snackbar = remember { LumaSnackbarHostState() }
     CollectAllMessages(vm.messages, snackbar, vm::undo)
     AllConsentEffect(vm.consentRequests, vm::onConsentResult)
-    var columns by rememberSaveable { mutableIntStateOf(DEFAULT_COLUMNS) }
+    // The ViewModel owns the saved density (Settings → Appearance writes the same key); the grid
+    // adopts a pinch or sheet choice in the same frame and persists it in the background.
+    val columns by vm.columns.collectAsStateWithLifecycle()
     val memory =
         rememberSaveable(saver = ScreenMemory.saver(grid, window, { vm.sort })) { ScreenMemory() }
     LaunchedEffect(vm) { vm.onScreenStart(memory.sort, memory.anchor) }
@@ -356,7 +358,7 @@ fun AllScreen(
                 next,
                 anchorIndex,
                 anchorTop ->
-                columns = next
+                vm.setColumns(next)
                 grid.requestScrollToItem(anchorIndex, -anchorTop)
             }
         }
@@ -383,7 +385,8 @@ fun AllScreen(
         remember(vm) {
             derivedStateOf {
                 when {
-                    !vm.ready -> ContentMode.Loading
+                    // Density is a stored fact: the grid must not lay out at a guess and reflow.
+                    !vm.ready || !vm.densityLoaded -> ContentMode.Loading
                     window.layout.mediaCount > 0 -> ContentMode.Grid
                     status.access == MediaAccessLevel.None -> ContentMode.Permission
                     status.syncing || !status.discoveryComplete -> ContentMode.Discovering
@@ -416,7 +419,7 @@ fun AllScreen(
                 sort = vm.sort,
                 onColumns = { next ->
                     val anchorIndex = grid.firstVisibleItemIndex
-                    columns = next
+                    vm.setColumns(next)
                     grid.requestScrollToItem(anchorIndex)
                 },
                 onSort = vm::selectSort,
@@ -1102,7 +1105,6 @@ private class AllGestureHandler(
     }
 }
 
-private const val DEFAULT_COLUMNS = 3
 private const val COMMIT_RATIO = 1.22f
 private const val MIN_SCALE = 0.6f
 private const val MAX_SCALE = 1.7f

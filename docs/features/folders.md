@@ -96,7 +96,9 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 - Cancelling a running move (Stop) leaves moved items moved; reload shows truth.
 - Trash writes chunk both the hidden-bit update and the trash mirror at 900 rows, so a large
   select-all stays inside SQLite's bind-variable budget; the system-trash consent request still
-  carries every URI in one list.
+  carries every URI in one list. Gallery-managed rows expire after the user's `library.trash_days`
+  (read at trash time); MediaStore rows follow Android's own 30-day trash. Recently deleted states
+  each item's real "days left" and never promises one fixed period for a mixed list.
 - List-detail selected row keeps `contentSecondary` (spec wants `contentSecondaryOnTint`).
 - Hinge/posture come from `:app` via `splitAt`; no `androidx.window` dependency here.
 - TODO: grid/list toggle and sort for the root, breadcrumbs/hierarchy browse, drag-and-drop onto folder rows, folder cover picker, per-source "Show source" sheet, interrupted-move resume (needs ledger), pin reorder UI (`reorderPinned`).

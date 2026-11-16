@@ -65,8 +65,8 @@ object SettingsCopy {
     /**
      * Library → Sources storage line. Free bytes on the volume the library writes to, its total,
      * and how many photos Gallery shows (the count is library-wide, so it says so). The same fact
-     * and words as the Sources screen; a number that is not measured yet says so instead of
-     * showing a placeholder.
+     * and words as the Sources screen; a number that is not measured yet says so instead of showing
+     * a placeholder.
      */
     fun internalStorage(freeBytes: Long?, totalBytes: Long?, photos: Int?): String =
         when {
@@ -138,7 +138,8 @@ object SettingsCopy {
                 }
             "library.trash_days" ->
                 s.observe(SettingKeys.LibraryTrashDays).map {
-                    "$it days on SD cards and connected folders. Android keeps its own trash for 30 days."
+                    "$it days for new deletions on SD cards and connected folders. Android's " +
+                        "own trash keeps its items for 30 days."
                 }
             "edit.pinned_ratios" ->
                 s.observe(SettingKeys.EditPinnedRatios).map {
@@ -296,12 +297,15 @@ object SettingsCopy {
                 }
             "ai.models" ->
                 c.env.ai.models.map { ms ->
-                    val available = ms.filter { it.state != ModelState.Unavailable }
-                    if (ms.isEmpty()) "No models in this build"
-                    else
-                        "${plural(ms.size, "pack")} · " +
-                            "${bytes(available.sumOf { it.downloadedBytes })} of " +
-                            bytes(available.sumOf { it.totalBytes })
+                    if (ms == null) "Checking which models are on this phone"
+                    else {
+                        val available = ms.filter { it.state != ModelState.Unavailable }
+                        if (ms.isEmpty()) "No models in this build"
+                        else
+                            "${plural(ms.size, "pack")} · " +
+                                "${bytes(available.sumOf { it.downloadedBytes })} of " +
+                                bytes(available.sumOf { it.totalBytes })
+                    }
                 }
             "gen.activity" ->
                 combine(c.env.wardrobe.activity, f.spentCents) { rows, spent ->
@@ -319,7 +323,9 @@ object SettingsCopy {
                                 ?.let { s -> " since $s" } ?: "")
                 }
             "privacy.clear_searches" ->
-                c.env.privacy.recentSearchCount.map { plural(it, "search", "searches") }
+                c.env.privacy.recentSearchCount.map { n ->
+                    if (n == null) "Checking recent searches" else plural(n, "search", "searches")
+                }
             else -> null
         }
     }

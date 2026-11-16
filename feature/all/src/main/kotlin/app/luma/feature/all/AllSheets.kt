@@ -28,9 +28,6 @@ import app.luma.designsystem.theme.LumaTheme
 import java.text.NumberFormat
 import kotlinx.coroutines.flow.Flow
 
-/** Densities offered by pinch and by the View sheet (columns on a phone). */
-internal val DENSITIES = intArrayOf(3, 4, 5, 7)
-
 /** View options (spec: density, sort; later fit, source lenses). Same choices as the gestures. */
 @Composable
 internal fun ViewOptionsSheet(
@@ -61,7 +58,7 @@ internal fun ViewOptionsSheet(
             val densityLabels = remember { DENSITIES.map { it.toString() } }
             LumaSegmentedControl(
                 labels = densityLabels,
-                selectedIndex = DENSITIES.indexOf(columns).coerceAtLeast(0),
+                selectedIndex = densityIndex(columns),
                 onSelect = { onColumns(DENSITIES[it]) },
             )
             LumaText(stringResource(R.string.all_sort), style = LumaTheme.typography.controlSmall)

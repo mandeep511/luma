@@ -286,11 +286,12 @@ class RecentlyDeletedScreenTest {
     }
 
     @Test
-    fun emptyTrashIsInkWithTheThirtyDayPromiseAndSdCaveat() {
+    fun emptyTrashIsInkWithTheKeepTimeAndAndroidCaveat() {
         show(items = 0)
         rule.onNodeWithText("Trash is empty").assertIsDisplayed()
+        rule.onNodeWithText("until their keep time runs out", substring = true).assertIsDisplayed()
         rule
-            .onNodeWithText("Photos you trash stay here for 30 days", substring = true)
+            .onNodeWithText("Android's own trash keeps items for 30 days", substring = true)
             .assertIsDisplayed()
     }
 

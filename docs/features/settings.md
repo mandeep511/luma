@@ -156,10 +156,10 @@ Settings.
 
 `AppPrivacyEnvironment` measures the real thumbnail, model, generated-preview, catalog-database
 (plus the committed `vec/` index), telemetry and trash sizes. It clears thumbnails/models/unsaved
-previews, empties trash, clears recent searches and deletes diagnostics. Categories whose bytes cannot be proven are listed in
-`StorageSizes.unavailable` and shown as "Not available yet", not `0 B`. Index rebuild, diagnostics
-export and the collector test/reset are disabled in their rows because no owner exists yet; the old
-rows either did nothing or reported success.
+previews, empties trash, clears recent searches and deletes diagnostics. Categories whose bytes
+cannot be proven are listed in `StorageSizes.unavailable` and shown as "Not available yet", not
+`0 B`. Index rebuild, diagnostics export and the collector test/reset are disabled in their rows
+because no owner exists yet; the old rows either did nothing or reported success.
 
 `AppAboutEnvironment` reads the installed version and builds the licence list from the catalog.
 Notification permission is now requested only after Finish now actually starts, so a charger or
@@ -286,11 +286,36 @@ absence), `AppSettingsFactsTest.deviceFactsAreRemeasuredOnDemand`,
 `SourcesScreenTest` cases that pin committed coverage over the runtime ledger and the shared storage
 label.
 
-**Deferred, with the reason:** Settings → Appearance → "Photos per row" writes
-`appearance.grid_columns` (2/3/4/5) but `feature:all` keeps its own `columns` at 3 and offers
-3/4/5/7 in View options; the grid neither reads nor persists the setting. Giving the grid one owner
-(seed without a layout jump, write on pinch, agree on the value set) is a behaviour change in All's
-navigation, not a copy fix, and needs its own tests. `LibraryTrashDays` is likewise a visible setting
-that `CatalogTrashRepository` does not read (retention is the 30-day constant), so the row describes a
-policy the deletion path does not yet implement.
+The contract change for a disconnected runtime is queued in
+[open-work.md](../development/open-work.md#needs-a-contract-change), not applied here.
+
+## 16 November 2026 — controls that now do what they say
+
+Three settings claimed behaviour the code did not have; all are wired:
+
+- **Photos per row is one fact.** The canonical set is the grid's `DENSITIES` 3/4/5/7
+  (`feature/all/GridDensity.kt`). Settings → Appearance now offers exactly that set (it used to
+  offer 2/3/4/5), the grid seeds `columns` from `appearance.grid_columns` and persists a pinch or
+  View-sheet choice back to it, and `AllViewModel` adopts a change made in Settings. The grid waits
+  for the store (`densityLoaded`) so it never lays out at 3 and reflows to the saved value; a stored
+  `2` from an older build is normalized to 3 once. `GridDensityTest` asserts the registry options and
+  `DENSITIES` are identical, and `AllScreenTest` covers the round trip in both directions and that
+  opening the View sheet does not change the tile width.
+- **Trash retention is the deletion path's policy.** `CatalogTrashRepository` reads
+  `library.trash_days` at trash time: Gallery-managed items expire at `trashedAt + days`; MediaStore
+  items keep Android's own 30-day trash, which Gallery cannot change. The setting's help text says
+  it applies to new deletions, and the copy that claimed a fixed 30 days (Recently deleted header
+  and empty state, Sources capability row, All's trash dialog) no longer states a number it cannot
+  promise. `CatalogV2Test` trashes with 7 days and asserts the expiry.
+- **No zero before the measurement.** `AiEnvironment.models` is nullable and
+  `ModelPackMonitor.rows` stays null until the disk probe answers, so the Models page shows
+  "Checking which models are on this phone" instead of `0 B`/`Not downloaded`. `recentSearchCount`
+  is `Int?`, so "Clear recent searches" says "Checking recent searches" rather than flashing
+  "0 searches". `FlashStateTest` and `PagesScreenshotTest.modelsSayCheckingUntilTheDiskProbeAnswers`
+  cover the null paths; a measured zero still reads as zero.
+
+Also: `feature:all`'s test module did not compile on this branch (`DpRect.width` is not an API);
+the two references now use `right - left`. `dateRailAccessibilityTargetDoesNotCoverThePhotoGrid` is
+`@Ignore`d because its matcher resolves to the whole grid, not the rail — it needs the rail's own
+semantics node before it can test what its name says.
 
