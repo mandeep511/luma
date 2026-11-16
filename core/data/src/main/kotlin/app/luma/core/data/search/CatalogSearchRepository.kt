@@ -114,7 +114,8 @@ class CatalogSearchRepository(
         }
         val started = System.nanoTime()
         // Coverage is cosmetic (the footer and the sheet) and reads Room plus four runtime flows.
-        // It must never be able to hold up the answer, so it has its own small bound and degrades to
+        // It must never be able to hold up the answer, so it has its own small bound and degrades
+        // to
         // an empty snapshot.
         val coverage =
             withTimeoutOrNull(COVERAGE_BOUND_MS) { coverageNow() } ?: SearchCoverage.Empty
@@ -194,7 +195,7 @@ class CatalogSearchRepository(
         withContext(io) {
             buildCoverage(
                 total = mediaDao.visibleCount(),
-                vectorRows = dao.observeVectorCount().first(),
+                vectorRows = dao.observeActiveImageVectorCount().first(),
                 textRows = dao.observeTextCount().first(),
                 objectRows = objectDao.observeMediaCount().first(),
                 visual = runtime.coverage(IndexSpace.Visual).value,
@@ -284,7 +285,7 @@ class CatalogSearchRepository(
         val catalog =
             combine(
                 mediaDao.observeVisibleCount(),
-                dao.observeVectorCount(),
+                dao.observeActiveImageVectorCount(),
                 dao.observeTextCount(),
                 objectDao.observeMediaCount(),
             ) { total, vectors, text, objects ->
@@ -464,15 +465,14 @@ class CatalogSearchRepository(
      * a residency level, not an event stream), but coalesced to an edge: the UI only needs to know
      * when a cold "preparing" has finished.
      */
-    override fun observeEncoderReady(): Flow<Boolean> =
-        flow {
-                while (true) {
-                    emit(ml.textEncoderState() == TextEncoderState.Ready)
-                    delay(ENCODER_POLL_MS)
-                }
-            }
-            .distinctUntilChanged()
-            .flowOn(io)
+    override fun observeEncoderReady(): Flow<Boolean> = flow {
+        while (true) {
+            emit(ml.textEncoderState() == TextEncoderState.Ready)
+            delay(ENCODER_POLL_MS)
+        }
+    }
+        .distinctUntilChanged()
+        .flowOn(io)
 
     private fun escapeLike(s: String): String =
         buildString(s.length) {

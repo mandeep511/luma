@@ -139,7 +139,8 @@ interface SearchDao {
     @Query("UPDATE media_fts SET place = :place WHERE rowid = :mediaId")
     suspend fun setFtsPlace(mediaId: Long, place: String)
 
-    @Query("SELECT * FROM media_text WHERE media_id = :mediaId") suspend fun text(mediaId: Long): MediaTextEntity?
+    @Query("SELECT * FROM media_text WHERE media_id = :mediaId")
+    suspend fun text(mediaId: Long): MediaTextEntity?
 
     @Query("DELETE FROM media_text WHERE media_id = :mediaId") suspend fun deleteText(mediaId: Long)
 
@@ -154,8 +155,9 @@ interface SearchDao {
     fun observeTextCount(): Flow<Int>
 
     /**
-     * Text rows whose media is gone or has a newer revision. Their FTS copy is cleared by the bridge
-     * in the same transaction, so a changed file never keeps searchable text from its old contents.
+     * Text rows whose media is gone or has a newer revision. Their FTS copy is cleared by the
+     * bridge in the same transaction, so a changed file never keeps searchable text from its old
+     * contents.
      */
     @Query(
         """
@@ -194,37 +196,45 @@ interface SearchDao {
         limit: Int,
     ): List<VectorRow>
 
-    @Query("SELECT media_id, seq, bits, quant FROM media_vectors WHERE media_id = :mediaId AND model = :model")
+    @Query(
+        "SELECT media_id, seq, bits, quant FROM media_vectors WHERE media_id = :mediaId AND model = :model"
+    )
     suspend fun vectorOf(mediaId: Long, model: String): VectorRow?
 
     /** Only exact current image identities are eligible; legacy rows require reindexing. */
-    @Query("""
+    @Query(
+        """
         SELECT m.id FROM media m
         JOIN media_vectors v ON v.media_id = m.id AND v.space = 'image' AND v.model = :model
         JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
           AND k.value = :model || ':' || m.revision
         WHERE m.accessible = 1 AND m.hidden = 0 AND m.kind = 0 AND m.id > :after
         ORDER BY m.id LIMIT :limit
-        """)
+        """
+    )
     suspend fun currentImageIdsPage(model: String, after: Long, limit: Int): List<Long>
 
-    @Query("""
+    @Query(
+        """
         SELECT v.seq FROM media m
         JOIN media_vectors v ON v.media_id = m.id AND v.space = 'image' AND v.model = :model
         JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
           AND k.value = :model || ':' || m.revision
         WHERE m.id = :id AND m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
-        """)
+        """
+    )
     suspend fun currentImageSequence(model: String, id: Long): Long?
 
     /** Final bounded result validation closes the asynchronous invalidation delivery window. */
-    @Query("""
+    @Query(
+        """
         SELECT v.media_id, v.seq FROM media m
         JOIN media_vectors v ON v.media_id = m.id AND v.space = 'image' AND v.model = :model
         JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
           AND k.value = :model || ':' || m.revision
         WHERE m.id IN (:ids) AND m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
-        """)
+        """
+    )
     suspend fun currentImageVectors(model: String, ids: List<Long>): List<CurrentImageVectorRow>
 
     @Upsert suspend fun upsertVectors(rows: List<MediaVectorEntity>)
@@ -262,7 +272,24 @@ interface SearchDao {
     )
     suspend fun repointImageIdentities(model: String): Int
 
-    @Query("SELECT COUNT(*) FROM media_vectors") fun observeVectorCount(): Flow<Int>
+    /**
+     * Photos with a vector in the **active** space that the reader can actually rank: the same
+     * visible-media filter the grid uses, plus the active model. Rows of an inactive model are
+     * rollback insurance (or a migration target that is still draining) and are never searchable,
+     * so counting them would overstate progress. Joining `vector_spaces` and `media` also makes
+     * activation, deletion and hiding invalidate this flow.
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM media_vectors v
+        JOIN media m ON m.id = v.media_id
+        WHERE v.space = 'image' AND m.accessible = 1 AND m.hidden = 0 AND EXISTS (
+            SELECT 1 FROM vector_spaces s
+            WHERE s.space = v.space AND s.model = v.model AND s.active = 1
+        )
+        """
+    )
+    fun observeActiveImageVectorCount(): Flow<Int>
 
     // ---- suggestions ----
 
@@ -342,7 +369,9 @@ interface SearchDao {
     @Upsert suspend fun putKv(row: KvEntity)
 
     /** Indexed keyset pages: reconciliation never materializes all identity rows. */
-    @Query("SELECT `key` FROM kv_state WHERE `key` >= 'ml.image.identity:' AND `key` < 'ml.image.identity;' AND `key` > :after ORDER BY `key` LIMIT :limit")
+    @Query(
+        "SELECT `key` FROM kv_state WHERE `key` >= 'ml.image.identity:' AND `key` < 'ml.image.identity;' AND `key` > :after ORDER BY `key` LIMIT :limit"
+    )
     suspend fun imageIdentityKeysPage(after: String, limit: Int): List<String>
 
     @Query("DELETE FROM kv_state WHERE `key` IN (:keys)")

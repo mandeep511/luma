@@ -347,7 +347,7 @@ class SourcesScreenTest {
         FakeIndexing(
             IndexingStatus(
                 phase = IndexingPhase.Waiting,
-                understood = 4_200,
+                searchable = 4_200,
                 total = 8_240,
                 spaces = emptyList(),
                 waitingFor = WaitReason.Thermal,

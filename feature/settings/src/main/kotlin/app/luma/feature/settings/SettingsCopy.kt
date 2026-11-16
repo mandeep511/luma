@@ -85,11 +85,11 @@ object SettingsCopy {
     fun batterySentence(floor: Int, chargingOnly: Boolean, firstPassDone: Boolean): String =
         when {
             chargingOnly && !firstPassDone ->
-                "Waits for a charger. The first pass always needs one."
+                "Waits for a charger. The first index always needs one."
             chargingOnly ->
                 "Waits for a charger. Turn off Only while charging to use the battery too."
             !firstPassDone ->
-                "The first pass waits for a charger. After that, keeps going until $floor%."
+                "The first index waits for a charger. After that, keeps going until $floor%."
             else -> "Keeps going until $floor%, then waits for a charger."
         }
 
@@ -137,7 +137,7 @@ object SettingsCopy {
                     when {
                         !on -> "Off"
                         charging -> "Only while charging"
-                        else -> "First pass while charging, then on battery above $floor%"
+                        else -> "First index on a charger, then on battery above $floor%"
                     }
                 }
             "ai.battery_floor" ->
@@ -148,7 +148,7 @@ object SettingsCopy {
                     if (chargingOnly)
                         "Not used while Only while charging is on. Turn that off to keep going on battery."
                     else
-                        "After the first pass, keeps going until the battery reaches $floor%, then waits for a charge above it"
+                        "After the first index, keeps going until the battery reaches $floor%, then waits for a charge above it"
                 }
             "ai.people" ->
                 combine(
@@ -269,7 +269,7 @@ object SettingsCopy {
                     when {
                         !idx.searchModelOnDisk -> "Waiting for the search model"
                         idx.total <= 0 -> "Nothing is indexed yet"
-                        idx.left == 0 -> "Every photo is understood"
+                        idx.left == 0 -> "Every photo is searchable"
                         // Finish now always runs on the charger; it never promises background work
                         // on battery, so an unplugged phone is told to plug in by the action
                         // itself.
@@ -347,11 +347,10 @@ object SettingsCopy {
                     when {
                         !on -> "Photo understanding is off"
                         !idx.searchModelOnDisk -> "Waiting for the search model"
-                        !idx.hasCoverage -> "Not indexed yet"
-                        idx.left == 0 ->
-                            "Every photo understood · ${plural(idx.done, "photo")} indexed"
+                        !idx.hasCoverage -> "Nothing searchable yet"
+                        idx.left == 0 -> "Every photo searchable"
                         else ->
-                            "Search ready · ${count(idx.done)} of ${count(idx.total)} photos indexed"
+                            "Search ready · ${count(idx.done)} of ${count(idx.total)} photos searchable"
                     }
                 }
             "wardrobe" ->
@@ -397,8 +396,7 @@ object SettingsCopy {
             if (idx.firstPassDone) return "hasn't committed a searchable photo yet"
             return when (idx.waitReason) {
                 WaitReason.Charger ->
-                    if (idx.charging == false) "needs a charger for the first pass"
-                    else "waits for the first pass to start"
+                    if (idx.charging == false) "needs a charger" else "starts on a charger"
                 WaitReason.BatteryLow -> "waits for $floor% battery"
                 WaitReason.PowerSaver -> "waits while Battery Saver is on"
                 WaitReason.Thermal -> "waits for the phone to cool down"
@@ -411,15 +409,14 @@ object SettingsCopy {
                     else "starts when your phone is idle and charging"
             }
         }
-        if (idx.left == 0) return "every photo is understood"
+        if (idx.left == 0) return "every photo is searchable"
         if (idx.phase == IndexingPhase.Paused) return "paused"
         if (idx.phase == IndexingPhase.Complete) return "the rest have no search result"
         when (idx.waitReason) {
             WaitReason.Charger ->
                 return when {
-                    !idx.firstPassDone && idx.charging == false ->
-                        "needs a charger for the first pass"
-                    !idx.firstPassDone -> "waits for the first pass to start"
+                    !idx.firstPassDone && idx.charging == false -> "needs a charger"
+                    !idx.firstPassDone -> "starts on a charger"
                     chargingOnly -> "waits for a charger (Only while charging is on)"
                     // An idle runtime with work left is waiting for a background window, not for
                     // a charger. Claiming the charger here was the old contradiction.
@@ -438,8 +435,7 @@ object SettingsCopy {
         }
         return when {
             !idx.firstPassDone ->
-                if (idx.charging == false) "needs a charger for the first pass"
-                else "the first pass runs while charging"
+                if (idx.charging == false) "needs a charger" else "indexing on a charger"
             chargingOnly ->
                 if (idx.charging == false) "waits for a charger (Only while charging is on)"
                 else "only while charging"
@@ -453,7 +449,7 @@ object SettingsCopy {
 
     /**
      * Status sentence: (first clause, rest). Priority per section 1.3. Consent alone is never
-     * readiness: a missing search model or zero Visual coverage says so plainly, and a partial
+     * readiness: a missing search model or zero searchable photos says so plainly, and a partial
      * index never claims completion. The rest names the actual next condition, never "working" when
      * the runtime is waiting for a charger, battery, thermal headroom or Battery Saver.
      */
@@ -469,12 +465,12 @@ object SettingsCopy {
                 "Search needs its model." to
                     " It downloads on Wi-Fi, or when you allow mobile data."
             !idx.hasCoverage ->
-                "Nothing is indexed yet." to
+                "Nothing is searchable yet." to
                     " Understanding ${progressClause(idx, chargingOnly, batteryFloor)}."
-            idx.left == 0 -> "Every photo is understood." to ""
+            idx.left == 0 -> "Every photo is searchable." to ""
             else ->
                 "Search is ready." to
-                    " ${count(idx.done)} photos understood; ${count(idx.left)} left · " +
+                    " ${count(idx.done)} photos searchable; ${count(idx.left)} left · " +
                         "${progressClause(idx, chargingOnly, batteryFloor)}."
         }
 }

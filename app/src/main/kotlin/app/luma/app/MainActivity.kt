@@ -19,7 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import app.luma.app.navigation.LumaNavDisplay
 import app.luma.core.ml.service.IndexingForegroundService
 import app.luma.core.ml.work.IndexScheduler
-import app.luma.core.model.IndexSpace
+import app.luma.core.model.IndexPhase
 import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.memories.MemoriesDeepLinks
@@ -95,12 +95,14 @@ class MainActivity : FragmentActivity() {
         val app = application as LumaApplication
         val understanding = app.graph.settingsStore.observe(SettingKeys.AiUnderstandEnabled).value
         if (understanding) {
-            // Only hold a foreground service while there is actually work left; otherwise the
-            // quiet progress notification would outlive the index.
-            val status = app.graph.indexingStatus.status.value
-            val visual = status.spaces.firstOrNull { it.space == IndexSpace.Visual }
-            val pending = visual == null || visual.done < visual.total
-            if (pending) IndexingForegroundService.start(app)
+            // Only hold a foreground service while work is actually moving; a wait (charger,
+            // thermal, battery, the user's own pause) has nothing to keep alive, and the worker
+            // promotes its own notification when it next admits a quantum. An unreported status
+            // (`total == 0`) is not "idle": keep the old safe behaviour and start the keeper.
+            val progress = app.graph.indexingStatus.status.value.progress
+            if (progress.total == 0 || progress.phase == IndexPhase.Running) {
+                IndexingForegroundService.start(app)
+            }
         }
     }
 

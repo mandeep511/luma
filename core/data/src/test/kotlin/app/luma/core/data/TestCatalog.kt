@@ -23,8 +23,13 @@ internal class TestCatalog(
 ) : AutoCloseable {
     val db: LumaDatabase =
         LumaDatabase.configure(
-                if (databaseName == null) Room.inMemoryDatabaseBuilder<LumaDatabase>(RuntimeEnvironment.getApplication())
-                else Room.databaseBuilder<LumaDatabase>(RuntimeEnvironment.getApplication(), databaseName)
+                if (databaseName == null)
+                    Room.inMemoryDatabaseBuilder<LumaDatabase>(RuntimeEnvironment.getApplication())
+                else
+                    Room.databaseBuilder<LumaDatabase>(
+                        RuntimeEnvironment.getApplication(),
+                        databaseName,
+                    )
             )
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()
@@ -62,6 +67,39 @@ internal class TestCatalog(
         val source = SyntheticMediaSource(count, SourceId(id), anchorMillis = ANCHOR)
         syncer.fullScan(source, id, zone, deleteMissing = true, exifEligible = false, 2_000)
         return source
+    }
+
+    /**
+     * Publishes one active-space image vector for media 1, so catalog-derived counts (the
+     * searchable number every surface shows) are non-zero. The ledger's own `done` is unrelated to
+     * it.
+     */
+    suspend fun seedActiveVector(mediaId: Long = 1) {
+        val model = "fixture-model"
+        db.searchDao()
+            .upsertSpace(
+                app.luma.core.database.model.VectorSpaceEntity(
+                    space = "image",
+                    model = model,
+                    dims = 256,
+                    scales = ByteArray(256 * 4),
+                    active = true,
+                )
+            )
+        db.searchDao()
+            .upsertVectors(
+                listOf(
+                    app.luma.core.database.model.MediaVectorEntity(
+                        mediaId = mediaId,
+                        space = "image",
+                        model = model,
+                        seq = 1,
+                        bits = ByteArray(32),
+                        quant = ByteArray(256),
+                        updatedAtMillis = NOW,
+                    )
+                )
+            )
     }
 
     override fun close() = db.close()

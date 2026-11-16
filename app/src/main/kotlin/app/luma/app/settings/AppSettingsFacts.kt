@@ -135,30 +135,26 @@ internal class RepositoriesSettingsFactsSource(
             .flowOn(Dispatchers.IO)
 
     override val peopleCount: Flow<Int?> =
-        people
-            .observePeople()
-            .map { it.size }
-            .map<Int, Int?> { it }
-            .catch { emit(null) }
+        people.observePeople().map { it.size }.map<Int, Int?> { it }.catch { emit(null) }
 
-    override val attachedVolumes: Flow<List<MediaVolume>?> =
-        flow { emit(runCatching { volumes.attached() }.getOrNull()) }
-            .distinctUntilChanged()
-            .flowOn(Dispatchers.IO)
+    override val attachedVolumes: Flow<List<MediaVolume>?> = flow {
+        emit(runCatching { volumes.attached() }.getOrNull())
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
 
-    override val deviceStorage: Flow<DeviceStorage?> =
-        flow {
-                emit(
-                    runCatching {
-                            StatFs(appContext.filesDir.path).let {
-                                DeviceStorage(it.availableBytes, it.totalBytes)
-                            }
-                        }
-                        .getOrNull()
-                )
+    override val deviceStorage: Flow<DeviceStorage?> = flow {
+        emit(
+            runCatching {
+                StatFs(appContext.filesDir.path).let {
+                    DeviceStorage(it.availableBytes, it.totalBytes)
+                }
             }
-            .distinctUntilChanged()
-            .flowOn(Dispatchers.IO)
+                .getOrNull()
+        )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
 
     override val connectedFolders: Flow<Int> =
         settings.observe(SettingKeys.LibraryConnectedFolders).map { it.size }
@@ -228,11 +224,11 @@ internal class AppSettingsFacts(
 
     private val device: Flow<Device> =
         combine(source.attachedVolumes, source.deviceStorage, source.connectedFolders) {
-                volumes,
-                storage,
-                folders ->
-                Device(volumes, storage, folders)
-            }
+            volumes,
+            storage,
+            folders ->
+            Device(volumes, storage, folders)
+        }
 
     override val library: StateFlow<LibraryFacts> =
         combine(catalog, device) { c, d ->
@@ -277,6 +273,10 @@ internal class AppSettingsFacts(
             firstPassDone = runtime.connected && runtime.firstIndexDone,
             today = null,
             searchModelOnDisk = source.modelVerified.value,
+            // The coverage stream has not emitted yet: say "nothing reported" rather than fall
+            // back to the ledger's per-run count, which would disagree with Search for one frame.
+            visualDone = 0,
+            visualTotal = 0,
         )
     }
 }
@@ -284,8 +284,7 @@ internal class AppSettingsFacts(
 /** The installed package's version, with a build-time fallback for previews and tests. */
 internal fun installedVersionName(context: Context): String =
     runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    }
         .getOrNull()
-        ?.takeIf { it.isNotBlank() }
-        ?: app.luma.app.BuildConfig.VERSION_NAME
+        ?.takeIf { it.isNotBlank() } ?: app.luma.app.BuildConfig.VERSION_NAME

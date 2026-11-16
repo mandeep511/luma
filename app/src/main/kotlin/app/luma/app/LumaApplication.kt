@@ -117,6 +117,9 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             graph.vaultRepository.recover()
             graph.vaultRepository.purgeShareCache()
         }
+        // The notification's one number comes from the same model the app renders; publish it
+        // while the app is hidden, when the notification is the only surface.
+        app.luma.app.ai.IndexProgressRelay(graph.indexingStatus, onboardingScope).start()
         AndroidTelemetry.install(
             this,
             graph.metricGroups,

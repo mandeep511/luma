@@ -40,7 +40,7 @@ class AppSettingsFactsTest {
     private val visual =
         IndexingStatus(
             phase = IndexingPhase.Running,
-            understood = 990,
+            searchable = 990,
             total = 1_000,
             spaces =
                 listOf(
@@ -80,7 +80,8 @@ class AppSettingsFactsTest {
                     SearchCoverage(total = 10, visualIndexed = 5, textIndexed = 0, facesIndexed = 0)
             }
         val f = facts(source).indexing.value
-        // Runtime spaces say 7/10; Search (media_vectors) says 5/10. Settings must agree with Search.
+        // Runtime spaces say 7/10; Search (media_vectors) says 5/10. Settings must agree with
+        // Search.
         assertEquals(5, f.done)
         assertEquals(10, f.total)
         assertEquals(5, f.left)

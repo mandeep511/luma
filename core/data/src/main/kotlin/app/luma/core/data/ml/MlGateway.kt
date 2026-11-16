@@ -250,6 +250,12 @@ data class RuntimeSnapshot(
     val phase: IndexingPhase,
     val waitingFor: WaitReason?,
     val etaMinutes: Int?,
+    /** Charger state, or null when the runtime has not proven it. */
+    val charging: Boolean? = null,
+    /** The user's "Only while charging" choice; the first index is charging-only regardless. */
+    val onlyWhileCharging: Boolean = false,
+    /** The first full index has finished once, ever. */
+    val firstIndexDone: Boolean = false,
 ) {
     companion object {
         val Idle = RuntimeSnapshot(IndexingPhase.Idle, null, null)

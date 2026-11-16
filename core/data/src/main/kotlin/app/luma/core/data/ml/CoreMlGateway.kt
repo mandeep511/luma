@@ -906,6 +906,9 @@ open class CoreMlGateway(
                             },
                     waitingFor = state.waitingFor,
                     etaMinutes = null,
+                    charging = if (state.connected) state.charging else null,
+                    onlyWhileCharging = state.onlyWhileCharging,
+                    firstIndexDone = state.firstIndexDone,
                 )
             }
             .distinctUntilChanged()

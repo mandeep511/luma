@@ -37,8 +37,8 @@ object BatteryMath {
         minutes: Int?,
         hasCoverage: Boolean = left > 0,
     ): String? {
-        if (!hasCoverage) return "Not indexed yet."
-        if (left <= 0) return "Every photo is understood."
+        if (!hasCoverage) return "Nothing searchable yet."
+        if (left <= 0) return "Every photo is searchable."
         val photos = SettingsCopy.count(left)
         val time = minutes?.let { SettingsCopy.duration(it) }
         return when {
@@ -49,8 +49,7 @@ object BatteryMath {
             batteryPercent < threshold ->
                 "Now $batteryPercent%, below $threshold%. $photos photos wait for a charger."
             time != null -> "Now $batteryPercent%. The last $photos photos finish in about $time."
-            else ->
-                "Now $batteryPercent%. The last $photos photos finish when your phone is idle."
+            else -> "Now $batteryPercent%. The last $photos photos finish when your phone is idle."
         }
     }
 

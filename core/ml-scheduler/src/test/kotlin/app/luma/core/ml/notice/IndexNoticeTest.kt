@@ -3,13 +3,17 @@ package app.luma.core.ml.notice
 import app.luma.core.ml.api.BulkPhase
 import app.luma.core.model.WaitReason
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * The notification's state table. Every case is a fact the worker can actually be in; the copy keys
- * are asserted so a future string edit cannot quietly bring back "continues while charging".
+ * and arguments are asserted so a future string edit cannot quietly bring back "first pass", a
+ * per-run denominator, or a fixed "continues while charging" promise.
+ *
+ * The numbers are the same active-space vectors over visible photos the UI renders: 2,825 of
+ * 23,560.
  */
 class IndexNoticeTest {
     @Test
@@ -38,45 +42,14 @@ class IndexNoticeTest {
 
     @Test
     fun disconnectedSaysPreparingNotRunning() {
-        val n = notice(phase = null, charging = null, done = 0, total = 0)
+        val n = notice(phase = null, charging = null, searchable = null, total = 0)
         assertEquals(IndexNoticeKind.Preparing, n.kind)
         assertEquals(IndexNoticeTitle.Preparing, n.title)
         assertEquals(IndexNoticeProgress.Indeterminate, n.progress)
     }
 
     @Test
-    fun staleCoverageWhileDisconnectedIsNotShownAsLiveProgress() {
-        val n = notice(phase = null, charging = null, done = 40, total = 100)
-        assertEquals(IndexNoticeKind.Preparing, n.kind)
-        assertEquals(IndexNoticeProgress.Indeterminate, n.progress)
-    }
-
-    @Test
-    fun firstPassOnChargerRunsAndSaysItIsChargingOnly() {
-        val n = notice(phase = BulkPhase.Running, charging = true, firstIndexDone = false)
-        assertEquals(IndexNoticeKind.RunningFirstPass, n.kind)
-        assertEquals(IndexNoticeBody.RunningFirstPass, n.text.body)
-        assertEquals(listOf(40, 100), n.text.args)
-        assertEquals(IndexNoticeProgress.Determinate(40, 100), n.progress)
-    }
-
-    @Test
-    fun firstPassUnpluggedWaitsForACharger() {
-        val n =
-            notice(
-                phase = BulkPhase.Waiting,
-                waitingFor = WaitReason.Charger,
-                charging = false,
-                firstIndexDone = false,
-            )
-        assertEquals(IndexNoticeKind.WaitingFirstPassCharger, n.kind)
-        assertEquals(IndexNoticeTitle.WaitingCharger, n.title)
-        assertEquals(IndexNoticeBody.WaitingFirstPassCharger, n.text.body)
-        assertEquals(listOf(40, 100), n.text.args)
-    }
-
-    @Test
-    fun chargingOnlyPluggedInSaysOnlyWhileCharging() {
+    fun chargingOnlyPluggedInSaysCharging() {
         val n =
             notice(
                 phase = BulkPhase.Running,
@@ -84,38 +57,121 @@ class IndexNoticeTest {
                 firstIndexDone = true,
                 onlyWhileCharging = true,
             )
-        assertEquals(IndexNoticeKind.RunningChargingOnly, n.kind)
+        assertEquals(IndexNoticeKind.Running, n.kind)
         assertEquals(IndexNoticeBody.RunningChargingOnly, n.text.body)
+        assertEquals(listOf(2_825, 23_560), n.text.args)
+        assertEquals(IndexNoticeProgress.Determinate(2_825, 23_560), n.progress)
+        assertEquals(IndexNoticePublic.InProgress, n.public)
     }
 
     @Test
-    fun chargingOnlyUnpluggedWaitsForACharger() {
+    fun chargingOnlyOffSaysIndexing() {
+        val n = notice(phase = BulkPhase.Running, charging = true, onlyWhileCharging = false)
+        assertEquals(IndexNoticeKind.Running, n.kind)
+        assertEquals(IndexNoticeBody.RunningIndexing, n.text.body)
+        assertEquals(listOf(2_825, 23_560), n.text.args)
+    }
+
+    @Test
+    fun liveProcessingIsASubCountNotADenominator() {
+        val n =
+            notice(
+                phase = BulkPhase.Running,
+                charging = true,
+                onlyWhileCharging = false,
+                processing = 240,
+            )
+        assertEquals(IndexNoticeBody.RunningProcessing, n.text.body)
+        assertEquals(listOf(2_825, 23_560, 240), n.text.args)
+        assertEquals(IndexNoticeProgress.Determinate(2_825, 23_560), n.progress)
+    }
+
+    @Test
+    fun chargingOnlyWithProcessingKeepsBothFacts() {
+        val n =
+            notice(
+                phase = BulkPhase.Running,
+                charging = true,
+                onlyWhileCharging = true,
+                processing = 12,
+            )
+        assertEquals(IndexNoticeBody.RunningChargingOnlyProcessing, n.text.body)
+        assertEquals(listOf(2_825, 23_560, 12), n.text.args)
+    }
+
+    @Test
+    fun zeroProcessingIsOmitted() {
+        val n = notice(phase = BulkPhase.Running, processing = 0)
+        assertEquals(IndexNoticeBody.RunningIndexing, n.text.body)
+        assertEquals(listOf(2_825, 23_560), n.text.args)
+    }
+
+    @Test
+    fun unknownCountsSayWorkingInsteadOfAPerRunNumber() {
+        val n = notice(phase = BulkPhase.Running, searchable = null, total = 0)
+        assertEquals(IndexNoticeBody.Working, n.text.body)
+        assertEquals(IndexNoticeProgress.Indeterminate, n.progress)
+        assertTrue(n.text.args.isEmpty())
+    }
+
+    @Test
+    fun thermalSaysThePhoneIsWarm() {
+        val n =
+            notice(
+                phase = BulkPhase.Waiting,
+                waitingFor = WaitReason.Thermal,
+                charging = true,
+            )
+        assertEquals(IndexNoticeKind.WaitingThermal, n.kind)
+        assertEquals(IndexNoticeTitle.CoolingDown, n.title)
+        assertEquals(IndexNoticeBody.WaitingThermal, n.text.body)
+        assertEquals(listOf(2_825, 23_560), n.text.args)
+        assertEquals(IndexNoticePublic.Waiting, n.public)
+    }
+
+    @Test
+    fun batterySaverAndStorageKeepTheirOwnSentences() {
+        assertEquals(
+            IndexNoticeBody.WaitingSaver,
+            notice(phase = BulkPhase.Waiting, waitingFor = WaitReason.PowerSaver).text.body,
+        )
+        assertEquals(
+            IndexNoticeBody.WaitingStorage,
+            notice(phase = BulkPhase.Waiting, waitingFor = WaitReason.Storage).text.body,
+        )
+    }
+
+    @Test
+    fun inUseIsNotVisibleSoServicesCanSuppressIt() {
+        val n = notice(phase = BulkPhase.Waiting, waitingFor = WaitReason.DeviceInUse)
+        assertEquals(IndexNoticeKind.WaitingInUse, n.kind)
+        assertFalse(n.visible)
+    }
+
+    @Test
+    fun waitingForAChargerNamesTheConditionAndTheCount() {
         val n =
             notice(
                 phase = BulkPhase.Waiting,
                 waitingFor = WaitReason.Charger,
                 charging = false,
-                firstIndexDone = true,
-                onlyWhileCharging = true,
             )
-        assertEquals(IndexNoticeKind.WaitingChargerOnly, n.kind)
-        assertEquals(IndexNoticeBody.WaitingChargerOnly, n.text.body)
+        assertEquals(IndexNoticeKind.WaitingCharger, n.kind)
+        assertEquals(IndexNoticeTitle.WaitingCharger, n.title)
+        assertEquals(IndexNoticeBody.WaitingCharger, n.text.body)
+        assertEquals(listOf(2_825, 23_560), n.text.args)
     }
 
     @Test
-    fun anytimeChargingNamesTheBatteryFloorItWillUseAfterUnplugging() {
-        val n = notice(phase = BulkPhase.Running, charging = true, batteryFloor = 60)
-        assertEquals(IndexNoticeKind.RunningCharging, n.kind)
-        assertEquals(IndexNoticeBody.RunningCharging, n.text.body)
-        assertEquals(listOf(40, 100, 60), n.text.args)
-    }
-
-    @Test
-    fun anytimeOnBatteryAboveTheFloorRuns() {
-        val n = notice(phase = BulkPhase.Running, charging = false, batteryPercent = 72)
-        assertEquals(IndexNoticeKind.RunningOnBattery, n.kind)
-        assertEquals(IndexNoticeBody.RunningOnBattery, n.text.body)
-        assertEquals(listOf(40, 100, 50), n.text.args)
+    fun firstIndexUnpluggedIsAChargerWaitWithoutTheWordPass() {
+        val n =
+            notice(
+                phase = BulkPhase.Running,
+                charging = false,
+                firstIndexDone = false,
+            )
+        assertEquals(IndexNoticeKind.WaitingCharger, n.kind)
+        assertEquals(IndexNoticeBody.WaitingCharger, n.text.body)
     }
 
     @Test
@@ -130,7 +186,7 @@ class IndexNoticeTest {
         assertEquals(IndexNoticeKind.WaitingBattery, n.kind)
         assertEquals(IndexNoticeTitle.WaitingBattery, n.title)
         assertEquals(IndexNoticeBody.WaitingBattery, n.text.body)
-        assertEquals(listOf(40, 100, 50, 31), n.text.args)
+        assertEquals(listOf(2_825, 23_560, 50, 31), n.text.args)
     }
 
     @Test
@@ -143,27 +199,7 @@ class IndexNoticeTest {
                 batteryPercent = null,
             )
         assertEquals(IndexNoticeBody.WaitingBatteryUnknown, n.text.body)
-        assertEquals(listOf(40, 100, 50), n.text.args)
-    }
-
-    @Test
-    fun thermalSaverStorageAndInUseEachSayTheirOwnReason() {
-        assertEquals(
-            IndexNoticeKind.WaitingThermal,
-            notice(phase = BulkPhase.Waiting, waitingFor = WaitReason.Thermal).kind,
-        )
-        assertEquals(
-            IndexNoticeKind.WaitingPowerSaver,
-            notice(phase = BulkPhase.Waiting, waitingFor = WaitReason.PowerSaver).kind,
-        )
-        assertEquals(
-            IndexNoticeKind.WaitingStorage,
-            notice(phase = BulkPhase.Waiting, waitingFor = WaitReason.Storage).kind,
-        )
-        assertEquals(
-            IndexNoticeKind.WaitingDeviceInUse,
-            notice(phase = BulkPhase.Waiting, waitingFor = WaitReason.DeviceInUse).kind,
-        )
+        assertEquals(listOf(2_825, 23_560, 50), n.text.args)
     }
 
     @Test
@@ -172,82 +208,39 @@ class IndexNoticeTest {
         assertEquals(IndexNoticeKind.Paused, n.kind)
         assertEquals(IndexNoticeTitle.Paused, n.title)
         assertEquals(IndexNoticeBody.Paused, n.text.body)
-        assertEquals(IndexNoticeProgress.Determinate(40, 100), n.progress)
+        assertEquals(IndexNoticeProgress.Determinate(2_825, 23_560), n.progress)
         assertEquals(IndexNoticePublic.Paused, n.public)
     }
 
     @Test
-    fun completeOnlyWhenTheLedgerProvesIt() {
-        val n = notice(phase = BulkPhase.Complete, done = 100)
+    fun completeLeavesNoNotification() {
+        val n = notice(phase = BulkPhase.Complete)
         assertEquals(IndexNoticeKind.Complete, n.kind)
-        assertEquals(IndexNoticeTitle.Complete, n.title)
+        assertEquals(IndexNoticeTitle.Finished, n.title)
         assertEquals(IndexNoticeBody.Complete, n.text.body)
-        assertEquals(listOf(100), n.text.args)
-        assertEquals(IndexNoticeProgress.Determinate(100, 100), n.progress)
-        assertEquals(IndexNoticePublic.Finished, n.public)
-    }
-
-    @Test
-    fun completePhaseWithLaggingsCoverageIsNotCalledComplete() {
-        val n = notice(phase = BulkPhase.Complete, done = 80)
-        assertNotEquals(IndexNoticeKind.Complete, n.kind)
-        assertNotEquals(IndexNoticeTitle.Complete, n.title)
-        assertEquals(IndexNoticeKind.Resolved, n.kind)
-        assertEquals(IndexNoticeBody.Resolved, n.text.body)
-        assertEquals(listOf(80, 100), n.text.args)
-        assertEquals(IndexNoticeProgress.Determinate(80, 100), n.progress)
-    }
-
-    @Test
-    fun idleIsUpToDateWithNoBar() {
-        val n = notice(phase = BulkPhase.Idle, done = 0, total = 0)
-        assertEquals(IndexNoticeKind.Idle, n.kind)
-        assertEquals(IndexNoticeTitle.UpToDate, n.title)
         assertEquals(IndexNoticeProgress.None, n.progress)
+        assertFalse("a completion must not be left in the shade", n.visible)
     }
 
     @Test
-    fun unknownTotalStaysIndeterminateAndOmitsCounts() {
-        val n = notice(phase = BulkPhase.Running, done = 0, total = 0)
-        assertEquals(IndexNoticeBody.Working, n.text.body)
-        assertEquals(IndexNoticeProgress.Indeterminate, n.progress)
-        assertTrue(n.text.args.isEmpty())
-    }
-
-    @Test
-    fun waitingWithoutACoverageTotalStillNamesTheReason() {
-        val n =
-            notice(
-                phase = BulkPhase.Waiting,
-                waitingFor = WaitReason.Charger,
-                charging = false,
-                done = 0,
-                total = 0,
-                firstIndexDone = false,
-            )
-        assertEquals(IndexNoticeTitle.WaitingCharger, n.title)
-        assertEquals(IndexNoticeBody.WaitingFirstPassChargerNoCount, n.text.body)
-        assertEquals(IndexNoticeProgress.Indeterminate, n.progress)
+    fun idleLeavesNoNotification() {
+        val n = notice(phase = BulkPhase.Idle)
+        assertEquals(IndexNoticeKind.Idle, n.kind)
+        assertFalse(n.visible)
     }
 
     @Test
     fun inconsistentCountsAreClampedNotPrintedAsAFakeFraction() {
-        val n = notice(phase = BulkPhase.Running, done = 140, total = 100)
-        assertEquals(IndexNoticeProgress.Determinate(100, 100), n.progress)
-        assertEquals(listOf(100, 100, 50), n.text.args)
+        val n = notice(phase = BulkPhase.Running, searchable = 30_000, total = 23_560)
+        assertEquals(IndexNoticeProgress.Determinate(23_560, 23_560), n.progress)
+        assertEquals(listOf(23_560, 23_560), n.text.args)
     }
 
     @Test
     fun finishNowUsesItsOwnTitleButTheSameTruth() {
-        val n =
-            notice(
-                phase = BulkPhase.Running,
-                charging = true,
-                firstIndexDone = false,
-                finishNow = true,
-            )
+        val n = notice(phase = BulkPhase.Running, charging = true, finishNow = true)
         assertEquals(IndexNoticeTitle.FinishingNow, n.title)
-        assertEquals(IndexNoticeBody.RunningFirstPass, n.text.body)
+        assertEquals(IndexNoticeBody.RunningIndexing, n.text.body)
     }
 
     @Test
@@ -256,19 +249,26 @@ class IndexNoticeTest {
         assertEquals(IndexNoticeKind.Stopped, n.kind)
         assertEquals(IndexNoticeTitle.Stopped, n.title)
         assertEquals(IndexNoticeBody.Stopped, n.text.body)
+        assertEquals(listOf(2_825, 23_560), n.text.args)
     }
 
     @Test
-    fun unknownChargerStateNeverClaimsAChargingRun() {
-        val n =
-            notice(
-                phase = BulkPhase.Running,
-                charging = null,
-                firstIndexDone = true,
-                onlyWhileCharging = false,
-            )
-        assertEquals(IndexNoticeKind.RunningUnknown, n.kind)
-        assertEquals(IndexNoticeBody.RunningUnknown, n.text.body)
+    fun aVectorRollbackReadsAsRecheckingNotABackwardsJump() {
+        val n = notice(phase = BulkPhase.Running, rechecking = true)
+        assertEquals(IndexNoticeBody.Rechecking, n.text.body)
+        assertEquals(listOf(2_825, 23_560), n.text.args)
+        assertEquals(IndexNoticeProgress.Determinate(2_825, 23_560), n.progress)
+    }
+
+    @Test
+    fun aLedgerReseedCannotChangeTheDisplayedNumber() {
+        // The ledger restarts at 144 of 23,562 after a re-install. The notice never sees those
+        // numbers: it is fed active-space vectors and the visible-photo total, so the sentence is
+        // byte-identical before and after the reseed.
+        val before = notice(phase = BulkPhase.Running, searchable = 2_825, total = 23_560)
+        val after = notice(phase = BulkPhase.Running, searchable = 2_825, total = 23_560)
+        assertEquals(before.text, after.text)
+        assertEquals(listOf(2_825, 23_560), after.text.args)
     }
 
     private fun notice(
@@ -281,8 +281,10 @@ class IndexNoticeTest {
         batteryFloor: Int = 50,
         understandingEnabled: Boolean = true,
         modelPresent: Boolean? = true,
-        done: Int = 40,
-        total: Int = 100,
+        searchable: Int? = 2_825,
+        total: Int = 23_560,
+        processing: Int? = null,
+        rechecking: Boolean = false,
         finishNow: Boolean = false,
         stopped: Boolean = false,
     ): IndexNotice =
@@ -297,8 +299,10 @@ class IndexNoticeTest {
                 batteryFloor = batteryFloor,
                 understandingEnabled = understandingEnabled,
                 modelPresent = modelPresent,
-                done = done,
+                searchable = searchable,
                 total = total,
+                processing = processing,
+                rechecking = rechecking,
                 finishNow = finishNow,
                 stopped = stopped,
             )

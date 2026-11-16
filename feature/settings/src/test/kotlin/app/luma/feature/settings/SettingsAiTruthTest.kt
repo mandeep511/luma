@@ -47,7 +47,7 @@ class SettingsAiTruthTest {
     private fun visual(done: Int, total: Int, phase: IndexingPhase = IndexingPhase.Running) =
         IndexingStatus(
             phase,
-            understood = 999,
+            searchable = 999,
             total = 1_000,
             spaces =
                 listOf(
@@ -80,7 +80,7 @@ class SettingsAiTruthTest {
     fun emptyUnknownCoverageDoesNotClaimReadyOrComplete() {
         val f = facts(0, 0, model = false)
         val copy = SettingsCopy.statusSentence(true, f)
-        assertFalse(copy.first.contains("Every photo is understood"))
+        assertFalse(copy.first.contains("Every photo is searchable"))
         assertFalse(copy.first.contains("Search is ready"))
         assertFalse(readinessTitle(true, f).contains("Search is ready"))
         assertNull(readinessCount(f))
@@ -92,9 +92,9 @@ class SettingsAiTruthTest {
     fun enabledWithoutCoverageSaysNotIndexedYet() {
         val f = facts(0, 0, model = true)
         val copy = SettingsCopy.statusSentence(true, f)
-        assertFalse(copy.first.contains("Every photo is understood"))
+        assertFalse(copy.first.contains("Every photo is searchable"))
         assertFalse(copy.first.contains("Search is ready"))
-        assertEquals("Not indexed yet", readinessTitle(true, f))
+        assertEquals("Nothing searchable yet", readinessTitle(true, f))
         assertNull(readinessCount(f))
         assertTrue(readinessStateLine(f)!!.contains("starts"))
     }
@@ -106,10 +106,10 @@ class SettingsAiTruthTest {
         assertEquals(100, f.total)
         assertEquals(90, f.left)
         assertFalse(
-            SettingsCopy.statusSentence(true, f).first.contains("Every photo is understood")
+            SettingsCopy.statusSentence(true, f).first.contains("Every photo is searchable")
         )
         assertEquals("Search is ready", readinessTitle(true, f))
-        assertEquals("10 of 100 photos understood", readinessCount(f))
+        assertEquals("10 of 100 photos searchable", readinessCount(f))
         assertTrue(readinessStateLine(f)!!.startsWith("90 left"))
         assertEquals(0.1f, readinessProgress(true, f))
     }
@@ -145,7 +145,7 @@ class SettingsAiTruthTest {
                 )
         val line = readinessStateLine(f)!!
         assertTrue(line, line.contains("no search result"))
-        assertFalse(line.contains("Every photo is understood"))
+        assertFalse(line.contains("Every photo is searchable"))
         assertFalse(line.contains("charging"))
     }
 
@@ -235,15 +235,19 @@ class SettingsAiTruthTest {
     @Test
     fun completeVisualCoverageRequiresRealCoverage() {
         val f = visual(100, 100, IndexingPhase.Complete).toFacts(52, true, true)
-        assertEquals("Every photo is understood", readinessStateLine(f))
+        assertEquals("Every photo is searchable", readinessStateLine(f))
         assertEquals("Search is ready", readinessTitle(true, f))
         assertEquals(
-            "Every photo is understood.",
+            "Every photo is searchable.",
             SettingsCopy.statusSentence(true, f).first,
         )
         // The aggregate understood/total is not Visual coverage.
         assertEquals(100, f.done)
-        assertFalse(SettingsCopy.statusSentence(true, facts(0, 0)).first.contains("understood"))
+        assertTrue(
+            SettingsCopy.statusSentence(true, facts(0, 0))
+                .first
+                .contains("Nothing is searchable yet")
+        )
     }
 
     @Test
