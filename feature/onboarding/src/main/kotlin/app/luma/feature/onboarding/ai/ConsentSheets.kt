@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -414,9 +412,7 @@ private fun SheetBody(content: @Composable ColumnScope.() -> Unit) {
     // LumaBottomSheet gives 4dp sides and 16dp bottom; this makes the spec's 8/16/40 with rows
     // keeping their own 16dp margin.
     Column(
-        Modifier.fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(top = 8.dp, bottom = 24.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp),
         content = content,
     )
 }

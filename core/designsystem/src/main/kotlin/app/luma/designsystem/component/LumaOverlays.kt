@@ -3,6 +3,9 @@ package app.luma.designsystem.component
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -26,7 +29,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -34,11 +40,16 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +61,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -88,7 +100,16 @@ import kotlinx.coroutines.sync.withLock
  * dismisses when the release passes the system threshold and springs back on cancel. Older versions
  * get a plain back = [onDismissRequest].
  *
+ * The handle and title stay fixed; only the body scrolls when it exceeds the space between them and
+ * the navigation-bar inset. A drag that starts on the body is spent on the body until it reaches a
+ * bound, then on the sheet, so an inner list never fights the dismiss gesture. Nested overscroll is
+ * off: the sheet's own drag is the only overscroll physics here.
+ *
  * Place it last inside a full-screen Box.
+ *
+ * @param scrollableBody false only for a sheet that already owns a single inner scroll (and
+ *   optionally a pinned footer); the body then keeps a bounded height instead of nesting two
+ *   scrollers. Prefer the default and let the sheet scroll.
  */
 @Composable
 fun LumaBottomSheet(
@@ -96,6 +117,7 @@ fun LumaBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
+    scrollableBody: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val motion = LumaTheme.motion
@@ -112,6 +134,63 @@ fun LumaBottomSheet(
     val dismissVelocity = with(density) { 530.dp.toPx() }
     val viscousLimit = with(density) { LumaLens.VISCOUS_SHEET_DP.dp.toPx() }
     val backTokens = motion.predictiveBack
+    val bodyScroll = rememberScrollState()
+    // Release is shared by the handle/title drag and by a drag that starts on the scrolling body,
+    // so both routes decide with the same projected-height rule and the same settle spring.
+    val settleDrag by
+        rememberUpdatedState<(Float) -> Unit> { velocity ->
+            val full = sheetHeight[0]
+            val shownHeight = full - max(0f, drag)
+            val target =
+                LumaSheetPhysics.releaseTarget(
+                    visibleHeight = shownHeight,
+                    velocityPerSecond = -velocity,
+                    halfStop = full,
+                    stops = floatArrayOf(full),
+                )
+            if (target == 0f || velocity > dismissVelocity) {
+                onDismissRequest()
+            } else {
+                scope.launch {
+                    animate(drag, 0f, velocity, motion.sheetSettle) { v, _ -> drag = v }
+                }
+            }
+        }
+    // The body scroll owns a drag until it reaches a bound; what it cannot consume moves the sheet.
+    // Pre-scroll spends an upward drag on returning the sheet first, so reversing never scrolls the
+    // content while the sheet is still displaced.
+    val sheetNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (drag <= 0f || available.y >= 0f) return Offset.Zero
+                val target = (drag + available.y).coerceAtLeast(0f)
+                val consumed = target - drag
+                drag = target
+                return Offset(0f, consumed)
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source != NestedScrollSource.UserInput || available.y == 0f) {
+                    return Offset.Zero
+                }
+                // Nested-scroll y is positive when the finger moves down, the same sign the
+                // draggable route uses for `drag`.
+                drag += available.y
+                return Offset(0f, available.y)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (drag == 0f) return Velocity.Zero
+                settleDrag(available.y)
+                return available
+            }
+        }
+    }
 
     LaunchedEffect(visible) {
         if (visible) {
@@ -167,29 +246,13 @@ fun LumaBottomSheet(
                         }
                     }
                 }
+                .nestedScroll(sheetNestedScroll)
                 .draggable(
                     orientation = Orientation.Vertical,
                     state = rememberDraggableState { delta -> drag += delta },
-                    onDragStopped = { velocity ->
-                        // Decide on the projected position (x + 0.18v), so a gentle long drag
-                        // and a short flick both work. Velocity is positive downward here.
-                        val full = sheetHeight[0]
-                        val shownHeight = full - max(0f, drag)
-                        val target =
-                            LumaSheetPhysics.releaseTarget(
-                                visibleHeight = shownHeight,
-                                velocityPerSecond = -velocity,
-                                halfStop = full,
-                                stops = floatArrayOf(full),
-                            )
-                        if (target == 0f || velocity > dismissVelocity) {
-                            onDismissRequest()
-                        } else {
-                            scope.launch {
-                                animate(drag, 0f, velocity, motion.sheetSettle) { v, _ -> drag = v }
-                            }
-                        }
-                    },
+                    // Decide on the projected position (x + 0.18v), so a gentle long drag and a
+                    // short flick both work. Velocity is positive downward here.
+                    onDragStopped = { velocity -> settleDrag(velocity) },
                 )
                 .semantics {
                     isTraversalGroup = true
@@ -201,32 +264,81 @@ fun LumaBottomSheet(
                 color = colors.surfaceOverlay,
                 elevation = LumaElevationLevel.Modal,
             ) {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = 16.dp)
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
-                        contentAlignment = Alignment.Center,
+                CompositionLocalProvider(LocalOverscrollFactory provides NoOverscrollFactory) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(bottom = 16.dp)
                     ) {
-                        Spacer(
-                            Modifier.size(width = 36.dp, height = 4.dp)
-                                .background(colors.divider, LumaTheme.shapes.pill)
-                        )
+                        Box(
+                            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Spacer(
+                                Modifier.size(width = 36.dp, height = 4.dp)
+                                    .background(colors.divider, LumaTheme.shapes.pill)
+                            )
+                        }
+                        if (title != null) {
+                            LumaText(
+                                title,
+                                style = LumaTheme.typography.headline,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            )
+                        }
+                        // Only the body scrolls; the handle and title above stay put. The scroll
+                        // viewport ends above the navigation-bar inset applied by this Column, so
+                        // the last row can always clear the system bar. Overscroll is off for the
+                        // body and every inner scroller: a sheet that fits must not stretch, and a
+                        // sheet that does not fit must not fight dismiss with a second bounce.
+                        val bodyModifier =
+                            Modifier.fillMaxWidth()
+                                .then(
+                                    if (scrollableBody)
+                                        Modifier.verticalScroll(
+                                            bodyScroll,
+                                            overscrollEffect = null,
+                                        )
+                                    else Modifier
+                                )
+                                .padding(horizontal = 4.dp)
+                        Column(bodyModifier, content = content)
                     }
-                    if (title != null) {
-                        LumaText(
-                            title,
-                            style = LumaTheme.typography.headline,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                        )
-                    }
-                    Column(Modifier.padding(horizontal = 4.dp), content = content)
                 }
             }
         }
     }
+}
+
+/**
+ * The sheet owns vertical overscroll. A nested list at its bound hands the drag back to the sheet
+ * instead of stretching, and a sheet that fits has nothing to bounce. Declared once, inherited by
+ * every scrollable inside the sheet.
+ */
+private object NoOverscrollFactory : OverscrollFactory {
+    override fun createOverscrollEffect(): OverscrollEffect = NoOverscrollEffect
+
+    override fun equals(other: Any?): Boolean = other === this
+
+    override fun hashCode(): Int = 0
+}
+
+private object NoOverscrollEffect : OverscrollEffect {
+    override fun applyToScroll(
+        delta: Offset,
+        source: NestedScrollSource,
+        performScroll: (Offset) -> Offset,
+    ): Offset = Offset.Zero
+
+    override suspend fun applyToFling(
+        velocity: Velocity,
+        performFling: suspend (Velocity) -> Velocity,
+    ) {
+        // No overscroll physics: let the scrollable's own fling run untouched.
+        performFling(velocity)
+    }
+
+    override val isInProgress: Boolean = false
 }
 
 /**

@@ -90,7 +90,7 @@ the full content description "Move to Locked". No other wording is invented.
 | All grid, long-press → selection | `Move to Locked` action in the batch bar (multi-select; select-all works) |
 | Viewer (opened from All, Folders, a collection, search, People, Memories, Documents) | More sheet → "Move to Locked" |
 | Folders detail grid, selection | `Move to Locked` in the batch bar (host callback) |
-| All View options | "Locked" row: the way into the place, with the real count; hidden at zero? No — visible, because entry must exist before the first photo is put away |
+| All View options | "Locked" is the first row, above the Density/Sort group and separated by a hairline: the way into the place, with the real count; hidden at zero? No — visible, because entry must exist before the first photo is put away. The sheet body scrolls when tall, so the door is never below the fold. |
 | Locked grid, selection | `Move out of Locked`, `Delete` (confirmed), `Share`, `Open` |
 | Locked viewer | More sheet → "Move out of Locked" |
 | Single-photo surfaces (Memories, a generated preview's source) | Viewer More → "Move to Locked"; the viewer is the shared one, so the row is present for `ViewerOrigin.Single` too |

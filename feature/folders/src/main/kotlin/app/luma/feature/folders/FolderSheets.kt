@@ -150,6 +150,8 @@ internal fun ExcludedFoldersSheet(
         visible = visible,
         onDismissRequest = onDismiss,
         title = stringResource(R.string.folders_excluded_title),
+        // The list is the sheet's one scroller; the body keeps a bounded height for it.
+        scrollableBody = false,
     ) {
         LumaText(
             stringResource(R.string.folders_excluded_body),

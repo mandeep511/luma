@@ -250,7 +250,7 @@ private fun CategorySheet(c: ReviewController) {
         onDismissRequest = { c.categoryOpen = false },
         title = "Category",
     ) {
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+        Column {
             for (slot in ItemsController.FilterSlots) {
                 val list = groups[slot] ?: continue
                 LumaText(

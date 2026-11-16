@@ -45,10 +45,6 @@ internal fun VaultDoor(
 
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val state = availability
-    val noLock = state == null || state == VaultAuthAvailability.NoSecureLock
-    val title =
-        if (noLock) stringResource(R.string.all_locked_no_lock)
-        else stringResource(R.string.all_locked)
     val countLine =
         if (count > 0) {
             pluralStringResource(R.plurals.all_locked_count, count, numbers.format(count)) +
@@ -57,11 +53,17 @@ internal fun VaultDoor(
         } else {
             stringResource(R.string.all_locked_empty_title)
         }
+    // No screen lock is the door's own state, not a failed unlock: the row still opens this door
+    // and the door names the missing prerequisite instead of pretending an Unlock can work.
+    val copy = vaultDoorCopy(state, message)
+    val noLock = copy == VaultDoorCopy.NoScreenLock
+    val title =
+        stringResource(if (noLock) R.string.all_locked_no_lock else R.string.all_locked)
     val body =
-        when {
-            message != null -> message
-            noLock -> stringResource(R.string.all_locked_no_lock_body)
-            else -> "$countLine. ${stringResource(R.string.all_locked_door_body)}"
+        when (copy) {
+            VaultDoorCopy.NoScreenLock -> stringResource(R.string.all_locked_no_lock_body)
+            VaultDoorCopy.Message -> message.orEmpty()
+            VaultDoorCopy.Default -> "$countLine. ${stringResource(R.string.all_locked_door_body)}"
         }
 
     LumaStatePanel(
@@ -132,3 +134,24 @@ internal fun VaultDoor(
         },
     )
 }
+
+/** Which copy the door shows. Pure so the no-screen-lock edge is testable without a sensor. */
+internal enum class VaultDoorCopy {
+    NoScreenLock,
+    Message,
+    Default,
+}
+
+internal fun vaultDoorCopy(
+    availability: VaultAuthAvailability?,
+    message: String?,
+): VaultDoorCopy =
+    when {
+        // The missing prerequisite outranks a stale error from an earlier attempt. A null answer
+        // means no host could run the prompt at all: still no lock, not a dead Unlock button.
+        availability == null || availability == VaultAuthAvailability.NoSecureLock ->
+            VaultDoorCopy.NoScreenLock
+        message != null -> VaultDoorCopy.Message
+        else -> VaultDoorCopy.Default
+    }
+
