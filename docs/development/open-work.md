@@ -60,6 +60,10 @@ substitute for the owner's photo or for a Tensor G4 run.
   (matches the host APK).
 - Cold launch: no FATAL; catalog `user_version = 10`, 60 tables, `vault_entries` present, no migration
   error on a fresh database.
+- Migration: a copy of the real v8 catalog (23,534 media rows, 58 tables, no vault) replaced the app's
+  catalog; the next cold launch migrated it to **v10** (`vault_entries` and `cutout_hint` created),
+  with no Room error and no FATAL. The catalog then reconciled to the 4 photos actually present on
+  the emulator. This proves the `8 → 10` schema path, not a 23k-photo migration's duration.
 - Door: View options → **Locked opens**. With no screen lock it shows "Locked needs a screen lock" and
   "Open security settings"; with a PIN it shows "Unlock with your screen lock", the credential prompt
   opens (no `IllegalArgumentException`), and the PIN lands on the empty Locked surface. No FATAL.
