@@ -158,6 +158,15 @@ data class CommittedImageRow(
     @ColumnInfo(name = "payload_ref") val sequence: Long,
 )
 
+/**
+ * One `Queued` `embed.image` row with a representative asset (its lowest asset id). The recovery
+ * uses it to decide whether every asset sharing the fingerprint already has a vector.
+ */
+data class QueuedImageRow(
+    @ColumnInfo(name = "asset_fp") val assetFp: String,
+    @ColumnInfo(name = "asset_id") val assetId: Long,
+)
+
 /** Committed `detect.obj` row: the object blob is content-addressed by [assetFp]. */
 data class CommittedObjectRow(
     @ColumnInfo(name = "asset_id") val assetId: Long,
@@ -272,6 +281,60 @@ interface LedgerDao {
         afterAsset: Long,
         limit: Int,
     ): List<CommittedImageRow>
+
+    /**
+     * One page of `Queued` `embed.image` rows for [nodeKey], one row per fingerprint (the lowest
+     * asset id is the representative), ordered by fingerprint. The key filter is what makes the
+     * certified row deliverable: the catalog replay only reads rows for the current DAG key.
+     */
+    @Query(
+        """
+        SELECT w.asset_fp AS asset_fp, a.asset_id AS asset_id
+        FROM ml_work_item w
+        JOIN ml_asset a ON a.fp = w.asset_fp
+        WHERE w.node = 'embed.image' AND w.state = 0 AND w.node_key = :nodeKey
+          AND w.asset_fp > :afterFp
+          AND a.asset_id = (
+            SELECT MIN(a2.asset_id) FROM ml_asset a2 WHERE a2.fp = w.asset_fp
+          )
+        ORDER BY w.asset_fp
+        LIMIT :limit
+        """
+    )
+    suspend fun queuedImageRows(nodeKey: String, afterFp: String, limit: Int): List<QueuedImageRow>
+
+    /** Rows for one node in [state] (0 queued, 1 running, 2 done, ...). */
+    @Query("SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state = :state")
+    suspend fun rowsIn(node: String, state: Int): Int
+
+    /** `Queued` rows for one node at the current DAG key. */
+    @Query(
+        "SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state = 0 AND node_key = :key"
+    )
+    suspend fun queuedRowsAt(node: String, key: String): Int
+
+    /**
+     * Debug recovery only: turns a `Queued` `embed.image` row into the committed result its durable
+     * vector already represents. The `state = 0` and key guards make a concurrent claim/failure or a
+     * stale-key row a no-op.
+     *
+     * @return 1 when this call certified the row, 0 when it was no longer queued at this key.
+     */
+    @Query(
+        """
+        UPDATE ml_work_item
+        SET state = 2, payload_ref = :payloadRef, out_digest = :outDigest,
+            skip_reason = NULL, attempts = 0, crashes = 0, lease_until = 0, updated_at = :now
+        WHERE asset_fp = :fp AND node = 'embed.image' AND state = 0 AND node_key = :nodeKey
+        """
+    )
+    suspend fun certifyQueuedImage(
+        nodeKey: String,
+        fp: String,
+        payloadRef: Long,
+        outDigest: String,
+        now: Long,
+    ): Int
 
     /**
      * Committed object rows for [nodeKey]. Object blobs have no payload ref, so this pages by asset

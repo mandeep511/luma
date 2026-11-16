@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import androidx.core.content.ContextCompat
+import app.luma.core.ml.api.BulkPhase
 import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.ledger.MlDatabase
 import app.luma.core.ml.ledger.OcrResultStore
@@ -89,7 +90,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The object graph of the process that hosts the runtime: the `:ml` process normally, or the UI
@@ -552,14 +555,7 @@ class MlHost private constructor(private val context: Context) {
     ): app.luma.core.ml.api.ImageVectorPage? {
         ready.await()
         if (!runtimePrefs.indexPolicy.understandingEnabled) return null
-        val version = spaceVersionOf(SlotIds.Semantic)
-        val dag = AnalysisDag.standard(setOf(AnalysisDag.EMBED_IMAGE)) { version }
-        val key =
-            app.luma.core.ml.scheduler.NodeKeys.key(
-                dag.node(AnalysisDag.EMBED_IMAGE),
-                version,
-                emptyList(),
-            )
+        val key = imageNodeKey()
         val rows =
             db.ledgerDao()
                 .committedImagePage(
@@ -587,6 +583,21 @@ class MlHost private constructor(private val context: Context) {
             spaceGate.writeSpace()?.let(VectorSpaceStore::id)
                 ?: app.luma.core.ml.api.ImageVectorPage.MODEL
         return app.luma.core.ml.api.ImageVectorPage(cursor, storeId, records)
+    }
+
+    /**
+     * Key every deliverable `embed.image` result carries for the current semantic space. Both the
+     * catalog replay and the debug certification must use it: a row certified under a stale key
+     * would never be delivered, so `searchable` would disagree with the certified count.
+     */
+    private suspend fun imageNodeKey(): String {
+        val version = spaceVersionOf(SlotIds.Semantic)
+        val dag = AnalysisDag.standard(setOf(AnalysisDag.EMBED_IMAGE)) { version }
+        return app.luma.core.ml.scheduler.NodeKeys.key(
+            dag.node(AnalysisDag.EMBED_IMAGE),
+            version,
+            emptyList(),
+        )
     }
 
     /**
@@ -1191,6 +1202,19 @@ class MlHost private constructor(private val context: Context) {
                                 }
                             }
                         }
+                        ACTION_DEBUG_CERTIFY_VECTORS -> {
+                            // Deliberately not goAsync: certifying ~2.7k rows can outlast the
+                            // broadcast budget, and this receiver lives in the long-running `:ml`
+                            // host that owns the index. The run is idempotent (a second broadcast
+                            // certifies 0) and reports one summary line to logcat when it ends.
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    certifyVectors()
+                                } catch (t: Throwable) {
+                                    android.util.Log.e("LumaIndex", "certify failed", t)
+                                }
+                            }
+                        }
                         ACTION_SPACE_MIGRATE -> {
                             val target = intent.getStringExtra("target") ?: "gpu"
                             scope.launch(Dispatchers.IO) {
@@ -1229,6 +1253,7 @@ class MlHost private constructor(private val context: Context) {
                 addAction(ACTION_DEBUG_GOVERNOR)
                 addAction(ACTION_DEBUG_ENGINE_CONFIG)
                 addAction(ACTION_DEBUG_VISION_BUDGET)
+                addAction(ACTION_DEBUG_CERTIFY_VECTORS)
                 addAction(ACTION_SPACE_MIGRATE)
                 addAction(ACTION_SPACE_COMPLETE)
                 addAction(ACTION_SPACE_UNDO)
@@ -1447,6 +1472,90 @@ class MlHost private constructor(private val context: Context) {
         runtime.notifyWorkQueued()
     }
 
+    /**
+     * Debug-only, one-time recovery for the launch-reset damage. The broadcast is explicit; this
+     * never runs as part of normal indexing. It takes the bulk window, requires the active and
+     * write spaces to agree, and delegates the row-by-row proof to [VectorCertification].
+     */
+    private suspend fun certifyVectors() {
+        ready.await()
+        val record = spaceGate.record()
+        if (record == null) {
+            android.util.Log.w("LumaIndex", "certify refused reason=no-space")
+            return
+        }
+        if (record.writeSpace != record.active) {
+            android.util.Log.w(
+                "LumaIndex",
+                "certify refused reason=space active=${record.active.marker()} " +
+                    "write=${record.writeSpace.marker()}",
+            )
+            return
+        }
+        val bound = semanticIndex.space()
+        if (bound != null && bound != record.active) {
+            android.util.Log.w(
+                "LumaIndex",
+                "certify refused reason=index active=${record.active.marker()} " +
+                    "header=${bound.marker()}",
+            )
+            return
+        }
+        val wasPaused = runtime.state.value.bulkPhase == BulkPhase.Paused
+        runtime.setBulkPaused(true)
+        try {
+            // setBulkPaused runs on the conductor before it returns, so no new claim can start
+            // past this point. Confirm the published phase (the state flow is the honest read of
+            // the governor) rather than trusting the call alone.
+            val window =
+                withTimeoutOrNull(CERTIFY_WINDOW_MILLIS) {
+                    while (runtime.state.value.bulkPhase != BulkPhase.Paused) delay(50)
+                    true
+                } ?: false
+            if (!window) {
+                android.util.Log.w(
+                    "LumaIndex",
+                    "certify refused reason=busy phase=${runtime.state.value.bulkPhase} " +
+                        "running=${ledger.runningImageCount()}",
+                )
+                return
+            }
+            // A batch claimed before the pause is still appending and flushing vectors. Let it
+            // finish so vectorsBefore/After and the queued delta cannot move under the counts; a
+            // claim that will not settle is exactly the in-flight case this guard must refuse.
+            val quiesced =
+                withTimeoutOrNull(CERTIFY_WINDOW_MILLIS) {
+                    while (ledger.runningImageCount() > 0) delay(50)
+                    true
+                } ?: false
+            if (!quiesced) {
+                android.util.Log.w(
+                    "LumaIndex",
+                    "certify refused reason=inflight running=${ledger.runningImageCount()}",
+                )
+                return
+            }
+            VectorCertification(
+                ledger,
+                object : ActiveVectorLookup {
+                    override val liveAssets: Int
+                        get() = semanticIndex.activeLiveAssets
+
+                    override fun seqOf(assetId: Long): Long? =
+                        semanticIndex.activeSeqOf(assetId)
+
+                    override fun vectorAt(row: Long): FloatArray? =
+                        semanticIndex.activeVectorAt(row)
+                },
+                awaitWindow = { true },
+                log = { android.util.Log.i("LumaIndex", it) },
+            )
+                .run(nodeKey = imageNodeKey())
+        } finally {
+            runtime.setBulkPaused(wasPaused)
+        }
+    }
+
     private fun logSpaceState() {
         val record = spaceGate.record()
         android.util.Log.i(
@@ -1498,8 +1607,14 @@ class MlHost private constructor(private val context: Context) {
         /** `app.luma.debug.VISION_BUDGET`: log the container's declared vision budget/signatures. */
         private const val ACTION_DEBUG_VISION_BUDGET = "app.luma.debug.VISION_BUDGET"
 
+        /** `app.luma.debug.CERTIFY_VECTORS`: one-time recovery for the launch-reset damage. */
+        private const val ACTION_DEBUG_CERTIFY_VECTORS = "app.luma.debug.CERTIFY_VECTORS"
+
         /** How often automatic space adoption re-checks the charge/thermal gates. */
         private const val AUTO_ADOPT_POLL_MILLIS = 60_000L
+
+        /** How long the debug certification waits for the bulk pause to reach the conductor. */
+        private const val CERTIFY_WINDOW_MILLIS = 15_000L
 
         private const val OBJECT_PAGE = 32
         private const val MAX_OBJECT_BOXES = 300

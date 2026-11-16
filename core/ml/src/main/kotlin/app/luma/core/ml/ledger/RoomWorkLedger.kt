@@ -318,6 +318,39 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         return created
     }
 
+    /** Debug recovery only: one page of `Queued` `embed.image` rows at [nodeKey], one per fp. */
+    suspend fun queuedImageRows(nodeKey: String, afterFp: String, limit: Int): List<QueuedImageRow> =
+        dao.queuedImageRows(nodeKey, afterFp, limit)
+
+    /** Debug recovery only: queued `embed.image` rows at the current DAG key. */
+    suspend fun queuedImageCount(nodeKey: String): Int =
+        dao.queuedRowsAt(AnalysisDag.EMBED_IMAGE, nodeKey)
+
+    /** Debug recovery only: running `embed.image` rows (an in-flight claim to wait out). */
+    suspend fun runningImageCount(): Int = dao.rowsIn(AnalysisDag.EMBED_IMAGE, WorkState.Running.code)
+
+    /**
+     * Debug recovery only: marks queued `embed.image` rows Done with results already durable in the
+     * active index. One write transaction per page; the `state = 0` and key guards make a concurrent
+     * claim/failure or a stale-key row a skip. Never touches the vector store.
+     *
+     * @return how many rows this call transitioned.
+     */
+    suspend fun certifyQueuedImages(
+        nodeKey: String,
+        rows: List<Triple<ContentFp, Long, String>>,
+    ): Int {
+        if (rows.isEmpty()) return 0
+        val now = wall.millis()
+        var certified = 0
+        db.withWriteTransaction {
+            for ((fp, payloadRef, outDigest) in rows) {
+                certified += dao.certifyQueuedImage(nodeKey, fp.hex, payloadRef, outDigest, now)
+            }
+        }
+        return certified
+    }
+
     /**
      * Requeues committed rows whose node key no longer matches the current producer identity.
      *
