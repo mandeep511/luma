@@ -68,13 +68,23 @@ enum class NoticeKind {
 
     /** A command failed in an expected way; existing content stays. */
     Failed,
-
     MovedToLocked,
-
     MovedOutOfLocked,
 
-    /** The source needs Android's delete dialog, which only the grid host can launch. */
-    VaultNeedsConsent,
+    /** The photo is in Recently deleted and can be restored until its keep time runs out. */
+    Trashed,
+
+    /** The private Locked copy and its file were removed for good. */
+    DeletedFromLocked,
+
+    /** The user declined the system dialog. */
+    NothingChanged,
+
+    /** The action found nothing left to do (already moved or deleted elsewhere). */
+    NothingMoved,
+
+    /** A clip cannot be moved to Locked; the stills path is deliberate. */
+    VideosNotMoved,
 }
 
 /** Which repository an undo goes back to. */
@@ -85,18 +95,21 @@ sealed interface UndoRef {
     data class People(val token: UndoToken) : UndoRef
 
     data class Vault(val token: UndoToken) : UndoRef
+
+    /** The reversible library trash. */
+    data class Trash(val token: UndoToken) : UndoRef
 }
 
-/** One snackbar. [undo] non-null shows Undo (6 s, stretched to the accessibility timeout). */
-@Immutable
-data class ViewerNotice(val kind: NoticeKind, val name: String? = null, val undo: UndoRef? = null)
-
 /**
- * The one Locked action in the viewer's More sheet. The label is owned by the surface (library
- * "Move to Locked", Locked "Move out of Locked"); the viewer never invents a third wording.
+ * One snackbar. [undo] non-null shows Undo (6 s, stretched to the accessibility timeout). [count]
+ * is the number of photos the action changed; [error] carries the expected failure whose calm line
+ * the shared photo-action copy renders.
  */
 @Immutable
-data class ViewerLockAction(
-    val label: String,
-    val perform: (MediaId) -> Unit,
+data class ViewerNotice(
+    val kind: NoticeKind,
+    val name: String? = null,
+    val undo: UndoRef? = null,
+    val count: Int = 1,
+    val error: app.luma.core.common.LumaError? = null,
 )

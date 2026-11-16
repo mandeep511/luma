@@ -298,22 +298,44 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   - video mute isn't persisted
 - **Hand-off URLs:** the URLs in `details/DetailsSheets.kt` need product confirmation.
 
-## 8a. Locked action in More (16 November 2026)
+## 8a. Photo actions in More (16 November 2026)
 
-The More sheet carries one scope action: **Move to Locked** for a library photo and **Move out of
-Locked** for a Locked photo. It calls `VaultRepository` from `ViewerViewModel`; it is not a second
-share or file path. The action is present for every origin, including `ViewerOrigin.Single`
-(Memories and other single-photo surfaces), so a photo can be put away from wherever it is read.
-A source delete that needs Android's dialog reports `VaultNeedsConsent` and tells the user to
-finish from the grid (only the grid host launches that dialog). See
-[locked-folder.md](locked-folder.md).
+The More sheet is the same action provider as the grid batch bar, rendered as a menu. `core:model`'s
+`PhotoActions.offers(PhotoSurface.Viewer, space, kind, hasSelectableText)` decides what exists and
+what confirming it means; `core:designsystem` owns the labels, confirmation copy and result
+sentences; `core:data`'s `PhotoActionRunner` performs the write. The sheet offers Share, Edit, Add
+to collection, Select text (only for a still with a committed read), Move to Locked (still only)
+and Delete in the library, plus Move out of Locked in the Locked space. A clip is never offered
+Move to Locked; the grid still reports the skip for a mixed selection.
+
+- **Delete is one consequence per space.** Outside Locked it is the grid's reversible **Trash**:
+  the shared confirmation ("Move 1 item to Trash?"), the shared "1 item moved to Trash" snackbar
+  and its **Undo** token. Inside Locked it is **Delete from Locked**, confirmed with the same
+  permanent-delete copy, and it returns no Undo. A declined system dialog says "Nothing was
+  changed." and leaves the photo on screen.
+- **Move in/out reuses the vault path.** Move to Locked goes through the host's first-use gate and
+  the shared runner's `VaultRepository.moveIn`/`onMoveConsent` handshake, including the system
+  delete dialog the viewer can now launch itself. Move out of Locked asks first and then calls
+  `VaultRepository.moveOut`. Both use the same snackbar copy (with Undo for a move in) as the grid.
+- **The current page is the target.** Every row dispatches an action only; the photo is resolved
+  from the pager's settled id at click time. A page that changes behind an open sheet is the photo
+  the action uses, never the sheet's snapshot.
+- **The pager follows the consequence.** After a successful delete, move in or move out the photo
+  leaves the viewer's origin list and the pager lands on its older neighbour (else the newer one).
+  When it was the only photo, the viewer closes instead of showing an empty pager. A photo removed
+  by another app still shows the honest "no longer available" state.
+- **Locked share** goes through `VaultRepository.prepareShare` and the app FileProvider
+  (`${applicationId}.reference`, `locked-share/`), the same private-copy path the grid uses.
 
 ## 9. Tests
 Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with goldens in `src/test/snapshots`; the app route test is in `app/src/test`.
 
 | Test | Covers |
 |---|---|
-| `pager/ViewerPagerControllerTest`, `ViewerWindowTest` | Window loading and trimming; favourites, including optimistic flips and failures; deletion and refresh |
+| `pager/ViewerPagerControllerTest`, `ViewerWindowTest` | Window loading and trimming; favourites, including optimistic flips and failures; deletion and refresh; a viewer action removes the photo and lands on a neighbour; the last photo sets `departed`; an externally removed photo still reports `missing` |
+| `ViewerActionsTest` | The More sheet renders the provider per scope (Trash vs Delete from Locked, Move in vs Move out, no Move to Locked for a clip) and acts on the current photo after the page changes |
+| `ViewerActionDispatchTest` | Viewer → More → the shared confirmation copy → the right handler for trash, permanent Locked delete, move out and move in |
+| `ViewerNoticeMappingTest` | A trash or move-in snackbar carries the exact Undo token; a Locked delete has no Undo; a skipped video or declined consent changes nothing |
 | `details/DetailsMapperTest`, `CatalogDetailsTest`, `DetailsCopyTest` | Repository-to-story mapping and the sentence rules |
 | `details/PhotoUnderstandingControllerTest`, `UnderstandingCopyTest` | Accepted waits for committed identity before Done; consent/model/runtime failures; consent revocation; switching photo cancels the old observation; copy never claims understanding while queued |
 | `cutout/CutoutControllerTest`, `cutout/CutoutOverlayTest` | Point cutout state/caching, failure mapping, video, bar actions |
@@ -327,7 +349,6 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `transition/ViewerFlightTest` | The grid work a viewer asks for: a hole only with a rect (never for a fade or reduced motion), one follow per settled page, nothing after the close, the same tile in selection context |
 | `ViewerReturnTargetTest` | Compose level: opening asks for the tapped tile once and hides it; a drag asks the grid for nothing; the settle follows exactly once; closing re-asks, hides the settled tile and clears the hole when it lands |
 | `app/navigation/AllViewerReturnTargetTest` | The bridge: rects pass through, a null rect is an honest null, a missing grid answers null for every request, and the grid is resolved at call time |
-| `pager/ViewerPagerControllerTest` | Window growth/removal, favourites, and `onItemGone` for selection pruning |
 | `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` | Portrait, landscape, Expanded and the pane, in light and dark |
 | `details/ViewerDetailsScreenshotTest`, `DetailsPaneScreenshotTest` | Sheet, pane and correction sheets |
 | `image/ViewerPhotoScreenshotTest`, `video/ViewerVideoScreenshotTest` | Progressive photo and video controls |

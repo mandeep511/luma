@@ -52,25 +52,7 @@
     <string name="all_deselect_all">Deselect all</string>
     <string name="all_cancel_selection">Cancel selection</string>
     <string name="all_share">Share</string>
-    <string name="all_trash">Trash</string>
-    <plurals name="all_trash_title">
-        <item quantity="one">Move %s item to Trash?</item>
-        <item quantity="other">Move %s items to Trash?</item>
-    </plurals>
-    <string name="all_trash_body">Items stay in Recently deleted and can be restored until their keep time runs out.</string>
-    <string name="all_trash_confirm">Move to Trash</string>
     <string name="all_cancel">Cancel</string>
-    <string name="all_undo">Undo</string>
-    <plurals name="all_msg_trashed">
-        <item quantity="one">%s item moved to Trash</item>
-        <item quantity="other">%s items moved to Trash</item>
-    </plurals>
-    <string name="all_msg_consent_declined">Nothing was changed.</string>
-    <string name="all_error_access">Gallery no longer has access to those photos.</string>
-    <string name="all_error_source">That storage isn\'t connected. Nothing was changed.</string>
-    <string name="all_error_not_found">Gallery couldn\'t find that anymore.</string>
-    <string name="all_error_no_space">Not enough space. Nothing was changed.</string>
-    <string name="all_error_io">Something went wrong. Nothing was lost.</string>
     <string name="all_recently_deleted">Recently deleted</string>
     <plurals name="all_recently_deleted_count">
         <item quantity="one">%s item</item>
@@ -109,10 +91,6 @@
     <string name="all_share_receipt_confirm">Share originals</string>
 
     <string name="all_locked">Locked</string>
-    <string name="all_locked_move">Move to Locked</string>
-    <string name="all_locked_move_short">Locked</string>
-    <string name="all_locked_move_out">Move out of Locked</string>
-    <string name="all_locked_delete">Delete from Locked</string>
     <plurals name="all_locked_count">
         <item quantity="one">%s photo</item>
         <item quantity="other">%s photos</item>
@@ -134,30 +112,4 @@
     <string name="all_locked_search">Search locked photos by name</string>
     <string name="all_locked_search_empty">No locked photo has that name.</string>
     <string name="all_locked_sheet_description">Locked is separate from any app lock. Your screen lock is the only key.</string>
-    <plurals name="all_locked_msg_moved_in">
-        <item quantity="one">Moved to Locked</item>
-        <item quantity="other">Moved %s photos to Locked</item>
-    </plurals>
-    <plurals name="all_locked_msg_moved_out">
-        <item quantity="one">Moved %s photo out of Locked</item>
-        <item quantity="other">Moved %s photos out of Locked</item>
-    </plurals>
-    <string name="all_locked_msg_nothing_moved">Nothing was moved.</string>
-    <plurals name="all_locked_msg_deleted">
-        <item quantity="one">Deleted %s photo from Locked</item>
-        <item quantity="other">Deleted %s photos from Locked</item>
-    </plurals>
-    <string name="all_locked_video_skipped">Videos can\'t be moved to Locked yet.</string>
-    <plurals name="all_locked_delete_title">
-        <item quantity="one">Delete %s photo from Locked?</item>
-        <item quantity="other">Delete %s photos from Locked?</item>
-    </plurals>
-    <string name="all_locked_delete_body">This removes the private copy for good. It cannot be undone.</string>
-    <string name="all_locked_delete_confirm">Delete</string>
-    <plurals name="all_locked_move_out_title">
-        <item quantity="one">Move %s photo out of Locked?</item>
-        <item quantity="other">Move %s photos out of Locked?</item>
-    </plurals>
-    <string name="all_locked_move_out_body">The photo returns to your library and is no longer protected by Locked.</string>
-    <string name="all_locked_move_out_confirm">Move out</string>
 </resources>

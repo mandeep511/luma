@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -71,6 +72,10 @@ import app.luma.core.model.MediaAccessLevel
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
 import app.luma.core.model.MediaSort
+import app.luma.core.model.PhotoAction
+import app.luma.core.model.PhotoActions
+import app.luma.core.model.PhotoSpace
+import app.luma.core.model.PhotoSurface
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaActionBar
@@ -89,6 +94,10 @@ import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.rememberLumaRootInsets
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.photo.photoActionConfirmBody
+import app.luma.designsystem.photo.photoActionConfirmLabel
+import app.luma.designsystem.photo.photoActionConfirmTitle
+import app.luma.designsystem.photo.photoActionLabel
 import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaHapticEvent
@@ -207,7 +216,6 @@ fun AllScreen(
     val snackbar = remember { LumaSnackbarHostState() }
     CollectAllMessages(vm.messages, snackbar, vm::undo)
     AllConsentEffect(vm.consentRequests, vm::onConsentResult)
-    AllConsentEffect(vm.vaultConsentRequests, vm::onVaultConsentResult)
     // The ViewModel owns the saved density (Settings → Appearance writes the same key); the grid
     // adopts a pinch or sheet choice in the same frame and persists it in the background.
     val columns by vm.columns.collectAsStateWithLifecycle()
@@ -572,7 +580,8 @@ fun AllScreen(
                     }
                 } else {
                     when {
-                        // Density is a stored fact: the grid must not lay out at a guess and reflow.
+                        // Density is a stored fact: the grid must not lay out at a guess and
+                        // reflow.
                         !vm.ready || !vm.densityLoaded -> ContentMode.Loading
                         window.layout.mediaCount > 0 -> ContentMode.Grid
                         status.access == MediaAccessLevel.None -> ContentMode.Permission
@@ -929,7 +938,8 @@ fun AllScreen(
         } else if (selection.active) {
             SelectionChrome(
                 selection = selection,
-                locked = surface == GridSurface.Locked,
+                space =
+                    if (surface == GridSurface.Locked) PhotoSpace.Locked else PhotoSpace.Library,
                 // The always-available way into the selection viewer, independent of cell density.
                 // Same contract as the tile's expand affordance: the viewer keeps selection mode
                 // alive whatever happens inside it, so Back lands on a grid still selecting.
@@ -986,24 +996,17 @@ fun AllScreen(
                 // The selection emptied before the dialog could act: never leave it armed.
                 SideEffect { pendingTrash = null }
             } else {
-                val numbers = remember { NumberFormat.getIntegerInstance() }
-                LumaDialog(
-                    title =
-                        pluralStringResource(
-                            R.plurals.all_trash_title,
-                            n,
-                            numbers.format(n),
-                        ),
-                    body = stringResource(R.string.all_trash_body),
-                    confirmLabel = stringResource(R.string.all_trash_confirm),
-                    dismissLabel = stringResource(R.string.all_cancel),
+                PhotoActionConfirmDialog(
+                    action = PhotoAction.Delete,
+                    space = PhotoSpace.Library,
+                    count = n,
                     icon = LumaIcons.Trash,
                     onConfirm = {
                         pendingTrash = null
                         vm.trashSelection(pending.selection, pending.layout)
                         selection.clear()
                     },
-                    onDismissRequest = { pendingTrash = null },
+                    onDismiss = { pendingTrash = null },
                 )
             }
         }
@@ -1012,24 +1015,17 @@ fun AllScreen(
             if (ids.isEmpty()) {
                 SideEffect { pendingLockedDelete = null }
             } else {
-                val numbers = remember { NumberFormat.getIntegerInstance() }
-                LumaDialog(
-                    title =
-                        pluralStringResource(
-                            R.plurals.all_locked_delete_title,
-                            ids.size,
-                            numbers.format(ids.size),
-                        ),
-                    body = stringResource(R.string.all_locked_delete_body),
-                    confirmLabel = stringResource(R.string.all_locked_delete_confirm),
-                    dismissLabel = stringResource(R.string.all_cancel),
+                PhotoActionConfirmDialog(
+                    action = PhotoAction.Delete,
+                    space = PhotoSpace.Locked,
+                    count = ids.size,
                     icon = LumaIcons.Trash,
                     onConfirm = {
                         pendingLockedDelete = null
                         vm.deleteFromLocked(ids)
                         selection.clear()
                     },
-                    onDismissRequest = { pendingLockedDelete = null },
+                    onDismiss = { pendingLockedDelete = null },
                 )
             }
         }
@@ -1038,24 +1034,17 @@ fun AllScreen(
             if (ids.isEmpty()) {
                 SideEffect { pendingLockedMoveOut = null }
             } else {
-                val numbers = remember { NumberFormat.getIntegerInstance() }
-                LumaDialog(
-                    title =
-                        pluralStringResource(
-                            R.plurals.all_locked_move_out_title,
-                            ids.size,
-                            numbers.format(ids.size),
-                        ),
-                    body = stringResource(R.string.all_locked_move_out_body),
-                    confirmLabel = stringResource(R.string.all_locked_move_out_confirm),
-                    dismissLabel = stringResource(R.string.all_cancel),
+                PhotoActionConfirmDialog(
+                    action = PhotoAction.MoveOutOfLocked,
+                    space = PhotoSpace.Locked,
+                    count = ids.size,
                     icon = LumaIcons.FolderFilled,
                     onConfirm = {
                         pendingLockedMoveOut = null
                         vm.moveOutOfLocked(ids)
                         selection.clear()
                     },
-                    onDismissRequest = { pendingLockedMoveOut = null },
+                    onDismiss = { pendingLockedMoveOut = null },
                 )
             }
         }
@@ -1240,7 +1229,7 @@ private fun android.content.Context.findActivity(): Activity? {
 @Composable
 private fun BoxScope.SelectionChrome(
     selection: SelectionState,
-    locked: Boolean,
+    space: PhotoSpace,
     onOpen: ((Long) -> Unit)?,
     onShare: () -> Unit,
     onMoveToLocked: (() -> Unit)?,
@@ -1249,6 +1238,13 @@ private fun BoxScope.SelectionChrome(
     onTrash: () -> Unit,
     trashEnabled: () -> Boolean,
 ) {
+    // The same provider the viewer uses. A scope rule (move-out only in Locked, move-in only in the
+    // library, delete being trash vs permanent) is decided here, once.
+    val offers =
+        remember(space) {
+            PhotoActions.offers(PhotoSurface.GridBatch, space, MediaKind.Image, false)
+        }
+    fun offered(action: PhotoAction): Boolean = offers.any { it.action == action }
     val canAct = selection.count > 0
     // Exactly one explicitly selected photo: the bar offers a full-size Open next to Share and
     // the scope action. This is the path that works in every density; the tile affordance is only
@@ -1268,49 +1264,82 @@ private fun BoxScope.SelectionChrome(
                 modifier = Modifier.weight(1f),
             )
         }
-        LumaToolbarAction(
-            icon = LumaIcons.Share,
-            label = stringResource(R.string.all_share),
-            onClick = onShare,
-            enabled = canAct && !selection.allSelected,
-            modifier = Modifier.weight(1f),
-        )
-        if (locked) {
+        if (offered(PhotoAction.Share)) {
             LumaToolbarAction(
-                icon = LumaIcons.FolderFilled,
-                label = stringResource(R.string.all_locked_move_out),
-                onClick = { onMoveOut?.invoke() },
-                enabled = canAct,
-                modifier = Modifier.weight(1f),
-            )
-            // Destructive, so it is one step behind a bar action and away from the resting thumb
-            // until the confirm names the consequence.
-            LumaToolbarAction(
-                icon = LumaIcons.Trash,
-                label = stringResource(R.string.all_locked_delete),
-                onClick = { onDelete?.invoke() },
+                icon = LumaIcons.Share,
+                label = photoActionLabel(PhotoAction.Share, space),
+                onClick = onShare,
                 enabled = canAct && !selection.allSelected,
                 modifier = Modifier.weight(1f),
             )
-        } else {
-            onMoveToLocked?.let { move ->
+        }
+        if (space == PhotoSpace.Locked) {
+            if (offered(PhotoAction.MoveOutOfLocked)) {
                 LumaToolbarAction(
-                    icon = LumaIcons.Lock,
-                    label = stringResource(R.string.all_locked_move),
-                    onClick = move,
+                    icon = LumaIcons.FolderFilled,
+                    label = photoActionLabel(PhotoAction.MoveOutOfLocked, space),
+                    onClick = { onMoveOut?.invoke() },
+                    enabled = canAct,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            // Destructive, so it is one step behind a bar action and away from the resting thumb
+            // until the confirm names the consequence.
+            if (offered(PhotoAction.Delete)) {
+                LumaToolbarAction(
+                    icon = LumaIcons.Trash,
+                    label = photoActionLabel(PhotoAction.Delete, space),
+                    onClick = { onDelete?.invoke() },
                     enabled = canAct && !selection.allSelected,
                     modifier = Modifier.weight(1f),
                 )
             }
-            LumaToolbarAction(
-                icon = LumaIcons.Trash,
-                label = stringResource(R.string.all_trash),
-                onClick = onTrash,
-                enabled = canAct && trashEnabled(),
-                modifier = Modifier.weight(1f),
-            )
+        } else {
+            if (offered(PhotoAction.MoveToLocked)) {
+                onMoveToLocked?.let { move ->
+                    LumaToolbarAction(
+                        icon = LumaIcons.Lock,
+                        label = photoActionLabel(PhotoAction.MoveToLocked, space),
+                        onClick = move,
+                        enabled = canAct && !selection.allSelected,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            if (offered(PhotoAction.Delete)) {
+                LumaToolbarAction(
+                    icon = LumaIcons.Trash,
+                    label = photoActionLabel(PhotoAction.Delete, space),
+                    onClick = onTrash,
+                    enabled = canAct && trashEnabled(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
+}
+
+/** The shared confirmation for a destructive or scope-changing photo action. */
+@Composable
+private fun PhotoActionConfirmDialog(
+    action: PhotoAction,
+    space: PhotoSpace,
+    count: Int,
+    icon: ImageVector,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val title = photoActionConfirmTitle(action, space, count) ?: return
+    LumaDialog(
+        title = title,
+        body = photoActionConfirmBody(action, space),
+        confirmLabel = photoActionConfirmLabel(action, space).orEmpty(),
+        dismissLabel = stringResource(app.luma.designsystem.R.string.photo_action_cancel),
+        icon = icon,
+        destructive = action == PhotoAction.Delete,
+        onConfirm = onConfirm,
+        onDismissRequest = onDismiss,
+    )
 }
 
 @Composable

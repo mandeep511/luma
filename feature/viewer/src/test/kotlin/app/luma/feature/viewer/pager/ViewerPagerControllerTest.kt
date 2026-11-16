@@ -134,6 +134,47 @@ class ViewerPagerControllerTest {
     }
 
     @Test
+    fun aViewerActionRemovesThePhotoAndLandsOnTheNeighbour() = runTest {
+        val c = controller()
+        c.start(MediaId(50))
+        advanceUntilIdle()
+        val gone = ArrayList<MediaId>()
+        c.onItemGone = { gone += it }
+
+        c.onActed(MediaId(50))
+
+        assertEquals(MediaId(51), c.currentId)
+        assertEquals(-1, c.window.indexOf(MediaId(50)))
+        assertEquals(listOf(MediaId(50)), gone)
+        assertFalse("the origin list still has photos", c.departed)
+    }
+
+    @Test
+    fun deletingTheOnlyPhotoLeavesNothingToShowSoTheViewerDeparts() = runTest {
+        val c = controller()
+        c.start(MediaId(50), ViewerOrigin.Single)
+        advanceUntilIdle()
+        assertEquals(1, c.window.size)
+
+        c.onActed(MediaId(50))
+
+        assertEquals(0, c.window.size)
+        assertTrue(c.departed)
+    }
+
+    @Test
+    fun aPhotoRemovedByAnotherAppStillReportsTheHonestMissingState() = runTest {
+        val c = controller()
+        c.start(MediaId(50), ViewerOrigin.Single)
+        advanceUntilIdle()
+
+        c.onRemoved(MediaId(50))
+
+        assertTrue(c.missing)
+        assertFalse("only a viewer action departs", c.departed)
+    }
+
+    @Test
     fun deletedElsewhereMovesOnAndSaysSo() = runTest {
         val media = FakeViewerMediaSource(library)
         val notices = ArrayList<ViewerNotice>()

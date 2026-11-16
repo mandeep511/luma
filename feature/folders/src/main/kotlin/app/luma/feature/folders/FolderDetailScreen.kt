@@ -47,6 +47,8 @@ import app.luma.core.model.FolderSummary
 import app.luma.core.model.MediaCollection
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaSort
+import app.luma.core.model.PhotoAction
+import app.luma.core.model.PhotoSpace
 import app.luma.core.model.TimelineItem
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaBottomSheet
@@ -72,6 +74,7 @@ import app.luma.designsystem.component.LumaTileState
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.LumaTopAppBar
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.photo.photoActionLabel
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
 import dev.zacsweers.metrox.viewmodel.metroViewModel
@@ -326,7 +329,6 @@ private fun MediaGridScreen(
                     selection.clear()
                     if (explicit != null) onMoveToLocked(explicit)
                 },
-
                 onRemove = {
                     vm.removeFromCollection(selection.snapshot())
                     selection.clear()
@@ -528,7 +530,7 @@ private fun SelectionActionBar(
         )
         LumaToolbarAction(
             icon = LumaIcons.Lock,
-            label = stringResource(R.string.folders_move_to_locked),
+            label = photoActionLabel(PhotoAction.MoveToLocked, PhotoSpace.Library),
             onClick = onMoveToLocked,
             enabled = canAct && !selection.allSelected,
         )

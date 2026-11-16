@@ -93,7 +93,7 @@ the full content description "Move to Locked". No other wording is invented.
 | Folders detail grid, selection | `Move to Locked` in the batch bar (host callback) |
 | All View options | "Locked" is the first row, above the Density/Sort group and separated by a hairline: the way into the place, with the real count; hidden at zero? No — visible, because entry must exist before the first photo is put away. The sheet body scrolls when tall, so the door is never below the fold. |
 | Locked grid, selection | `Move out of Locked`, `Delete` (confirmed), `Share`, `Open` |
-| Locked viewer | More sheet → "Move out of Locked" |
+| Locked viewer | More sheet: "Move out of Locked", "Delete from Locked" (confirmed, permanent) |
 | Single-photo surfaces (Memories, a generated preview's source) | Viewer More → "Move to Locked"; the viewer is the shared one, so the row is present for `ViewerOrigin.Single` too |
 
 A photo in Locked never appears in All, Folders, Search, People, Memories, Documents, the
@@ -140,9 +140,12 @@ claim is about behaviour, not just the presence of a control.
   existing Folders one (a pre-existing second selection implementation). The Locked surface
   itself does not use it. The app host launches the delete-consent dialog, but Folders has no
   move-in snackbar/Undo yet (All and the viewer do); the move itself is still atomic.
-- **Viewer delete** is not in the More sheet. Delete parity is the Locked selection bar's
-  confirmed action; the viewer offers Open, Share, Edit, Move out and Details. This is deliberate
-  (a destructive action belongs behind the batch confirmation), not a missing path.
+- **Viewer delete is in the More sheet (16 November 2026).** Outside Locked it is the grid's
+  reversible Trash; inside Locked it is the confirmed permanent "Delete from Locked". Both use
+  `core:model`'s `PhotoActions` for availability, `core:data`'s `PhotoActionRunner` for the write
+  and `core:designsystem`'s photo-action copy, so the batch bar and the viewer cannot disagree.
+  The previous "batch-only" rule was half-parity: a photo read in the viewer could not be deleted
+  from it without leaving the surface.
 - **At-rest encryption is not implemented.** The private copy lives in `noBackupFilesDir`,
   excluded from backup, and is deleted when moved out. The Android sandbox is the boundary;
   the spec's "encrypted space" remains open. This is a security depth gap, not a visibility

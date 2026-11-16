@@ -1,7 +1,6 @@
 package app.luma.feature.all
 
 import android.app.Activity
-import android.content.IntentSender
 import android.content.res.Resources
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -14,85 +13,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import app.luma.core.common.LumaError
-import app.luma.core.common.Outcome
-import app.luma.core.data.api.TrashRepository
-import app.luma.core.data.api.WriteAttempt
-import app.luma.core.model.MediaId
+import app.luma.core.data.action.PhotoActionOutcome
+import app.luma.core.data.action.PhotoConsentRequest
 import app.luma.core.model.UndoToken
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaSnackbarResult
 import app.luma.designsystem.component.LumaSnackbarTone
-import java.text.NumberFormat
+import app.luma.designsystem.photo.PhotoActionMessage
+import app.luma.designsystem.photo.photoActionErrorText
+import app.luma.designsystem.photo.photoActionMessage
 import kotlinx.coroutines.flow.Flow
 
 /**
- * A MediaStore trash write that needs the system consent dialog. The screen launches
- * [intentSender] and reports the outcome with the same [ticket].
- */
-class PendingConsent(public val intentSender: IntentSender, public val ticket: Long)
-
-/** The outcome of one reversible trash command, before it becomes user-facing copy. */
-internal sealed interface AllTrashResult {
-    data class Done(val count: Int, val undo: UndoToken?) : AllTrashResult
-
-    data class NeedsConsent(val request: PendingConsent) : AllTrashResult
-
-    data class Failed(val error: LumaError) : AllTrashResult
-
-    /** The user declined the system dialog: nothing changed, the selection stays. */
-    data object Declined : AllTrashResult
-}
-
-/**
- * Wraps [TrashRepository]'s consent handshake for All. The system dialog can outlive a configuration
- * change, so the ViewModel keeps this object and the ticket identifies the operation on return.
- *
- * All never deletes permanently: [trash] always uses the reversible store (system trash or the
- * Gallery-managed mirror), and [undo] restores exactly what that token moved.
- */
-internal class AllTrashController(private val trash: TrashRepository) {
-    private val pending = HashMap<Long, Int>()
-
-    /**
-     * Trash size, for screens that must re-read the library when another page restores, empties or
-     * permanently deletes. All does not own the trash rows, so it cannot assume it is the only
-     * writer.
-     */
-    val trashCount: Flow<Int> = trash.observeCount()
-
-    suspend fun trash(ids: List<MediaId>): AllTrashResult =
-        when (val attempt = trash.trash(ids)) {
-            is WriteAttempt.Completed -> AllTrashResult.Done(ids.size, attempt.value)
-            is WriteAttempt.NeedsConsent -> {
-                synchronized(pending) { pending[attempt.ticket] = ids.size }
-                AllTrashResult.NeedsConsent(PendingConsent(attempt.intentSender, attempt.ticket))
-            }
-            is WriteAttempt.Failed -> AllTrashResult.Failed(attempt.error)
-        }
-
-    /** Completes the consent dialog opened for [ticket]. Always tells the repository. */
-    suspend fun onConsent(ticket: Long, granted: Boolean): AllTrashResult {
-        val count = synchronized(pending) { pending.remove(ticket) }
-        val result = trash.onConsentResult(ticket, granted)
-        if (count == null) return AllTrashResult.Failed(LumaError.NotFound)
-        if (!granted) return AllTrashResult.Declined
-        return when (result) {
-            is WriteAttempt.Completed -> AllTrashResult.Done(count, result.value)
-            is WriteAttempt.NeedsConsent -> {
-                // A provider may chain a second request (per-item legacy deletes). Keep the count.
-                synchronized(pending) { pending[result.ticket] = count }
-                AllTrashResult.NeedsConsent(PendingConsent(result.intentSender, result.ticket))
-            }
-            is WriteAttempt.Failed -> AllTrashResult.Failed(result.error)
-        }
-    }
-
-    suspend fun undo(token: UndoToken): Outcome<Unit> = trash.undo(token)
-}
-
-/**
- * One-shot feedback after a trash command. Reversible operations carry the token their Undo needs;
+ * One-shot feedback after a photo write. Reversible operations carry the token their Undo needs;
  * the screen only forwards the tap to `AllViewModel.undo`.
  */
 internal sealed interface AllMessage {
@@ -111,18 +44,31 @@ internal sealed interface AllMessage {
 
     data class DeletedFromLocked(val count: Int) : AllMessage
 
+    /** The action found nothing left to do (already moved/deleted elsewhere). */
+    data object NothingMoved : AllMessage
+
     data object VideosNotMoved : AllMessage
 
-    data class Failed(val error: LumaError) : AllMessage
+    data class Failed(val error: app.luma.core.common.LumaError) : AllMessage
 }
 
-/** The snackbar copy a finished trash command earns; null while consent is still pending. */
-internal fun AllTrashResult.toMessage(): AllMessage? =
+/** The snackbar a finished write earns; null while consent is still pending. */
+internal fun PhotoActionOutcome.toMessage(): AllMessage? =
     when (this) {
-        is AllTrashResult.Done -> AllMessage.Trashed(count, undo)
-        AllTrashResult.Declined -> AllMessage.ConsentDeclined
-        is AllTrashResult.Failed -> AllMessage.Failed(error)
-        is AllTrashResult.NeedsConsent -> null
+        is PhotoActionOutcome.Trashed -> AllMessage.Trashed(count, undo)
+        is PhotoActionOutcome.MovedToLocked ->
+            when {
+                moved == 0 && skippedVideos > 0 -> AllMessage.VideosNotMoved
+                moved == 0 -> AllMessage.NothingMoved
+                else -> AllMessage.MovedToLocked(moved, skippedVideos, undo)
+            }
+        is PhotoActionOutcome.MovedOutOfLocked ->
+            if (moved == 0) AllMessage.NothingMoved else AllMessage.MovedOut(moved)
+        is PhotoActionOutcome.DeletedFromLocked ->
+            if (deleted == 0) AllMessage.NothingMoved else AllMessage.DeletedFromLocked(deleted)
+        PhotoActionOutcome.Declined -> AllMessage.ConsentDeclined
+        is PhotoActionOutcome.Failed -> AllMessage.Failed(error)
+        is PhotoActionOutcome.NeedsConsent -> null
     }
 
 internal class RenderedMessage(
@@ -131,44 +77,47 @@ internal class RenderedMessage(
     val tone: LumaSnackbarTone = LumaSnackbarTone.Neutral,
 )
 
-private fun Resources.plural(id: Int, n: Int): String =
-    getQuantityString(id, n, NumberFormat.getInstance().format(n))
-
 internal fun AllMessage.render(res: Resources): RenderedMessage =
     when (this) {
         is AllMessage.Trashed ->
             RenderedMessage(
-                res.plural(R.plurals.all_msg_trashed, count),
-                if (undo != null) res.getString(R.string.all_undo) else null,
+                photoActionMessage(res, PhotoActionMessage.Trashed, count),
+                if (undo != null) res.getString(app.luma.designsystem.R.string.photo_action_undo)
+                else null,
             )
         AllMessage.ConsentDeclined ->
-            RenderedMessage(res.getString(R.string.all_msg_consent_declined), null)
+            RenderedMessage(
+                photoActionMessage(res, PhotoActionMessage.NothingChanged, 0),
+                null,
+            )
         is AllMessage.MovedToLocked ->
             RenderedMessage(
-                res.plural(R.plurals.all_locked_msg_moved_in, count),
-                if (undo != null) res.getString(R.string.all_undo) else null,
+                photoActionMessage(res, PhotoActionMessage.MovedToLocked, count),
+                if (undo != null) res.getString(app.luma.designsystem.R.string.photo_action_undo)
+                else null,
             )
         is AllMessage.MovedOut ->
             RenderedMessage(
-                res.plural(R.plurals.all_locked_msg_moved_out, count),
+                photoActionMessage(res, PhotoActionMessage.MovedOutOfLocked, count),
                 null,
             )
         is AllMessage.DeletedFromLocked ->
-            RenderedMessage(res.plural(R.plurals.all_locked_msg_deleted, count), null)
+            RenderedMessage(
+                photoActionMessage(res, PhotoActionMessage.DeletedFromLocked, count),
+                null,
+            )
+        AllMessage.NothingMoved ->
+            RenderedMessage(
+                photoActionMessage(res, PhotoActionMessage.NothingMoved, 0),
+                null,
+            )
         AllMessage.VideosNotMoved ->
-            RenderedMessage(res.getString(R.string.all_locked_video_skipped), null)
+            RenderedMessage(
+                photoActionMessage(res, PhotoActionMessage.VideosNotMoved, 0),
+                null,
+            )
         is AllMessage.Failed ->
-            RenderedMessage(res.getString(error.messageRes()), null, LumaSnackbarTone.Error)
-    }
-
-/** Plain-language copy for expected failures (spec: smallest-scope recovery, never a dead end). */
-internal fun LumaError.messageRes(): Int =
-    when (this) {
-        LumaError.AccessRevoked -> R.string.all_error_access
-        LumaError.SourceUnavailable -> R.string.all_error_source
-        LumaError.NotFound -> R.string.all_error_not_found
-        LumaError.NoSpace -> R.string.all_error_no_space
-        is LumaError.Io -> R.string.all_error_io
+            RenderedMessage(photoActionErrorText(res, error), null, LumaSnackbarTone.Error)
     }
 
 /**
@@ -193,12 +142,14 @@ internal fun CollectAllMessages(
 }
 
 /**
- * Launches the system consent dialog for each [PendingConsent] and reports the result with the same
- * ticket. The ticket survives rotation while the dialog is up, so a result is never orphaned.
+ * Launches the system consent dialog for each [PhotoConsentRequest] (`createTrashRequest`,
+ * `createDeleteRequest` and the vault's source delete) and reports the result with the same ticket.
+ * The ticket survives rotation while the dialog is up, so a result is never orphaned. One dialog at
+ * a time: the ViewModel's channel queues the rest.
  */
 @Composable
 internal fun AllConsentEffect(
-    requests: Flow<PendingConsent>,
+    requests: Flow<PhotoConsentRequest>,
     onResult: (ticket: Long, granted: Boolean) -> Unit,
 ) {
     var ticket by rememberSaveable { mutableLongStateOf(NO_TICKET) }

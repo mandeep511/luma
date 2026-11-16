@@ -7,12 +7,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
+import app.luma.core.common.LumaError
 import app.luma.core.common.Outcome
+import app.luma.core.data.action.PhotoActionOutcome
+import app.luma.core.data.action.PhotoActionRunner
+import app.luma.core.data.action.PhotoConsentRequest
 import app.luma.core.data.api.EditRepository
 import app.luma.core.data.api.FavoritesRepository
 import app.luma.core.data.api.MediaDetailsRepository
 import app.luma.core.data.api.PeopleRepository
 import app.luma.core.data.api.ProvenanceRepository
+import app.luma.core.data.api.TrashRepository
 import app.luma.core.data.ml.MlGateway
 import app.luma.core.model.FaceId
 import app.luma.core.model.MediaId
@@ -76,12 +81,23 @@ class ViewerViewModel(
     val text: app.luma.feature.viewer.text.ViewerTextSource,
     val collections: app.luma.core.data.api.CollectionsRepository,
     private val vault: app.luma.core.data.api.VaultRepository,
+    trash: TrashRepository,
     /** The hint's durable memory and disk mask cache (one instance app-wide). */
     private val hintStore: app.luma.core.data.cutout.CutoutHintStore,
     @Dispatcher(LumaDispatcher.Default) private val default: CoroutineDispatcher,
 ) : ViewModel(), DetailsActions {
     private val noticeChannel = Channel<ViewerNotice>(Channel.BUFFERED)
     private val textChannel = Channel<MediaId>(Channel.CONFLATED)
+    private val consentChannel = Channel<PhotoConsentRequest>(Channel.BUFFERED)
+    private val actions = PhotoActionRunner(trash, vault)
+
+    /**
+     * The photo a pending system consent belongs to; the dialog is modal, but a rotation is not.
+     */
+    private var consentTarget: Pair<MediaId, Boolean>? = null
+
+    /** System consent dialogs for a viewer trash or Move to Locked. Consumed once by the screen. */
+    val consentRequests: Flow<PhotoConsentRequest> = consentChannel.receiveAsFlow()
 
     /** Snackbars, consumed once by the screen. */
     val notices: Flow<ViewerNotice> = noticeChannel.receiveAsFlow()
@@ -233,31 +249,47 @@ class ViewerViewModel(
             .distinctUntilChanged()
             .flowOn(default)
 
-    /** Move the settled photo between the library and Locked from the viewer's own More sheet. */
-    fun moveToLocked(id: MediaId) {
+    /**
+     * Delete the settled photo exactly as the grid does: reversible trash outside Locked, and a
+     * confirmed permanent delete inside it. The surface confirms first; this is the write.
+     */
+    fun delete(id: MediaId) {
         command {
-            when (val attempt = vault.moveIn(listOf(id))) {
-                is app.luma.core.data.api.WriteAttempt.Completed -> {
-                    attempt.value.undo?.let { token ->
-                        notify(ViewerNotice(NoticeKind.MovedToLocked, undo = UndoRef.Vault(token)))
-                    } ?: notify(ViewerNotice(NoticeKind.MovedToLocked))
-                }
-                is app.luma.core.data.api.WriteAttempt.NeedsConsent ->
-                    notify(ViewerNotice(NoticeKind.VaultNeedsConsent))
-                is app.luma.core.data.api.WriteAttempt.Failed ->
-                    notify(ViewerNotice(NoticeKind.Failed))
-            }
+            val locked = pager.locked
+            val outcome =
+                if (locked) actions.deleteFromLocked(listOf(id)) else actions.trash(listOf(id))
+            handleAction(outcome, id, locked)
         }
     }
 
+    /** Move the settled photo between the library and Locked through the one vault path. */
+    fun moveToLocked(id: MediaId) {
+        command { handleAction(actions.moveToLocked(listOf(id)), id, locked = false) }
+    }
+
     fun moveOutOfLocked(id: MediaId) {
+        command { handleAction(actions.moveOutOfLocked(listOf(id)), id, locked = true) }
+    }
+
+    /** Result of the system consent dialog opened for [ticket]. */
+    fun onConsentResult(ticket: Long, granted: Boolean) {
+        val target = consentTarget
+        consentTarget = null
         command {
-            when (vault.moveOut(listOf(id))) {
-                is Outcome.Success -> notify(ViewerNotice(NoticeKind.MovedOutOfLocked))
-                is Outcome.Failure -> notify(ViewerNotice(NoticeKind.Failed))
+            if (target == null) {
+                notify(ViewerNotice(NoticeKind.Failed, error = LumaError.NotFound))
+                return@command
             }
+            handleAction(actions.onConsent(ticket, granted), target.first, target.second)
         }
     }
+
+    /** Private share copies for a Locked photo; the screen wraps them in the app FileProvider. */
+    suspend fun lockedSharePaths(id: MediaId): List<String> =
+        when (val result = vault.prepareShare(listOf(id))) {
+            is Outcome.Success -> result.value
+            is Outcome.Failure -> emptyList()
+        }
 
     /** Snackbar Undo. */
     fun undo(ref: UndoRef) {
@@ -266,9 +298,27 @@ class ViewerViewModel(
                 when (ref) {
                     is UndoRef.Edits -> edits.undo(ref.token)
                     is UndoRef.People -> people.undo(ref.token)
-                    is UndoRef.Vault -> vault.undo(ref.token)
+                    is UndoRef.Vault -> actions.undoVault(ref.token)
+                    is UndoRef.Trash -> actions.undoTrash(ref.token)
                 }
             r.failed()
+        }
+    }
+
+    /**
+     * One place turns a write outcome into the viewer's notice and the pager's next page. The
+     * affected [id] is the one the action ran on, never whatever a stale sheet captured.
+     */
+    private suspend fun handleAction(outcome: PhotoActionOutcome, id: MediaId, locked: Boolean) {
+        when (outcome) {
+            is PhotoActionOutcome.NeedsConsent -> {
+                consentTarget = id to locked
+                consentChannel.send(outcome.request)
+            }
+            else -> {
+                outcome.toViewerNotice()?.let(::notify)
+                if (outcome.removedFromOrigin()) pager.onActed(id)
+            }
         }
     }
 
@@ -285,6 +335,51 @@ class ViewerViewModel(
         if (this is Outcome.Failure) notify(ViewerNotice(NoticeKind.Failed))
     }
 }
+
+/**
+ * The one mapping from a finished photo write to the snackbar the viewer shows. Pure so the words
+ * and the Undo token are testable without a ViewModel: trash and a move in carry the token that
+ * puts the photo back, a Locked delete (or a refusal) carries none.
+ */
+internal fun PhotoActionOutcome.toViewerNotice(): ViewerNotice? =
+    when (this) {
+        is PhotoActionOutcome.Trashed ->
+            ViewerNotice(
+                NoticeKind.Trashed,
+                undo = undo?.let(UndoRef::Trash),
+                count = count,
+            )
+        is PhotoActionOutcome.MovedToLocked ->
+            when {
+                moved == 0 && skippedVideos > 0 -> ViewerNotice(NoticeKind.VideosNotMoved)
+                moved == 0 -> ViewerNotice(NoticeKind.NothingMoved)
+                else ->
+                    ViewerNotice(
+                        NoticeKind.MovedToLocked,
+                        undo = undo?.let(UndoRef::Vault),
+                        count = moved,
+                    )
+            }
+        is PhotoActionOutcome.MovedOutOfLocked ->
+            if (moved == 0) ViewerNotice(NoticeKind.NothingMoved)
+            else ViewerNotice(NoticeKind.MovedOutOfLocked, count = moved)
+        is PhotoActionOutcome.DeletedFromLocked ->
+            if (deleted == 0) ViewerNotice(NoticeKind.NothingMoved)
+            else ViewerNotice(NoticeKind.DeletedFromLocked, count = deleted)
+        PhotoActionOutcome.Declined -> ViewerNotice(NoticeKind.NothingChanged)
+        is PhotoActionOutcome.Failed -> ViewerNotice(NoticeKind.Failed, error = error)
+        is PhotoActionOutcome.NeedsConsent -> null
+    }
+
+/** True when the photo left the origin list and the pager must move on. */
+internal fun PhotoActionOutcome.removedFromOrigin(): Boolean =
+    when (this) {
+        is PhotoActionOutcome.Trashed -> true
+        is PhotoActionOutcome.MovedToLocked -> moved > 0
+        is PhotoActionOutcome.MovedOutOfLocked -> moved > 0
+        is PhotoActionOutcome.DeletedFromLocked -> deleted > 0
+        else -> false
+    }
 
 /**
  * The pager's data side, separate from the ViewModel so tests can drive it with fakes and a test
@@ -311,6 +406,18 @@ class ViewerPagerController(
     /** True when the opening item no longer exists (deleted, access revoked). */
     var missing: Boolean by mutableStateOf(false)
         private set
+
+    /**
+     * True after a viewer action removed the last photo in the window. The viewer closes instead of
+     * showing an empty pager; a photo removed by another app still reports the honest missing
+     * state.
+     */
+    var departed: Boolean by mutableStateOf(false)
+        private set
+
+    /** The Locked scope, from the origin the viewer opened with. */
+    val locked: Boolean
+        get() = origin is app.luma.core.model.ViewerOrigin.Locked
 
     /**
      * Reports an item that left the collection while the viewer was open. The host prunes it from a
@@ -389,6 +496,18 @@ class ViewerPagerController(
         }
         onItemGone?.invoke(id)
         return neighbour
+    }
+
+    /**
+     * The viewer itself changed the photo (trashed, moved in or out): drop it from the origin list
+     * and land on its neighbour. When it was the last one, [departed] tells the viewer to close
+     * rather than show an empty pager.
+     */
+    fun onActed(id: MediaId) {
+        val wasCurrent = currentId == id
+        val present = window.indexOf(id) >= 0
+        val neighbour = onRemoved(id)
+        if (wasCurrent && present && neighbour == null) departed = true
     }
 
     private suspend fun refreshCurrent() {

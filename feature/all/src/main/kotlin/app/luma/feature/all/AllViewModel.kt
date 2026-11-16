@@ -14,13 +14,14 @@ import app.luma.core.data.LibrarySync
 import app.luma.core.data.MediaRepository
 import app.luma.core.data.TimelineAnchor
 import app.luma.core.data.TimelineRepository
+import app.luma.core.data.action.PhotoActionOutcome
+import app.luma.core.data.action.PhotoActionRunner
+import app.luma.core.data.action.PhotoConsentRequest
 import app.luma.core.data.api.ShareFacts
 import app.luma.core.data.api.ShareFactsRepository
 import app.luma.core.data.api.TrashRepository
-import app.luma.core.data.api.VaultMoveResult
 import app.luma.core.data.api.VaultRepository
 import app.luma.core.data.api.VaultSession
-import app.luma.core.data.api.WriteAttempt
 import app.luma.core.data.vault.VaultTimelineRepository
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
@@ -90,7 +91,7 @@ class AllViewModel(
     private val vaultSession: VaultSession,
     private val vaultSetup: VaultSetupStore,
     private val shareFactsRepository: ShareFactsRepository,
-    trash: TrashRepository,
+    private val trash: TrashRepository,
     val thumbnails: ThumbnailPipeline,
     private val settings: SettingsStore,
 ) : ViewModel() {
@@ -164,15 +165,18 @@ class AllViewModel(
     var trashing: Boolean by mutableStateOf(false)
         private set
 
-    private val trashController = AllTrashController(trash)
+    private val trashRunner = PhotoActionRunner(trash, vault)
     private val outbox = Channel<AllMessage>(Channel.BUFFERED)
     internal val messages: Flow<AllMessage> = outbox.receiveAsFlow()
-    private val consentChannel = Channel<PendingConsent>(Channel.BUFFERED)
-    internal val consentRequests: Flow<PendingConsent> = consentChannel.receiveAsFlow()
 
-    private val vaultConsentChannel = Channel<PendingConsent>(Channel.BUFFERED)
-    internal val vaultConsentRequests: Flow<PendingConsent> = vaultConsentChannel.receiveAsFlow()
-    private val vaultPending = HashMap<Long, PendingConsent>()
+    /**
+     * Every system consent dialog (system trash, permanent delete, a vault source delete) comes
+     * through this one channel. The screen launches one at a time and reports the result with the
+     * same ticket; the runner owns which operation it belonged to.
+     */
+    private val consentChannel = Channel<PhotoConsentRequest>(Channel.BUFFERED)
+    internal val consentRequests: Flow<PhotoConsentRequest> = consentChannel.receiveAsFlow()
+
     var vaultBusy: Boolean by mutableStateOf(false)
         private set
 
@@ -364,40 +368,9 @@ class AllViewModel(
         vaultBusy = true
         viewModelScope.launch {
             try {
-                when (val attempt = vault.moveIn(ids.map(::MediaId))) {
-                    is WriteAttempt.Completed -> handleVaultMove(attempt.value)
-                    is WriteAttempt.NeedsConsent -> {
-                        val ticket = attempt.ticket
-                        synchronized(vaultPending) {
-                            vaultPending[ticket] = PendingConsent(attempt.intentSender, ticket)
-                        }
-                        vaultConsentChannel.send(PendingConsent(attempt.intentSender, ticket))
-                    }
-                    is WriteAttempt.Failed -> outbox.trySend(AllMessage.Failed(attempt.error))
-                }
+                handle(trashRunner.moveToLocked(ids.map(::MediaId)))
             } finally {
                 vaultBusy = false
-            }
-        }
-    }
-
-    fun onVaultConsentResult(ticket: Long, granted: Boolean) {
-        viewModelScope.launch {
-            val pending = synchronized(vaultPending) { vaultPending.remove(ticket) }
-            if (pending == null) {
-                outbox.trySend(AllMessage.Failed(LumaError.NotFound))
-                return@launch
-            }
-            when (val attempt = vault.onMoveConsent(ticket, granted)) {
-                is WriteAttempt.Completed -> handleVaultMove(attempt.value)
-                is WriteAttempt.NeedsConsent -> {
-                    synchronized(vaultPending) {
-                        vaultPending[attempt.ticket] =
-                            PendingConsent(attempt.intentSender, attempt.ticket)
-                    }
-                    vaultConsentChannel.send(PendingConsent(attempt.intentSender, attempt.ticket))
-                }
-                is WriteAttempt.Failed -> outbox.trySend(AllMessage.Failed(attempt.error))
             }
         }
     }
@@ -407,13 +380,7 @@ class AllViewModel(
         vaultBusy = true
         viewModelScope.launch {
             try {
-                when (val result = vault.moveOut(ids.map(::MediaId))) {
-                    is Outcome.Success -> {
-                        relayoutMutex.withLock { keepAnchor() }
-                        outbox.trySend(AllMessage.MovedOut(result.value))
-                    }
-                    is Outcome.Failure -> outbox.trySend(AllMessage.Failed(result.error))
-                }
+                handle(trashRunner.moveOutOfLocked(ids.map(::MediaId)))
             } finally {
                 vaultBusy = false
             }
@@ -425,13 +392,7 @@ class AllViewModel(
         vaultBusy = true
         viewModelScope.launch {
             try {
-                when (val result = vault.delete(ids.map(::MediaId))) {
-                    is Outcome.Success -> {
-                        relayoutMutex.withLock { keepAnchor() }
-                        outbox.trySend(AllMessage.DeletedFromLocked(result.value))
-                    }
-                    is Outcome.Failure -> outbox.trySend(AllMessage.Failed(result.error))
-                }
+                handle(trashRunner.deleteFromLocked(ids.map(::MediaId)))
             } finally {
                 vaultBusy = false
             }
@@ -453,23 +414,10 @@ class AllViewModel(
         viewModelScope.launch { vault.purgeShareCache() }
     }
 
-    private suspend fun handleVaultMove(result: VaultMoveResult) {
-        relayoutMutex.withLock { keepAnchor() }
-        when {
-            result.moved == 0 && result.skippedVideos > 0 ->
-                outbox.trySend(AllMessage.VideosNotMoved)
-            result.moved == 0 -> outbox.trySend(AllMessage.ConsentDeclined)
-            else ->
-                outbox.trySend(
-                    AllMessage.MovedToLocked(result.moved, result.skippedVideos, result.undo)
-                )
-        }
-    }
-
     /** Undo for a move snackbar (Locked in or out). */
     internal fun undoVault(token: UndoToken) {
         viewModelScope.launch {
-            when (val result = vault.undo(token)) {
+            when (val result = trashRunner.undoVault(token)) {
                 is Outcome.Success -> relayoutMutex.withLock { keepAnchor() }
                 is Outcome.Failure -> outbox.trySend(AllMessage.Failed(result.error))
             }
@@ -537,7 +485,7 @@ class AllViewModel(
                     outbox.trySend(AllMessage.Failed(LumaError.NotFound))
                     return@launch
                 }
-                handle(trashController.trash(ids))
+                handle(trashRunner.trash(ids))
             } finally {
                 trashing = false
             }
@@ -546,7 +494,7 @@ class AllViewModel(
 
     /** Result of the system consent dialog for [ticket]. */
     fun onConsentResult(ticket: Long, granted: Boolean) {
-        viewModelScope.launch { handle(trashController.onConsent(ticket, granted)) }
+        viewModelScope.launch { handle(trashRunner.onConsent(ticket, granted)) }
     }
 
     /** The user tapped Undo on a trash snackbar. */
@@ -555,7 +503,7 @@ class AllViewModel(
             is AllMessage.Trashed -> {
                 val token = message.undo ?: return
                 viewModelScope.launch {
-                    when (val outcome = trashController.undo(token)) {
+                    when (val outcome = trashRunner.undoTrash(token)) {
                         is Outcome.Success -> refreshTimeline()
                         is Outcome.Failure -> outbox.trySend(AllMessage.Failed(outcome.error))
                     }
@@ -566,14 +514,14 @@ class AllViewModel(
         }
     }
 
-    private suspend fun handle(result: AllTrashResult) {
-        when (result) {
-            is AllTrashResult.NeedsConsent -> consentChannel.send(result.request)
+    private suspend fun handle(outcome: PhotoActionOutcome) {
+        when (outcome) {
+            is PhotoActionOutcome.NeedsConsent -> consentChannel.send(outcome.request)
             else -> {
                 // The repository may have optimistically hidden rows (or rolled them back).
                 // Re-snapshot after every terminal outcome so the grid matches the catalog.
                 refreshTimeline()
-                result.toMessage()?.let { outbox.trySend(it) }
+                outcome.toMessage()?.let { outbox.trySend(it) }
             }
         }
     }
@@ -638,17 +586,16 @@ class AllViewModel(
         }
         viewModelScope.launch {
             // Locked photos move in and out without a MediaStore sync, so the vault's own count
-            // is the relayout signal while that surface is showing. The first value describes the
-            // layout we already read.
+            // is the relayout signal for every surface: a move started in the viewer over All
+            // still has to take the photo out of the library grid underneath. The first value
+            // describes the layout we already read.
             var first = true
             vault.observeCount().collect {
                 if (first) {
                     first = false
                     return@collect
                 }
-                if (surface == GridSurface.Locked) {
-                    relayoutMutex.withLock { keepAnchor() }
-                }
+                relayoutMutex.withLock { keepAnchor() }
             }
         }
         viewModelScope.launch {
@@ -661,7 +608,7 @@ class AllViewModel(
             // Restore, Delete forever or Empty from Recently deleted also changes what All shows.
             // The first value only describes the state the first layout already read.
             var first = true
-            trashController.trashCount.collect { count ->
+            trash.observeCount().collect { count ->
                 trashCountState.value = count
                 if (first) {
                     first = false

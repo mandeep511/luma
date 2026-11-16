@@ -14,6 +14,7 @@ The only layer features talk to. It implements the contracts in `app.luma.core.d
 | `FoldersRepository` (+ move/copy) | `library/CatalogFoldersRepository.kt`, `library/MoveEngine.kt` |
 | `CollectionsRepository`, `FavoritesRepository` | `library/CatalogCollectionsRepository.kt`, `library/CatalogFavoritesRepository.kt` |
 | `TrashRepository` | `library/CatalogTrashRepository.kt` |
+| `PhotoActionRunner` (trash, Locked move in/out, Locked delete and their consent handshake) | `action/PhotoActionRunner.kt` |
 | `MediaDetailsRepository`, `EditRepository` | `details/CatalogMediaDetailsRepository.kt`, `details/CatalogEditRepository.kt` |
 | `SearchRepository`, `ExploreRepository` | `search/CatalogSearchRepository.kt` (core in `SearchEngine`, `FlatVectorIndex`), `search/CatalogExploreRepository.kt` |
 | `PeopleRepository` | `people/CatalogPeopleRepository.kt` |
@@ -49,6 +50,13 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
   rerank, after the visibility/scope bitmap.
 - **Moves.** Journaled in `move_items` before each effect. Same volume: rewrite `RELATIVE_PATH`.
   Otherwise: pending copy, verify, publish, then delete the source. `recover()` runs on sync start.
+- **Photo actions.** `PhotoActionRunner` is the one write path behind the grid batch bar and the
+  viewer More sheet. It wraps `TrashRepository.trash`/`onConsentResult` and the vault's
+  `moveIn`/`onMoveConsent`/`moveOut`/`delete`, keeps the small in-memory ticket bookkeeping a
+  configuration change needs, and returns a typed `PhotoActionOutcome` (trashed, moved, deleted,
+  needs consent, declined, failed). Availability is a separate pure rule in `core:model`
+  (`PhotoActions`); the words are in `core:designsystem`. Undo tokens belong to the repository that
+  wrote, and the runner only forwards them.
 - **Memories.** `CatalogMemoriesRepository` builds date stories from bounded day/range lookups and
   the trigger-maintained `memory_buckets`, adds trips/places (EXIF coordinates), similar-shot bursts
   (stored vectors or dHash), annual counts and object-label themes, applies one policy gate, selects
@@ -126,6 +134,7 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
 | `TimelineQueriesTest` | layout/blocks, keyset vs seek, query plans (no scans/sorts) |
 | `SourceSyncerTest` | diffing, scope vs deletion, bucket triggers, EXIF backfill |
 | `CatalogV2Test` | folder triggers, exclusion, Trash + undo, cascades, collection counts, folder paging, vector visibility |
+| `PhotoActionRunnerTest` | trash token, consent grant/deny, unknown ticket, Locked move-in consent, move-out/permanent delete, Undo forwarding |
 | `CodecsTest` | recipe/query JSON, FTS expression, snippets, date phrases |
 
 ## Integration update (9 October 2026)

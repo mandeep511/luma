@@ -30,6 +30,9 @@ tasks.withType<Test>().configureEach {
 // (alongside the root compose-stability.conf); no composeCompiler block needed here.
 
 dependencies {
+    // Shared photo-action copy is keyed by the domain action and expects LumaError outcomes.
+    implementation(projects.core.model)
+    implementation(projects.core.common)
     // Consumers (features, :app) use these types directly through the design system API.
     api(platform(libs.androidx.compose.bom))
     api(libs.androidx.compose.animation)

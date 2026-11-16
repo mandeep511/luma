@@ -23,6 +23,7 @@ Package `app.luma.designsystem` in `core/designsystem/src/main/kotlin/app/luma/d
 | `LumaSegmentedControl`, `LumaSwitch`, `LumaCheckbox`, `LumaRadioCard` | `LumaSegmentedControl.kt`, `LumaSelectionControls.kt` | Local switches and toggles. |
 | `LumaListRow`, `LumaStatusRow` | `component/LumaRows.kt` | 56/72dp rows. |
 | `LumaBottomSheet`, `LumaDialog`, `LumaSnackbarHost` | `component/LumaOverlays.kt` | Predictive back, carry springs, 6s Undo. |
+| `photoActionLabel/Icon`, `photoActionConfirm*`, `photoActionMessage`, `photoActionErrorText` | `photo/PhotoActionUi.kt` + `strings_photo_actions.xml` | The one set of words for delete, Locked moves, share, edit, add-to-collection and select-text, keyed by `core:model`'s `PhotoAction` and `PhotoSpace`. The grid batch bar and the viewer More sheet both read it, so a consequence cannot be rephrased on one surface. |
 | `LumaStatePanel`, `LumaStatusLine`, `LumaSkeleton*` | `LumaStates.kt`, `LumaStatusLine.kt` | Empty/partial/unavailable/error. |
 | `LumaProgressRing`, `LumaLinearProgress` | `component/LumaProgress.kt` | Lambda progress, draw-only. |
 | `LumaSetting*Row`, `LumaBatteryThreshold`, `LumaThemePicker`, … | `LumaSettings.kt`, `LumaSettingsControls.kt`, `LumaReorder.kt` | The 16 settings components ([settings.md](../design/settings.md) §4). |

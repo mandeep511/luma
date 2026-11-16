@@ -24,10 +24,12 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -98,12 +100,23 @@ import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
 import app.luma.core.model.MediaKind
 import app.luma.core.model.NormPoint
+import app.luma.core.model.PhotoAction
+import app.luma.core.model.PhotoActionOffer
+import app.luma.core.model.PhotoActions
+import app.luma.core.model.PhotoSpace
+import app.luma.core.model.PhotoSurface
 import app.luma.designsystem.component.LumaBottomSheet
+import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.photo.photoActionConfirmBody
+import app.luma.designsystem.photo.photoActionConfirmLabel
+import app.luma.designsystem.photo.photoActionConfirmTitle
+import app.luma.designsystem.photo.photoActionIcon
+import app.luma.designsystem.photo.photoActionLabel
 import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
@@ -244,8 +257,19 @@ fun ViewerContent(
     hint: CutoutHintController? = null,
     /** Collection repository for the cutout's "Add to collection" sheet. */
     collections: CollectionsRepository? = null,
-    /** One Locked action in the More sheet; null hides it (unknown origin, previews, tests). */
-    lockAction: ViewerLockAction? = null,
+    /** Library or Locked. The same action provider projects the More sheet for either. */
+    space: PhotoSpace = PhotoSpace.Library,
+    /** The photo was confirmed for trash / permanent delete. The ViewModel performs the write. */
+    onDelete: (MediaId) -> Unit = {},
+    /** The photo was confirmed for Move to Locked (the host runs the setup gate first). */
+    onMoveToLocked: (MediaId) -> Unit = {},
+    /** The photo was confirmed for Move out of Locked. */
+    onMoveOutOfLocked: (MediaId) -> Unit = {},
+    /**
+     * Share the photo on screen. Null keeps the viewer's plain original-file share; the host
+     * supplies it to route a Locked photo through the private share copy.
+     */
+    onShare: ((MediaItem) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val reduced = LumaTheme.motion.reduced
@@ -272,6 +296,7 @@ fun ViewerContent(
     var viewport by remember { mutableStateOf(Size.Zero) }
     var currentId by remember { mutableStateOf(initialId) }
     var moreOpen by remember { mutableStateOf(false) }
+    var pendingConfirm by remember { mutableStateOf<PhotoAction?>(null) }
     var paneOpen by remember { mutableStateOf(false) }
     val currentBack by rememberUpdatedState(onBack)
     val currentCloseStarted by rememberUpdatedState(onCloseStarted)
@@ -437,6 +462,41 @@ fun ViewerContent(
     val current: MediaItem? =
         window.items.getOrNull(window.indexOf(currentId))
             ?: ViewerPagerAnchor.replacement(window, pagerState.currentPage)
+
+    // Actions resolve the photo at the moment they run, never the one a sheet was composed with.
+    // A swipe behind an open More sheet therefore acts on the photo on screen.
+    val currentItem by rememberUpdatedState(current)
+    val canSelectText = current?.let(::textReadyFor) == true
+    val actionOffers =
+        remember(current?.id, current?.kind, space, canSelectText) {
+            current
+                ?.let {
+                    PhotoActions.offers(PhotoSurface.Viewer, space, it.kind, canSelectText)
+                }
+                .orEmpty()
+        }
+    val defaultShare: (MediaItem) -> Unit = { share(context, it) }
+    val shareCurrent = onShare ?: defaultShare
+
+    fun perform(action: PhotoAction, sheetItem: MediaItem? = null) {
+        // The pager's settled photo wins over the sheet's snapshot: a swipe behind an open sheet
+        // must act on what is on screen now. A snapshot that has already left the window is never
+        // a valid target.
+        val item = currentItem ?: sheetItem?.takeIf { window.indexOf(it.id) >= 0 } ?: return
+        when (action) {
+            PhotoAction.Share -> shareCurrent(item)
+            PhotoAction.Edit ->
+                when (item.kind) {
+                    MediaKind.Video -> onNavigate(ViewerDestination.VideoEditor(item.id))
+                    else -> onNavigate(ViewerDestination.Editor(item.id))
+                }
+            PhotoAction.AddToCollection -> collectionOpen = true
+            PhotoAction.SelectText -> detailsActions.selectText(item.id)
+            PhotoAction.MoveToLocked -> onMoveToLocked(item.id)
+            PhotoAction.MoveOutOfLocked -> pendingConfirm = PhotoAction.MoveOutOfLocked
+            PhotoAction.Delete -> pendingConfirm = PhotoAction.Delete
+        }
+    }
 
     LaunchedEffect(current?.id, motion.phase) {
         if (motion.phase == ViewerPhase.Open) current?.let { hint?.onSettled(it) }
@@ -892,16 +952,18 @@ fun ViewerContent(
                 // Actions resolve the photo at the moment they run, from the same id the pager is
                 // anchored to. Sharing or editing after a swipe must never use the photo that was
                 // on screen when the bar was composed.
-                val currentItem by rememberUpdatedState(current)
                 val onShare = {
-                    share(context, currentItem)
+                    currentItem?.let(shareCurrent)
                     Unit
                 }
                 val onEdit = {
-                    when (currentItem.kind) {
-                        MediaKind.Video -> onNavigate(ViewerDestination.VideoEditor(currentItem.id))
-                        else -> onNavigate(ViewerDestination.Editor(currentItem.id))
+                    currentItem?.let { item ->
+                        when (item.kind) {
+                            MediaKind.Video -> onNavigate(ViewerDestination.VideoEditor(item.id))
+                            else -> onNavigate(ViewerDestination.Editor(item.id))
+                        }
                     }
+                    Unit
                 }
                 val onFavourite = {
                     haptics.perform(
@@ -1335,25 +1397,49 @@ fun ViewerContent(
             MoreSheet(
                 visible = moreOpen,
                 item = current,
-                canSelectText = textReadyFor(current),
+                space = space,
+                actions = actionOffers,
                 onDismiss = { moreOpen = false },
                 onDetails = {
                     moreOpen = false
                     openInfo()
                 },
-                onSelectText = {
+                onAction = { action, item ->
                     moreOpen = false
-                    detailsActions.selectText(current.id)
+                    perform(action, item)
                 },
-                onLock =
-                    lockAction?.let { action ->
-                        {
-                            moreOpen = false
-                            action.perform(current.id)
-                        }
-                    },
-                lockLabel = lockAction?.label,
             )
+            // The one confirmation for both delete consequences and for leaving Locked. The copy
+            // and the consequence come from the shared provider, never from this screen.
+            val confirm = pendingConfirm
+            if (confirm != null) {
+                val title = photoActionConfirmTitle(confirm, space, 1)
+                if (title != null) {
+                    val item = currentItem
+                    LumaDialog(
+                        title = title,
+                        body = photoActionConfirmBody(confirm, space),
+                        confirmLabel = photoActionConfirmLabel(confirm, space).orEmpty(),
+                        dismissLabel =
+                            stringResource(app.luma.designsystem.R.string.photo_action_cancel),
+                        icon = photoActionIcon(confirm, space),
+                        destructive = confirm == PhotoAction.Delete,
+                        onConfirm = {
+                            pendingConfirm = null
+                            if (item != null) {
+                                when (confirm) {
+                                    PhotoAction.Delete -> onDelete(item.id)
+                                    PhotoAction.MoveOutOfLocked -> onMoveOutOfLocked(item.id)
+                                    else -> Unit
+                                }
+                            }
+                        },
+                        onDismissRequest = { pendingConfirm = null },
+                    )
+                } else {
+                    SideEffect { pendingConfirm = null }
+                }
+            }
             // Above the details sheet, the pane and More, so an Undo from a details action is
             // reachable for the shared host's full undo window
             // (LumaDurations.SNACKBAR_UNDO_VISIBLE, stretched to the accessibility timeout); it
@@ -1902,17 +1988,19 @@ private fun TextSelectionHost(
 }
 
 @Composable
-private fun MoreSheet(
+internal fun MoreSheet(
     visible: Boolean,
     item: MediaItem,
-    canSelectText: Boolean,
+    space: PhotoSpace,
+    actions: List<PhotoActionOffer>,
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
-    onSelectText: () -> Unit,
-    onLock: (() -> Unit)?,
-    lockLabel: String?,
+    onAction: (PhotoAction, MediaItem) -> Unit,
 ) {
     val context = LocalContext.current
+    // Delete is last, behind the safe actions and away from the resting thumb.
+    val delete = actions.firstOrNull { it.action == PhotoAction.Delete }
+    val safe = actions.filter { it.action != PhotoAction.Delete }
     Box(Modifier.fillMaxSize()) {
         LumaBottomSheet(
             visible = visible,
@@ -1925,11 +2013,11 @@ private fun MoreSheet(
                     leading = { LumaIcon(LumaIcons.Info, null) },
                     onClick = onDetails,
                 )
-                if (onLock != null && lockLabel != null) {
+                safe.forEach { offer ->
                     LumaListRow(
-                        lockLabel,
-                        leading = { LumaIcon(LumaIcons.Lock, null) },
-                        onClick = onLock,
+                        photoActionLabel(offer.action, space),
+                        leading = { LumaIcon(photoActionIcon(offer.action, space), null) },
+                        onClick = { onAction(offer.action, item) },
                     )
                 }
                 LumaListRow(
@@ -1950,9 +2038,8 @@ private fun MoreSheet(
                         },
                     )
                 }
-                // TODO(more): document tools, compare burst, slideshow and file actions
-                //  (spec 09 "More") arrive with their features; listed disabled so the menu's
-                //  shape is stable.
+                // TODO(more): document tools and compare burst arrive with their features;
+                //  slideshow is listed disabled (with its reason) so the menu's shape is stable.
                 val later = stringResource(R.string.viewer_coming_later)
                 LumaListRow(
                     stringResource(R.string.viewer_slideshow),
@@ -1960,11 +2047,12 @@ private fun MoreSheet(
                     leading = { LumaIcon(LumaIcons.Play, null) },
                     enabled = false,
                 )
-                if (item.kind == MediaKind.Image && canSelectText) {
+                if (delete != null) {
+                    Spacer(Modifier.height(8.dp))
                     LumaListRow(
-                        stringResource(R.string.details_select_text),
-                        leading = { LumaIcon(LumaIcons.TextSelect, null) },
-                        onClick = onSelectText,
+                        photoActionLabel(delete.action, space),
+                        leading = { LumaIcon(photoActionIcon(delete.action, space), null) },
+                        onClick = { onAction(delete.action, item) },
                     )
                 }
             }
@@ -2045,7 +2133,7 @@ private fun ViewerSystemBars(hidden: Boolean) {
  *   default) by sharing an ExportService copy with location removed (spec 11); until then the
  *   system share sends the original file.
  */
-private fun share(context: android.content.Context, item: MediaItem) {
+internal fun share(context: android.content.Context, item: MediaItem) {
     val send =
         Intent(Intent.ACTION_SEND)
             .setType(item.mimeType)

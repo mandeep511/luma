@@ -14,11 +14,6 @@
     <string name="viewer_more">More</string>
     <string name="viewer_share_chooser">Share photo</string>
     <string name="viewer_details">Details</string>
-    <string name="viewer_move_to_locked">Move to Locked</string>
-    <string name="viewer_move_out_locked">Move out of Locked</string>
-    <string name="viewer_notice_moved_to_locked">Moved to Locked</string>
-    <string name="viewer_notice_moved_out_locked">Moved out of Locked</string>
-    <string name="viewer_notice_locked_needs_consent">Android needs to approve removing this file. Select it in the grid to finish.</string>
     <string name="viewer_open_with">Open with…</string>
     <string name="viewer_set_as">Use as wallpaper or contact photo</string>
     <string name="viewer_slideshow">Slideshow</string>
