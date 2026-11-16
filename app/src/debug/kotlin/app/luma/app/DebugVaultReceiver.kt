@@ -25,13 +25,9 @@ class DebugVaultReceiver : BroadcastReceiver() {
             try {
                 when (action) {
                     ACTION_RESTORE -> {
-                        val report = app.graph.vaultRepository.restoreAll()
-                        Log.i(
-                            TAG,
-                            "VAULT_RESTORE restored=${report.restored} " +
-                                "discarded=${report.discarded} failed=${report.failed}",
-                        )
-                        report.details.forEach { Log.i(TAG, it) }
+                        // restoreAll logs one line per entry and the summary under LumaVault; the
+                        // receiver only names the action it ran.
+                        app.graph.vaultRepository.restoreAll()
                     }
                     ACTION_RESET_SETUP -> {
                         app.graph.vaultSetupStore.reset()

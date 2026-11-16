@@ -1,9 +1,10 @@
 # Locked folder (`feature/all` + `core/data` + `core/vault`)
 
-Status: implemented on `fix/vault-door`; device behaviour is UNVERIFIED in this pass (the phone was
-not attached for the final run). This doc is the brief, the design contract, and the evidence
-ledger for the Locked folder. It follows the [quality standard](../quality-standard.md) and the
-project [taste skill](../../.agents/skills/taste/SKILL.md).
+Status: implemented on `fix/vault-door`; the crash path and the setup were exercised on an API 36
+emulator, while the physical Pixel 9 detached before the verification run (see §13). This doc is
+the brief, the design contract, and the evidence ledger for the Locked folder. It follows the
+[quality standard](../quality-standard.md) and the project
+[taste skill](../../.agents/skills/taste/SKILL.md).
 
 ## Brief (written before code)
 
@@ -457,8 +458,11 @@ cleared and the `vault_entries` row is removed; MOVING entries are discarded (th
 touched). It logs one line per entry and a summary under the `LumaVault` tag, including failures —
 it never claims success it did not have.
 
-The restore path also sets `DATE_TAKEN`, `DATE_ADDED` and `DATE_MODIFIED` on the pending MediaStore
-row before publishing, so a later rescan does not re-date the photo.
+The restore path writes the photo's effective date (`dateTaken`, or the catalog's sort time when
+the source never reported a capture date) into MediaStore's `DATE_TAKEN`. That is the field the
+date policy prefers, so the day survives the sync that follows the restore. `DATE_ADDED` and
+`DATE_MODIFIED` are owned by MediaProvider and are overwritten with the restore time even when
+inserted (measured on API 36); the catalog's own dates are the authority for All's timeline.
 
 ## 13. Tests and evidence
 
@@ -474,19 +478,40 @@ row before publishing, so a later rescan does not re-date the photo.
 - `AllScreenTest.lockedSurfaceIsTheSameScreenAndTheDoorReplacesTheGridUntilUnlocked` now asserts the
   honest no-lock door (Robolectric has no secure lock) instead of a fabricated "Locked" title.
 
-Device evidence for this pass: **none recorded** — the phone detached before the install/verify
-run. The open checks are: the crash path (View options → Locked) on the new build, the restored
-photo in All with its date and no duplicate, a full move-in through the setup including the
-credential fallback, and the kill-inside re-lock.
+Device evidence for this pass:
+
+- **Physical Pixel 9: none recorded.** The phone detached before the install/verify run, and the
+  owner's photo is still safe in the vault on it. See §12 for the one-command recovery.
+- **Emulator (Pixel-class AVD, API 36, PIN `1234`, one pushed JPEG):**
+  - View options → Locked opens the door. No `IllegalArgumentException` (the old crash path).
+  - On a PIN-only device the door says "Unlock with your screen lock"; the system prompt appears,
+    accepts the PIN and opens the Locked grid.
+  - The first-use setup ran Explain → Where it lives (miniature) → How it opens (biometrics absent,
+    the honest line shown) → Check it once (auto prompt) → move. The grid emptied and the snackbar
+    said "Moved to Locked" with Undo.
+  - View options showed "Locked — 1 photo"; the unlocked grid showed it under "Nov 16, 2026".
+  - Home → return while inside Locked showed the door again.
+  - `VAULT_RESTORE` logged `restored 1 vault-test.jpg -> Pictures/` and
+    `restored=1 discarded=0 failed=0`; MediaStore held exactly one row for that name; `vault_entries`
+    was empty; the catalog row's `hidden` was 0.
+  - Measured: MediaProvider overwrote `DATE_ADDED`/`DATE_MODIFIED` with the restore time even when
+    inserted (API 36). The `DATE_TAKEN` fix was built after the last emulator run; re-verifying it
+    is open.
+- **Not verified:** the owner's actual photo restore, move-out from Locked, force-stop re-lock
+  (Home/return was verified) and the physical-phone paths above.
 
 ## 14. UNVERIFIED without a device
 
 - `BiometricPrompt` against a real sensor, credential fallback, lockout codes, and the
   `FragmentActivity` host change.
 - `FLAG_SECURE` recents behaviour and the `ON_STOP` lock race.
-- MediaStore delete consent (`createDeleteRequest`) for foreign items; restore via
-  `createPending` → `copyBytes` → `publish`, including the restored dates.
-- The share cache grant lifetime and chooser cleanup.
+- MediaStore delete consent (`createDeleteRequest`) for foreign items on the physical phone; the
+  emulator exercised it for an own item.
+- Restore via `createPending` → `copyBytes` → `publish`, the `DATE_TAKEN` preservation fix, and the
+  exact owner photo (all still on the phone's vault).
+- Move-out from Locked and force-stop re-lock on a device (Home/return re-lock was verified on the
+  emulator).
 - Background index exclusion on a real 23k library.
+- The share cache grant lifetime and chooser cleanup.
 - Frame timing, one-handed reach, TalkBack reading order, font scale 2.0 on a device (the JVM
   render covers the illustration, not the whole sheet).
