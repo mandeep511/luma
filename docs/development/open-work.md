@@ -87,6 +87,10 @@ capture a real indexing interval — `detect.face` DONE growth, `face.embed` DON
 rows with known producer/current revision, continued `embed.image` progress — and the native
 cutout probe (the empty-box EdgeTAM binding has graph/unit coverage only; a successful phone
 mask is the proof). Follow `docs/development/people-cutout-handoff-2026-11-19.md` steps 2–4.
+The lane-share machinery itself is already **device-proven honest**: captured on the earlier
+45-second-floor build (`fix/face-timeshare` `a0e0091`) — two `drain yields lane` lines exactly
+one interval apart, reasons on every park, no spin, thermal gates untouched — so the pending
+capture is the face-specific yield and `face.embed` commits under the evolved majority policy.
 
 ---
 
