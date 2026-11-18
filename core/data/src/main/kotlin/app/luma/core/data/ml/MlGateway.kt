@@ -144,9 +144,13 @@ interface MlGateway {
      */
     fun resumeBackgroundIndexing() {}
 
-    /** Durable library indexing for every enabled space. Idempotent. */
+    /**
+     * Queue re-analysis for media whose revision changed (edit, restore, content id change).
+     * Complements [enqueueLibraryIndex]: this is the incremental lifecycle path, not the full plan.
+     */
     suspend fun enqueueChangedMedia(ids: List<MediaId>) = Unit
 
+    /** Durable library indexing for every enabled space. Idempotent. */
     suspend fun enqueueLibraryIndex()
 
     /** "Finish now": the only foreground-service path. */

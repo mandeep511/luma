@@ -199,6 +199,9 @@ class AllScreenTest {
                         Dispatchers.IO,
                         settings,
                     ),
+                // UnavailableMlGateway.enqueueChangedMedia is the interface's no-op default, so
+                // the lifecycle queue added by the people lane stays inert in this grid test.
+                mlGateway = ml,
                 io = Dispatchers.IO,
                 scope = testScope,
             )
