@@ -131,11 +131,23 @@ audit and state machine remain live and tested with `glow = true`. No automatic 
 or IoU head; the four statistics are an honest *reject* filter, never a promise.
 
 **Preflight before any work.** Both the explicit gesture and the hint call
-`MlGateway.cutoutAvailability()` first. `TooWarm` (thermal status ≥ `SEVERE`, or a forecast above
-0.85) or `BatteryLow` (below `AI & search › Battery floor`) refuses before a job is queued: no
-reveal, no spinner, no red error. The explicit path shows one calm `Waiting` line for 4.5 s. A
-`Throttled` that still leaks through the runtime is mapped to the same calm `Busy` line, never to
-`Failed`.
+`MlGateway.cutoutAvailability()` first. Only **measured** facts may refuse:
+- `TooWarm` when the platform's thermal **status** is at or above `SEVERE` (or hotter);
+- `BatteryLow` when the battery is below `AI & search › Battery floor`.
+
+**The 10-second thermal forecast is deliberately not a gate.** It is a prediction used by the bulk
+lane; the scheduler serves a C0 query at the same forecast (even above 0.85), so a forecast-only
+refusal for a C0 user gesture would be a different answer to the same conditions. The observed
+status-0 / forecast-0.87 phone is the regression test. An unknown reading proceeds.
+
+A refusal queues nothing: no reveal, no spinner, no red error. The explicit path shows one calm
+`Waiting` line for 4.5 s. A `Throttled` that still leaks through the runtime is mapped to the same
+calm `Busy` line, never to `Failed`.
+
+The explicit point matte is `Priority.Interactive` → **C0**, the same class as a text query, so it
+preempts the drain at the scheduler's item boundary. The automatic hint matte is C1 by design; under
+a hot forecast the scheduler may still defer that silent prefetch. That is not a user-visible
+refusal and does not produce a `Waiting` line.
 
 **The four statistics** (one pass over a ≤256² box-averaged downsample, off-main):
 
@@ -203,9 +215,9 @@ honest" per photo; `AuditSummary` computes the confusion matrix and `meetsShippi
 | `OutOfScope` | “This photo can’t be opened right now.” |
 | `Video` | “Videos can’t be cut out.” (gesture never starts) |
 | `TooLarge` | “This photo is too large to cut out on this phone.” (>60 MP) |
-| `Throttled` | **not a failure**: `Waiting(Busy)` — “The phone is busy. Try again in a minute — the subject will still be here.” |
-| Pre-flight warm | `Waiting(TooWarm)` — “The phone is warm. Let it cool for a minute — the subject will still be here.” |
-| Pre-flight low battery | `Waiting(BatteryLow)` — “The battery is low. Plug in when you can — the subject will still be here.” |
+| `Throttled` | **not a failure**: `Waiting(Busy)` — "The phone is busy — try again in a minute." |
+| Pre-flight **measured** severe heat | `Waiting(TooWarm)` — "The phone is too warm to lift a subject just now. It will still be here when it cools." |
+| Pre-flight low battery | `Waiting(BatteryLow)` — "The battery is low. Plug in when you can — the subject will still be here." |
 | `Cancelled` / `SessionLost` / `Failed` | honest retry/cancel copy |
 
 Every failure is dismissible; a missing model does not offer a fake mask.
@@ -252,6 +264,10 @@ Every failure is dismissible; a missing model does not offer a fake mask.
 - **The reveal numbers are guesses**: 380 ms reveal, 180 ms release, 0.92 commit, 260 ms contour,
   220 ms veil out, 200 ms card in, 8 dp card lift, 4.5 s refusal, 0.07 veil. Measure on a Pixel 9
   benchmark build at 1× before calling the feel done.
+- **Retraction (18 November 2026):** the gate briefly refused at `getThermalHeadroom(10) > 0.85`,
+  the bulk lane's forecast threshold. That produced a *warm* refusal on a status-0 phone whose
+  forecast sat at 0.87 while C0 queries ran. The forecast is no longer read; only measured status
+  ≥ `SEVERE` or the battery floor refuses, and contention says *busy*, not *warm*.
 - Device-only, unmeasured: ormbg G4 latency and RSS, the embedder's peak next to it, the gate's
   precision/recall, frame time during the reveal, and whether the first GPU compile (2.6 s) ever
   lands inside the 2.0 s cutoff. `onTrimMemory` is not yet forwarded to the hint store (the LRU is
@@ -268,11 +284,12 @@ Every failure is dismissible; a missing model does not offer a fake mask.
 | `core/data/.../cutout/CutoutMaskStoreTest.kt` | PNG + JSON round-trip, revision miss, corrupt entry, entry and byte LRU |
 | `core/data/.../cutout/CutoutHintAuditTest.kt` | disabled writes nothing, confusion matrix, 200-photo shipping condition, hashed ids |
 | `core/data/.../CatalogCutoutHintMigrationTest.kt` | v9 → v10 table, round-trip, media cascade, revision invalidation |
-| `core/data/.../ml/CoreMlGatewayCutoutTest.kt` | prepare→point prompt, automatic matte, no-subject, out-of-scope, model absent, lost session, disconnected runtime |
+| `core/data/.../cutout/CutoutAvailabilityPolicyTest.kt` | status 0 / LIGHT / MODERATE proceed; SEVERE+ is `TooWarm`; battery floor; unknown readings; heat wins over battery |
+| `core/data/.../ml/CoreMlGatewayCutoutTest.kt` | prepare→point prompt, automatic matte, no-subject, out-of-scope, model absent, lost session, disconnected runtime, status-0/light/severe thermal adapter |
 | `feature/viewer/.../cutout/CutoutControllerTest.kt` | ready/failed states, cache per photo/revision, video, seeded hint mask reused with zero inference, press outside falls through, pre-flight warm/low-battery refusal before inference, runtime throttle is a calm `Waiting`, release-before-commit cancels, hint preflight |
 | `feature/viewer/.../cutout/CutoutAnchorTest.kt` | below/above placement, viewport clamp, no-bbox fallback, zoom/pan transform |
 | `feature/viewer/.../cutout/CutoutHintControllerTest.kt` | warm mask zero inference, cold once, 150/1,200/2,000 timing, late mask cached but no glow, pointer/cross-fade, once-per-photo, silent terminal, retired, residency refusal, flag off, session cap and 20 s gap, three ignores → tight band, screenshot veto, **glow off prepares the mask and draws nothing** |
-| `feature/viewer/.../cutout/CutoutOverlayTest.kt` | the two copy verbs and the More disclosure, Copy photo's URI/MIME clip, RTL/2× type, honest failure copy, calm refusal with no spinner |
+| `feature/viewer/.../cutout/CutoutOverlayTest.kt` | the two copy verbs and the More disclosure, Copy photo's URI/MIME clip, RTL/2× type, honest failure copy, each refusal names its real cause and shows no spinner |
 | `feature/viewer/.../cutout/CutoutHintOverlayTest.kt` | no click/semantics target, empty contour draws nothing, reduced motion still draws the core (research instrument) |
 
 Run: `.\gradlew.bat :core:data:testDebugUnitTest --tests "*Cutout*"` and

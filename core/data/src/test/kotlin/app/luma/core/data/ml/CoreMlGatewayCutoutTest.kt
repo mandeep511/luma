@@ -1,6 +1,7 @@
 package app.luma.core.data.ml
 
 import android.content.Context
+import android.os.PowerManager
 import app.luma.core.data.TestCatalog
 import app.luma.core.database.dao.MediaDao
 import app.luma.core.ml.api.AssetId
@@ -245,6 +246,41 @@ class CoreMlGatewayCutoutTest {
         )
         val offline = FakeMl(mask = boxMask(0.9f)).apply { state.value = RuntimeState.Disconnected }
         assertSame(CutoutAvailability.Ready, gateway(offline).cutoutAvailability())
+    }
+
+    @Test
+    fun aStatusZeroPhoneIsReadyEvenAtTheObservedForecast() = runBlocking {
+        val power = RuntimeEnvironment.getApplication().getSystemService(PowerManager::class.java)!!
+        // The field reading was status 0 with a 0.81–0.89 ten-second forecast. The forecast is
+        // not read by the adapter; only the measured status is.
+        org.robolectric.Shadows.shadowOf(power)
+            .setCurrentThermalStatus(PowerManager.THERMAL_STATUS_NONE)
+        assertEquals(
+            CutoutAvailability.Ready,
+            gateway(FakeMl(mask = boxMask(0.9f))).cutoutAvailability(),
+        )
+    }
+
+    @Test
+    fun aLightStatusIsNotWarm() = runBlocking {
+        val power = RuntimeEnvironment.getApplication().getSystemService(PowerManager::class.java)!!
+        org.robolectric.Shadows.shadowOf(power)
+            .setCurrentThermalStatus(PowerManager.THERMAL_STATUS_LIGHT)
+        assertEquals(
+            CutoutAvailability.Ready,
+            gateway(FakeMl(mask = boxMask(0.9f))).cutoutAvailability(),
+        )
+    }
+
+    @Test
+    fun aSevereStatusIsTooWarm() = runBlocking {
+        val power = RuntimeEnvironment.getApplication().getSystemService(PowerManager::class.java)!!
+        org.robolectric.Shadows.shadowOf(power)
+            .setCurrentThermalStatus(PowerManager.THERMAL_STATUS_SEVERE)
+        assertEquals(
+            CutoutAvailability.TooWarm,
+            gateway(FakeMl(mask = boxMask(0.9f))).cutoutAvailability(),
+        )
     }
 
     private fun boxMask(score: Float): Mask =

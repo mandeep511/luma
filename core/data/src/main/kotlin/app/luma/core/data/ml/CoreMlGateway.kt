@@ -3,9 +3,9 @@ package app.luma.core.data.ml
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import android.os.Build
 import android.os.PowerManager
 import app.luma.core.data.analysis.AnalysisPaging
+import app.luma.core.data.cutout.CutoutAvailabilityPolicy
 import app.luma.core.data.cutout.CutoutGeometry
 import app.luma.core.ml.api.AssetId
 import app.luma.core.ml.api.BulkItem
@@ -498,11 +498,14 @@ open class CoreMlGateway(
 
     /**
      * The facts the owner meets as "too warm / not enough battery / the model isn't here", read
-     * before anything is queued. This is the calm pre-flight: a warm phone or a battery under the
-     * user's floor refuses the gesture instead of turning into a scheduler error after a spinner; a
-     * phone with no cutout model on it says *that* instead of letting a slow runtime roundtrip
-     * mislabel the missing pack as contention or a cancelled job. Unknown readings are [Ready];
-     * refusing on a reading we could not take would be a worse lie than trying.
+     * before anything is queued. Measured only: a thermal status at/above SEVERE or a battery
+     * below the user's floor refuses — the 10-second forecast is **not** a gate, because a C0
+     * query is served at the same forecast and the scheduler preempts the drain for the cutout
+     * too, so a forecast-only refusal would be a different answer to the same conditions. A
+     * phone with no cutout model on it says *that* instead: both cutout slots registered and
+     * Absent is measured proof the pack never arrived, named before any runtime roundtrip can
+     * mislabel it as contention or a cancelled job. Unknown readings are [Ready]; refusing on a
+     * reading we could not take would be a worse lie than trying.
      */
     override suspend fun cutoutAvailability(): CutoutAvailability =
         withContext(Dispatchers.Default) {
@@ -520,22 +523,15 @@ open class CoreMlGateway(
                 }
             }
             val power = context.getSystemService(PowerManager::class.java)
-            if (power != null && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
-                return@withContext CutoutAvailability.TooWarm
-            }
-            // The governor also treats a forecast above 0.85 as hot before the status reaches
-            // SEVERE; read the same fact so the pre-flight does not promise a job the scheduler
-            // will refuse.
-            if (power != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val headroom = runCatching { power.getThermalHeadroom(10) }.getOrDefault(Float.NaN)
-                if (headroom.isFinite() && headroom > 0.85f) {
-                    return@withContext CutoutAvailability.TooWarm
-                }
-            }
-            val percent = batteryPercent() ?: return@withContext CutoutAvailability.Ready
+            val status = runCatching { power?.currentThermalStatus }.getOrNull()
+            val percent = batteryPercent()
             val floor = settings.observe(app.luma.core.preferences.SettingKeys.AiBatteryFloor).value
-            if (percent < floor) CutoutAvailability.BatteryLow(percent, floor)
-            else CutoutAvailability.Ready
+            CutoutAvailabilityPolicy.decide(
+                thermalStatus = status,
+                batteryPercent = percent,
+                floorPercent = floor,
+                severeThermalStatus = PowerManager.THERMAL_STATUS_SEVERE,
+            )
         }
 
     /** Sticky battery broadcast; cheap, no receiver registration, null when unavailable. */

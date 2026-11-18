@@ -40,9 +40,9 @@
   <string name="cutout_contour">Subject outline</string>
   <string name="cutout_selected">Subject selected</string>
   <string name="cutout_actions">Cutout actions</string>
-  <string name="cutout_wait_too_warm">The phone is warm. Let it cool for a minute — the subject will still be here.</string>
+  <string name="cutout_wait_too_warm">The phone is too warm to lift a subject just now. It will still be here when it cools.</string>
   <string name="cutout_wait_battery_low">The battery is low. Plug in when you can — the subject will still be here.</string>
-  <string name="cutout_wait_busy">The phone is busy. Try again in a minute — the subject will still be here.</string>
+  <string name="cutout_wait_busy">The phone is busy — try again in a minute.</string>
   <string name="cutout_no_subject">No subject there. Try a spot on the thing you want.</string>
   <string name="cutout_model_missing">Cutouts need a one-time download.</string>
   <string name="cutout_set_up">Set up</string>
