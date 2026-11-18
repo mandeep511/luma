@@ -104,15 +104,15 @@ Queued +5,121; `face.embed` rows gone) and watch a window re-detect. Delivery of
 the catalog additionally needs the results bridge (All grid visible or `FINISH_NOW`), a recorded
 adjacent seam: **background WorkManager alone delivers nothing** (`docs/features/people.md`).
 
-### 5. Owner decision — the face lane vs the drain
+### 5. Owner decision — the face lane vs the drain — **DECIDED 19 November: time-share**
 
 Measured: **`face.embed` has committed nothing for ~22 h** — the drain-priority policy (`acf48d5`)
 parks ArcFace's climb behind the pinned semantic engine, so with a thermally-gated 20k-row drain,
-faces embed only after the drain completes. Not a bug; a policy consequence with two honest
-options: **time-share** memory with faces (People groups form while the drain runs; the drain
-slows) or **accept the wait** (drain first, faces after). The owner is actively using People, so
-time-share is the candidate recommendation — but it is his call, and neither option may be smuggled
-in as a "fix".
+faces embed only after the drain completes. Not a bug; a policy consequence. **The owner chose
+time-share (19 November 2026): faces get scheduled lane time while the drain runs** — People groups
+form while indexing continues, at some cost to drain speed. Implementation constraints: the semantic
+drain must still own its windows (the eviction war must never return), the thermal gates are
+untouched, and the time-share must be bounded and measured — both lanes' rates reported honestly.
 
 ---
 
