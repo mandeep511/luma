@@ -57,7 +57,13 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Thrown inside a bulk job when a C0 load needs its model's memory (section 1.3 item 4). */
-public class CheckpointRequested : CancellationException("checkpoint requested")
+/**
+ * Release the claimed batch without burning an attempt. [backoffMillis] is how long the bulk loop
+ * waits before claiming again: the default is one scheduling turn (50 ms), a load that had to park
+ * (no room, lane busy) asks for far longer so it cannot re-enter the admission queue every turn.
+ */
+public class CheckpointRequested(val backoffMillis: Long = 50L) :
+    CancellationException("checkpoint requested")
 
 /**
  * The runtime: [Ml] + [MlControl] over the Conductor. Hosted in the `:ml` process by :core:ml (and
@@ -151,6 +157,7 @@ public class MlRuntime(
 
     @Volatile private var activeSpaces: Set<IndexSpace> = defaultSpaces
     @Volatile private var policy: IndexPolicy = IndexPolicy()
+    @Volatile private var bulkPausedFlag: Boolean = false
     private val bulkJobs = ConcurrentHashMap<String, Job>()
 
     private fun consentAllows(node: String): Boolean =
@@ -464,7 +471,19 @@ public class MlRuntime(
     }
 
     override suspend fun setBulkPaused(paused: Boolean) {
+        bulkPausedFlag = paused
         onConductor { governor.bulkPaused = paused }
+        dirty.value++
+        // A pause must reach the running batches, not just future admissions: the loop keeps
+        // claiming while paused (consent is not the pause), the governor then refuses every
+        // quantum, and the batch sits on its claimed rows indefinitely — the rows stay Running,
+        // which is exactly what the certification's quiesce wait refuses on, and what a user
+        // pressing "pause indexing" used to get too. Cancel the jobs; the in-flight invoke
+        // finishes (it is non-cancellable), every claimed row is released back to Queued, and
+        // no attempt is burned.
+        for ((node, job) in bulkJobs) if (paused || !consentAllows(node)) job.cancel()
+        rearmSkippedWork()
+        wake.value++
         dirty.value++
     }
 
@@ -715,7 +734,9 @@ public class MlRuntime(
             admissionTimeoutMillis: Long?,
             work: suspend () -> T,
         ): T {
-            job.stream?.let { if (!consentAllows(it.value)) throw CheckpointRequested() }
+            job.stream?.let {
+                if (!consentAllows(it.value) || bulkPausedFlag) throw CheckpointRequested()
+            }
             if (job.baseClass.ordinal >= JobClass.C3.ordinal) {
                 synchronized(leases) {
                     if (leases.any { it.revokeRequested }) throw CheckpointRequested()
@@ -780,7 +801,9 @@ public class MlRuntime(
             val active = currentCoroutineContext().isActive
             conductor.post(ConductorEvent.Release(req, clock.nanos() - start, abandoned = !active))
             currentCoroutineContext().ensureActive() // superseded mid-invoke: drop the result
-            job.stream?.let { if (!consentAllows(it.value)) throw CheckpointRequested() }
+            job.stream?.let {
+                if (!consentAllows(it.value) || bulkPausedFlag) throw CheckpointRequested()
+            }
             return result
         }
 
@@ -800,8 +823,13 @@ public class MlRuntime(
                 }
                 if (level.ordinal < target.ordinal) awaitLoadAdmissible(model, desc.lane)
             }
-            val lease = residency.pin(model)
+            // A parked climb re-pins on every retry: the pin is dropped while waiting (see the
+            // deferral catches below) so a climber that sleeps never makes eviction impossible for
+            // everyone else — holding the pin through the park froze the whole residency system on
+            // 18 November 2026, silently, for whole windows.
+            var lease = residency.pin(model)
             var noRoomLogged = false
+            var deferrals = 0
             try {
                 // Fast path: the level is already enough. Taking the model lock here would put an
                 // interactive encode behind a bulk climb waiting for a higher level (Hot warm-up)
@@ -897,24 +925,77 @@ public class MlRuntime(
                                                         "${reservation.neededBytes / MIB} " +
                                                         "budgetMb=" +
                                                         "${reservation.budgetBytes / MIB} " +
-                                                        "target=${target.name} -> waiting"
+                                                        "target=${target.name} " +
+                                                        "reason=${reservation.reason} -> waiting"
                                                 )
+                                            }
+                                            // A lower-priority holder we just asked to checkpoint
+                                            // is transient: its batch ends at the next item
+                                            // boundary, and this climb must not burn its park
+                                            // budget (or park for 60 s) on it.
+                                            if (!reservation.reason.startsWith("pinned(")) {
+                                                deferrals++
                                             }
                                             // Wait outside the lock: another job may need only a
                                             // lower level of the same model, and must not queue
                                             // behind this one's climb.
-                                            throw LoadReservationDeferred(seen)
+                                            throw LoadReservationDeferred(
+                                                seen,
+                                                reservation.reason.startsWith("pinned("),
+                                            )
                                         }
                                     }
                                 }
                             }
                         break
                     } catch (_: LoadAdmissionDeferred) {
-                        // The window closed between the pre-check and the grant: drop the lock and
+                        // The window admits this load but the Conductor has not granted its lane —
+                        // typically the drain's engine is opening on the same big-core lane, which
+                        // takes seconds. Retrying every BULK_LOAD_ADMISSION_MILLIS from every
+                        // waiting stream was the 1.5 s spin of the 18 November stall: park here,
+                        // once per attempt, with the reason on the line, and cap how long one batch
+                        // may spend climbing before it releases its rows to the stream that can
+                        // actually run. (Bulk only: an admission timeout is a bulk concept; an
+                        // interactive load waits for its grant as long as it must.)
+                        if (++deferrals >= BULK_LOAD_DEFER_LIMIT) {
+                            MlLog.info(
+                                "load parked model=${model.value} lane=${desc.lane.trackName} " +
+                                    "class=${job.effectiveClass} deferrals=$deferrals " +
+                                    "-> release batch, retry in ${LOAD_PARK_BACKOFF_MILLIS / 1000}s"
+                            )
+                            throw CheckpointRequested(LOAD_PARK_BACKOFF_MILLIS)
+                        }
+                        MlLog.info(
+                            "load deferred model=${model.value} lane=${desc.lane.trackName} " +
+                                "class=${job.effectiveClass} deferrals=$deferrals " +
+                                "retryMs=$BULK_LOAD_RETRY_MILLIS (admission timeout: lane busy)"
+                        )
+                        lease.close()
+                        delay(BULK_LOAD_RETRY_MILLIS)
+                        lease = residency.pin(model)
+                        // The window closed between the backoff and the grant: drop the lock and
                         // park again, so an interactive load of the same model can overtake.
                         awaitLoadAdmissible(model, desc.lane)
                     } catch (deferred: LoadReservationDeferred) {
-                        residency.changed.first { it != deferred.seen }
+                        if (bulkClimb && deferred.counted && ++deferrals >= BULK_LOAD_DEFER_LIMIT) {
+                            MlLog.info(
+                                "load parked model=${model.value} class=${job.effectiveClass} " +
+                                    "deferrals=$deferrals -> release batch, " +
+                                    "retry in ${LOAD_PARK_BACKOFF_MILLIS / 1000}s"
+                            )
+                            throw CheckpointRequested(LOAD_PARK_BACKOFF_MILLIS)
+                        }
+                        // Drop the pin while parked: a climber that sleeps on the reservation with
+                        // its pin held makes every other eviction impossible, and the residency
+                        // system froze exactly this way (silent for minutes: no log, no work).
+                        lease.close()
+                        // Wake early when residency actually changed, but never retry faster than
+                        // the backoff: every pin/unpin bumps the counter, and without this floor a
+                        // denied climb burned its whole deferral budget in milliseconds.
+                        withTimeoutOrNull(BULK_LOAD_RETRY_MILLIS) {
+                            residency.changed.first { it != deferred.seen }
+                        }
+                        lease = residency.pin(model)
                     }
                 }
             } catch (t: Throwable) {
@@ -979,7 +1060,7 @@ public class MlRuntime(
         while (currentCoroutineContext().isActive) {
             try {
                 val seen = wake.value
-                if (!consentAllows(node)) {
+                if (!consentAllows(node) || bulkPausedFlag) {
                     wake.first { it != seen }
                     continue
                 }
@@ -1014,7 +1095,9 @@ public class MlRuntime(
                             job.coroutine = currentCoroutineContext()[Job]
                             bulkJobs[node] = currentCoroutineContext()[Job]!!
                             try {
-                                if (!consentAllows(node)) throw CheckpointRequested()
+                                if (!consentAllows(node) || bulkPausedFlag) {
+                                    throw CheckpointRequested()
+                                }
                                 exec.run(ScopeImpl(job), items)
                             } finally {
                                 bulkJobs.remove(node)
@@ -1024,8 +1107,9 @@ public class MlRuntime(
                         withContext(NonCancellable) {
                             for (it in items) ledger.release(it.fp, node)
                         }
-                        // Let the C0 load take the memory before trying again.
-                        delay(CHECKPOINT_BACKOFF_MILLIS)
+                        // Let the C0 load take the memory before trying again; a climb that had to
+                        // park (no room, lane busy) asks for its own, far longer backoff.
+                        delay(e.backoffMillis)
                         continue
                     } catch (e: CancellationException) {
                         withContext(NonCancellable) {
@@ -1039,7 +1123,7 @@ public class MlRuntime(
                         }
                     }
                 CpuStages.record("bulk.$node.run", System.nanoTime() - runStart)
-                if (!consentAllows(node)) {
+                if (!consentAllows(node) || bulkPausedFlag) {
                     for (item in items) ledger.release(item.fp, node)
                     continue
                 }
@@ -1411,6 +1495,7 @@ public class MlRuntime(
     private companion object {
         const val VIEWPORT_RANK_OFFSET = 1_000_000
         const val FINGERPRINT_BATCH = 16
+        /** One scheduling turn between checkpoint retries (the default backoff). */
         const val CHECKPOINT_BACKOFF_MILLIS = 50L
 
         /** MiB, for memory diagnostics only. */
@@ -1421,6 +1506,26 @@ public class MlRuntime(
 
         /** A bulk load may hold the model lock only this long while waiting for admission. */
         const val BULK_LOAD_ADMISSION_MILLIS = 1_500L
+
+        /**
+         * Backoff before a bulk load retries an admission that timed out (its lane was busy, not
+         * refused by the governor). Without this, every waiting stream re-entered the queue every
+         * 1.5 s — the eight-thread `load start` spin of 18 November 2026.
+         */
+        const val BULK_LOAD_RETRY_MILLIS = 2_000L
+
+        /**
+         * Consecutive deferrals (admission timeout or no-room) one batch may spend climbing before
+         * it parks properly: releases its rows and hands the window to the stream that can run.
+         */
+        const val BULK_LOAD_DEFER_LIMIT = 8
+
+        /**
+         * How long a bulk loop stays off the claim queue after a parked climb gives up. The
+         * embedding drain is the reason the window exists; a lower-priority climb that cannot be
+         * admitted must not re-enter the war every scheduling turn.
+         */
+        const val LOAD_PARK_BACKOFF_MILLIS = 60_000L
 
         /** Poll interval while a bulk load is parked outside the model lock. */
         const val LOAD_PARK_POLL_MILLIS = 200L
@@ -1440,7 +1545,7 @@ public class MlRuntime(
     }
 
     /** A climb needs memory it cannot get; the lock is released while waiting for a change. */
-    private class LoadReservationDeferred(val seen: Long) : RuntimeException() {
+    private class LoadReservationDeferred(val seen: Long, val counted: Boolean) : RuntimeException() {
         override fun fillInStackTrace(): Throwable = this
     }
 }

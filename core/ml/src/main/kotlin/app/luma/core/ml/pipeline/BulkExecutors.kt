@@ -11,6 +11,7 @@ import app.luma.core.ml.models.ObjectDetector
 import app.luma.core.ml.models.ResolvedBackend
 import app.luma.core.ml.models.SlotIds
 import app.luma.core.ml.models.spaceFor
+import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.BulkNodeExecutor
 import app.luma.core.ml.scheduler.BulkOutcome
@@ -126,8 +127,13 @@ internal constructor(
         val q = QueryYield(model::queryWaiting)
         q.awaitClear("embed.image")
         android.util.Log.i("LumaIndex", "EmbedImage.run items=${items.size}")
+        // Prepared (engine open), never Hot (warm-up paid): the warm-up ladder is an optimization
+        // a tight memory budget may refuse for whole windows — on 18 November the drain parked
+        // with the engine open, because `acquire` defaulted to Hot and the last 87 MB step was
+        // `no-victim` under a 2 MB budget. Invokes run fine on a Prepared engine; the first one
+        // pays the vision setup the warm-up would have paid.
         val lease =
-            scope.acquire(SlotIds.Semantic)
+            scope.acquire(SlotIds.Semantic, ResidencyLevel.Prepared)
                 ?: return items.map {
                     android.util.Log.w("LumaIndex", "EmbedImage no lease -> skip ${it.fp.hex}")
                     BulkOutcome.Skip(it.fp, SkipReasons.MODEL_ABSENT)

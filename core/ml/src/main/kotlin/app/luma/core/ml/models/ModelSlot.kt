@@ -179,6 +179,8 @@ abstract class FileSlot(
     lane: Lane,
     hotBytes: Long,
     loadNanos: Long,
+    /** Drain priority; see [ModelDescriptor.priority]. The embedding engine is the window's engine. */
+    priority: Int = 0,
 ) : ModelSlot {
     final override val descriptor: ModelDescriptor =
         ModelDescriptor(
@@ -188,6 +190,7 @@ abstract class FileSlot(
             climbNanos = longArrayOf(0, 1_000_000, loadNanos, loadNanos / 4, loadNanos / 4),
             lane = lane,
             small = hotBytes < 30L * 1024 * 1024,
+            priority = priority,
         )
 
     protected fun file(i: Int = 0): File = packs.fileFor(files[i])

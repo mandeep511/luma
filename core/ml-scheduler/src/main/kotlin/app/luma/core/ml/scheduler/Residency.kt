@@ -21,6 +21,14 @@ public class ModelDescriptor(
     public val lane: Lane,
     /** Small models (< 30 MB) never count against single-heavy-model mode. */
     public val small: Boolean = false,
+    /**
+     * Drain priority (the 18 November 2026 stall). The embedding engine is the reason a bulk
+     * window exists; a *bulk* climb of a lower-priority model may not evict a higher-priority
+     * model that is pinned or has queued bulk work, and in single-heavy mode it may not step one
+     * down either — it parks with `NoRoom(reason=drain-priority(…))` instead of starting an
+     * eviction war it can never win. Interactive (C0/C1) climbs ignore this: the user always wins.
+     */
+    public val priority: Int = 0,
 ) {
     init {
         require(bytesAt.size == ResidencyLevel.entries.size)
@@ -156,8 +164,13 @@ public sealed interface Reservation {
     /** Fits now (after the listed evictions were performed). */
     public data object Granted : Reservation
 
-    /** Doesn't fit even after evicting everything unpinned. */
-    public data class NoRoom(val neededBytes: Long, val budgetBytes: Long) : Reservation
+    /** Doesn't fit even after evicting everything unpinned and permitted. */
+    public data class NoRoom(
+        val neededBytes: Long,
+        val budgetBytes: Long,
+        /** The one word the park log names: `budget`, `pinned(<model>)`, `no-victim`, `drain-priority(<model>)`. */
+        val reason: String = "budget",
+    ) : Reservation
 
     /** Weights are not on disk (download pending or failed). */
     public data object Absent : Reservation
@@ -297,8 +310,24 @@ public class ResidencyManager(
                     (level[id] ?: ResidencyLevel.Absent).ordinal > ResidencyLevel.Mapped.ordinal
                 ) {
                     if (!pins[id].isNullOrEmpty()) {
-                        if (interactive) pins[id]?.forEach { it.revokeRequested = true }
-                        return Reservation.NoRoom(delta, budgetBytes)
+                        // A holder that outranks this climb keeps its memory (the climb parks). A
+                        // holder the climb outranks — the drain's engine behind a lower-priority
+                        // model's long batch — is asked to checkpoint at its next item instead:
+                        // without this, the drain queued behind the holder's claim/pin churn for
+                        // whole windows on 18 November. Interactive loads always ask.
+                        if (interactive || d.priority > other.priority) {
+                            pins[id]?.forEach { it.revokeRequested = true }
+                        }
+                        val reason =
+                            if (other.priority > d.priority && !interactive) {
+                                "drain-priority(${id.value})"
+                            } else {
+                                "pinned(${id.value})"
+                            }
+                        return Reservation.NoRoom(delta, budgetBytes, reason)
+                    }
+                    if (drainProtected(id, d, interactive)) {
+                        return Reservation.NoRoom(delta, budgetBytes, "drain-priority(${id.value})")
                     }
                     stepDown(id)
                 }
@@ -306,22 +335,67 @@ public class ResidencyManager(
         }
         val myValue = retention(model, now)
         while (usedBytes() + delta > budgetBytes) {
-            val victim = lowestVictim(model, now, if (hintOnly) myValue else Double.MAX_VALUE)
+            val victim =
+                lowestVictim(model, now, if (hintOnly) myValue else Double.MAX_VALUE, interactive)
             if (victim == null) {
                 if (interactive) requestRevokes(model)
-                return Reservation.NoRoom(delta, budgetBytes)
+                val blocked = protectedBlockers(d, interactive)
+                val reason =
+                    if (blocked.isEmpty()) "no-victim"
+                    else "drain-priority(${blocked.joinToString(",") { it.value }})"
+                return Reservation.NoRoom(delta, budgetBytes, reason)
             }
             stepDown(victim)
         }
         return Reservation.Granted
     }
 
-    private fun lowestVictim(except: ModelId, now: Long, below: Double): ModelId? {
+    /**
+     * Higher-priority models that hold memory this bulk climb may not take: pinned or needed by
+     * queued work. Named in the [Reservation.NoRoom] reason so the park log says *why*, not just
+     * "no room" — the 18 November stall spent two days printing nothing at all.
+     */
+    private fun protectedBlockers(climber: ModelDescriptor, interactive: Boolean): List<ModelId> =
+        if (interactive) emptyList()
+        else
+            descriptors.entries
+                .filter { (id, d) ->
+                    d.priority > climber.priority &&
+                        ((bulkInterest[id] ?: 0) > 0 || !pins[id].isNullOrEmpty()) &&
+                        (level[id] ?: ResidencyLevel.Absent).ordinal >
+                        ResidencyLevel.Mapped.ordinal
+                }
+                .map { it.key }
+
+    /**
+     * True when [id] outranks [climber] and is in active use (pinned) or needed by queued bulk
+     * work. Such a model is off-limits to a *bulk* climb of a lower-priority model: evicting the
+     * drain's engine from under its own window is how the whole 63k-row corpus stood still for two
+     * days while two heavy models repeatedly unloaded each other.
+     */
+    private fun drainProtected(
+        id: ModelId,
+        climber: ModelDescriptor,
+        interactive: Boolean,
+    ): Boolean {
+        if (interactive) return false
+        if ((descriptors[id]?.priority ?: 0) <= climber.priority) return false
+        return !pins[id].isNullOrEmpty() || (bulkInterest[id] ?: 0) > 0
+    }
+
+    private fun lowestVictim(
+        except: ModelId,
+        now: Long,
+        below: Double,
+        interactive: Boolean,
+    ): ModelId? {
+        val climber = descriptors[except]
         var best: ModelId? = null
         var bestValue = Double.MAX_VALUE
         for (id in descriptors.keys) {
             if (id == except) continue
             if (!pins[id].isNullOrEmpty()) continue
+            if (climber != null && drainProtected(id, climber, interactive)) continue
             val cur = level[id] ?: continue
             if (cur.ordinal <= ResidencyLevel.Mapped.ordinal) continue // Mapped is ~free; keep it
             val v = retention(id, now)

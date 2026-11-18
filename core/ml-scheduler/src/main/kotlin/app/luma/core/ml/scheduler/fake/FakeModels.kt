@@ -71,6 +71,7 @@ public object FakeModels {
         hotMb: Long,
         lane: Lane,
         loadMs: Long = 20,
+        priority: Int = 0,
     ): ModelDescriptor =
         ModelDescriptor(
             id = id,
@@ -80,6 +81,7 @@ public object FakeModels {
             climbNanos = longArrayOf(0, 1 * MS, loadMs * MS, loadMs * MS, 2 * MS),
             lane = lane,
             small = hotMb < 30,
+            priority = priority,
         )
 }
 

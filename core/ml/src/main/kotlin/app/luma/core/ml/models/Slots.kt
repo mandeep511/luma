@@ -93,6 +93,10 @@ internal constructor(
         // full 694 MB class. Budgeting the worst case keeps residency admission safe.
         hotBytes = 700 * MB,
         loadNanos = 4_000 * MS,
+        // The drain's engine (18 November 2026): embed.image is the reason a bulk window exists,
+        // and a query needs this slot too. A lower-priority bulk climb (face/object/OCR) may not
+        // evict it while embed rows are queued — it parks instead of starting an eviction war.
+        priority = 1,
     ),
     EmbeddingModel {
     private val lock = Any()

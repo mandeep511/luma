@@ -122,6 +122,145 @@ class ResidencyManagerTest {
         assertEquals(ResidencyLevel.Hot, m.levelOf(ModelId("b")))
     }
 
+    // ---------------------------------------------------------------- 18 November 2026 stall
+
+    /** The drain's engine outranks every other bulk model while its work is queued. */
+    private fun drainManager(singleHeavy: Boolean): ResidencyManager {
+        val m =
+            ResidencyManager(FakeModelHost(Burner.Delay), UsePredictor(clock), 500 * mb, singleHeavy)
+        m.register(FakeModels.descriptor(ModelId("engine"), 400, Lane.CpuLittle, priority = 1))
+        m.register(FakeModels.descriptor(ModelId("face"), 300, Lane.CpuLittle))
+        return m
+    }
+
+    @Test
+    fun bulkClimbParksBehindTheDrainEngineWhileBulkWorkIsQueued() {
+        val m = drainManager(singleHeavy = false)
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 5) // queued embed.image rows
+        val r =
+            m.reserve(
+                ModelId("face"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            )
+        assertTrue(r is Reservation.NoRoom)
+        assertEquals("drain-priority(engine)", (r as Reservation.NoRoom).reason)
+        assertEquals(ResidencyLevel.Hot, m.levelOf(ModelId("engine")))
+        // The drain finished: no queued work and no pin, so the climb may take the memory.
+        m.setBulkInterest(ModelId("engine"), 0)
+        assertEquals(
+            Reservation.Granted,
+            m.reserve(
+                ModelId("face"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            ),
+        )
+        assertTrue(m.levelOf(ModelId("engine")).ordinal < ResidencyLevel.Hot.ordinal)
+    }
+
+    @Test
+    fun singleHeavyParksALowerPriorityClimbBehindTheDrainEngine() {
+        val m = ResidencyManager(
+            FakeModelHost(Burner.Delay),
+            UsePredictor(clock),
+            10_000 * mb,
+            singleHeavy = true,
+        )
+        m.register(FakeModels.descriptor(ModelId("engine"), 400, Lane.CpuLittle, priority = 1))
+        m.register(FakeModels.descriptor(ModelId("face"), 300, Lane.CpuLittle))
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 3)
+        val r =
+            m.reserve(
+                ModelId("face"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            )
+        assertTrue(r is Reservation.NoRoom)
+        assertEquals("drain-priority(engine)", (r as Reservation.NoRoom).reason)
+        assertEquals(ResidencyLevel.Hot, m.levelOf(ModelId("engine")))
+        m.setBulkInterest(ModelId("engine"), 0)
+        assertEquals(
+            Reservation.Granted,
+            m.reserve(
+                ModelId("face"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            ),
+        )
+        assertEquals(ResidencyLevel.Mapped, m.levelOf(ModelId("engine")))
+    }
+
+    @Test
+    fun singleHeavyPinnedVictimYieldsToTheHigherPriorityClimb() {
+        val m = ResidencyManager(
+            FakeModelHost(Burner.Delay),
+            UsePredictor(clock),
+            10_000 * mb,
+            singleHeavy = true,
+        )
+        m.register(FakeModels.descriptor(ModelId("engine"), 400, Lane.CpuLittle, priority = 1))
+        m.register(FakeModels.descriptor(ModelId("objects"), 300, Lane.CpuLittle))
+        // The lower-priority model is mid-batch: Hot and pinned.
+        climb(m, "objects")
+        val holder = m.pin(ModelId("objects"))
+        m.setBulkInterest(ModelId("engine"), 9)
+        val r =
+            m.reserve(
+                ModelId("engine"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            )
+        // The drain's climb is refused for now, but it asked the holder to checkpoint…
+        assertTrue(r is Reservation.NoRoom)
+        assertEquals("pinned(objects)", (r as Reservation.NoRoom).reason)
+        assertTrue("the drain asks a lower-priority holder to yield", holder.revokeRequested)
+        // …and once the holder releases, the climb takes the single heavy slot.
+        holder.close()
+        assertEquals(
+            Reservation.Granted,
+            m.reserve(
+                ModelId("engine"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            ),
+        )
+        assertEquals(ResidencyLevel.Mapped, m.levelOf(ModelId("objects")))
+    }
+
+    @Test
+    fun interactiveClimbsIgnoreDrainPriority() {
+        val m = drainManager(singleHeavy = false)
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 5)
+        // A query the user is waiting for outranks the drain: it may take the memory.
+        assertEquals(
+            Reservation.Granted,
+            m.reserve(
+                ModelId("face"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = true,
+                hintOnly = false,
+            ),
+        )
+        assertTrue(m.levelOf(ModelId("engine")).ordinal < ResidencyLevel.Hot.ordinal)
+    }
+
     @Test
     fun budgetFormula() {
         val r = MemoryReading(totalMem = 12_000 * mb, availMem = 6_000 * mb, threshold = 500 * mb)

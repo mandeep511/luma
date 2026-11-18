@@ -690,3 +690,72 @@ Shipped invariants:
 
 Tests: `QueryPreemptionTest`, `PreemptedBatchTest` (`:core:ml`), plus updated
 `EmbeddingRoleSwitchTest`, `EmbeddingConfigTest`, `EmbeddingConfigOverrideTest`.
+
+## 18 November 2026 - the drain starved behind the face climb (two days, ~100 items)
+
+Device evidence (Pixel 9, build `a9707c1`, windows healthy): `luma-index-charging` opened 9-minute
+windows day and night and each closed `decision=continue reason=window-limit remaining=63473`, yet
+the ledger moved ~100 rows in two days and the vector count went **down two**. Inside a window:
+
+```
+LumaIndex: load start model=embedder.face Mapped->Prepared class=C3 hinted=false   ← every ~1.5 s
+LumaIndex: perf bulk node=detect.face items=20 perMin=29 batch=16                  ← detection fine
+LumaIndex: perf cpu-stages stage=bulk.embed.image.claim n=1 p50=586               ← one claim, no invoke
+LumaIndex: acquire no-room model=detector.face needMb=1 budgetMb=614 target=Hot -> waiting
+(then four minutes of thermal samples and nothing else)
+```
+
+**Root cause 1 - an eviction war the budget could never admit.** The measured residency budget was
+614 MB; `embedder.semantic` accounts 525-612 MB at `Prepared`/above and `embedder.face` 360 MB. They
+cannot coexist, so every `face.embed` climb evicted the semantic engine the moment `embed.image`
+released its per-batch lease, and every `embed.image` climb evicted the face model back. Both slots
+load on `Lane.CpuBig`, so each climb also queued behind the other's multi-second engine open.
+
+**Root cause 2 - the spin and the silent freeze.** A bulk load that the governor admits but the
+Conductor cannot grant (its lane is busy) times out after `BULK_LOAD_ADMISSION_MILLIS` (1.5 s),
+re-checks the governor - which says "admitted" - and re-enters immediately: the `load start` spin,
+from every waiting stream. Worse, `ScopeImpl.acquire` kept the model **pin** while parked on
+`NoRoom` (`residency.changed.first { … }`), and `lowestVictim` skips pinned models, so once every
+loop parked, no eviction was possible anywhere and the whole residency system froze silently - only
+the 1 Hz budget bump woke it, and each retry hit the same `NoRoom` without logging.
+
+**Fix (on `wave/2026-11-16`).**
+
+1. **Drain priority is explicit.** `ModelDescriptor.priority` (default 0; `embedder.semantic` is 1).
+   A *bulk* climb may not evict - or, in single-heavy mode, step down - a higher-priority model that
+   is pinned or has queued bulk work (`setBulkInterest`, fed by the claim counts). It parks with
+   `NoRoom(reason=drain-priority(embedder.semantic))` instead. Interactive (C0/C1) climbs ignore the
+   rule: a user-visible load always wins. When the embed drain finishes (no queued rows, no pin),
+   the protection lifts and the other models may take the memory.
+2. **A parked climb holds no pin.** `acquire` drops the pin while waiting on a reservation and
+   re-pins on every retry, so a sleeping climber can never make every eviction impossible.
+3. **A load that cannot be admitted parks once, logged, and caps its retries.** An admission timeout
+   backs off `BULK_LOAD_RETRY_MILLIS` (2 s) with a `load deferred … (admission timeout: lane busy)`
+   line; after `BULK_LOAD_DEFER_LIMIT` (8) consecutive deferrals the batch is released
+   (`load parked … -> release batch`) and the loop stays off the claim queue for
+   `LOAD_PARK_BACKOFF_MILLIS` (60 s) via `CheckpointRequested(backoffMillis)`. The spin and the
+   freeze are both structurally gone.
+4. The `NoRoom` park line now carries the reason (`reason=drain-priority(…)` / `pinned(…)` /
+   `no-victim`), so "no room" always says *why*. In single-heavy mode the pin case is also
+   priority-ordered: a climb that outranks the pinned holder asks it to checkpoint at its next item
+   (the holder's batch ends in seconds) and waits — a *transient* `pinned(…)` wait never burns the
+   park budget — while a climb outranked by the holder parks. This is what keeps the drain's engine
+   from queueing behind a lower-priority model's long batch (detect.obj runs 8-30 s batches and
+   re-pins immediately, which held the one heavy slot for whole windows).
+
+5. **The drain climbs to `Prepared`, not `Hot`.** `EmbedImageExecutor` acquired the semantic slot
+   with the default target `Hot` (warm-up paid); under the collapsed budget the last 87 MB step was
+   `no-victim`, and the drain parked with the engine *open*. Acquire now targets `Prepared` (the
+   same lesson the 16 November query fix learned); the first invoke pays the setup the warm-up
+   would have paid.
+
+Tests: `ResidencyManagerTest.bulkClimbParksBehindTheDrainEngineWhileBulkWorkIsQueued`,
+`singleHeavyParksALowerPriorityClimbBehindTheDrainEngine`,
+`singleHeavyPinnedVictimYieldsToTheHigherPriorityClimb`, `interactiveClimbsIgnoreDrainPriority`
+(`:core:ml-scheduler`).
+
+The 48 "running" ledger rows are the stuck claims of this stall: `claim` re-claims lease-expired
+running rows (`expiredLeasesAreReclaimed`), so they recovered as soon as the loops stopped parking.
+The launch-reset re-embed damage (every completed row re-embedding an already-vectorised photo) is
+recovered by the existing `app.luma.debug.CERTIFY_VECTORS` broadcast, not by this change.
+
