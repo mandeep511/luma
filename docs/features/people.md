@@ -11,6 +11,13 @@ Face groups like Google Photos, but conservative: named and unnamed people in a 
 | `PersonScreen`, `PeopleReviewScreen`, `ChooseMeScreen`, `TagFaceScreen` (stand-alone destinations) | `PeopleNavigation.kt` |
 | `PeopleViewModel` (one for all surfaces) | `PeopleViewModel.kt` |
 
+## Convergence design and owner labels
+
+The proposed [convergence architecture](../architecture/people-convergence.md) defines
+producer isolation, component checks, calibration gates and implementation lanes.
+The [one-sitting labelling protocol](people-labelling.md) uses existing People actions.
+These plans do not establish a measured recognition improvement.
+
 ## Clean automatic regrouping
 
 The first People visit after this upgrade computes a fresh grouping from stored face
@@ -66,9 +73,10 @@ now lands in one group is UNMEASURED without labels: the largest identity's phot
 across four groups (126 unnamed / 4 on the confirmed person / 3 / 2), so the confirmed
 anchor did not absorb the main body; the group count rose while the largest group fell,
 consistent with splitting contaminated groups and with over-splitting alike. The
-uncalibrated 0.57 threshold post-RGB and the absent full-library split/merge refinement
-remain the documented causes of residual fragments. Tuning thresholds or adding
-refinement requires a labelled set first.
+historical 0.57 threshold references are stale. Current source uses 0.45 for assignment,
+0.60 for strong exemplar rescue and 0.66/0.58 for duplicate merging. The remaining
+fragmentation requires producer-correct calibration and full-library refinement. Tuning
+thresholds or adding refinement requires a labelled set first.
 
 ## Current recognition and deletion behavior
 

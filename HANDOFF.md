@@ -4,6 +4,19 @@ Continue **Gallery**, a native Kotlin/Jetpack Compose Android gallery (internal 
 scattered photo library feel effortless through craftsmanship, continuity, speed and useful
 on-device AI. Implementation is **active again**; the 10 November documentation pause is over.
 
+## People convergence design — 19 November 2026
+
+The smaller agent's hard-problem brief is addressed in
+[the convergence design](docs/architecture/people-convergence.md) and
+[the in-app labelling protocol](docs/features/people-labelling.md).
+They specify a provenance gate, multi-mode identity cores, component-wide constraints,
+independent-event corroboration, conservative review, snapshot publication and lane
+ownership. This is a proposed implementation, not a shipped refinement algorithm.
+Current assignment code uses 0.45, not the brief's historical 0.57. A small label set
+cannot establish near-zero false merges. Validate the complete procedure on held-out
+events and report coverage and uncertainty. The smaller agent owns in-flight face-majority
+time-sharing. Keep its runtime work separate from the solver/schema ownership freeze.
+
 ## Resume here — People regrouping, 18 November 2026
 
 The owner explicitly paused this work to preserve a handoff before usage exhaustion.
