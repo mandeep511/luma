@@ -341,8 +341,36 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
     suspend fun queuedImageCount(nodeKey: String): Int =
         dao.queuedRowsAt(AnalysisDag.EMBED_IMAGE, nodeKey)
 
-    /** Debug recovery only: running `embed.image` rows (an in-flight claim to wait out). */
-    suspend fun runningImageCount(): Int = dao.rowsIn(AnalysisDag.EMBED_IMAGE, WorkState.Running.code)
+    /**
+     * Debug recovery only: `embed.image` claims that are genuinely in flight — `Running` with an
+     * unexpired lease. A `Running` row whose lease has expired is reclaimable work (the claim
+     * query takes it back), not a live writer, so a quiesce guard must not count it.
+     */
+    suspend fun runningImageCount(): Int =
+        dao.runningWithLiveLease(AnalysisDag.EMBED_IMAGE, wall.millis())
+
+    /**
+     * Process-start recovery: every `Running` row returns to `Queued`. One writer process owns
+     * this database, so at host start no claim can be live; rows still `Running` belong to the
+     * process that died mid-batch. Without this pass a killed runner's claims read as in flight
+     * forever: nothing releases them on boot, and a healthy drain re-claims them mid-window only
+     * to mark them `Running` again with a fresh lease — a quiesce could never reach zero.
+     *
+     * Attempts are not burned, identical to the expired-lease reclaim path.
+     *
+     * @return rows returned to `Queued`.
+     */
+    suspend fun releaseOrphanedClaims(): Int = dao.releaseOrphanedRunning(wall.millis())
+
+    /**
+     * Debug recovery only: expired `Running` claims of [node] return to `Queued` before the
+     * certification scans, so rows a dead process left behind are settled in the same run. A
+     * live lease is left to its owner.
+     *
+     * @return rows returned to `Queued`.
+     */
+    suspend fun reclaimExpiredLeases(node: String): Int =
+        dao.reclaimExpiredLeases(node, wall.millis())
 
     /**
      * Debug recovery only: marks queued `embed.image` rows Done with results already durable in the

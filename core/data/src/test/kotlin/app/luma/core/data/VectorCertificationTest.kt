@@ -33,7 +33,8 @@ import org.robolectric.annotation.Config
 
 /**
  * The one-time certification must prove a durable vector before writing a committed row, never
- * invent one, and never cross a space boundary.
+ * invent one, never cross a space boundary, and settle an expired claim without touching a live
+ * one.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -243,6 +244,37 @@ class VectorCertificationTest {
         assertTrue(logs.single().contains("vectorsAfter=1"))
     }
 
+    @Test
+    fun anExpiredRunningClaimIsReclaimedAndCertified() = runBlocking {
+        asset(1)
+        // A dead process's claim: Running, lease long expired, no owner to release it.
+        runningRow(1, leaseUntil = 1)
+        vector(1)
+
+        val report = run()
+
+        assertEquals(1, report.scanned)
+        assertEquals(1, report.certified)
+        assertEquals(1, report.queuedBefore)
+        assertEquals(0, report.queuedAfter)
+        assertFalse(report.mismatch)
+        assertEquals(WorkState.Done, item(1).state)
+    }
+
+    @Test
+    fun aLiveRunningClaimIsLeftToItsBatch() = runBlocking {
+        asset(1)
+        runningRow(1, leaseUntil = System.currentTimeMillis() + 600_000)
+        vector(1)
+
+        val report = run()
+
+        assertEquals(0, report.scanned)
+        assertEquals(0, report.certified)
+        assertEquals(0, report.queuedBefore)
+        assertEquals(WorkState.Running, item(1).state)
+    }
+
     private suspend fun run(): VectorCertification.Report =
         VectorCertification(ledger, lookup, awaitWindow = { true }).run(nodeKey = KEY)
 
@@ -271,6 +303,24 @@ class VectorCertificationTest {
     }
 
     private suspend fun queued(id: Long, fp: String = "fp$id", key: String = KEY) {
+        workItem(id, fp, key, WorkState.Queued.code, leaseUntil = 0)
+    }
+
+    /**
+     * A `Running` row exactly as a claim leaves it: state 1 plus a lease horizon. `leaseUntil`
+     * in the past is a dead process's orphan; far future is a live batch.
+     */
+    private suspend fun runningRow(id: Long, leaseUntil: Long, fp: String = "fp$id", key: String = KEY) {
+        workItem(id, fp, key, WorkState.Running.code, leaseUntil = leaseUntil)
+    }
+
+    private suspend fun workItem(
+        id: Long,
+        fp: String,
+        key: String,
+        state: Int,
+        leaseUntil: Long,
+    ) {
         db.ledgerDao()
             .upsertItems(
                 listOf(
@@ -278,11 +328,11 @@ class VectorCertificationTest {
                         assetFp = fp,
                         node = AnalysisDag.EMBED_IMAGE,
                         nodeKey = key,
-                        state = WorkState.Queued.code,
+                        state = state,
                         skipReason = null,
                         attempts = 0,
                         crashes = 0,
-                        leaseUntil = 0,
+                        leaseUntil = leaseUntil,
                         payloadRef = null,
                         outDigest = null,
                         rank = 0,
