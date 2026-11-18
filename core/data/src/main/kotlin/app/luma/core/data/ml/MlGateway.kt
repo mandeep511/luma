@@ -101,11 +101,13 @@ interface MlGateway {
         segmentSubject(mediaId, point = null, supersedeKey = null)
 
     /**
-     * Whether a cutout may start right now, checked *before* any work is queued. It reads the two
-     * facts the owner meets as "too warm / not enough battery": the platform's thermal severity and
-     * the user's AI battery floor. Cheap, app-side, so a refusal is a calm sentence before the
-     * gesture starts instead of a scheduler error after it. Never starts inference, never loads a
-     * model, and never blocks on an unknown reading (unknown is [Ready]).
+     * Whether a cutout may start right now, checked *before* any work is queued. It reads the
+     * measured facts the owner meets as "too warm / not enough battery": the platform's thermal
+     * **status** and the user's AI battery floor. The 10-second thermal forecast is deliberately
+     * not a gate: the scheduler serves C0 queries at the same forecast, so the cutout must not be
+     * refused there either. Cheap, app-side, so a refusal is a calm sentence before the gesture
+     * starts instead of a scheduler error after it. Never starts inference, never loads a model,
+     * and never blocks on an unknown reading (unknown is [Ready]).
      */
     suspend fun cutoutAvailability(): CutoutAvailability = CutoutAvailability.Ready
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.luma.core.data.ml.CutoutAvailability
 import app.luma.core.data.ml.SubjectCutoutFailure
 import app.luma.core.data.ml.SubjectCutoutSource
 import app.luma.core.model.MediaId
@@ -55,6 +56,25 @@ class CutoutOverlayTest {
             source = SubjectCutoutSource.Point,
             contour = floatArrayOf(0.1f, 0.1f, 0.9f, 0.1f, 0.9f, 0.9f, 0.1f, 0.9f),
         )
+
+    private fun showWaiting(availability: CutoutAvailability) {
+        rule.setContent {
+            LumaTheme(darkTheme = true, reducedMotion = false) {
+                CutoutActionBar(
+                    ui = CutoutUi(phase = CutoutPhase.Waiting, availability = availability),
+                    expanded = false,
+                    onToggleExpanded = {},
+                    onCopyPhoto = {},
+                    onCopySticker = {},
+                    onShare = {},
+                    onSave = {},
+                    onCollection = {},
+                    onEdit = {},
+                    onCancel = {},
+                )
+            }
+        }
+    }
 
     @Test
     fun readyCardOffersTheTwoCopyVerbsAndDisclosesTheRest() {
@@ -156,29 +176,26 @@ class CutoutOverlayTest {
     }
 
     @Test
-    fun aRefusalIsCalmAndNeverShowsASpinner() {
-        rule.setContent {
-            LumaTheme(darkTheme = true, reducedMotion = false) {
-                CutoutActionBar(
-                    ui =
-                        CutoutUi(
-                            phase = CutoutPhase.Waiting,
-                            availability = app.luma.core.data.ml.CutoutAvailability.TooWarm,
-                        ),
-                    expanded = false,
-                    onToggleExpanded = {},
-                    onCopyPhoto = {},
-                    onCopySticker = {},
-                    onShare = {},
-                    onSave = {},
-                    onCollection = {},
-                    onEdit = {},
-                    onCancel = {},
-                )
-            }
-        }
-        rule.onNodeWithText("The phone is warm", substring = true).assertIsDisplayed()
+    fun aMeasuredSevereRefusalSaysTooWarmAndNeverShowsASpinner() {
+        showWaiting(CutoutAvailability.TooWarm)
+        rule.onNodeWithText("The phone is too warm", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Finding the subject", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aBusyRefusalSaysBusyAndNeverSaysWarm() {
+        showWaiting(CutoutAvailability.Busy)
+        rule
+            .onNodeWithText("The phone is busy — try again in a minute.", substring = true)
+            .assertIsDisplayed()
+        rule.onNodeWithText("warm", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aLowBatteryRefusalNamesTheBatteryAndNeverSaysWarm() {
+        showWaiting(CutoutAvailability.BatteryLow(percent = 18, floorPercent = 50))
+        rule.onNodeWithText("The battery is low", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("warm", substring = true).assertDoesNotExist()
     }
 
     @Test
