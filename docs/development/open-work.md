@@ -93,6 +93,27 @@ decays linearly while the radius keeps growing). Four frames + spec table:
 four frames** before implementing the adaptation (dwell pulse ≈100 ms feedback, a transient veil
 while the matte computes, one ~360 ms orchestrated entrance, retract on failure).
 
+### 4. The delete-reseed healing (`74897ff`) — device proof pending USB reattachment
+
+Host-verified (374 data / 242 ml / 142 scheduler / 52 people / 127 app tests green), merged to
+main, **not yet proven on device**. The moment the phone is back: install
+`dist\app-debug-main-74897ff.apk`, launch, and expect
+`LumaIndex: face evidence forgotten requeued=5174… embedRowsDeleted=3521 reason=catalog-purge` —
+the already-purged phone healing itself — then re-pull `luma-ml.db` (`detect.face` Done → 0,
+Queued +5,121; `face.embed` rows gone) and watch a window re-detect. Delivery of faces back into
+the catalog additionally needs the results bridge (All grid visible or `FINISH_NOW`), a recorded
+adjacent seam: **background WorkManager alone delivers nothing** (`docs/features/people.md`).
+
+### 5. Owner decision — the face lane vs the drain
+
+Measured: **`face.embed` has committed nothing for ~22 h** — the drain-priority policy (`acf48d5`)
+parks ArcFace's climb behind the pinned semantic engine, so with a thermally-gated 20k-row drain,
+faces embed only after the drain completes. Not a bug; a policy consequence with two honest
+options: **time-share** memory with faces (People groups form while the drain runs; the drain
+slows) or **accept the wait** (drain first, faces after). The owner is actively using People, so
+time-share is the candidate recommendation — but it is his call, and neither option may be smuggled
+in as a "fix".
+
 ---
 
 ## Known defects not yet fixed
