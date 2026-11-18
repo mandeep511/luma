@@ -1,11 +1,21 @@
 # Gallery project state
 
-## 18 November 2026 — current
+## 19 November 2026 — current
 
-`main` carries the consolidated `a397450` wave and the People grouping and media lifecycle fixes.
-Build the regular `app.luma.gallery.debug` package from `main`; it uses catalog schema 10.
-See [People](features/people.md) for behavior and [open work](development/open-work.md) for
-remaining device verification. The 16 November snapshot below records the earlier GPU integration.
+`main` (through `d1a3fe0`, catalog schema 10) carries the consolidated `a397450` wave, the People
+grouping and media lifecycle fixes, and the 18–19 November truth passes: the clean regroup without
+legacy seeds (`ccd2b7d`, device-qualified — 550 faces, 16 → 21 groups, largest 147 → 126,
+second run `changed=false`), the coverage-popup truth fix (`c6a40c2`), the W9 certify fix
+(`948de76`, device-proven — `certify certified=2391 vectorsBefore=2825 vectorsAfter=2825`, second
+run 0), and the delete-reseed healing (`74897ff`, device-proven — a face purge reconciles the
+ledger, `requeued=5121`). Build the regular `app.luma.gallery.debug` package from `main`.
+
+The **bigger agent** (owner-coordinated, 19 November) owns People convergence, the cutout surface
+and cross-feature GPU sharing; smaller lanes stand down while it works. The owner's labelling
+session (confirm ~10–20 faces in the biggest group, name / This-is-me) is the prerequisite for
+identity convergence and threshold calibration. What is not done lives in one place:
+[open work](development/open-work.md). The 16 November snapshot below records the earlier GPU
+integration; the sections below it are historical.
 
 ## 16 November 2026 — GPU integration
 
@@ -129,11 +139,7 @@ counts here are later.
 
 ## Start here
 
-Read [original brief](brief.md) unchanged, [spec](spec.md), [craftsmanship standard](quality-standard.md), [roadmap](roadmap.md), [verification ledger](development/verification-ledger.md) and affected feature/screen contracts. Spec wins over historical proposals. Approved research/mocks are implementation inputs; do not restart discovery instead of finishing native flows. The current lanes are the drain
-re-arm and 30-minute proof, the labelled retrieval gate, the vault (`feature/locked-folder`), UI
-research (`explore/ui-ux`), face quality after the RGB change, and packaging/gates — not the
-foreground service, which landed on 12 November ([BG-01](roadmap.md)). The Settings AI adapter and
-Viewer whole-image action are delivered within their bounded scope.
+Read [original brief](brief.md) unchanged, [spec](spec.md), [craftsmanship standard](quality-standard.md), [roadmap](roadmap.md), [verification ledger](development/verification-ledger.md) and affected feature/screen contracts. Spec wins over historical proposals. Approved research/mocks are implementation inputs; do not restart discovery instead of finishing native flows. The current lanes are the bigger agent's People-convergence / cutout / GPU-share work (behind the owner's labelling session), the W-defect queue in [open work](development/open-work.md), the labelled retrieval gate (`acceleration-audit`), UI research (`explore/ui-ux`), the 30-minute away drain, and packaging/gates. The foreground service landed on 12 November ([BG-01](roadmap.md)); the Settings AI adapter and Viewer whole-image action are delivered within their bounded scope.
 
 Gallery is a native Kotlin/Compose gallery with Room, bounded paging/image pipelines and separately scheduled ML. Product name Gallery; internal prefix Luma; applicationId `app.luma.gallery` (debug `app.luma.gallery.debug`). It is in integration, not release readiness. Routes/model classes exist much more widely than qualified end-to-end behavior.
 
@@ -174,11 +180,11 @@ relative to repository root; feature docs explain extension seams.
 | Search | Native query/scopes/filters, exact/semantic/object repositories, image picker, empty fallback `0384323`, per-space coverage truth; object/text/people paths produce real rows on a partial index | No labelled relevance set and no real text-query result shown on device. Documents v4 is tests-only. Result Viewer uses Single: no ordered result paging/return anchor. Region embedding unavailable. |
 | Viewer | Overlay preserves origin entry; bounded All/folder/manual-collection neighbors; Editor/Person/Folder/Sources handoffs; pager fix `48204d9`; whole-image "Understand now" (`9c92389`); **committed true-centre-crop placeholder fix, whole-frame thumbnails, media-id-anchored pager and video-editor hand-off** | The open transition has unit tests and an emulator pass, no device recording at 120 Hz. Compare/Review copies/Add to collection silently discarded in host; source-items opens generic Wardrobe. Person/Single have no neighbors; live collections and the settled-photo scroll return are incomplete. [Viewer](features/viewer.md). |
 | Editor | Native recipe/crop/adjust/markup/redaction/export; safety committed `48fa313`; 143 reported tests,1 existing skip,0 failures/errors; **committed video trim editor with route + Viewer entry and a letterboxed preview at the clip's own aspect** | 188 tests pass after the draft-construction fix; no device trim/export, and it deliberately stream-copies (keyframe-aligned, no re-encode). Anamorphic pixel ratios are unverified. Does not certify physical MediaStore publish/share, HDR fidelity, every original-preservation flow, Viewer return or performance. [Editor](features/editor.md). |
-| People | Explore root; internal Person/Review/Choose Me stack; repositories/correction/Undo; catalog clustering (0.57 cosine); both crash classes fixed (`2e02172` SQLite prepare; chained-merge in `faad4c6`) | Tag/Name a face now opens the real picker; the identity threshold is still uncalibrated. No device tap after the merge fix; no named person, no labelled identity set, no post-RGB threshold. Detection is not identity. [People](features/people.md). |
+| People | Explore root; internal Person/Review/Choose Me stack; repositories/correction/Undo; both crash classes fixed (`2e02172` SQLite prepare; chained-merge in `faad4c6`); **clean regroup without legacy seeds (`ccd2b7d`, device-qualified: 550 faces, 16 → 21 groups, multi-face combos 6 → 0, second run `changed=false`)** | Identity convergence is unlabelled and unproven (largest identity splits 126/4/3/2); the bigger agent owns the convergence design ([people-convergence](architecture/people-convergence.md)) behind the owner's labelling session. The identity threshold is still uncalibrated post-RGB; detection is not identity. [People](features/people.md). |
 | Wardrobe | Home/Setup/Review/Item/Outfit builder/Saved outfit/Reference picker/Trip capsule routes; production catalog adapters; Skip `6ea2c11`; 37 corrected module integration cases | Real extraction/owner attribution/masks/vectors unavailable or unqualified; empty inventory is honest. Reference import is centre-band rather than interactive crop; capsule ticks transient; provider/reference Settings fake. [Wardrobe](features/wardrobe.md). |
 | Settings | Six rooms/About/deep-link controller; preferences/secrets real; **AI/readiness uses the injected real environment factory** (`48349ce`), model management is real (`6d1a227`), root access 12 focused cases | Library/wardrobe/privacy/about facts and commands still default to fakes; provider/reference configuration fake. Ready/counts, permission/trash/storage/diagnostics commands not all real. [Settings](features/settings.md). |
 | Onboarding / privacy | Welcome/access/first-grid/awakening/privacy routes; saved application-lifetime consent/download coordinator, feedback, independent People consent:36 focused AI cases | Latest bootstrap source-reviewed/compiled, not app-start/device qualified. Full permission/revocation/restoration and motion acceptance pending. [Onboarding](features/onboarding.md). |
-| AI / downloads / indexing | Separate ML process/scheduler, pinned packs, model management, ledger/vector publication, space journal; four packs downloaded/verified; real partial index; binder backoff; **one pinned space on the GPU path with query preemption** | **30-minute away drain and full 23k index unproven; no labelled retrieval/identity gate; no benchmark.** Background indexing now progresses while hidden (FGS fix), GPU ran at 32–50 images/min on the Pixel 9. `embedRegion` unavailable; `embedGarment` null; garment detection/local generation unsupported. [ML](features/ml.md),[packs](features/model-packs.md). |
+| AI / downloads / indexing | Separate ML process/scheduler, pinned packs, model management, ledger/vector publication, space journal; four packs downloaded/verified; real partial index; binder backoff; **one pinned space on the GPU path with query preemption**; **W9 certify fix (`948de76`, lease-aware, device-proven: certified=2391, second run 0)** | **30-minute away drain and full 23k index unproven; no labelled retrieval/identity gate; no benchmark.** Background indexing now progresses while hidden (FGS fix), GPU ran at 32–50 images/min on the Pixel 9. `embedRegion` unavailable; `embedGarment` null; garment detection/local generation unsupported. [ML](features/ml.md),[packs](features/model-packs.md). |
 | Media / catalog / preferences | MediaStore/SAF, queries, bounded picker validation, DataStore/registry/secrets; permission ownership committed; authoritative `SettingsStore.read` saved/regression | Revocation/deletion/hidden-source races, large migrations/operations and restoration need broader integration. Picker host parked outside broker commit; generic DataStore tests do not prove every persistence flow. [Preferences](features/preferences.md). |
 | Telemetry / Diagnostics | Local-only collectors/store/UI; quota/idle/restart `9b52b32`,80 historical cases excluding heavy 400-day soak | Old hard-quota failure superseded by build 34. Heavy soak, instrumentation/device overhead pending. Diagnostics registered but fake About only increments counter. [Telemetry](features/telemetry.md). |
 | Generation | Provider/policy/cancellation/job source; HTTP cleanup `24d08c7` committed | Real provider/output/failure/cost qualification pending; Settings fake; local generation unsupported. Upload cutouts plus chosen reference only, never originals; no added visible mark/metadata. [Architecture](architecture/generation-providers.md). |

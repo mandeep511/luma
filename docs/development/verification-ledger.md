@@ -1,15 +1,13 @@
 # Verification and artifact ledger
 
-Portable reconciliation, 10 November 2026; extended 11 November with the device-qualified
-integration pass, the AI build-out and the later post-`2e02172` pass. Historical results apply to
-frozen source and are not whole-app coverage. Under U36 stale logs/checkpoints may be removed after
-consolidation; the original transfer ZIP is preserved. 11 November evidence comes from a **Pixel 11
-Pro (API 37, 13,779 photos)** for the AI wave and a **Pixel 9 (API 37, 23,516 photos, serial
-`51031VDAQ0008S`)** for the later background/acceleration work; the device is named in each row.
-Source is `HEAD 2e02172` plus a large uncommitted set (~80 paths when this pass started; the shared
-tree keeps growing); rows marked uncommitted are code/tests only unless they say otherwise. Exact
-commands/limits are below and in the [session record](session-2026-11-11.md). The 16 November row is
-the current integration evidence; earlier rows describe their frozen snapshot.
+Portable reconciliation. Historical results apply to frozen source and are not whole-app
+coverage; the device is named in each row — a **Pixel 11 Pro (API 37, 13,779 photos)** for the 11
+November AI wave, and the owner's **Pixel 9 (API 37, 23,516 photos, serial `51031VDAQ0008S`)** for
+everything since. Earlier rows describe their frozen snapshot; the **18–19 November sections are
+the current integration evidence**. Under U36 stale logs/checkpoints may be removed after
+consolidation; the original transfer ZIP is preserved. Exact commands/limits are in the
+[session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
+transcripts. Do not rerun Gradle merely to update docs.
 
 ## 18 November 2026 Android integration
 
@@ -18,8 +16,21 @@ app, Settings, and People test suites (1,018 tests, zero failures). The regular 
 package updated in place at 21:20 with matching APK SHA-256, cold startup succeeded,
 SQLite remained at version 10, and the People repair marker was present. Heads-up
 notifications still read `1`. The cutout pack file and ready marker were present.
-Real-photo grouping quality, cutout and Locked Folder
-walks, and vector certification remain in [open work](open-work.md).
+Real-photo grouping quality, cutout and Locked Folder walks, and vector certification
+were open at that date and are dispositioned in [open work](open-work.md) — certification,
+the regroup and the healing have since landed (below).
+
+## 19 November 2026 — truth, certification, regroup, delete-reseed healing
+
+All numbers below are MEASURED (host gates on this machine, device rows on the Pixel 9).
+Commits are on `main`; full root causes and guard lists are in the commit messages.
+
+| Group | Commit / scope | Recorded evidence and limits |
+|---|---|---|
+| Coverage-popup truth (W5 popup half) | `c6a40c2`, merge `79e2514`; `SearchDao.observeFacePhotoCount`, `CatalogSearchRepository`, Coverage copy | Owner's exact purge sequence reproduced end-to-end (`FaceCoverageTruthTest`: 12 shown → purge → 0 shown while a fake ledger still claims 3,612). Gates: `:feature:search` 76, `:core:data` 365, `:feature:people` 52, `:app` 127 tests, 0 failures. Full 30-row surface audit: [message-truth-sweep](message-truth-sweep.md). Remainder routed (W5 durable marker, W6, W7). |
+| W9 certify-quiesce | `948de76`, merge `fb2e349`; startup lease release, lease-aware running count, certification settle | Device (installed over main's build, `adb install -r`, no data touched): startup lease release `requeued=40`; `certify done scanned=22511 certified=2391 skipped=20120 vectorsBefore=2825 vectorsAfter=2825`; done 406 → 2797 (+2391, certified exactly), failed 286 unchanged, queued 22511 − 2391 = 20120; **second broadcast certified=0**. `certified` is honestly below the earlier ~2,700 estimate: the healthy drain had already re-embedded part of the backlog. Guards: `OrphanedClaimTest` (5), `VectorCertificationTest` +2. |
+| Clean People regroup | `ccd2b7d`; `PeopleRegrouper` + `CatalogPeopleRepository.rebuildAutomaticGroups` | Device (Pixel 9, APK `7e66b2ad…`, 210,035,965 bytes): owner-deleted, re-grown evidence — 550 faces, 16 → 21 visible groups, largest 147 → 126, person/photo multi-face combos 6 → 0, 17 confirmed faces + 30 constraints retained, marker `complete`, second broadcast `changed=false`. Gates: 369 data / 52 people / 127 app / 92 all unit tests, 0 failures (2 skipped); scoped Spotless clean. **Limit:** identity convergence is unlabelled and unproven — the largest identity splits 126/4/3/2 and the confirmed anchor did not absorb the main body. |
+| Delete-reseed healing | `74897ff`; `FaceEvidence` reconcile over the purge | Gates: `:core:ml-scheduler` 142, `:core:ml` 242, `:core:data` 374, `:feature:people` 52, `:app` 127 tests, 0 failures; `:app:assembleDebug` green. Device: the purge reconciles the ledger — `face evidence forgotten requeued=5121`, `embedRowsDeleted=3521 reason=catalog-purge` — and the same reconcile heals an already-purged phone at consent change, collection start and app start. `FacePurgeReseedTest` runs the owner's literal sequence; docs updated in the same commit (`people.md`, `ml.md`). |
 
 ## Verified source groups
 
@@ -98,7 +109,15 @@ Both 26 October packages: `app.luma.gallery.debug`, version 0.1.0/code 1, minSDK
 
 **No 11 November artifact exists.** The AI wave and the uncommitted working tree were exercised through
 debug installs on the Pixel 11 Pro and Pixel 9; there is no new hash, size or signing record to add
-here. Any current-APK claim would be false until REL-01 is done.
+here.
+
+**18–19 November 2026 (current).** The identified daily-driver artifacts, all debug-signed
+`app.luma.gallery.debug`: the combined schema-10 wave APK (SHA-256
+`ab9b00e2d98911e6ae25be2bd7a3cfcb42c0edee6776911a28b9b6dfa48d89ff`, 210,031,953 bytes, installed in
+place 18 November 21:20), superseded by the regroup build (APK `7e66b2ad…`, 210,035,965 bytes,
+installed for the `ccd2b7d` device proof), then the delete-reseed healing build (`74897ff`,
+device-proven 19 November; see the 19 November section). A signed multi-device release artifact
+remains open.
 
 **12 November 2026 — emulator walk and the fixes it drove.** `Medium_Phone` AVD (API 36,
 x86_64, 1080×2400), debug APK with a 30,000-item synthetic library. 68 screenshots and the full
