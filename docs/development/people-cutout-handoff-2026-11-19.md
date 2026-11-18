@@ -14,6 +14,14 @@ manual decisions where possible and make the app's visible status truthful.
 Read AGENTS.md, quality-standard, feature docs and the convergence design before changing
 behavior. Use one Gradle invocation at a time. No new subagents were spawned in this pass.
 
+## Saved checkpoint
+
+Implementation and imported lane are committed on main as **d88087f**. The merge is
+complete and the working tree was clean immediately afterward. There are no running
+Gradle/install sessions left. The source worktree was preserved. This final checkpoint
+supersedes references to an in-progress merge below; those explain provenance only.
+APK preserved at sibling `dist/app-debug-main-d88087f.apk` with SHA919b901e... above.
+
 ## Git/source provenance
 
 This pass began at main `d1a3fe01e53e5ee1985176e3052a7ab3edcfbbb2`.
@@ -170,9 +178,9 @@ names. Base model card: https://huggingface.co/yonigozlan/EdgeTAM-hf .
 
 ## Next actions in order
 
-1. Confirm formatter session 10399 finished. Inspect git diff/check and settle the pending merge
-   with all verified source/docs if this agent did not finish committing it. Preserve source
-   worktree and generated schema. No new broad build just for docs.
+1. Start from committed main d88087f (plus the following documentation checkpoint). Formatter
+   finished and the merge is complete. Inspect current status for later agents' changes before
+   editing. Preserve source worktree and schema. No new broad build just for docs.
 2. Read LumaCutout + recent LumaIndex logs for the second probe. If runtime is ready, repeat
    only as necessary. Confirm real EdgeTAM inference accepts empty boxes and returns a usable
    subject mask. If binding fails, inspect actual ONNX tensor/error contract before changing

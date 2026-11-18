@@ -1,7 +1,8 @@
 # Handoff for the next agent
 
 **Latest usage-boundary handoff:** [People and cutout continuation, 19 November](docs/development/people-cutout-handoff-2026-11-19.md).
-Read it first. Final scheduler suite is 158/0; latest in-place installed APK SHA starts
+Read it first. Implementation/merge committed on main as **d88087f**; tree clean afterward.
+No running build/install sessions remain. Final scheduler suite is 158/0; latest in-place installed APK SHA starts
 `919b901e`, including the device-discovered multi-model revocation fix. Native cutout and
 sustained face indexing are not yet certified. The detailed handoff supersedes older WIP
 paragraphs below and includes exact next steps, regression evidence, source/merge state,
@@ -33,10 +34,11 @@ Use `C:/Projects/android-stuff/gallery-app/app` on main, not the old detached Co
 
 ### Current source and ownership
 
-Base HEAD is `d1a3fe0`. A pending merge of `fix/face-timeshare` at `529ea7c` was started
+Historical base HEAD was `d1a3fe0`. The merge of `fix/face-timeshare` at `529ea7c` was started
 without committing, then the lane's six-file uncommitted face-majority snapshot was
 copied into main. The source worktree was preserved. Additional runtime fixes below exist
-only on main. Do not replace them with the older time-share snapshot.
+only on main. All implementation is now committed as `d88087f`; the merge is complete.
+Do not replace them with the older time-share snapshot.
 
 - Runtime now targets seven-minute People slices and a three-minute embedding floor for
   deep queues, with shallow-queue starvation protection. C0 cutout bypasses background
