@@ -33,8 +33,9 @@ the pin is cleared and the best eligible face becomes the cover. Existing cached
 
 The earlier [Google Gallery investigation](../research/google-gallery-face-re-2026-11-13.md)
 identified a small, separate recognition model and a native clustering stage. It did
-not establish the competitor's grouping rules. Main already uses YuNet letterbox
-geometry and corrected ArcFace landmarks. The next quality gate is an offline replay
+not establish the competitor's grouping rules. Main contains a YuNet letterbox experiment and corrected ArcFace landmarks.
+The 18 November device audit found no persisted geometry override, so the current
+runtime defaults to Stretch. Letterbox requires validation before adoption. The next quality gate is an offline replay
 of current Android-produced embeddings with time and photo event held out. Compare
 identity fragments, false merges, unassigned faces, and runtime before and after,
 using separate slices for children or aging, relatives, side profiles, and group shots.
@@ -459,3 +460,70 @@ and the cover grid restarted at row 0 on Back. The page slot is now a
 restored on pop, rotation and process death; list-detail already keeps the root composed and is
 unchanged. `PeopleRootScrollRestoreTest` pins the mechanism (scroll to row 12, push, pop, row 12 is
 still visible).
+
+## 18 November device audit and required regrouping
+
+The installed lifecycle update retained old confident assignments. It did not rebuild
+People. Temporary read-only catalog snapshots measured 10,849 faces with 512-byte
+vectors, 8,911 Suggested assignments, 16 Confirmed assignments, 440 ambiguous faces,
+101 stored identities and 85 visible groups. The largest group spans 3,293 photos.
+There are 1,394 person/photo combinations with multiple Suggested faces, including
+1,365 with at least two non-overlapping boxes. Reflections and composites can contain
+one identity twice, so these are audit candidates rather than a measured false-match
+rate. The live snapshots were read separately and are not a frozen benchmark corpus.
+No names, photo paths or embeddings are retained in this report.
+
+Why the update left incorrect groups visible
+
+- The open-time repair only detaches ambiguous automatic assignments and refreshes
+  summaries. Confident legacy assignments survive.
+- OnlineFaceClusterer explicitly forces a re-observed seeded face into its old cluster.
+  Replaying an old group as seeds therefore cannot repair its internal identity leaks.
+- Seed clusters sharing a person are joined. Automatic person assignments can therefore
+  propagate a contaminated identity into subsequent matching.
+- DuplicatePersonMerger only merges. It cannot split contaminated groups. It selects
+  eight quality-ranked exemplars per identity and uses centroid agreement, which can
+  reject legitimate pose or age fragments while a contaminated centroid remains wrong.
+- Duplicate reconciliation runs after ingestion and is throttled. There is no completed
+  full-library refinement job that converges old assignments independently of new results.
+- Catalog face rows retain 512-byte vectors without their producer identity. Dimension
+  alone cannot distinguish old alignment, preprocessing or model versions. Runtime face
+  result blobs do have producer versions, which should be carried into catalog evidence.
+
+Required replacement, in implementation order
+
+1. Add a versioned People rebuild job with persisted phases and completion counts. A new
+   generation starts without automatic person or cluster seeds from the old generation.
+   The user has authorized discarding experimental grouping and repeating recognition.
+   Keep originals and other feature indexes outside this reset's scope. Prevent old
+   runtime face pages from repopulating a new generation through generation/producer gates.
+2. Validate current detection, landmark correspondence, RGB/BGR, orientation, crop and
+   normalization against reference outputs on actual Android photos. Read producer
+   identities from runtime results. Reuse only evidence proven compatible. Re-detect and
+   re-embed unproven rows, writing producer and media revision with each observation.
+3. Replace greedy-only grouping with incremental matching plus a resumable full-library
+   refinement pass over compatible vectors. Build bounded nearest-neighbor candidates,
+   use multiple independent photo matches, and enforce distinct-face co-occurrence and
+   explicit cannot-links throughout clustering, including component merges. Do not let
+   a single similarity edge merge two components transitively. Detect internally
+   inconsistent groups and split them before further duplicate reconciliation.
+4. Sample representative views across pose and time, with quality weighting. Treat
+   confirmed decisions as anchors. Automatic assignments are hypotheses that refinement
+   may revise. A name by itself does not establish every face in a contaminated group.
+   Leave uncertain observations unassigned with a usable Review suggestion.
+5. Publish a complete generation transactionally, refresh covers and counts, and display
+   actual rebuild phases in People. Resume after process death. Edits, deletions, hiding,
+   restoration and late work must update the active generation without reviving stale
+   assignments. Reuse the lifecycle invalidation added in a9b436b.
+6. Evaluate before publishing. Label an actual library subset with the owner, including
+   relatives, children, aging, profiles and group photos. Hold out photo events. Report
+   pairwise precision/recall, mixed identities per group, fragments per identity,
+   unassigned coverage, runtime and peak memory. Include the current 1,365 collision
+   candidates in structural checks. Test independent arrival orders and interruption.
+   Do not claim recognition improvement from synthetic tests or lower group counts.
+
+Resetting the existing groups alone is insufficient because the old seed propagation
+and absence of full-library split/refinement would allow the defects to recur.
+The implementation above remains pending. This audit changed documentation only and
+left the phone catalog intact. Current model replacement is a separate decision after
+preprocessing and grouping have been measured on compatible evidence.

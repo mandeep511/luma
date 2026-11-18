@@ -39,6 +39,15 @@ merge of `f0b7585`), and the cutout gate + its one seam (`861a226`). All three a
 
 ---
 
+## People regrouping priority
+
+The owner still sees incorrect legacy groups after the lifecycle update. A read-only
+Pixel audit found 1,365 person/photo combinations with separate automatically assigned
+face boxes and a largest group spanning 3,293 photos. See the
+[People audit and rebuild requirements](../features/people.md#18-november-device-audit-and-required-regrouping).
+Implement a clean versioned rebuild plus full-library split/refinement. Existing
+confident assignments must not seed the new generation. This work is pending.
+
 ## Pending device runs
 
 ### 1. Certify the vectors the resets orphaned
