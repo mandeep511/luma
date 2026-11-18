@@ -1,28 +1,36 @@
 # Start here: continue Gallery without chat
 
-**Implementation is active.** `main` is the 16 November integration: `gpu-index` merged at
-`fbf51d8`, reconciled at `82e2b9d`, fast-forwarded to `d8e6a8d`, then the taste-skill rewrite
-(`19d47a6`), the model-discovery skill (`35f24f3`) and this docs pass. The merged runtime owns one
-pinned embedding space, and the GPU path has device evidence (Pixel 9: 32–50 images/min, query during
-the drain 0.3–1.0 s). Open: the drain re-arm and 30-minute proof, the full 23k index, the labelled
-retrieval gate, post-RGB face quality, the vault and UI research branches, a signed multi-device APK,
-lint and benchmarks. Read
-[the 16 November session](development/session-2026-11-16.md) and [project state](project-state.md)
-for exact limits; [the interaction audit](development/ux-audit-2026-11-12.md) covers the last UI
-pass.
+**Implementation is active.** `main` (through `d1a3fe0`, catalog schema 10) carries the 16 November
+GPU-space merge, the consolidated wave (`a397450`), and the 18–19 November passes: the clean People
+regroup (`ccd2b7d`, device-qualified), the coverage-popup truth fix (`c6a40c2`), the W9 certify fix
+(`948de76`, device-proven), and the delete-reseed healing (`74897ff`, device-proven). One pinned
+embedding space is the runtime contract, and the GPU path has device evidence (Pixel 9: 32–50
+images/min, query during the drain 0.3–1.0 s). Open: the bigger agent's People-convergence /
+cutout / GPU-share lane (behind the owner's labelling session), the W-defect queue in
+[open work](development/open-work.md), the full 23k index, the labelled retrieval gate, the
+30-minute away drain, a signed multi-device APK, lint and benchmarks. Read
+[project state](project-state.md) for exact limits; [the intent audit](development/user-intent-audit.md)
+carries the owner's words and their disposition.
 
 For the short copy-ready continuation brief, use [HANDOFF.md](../HANDOFF.md).
 
 ## First five minutes
 
-1. Read [the 16 November session](development/session-2026-11-16.md) and [project state](project-state.md): what changed, what is committed, and what remains unverified. The tree is clean; only the git-ignored `validation/` evidence lives outside it.
-2. Read the [roadmap](roadmap.md): the next bounded task and the ordered open work. The current lanes are (a) the drain re-arm/30-minute proof, (b) the full 23k index and labelled retrieval gate, (c) face quality after the ArcFace RGB correction, (d) the vault (`feature/locked-folder`) and UI research (`explore/ui-ux`), and (e) packaging and gates.
-3. Read [AGENTS.md](../AGENTS.md), the [taste skill](../.agents/skills/taste/SKILL.md) (required before non-trivial work), the [workflow](development/workflow.md) and [craftsmanship standard](quality-standard.md) before changing anything. Check current Git state and preserve other people's work.
+1. Read [project state](project-state.md) and the [open-work queue](development/open-work.md): what
+   changed, what is committed, and what remains unverified — the queue is the single live list of
+   what is not done.
+2. Read [AGENTS.md](../AGENTS.md), the [taste skill](../.agents/skills/taste/SKILL.md) (required before
+   non-trivial work), the [workflow](development/workflow.md) and the
+   [craftsmanship standard](quality-standard.md) before changing anything. The current operating
+   model is owner-coordinated: a bigger agent owns People convergence, cutouts and cross-feature GPU
+   sharing; smaller lanes stand down while it works.
+3. Check current Git state and preserve other people's work. Follow the
+   [curation and verification rules](development/workflow.md) and keep commits in verified logical
+   groups on `main`, the default integration point.
 
-The pre-consolidation baseline `591490c` is historical; the AI wave, the interaction pass and the
-16 November GPU-space merge are committed on top of `2e02172`. A clean clone of `HEAD` does reproduce
-the current source. Follow the [curation and verification rules](development/workflow.md) and keep
-commits in verified logical groups.
+A clean clone of `HEAD` reproduces the current source. Historical evidence names older HEADs
+(`591490c`, `2e02172`, `faad4c6`, `35f24f3`); treat any document narrating them as current as
+stale.
 
 ## Understand the product before changing it
 
@@ -64,4 +72,7 @@ at a time. Use the [taste skill](../.agents/skills/taste/SKILL.md) for native Ko
 ignore its inapplicable web directions. Record exact scope, outcome and limitations separately for
 compilation, tests, lint, runtime/visual checks and physical performance.
 
-The 26 October evidence includes **36 focused AI setup tests** and a separate **12-test Settings access scope**. These are saved scoped results, not a whole-app or 10 November validation. The real Settings AI adapter and Viewer whole-image action remain open. See [project state](project-state.md) for the exact artifact identity and limits.
+The 26 October evidence (36 focused AI setup tests, a separate 12-test Settings access scope) is
+historical scoping, recorded in the [verification ledger](development/verification-ledger.md); the
+Settings AI adapter and the Viewer whole-image action have since been delivered within their
+bounded scope.

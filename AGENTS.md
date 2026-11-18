@@ -24,13 +24,16 @@ least one 5 in Specificity, Honesty or Memorability. Then read [docs/start-here.
 [workflow](docs/development/workflow.md) and the quality standard below. The repo must be sufficient
 to continue without chat or ignored runtime files.
 
-**App implementation is ACTIVE.** `main` is the 16 November integration: `gpu-index` was merged into
-the in-flight tree (`fbf51d8`), reconciled (`82e2b9d`) and fast-forwarded to `d8e6a8d`; the taste
-skill rewrite is `19d47a6` and the model-discovery skill `35f24f3`. Run `git rev-parse HEAD` for the
-exact tip; treat any document that names an older HEAD as stale. The merged runtime owns **one
-pinned vector space**: role split as intent (Index/Query share one engine shape), space journal +
-v8 migration/rollback, per-space indexes, persisted accelerator qualification, and query preemption
-with terminal search states. Configuration and space identity are owned by
+**App implementation is active.** `main` (through `d1a3fe0`) carries the 16 November GPU-space
+merge, the consolidated wave (`a397450`), and the 18–19 November passes: People lifecycle fixes
+(`a9b436b`), the real-device grouping audit (`35f564f`), the clean regroup without legacy seeds
+(`ccd2b7d`, device-qualified), the coverage-popup truth fix (`c6a40c2`), the W9 certify fix
+(`948de76`, device-proven), and the delete-reseed healing (`74897ff`, device-proven). Run
+`git rev-parse HEAD` for the exact tip; treat any document that names an older HEAD as stale. The
+merged runtime owns **one pinned vector space**: role split as intent (Index/Query share one
+engine shape), space journal + v8 migration/rollback, per-space indexes, persisted accelerator
+qualification, and query preemption with terminal search states. Configuration and space identity
+are owned by
 [docs/research/embedding-acceleration/02-config.md](docs/research/embedding-acceleration/02-config.md);
 read [the series index](docs/research/embedding-acceleration/README.md) in order (state → config →
 failures) before changing this path.
@@ -38,17 +41,22 @@ failures) before changing this path.
 The merge is no longer a compile-only claim: on Pixel 9, GPU `FLOAT32` indexing ran at ~32–50
 images/min, a query preempted the drain and answered in 0.3–1.0 s, and the 13 November acceleration
 run recorded `:core:ml-scheduler:test` 70 tests / 0 failures — the four pre-merge simulation failures
-are historical, not current evidence. Still open: the 30-minute background drain on a physical phone,
-the full 23k index, the labelled retrieval-agreement gate, post-RGB face quality, the drain-re-arm
-hypothesis, a signed multi-device APK, lint and benchmarks.
+are historical, not current evidence. Still open: the 30-minute background drain on a physical
+phone, the full 23k index, the labelled retrieval-agreement gate, face threshold calibration
+(behind the owner's labelling session), a signed multi-device APK, lint and benchmarks.
 
-**Branch layout.** `main` is the integration result. Unmerged work branches at this pass:
-`acceleration-audit` (labelled-relevance harness and CPU/GPU forensics), `feature/text-copy` (OCR
-word-geometry survey), `feature/cutout-affordance`, and `explore/ui-ux` (UI pattern research).
-`fix/drain-completion` and `feature/locked-folder` are reserved at the merge tip with no commits
-yet. `gpu-index`, `cpu-perf`, `query-warm`, `grid-parity`, `search-embeddings`, `memories*`,
-`cutout-*` and `feature/batch-day` are merged and retained as provenance.
-[HANDOFF.md](HANDOFF.md) maps each branch to its purpose.
+**Branch layout.** `main` is the integration branch and the default landing point (owner
+instruction, 18 November) — a default, not a prohibition; when he asks for a separate lane, create
+one as the repo always has. Unmerged at this pass: `acceleration-audit` (labelled-relevance harness
+and CPU/GPU forensics — the retrieval gate), `explore/ui-ux` (UI pattern research),
+`fix/face-timeshare` (the faces-majority scheduling restructure, stood down), `people-grouping-wip`
+and the `*-salvage` provenance branches. Everything else — the wave, Locked Folder, the drain
+fixes, cutout, text copy, certify-quiesce, delete-reseed, message-truth — is merged and retained as
+provenance. The **bigger agent** (owner-coordinated) currently owns People convergence, the cutout
+surface and cross-feature GPU sharing; smaller lanes stand down while it works
+([intent audit U47](docs/development/user-intent-audit.md#u47)). The queue lives in
+[open-work.md](docs/development/open-work.md); [HANDOFF.md](HANDOFF.md) is the short next-agent
+brief.
 
 Historical passes remain in [the 11 November session](docs/development/session-2026-11-11.md) and
 [the 16 November session](docs/development/session-2026-11-16.md) records. The 10 November
@@ -73,11 +81,13 @@ Stack: native Kotlin + Jetpack Compose, Room/SQLite catalog, Paging, bounded ima
 Product name: Gallery. Internal codename/package prefix: Luma (app.luma.*); applicationId app.luma.gallery.
 
 Status: integration is active. `main` carries the saved integration baseline through `2e02172`, the AI
-wave through `faad4c6`, the 12–13 November interaction pass (`c710469`…`c268b8f`), and the 16 November
-GPU-space merge with its docs. The working tree is clean apart from git-ignored `validation/`. Read
-[project state](docs/project-state.md), [the 16 November session](docs/development/session-2026-11-16.md),
-[verification ledger](docs/development/verification-ledger.md) and [roadmap](docs/roadmap.md) for
-verified scope and remaining work. Windows setup: [docs/development/windows.md](docs/development/windows.md).
+wave through `faad4c6`, the 12–13 November interaction pass (`c710469`…`c268b8f`), the 16 November
+GPU-space merge with its docs, the consolidated wave (`a397450`), and the 18–19 November People and
+truth passes through `d1a3fe0`. The working tree is clean apart from git-ignored `validation/`. Read
+[project state](docs/project-state.md), the [verification ledger](docs/development/verification-ledger.md)
+and [open work](docs/development/open-work.md) for verified scope and remaining work; the
+[intent audit](docs/development/user-intent-audit.md) carries the owner's words and their
+disposition. Windows setup: [docs/development/windows.md](docs/development/windows.md).
 
 ## Source of truth (highest first)
 

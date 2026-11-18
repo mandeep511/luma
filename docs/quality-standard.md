@@ -54,6 +54,13 @@ Source: [U17 in the continuation audit](development/user-intent-audit.md#u17), p
 
 > remember once all the code builder agents are done, or a few are done, then a build, verify, agent should run and give seprate feedbacks of build and all, there should be an efficient loop to perfect code.
 
+The 18–19 November session's owner words are preserved verbatim in
+[the owner intent digest](development/owner-intent-digest-2026-11-19.md) and classified in the
+[intent audit](development/user-intent-audit.md). Two of them became standing rules in this
+document: his gate-honesty complaint ([U40](development/user-intent-audit.md#u40) — a refusal
+names its measured cause) and his device-sanctity request
+([U41](development/user-intent-audit.md#u41) — see the section below).
+
 ## What this means in implementation
 
 The following is an engineering interpretation of those words, not additional user quotations. Excellence means an intentional, working native experience with evidence. A beautiful static screen, a compiling placeholder, or a claimed benchmark without measurement does not establish it.

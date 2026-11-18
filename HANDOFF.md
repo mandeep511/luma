@@ -11,140 +11,41 @@ commands, hypotheses and a copy-ready smaller-agent instruction.
 
 Continue **Gallery**, a native Kotlin/Jetpack Compose Android gallery (internal name Luma). Make a
 scattered photo library feel effortless through craftsmanship, continuity, speed and useful
-on-device AI. Implementation is **active again**; the 10 November documentation pause is over.
+on-device AI. Implementation is active; integration lives on `main`.
 
-## People convergence design — 19 November 2026
+## Where things stand — 19 November 2026
 
-The smaller agent's hard-problem brief is addressed in
-[the convergence design](docs/architecture/people-convergence.md) and
-[the in-app labelling protocol](docs/features/people-labelling.md).
-They specify a provenance gate, multi-mode identity cores, component-wide constraints,
-independent-event corroboration, conservative review, snapshot publication and lane
-ownership. This is a proposed implementation, not a shipped refinement algorithm.
-Current assignment code uses 0.45, not the brief's historical 0.57. A small label set
-cannot establish near-zero false merges. Validate the complete procedure on held-out
-events and report coverage and uncertainty. The smaller agent owns in-flight face-majority
-time-sharing. Keep its runtime work separate from the solver/schema ownership freeze.
+`main` (through `d1a3fe0`, catalog schema 10, wire 10) carries the consolidated wave (`a397450`)
+and the 18–19 November passes, each with its measured evidence in the
+[verification ledger](docs/development/verification-ledger.md): the clean People regroup without
+legacy seeds (`ccd2b7d`, device-qualified), the coverage-popup truth fix (`c6a40c2`), the W9
+certify fix (`948de76`, device-proven: `certify certified=2391 vectorsBefore=2825
+vectorsAfter=2825`, second run certified 0), and the delete-reseed healing (`74897ff`,
+device-proven: a face purge reconciles the ledger, `requeued=5121`). Build and install the regular
+`app.luma.gallery.debug` package from `main`. One pinned vector space remains the runtime contract;
+budgets, dtype and space identity are owned by
+[02-config.md](docs/research/embedding-acceleration/02-config.md).
 
-## Active People and cutout work — 19 November 2026
+## Current checkpoint — 19 November 2026
 
-The owner assigned both People and cutout to this agent. They asked that remaining usage
-be used on implementation and a smaller-agent handoff be preserved before exhaustion.
-Use `C:/Projects/android-stuff/gallery-app/app` on main, not the old detached Codex checkout.
+The bigger agent's People + cutout + GPU-scheduling pass is **complete and committed** (`d88087f`
+on main; final docs checkpoint `02660e4`). Its authoritative continuation document is
+[people-cutout-handoff-2026-11-19.md](docs/development/people-cutout-handoff-2026-11-19.md) —
+read it first: it carries the implementation inventory (schema-11 face provenance, the owner's
+face-majority scheduling policy, the cutout fixes including the EdgeTAM `input_boxes` binding), the
+verification state, the installed APK identity (`919b901e…`, installed 04:12, schema 11), the
+measured next-actions list, and the unresolved risks. Work continues from that checkpoint on
+`main`.
 
-### Current source and ownership
-
-Historical base HEAD was `d1a3fe0`. The merge of `fix/face-timeshare` at `529ea7c` was started
-without committing, then the lane's six-file uncommitted face-majority snapshot was
-copied into main. The source worktree was preserved. Additional runtime fixes below exist
-only on main. All implementation is now committed as `d88087f`; the merge is complete.
-Do not replace them with the older time-share snapshot.
-
-- Runtime now targets seven-minute People slices and a three-minute embedding floor for
-  deep queues, with shallow-queue starvation protection. C0 cutout bypasses background
-  share ownership. Main fixes a zero-time retry livelock by delaying bulk admission
-  retries for two seconds, permits reclaiming Mapped caches, and prevents lower-priority
-  work stealing a deep People queue's turn. See `docs/features/ml.md`.
-- Catalog schema 11 adds `embedding_producer` and `embedding_revision` to faces, with a
-  10-to-11 migration and committed-schema candidate. Legacy rows retain bytes and labels
-  with null provenance. FaceAnalysis transports durable result versions into the catalog.
-  Seed selection filters producers before sampling, cluster keys are namespaced, duplicate
-  reconciliation refuses incompatible/unknown vectors, and regroup v2 partitions them.
-  Purge resets completion markers. Dormant vectors cannot match across producers.
-- Calibration now uses the requested producer and current revision. Same-photo negatives
-  require confirmed identities, and named-people counts are distinct identities.
-- Application startup starts the existing idempotent results bridge, avoiding dependence
-  on visiting All. Existing consent/visibility gates stay in the bridge/gateway.
-- Cutout no longer cancels inference when a finger lifts after Android recognised a
-  long-press. It has cancellable Preparing feedback, a photo-clipped 360ms fill/ring/grain
-  completion adapted from the extracted Pixel reference, reduced-motion handling, local
-  action-processing state and disabled/dimmed duplicate actions. Errors restore controls.
-- Debug `CUTOUT_PROBE`, sent explicitly to DebugIndexReceiver with a mediaId and x/y floats,
-  calls the real point-segmentation gateway and logs LumaCutout result/time without pixels.
-
-### Verification and known remaining work
-
-The real viewer gesture regression passed with delayed inference and finger release,
-then Copy sticker visible. New producer-isolation and migration tests exist. The short
-migration fixture name avoids a Windows SQLite path-length failure. A populated schema-10
-fixture upgrades successfully and preserves legacy bytes without inventing provenance.
-
-The combined scheduler run initially spun in the low-budget simulation. A JVM stack dump
-proved zero-time admission retries. After real backoff, five failures narrowed to two,
-then one. Direct reservation tests now request real upward transitions and use a budget
-that can hold either engine. Pressure simulations restore capacity before asserting both
-rates. Thermal testing warms the drain before adding competing faces, and its forecast
-must be re-sampled every ten seconds. The last thermal failure was an unsampled initial
-20-second settle against a 15-second expiry; the test has been corrected. Full combined
-verification must be rerun/confirmed before claiming success.
-
-The final combined scheduler/ML/APK gate passed (session 80073): scheduler 157,
-ML 244, data 379, selected cutout/viewer 48, app 127, all zero failures/errors.
-The data/viewer/app suites were from the preceding frozen-source run. APK installed
-in place successfully on Pixel 9 and its device checksum matches host:
-`2406ff2c68e9821863440271973fa013746ef796ce16ff153332b2a0bc0b3025`.
-Catalog migration to schema 11 was verified. At the first fresh snapshot faces=0,
-media_vectors=3501; detect.face queued=22467/running=1/done=1/failed=754,
-face.embed skipped=1, embed.image done=3680. A detector completion with no faces
-is not a face embedding success.
-
-The real cutout probe revealed a further runtime deadlock: `ocr.detector` holds its
-lease while `ocr.recognizer` waits for memory, so C0 `segmenter.encoder` reports
-no-victim. Revocation was checked only at quantum boundaries, not while acquiring
-another model. A two-model acquisition regression has been added to the scheduler
-harness and is being run red before fixing the acquisition/wait checkpoints.
-Do not claim native cutout success or sustained People progress yet. No global
-settings or original media were changed.
-
-A second cutout root cause was proven by parsing the ONNX files actually installed on
-the phone. Its decoder requires input_boxes in addition to points, labels and the three
-image_embeddings.0/1/2 inputs. The old adapter omitted input_boxes. New EdgeTamInputs.kt
-binds empty float32 [1,0,4] boxes for point-only inference and rejects unknown inputs.
-EdgeTamInputsTest covers the complete real signature. The ONNX export README is empty;
-the installed graph and linked base model card are the contract evidence. This new code
-is in the final ML gate above and has not yet had a phone inference probe.
-
-The phone now has the combined schema-11 build above. The former APK was
-`dist/app-debug-main-74897ff.apk`, SHA256
-`1e760e75ef1858f3c8ddb8fc4126b5997bc8a53b219ea51330c23fb52052f257`.
-USB is connected. Candidate photos with a person object label are media IDs 23254,
-16608 and 9128 (the last is portrait). Always pass serial `51031VDAQ0008S`.
-Do not modify device-global settings or erase the daily app.
-
-After host gates, install regular Gallery in place, verify its checksum/schema, launch
-it and use the existing FINISH_NOW action if needed for a foreground indexing window.
-Measure detect.face and face.embed commits separately from embed.image growth. The share
-has a startup floor and thermal/memory gates, so inspect actual reasons rather than
-announcing a rate. Probe cutout on a real subject photo at an appropriate point, then
-verify the actual action card and release behavior. Append exact installed APK identity
-and before/after ledger/catalog counts here and in the verification ledger.
-
-Graph refinement, full preprocessing/backend provenance, labelled holdout evaluation,
-and GPU qualification of CPU face models remain open. Producer tags now isolate model
-versions, but cannot retroactively prove legacy configuration. The plan and owner label
-protocol are in `docs/architecture/people-convergence.md` and
-`docs/features/people-labelling.md`. Never claim measured identity convergence from the
-structural regroup or synthetic tests. The last labelled convergence example still has
-one apparent identity split across groups. No owner labelling has occurred in this pass.
-
-## Current integration
-
-Use `main` for the consolidated schema-10 build. The wave at `a397450` is the integration baseline,
-and `main` adds People grouping and media lifecycle repairs. Follow the
-[open-work queue](docs/development/open-work.md) for remaining device verification.
-
-## Get up to speed
-
-Read [.agents/skills/taste/SKILL.md](.agents/skills/taste/SKILL.md) first — required before
-non-trivial work. It makes you state the VARIANCE / MOTION / DENSITY dial (project defaults `5 / 4 /
-7`) and pass a 10-dimension rubric at 38/50 before you call anything done. Then read
-[start here](docs/start-here.md), [project state](docs/project-state.md),
-[roadmap](docs/roadmap.md), [AGENTS](AGENTS.md), [workflow](docs/development/workflow.md), the
-[16 November session record](docs/development/session-2026-11-16.md) (current decisions and numbers)
-and the [11 November record](docs/development/session-2026-11-11.md) (device findings and root
-causes). Read the [original brief](docs/brief.md), [quality standard](docs/quality-standard.md),
-[spec](docs/spec.md) and the affected feature/screen/motion contracts before decisions. Use the
-[Windows guide](docs/development/windows.md) for this machine.
+Then read, in order: [start here](docs/start-here.md), [project state](docs/project-state.md),
+the [open-work queue](docs/development/open-work.md) (the single list of what is not done), the
+[intent audit](docs/development/user-intent-audit.md) with the owner's
+[18–19 November words](docs/development/owner-intent-digest-2026-11-19.md), the
+[taste skill](.agents/skills/taste/SKILL.md) (required before non-trivial work), then
+[AGENTS](AGENTS.md) and the [workflow](docs/development/workflow.md). Run `git rev-parse HEAD`
+for the exact tip; treat any document that names an older HEAD as stale. The 11–16 November
+history lives in the [session records](docs/development/session-2026-11-16.md) and the ledger —
+it is not restated here.
 
 ## Carry the founder's standard into every decision
 
@@ -158,112 +59,9 @@ These are the user's words; spelling is preserved:
 
 > every minnor to major thing should be thought of and polished for smoothness, UI, UX, space, performance, and quality
 
-Walk the person's actual task before coding: what are they trying to do, where will they look, what happens when it fails, and what context should survive Back? Review placement, reach, accessibility, both themes, cancellation, restoration and large libraries. A beautiful screen with fake results or silent taps is unfinished.
+Walk the person's actual task before coding: what are they trying to do, where will they look, what happens when it fails, and what context survives Back? Review placement, reach, accessibility, both themes, cancellation, restoration and large libraries. A beautiful screen with fake results or silent taps is unfinished.
 
-## Current state (16 November 2026)
-
-- `main` was `35f24f3` before this docs pass: the `gpu-index` merge (`fbf51d8`), its reconciliation
-  (`82e2b9d`), the post-merge docs, the taste-skill rewrite (`19d47a6`) and the model-discovery skill
-  (`35f24f3`). Run `git rev-parse HEAD` after this commit. Older worktrees are provenance, not
-  alternate sources of truth.
-- One pinned embedding space is the contract: role is intent (Index/Query share one engine shape),
-  the space journal and v8 migration/rollback decide which corpus may be ranked, per-space indexes
-  carry the vectors, and qualification is persisted per artifact/backend/modality. A query preempts
-  indexing at an item boundary and every search reaches a terminal state. Budgets, dtype, prefixes
-  and space identity are owned by
-  [02-config.md](docs/research/embedding-acceleration/02-config.md); do not restate them here.
-- Device evidence, Pixel 9 build `2026-11-16 00:09:20`: GPU drain at 32–50 images/min, a query
-  during the drain answering in 0.3–1.0 s with `unavailable=null`, and rows 1,991 → 2,095 across
-  four query bursts. Host evidence from the merge: `:core:ml-scheduler:test`, `:core:ml`,
-  `:core:data`, `:feature:search`, `:app:compileDebugKotlin` and `:app:assembleDebug` green.
-  The four pre-merge `ConductorSimulationTest` failures are historical; the 13 November run
-  recorded 70/0.
-- Not done: the 23k index on a physical phone, a labelled retrieval-agreement gate, a 30-minute
-  away drain, post-RGB face calibration, a current signed multi-device APK, lint and benchmarks.
-- Research and reproduction: [docs/research/embedding-acceleration/](docs/research/embedding-acceleration/README.md).
-  The sections below this one describe the 11–13 November state and are historical.
-
-### Branches and what each is for
-
-| Branch | Tip at this pass | Purpose |
-|---|---|---|
-| `main` | `35f24f3` + this docs commit | The integration result. Work and commit here unless a lane owns its own branch. |
-| `acceleration-audit` | `959b33d` | **Unmerged.** Labelled-relevance harness, CPU/GPU forensic comparison, exact token-budget sweep. The retrieval gate lands here. |
-| `feature/text-copy` | `d9c20cc` | **Unmerged.** OCR word-geometry and Devanagari decision; docs only, no app code. |
-| `feature/cutout-affordance` | `615b590` | **Unmerged.** Cutout affordance work. |
-| `explore/ui-ux` | `e1cecae` | **Unmerged.** UI pattern research (docs). |
-| `fix/drain-completion` | `d8e6a8d` | Reserved for the drain false-completion / re-arm hypothesis (G7). No commits yet. |
-| `feature/locked-folder` | `d8e6a8d` | Reserved for the vault. No commits yet. |
-| `gpu-index`, `cpu-perf`, `query-warm`, `grid-parity`, `search-embeddings`, `memories*`, `cutout-*`, `feature/batch-day` | merged | Provenance. Do not rebase or cherry-pick them; they are already in `main`. |
-
-Worktrees for the active and reserved branches are checked out under
-`C:/Projects/android-stuff/gallery-app/` (`acceleration-audit`, `textcopy`, `cutout`, `ui`,
-`fix-drain`, `vault`, `batchday`). Keep one Gradle invocation at a time across all of them.
-
-## Earlier state (11 November 2026, later pass)
-
-- Checkout: `C:/Projects/android-stuff/gallery-app/app`. Current device: **Pixel 9, Android API
-  37, arm64-v8a**, 23,516-photo library, package `app.luma.gallery.debug`. Earlier evidence is a
-  Pixel 11 Pro with 13,779 photos; it disconnected during the follow-up pass.
-- Earlier source: **`HEAD c268b8f`** (tip of the 12-13 November interaction pass), historical tip
-  (only the git-ignored `validation/` evidence is outside it). The AI wave is committed in
-  `e1ad1f2` (runtime/models), `d1bf179` (catalog/search/UI), `6d1a227` (model management),
-  `2e02172` (indexing/notification/documents/people robustness) and `faad4c6`; the interaction pass
-  is `c710469` (long-press), `1ff50fb` (whole-frame thumbnails), `86752b5` (id-anchored pager +
-  selection control), `ed79e19` (expand flow), `ff72dee` (video letterbox), `0a3a9c2` (editor test
-  compile), `61bf49a` (audit docs), `c268b8f` (keyboard `S`, tolerant restore); docs `3ca9de5`;
-  the saved integration baseline through `1a1d500`. **Any document that still says HEAD `9c92389`,
-  `2e02172` or `faad4c6` is stale.**
-- **Committed, code + tests (device evidence for the freeze fix only; the rest is unit/emulator):**
-  - All multi-select trash: confirmation, `TrashRepository`, Undo and the Recently Deleted entry
-    (`AllTrash.kt`, `AllTrashControllerTest`, `SelectionStateTest`, extended `AllScreenTest`).
-  - Viewer open-flash root-cause fix: the placeholder is the true centre-crop square
-    (`ThumbPlacement.kt`, `ThumbPlacementTest`); no fabricated top/bottom bands.
-  - Video editor slice: trim in/out, mute, measured "Suggest a moment", stream-copy export, a
-    `VideoEditorRoute` in `LumaNavDisplay` and a `ViewerDestination.VideoEditor` entry from Viewer.
-  - Documents classifier v4: 2 sharp positives, 3 specific negatives, 0.05 margin, hard veto when a
-    detected face covers ≥2 % of the frame. Replaces the v3 probes.
-  - ArcFace preprocessing corrected BGR→RGB, with the producer identity bumped to
-    `faces.yunet-buffalo_s@2023mar-rgb`; existing face rows are invalidated and must re-embed.
-    Threshold recalibration is pending, so identity quality is **unmeasured**.
-  - People duplicate-merge crash fix: sequential merge plan (never chained), stale-target guard on
-    `NotFound`, serialized ingest and bridge isolation.
-  - Reporting copy split: per-photo People copy says "photos scanned for people"; only the canonical
-    Visual coverage number is called "photos understood" (Search, Settings, notification).
-  - Background indexing: no longer exits on a cold `Idle` (`bulkWindowSettled` + 20 s grace,
-    `IndexWindowSettleTest`), WorkManager is armed before runtime planning, per-node bulk-stream
-    failure guard + `MlLog` diagnostics, Governor relaxes lane bans and batch shrink in
-    Background/ScreenOff, binder polling backs off (15 s analysis, 10 s vectors).
-  - GPU vision path: encoder and adapter header sections parsed separately, watchdog with CPU
-    fallback, debug bake-off (`SET_EMBEDDING_BACKEND`/`EMBED_BAKEOFF`). That pass defaulted to CPU;
-    the 16 November merge replaces it with persisted qualification plus FLOAT32 on accelerated
-    engines. **At that date there was no device GPU parity result or measured speedup; the 16
-    November merge and the Pixel 9 drain superseded this.**
-- **Device-observed (Pixel 9):** the `understanding` notification re-posts after open→close and its
-  count rises; charging is recognized; retries are linear (30 s). The `:ml` freeze while cached is
-  **fixed**: `IndexingForegroundService` (started from `MainActivity.onPause`) moved the process
-  from `cch-empty` to `prcp`, and `EmbedImage invoke` continued while Gallery was hidden. The
-  whole-library plan is paced (512-item pages, 150 ms) so it no longer trips "excessive binder
-  traffic during cached". Still unproven: a 30+ minute away run with the screen off.
-- **Verified earlier (Pixel 11 Pro, the AI-wave device):** four packs downloaded and
-  `.ok`-verified, RF-DETR split tensors, PP-OCRv6 text, little-endian face transport (max cosine
-  0.785), catalog counts `media_vectors` 1,831 / `media_objects` 1,099 rows over 685 photos (726 is
-  `detect.obj` done) / `media_text` 49 / `faces` 212 / `persons` 10. Those are a partial index, not
-  full-library truth.
-- **Blocked / not done at that date:** full index on either device; the GPU parity gate (superseded
-  by the 16 November drain; the retrieval-agreement gate is still open); labelled face/relevance
-  evaluation and post-RGB threshold; unlocked UI walk of trash, Viewer, video editor, Documents and
-  People; multi-device APK; full suite/lint/benchmarks. The four `ConductorSimulationTest` failures
-  recorded here were historical; the 13 November run was 70/0.
-- **Freeze fix landed 12 November:** `IndexingForegroundService` is started from
-  `MainActivity.onPause` (the last legal moment for an FGS start) and stopped on `onResume`/index
-  completion. On device `:ml` moved from `cch-empty` to `prcp` and `EmbedImage invoke` continued
-  while Gallery was hidden. The earlier expedited-work attempt was wrong and crashed on launch
-  (WorkManager forbids charging constraints on expedited work); it was removed.
-- **Doc ownership gap closed:** `AGENTS.md` and `docs/start-here.md` now carry `2e02172` and the
-  current lanes.
-
-## What was fixed (do not regress)
+## What was fixed, do not regress
 
 1. `Finish now` FGS type: pass `FOREGROUND_SERVICE_TYPE_MANIFEST` (explicit `mediaProcessing` was
    rejected on API 37 as "type none").
@@ -288,8 +86,8 @@ Worktrees for the active and reserved branches are checked out under
     cached-process freezer; without it Android freezes the bound `:ml` process mid-invoke
     (`cch-empty`, 0 % CPU). Do not "simplify" it back to a plain notification. Do not mark the
     charging work expedited: WorkManager throws for any constraint other than network/storage.
-14. Face identity floats cross the process boundary as float32 **little-endian**; read them with an
-    explicit `ByteOrder.LITTLE_ENDIAN`. The default big-endian read silently made every identity
+14. Face identity floats cross the process boundary as float32 **little-endian**; read them with
+    an explicit `ByteOrder.LITTLE_ENDIAN`. The default big-endian read silently made every identity
     near-orthogonal.
 15. Cluster a whole delivered face batch against bounded seeds; per-photo clustering creates one
     cluster per face. Preserve runtime-supplied cluster keys and honor must/cannot-link constraints.
@@ -328,41 +126,16 @@ Worktrees for the active and reserved branches are checked out under
     `PlayerSurface` fill a fixed-ratio box — it has no `contentScale` and stretches.
 28. In selection context the grid's selection is hoisted to `:app` and marked `sticky`; Back from
     the viewer must land on a grid that is still selecting, even when the selection is empty.
-
-## Work next, in parallel where independent
-
-1. **Drain false completion (G7)** — use `fix/drain-completion`. Observe 20–30 minutes with the
-   screen off and the gates satisfied. If windows do not reopen on their own, find the re-arm defect
-   and pin it with a test; if they do, delete the row from `01-state`. Done when unattended work
-   advances without reopening the app. This is the difference between "drains while watched" and
-   "drains".
-2. **Prove a 30-minute background run on a physical phone.** The foreground service is in place and
-   `:ml` stays `prcp` while hidden; still unproven is a real away run with the screen off and the
-   notification surviving. Also confirm the paced plan walk no longer trips "excessive binder
-   traffic during cached".
-3. **Full index and the labelled retrieval gate.** Drain the 23k corpus and record honest coverage
-   from [`01-state.md`](docs/research/embedding-acceleration/01-state.md). Merge
-   `acceleration-audit` only with a corpus larger than `k`, distractors and a negative control; the
-   gate is retrieval agreement, not cosine, and no speedup may be claimed before it passes.
-4. **The vault** — use `feature/locked-folder`. Start from the user's verb, not a module name;
-   parity with the main grid (search, share, edit, delete, multi-select) is the feature, and the
-   exit path is designed before the entrance.
-5. **UI research** — use `explore/ui-ux`. State the lane and the VARIANCE / MOTION / DENSITY dial
-   before screens; this branch exists to decide, not to restyle.
-6. **Face quality.** Re-embed under the RGB producer version, recalibrate the 0.57 threshold against
-   a small labelled set, then exercise naming, review, merge/split, "This is me" and revocation.
-   Never auto-name.
-7. **Interaction device pass.** Install the current debug APK and walk the long-press, pager anchor,
-   open transition, video letterbox and selection-expand flows on real photos. An emulator run is
-   not this pass.
-8. **Multi-device APK.** Build and identify a current artifact (ABIs, min/target SDK, signing) and
-   state which AI packs run per ABI/device; four ABIs alone prove nothing.
-9. **Tests/lint/benchmarks** on the frozen tree: `assembleDebug testDebugUnitTest :app:lintDebug`.
-   Rerun focused suites after each slice; do not cite the four historical scheduler failures.
-   Benchmark build on the Pixel for startup/scroll/decode/index numbers.
-10. **UI walk on an unlocked device**: All trash → Recently Deleted → restore, Viewer open flash,
-    video trim/export, Documents/Things, People states, and the notification-permission dialog.
-11. Update project state, roadmap, ledger and this handoff after each verified batch.
+29. A refused model-load climb **parks once and logs why — never spins** (`acf48d5`); the embedding
+    drain is the reason the window exists, and a lower-priority model never starves it.
+30. A cutout refusal names its **measured** cause — `THERMAL_STATUS_SEVERE` or the battery floor —
+    never a bulk-lane forecast (`c604167`).
+31. A face purge is a **ledger event**: the runtime's done rows requeue (or delete, for `face.embed`)
+    with the evidence (`74897ff`), or nothing the owner taps can ever restart detection.
+32. A claim is inflight **only while its lease lives**: `MlHost.start()` returns orphaned Running
+    rows to Queued, and the certify guard counts live leases only (`948de76`).
+33. A count that claims state reads **live catalog evidence**, never the scheduling ledger
+    (`c6a40c2`, [message-truth-sweep](docs/development/message-truth-sweep.md)).
 
 ## Device automation
 
@@ -380,6 +153,8 @@ adb -s <serial> shell am broadcast -a app.luma.debug.INDEX_PLAN -p app.luma.gall
 adb -s <serial> shell am broadcast -a app.luma.debug.SET_AI -p app.luma.gallery.debug --ez understanding true --ez read_text true --ez faces true
 adb -s <serial> shell am broadcast -a app.luma.debug.DOWNLOAD_PACK -p app.luma.gallery.debug --es pack text
 adb -s <serial> shell am broadcast -a app.luma.debug.RESET_PACK -p app.luma.gallery.debug --es pack people
+adb -s <serial> shell am broadcast -a app.luma.debug.CERTIFY_VECTORS -p app.luma.gallery.debug
+adb -s <serial> shell am broadcast -a app.luma.debug.REGROUP_PEOPLE -n app.luma.gallery.debug/app.luma.app.DebugIndexReceiver
 adb -s <serial> shell am broadcast -a app.luma.debug.SET_EMBEDDING_BACKEND -p app.luma.gallery.debug --es backend gpu
 adb -s <serial> shell am broadcast -a app.luma.debug.EMBED_BAKEOFF -p app.luma.gallery.debug --ela ids 1001,1002
 adb -s <serial> logcat -s LumaIndex LumaBackend
@@ -389,9 +164,11 @@ adb -s <serial> logcat -s LumaIndex LumaBackend
 uses the expedited helper. `SET_AI` writes the three consents and enqueues a library plan; add
 `--ez purge_faces true` to clear face data before a clean re-embed. `DOWNLOAD_PACK`/`RESET_PACK`
 drive the real model-pack path (pack ids: `search`, `objects`, `people`, `text`, `editing`).
-`SET_EMBEDDING_BACKEND` is the debug-only writer for `embedding_backend` (applies on the next engine
-open; force-stop `:ml` to apply it live) and `EMBED_BAKEOFF` runs the CPU-vs-GPU parity experiment on
-the given asset ids. Neither is a production path.
+`CERTIFY_VECTORS` certifies present vectors (idempotent — a second run certifies 0);
+`REGROUP_PEOPLE` invokes the clean regroup (explicit receiver component — no manifest filter was
+added). `SET_EMBEDDING_BACKEND` is the debug-only writer for `embedding_backend` (applies on the
+next engine open; force-stop `:ml` to apply it live) and `EMBED_BAKEOFF` runs the CPU-vs-GPU parity
+experiment on the given asset ids. Neither is a production path.
 Background analysis only proceeds after the app is actually hidden; press HOME and wait for
 `mode=Background|ScreenOff`.
 
