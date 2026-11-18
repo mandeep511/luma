@@ -754,6 +754,14 @@ class IndexWatchdogWorker(context: Context, params: WorkerParameters) :
  * Updates (`KEY_SHADOW`) download into a shadow directory and only replace the live pack after
  * every pinned file verifies, so a working model is never lost mid-update.
  *
+ * Failure honesty (16 Nov ormbg incident): a download that cannot fit is a **condition**, not a
+ * failure. `NoSpace` returns `Result.retry()`, so the unique work stays alive and re-measures with
+ * bounded exponential backoff, and the periodic pack-health pass resets the backoff as soon as
+ * space appears. A retry attempt whose pre-flight refuses opens no connection and writes no file.
+ * The OS "storage low" flag is deliberately *not* a constraint here: at 100% storage it parked the
+ * work forever in a queue that could not name its condition. The real gate is the pre-flight's own
+ * numbers.
+ *
  * TODO(notifications.md 5.2): run as a user-initiated data transfer job with the download
  *   notification; plain WorkManager has no UIDT support yet.
  */
@@ -787,16 +795,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
         } finally {
             client.disconnect()
         }
-        return when (r) {
-            DownloadResult.Done -> Result.success()
-            is DownloadResult.Network,
-            is DownloadResult.Corrupt -> Result.retry()
-            is DownloadResult.NoSpace ->
-                Result.failure(
-                    workDataOf(KEY_NEEDED to r.neededBytes, KEY_AVAILABLE to r.availableBytes)
-                )
-            DownloadResult.Unpinned -> Result.failure()
-        }
+        return resultFor(r, runAttemptCount)
     }
 
     companion object {
@@ -807,6 +806,13 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
         const val KEY_AVAILABLE = "available"
         const val KEY_SHADOW = "shadow"
 
+        /**
+         * After this many hash mismatches the attempt stops retrying and lands as an honest
+         * terminal failure the user can act on. Each mismatch already discarded the bad bytes, so a
+         * further retry would re-download the whole file from scratch.
+         */
+        const val MAX_CORRUPT_ATTEMPTS = 4
+
         /** Tag on shadow-update work so a network-policy change keeps the update semantics. */
         const val TAG_SHADOW = "model-shadow"
 
@@ -816,6 +822,21 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
 
         /** One unique work name per pack: progress and cancellation cannot cross packs. */
         fun uniqueWork(packId: String): String = "luma-model-$packId"
+
+        /**
+         * The one honest mapping from a download outcome to a WorkManager result. Space and
+         * transient network errors keep the work alive (`retry`); a repeatedly unverifiable file
+         * and an unpublished artifact are terminal and say so.
+         */
+        fun resultFor(r: DownloadResult, attempt: Int): Result =
+            when (r) {
+                DownloadResult.Done -> Result.success()
+                is DownloadResult.Network -> Result.retry()
+                is DownloadResult.NoSpace -> Result.retry()
+                is DownloadResult.Corrupt ->
+                    if (attempt >= MAX_CORRUPT_ATTEMPTS) Result.failure() else Result.retry()
+                DownloadResult.Unpinned -> Result.failure()
+            }
 
         fun request(
             packId: String,
@@ -835,12 +856,14 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) :
                             .setRequiredNetworkType(
                                 if (allowMetered) NetworkType.CONNECTED else NetworkType.UNMETERED
                             )
-                            .setRequiresStorageNotLow(true)
+                            // No storage-not-low constraint: the pre-flight's own numbers are the
+                            // gate, and an OS-flagged queue cannot state its condition.
                             .build()
                     )
-                    // A transient charger/thermal wait must not grow into a 40-minute indexing
-                    // stall.
-                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+                    // Exponential so a persistent condition backs off instead of hammering every
+                    // 30 s; WorkManager caps the growth, and the health pass resets the clock the
+                    // moment the condition clears.
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             if (shadow) builder.addTag(TAG_SHADOW)
             return builder.build()
         }

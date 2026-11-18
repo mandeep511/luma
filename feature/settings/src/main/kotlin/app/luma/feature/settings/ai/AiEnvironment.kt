@@ -1,6 +1,7 @@
 package app.luma.feature.settings.ai
 
 import androidx.compose.runtime.Immutable
+import app.luma.feature.settings.SettingsCopy
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,11 @@ enum class ModelState {
     Verifying,
     /** A previous attempt is waiting for its backoff, then will run again. */
     Retrying,
+    /**
+     * The pack is wanted and unverified, and the measured free space is under what its download
+     * insists on. A condition with a way out, not a failure: the work stays armed and re-measures.
+     */
+    WaitingSpace,
     /** A different pinned revision is on this phone and the new one is not verified yet. */
     UpdateAvailable,
     Failed,
@@ -122,7 +128,8 @@ fun modelActions(state: ModelState): Set<ModelAction> =
         ModelState.NotDownloaded -> setOf(ModelAction.Download)
         ModelState.Queued,
         ModelState.Downloading,
-        ModelState.Retrying -> setOf(ModelAction.Cancel)
+        ModelState.Retrying,
+        ModelState.WaitingSpace -> setOf(ModelAction.Cancel)
         ModelState.Verifying -> emptySet()
         ModelState.Downloaded,
         ModelState.Loaded -> setOf(ModelAction.Verify, ModelAction.Reinstall, ModelAction.Remove)
@@ -192,6 +199,11 @@ data class SearchWorkState(
  * Maps catalog facts, disk evidence, unique work and runtime residency to one row. A verified file
  * is [ModelState.Downloaded] (cold) unless the runtime has it resident. A queued download is never
  * "downloaded", and cancellation is never reported as a finished download.
+ *
+ * [freeBytes]/[spaceNeededBytes] come from the app monitor's own measurement on the I/O lane (never
+ * invented here): when the pack is wanted, unverified and the volume is under its requirement, the
+ * row says the condition with live numbers instead of "Trying again" — that state is
+ * [ModelState.WaitingSpace], not a failure, and it heals on its own.
  */
 fun modelPackRow(
     spec: ModelPackSpec,
@@ -199,6 +211,10 @@ fun modelPackRow(
     work: SearchWorkState,
     resident: Boolean,
     verifying: Boolean = false,
+    /** Live free bytes on the models volume, or null when not measured yet. */
+    freeBytes: Long? = null,
+    /** What the download insists on (remaining bytes plus stated headroom). */
+    spaceNeededBytes: Long = 0L,
 ): ModelRow {
     val total = if (spec.totalBytes > 0) spec.totalBytes else disk.totalBytes
     val workDone =
@@ -211,6 +227,9 @@ fun modelPackRow(
             total > 0 -> (downloaded.toFloat() / total).coerceIn(0f, 1f)
             else -> 0f
         }
+    // The measured condition. Null free bytes means "not measured": the row falls back to the
+    // work record's own words rather than guessing a number it cannot defend.
+    val spaceShort = freeBytes != null && freeBytes < spaceNeededBytes
 
     fun row(state: ModelState, detail: String?, progress: Float): ModelRow =
         ModelRow(
@@ -228,6 +247,16 @@ fun modelPackRow(
     fun row(state: ModelState, detail: String?): ModelRow = row(state, detail, 0f)
 
     fun row(state: ModelState): ModelRow = row(state, null, 0f)
+
+    /** "Needs ~240 MB free · 3.2 GB available" — both numbers measured, neither invented. */
+    fun waitingForSpace(): ModelRow =
+        row(
+            ModelState.WaitingSpace,
+            freeBytes?.let {
+                "Needs ~${SettingsCopy.bytes(spaceNeededBytes)} free · " +
+                    "${SettingsCopy.bytes(it)} available. It starts on its own once there's room."
+            } ?: "Waiting for space on this phone.",
+        )
 
     if (!spec.published) {
         return ModelRow(
@@ -258,27 +287,36 @@ fun modelPackRow(
                 if (work.unmetered) "Downloading on Wi-Fi." else "Downloading.",
                 progress,
             )
-        SearchWorkPhase.Enqueued -> row(ModelState.Queued, "Waiting to start.")
-        SearchWorkPhase.Retrying -> row(ModelState.Retrying, "Trying again.")
+        SearchWorkPhase.Enqueued ->
+            if (spaceShort) waitingForSpace() else row(ModelState.Queued, "Waiting to start.")
+        SearchWorkPhase.Retrying ->
+            if (spaceShort) waitingForSpace() else row(ModelState.Retrying, "Trying again.")
         SearchWorkPhase.Blocked ->
-            row(
-                ModelState.Queued,
-                if (work.unmetered) "Waiting for Wi-Fi." else "Waiting to start.",
-            )
+            if (spaceShort) waitingForSpace()
+            else
+                row(
+                    ModelState.Queued,
+                    if (work.unmetered) "Waiting for Wi-Fi." else "Waiting to start.",
+                )
         SearchWorkPhase.Failed ->
-            row(
-                ModelState.Failed,
-                work.failure
-                    ?: if (disk.updatePending)
-                        "The update didn't finish. The version on this phone still works."
-                    else "The download did not finish.",
-            )
+            // A terminal record that failed only for space (the pre-fix builds wrote one) is the
+            // same live condition once the monitor measures it; anything else keeps its reason.
+            if (spaceShort && work.failure != null) waitingForSpace()
+            else
+                row(
+                    ModelState.Failed,
+                    work.failure
+                        ?: if (disk.updatePending)
+                            "The update didn't finish. The version on this phone still works."
+                        else "The download did not finish.",
+                )
         SearchWorkPhase.Cancelled ->
             if (disk.updatePending)
                 row(
                     ModelState.UpdateAvailable,
                     "Update cancelled. The version on this phone still works.",
                 )
+            else if (spaceShort) waitingForSpace()
             else row(ModelState.NotDownloaded, "Download cancelled.")
         SearchWorkPhase.Succeeded ->
             if (disk.updatePending)

@@ -233,15 +233,14 @@ object ModelCatalog {
         )
 
     /** Optional official TPU bundle; downloaded after the portable pack, never a readiness gate. */
-    val SemanticAcceleratorPack: ModelPack? =
-        SemanticAccelerator?.let {
-            ModelPack(
-                "search-accel",
-                "accelerated search pack",
-                listOf(it),
-                "Apache-2.0 (Gemma 2 embedding, official SoC build)",
-            )
-        }
+    val SemanticAcceleratorPack: ModelPack? = SemanticAccelerator?.let {
+        ModelPack(
+            "search-accel",
+            "accelerated search pack",
+            listOf(it),
+            "Apache-2.0 (Gemma 2 embedding, official SoC build)",
+        )
+    }
     val PeoplePack =
         ModelPack(
             "people",
@@ -300,10 +299,19 @@ internal constructor(
     private val root: File,
     private val catalog: List<ModelPack>,
     private val openConnection: (URL) -> HttpURLConnection,
+    /** Volume free-space probe, injected so the pre-flight is testable. */
+    private val usableSpace: (File) -> Long = { it.usableSpace },
 ) {
     constructor(
         root: File
     ) : this(root, ModelCatalog.packs, { it.openConnection() as HttpURLConnection })
+
+    /** The pre-fix internal shape: no injected space probe. */
+    internal constructor(
+        root: File,
+        catalog: List<ModelPack>,
+        openConnection: (URL) -> HttpURLConnection,
+    ) : this(root, catalog, openConnection, { it.usableSpace })
 
     fun fileFor(f: PackFile): File = File(File(root, catalog.first { f in it.files }.id), f.name)
 
@@ -348,11 +356,23 @@ internal constructor(
             .filter { it.pinned && !isVerified(it) }
             .sumOf { it.bytes - partFile(it).length().coerceAtMost(it.bytes) }
 
+    /**
+     * What must be free on this volume before a download of [p] may start: the bytes still missing
+     * plus [SPACE_HEADROOM_BYTES]. One owner of this number — the download gate here — and the UI
+     * rows and the health pass read it, so the row never invents a different requirement.
+     */
+    fun spaceNeeded(p: ModelPack): Long = remainingBytes(p) + SPACE_HEADROOM_BYTES
+
     private fun partFile(f: PackFile) = File(fileFor(f).parentFile, f.name + ".part")
 
     /**
      * Downloads every pinned, unverified file of [pack]. [onProgress] gets (downloaded, total)
      * bytes at most every 1% of the pack.
+     *
+     * Pre-flight first, disk second: the space gate runs *before* the pack directory is created, so
+     * a download that cannot fit leaves no half directory and no `.part` behind. A `NoSpace` result
+     * is a condition, not a failure — the caller re-arms it when the condition clears (see
+     * `ModelDownloadWorker`).
      */
     suspend fun download(
         pack: ModelPack,
@@ -362,10 +382,10 @@ internal constructor(
         if (todo.isEmpty())
             return if (pack.files.any { it.pinned }) DownloadResult.Done
             else DownloadResult.Unpinned
-        File(root, pack.id).mkdirs()
         val needed = remainingBytes(pack)
-        val free = root.usableSpace
-        if (free < needed + SPACE_MARGIN) return DownloadResult.NoSpace(needed, free)
+        val free = usableSpace(root)
+        if (free < needed + SPACE_HEADROOM_BYTES) return DownloadResult.NoSpace(needed, free)
+        File(root, pack.id).mkdirs()
         val total = pack.totalBytes
         var done = pack.files.filter { isVerified(it) }.sumOf { it.bytes }
         var lastReported = -1L
@@ -509,6 +529,12 @@ internal constructor(
 
     companion object {
         private const val BUFFER = 256 * 1024
-        private const val SPACE_MARGIN = 64L * 1024 * 1024
+
+        /**
+         * Headroom a download insists on beyond its own bytes: the `.ok` marker, the atomic rename
+         * and the OS's own churn on a nearly full volume. The pre-flight, the Settings row and the
+         * health pass all read this one number.
+         */
+        const val SPACE_HEADROOM_BYTES: Long = 64L * 1024 * 1024
     }
 }

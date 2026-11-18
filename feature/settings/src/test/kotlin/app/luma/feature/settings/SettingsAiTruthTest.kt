@@ -295,7 +295,9 @@ class SettingsAiTruthTest {
         resident: Boolean = false,
         verifying: Boolean = false,
         spec: ModelPackSpec = pack,
-    ) = modelPackRow(spec, disk, work, resident, verifying)
+        freeBytes: Long? = null,
+        spaceNeededBytes: Long = 0L,
+    ) = modelPackRow(spec, disk, work, resident, verifying, freeBytes, spaceNeededBytes)
 
     @Test
     fun verifiedDiskIsColdUntilResident() {
@@ -376,6 +378,87 @@ class SettingsAiTruthTest {
         assertEquals(ModelState.NotDownloaded, cancelled.state)
         assertEquals("Download cancelled.", cancelled.detail)
         assertEquals(setOf(ModelAction.Download), cancelled.actions)
+    }
+
+    @Test
+    fun aSpaceShortageIsAConditionWithLiveNumbersNotAFailure() {
+        // 1,000-byte pack, nothing on disk. The app monitor folds the download gate's stated
+        // 64 MiB headroom into spaceNeededBytes, so the number the row quotes is what the
+        // download actually insists on: ~67.1 MB. The volume has 30 MB.
+        val needed = 1_000L + 67_108_864L
+        val free = 30_000_000L
+
+        val enqueued =
+            row(
+                work = SearchWorkState(SearchWorkPhase.Enqueued),
+                freeBytes = free,
+                spaceNeededBytes = needed,
+            )
+        assertEquals(ModelState.WaitingSpace, enqueued.state)
+        // Both numbers in SettingsCopy.bytes' own shape: the formatter prints 30,000,000 as 30.0
+        // MB.
+        assertEquals(
+            "Needs ~67.1 MB free · 30.0 MB available. It starts on its own once there's room.",
+            enqueued.detail,
+        )
+        assertEquals(setOf(ModelAction.Cancel), enqueued.actions)
+
+        // Retrying under the same condition: the row refuses to say "Trying again".
+        val retrying =
+            row(
+                work = SearchWorkState(SearchWorkPhase.Retrying, attempt = 2),
+                freeBytes = free,
+                spaceNeededBytes = needed,
+            )
+        assertEquals(ModelState.WaitingSpace, retrying.state)
+
+        // A terminal record from the pre-fix builds that failed only for space is the same
+        // condition once the monitor measures it.
+        val terminal =
+            row(
+                work =
+                    SearchWorkState(
+                        SearchWorkPhase.Failed,
+                        failure = "Needs ~465 MB free · 120 MB available.",
+                    ),
+                freeBytes = free,
+                spaceNeededBytes = needed,
+            )
+        assertEquals(ModelState.WaitingSpace, terminal.state)
+    }
+
+    @Test
+    fun aConditionThatHasClearedShowsTheWorkRecordOwnWordsAgain() {
+        val needed = 1_000L + 67_108_864L
+        // Room to spare: the record's own state speaks; no stale space claim survives.
+        assertEquals(
+            ModelState.Queued,
+            row(
+                    work = SearchWorkState(SearchWorkPhase.Enqueued),
+                    freeBytes = 10_000_000_000L,
+                    spaceNeededBytes = needed,
+                )
+                .state,
+        )
+        assertEquals(
+            ModelState.Retrying,
+            row(
+                    work = SearchWorkState(SearchWorkPhase.Retrying, attempt = 2),
+                    freeBytes = 10_000_000_000L,
+                    spaceNeededBytes = needed,
+                )
+                .state,
+        )
+        // Not measured yet: fall back to the work record, never guess a number.
+        assertEquals(
+            ModelState.Retrying,
+            row(work = SearchWorkState(SearchWorkPhase.Retrying, attempt = 2)).state,
+        )
+    }
+
+    @Test
+    fun waitingForSpaceIsCancellableLikeEveryArmedState() {
+        assertEquals(setOf(ModelAction.Cancel), modelActions(ModelState.WaitingSpace))
     }
 
     @Test

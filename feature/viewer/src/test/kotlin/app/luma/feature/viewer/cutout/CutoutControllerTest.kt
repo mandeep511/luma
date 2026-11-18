@@ -248,6 +248,24 @@ class CutoutControllerTest {
     }
 
     @Test
+    fun aMissingModelIsTheNamedFailureBeforeAnyRuntimeRoundtrip() = runTest {
+        // The ormbg incident: with the pack absent, the gesture must say *that* — before a slow
+        // runtime can mislabel it as contention or a cancelled job.
+        val gateway = FakeGateway()
+        val item = SampleMedia.photo(1)
+        gateway.availability = CutoutAvailability.ModelMissing
+        val controller = CutoutController(gateway, backgroundScope)
+
+        controller.request(item, NormPoint(0.5f, 0.5f))
+        runCurrent()
+
+        assertEquals(CutoutPhase.Failed, controller.state.value.phase)
+        assertEquals(SubjectCutoutFailure.ModelMissing, controller.state.value.failure)
+        assertEquals("nothing was inferred", 0, gateway.pointCalls)
+        assertTrue(controller.state.value.cutout == null)
+    }
+
+    @Test
     fun releasingBeforeTheRevealCommitsDropsTheRequest() = runTest {
         val gateway = FakeGateway()
         val item = SampleMedia.photo(1)

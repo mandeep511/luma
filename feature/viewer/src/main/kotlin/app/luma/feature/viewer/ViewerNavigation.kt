@@ -91,6 +91,8 @@ fun ViewerScreen(
     onCurrentChanged: (MediaId) -> Unit = {},
     onCloseStarted: (moveGrid: Boolean) -> Unit = {},
     onOpenAiSetup: () -> Unit = {},
+    /** Cutouts failed because their pack never arrived: open Settings › Models over the photo. */
+    onOpenModels: () -> Unit = {},
     viewModel: ViewerViewModel = metroViewModel(),
     origin: ViewerOrigin = ViewerOrigin.All(),
     /** Opened from the grid's expand affordance: show the Select / Deselect control. */
@@ -219,6 +221,7 @@ fun ViewerScreen(
                     onBack = onBack,
                     onCloseStarted = onCloseStarted,
                     onOpenAiSetup = onOpenAiSetup,
+                    onOpenModels = onOpenModels,
                     modifier = modifier,
                     returnTarget = returnTarget,
                     startWithDetails = openDetails,

@@ -32,7 +32,9 @@ class WorkManagerSearchDownloadTest {
                 request.workSpec.workerClassName,
             )
             assertEquals(network, request.workSpec.constraints.requiredNetworkType)
-            assertTrue(request.workSpec.constraints.requiresStorageNotLow())
+            // The OS "storage low" flag parked the 16 Nov downloads in a queue that could not
+            // name its condition; the pre-flight's own numbers are the storage gate now.
+            assertFalse(request.workSpec.constraints.requiresStorageNotLow())
             assertFalse(request.workSpec.constraints.requiresCharging())
         }
     }
@@ -53,7 +55,9 @@ class WorkManagerSearchDownloadTest {
                             override fun startWork() = SettableFuture.create<Result>()
                         }
                 }
-            WorkManager.initialize(
+            // Re-initializable per test: a plain initialize would leak the singleton across
+            // Robolectric classes in the same sandbox.
+            androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(
                 context,
                 Configuration.Builder().setWorkerFactory(factory).build(),
             )
