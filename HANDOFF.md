@@ -237,7 +237,10 @@ Worktrees for the active and reserved branches are checked out under
 
 ## Device automation
 
-Use the **debug-only** receiver (`app/src/debug/…/DebugIndexReceiver.kt`) instead of coordinate taps:
+Use the **debug-only** receiver (`app/src/debug/…/DebugIndexReceiver.kt`) instead of coordinate taps.
+The app's own sandboxed state is the only device state ours to change — never `settings put` in any
+namespace, never DND/zen, never a system toggle; the phone's behavior outside this app is the owner's
+(incident record: AGENTS.md, 18 November 2026). The receiver commands:
 
 ```powershell
 adb -s <serial> shell am broadcast -a app.luma.debug.FINISH_NOW -p app.luma.gallery.debug
@@ -269,6 +272,12 @@ coordinate taps are unreliable; reset to a known screen or use the debug hook.
 ## Rules that matter here
 
 - One Gradle invocation at a time on this low-memory host; serialize APK work too.
+- **Never modify device-global state.** The phone is the owner's daily device, not a test bench: no
+  `settings put` in any namespace, no DND/zen, no notification or system toggles — reading
+  (`settings get`, `dumpsys`, `pm path`) is fine, and a genuinely required device-level change is
+  proposed to the owner first. Incident: 18 November 2026, `heads_up_notifications_enabled=0`
+  (a key reachable essentially only via adb) silently buried every heads-up notification on the
+  phone for days; restored to `1`. Full record in AGENTS.md.
 - Preserve other agents'/the user's uncommitted work; do not reset, clean or bulk-stage.
 - A screen, a passing unit test or a downloaded file is not a working feature. Declared, downloaded,
   verified, loaded, indexed and useful are separate states.
