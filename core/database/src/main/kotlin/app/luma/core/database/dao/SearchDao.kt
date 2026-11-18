@@ -155,6 +155,21 @@ interface SearchDao {
     fun observeTextCount(): Flow<Int>
 
     /**
+     * Photos with at least one current face row: the People coverage card's evidence. The faces
+     * table is purged by "Delete face data", so this count drops to zero with the data, unlike the
+     * ML ledger's `done` rows, which record scheduling history and never decrement (W5). Lives here
+     * rather than in PeopleDao so the coverage repository reads its whole story from one DAO.
+     */
+    @Query(
+        """
+        SELECT COUNT(DISTINCT f.media_id) FROM faces f
+        JOIN media m ON m.id = f.media_id
+        WHERE m.accessible = 1 AND m.hidden = 0
+        """
+    )
+    fun observeFacePhotoCount(): Flow<Int>
+
+    /**
      * Text rows whose media is gone or has a newer revision. Their FTS copy is cleared by the
      * bridge in the same transaction, so a changed file never keeps searchable text from its old
      * contents.

@@ -90,10 +90,7 @@ internal fun FiltersSheet(controller: SearchController) {
         // The footer is outside the scroll and the scroll is capped by the sheet's height, so Reset
         // and Done are reachable on open even when every section is present (emulator 12 Nov 2026).
         Column(
-            Modifier.fillMaxWidth()
-                .imePadding()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
+            Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)
         ) {
             Column(
                 Modifier.weight(1f, fill = false)
@@ -143,7 +140,9 @@ internal fun FiltersSheet(controller: SearchController) {
                                     }
                                 ),
                             selected = scope.time == range,
-                            onSelectedChange = { on -> controller.setTime(if (on) range else null) },
+                            onSelectedChange = { on ->
+                                controller.setTime(if (on) range else null)
+                            },
                             icon = LumaIcons.Calendar,
                         )
                     }
@@ -213,7 +212,6 @@ internal fun FiltersSheet(controller: SearchController) {
                     supporting = stringResource(R.string.search_ai_estimates_supporting),
                     enabled = scope.ai == AiFilter.AnyAi,
                 )
-
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth()) {
@@ -286,9 +284,7 @@ internal fun CoverageSheet(
                 derivedStateOf { coverageRows(controller.coverage) }
             }
         Column(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             for (row in rows) {
@@ -345,8 +341,8 @@ private fun CoverageSpace.titleRes(): Int =
 private fun CoverageSpace.countRes(): Int =
     when (coverageMeasure(this)) {
         CoverageMeasure.PhotosSearchable -> R.string.search_coverage_count
-        CoverageMeasure.PhotosCheckedForText -> R.string.search_coverage_count_text
-        CoverageMeasure.PhotosCheckedForFaces -> R.string.search_coverage_count_people
+        CoverageMeasure.PhotosWithText -> R.string.search_coverage_count_text
+        CoverageMeasure.PhotosWithFaces -> R.string.search_coverage_count_people
     }
 
 private fun CoverageSpace.waitingRes(): Int =
@@ -423,8 +419,7 @@ private fun coverageStatus(row: CoverageRow): String =
             )
         CoverageCopy.Partial -> stringResource(row.space.partialRes())
         CoverageCopy.Complete -> stringResource(row.space.completeRes())
-        CoverageCopy.Failed ->
-            stringResource(row.space.failedRes(), formatCount(row.failed))
+        CoverageCopy.Failed -> stringResource(row.space.failedRes(), formatCount(row.failed))
         CoverageCopy.Resolved ->
             stringResource(
                 when (row.space) {
@@ -433,9 +428,12 @@ private fun coverageStatus(row: CoverageRow): String =
                     CoverageSpace.People -> R.string.search_coverage_resolved_people
                 }
             )
+        // Only People can land here (see coverageCopy): zero face rows, scan settled.
+        CoverageCopy.ResolvedNone -> stringResource(R.string.search_coverage_resolved_people_none)
     }
 
-/** Small live counts in status copy use a grouped integer; a plain number for the test-size case. */
+/**
+ * Small live counts in status copy use a grouped integer; a plain number for the test-size case.
+ */
 private fun formatCount(n: Int): String =
     if (n < 1_000) n.toString() else String.format(java.util.Locale.getDefault(), "%,d", n)
-

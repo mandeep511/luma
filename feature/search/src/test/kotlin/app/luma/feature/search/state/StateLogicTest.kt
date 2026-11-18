@@ -525,10 +525,67 @@ class CoverageRowTest {
 
     @Test
     fun eachRowNamesTheMeasureItCounts() {
-        // Only Visual may be called searchable/understood; People is a face scan.
+        // Only Visual may be called searchable/understood; the Text and People rows name the
+        // committed evidence they count, never a scan history that can outlive the data.
         assertEquals(CoverageMeasure.PhotosSearchable, coverageMeasure(CoverageSpace.Visual))
-        assertEquals(CoverageMeasure.PhotosCheckedForText, coverageMeasure(CoverageSpace.Text))
-        assertEquals(CoverageMeasure.PhotosCheckedForFaces, coverageMeasure(CoverageSpace.People))
+        assertEquals(CoverageMeasure.PhotosWithText, coverageMeasure(CoverageSpace.Text))
+        assertEquals(CoverageMeasure.PhotosWithFaces, coverageMeasure(CoverageSpace.People))
+    }
+
+    @Test
+    fun zeroFaceEvidenceNeverClaimsPerPhotoKnowledge() {
+        // The owner's re-consent sequence: a settled scan over a faces table emptied by
+        // "Delete face data". "The rest have no faces" would claim knowledge about photos whose
+        // evidence was deleted; the copy may only say what is on the phone.
+        val row =
+            coverageRow(
+                CoverageSpace.People,
+                SearchSpaceCoverage(
+                    space = IndexSpace.Faces,
+                    total = 100,
+                    indexed = 0,
+                    skipped = 100,
+                    model = SearchModelState.OnDisk,
+                    consented = true,
+                ),
+            )
+        assertEquals(CoverageRowState.Resolved(0), row.state)
+        assertEquals(CoverageCopy.ResolvedNone, coverageCopy(row))
+
+        // One surviving face row is enough to speak about "the rest" again.
+        val partial =
+            coverageRow(
+                CoverageSpace.People,
+                SearchSpaceCoverage(
+                    space = IndexSpace.Faces,
+                    total = 100,
+                    indexed = 12,
+                    skipped = 88,
+                    model = SearchModelState.OnDisk,
+                    consented = true,
+                ),
+            )
+        assertEquals(CoverageCopy.Resolved, coverageCopy(partial))
+    }
+
+    @Test
+    fun consentOffKeepsTheLiveCountLineHonest() {
+        // After "Delete face data" consent is declined and the faces table is empty: the row's
+        // state says off, and its count reads the live catalog (zero), never the ledger's `done`.
+        val row =
+            coverageRow(
+                CoverageSpace.People,
+                SearchSpaceCoverage(
+                    space = IndexSpace.Faces,
+                    total = 100,
+                    indexed = 0,
+                    skipped = 100,
+                    consented = false,
+                ),
+            )
+        assertEquals(CoverageRowState.ConsentOff, row.state)
+        assertEquals(CoverageCopy.PeopleConsentOff, coverageCopy(row))
+        assertEquals(0, row.indexed)
     }
 }
 

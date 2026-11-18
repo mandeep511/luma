@@ -39,7 +39,8 @@ internal sealed interface CoverageLine {
         fun of(coverage: SearchCoverage, unavailable: SearchUnavailable?): CoverageLine {
             val visual = coverage.space(IndexSpace.Visual)
             // Contention is not a state of the corpus. A query that shared the encoder with an
-            // indexing batch still ranked every photo that is embedded, so the line reports how much
+            // indexing batch still ranked every photo that is embedded, so the line reports how
+            // much
             // was searched instead of a wall ("Visual search is busy. Showing exact matches now").
             // Only a genuine unavailable state keeps its own language.
             val reason =
@@ -106,28 +107,31 @@ internal enum class CoverageSpace {
 }
 
 /**
- * What each Coverage row actually counts, in the row's own words. People counts photos scanned for
- * faces and Text counts photos checked for text; neither is "photos understood". Only Visual
- * commits a searchable image vector, so only its number may be called photos understood/searchable.
+ * What each Coverage row actually counts, in the row's own words. People counts photos with
+ * committed face rows and Text counts photos with committed text rows - both are current evidence,
+ * so a deletion is visible immediately and neither is ever phrased as scanning history ("checked"),
+ * which the ML ledger would let survive a deletion. Only Visual commits a searchable image vector,
+ * so only its number may be called photos understood/searchable.
  */
 @Immutable
 internal enum class CoverageMeasure {
     PhotosSearchable,
-    PhotosCheckedForText,
-    PhotosCheckedForFaces,
+    PhotosWithText,
+    PhotosWithFaces,
 }
 
 internal fun coverageMeasure(space: CoverageSpace): CoverageMeasure =
     when (space) {
         CoverageSpace.Visual -> CoverageMeasure.PhotosSearchable
-        CoverageSpace.Text -> CoverageMeasure.PhotosCheckedForText
-        CoverageSpace.People -> CoverageMeasure.PhotosCheckedForFaces
+        CoverageSpace.Text -> CoverageMeasure.PhotosWithText
+        CoverageSpace.People -> CoverageMeasure.PhotosWithFaces
     }
 
 /**
  * Honest per-space state. [Queued] and [Indexing] carry real durable queue depth; [Complete] means
  * every visible photo has a committed result; [Resolved] means the rest needed no result (for
- * example photos with no text) - it is never phrased as "understood".
+ * example photos with no text) - it is never phrased as "understood". [indexed] is live catalog
+ * evidence: it falls when derived data is deleted, which is exactly what the user did.
  */
 @Immutable
 internal sealed interface CoverageRowState {
@@ -254,6 +258,12 @@ internal enum class CoverageCopy {
     Complete,
     Failed,
     Resolved,
+    /**
+     * The scan settled and not one row of evidence exists. "The rest have no faces" would claim
+     * per-photo knowledge the catalog no longer holds after "Delete face data"; this states only
+     * what is on the phone.
+     */
+    ResolvedNone,
 }
 
 internal fun coverageCopy(row: CoverageRow): CoverageCopy =
@@ -270,5 +280,7 @@ internal fun coverageCopy(row: CoverageRow): CoverageCopy =
         is CoverageRowState.Partial -> CoverageCopy.Partial
         is CoverageRowState.Complete -> CoverageCopy.Complete
         is CoverageRowState.Failed -> CoverageCopy.Failed
-        is CoverageRowState.Resolved -> CoverageCopy.Resolved
+        is CoverageRowState.Resolved ->
+            if (row.space == CoverageSpace.People && row.indexed == 0) CoverageCopy.ResolvedNone
+            else CoverageCopy.Resolved
     }
