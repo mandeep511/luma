@@ -20,10 +20,10 @@ import app.luma.core.ml.api.UiSignal
 import app.luma.core.ml.service.MlHost
 import app.luma.core.ml.wire.Wire
 import app.luma.core.model.AnalysisCursor
-import app.luma.core.model.IndexSpace
-import app.luma.core.model.OcrPage
-import app.luma.core.model.ObjectPage
 import app.luma.core.model.FacePage
+import app.luma.core.model.IndexSpace
+import app.luma.core.model.ObjectPage
+import app.luma.core.model.OcrPage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
@@ -112,8 +112,12 @@ class LocalMlConnection(private val host: MlHost, private val resolver: AssetRef
 
     override fun coverage(space: IndexSpace): StateFlow<Coverage> = rt.coverage(space)
 
-    override suspend fun imageVectorPage(after: app.luma.core.ml.api.ImageVectorCursor): app.luma.core.ml.api.ImageVectorPage? =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { host.imageVectorPage(after) }
+    override suspend fun imageVectorPage(
+        after: app.luma.core.ml.api.ImageVectorCursor
+    ): app.luma.core.ml.api.ImageVectorPage? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            host.imageVectorPage(after)
+        }
 
     override suspend fun ocrPage(after: AnalysisCursor): OcrPage? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { host.ocrPage(after) }
@@ -140,6 +144,11 @@ class LocalMlConnection(private val host: MlHost, private val resolver: AssetRef
         host.ready.await()
         rt.setIndexPolicy(policy)
     }
+
+    override suspend fun reconcileFaceEvidence(catalogFaceEvidenceEmpty: Boolean): Boolean =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            host.reconcileFaceEvidence(catalogFaceEvidenceEmpty)
+        }
 
     override suspend fun openBulkWindow(context: BulkContext): Long = rt.openBulkWindow(context)
 

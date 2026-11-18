@@ -133,6 +133,15 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             }
         }
         graph.thisIsMeSync.start()
+        // A face purge recorded before this build left the runtime claiming face results the
+        // catalog no longer holds; nothing the owner taps can restart that state. Settle it once
+        // per process start, before any collection replays it back.
+        onboardingScope.launch(Dispatchers.IO) {
+            runCatching {
+                (graph.peopleRepository as? app.luma.core.data.people.CatalogPeopleRepository)
+                    ?.reconcilePurgedFaceEvidence()
+            }
+        }
         // A process death inside Locked leaves no session, and a move interrupted at any step is
         // resolved before the grid can render: the photo is in exactly one place afterwards.
         onboardingScope.launch {

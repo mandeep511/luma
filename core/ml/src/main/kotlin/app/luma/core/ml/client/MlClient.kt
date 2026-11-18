@@ -32,10 +32,10 @@ import app.luma.core.ml.ipc.SharedPayload
 import app.luma.core.ml.service.MlService
 import app.luma.core.ml.wire.Wire
 import app.luma.core.model.AnalysisCursor
-import app.luma.core.model.IndexSpace
-import app.luma.core.model.OcrPage
-import app.luma.core.model.ObjectPage
 import app.luma.core.model.FacePage
+import app.luma.core.model.IndexSpace
+import app.luma.core.model.ObjectPage
+import app.luma.core.model.OcrPage
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -387,7 +387,9 @@ class MlClient(
     override fun coverage(space: IndexSpace): StateFlow<Coverage> =
         coverageFlows.getValue(space).asStateFlow()
 
-    override suspend fun imageVectorPage(after: app.luma.core.ml.api.ImageVectorCursor): app.luma.core.ml.api.ImageVectorPage? =
+    override suspend fun imageVectorPage(
+        after: app.luma.core.ml.api.ImageVectorCursor
+    ): app.luma.core.ml.api.ImageVectorPage? =
         call(null) { service ->
             service.imageVectorPage(after.sequence, after.asset)?.let { bytes ->
                 Wire.decodeImageVectorPage(java.nio.ByteBuffer.wrap(bytes))
@@ -481,6 +483,9 @@ class MlClient(
         this.policy = policy
         call(Unit) { it.setIndexPolicy(Wire.encodePolicy(policy)) }
     }
+
+    override suspend fun reconcileFaceEvidence(catalogFaceEvidenceEmpty: Boolean): Boolean =
+        call(false) { it.reconcileFaceEvidence(catalogFaceEvidenceEmpty) }
 
     override suspend fun openBulkWindow(context: BulkContext): Long {
         val clientToken = seq.incrementAndGet()

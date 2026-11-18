@@ -110,12 +110,13 @@ public class VectorIndex(
      * [flush]) and, for indexes written before that file existed, infers the last written row from
      * the segment id slots. The row count is `max(committedRows, durable)`.
      *
-     * Why the hint cannot be trusted alone: the ledger's `maxPayloadRef` is global across node keys,
-     * so a space migration that re-keys the ledger (or purges the old key's rows) reports 0 while
-     * the index still holds a complete, space-tagged corpus. Truncating to that hint is exactly how
-     * an aborted migration zeroed the active index on device. Rows past the last flush are still an
-     * orphan WAL tail and are dropped. Serving a row the ledger later failed to commit is harmless:
-     * delivery joins the committed ledger rows, so an uncommitted vector is never published.
+     * Why the hint cannot be trusted alone: the ledger's `maxPayloadRef` is global across node
+     * keys, so a space migration that re-keys the ledger (or purges the old key's rows) reports 0
+     * while the index still holds a complete, space-tagged corpus. Truncating to that hint is
+     * exactly how an aborted migration zeroed the active index on device. Rows past the last flush
+     * are still an orphan WAL tail and are dropped. Serving a row the ledger later failed to commit
+     * is harmless: delivery joins the committed ledger rows, so an uncommitted vector is never
+     * published.
      */
     public fun recover(committedRows: Int) {
         synchronized(lock) {
@@ -178,7 +179,9 @@ public class VectorIndex(
      * segments, so a restart compares the *durable* identity, not a memory copy.
      */
     public fun space(): VectorSpace? {
-        declaredSpace?.let { return it }
+        declaredSpace?.let {
+            return it
+        }
         if (!spaceFile.exists()) return null
         val marker = runCatching { spaceFile.readText() }.getOrNull()?.trim().orEmpty()
         if (marker.isEmpty()) return null
@@ -308,6 +311,20 @@ public class VectorIndex(
             hidden.removeAll(assetIds.toSet())
             persistDead()
             writeIds(File(dir, HIDDEN), hidden)
+        }
+    }
+
+    /**
+     * Tombstones every live row (persisted): a purge that deleted the evidence these vectors were
+     * derived from. Rows already dead stay dead; rows appended after this call are untouched — they
+     * are new evidence, not the purged generation.
+     */
+    public fun forgetAll() {
+        synchronized(lock) {
+            if (count == 0) return
+            val rows = IntArray(count) { it }
+            markDead(rows)
+            persistDead()
         }
     }
 
@@ -546,8 +563,11 @@ public class VectorIndex(
     }
 
     /** Durable row count written by [flush], or null before this build ever flushed here. */
-    private fun readRows(): Int? =
-        runCatching { File(dir, ROWS).readText().trim().toInt() }.getOrNull()?.coerceAtLeast(0)
+    private fun readRows(): Int? = runCatching {
+        File(dir, ROWS).readText().trim().toInt()
+    }
+        .getOrNull()
+        ?.coerceAtLeast(0)
 
     private fun writeRows(rows: Int) {
         val f = File(dir, ROWS)
@@ -562,9 +582,9 @@ public class VectorIndex(
     }
 
     /**
-     * Last written row + 1 inferred from the segment id slots (asset ids are positive; a preallocated
-     * slot reads 0). This is the watermark for indexes written before [ROWS] existed, so a legacy
-     * corpus is not destroyed by a ledger that has since forgotten it.
+     * Last written row + 1 inferred from the segment id slots (asset ids are positive; a
+     * preallocated slot reads 0). This is the watermark for indexes written before [ROWS] existed,
+     * so a legacy corpus is not destroyed by a ledger that has since forgotten it.
      */
     private fun inferDurableRows(): Int {
         var last = 0
@@ -579,9 +599,7 @@ public class VectorIndex(
                         raf.seek(r * 8L)
                         raf.readFully(buf)
                         if (
-                            java.nio.ByteBuffer.wrap(buf)
-                                .order(ByteOrder.LITTLE_ENDIAN)
-                                .long > 0L
+                            java.nio.ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN).long > 0L
                         ) {
                             last = maxOf(last, s * segmentRows + r + 1)
                             break
@@ -752,4 +770,3 @@ internal class MinHeap(private val capacity: Int) {
 
     fun scoreOfSorted(i: Int): Float = sortedScores[i]
 }
-

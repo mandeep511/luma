@@ -334,8 +334,11 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
     }
 
     /** Debug recovery only: one page of `Queued` `embed.image` rows at [nodeKey], one per fp. */
-    suspend fun queuedImageRows(nodeKey: String, afterFp: String, limit: Int): List<QueuedImageRow> =
-        dao.queuedImageRows(nodeKey, afterFp, limit)
+    suspend fun queuedImageRows(
+        nodeKey: String,
+        afterFp: String,
+        limit: Int,
+    ): List<QueuedImageRow> = dao.queuedImageRows(nodeKey, afterFp, limit)
 
     /** Debug recovery only: queued `embed.image` rows at the current DAG key. */
     suspend fun queuedImageCount(nodeKey: String): Int =
@@ -343,18 +346,18 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
 
     /**
      * Debug recovery only: `embed.image` claims that are genuinely in flight — `Running` with an
-     * unexpired lease. A `Running` row whose lease has expired is reclaimable work (the claim
-     * query takes it back), not a live writer, so a quiesce guard must not count it.
+     * unexpired lease. A `Running` row whose lease has expired is reclaimable work (the claim query
+     * takes it back), not a live writer, so a quiesce guard must not count it.
      */
     suspend fun runningImageCount(): Int =
         dao.runningWithLiveLease(AnalysisDag.EMBED_IMAGE, wall.millis())
 
     /**
-     * Process-start recovery: every `Running` row returns to `Queued`. One writer process owns
-     * this database, so at host start no claim can be live; rows still `Running` belong to the
-     * process that died mid-batch. Without this pass a killed runner's claims read as in flight
-     * forever: nothing releases them on boot, and a healthy drain re-claims them mid-window only
-     * to mark them `Running` again with a fresh lease — a quiesce could never reach zero.
+     * Process-start recovery: every `Running` row returns to `Queued`. One writer process owns this
+     * database, so at host start no claim can be live; rows still `Running` belong to the process
+     * that died mid-batch. Without this pass a killed runner's claims read as in flight forever:
+     * nothing releases them on boot, and a healthy drain re-claims them mid-window only to mark
+     * them `Running` again with a fresh lease — a quiesce could never reach zero.
      *
      * Attempts are not burned, identical to the expired-lease reclaim path.
      *
@@ -364,8 +367,8 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
 
     /**
      * Debug recovery only: expired `Running` claims of [node] return to `Queued` before the
-     * certification scans, so rows a dead process left behind are settled in the same run. A
-     * live lease is left to its owner.
+     * certification scans, so rows a dead process left behind are settled in the same run. A live
+     * lease is left to its owner.
      *
      * @return rows returned to `Queued`.
      */
@@ -374,8 +377,8 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
 
     /**
      * Debug recovery only: marks queued `embed.image` rows Done with results already durable in the
-     * active index. One write transaction per page; the `state = 0` and key guards make a concurrent
-     * claim/failure or a stale-key row a skip. Never touches the vector store.
+     * active index. One write transaction per page; the `state = 0` and key guards make a
+     * concurrent claim/failure or a stale-key row a skip. Never touches the vector store.
      *
      * @return how many rows this call transitioned.
      */
@@ -408,12 +411,12 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
      * stale root are deliberately left alone in this pass. Dependents with one input are otherwise
      * keyed from the completed upstream digest, the same shape the shipped DAG uses.
      *
-     * [hasResult] is the same result-aware seam as [WorkLedger.reseedRoots], for roots only: a stale
-     * root whose output is still present for this asset in the space being written is **adopted**
-     * (moved to the new key, kept `Done`) instead of re-queued. That is what makes a producer-version
-     * bump cheap for `embed.image`: its vector belongs to a [app.luma.core.ml.space.VectorSpace], not
-     * to the model-version string, so a key move must not re-embed it. Dependents keep the
-     * key-is-the-result rule and are always re-queued when stale.
+     * [hasResult] is the same result-aware seam as [WorkLedger.reseedRoots], for roots only: a
+     * stale root whose output is still present for this asset in the space being written is
+     * **adopted** (moved to the new key, kept `Done`) instead of re-queued. That is what makes a
+     * producer-version bump cheap for `embed.image`: its vector belongs to a
+     * [app.luma.core.ml.space.VectorSpace], not to the model-version string, so a key move must not
+     * re-embed it. Dependents keep the key-is-the-result rule and are always re-queued when stale.
      *
      * Idempotent: a row already on the current key is left untouched. Bounded per page and run on
      * the runtime's IO/control path, never in a UI transaction.
@@ -503,12 +506,21 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         return requeued
     }
 
-    /** Debug qualification: front of the queue for a bounded asset subset. See [LedgerDao.prioritize]. */
+    /**
+     * Debug qualification: front of the queue for a bounded asset subset. See
+     * [LedgerDao.prioritize].
+     */
     suspend fun prioritize(assetIds: List<Long>): Int {
         if (assetIds.isEmpty()) return 0
         dao.prioritize(assetIds, PRIORITY_RANK)
         return assetIds.size
     }
+
+    /** Purge recovery; see [WorkLedger.requeueDone]. Same-key `Done` rows back to `Queued`. */
+    override suspend fun requeueDone(node: String): Int = dao.requeueDone(node, wall.millis())
+
+    /** Purge recovery; see [WorkLedger.deleteNodeRows]. */
+    override suspend fun deleteNodeRows(node: String): Int = dao.deleteNodeRows(node)
 
     /** Fallback ref lookup for the `:ml` process (requests normally carry refs). */
     suspend fun ref(asset: AssetId): AssetRef? = dao.asset(asset.value)?.toRef()

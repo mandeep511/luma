@@ -85,24 +85,29 @@ class MlBinder private constructor(private val host: MlHost) : IMlService.Stub()
 
     override fun imageVectorPage(afterSeq: Long, afterAsset: Long): ByteArray? =
         runBlocking(Dispatchers.IO) {
-            host.imageVectorPage(app.luma.core.ml.api.ImageVectorCursor(afterSeq, afterAsset))?.let(Wire::encodeImageVectorPage)
+            host
+                .imageVectorPage(app.luma.core.ml.api.ImageVectorCursor(afterSeq, afterAsset))
+                ?.let(Wire::encodeImageVectorPage)
         }
 
     override fun ocrPage(afterSeq: Long, afterAsset: Long): ByteArray? =
         runBlocking(Dispatchers.IO) {
-            host.ocrPage(app.luma.core.model.AnalysisCursor(afterSeq, afterAsset))
+            host
+                .ocrPage(app.luma.core.model.AnalysisCursor(afterSeq, afterAsset))
                 ?.let(Wire::encodeOcrPage)
         }
 
     override fun objectPage(afterSeq: Long, afterAsset: Long): ByteArray? =
         runBlocking(Dispatchers.IO) {
-            host.objectPage(app.luma.core.model.AnalysisCursor(afterSeq, afterAsset))
+            host
+                .objectPage(app.luma.core.model.AnalysisCursor(afterSeq, afterAsset))
                 ?.let(Wire::encodeObjectPage)
         }
 
     override fun facePage(afterSeq: Long, afterAsset: Long): ByteArray? =
         runBlocking(Dispatchers.IO) {
-            host.facePage(app.luma.core.model.AnalysisCursor(afterSeq, afterAsset))
+            host
+                .facePage(app.luma.core.model.AnalysisCursor(afterSeq, afterAsset))
                 ?.let(Wire::encodeFacePage)
         }
 
@@ -227,6 +232,11 @@ class MlBinder private constructor(private val host: MlHost) : IMlService.Stub()
     override fun closeBulkWindow(token: Long) {
         runBlocking { host.runtime.closeBulkWindow(token) }
     }
+
+    override fun reconcileFaceEvidence(catalogFaceEvidenceEmpty: Boolean): Boolean =
+        runBlocking(Dispatchers.IO) {
+            host.reconcileFaceEvidence(catalogFaceEvidenceEmpty)
+        }
 
     override fun refreshModels() {
         host.refreshModels()

@@ -221,17 +221,65 @@ class CatalogPeopleRepository(
                     app.luma.core.preferences.SettingKeys.AiFaces,
                     consent == FaceGroupingConsent.Granted,
                 )
+                var purged = false
                 db.withWriteTransaction {
                     kv.putKv(KvEntity(PeopleConsent.KEY, consent.name))
-                    if (consent != FaceGroupingConsent.Granted && purge) {
+                    // The purge is honest only if it also withdraws the runtime's evidence:
+                    // keeping `Done` ledger rows here is what made a re-consent adopt the purged
+                    // generation instead of re-detecting. `purge` alone decides (not the consent
+                    // value), so a future delete-and-reprocess affordance works the same way.
+                    if (purge) {
                         dao.purgeConstraints()
                         dao.purgeClusters()
                         dao.purgeFaces()
                         dao.purgePersons()
+                        purged = true
                     }
                 }
+                // Outside the catalog transaction: the runtime forget is a binder call, and the
+                // catalog purge is already durable — a missed runtime (dead `:ml`) heals at the
+                // next consent change or collection start through the same reconcile.
+                if (purged || consent == FaceGroupingConsent.Granted) reconcilePurgedFaceEvidence()
             }
         }
+
+    /**
+     * Reconciles the runtime's face evidence against this catalog's: with every face table empty (a
+     * purge's signature) and the ledger still claiming face results, the runtime forgets them so a
+     * window re-detects. Runs at the consent change, at the face collection start and at app start
+     * — never per poll, because a healthy first drain also passes through a moment where committed
+     * rows exist and delivery has not landed them yet.
+     *
+     * @return true when stale face results were forgotten.
+     */
+    suspend fun reconcilePurgedFaceEvidence(): Boolean =
+        withContext(io) {
+            val empty = faceEvidenceEmpty()
+            try {
+                ml.reconcileFaceEvidence(empty).also { acted ->
+                    if (acted)
+                        android.util.Log.i(
+                            "LumaPeople",
+                            "face purge reconciled: runtime evidence forgotten",
+                        )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                // The catalog purge is already durable; the next consent change or collection start
+                // retries this. A purge that silently kept its promise half-done is the bug being
+                // fixed here, so the miss is named, not swallowed.
+                android.util.Log.w("LumaPeople", "face purge reconcile missed; will retry", t)
+                false
+            }
+        }
+
+    /** True when the catalog holds no face evidence at all — the whole-purge signature. */
+    private suspend fun faceEvidenceEmpty(): Boolean =
+        dao.faceCount() == 0L &&
+            dao.personCount() == 0L &&
+            dao.clusterCount() == 0L &&
+            dao.constraintCount() == 0L
 
     override fun observePeople(includeHidden: Boolean): Flow<List<Person>> =
         gated(emptyList<Person>()) {

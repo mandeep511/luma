@@ -316,15 +316,13 @@ interface LedgerDao {
     suspend fun runningWithLiveLease(node: String, now: Long): Int
 
     /** `Queued` rows for one node at the current DAG key. */
-    @Query(
-        "SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state = 0 AND node_key = :key"
-    )
+    @Query("SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state = 0 AND node_key = :key")
     suspend fun queuedRowsAt(node: String, key: String): Int
 
     /**
      * Debug recovery only: turns a `Queued` `embed.image` row into the committed result its durable
-     * vector already represents. The `state = 0` and key guards make a concurrent claim/failure or a
-     * stale-key row a no-op.
+     * vector already represents. The `state = 0` and key guards make a concurrent claim/failure or
+     * a stale-key row a no-op.
      *
      * @return 1 when this call certified the row, 0 when it was no longer queued at this key.
      */
@@ -479,15 +477,13 @@ interface LedgerDao {
      * process that died mid-batch. Attempts are not burned — the same outcome as an expired-lease
      * reclaim.
      */
-    @Query(
-        "UPDATE ml_work_item SET state = 0, lease_until = 0, updated_at = :now WHERE state = 1"
-    )
+    @Query("UPDATE ml_work_item SET state = 0, lease_until = 0, updated_at = :now WHERE state = 1")
     suspend fun releaseOrphanedRunning(now: Long): Int
 
     /**
      * Expired `Running` claims of one node return to `Queued`: the same transition the claim
-     * query's [ready] rule performs on re-claim, offered to the recovery path so one run can
-     * settle rows a dead process left behind. Live leases are untouched.
+     * query's [ready] rule performs on re-claim, offered to the recovery path so one run can settle
+     * rows a dead process left behind. Live leases are untouched.
      */
     @Query(
         """
@@ -525,6 +521,23 @@ interface LedgerDao {
         """
     )
     suspend fun countAssetsIn(node: String, states: List<Int>): Int
+
+    /**
+     * Purge recovery: `Done` rows of one node return to `Queued` under their current key, clearing
+     * the evidence they claimed. Same shape as [requeueStale] without the key change.
+     */
+    @Query(
+        """
+        UPDATE ml_work_item SET state = 0, skip_reason = NULL, attempts = 0, crashes = 0,
+            lease_until = 0, payload_ref = NULL, out_digest = NULL, updated_at = :now
+        WHERE node = :node AND state = 2
+        """
+    )
+    suspend fun requeueDone(node: String, now: Long): Int
+
+    /** Purge recovery: every row of one node (a dependent whose key will be re-derived). */
+    @Query("DELETE FROM ml_work_item WHERE node = :node")
+    suspend fun deleteNodeRows(node: String): Int
 
     @Query("SELECT MAX(updated_at) FROM ml_work_item WHERE node = :node AND state = 2")
     suspend fun lastCommittedTime(node: String): Long?
@@ -621,9 +634,9 @@ interface LedgerDao {
 
     /**
      * Debug qualification only: moves the given assets' pending rows to the front of their node
-     * queues. Rank is derived data (`ml_asset.rank` is recomputed by the next library plan), never a
-     * product decision; this exists so a device run can verify a bounded subset without waiting for
-     * a whole-library pass.
+     * queues. Rank is derived data (`ml_asset.rank` is recomputed by the next library plan), never
+     * a product decision; this exists so a device run can verify a bounded subset without waiting
+     * for a whole-library pass.
      */
     @Query(
         """

@@ -49,6 +49,12 @@ interface IMlService {
     long openBulkWindow(int context);
     void closeBulkWindow(long token);
 
+    /**
+     * The catalog's face tables are empty (a purge ran); the runtime forgets its face results when
+     * its ledger still claims them. True when stale evidence was forgotten.
+     */
+    boolean reconcileFaceEvidence(boolean catalogFaceEvidenceEmpty);
+
     /** A model pack was downloaded, verified or deleted: refresh residency disk levels. */
     void refreshModels();
 

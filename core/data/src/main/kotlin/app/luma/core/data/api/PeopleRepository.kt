@@ -31,8 +31,11 @@ interface PeopleRepository {
     val consent: Flow<FaceGroupingConsent>
 
     /**
-     * Grants or withdraws local face grouping. Withdrawing with [purge] deletes face vectors,
-     * clusters and constraints; user-typed names are deleted too only when [purge] is true.
+     * Grants or withdraws local face grouping. [purge] deletes face vectors, clusters and
+     * constraints (user-typed names included) **and** withdraws the ML runtime's durable face
+     * evidence, so a later consent re-detects from scratch instead of adopting or replaying the
+     * purged generation. It applies whichever consent value accompanies it: withdrawal with delete,
+     * or delete-and-reprocess while consent stays granted.
      */
     suspend fun setConsent(consent: FaceGroupingConsent, purge: Boolean = false): Outcome<Unit>
 

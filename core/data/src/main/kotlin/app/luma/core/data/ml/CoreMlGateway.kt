@@ -498,14 +498,14 @@ open class CoreMlGateway(
 
     /**
      * The facts the owner meets as "too warm / not enough battery / the model isn't here", read
-     * before anything is queued. Measured only: a thermal status at/above SEVERE or a battery
-     * below the user's floor refuses — the 10-second forecast is **not** a gate, because a C0
-     * query is served at the same forecast and the scheduler preempts the drain for the cutout
-     * too, so a forecast-only refusal would be a different answer to the same conditions. A
-     * phone with no cutout model on it says *that* instead: both cutout slots registered and
-     * Absent is measured proof the pack never arrived, named before any runtime roundtrip can
-     * mislabel it as contention or a cancelled job. Unknown readings are [Ready]; refusing on a
-     * reading we could not take would be a worse lie than trying.
+     * before anything is queued. Measured only: a thermal status at/above SEVERE or a battery below
+     * the user's floor refuses — the 10-second forecast is **not** a gate, because a C0 query is
+     * served at the same forecast and the scheduler preempts the drain for the cutout too, so a
+     * forecast-only refusal would be a different answer to the same conditions. A phone with no
+     * cutout model on it says *that* instead: both cutout slots registered and Absent is measured
+     * proof the pack never arrived, named before any runtime roundtrip can mislabel it as
+     * contention or a cancelled job. Unknown readings are [Ready]; refusing on a reading we could
+     * not take would be a worse lie than trying.
      */
     override suspend fun cutoutAvailability(): CutoutAvailability =
         withContext(Dispatchers.Default) {
@@ -899,6 +899,9 @@ open class CoreMlGateway(
             }
             .flowOn(kotlinx.coroutines.Dispatchers.IO)
             .buffer(0)
+
+    override suspend fun reconcileFaceEvidence(catalogFaceEvidenceEmpty: Boolean): Boolean =
+        control.reconcileFaceEvidence(catalogFaceEvidenceEmpty)
 
     // Coarse phase changes only; numeric coverage is collected by leaf UI.
     override val runtime: Flow<RuntimeSnapshot> =

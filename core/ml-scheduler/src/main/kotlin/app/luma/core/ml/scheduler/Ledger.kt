@@ -114,10 +114,10 @@ public interface WorkLedger {
     public suspend fun seed(seeds: List<Seed>)
 
     /**
-     * Moves an already-committed result to the key it is being re-seeded under, **without re-running
-     * it**. This is the other half of [reseedRoots]: when a node's output is owned by something
-     * other than its key (the semantic vector belongs to a vector space, not to the model-version
-     * string), a key move must not discard a result that is still valid.
+     * Moves an already-committed result to the key it is being re-seeded under, **without
+     * re-running it**. This is the other half of [reseedRoots]: when a node's output is owned by
+     * something other than its key (the semantic vector belongs to a vector space, not to the
+     * model-version string), a key move must not discard a result that is still valid.
      *
      * Only rows already `Done` are touched; a queued, running, failed or missing row is left for
      * [seed]. The caller is responsible for proving the result is genuinely present in the space or
@@ -138,8 +138,8 @@ public interface WorkLedger {
     public suspend fun skip(fp: ContentFp, node: String, nodeKey: String, reason: String)
 
     /**
-     * Returns skipped rows whose reason is one of [reasons] to Queued, clearing the reason.
-     * Used when the slot a skip was waiting on is now verified on disk. Intentional gate skips
+     * Returns skipped rows whose reason is one of [reasons] to Queued, clearing the reason. Used
+     * when the slot a skip was waiting on is now verified on disk. Intentional gate skips
      * (`not_texty`, `no_faces`, `unreadable`) are never in that set and stay skipped.
      *
      * @return how many rows were re-armed.
@@ -151,6 +151,26 @@ public interface WorkLedger {
 
     /** Gives a claimed item back without counting an attempt (checkpoint, preemption). */
     public suspend fun release(fp: ContentFp, node: String)
+
+    /**
+     * Returns every `Done` row of [node] to `Queued` under its current key, clearing the evidence
+     * it claimed (attempts, crashes, payload ref, output digest). The claim rule treats `Queued` as
+     * work and `Done` as a result; when the consumer of that result no longer holds it (face data
+     * purged from the catalog), the row must return to the state the evidence is in or no window
+     * will ever re-run it — `seed` keeps a same-key `Done` row untouched forever.
+     *
+     * @return rows returned to `Queued`.
+     */
+    public suspend fun requeueDone(node: String): Int
+
+    /**
+     * Deletes every row of [node]. For a dependent whose key is derived from an input digest that
+     * is about to be recomputed: the rows are re-created by the upstream's completion, so deletion
+     * (unlike [requeueDone]) also erases the delivery cursor's page source.
+     *
+     * @return rows deleted.
+     */
+    public suspend fun deleteNodeRows(node: String): Int
 
     public suspend fun get(fp: ContentFp, node: String): WorkItem?
 
@@ -187,8 +207,8 @@ public interface WorkLedger {
      * be reported as present: only a durable result counts.
      *
      * Idempotent — [seed] leaves a row with the same key untouched and [adoptResults] only moves a
-     * `Done` row — so a crash mid-reseed replays harmlessly. Returns the number of root rows
-     * seeded (missing results only).
+     * `Done` row — so a crash mid-reseed replays harmlessly. Returns the number of root rows seeded
+     * (missing results only).
      */
     public suspend fun reseedRoots(
         dag: AnalysisDag,
@@ -422,6 +442,30 @@ public class InMemoryLedger : WorkLedger {
         val cur = items[k] ?: return@withLock
         if (cur.state == WorkState.Running)
             items[k] = cur.copy(state = WorkState.Queued, leaseUntilMillis = 0)
+    }
+
+    override suspend fun requeueDone(node: String): Int = mutex.withLock {
+        var n = 0
+        for ((k, w) in items) {
+            if (w.node != node || w.state != WorkState.Done) continue
+            items[k] =
+                w.copy(
+                    state = WorkState.Queued,
+                    attempts = 0,
+                    crashes = 0,
+                    leaseUntilMillis = 0,
+                    payloadRef = null,
+                    outDigest = null,
+                )
+            n++
+        }
+        n
+    }
+
+    override suspend fun deleteNodeRows(node: String): Int = mutex.withLock {
+        val before = items.size
+        items.keys.removeAll { items[it]?.node == node }
+        before - items.size
     }
 
     override suspend fun get(fp: ContentFp, node: String): WorkItem? = mutex.withLock {

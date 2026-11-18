@@ -11,11 +11,12 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import app.luma.core.ml.api.BulkPhase
 import app.luma.core.ml.api.ResidencyLevel
+import app.luma.core.ml.api.UiSignal
+import app.luma.core.ml.ledger.FaceEvidence
 import app.luma.core.ml.ledger.MlDatabase
 import app.luma.core.ml.ledger.OcrResultStore
 import app.luma.core.ml.ledger.RoomWorkLedger
 import app.luma.core.ml.models.ArcFaceEmbedder
-import app.luma.core.ml.models.OrmbgMatte
 import app.luma.core.ml.models.DeviceProfile
 import app.luma.core.ml.models.EdgeTamSegmenter
 import app.luma.core.ml.models.EmbeddingBackend
@@ -33,6 +34,7 @@ import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.models.ModelSlot
 import app.luma.core.ml.models.OcrAccelerationPolicy
+import app.luma.core.ml.models.OrmbgMatte
 import app.luma.core.ml.models.PpOcrDetectorSlot
 import app.luma.core.ml.models.PpOcrRecognizerSlot
 import app.luma.core.ml.models.QUALIFICATION_MIN_COSINE
@@ -46,9 +48,6 @@ import app.luma.core.ml.models.YuNetFaceDetector
 import app.luma.core.ml.models.embeddingModelIdentity
 import app.luma.core.ml.models.spaceFor
 import app.luma.core.ml.models.spaceVersionToken
-import com.google.ai.edge.litertlm.ActivationDataType
-import com.google.ai.edge.litertlm.ModelInfo
-import com.google.ai.edge.litertlm.Modality
 import app.luma.core.ml.pipeline.AndroidTaskExecutor
 import app.luma.core.ml.pipeline.BlobStore
 import app.luma.core.ml.pipeline.BulkOcrExecutor
@@ -62,7 +61,6 @@ import app.luma.core.ml.pipeline.ImageSource
 import app.luma.core.ml.pipeline.RefCache
 import app.luma.core.ml.pipeline.RfDetrObjectsExecutor
 import app.luma.core.ml.pipeline.SampledFingerprinter
-import app.luma.core.ml.api.UiSignal
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.ContentFp
 import app.luma.core.ml.scheduler.CostModel
@@ -70,8 +68,8 @@ import app.luma.core.ml.scheduler.FingerprintedAsset
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.MemoryBudget
 import app.luma.core.ml.scheduler.MemoryReading
-import app.luma.core.ml.scheduler.ModelId
 import app.luma.core.ml.scheduler.MlRuntime
+import app.luma.core.ml.scheduler.ModelId
 import app.luma.core.ml.scheduler.MonoClock
 import app.luma.core.ml.scheduler.NodeKeys
 import app.luma.core.ml.scheduler.ResidencyManager
@@ -85,6 +83,9 @@ import app.luma.core.ml.space.SpaceGate
 import app.luma.core.ml.space.SpaceState
 import app.luma.core.ml.space.VectorSpaceStore
 import app.luma.core.ml.vector.VectorIndex
+import com.google.ai.edge.litertlm.ActivationDataType
+import com.google.ai.edge.litertlm.Modality
+import com.google.ai.edge.litertlm.ModelInfo
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -119,14 +120,19 @@ class MlHost private constructor(private val context: Context) {
     val faceIndex = VectorIndex(File(dataDir, "vec/face-512"), dims = 512)
     private val blobs = BlobStore(File(dataDir, "ml-blobs"))
     private val ocrResults = OcrResultStore(db)
+    /**
+     * The runtime half of a face-data purge. Constructed beside the stores it settles so there is
+     * exactly one owner of "the runtime no longer holds face evidence".
+     */
+    private val faceEvidence = FaceEvidence(ledger, blobs, faceIndex)
     val refs = RefCache { ledger.ref(it) }
     private val costs = CostModel()
     private val runtimePrefs = SharedPrefsRuntimePrefs(context)
 
     /**
-     * Detector input fitting. The shipped path is [FaceDetectorGeometry.Stretch]; the debug hook can
-     * switch to the letterbox experiment without a rebuild. Read per detection, so an A/B run does
-     * not need a `:ml` restart.
+     * Detector input fitting. The shipped path is [FaceDetectorGeometry.Stretch]; the debug hook
+     * can switch to the letterbox experiment without a rebuild. Read per detection, so an A/B run
+     * does not need a `:ml` restart.
      */
     @Volatile private var faceGeometry: FaceDetectorGeometry = readFaceGeometry(context)
 
@@ -164,21 +170,22 @@ class MlHost private constructor(private val context: Context) {
         )
 
     /**
-     * The persisted vector-space identity. `noBackupFilesDir` is shared by every process of the app,
-     * so the catalog data layer reads this same record as the publication boundary — there is no
-     * second copy of "which space is live" that could disagree.
+     * The persisted vector-space identity. `noBackupFilesDir` is shared by every process of the
+     * app, so the catalog data layer reads this same record as the publication boundary — there is
+     * no second copy of "which space is live" that could disagree.
      */
     private val spaceJournal = FileSpaceJournal.under(dataDir)
 
     /**
      * Adopted once during construction (a ~1 KB atomic write, like the Room open next to it). The
-     * adopted space is the CPU corpus this device already has, so its ~1,051 vectors stay searchable
-     * instead of going dark until the first GPU drain.
+     * adopted space is the CPU corpus this device already has, so its ~1,051 vectors stay
+     * searchable instead of going dark until the first GPU drain.
      */
     private val spaceGate =
-        SpaceGate(spaceJournal) { message -> android.util.Log.i("LumaSpace", message) }.also {
-            it.adopt(EmbeddingPrep.adoptedCpuSpace(dims = semanticIndex.dims))
-        }
+        SpaceGate(spaceJournal) { message -> android.util.Log.i("LumaSpace", message) }
+            .also {
+                it.adopt(EmbeddingPrep.adoptedCpuSpace(dims = semanticIndex.dims))
+            }
 
     private val migration = MigrationProgress(spaceGate)
 
@@ -207,6 +214,7 @@ class MlHost private constructor(private val context: Context) {
             }
         }
     }
+
     private val textPack = TextPackSlot(packs)
     private val ocrDetector =
         PpOcrDetectorSlot(
@@ -348,8 +356,8 @@ class MlHost private constructor(private val context: Context) {
     /**
      * Node keys for the semantic node include the space being written **when that space is not the
      * adopted CPU corpus**. A migration therefore makes every old row stale in one step, while the
-     * plain v8 upgrade leaves the completed rows alone (the adopt-then-requeue bug would re-embed the
-     * whole library on CPU at ~17 s a photo).
+     * plain v8 upgrade leaves the completed rows alone (the adopt-then-requeue bug would re-embed
+     * the whole library on CPU at ~17 s a photo).
      */
     private fun spaceVersionOf(id: ModelId): String? {
         val base = residency.descriptor(id)?.version ?: return null
@@ -393,8 +401,8 @@ class MlHost private constructor(private val context: Context) {
      * loops.
      *
      * The record is the publication boundary. Each space owns its own index directory, so binding
-     * can never relabel or truncate another space's corpus: the worst a crash between two writes can
-     * leave is an unreferenced target directory.
+     * can never relabel or truncate another space's corpus: the worst a crash between two writes
+     * can leave is an unreferenced target directory.
      */
     private suspend fun resumeSpace() {
         val record = spaceGate.record() ?: return
@@ -435,7 +443,8 @@ class MlHost private constructor(private val context: Context) {
                     "active=${effective.active.marker()} write=${effective.writeSpace.marker()} " +
                     "batches=${effective.completedBatches}",
             )
-            // Re-arm the roots under the (possibly new) key. A resumed drain re-queues only what the
+            // Re-arm the roots under the (possibly new) key. A resumed drain re-queues only what
+            // the
             // space being written does not already hold; a committed vector is adopted, not redone.
             ledger.reseedRoots(
                 runtime.dag,
@@ -462,7 +471,8 @@ class MlHost private constructor(private val context: Context) {
             embeddingBackends.prefetch(
                 if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
             )
-            // WAL recovery: truncate vectors past the last committed seq (section 1.6). The semantic
+            // WAL recovery: truncate vectors past the last committed seq (section 1.6). The
+            // semantic
             // index binds to the record's spaces below; the face index has no spaces.
             faceIndex.recover((ledger.maxPayloadRef(AnalysisDag.EMBED_FACES) + 1).toInt())
             // Crash attribution: what was in flight when a native crash killed us.
@@ -479,7 +489,8 @@ class MlHost private constructor(private val context: Context) {
                 android.util.Log.i("LumaIndex", "startup lease release requeued=$orphans")
             }
             // Bind the index before the stale-key pass so its result probe can see the space that
-            // will be written. resumeSpace() binds again (idempotent) and may roll back an unstarted
+            // will be written. resumeSpace() binds again (idempotent) and may roll back an
+            // unstarted
             // migration, in which case its re-seed reconciles the restored key.
             spaceGate.record()?.let { semanticIndex.bind(it.active, it.writeSpace) }
             // A producer bump (new embedder/model version) changes dependent node keys while the
@@ -718,6 +729,33 @@ class MlHost private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * Reconciles the runtime's durable face evidence against the catalog's. The caller states the
+     * catalog fact (its face tables are empty — a purge ran); this side knows whether the ledger
+     * still claims face results. Both true means the ledger is lying about evidence nobody holds:
+     * the rows return to the state the evidence is in and a re-consent genuinely re-detects.
+     *
+     * Idempotent: after the forget there are no `Done` face rows left, so a second call is a no-op.
+     * The catalog's own lag during a healthy first drain is the one honest ambiguity — the caller
+     * runs this at consent changes and collection starts, not per poll, and a wrongly requeued
+     * fresh row is re-detected once, never lost.
+     *
+     * @return true when stale face results were forgotten.
+     */
+    suspend fun reconcileFaceEvidence(catalogFaceEvidenceEmpty: Boolean): Boolean {
+        ready.await()
+        if (!catalogFaceEvidenceEmpty) return false
+        if (ledger.coverage(AnalysisDag.DETECT_FACES).done == 0) return false
+        val report = faceEvidence.forget()
+        runtime.notifyWorkQueued()
+        android.util.Log.i(
+            "LumaIndex",
+            "face evidence forgotten requeued=${report.requeuedFaces} " +
+                "embedRowsDeleted=${report.deletedEmbeddings} reason=catalog-purge",
+        )
+        return true
+    }
+
     /** A model pack changed on disk (downloaded, verified, deleted). */
     fun refreshModels() {
         for (s in slots) residency.refreshDisk(s.id)
@@ -884,10 +922,10 @@ class MlHost private constructor(private val context: Context) {
      *   detector tensor, raw/mapped landmarks, 112 crop and ArcFace tensor under
      *   `files/face-stages/<asset>/`. See `docs/development/face-golden-protocol.md`.
      * - `app.luma.debug.EMBEDDING_ENGINE_CONFIG` with `text`/`vision` (`cpu`/`gpu`/`npu`) and
-     *   `dtype` (`default`/`float32`/`float16`/`int8`/`int16`) extras, or `reset=true`: override the
-     *   *shape* of the next engine open without a rebuild. It applies on top of role pinning, the
-     *   live engine reopens on the next invoke, and the prep marker (compiled-cache key and vector
-     *   space identity) gains a `#dbg-…` tag so shapes can never share a corpus. Debug only.
+     *   `dtype` (`default`/`float32`/`float16`/`int8`/`int16`) extras, or `reset=true`: override
+     *   the *shape* of the next engine open without a rebuild. It applies on top of role pinning,
+     *   the live engine reopens on the next invoke, and the prep marker (compiled-cache key and
+     *   vector space identity) gains a `#dbg-…` tag so shapes can never share a corpus. Debug only.
      */
     private fun registerDebugHooks() {
         val flags = context.applicationInfo?.flags ?: 0
@@ -1084,9 +1122,7 @@ class MlHost private constructor(private val context: Context) {
                             scope.launch(Dispatchers.Default) {
                                 repeat(count) {
                                     val now = System.nanoTime()
-                                    runtime.signal(
-                                        UiSignal.FrameOverrun(now - 2_000_000_000L, now)
-                                    )
+                                    runtime.signal(UiSignal.FrameOverrun(now - 2_000_000_000L, now))
                                     kotlinx.coroutines.delay(300)
                                 }
                                 logGovernorState("after overruns=$count")
@@ -1102,30 +1138,31 @@ class MlHost private constructor(private val context: Context) {
                             scope.launch(Dispatchers.IO) {
                                 val semantic = ModelCatalog.Semantic
                                 val file =
-                                    if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
+                                    if (packs.isVerified(semantic)) packs.fileFor(semantic)
+                                    else null
                                 if (file == null) {
                                     android.util.Log.w("LumaIndex", "vision budget: model missing")
                                     return@launch
                                 }
                                 runCatching {
-                                        val info = ModelInfo.from(file.absolutePath)
-                                        try {
-                                            android.util.Log.i(
-                                                "LumaIndex",
-                                                "vision budget maxVisionTokens=" +
-                                                    "${info.maxVisionTokenBudget()} " +
-                                                    "sigs=" +
-                                                    (info.visionSignatureSelection()?.toList()
-                                                        ?: "null") +
-                                                    " maxContext=${info.maxContextTokens()} " +
-                                                    "dynamic=${info.isDynamicContext()} " +
-                                                    "textSigs=" +
-                                                    info.supportedBackends(Modality.TEXT),
-                                            )
-                                        } finally {
-                                            info.close()
-                                        }
+                                    val info = ModelInfo.from(file.absolutePath)
+                                    try {
+                                        android.util.Log.i(
+                                            "LumaIndex",
+                                            "vision budget maxVisionTokens=" +
+                                                "${info.maxVisionTokenBudget()} " +
+                                                "sigs=" +
+                                                (info.visionSignatureSelection()?.toList()
+                                                    ?: "null") +
+                                                " maxContext=${info.maxContextTokens()} " +
+                                                "dynamic=${info.isDynamicContext()} " +
+                                                "textSigs=" +
+                                                info.supportedBackends(Modality.TEXT),
+                                        )
+                                    } finally {
+                                        info.close()
                                     }
+                                }
                                     .onFailure {
                                         android.util.Log.e(
                                             "LumaIndex",
@@ -1152,10 +1189,8 @@ class MlHost private constructor(private val context: Context) {
                                 val text = resolveBackendExtra(intent, "text")
                                 val vision = resolveBackendExtra(intent, "vision")
                                 val dtype = resolveDtypeExtra(intent)
-                                val threads =
-                                    intent.getIntExtra("threads", 0).takeIf { it > 0 }
-                                val st =
-                                    EmbeddingConfigOverride.set(text, vision, dtype, threads)
+                                val threads = intent.getIntExtra("threads", 0).takeIf { it > 0 }
+                                val st = EmbeddingConfigOverride.set(text, vision, dtype, threads)
                                 embeddingBackends.invalidate()
                                 android.util.Log.i(
                                     "LumaBackend",
@@ -1233,17 +1268,24 @@ class MlHost private constructor(private val context: Context) {
                                     }
                             }
                         }
-                        ACTION_SPACE_COMPLETE -> scope.launch(Dispatchers.IO) {
-                            runCatching { publishSpace() }
-                                .onFailure { android.util.Log.e("LumaSpace", "publish failed", it) }
-                        }
-                        ACTION_SPACE_UNDO -> scope.launch(Dispatchers.IO) {
-                            runCatching { undoSpace() }
-                                .onFailure { android.util.Log.e("LumaSpace", "undo failed", it) }
-                        }
-                        ACTION_SPACE_STATE -> scope.launch(Dispatchers.IO) {
-                            runCatching { logSpaceState() }
-                        }
+                        ACTION_SPACE_COMPLETE ->
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { publishSpace() }
+                                    .onFailure {
+                                        android.util.Log.e("LumaSpace", "publish failed", it)
+                                    }
+                            }
+                        ACTION_SPACE_UNDO ->
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { undoSpace() }
+                                    .onFailure {
+                                        android.util.Log.e("LumaSpace", "undo failed", it)
+                                    }
+                            }
+                        ACTION_SPACE_STATE ->
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { logSpaceState() }
+                            }
                     }
                 }
             }
@@ -1334,7 +1376,9 @@ class MlHost private constructor(private val context: Context) {
         return value
     }
 
-    /** `dtype` extra (`float32`/`float16`/`int8`/`int16`/`default`); null keeps the model default. */
+    /**
+     * `dtype` extra (`float32`/`float16`/`int8`/`int16`/`default`); null keeps the model default.
+     */
     private fun resolveDtypeExtra(intent: Intent): ActivationDataType? {
         val raw = intent.getStringExtra("dtype") ?: return null
         if (raw.equals("default", ignoreCase = true) || raw.isBlank()) return null
@@ -1348,11 +1392,11 @@ class MlHost private constructor(private val context: Context) {
 
     /**
      * Move the corpus into [target] (`gpu`/`cpu`). Persists `Rebuilding` + target **before** the
-     * index header is re-tagged or a row is invalidated; every later batch is stamped with the target
-     * space and old rows stay tagged as rollback insurance.
+     * index header is re-tagged or a row is invalidated; every later batch is stamped with the
+     * target space and old rows stay tagged as rollback insurance.
      *
-     * Refuses when the requested backend is not actually producible (a "migration" that silently ran
-     * on CPU would only relabel the corpus).
+     * Refuses when the requested backend is not actually producible (a "migration" that silently
+     * ran on CPU would only relabel the corpus).
      */
     private suspend fun startSpaceMigration(target: String) {
         ready.await()
@@ -1451,9 +1495,9 @@ class MlHost private constructor(private val context: Context) {
     }
 
     /**
-     * The backend that paused the stream is producible again: resume the same migration. Called from
-     * [refreshModels] (a pack/model change re-probes the backend) and never from an invoke failure,
-     * so a fallback cannot silently un-pause itself.
+     * The backend that paused the stream is producible again: resume the same migration. Called
+     * from [refreshModels] (a pack/model change re-probes the backend) and never from an invoke
+     * failure, so a fallback cannot silently un-pause itself.
      */
     private suspend fun maybeResumeSpace() {
         val record = spaceGate.record() ?: return
@@ -1461,14 +1505,18 @@ class MlHost private constructor(private val context: Context) {
         val semantic = ModelCatalog.Semantic
         val file = if (packs.isVerified(semantic)) packs.fileFor(semantic) else null
         val plan = embeddingBackends.resolve(file)
-        val canProduce = plan.spaceFor(EmbeddingRole.Index, vision = true, semanticIndex.dims).backend
+        val canProduce =
+            plan.spaceFor(EmbeddingRole.Index, vision = true, semanticIndex.dims).backend
         val wanted = record.target?.backend ?: record.active.backend
         if (!canProduce.equals(wanted, ignoreCase = true)) {
             android.util.Log.i("LumaSpace", "still paused: produces=$canProduce wanted=$wanted")
             return
         }
         val resumed = spaceGate.resume() ?: return
-        android.util.Log.i("LumaSpace", "resumed state=${resumed.state} write=${resumed.writeSpace.marker()}")
+        android.util.Log.i(
+            "LumaSpace",
+            "resumed state=${resumed.state} write=${resumed.writeSpace.marker()}",
+        )
         semanticIndex.bind(resumed.active, resumed.writeSpace)
         runtime.rebuildDag()
         // Resume the same target: adopt what its directory already holds, seed only the tail.
@@ -1485,9 +1533,8 @@ class MlHost private constructor(private val context: Context) {
      * Debug-only, one-time recovery for the launch-reset damage. The broadcast is explicit; this
      * never runs as part of normal indexing. It takes the bulk window, requires the active and
      * write spaces to agree, pauses bulk and waits out the batch already in flight (the count is
-     * lease-aware: only a claim with a live lease is in flight), and delegates the row-by-row
-     * proof to [VectorCertification], which first settles expired claims a dead process left
-     * behind.
+     * lease-aware: only a claim with a live lease is in flight), and delegates the row-by-row proof
+     * to [VectorCertification], which first settles expired claims a dead process left behind.
      */
     private suspend fun certifyVectors() {
         ready.await()
@@ -1551,20 +1598,20 @@ class MlHost private constructor(private val context: Context) {
                 return
             }
             VectorCertification(
-                ledger,
-                object : ActiveVectorLookup {
-                    override val liveAssets: Int
-                        get() = semanticIndex.activeLiveAssets
+                    ledger,
+                    object : ActiveVectorLookup {
+                        override val liveAssets: Int
+                            get() = semanticIndex.activeLiveAssets
 
-                    override fun seqOf(assetId: Long): Long? =
-                        semanticIndex.activeSeqOf(assetId)
+                        override fun seqOf(assetId: Long): Long? =
+                            semanticIndex.activeSeqOf(assetId)
 
-                    override fun vectorAt(row: Long): FloatArray? =
-                        semanticIndex.activeVectorAt(row)
-                },
-                awaitWindow = { true },
-                log = { android.util.Log.i("LumaIndex", it) },
-            )
+                        override fun vectorAt(row: Long): FloatArray? =
+                            semanticIndex.activeVectorAt(row)
+                    },
+                    awaitWindow = { true },
+                    log = { android.util.Log.i("LumaIndex", it) },
+                )
                 .run(nodeKey = imageNodeKey())
         } finally {
             runtime.setBulkPaused(wasPaused)
@@ -1619,7 +1666,9 @@ class MlHost private constructor(private val context: Context) {
          */
         private const val ACTION_DEBUG_ENGINE_CONFIG = "app.luma.debug.EMBEDDING_ENGINE_CONFIG"
 
-        /** `app.luma.debug.VISION_BUDGET`: log the container's declared vision budget/signatures. */
+        /**
+         * `app.luma.debug.VISION_BUDGET`: log the container's declared vision budget/signatures.
+         */
         private const val ACTION_DEBUG_VISION_BUDGET = "app.luma.debug.VISION_BUDGET"
 
         /** `app.luma.debug.CERTIFY_VECTORS`: one-time recovery for the launch-reset damage. */
@@ -1745,7 +1794,8 @@ internal class SharedPrefsEmbeddingQualification(
             recordFailure(model, backend, vision)
             return
         }
-        prefs.edit()
+        prefs
+            .edit()
             .putString(key(model, backend, vision), "full=$fullCosine,stored=$storedCosine")
             .apply()
     }
@@ -1763,10 +1813,18 @@ internal class SharedPrefsEmbeddingQualification(
 
     private fun parse(value: String?): Boolean {
         if (value.isNullOrBlank()) return false
-        val full = value.split(',').firstOrNull { it.startsWith("full=") }
-            ?.substringAfter('=')?.toDoubleOrNull() ?: return false
-        val stored = value.split(',').firstOrNull { it.startsWith("stored=") }
-            ?.substringAfter('=')?.toDoubleOrNull() ?: return false
+        val full =
+            value
+                .split(',')
+                .firstOrNull { it.startsWith("full=") }
+                ?.substringAfter('=')
+                ?.toDoubleOrNull() ?: return false
+        val stored =
+            value
+                .split(',')
+                .firstOrNull { it.startsWith("stored=") }
+                ?.substringAfter('=')
+                ?.toDoubleOrNull() ?: return false
         return full >= QUALIFICATION_MIN_COSINE && stored >= QUALIFICATION_MIN_COSINE
     }
 }

@@ -82,6 +82,37 @@ Duplicate reconciliation uses visible, non-ambiguous evidence. It vetoes co-occu
 cannot-links and different names. A named group can absorb a corroborated unnamed
 duplicate only when two independent photo pairs clear the existing strong-match
 threshold and the centroids agree. This preserves the named identity in the normal case.
+
+### Deleting face data is a ledger event
+
+`setConsent(Declined, purge = true)` (Settings › AI's *Delete face data*, or the People
+gate's delete-and-off) deletes the catalog's `faces`, `face_clusters`, `persons` and
+`face_constraints` **and withdraws the runtime's durable face evidence in the same action**:
+`detect.face`'s `Done` ledger rows return to `Queued` under their current key (evidence
+cleared), `face.embed` rows are deleted, `face.result`/`detect.face` blobs are removed and the
+face vector index is tombstoned — one pass owned by `FaceEvidence` (`core/ml/ledger`).
+The purge applies whichever consent value accompanies it, so a future delete-and-reprocess
+affordance works while consent stays granted.
+
+Without the runtime half, the ledger kept claiming results nobody held: a re-consent adopted
+the purged generation (`seed` leaves a same-key `Done` row untouched), a collection pass
+replayed purged identities back into the catalog, and no window ever re-detected. That was the
+18 November "deleted the old face data and new one is not getting processed" state — measured
+on device as `faces = 0` with 5,121 `detect.face` rows still `Done`.
+
+The already-purged phone heals without a data wipe: `CatalogPeopleRepository
+.reconcilePurgedFaceEvidence()` runs at every consent change, at the face collection start and
+once per app start, asking the runtime to forget its face results exactly when all four
+catalog face tables are empty while the ledger still claims face results. Idempotent; a
+missed runtime (dead `:ml`) is retried at the next of those points. `FacePurgeReseedTest`
+runs the owner's literal sequence against the real purge path and the real runtime-side
+forget: commit, purge, re-consent, re-detect, regrow.
+
+One adjacent seam, noted not fixed here: the result collectors (faces, vectors, OCR, objects)
+start with `CatalogLibrarySync.start()`, which currently runs when the All grid is first
+composed or Finish-now starts the bridge — so a background WorkManager process alone delivers
+nothing until the app is opened.
+
 The existing ArcFace model and thresholds are unchanged. Measure false merges and splits
 on a labelled device corpus before tuning them.
 

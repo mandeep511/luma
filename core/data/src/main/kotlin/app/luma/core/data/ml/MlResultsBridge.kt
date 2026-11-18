@@ -224,6 +224,10 @@ class MlResultsBridge(
             }
         }
         scope.launch(io) {
+            // The face collection point of the purge reconcile, before the first page can replay
+            // committed rows: with the catalog's face tables empty and the ledger still claiming
+            // results, the runtime's evidence is stale-by-purge and gets forgotten here.
+            runCatching { people.reconcilePurgedFaceEvidence() }
             ml.faceUpdates().collect { batch ->
                 // Face ingestion is derived data. A rejected batch must never kill the process:
                 // retry with backoff, then drop it (the runtime re-delivers on the next cursor

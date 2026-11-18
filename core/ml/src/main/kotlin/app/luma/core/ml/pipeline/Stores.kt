@@ -43,6 +43,15 @@ class BlobStore(private val root: File) {
     fun delete(fp: ContentFp) {
         root.listFiles()?.forEach { File(it, fp.hex).delete() }
     }
+
+    /**
+     * Removes every blob of one node (a purge that deleted the results those blobs hold). The
+     * node's writers recreate the directory on their next write, so this is final for the current
+     * evidence only, never for future work.
+     */
+    fun deleteNode(node: String) {
+        File(root, node).deleteRecursively()
+    }
 }
 
 /** Faces found by detect.face, normalized to the displayed image. */

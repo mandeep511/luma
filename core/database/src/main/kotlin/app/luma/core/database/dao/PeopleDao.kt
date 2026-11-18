@@ -354,4 +354,14 @@ interface PeopleDao {
     @Query("DELETE FROM persons") suspend fun purgePersons()
 
     @Query("UPDATE faces SET embedding = NULL") suspend fun purgeEmbeddings()
+
+    // ---- purge reconcile: the whole-purge signature the runtime is reconciled against ----
+
+    @Query("SELECT COUNT(*) FROM faces") suspend fun faceCount(): Long
+
+    @Query("SELECT COUNT(*) FROM persons") suspend fun personCount(): Long
+
+    @Query("SELECT COUNT(*) FROM face_clusters") suspend fun clusterCount(): Long
+
+    @Query("SELECT COUNT(*) FROM face_constraints") suspend fun constraintCount(): Long
 }

@@ -194,6 +194,16 @@ interface MlGateway {
      * Face observations (with identity vectors and cluster proposals) committed by bulk indexing.
      */
     fun faceUpdates(): Flow<List<FaceAnalysis>> = emptyFlow()
+
+    /**
+     * The runtime half of a face-data purge. The caller states the catalog's fact (its face tables
+     * are empty); the runtime forgets its durable face results when its ledger still claims them,
+     * so a re-consent re-detects instead of adopting stale `Done` rows or replaying purged
+     * identities back into the catalog. Idempotent.
+     *
+     * @return true when stale face evidence was forgotten.
+     */
+    suspend fun reconcileFaceEvidence(catalogFaceEvidenceEmpty: Boolean): Boolean = false
 }
 
 /**

@@ -26,6 +26,14 @@ public interface MlControl {
     public suspend fun setIndexPolicy(policy: IndexPolicy)
 
     /**
+     * The catalog's face tables are empty (a purge ran); the runtime forgets its durable face
+     * results when its ledger still claims them, so a re-consent genuinely re-detects instead of
+     * adopting stale `Done` rows. Idempotent; false when nothing needed forgetting or the runtime
+     * could not be reached.
+     */
+    public suspend fun reconcileFaceEvidence(catalogFaceEvidenceEmpty: Boolean): Boolean = false
+
+    /**
      * Opens an execution window in which C3/C4 may run while the app is not visible (WorkManager
      * worker or Finish-now foreground service, section 4.4). Returns a token for [closeBulkWindow].
      */
