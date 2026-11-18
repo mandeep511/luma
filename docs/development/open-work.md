@@ -11,7 +11,7 @@ Last updated: 2026-11-18, evening.
 
 | Branch | Contains |
 |---|---|
-| **`wave/2026-11-16`** | Everything: Locked Folder + first-run setup + illustration, text copy (CTC word boxes), the day pivot, cutout affordance (glow **off**) and the delight pass, scrolling sheets with Locked promoted, vector-based progress on every indexing surface, one storage fact, density 3/4/5/7, trash retention, "Checking…" states, drain successor + watchdog, per-launch reseed fix, vector certification (`CERTIFY_VECTORS`), the vault door crash fix + honest errors, post-move refresh on both surfaces, grid+viewer action parity (one `PhotoActions` provider), the catalog writer fix (`criticalWrite`, throw-on-timeout), the extracted unlock-ripple design reference, and the device-integrity rule. DB **v10**, wire **v10**. |
+| **`wave/2026-11-16`** | Everything: Locked Folder + first-run setup + illustration, text copy (CTC word boxes), the day pivot, cutout affordance (glow **off**) and the delight pass, scrolling sheets with Locked promoted, vector-based progress on every indexing surface, one storage fact, density 3/4/5/7, trash retention, "Checking…" states, drain successor + watchdog, per-launch reseed fix, vector certification (`CERTIFY_VECTORS`), the vault door crash fix + honest errors, post-move refresh on both surfaces, grid+viewer action parity (one `PhotoActions` provider), the catalog writer fix (`criticalWrite`, throw-on-timeout), the extracted unlock-ripple design reference, the drain-stall fix (a refused climb parks, never spins — device-proven at 36–55 images/min), the pack lifecycle self-heal with honest Models rows, the measured-heat cutout gate, and the device-integrity rule. DB **v10**, wire **v10**. |
 
 Installed on the phone: **2026-11-18 15:59:51**, built from the wave (`f32e9b47…`).
 
@@ -26,11 +26,17 @@ silently target whichever is first. The cable is suspect — the phone has dropp
 
 ---
 
-## In flight — three lanes, none merged yet
+## Landed on the wave — all three merged
+
+All three lanes are merged into `wave/2026-11-16`: the drain stall (`acf48d5` — a refused climb parks
+with a reason, never spins; **device-proven at 36–55 images/min**), the pack lifecycle (`98022af`,
+merge of `f0b7585`), and the cutout gate + its one seam (`861a226`). The rows below are kept until
+the install is verified on device; the phone's current APK carries the drain fix but **not** the two
+later merges.
 
 | Lane | Where | The problem (measured) | The fix in progress |
 |---|---|---|---|
-| **Drain window stall** | on `wave/2026-11-16` directly (device agent) | Windows open every ~9 min but nearly nothing completes: `embedder.face Mapped->Prepared` retries every ~1.5 s from eight threads and never commits; `embed.image` claims 1 item and never invokes; vectors flat at **2,823** for two days — every "done" was a re-embed of an already-vectorized photo. Suspects: the face pack damaged by the 100 %-full storage day, or engine contention (semantic engine resident in role=Query; `singleHeavy` denying the C3 face climb and spinning instead of parking). | A load that cannot be admitted parks once and logs why — never spins. A damaged pack fails loudly and refetches. The embedding drain is the reason the window exists; a lower-priority model never starves it. Then prove a window doing ≥10 images/min and run the certification below. **Shared-tree note:** this lane holds uncommitted People-repository edits in the app worktree (clustering, merger, DAO, triggers, `people.md`); check W5 after it lands. |
+| **Drain window stall** | on `wave/2026-11-16` directly (device agent) | Windows open every ~9 min but nearly nothing completes: `embedder.face Mapped->Prepared` retries every ~1.5 s from eight threads and never commits; `embed.image` claims 1 item and never invokes; vectors flat at **2,823** for two days — every "done" was a re-embed of an already-vectorized photo. Diagnosis, measured on device: **not the pack** (the face pack is intact on disk) — a residency eviction war: the semantic engine (525–612 MB) and the face embedder (360 MB) cannot coexist in the 614 MB budget and both climb on one lane; retries were unbounded and unlogged, and a parked climber held its pin, freezing eviction everywhere. | A load that cannot be admitted parks once and logs why — never spins. A damaged pack fails loudly and refetches. The embedding drain is the reason the window exists; a lower-priority model never starves it. Then prove a window doing ≥10 images/min and run the certification below. Device proof captured: 36–55 images/min sustained, parks with reasons, `remaining` moving down across windows, the durable vector index growing across a restart. **Shared-tree note:** the People-repository edits uncommitted in the app worktree are **not this lane's** (it disclaimed them); origin unknown — preserved untouched pending attribution. |
 | **Pack lifecycle** | `fix/pack-lifecycle` (worktree `packs`) | `ormbg.tflite` (176,240,148 B) **never downloaded** — the phone was at 100 % storage the day the cutout build installed. No ormbg file, no `.ok` marker, no retry for two days; the gesture honestly said "cutout canceled". **Cutouts cannot work on device until this pack lands.** | Self-heal: re-arm on freed space/network with bounded backoff (one unique work per pack preserved), pre-flight space check, a quiet charging health pass, honest Models-page rows (`Needs ~180 MB free · 3.0 GB available`), and consuming surfaces that point to the download instead of a bare "canceled". Storage is now ~3 GB free — the acceptance test is the pack landing and the cutout working. |
 | **Cutout gate honesty** | `feature/cutout-delight` `c604167` | The gate refused with "The phone is warm" on a phone at `Thermal Status: 0` — it was refusing on the bulk lane's 10-second **forecast** (0.81–0.89 against the 0.85 threshold) while queries at the same forecast preempt and run. Same class C0, opposite treatment; and the copy attributed a refusal to heat that wasn't measured. | Measured-heat-only refusal: `THERMAL_STATUS_SEVERE` or battery below the floor; the forecast is out of the decision entirely; unknown readings proceed. Copy names the real cause — *too warm* only for measured heat, *battery* for the floor, *busy* for contention. 50 + 44 cutout tests green; the exact observed case (status 0, forecast 0.87 → attempted) is asserted. |
 
@@ -83,7 +89,7 @@ while the matte computes, one ~360 ms orchestrated entrance, retract on failure)
 | W2 | **The phone drops off USB mid-run** | Six-plus drops across passes, most recently today | Each drop costs a full build-install cycle. Suspect the cable before the next device pass. |
 | W3 | Drain throughput is low while other nodes are backlogged | ~1 item/window today versus 32–50 images/min measured on 16 Nov | Polluted by the face-load spin and duplicate work; re-measure after the stall fix + certification. |
 | W4 | `IndexWork.shouldShow` still tests only `kind != Off` | code | With no keeper alive it could post an idle/complete line. The keeper owns the ID while hidden, so it does not happen in practice. |
-| W5 | People / Viewer "checked for faces" read the ledger | code | A catalog-based count would go down and never reach the total; needs a per-photo face-analysis marker. **The drain lane's uncommitted edits touch exactly these files — re-check this row when it commits.** |
+| W5 | People / Viewer "checked for faces" read the ledger | code | A catalog-based count would go down and never reach the total; needs a per-photo face-analysis marker. **Uncommitted edits in exactly these files sit in the shared app worktree on `main`, origin unknown and disclaimed by the drain lane — preserved untouched pending attribution.** |
 | W6 | `processing` is modelled but never published | code | The `N processing` copy exists and is tested; nothing supplies the number. Left `null` rather than faked. |
 | W7 | Disconnected runtime still claims a wait reason | §Needs a contract change | "Waiting for a charger" can show while the ML link is down. Needs `RuntimeConnected` on the shared status. |
 | W8 | `docs/design/memories/scope.md` has committed conflict markers | pre-existing | Cosmetic, but it is a doc that no longer parses as one. |
@@ -143,11 +149,10 @@ On the wave: the research series at `docs/research/embedding-acceleration/`, the
 
 ## Next actions, in order
 
-1. Land the three in-flight lanes on the wave: the drain-stall fix with its window proof, the pack
-   lifecycle with the ormbg download, the cutout gate. Build once, install once.
-2. Run the certification (§1) after the drain-stall fix, then the owner walks the UI runs (§2).
-3. Owner taste-pass on the four ripple frames; implement the breeze adaptation.
-4. Judge the wave: keep/cut per feature, restore `main` to `01f16b0`, then merge and delete this
+1. Install the wave build — all three lanes merged at `861a226`. Then run the certification (§1,
+   with the phone reattached) and the owner walks the UI runs (§2).
+2. Owner taste-pass on the four ripple frames; implement the breeze adaptation.
+3. Judge the wave: keep/cut per feature, restore `main` to `01f16b0`, then merge and delete this
    file's resolved rows.
-5. Fix W1 — the watchdog must read the durable pending count.
-6. Decide W7, the connectivity contract, and land it in one pass across its four readers.
+4. Fix W1 — the watchdog must read the durable pending count.
+5. Decide W7, the connectivity contract, and land it in one pass across its four readers.
