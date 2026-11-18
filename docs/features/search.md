@@ -35,7 +35,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 - Explore: `ExploreRow.of(spaces)` makes People, Wardrobe and LiveCollection full-width rows and pairs the other spaces. Preview ids resolve to `PreviewRef` once each through `PreviewLookup`.
 - Places: `spaceTap(Places)` returns `ExplainPlaces`, so the card opens `PlacesSheet` instead of calling `onOpenSpace`. The sheet names the count the catalog really holds (`ExploreSpace.count`, distinct `media_metadata.place_name`) and says grouped browsing is not built; the optional "Search by place name" action appears only when `:app` wires `onOpenSearch` to `SearchRoute`. Typing a place name is already a real search: `media_fts.place` is matched by `SearchEngine.textHits`.
 - Documents: `DocumentsScreen` starts `SearchEntry.Scope(SearchScope(hasText = true))` with `autoFocus = false` (a browsing space never raises the keyboard). With no cards and no typed query, `DocumentsEmptyPanel` reads `documentsEmptyState(coverage)`: consent off, missing visual pack, still looking, or none found. Readiness is the **Visual** space because `media_documents` is written by the document classifier over image vectors; OCR rows are not the trigger. A typed query, find-similar or any extra filter inside Documents falls back to the ordinary `NoResultsPanel`/`NotReadyPanel`, so a real no-match is never hidden behind a space state. Long press still opens evidence.
-- Coverage: the line under the field reads `CoverageLine.of` (Visual only). The sheet reads one `CoverageRow` per space, and each row's count is named by `coverageMeasure`: "photos searchable" (Visual), "photos checked for text" (Text), "photos checked for faces" (People). A row with no reported total shows no count rather than "0 of 0".
+- Coverage: the line under the field reads `CoverageLine.of` (Visual only). The sheet reads one `CoverageRow` per space, and each row's count is named by `coverageMeasure`: "photos searchable" (Visual), "Text found in N of M photos" (Text), "Faces found in N of M photos" (People). A row with no reported total shows no count rather than "0 of 0".
 - Motion ([motion.md](../design/motion.md) §e and §g): `SearchContent` draws the circle-to-field container transform (pill plus glass) behind the content, all in draw. `ThinkingSparkle` dims its petals while running and plays the glint once per landed result. `SearchHairline` steps through the phases on `drift`.
 
 ## 4. Decisions & why
@@ -56,7 +56,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 | Documents is `SearchScope(hasText = true)`, not a query string | The old `SearchQueryRoute("Documents")` searched for the literal word; the scope now joins `media_documents` for the current revision. Labels (v4) come from existing Gemma image vectors scored against two sharp positives (printed page; receipt/note/whiteboard/sign) and three specific negatives (screens/app UI, portraits/selfies/groups, scenes/food/products), with a 0.05 margin and a hard veto when a detected face covers ≥2% of the frame. OCR text alone never creates a Documents card | A hidden text query, an OCR-length threshold, or a fake collection |
 | Things is a real space | Labels are counted per photo, previewed, and open their photos through a normal object search | A dead card or an "Unavailable" row |
 | Places explains instead of running a literal query | `media_metadata.place_name` (distinct names, from the offline gazetteer) and `media_fts.place` are real, but there is no place field in `SearchScope` and no grouped place listing in `ExploreRepository`. A literal `SearchQueryRoute("Places")` returned noise and claimed a browse view that does not exist. The card now opens `PlacesSheet`, which states the real count and what is missing, and points at typing a place name (which the FTS path really matches) | Keeping the literal query, a fake place grid, or silently deleting a card whose data exists |
-| Each coverage row names its measure | `coverageMeasure` maps Visual → photos searchable, Text → photos checked for text, People → photos checked for faces. "Photos understood/searchable" stays reserved for the canonical Visual number; a People face scan is never phrased as understanding | One shared "N of M" line that made People look like another understanding count |
+| Each coverage row names its measure | `coverageMeasure` maps Visual → photos searchable, Text → photos with text, People → photos with faces. "Photos understood/searchable" stays reserved for the canonical Visual number; the People row names the face rows on the phone, never a scan history that can outlive the data | One shared "N of M" line that made People look like another understanding count |
 | Documents readiness is the Visual space | `media_documents` is written by the document classifier over committed image vectors; OCR rows are not the trigger. `documentsEmptyState` therefore reads consent, model presence, queue depth and committed vectors from Visual, and a typed query falls back to the ordinary no-result help | Reading Text coverage (a supported=false text space could wrongly say "no documents") or claiming a document total the catalog does not expose |
 | A changed revision invalidates text and objects in SQL | `media_analysis_revision` deletes both and clears `media_fts.ocr`, so a changed file never answers with its old contents while re-analysis runs | Waiting for the next result page to overwrite |
 
@@ -103,14 +103,15 @@ the Coverage "Open Settings" action (the `:app` Documents entry passes it); and
 - Search results and Explore have no multi-select or trash (LIB-03). Deletion stays on All and Folders by design; the result grid offers open, evidence and find-similar, not destructive batch actions.
 - `:app` still has `else -> SearchQueryRoute(space.title)` for unhandled space kinds. Places never reaches it now (`spaceTap` intercepts the card), but the fallback should be deleted so a future kind cannot regress into a literal title query.
 - The Places sheet's "Search by place name" action and the Documents "Open Settings" action are wired in `:app`; `SearchScreen(onOpenSettings)` is still unwired, so the Coverage action appears on Documents but not on plain Search (the copy is fixed either way, see §7).
-- The Coverage sheet's three counts measure different things (searchable photos, photos checked for text, photos checked for faces). They are not comparable to each other and must never be summed or averaged.
+- The Coverage sheet's three counts measure different things (photos searchable, photos with text, photos with faces). They are not comparable to each other and must never be summed or averaged.
 
-## 9. Coverage truth (11 November 2026)
+## 9. Coverage truth (11 November 2026; Faces evidence corrected 18 November 2026)
 
 `SearchRepository.observeCoverage()` is the single readiness stream for the line under the field,
 the Coverage sheet and Settings (through the shared `IndexingStatus`). It combines catalog facts
-(visible photos, committed image vectors, text rows) with the runtime's durable `Coverage` per
-space and the consent settings the indexer actually obeys. It emits at most once per second.
+(visible photos, committed image vectors, text rows, **photos with face rows**) with the runtime's
+durable `Coverage` per space and the consent settings the indexer actually obeys. It emits at most
+once per second.
 
 One vocabulary, never mixed:
 
@@ -119,7 +120,7 @@ One vocabulary, never mixed:
 | **Declared** | model catalog / pin | "needs a download" |
 | **Downloaded** | verified `.ok` marker on disk (`ModelPresence.OnDisk`) | "Model on this phone" |
 | **Loaded** | residency level above `OnDisk` | internal only; never "indexed" |
-| **Indexed** | committed vector/text/face rows (`SearchSpaceCoverage.indexed`) | Visual: "N of M photos searchable"; Text: "N of M photos checked for text"; People: "N of M photos checked for faces" |
+| **Indexed** | committed vector/text rows; for People, **current face rows** (`SearchSpaceCoverage.indexed`) | Visual: "N of M photos searchable"; Text: "Text found in N of M photos"; People: "Faces found in N of M photos" |
 | **Useful** | an indexed result the query actually returns | result grid only |
 
 `Skipped` work (a gate resolved it without a result, or the model was absent) is never `indexed`.
@@ -128,21 +129,35 @@ compatibility, but the sheet reads `SearchCoverage.space(IndexSpace.Visual/Text/
 
 - **Visual** — committed image vectors; queue depth from the ledger; verified search pack.
 - **Text** — committed OCR rows; `supported = false` when no OCR executor exists on this build.
-- **People** — committed face results; `consented = false` reads "Face grouping is off", not a
-  broken count. The model missing is a separate, later state.
+- **People** — **photos with current face rows** (`SearchDao.observeFacePhotoCount`), queue depth
+  and failures from the ledger; `consented = false` reads "Face grouping is off", not a broken
+  count. The model missing is a separate, later state.
 
 Each row is labelled by what it measures (`coverageMeasure` in `state/Coverage.kt`):
 
 | Row | Measure | Count line | Never |
 |---|---|---|---|
 | Visual | `PhotosSearchable` | "N of M photos searchable" | — (this is the canonical number) |
-| Text | `PhotosCheckedForText` | "N of M photos checked for text" | "searchable", "understood" |
-| People | `PhotosCheckedForFaces` | "N of M photos checked for faces" | "searchable", "understood" |
+| Text | `PhotosWithText` | "Text found in N of M photos" | "searchable", "understood", "checked" |
+| People | `PhotosWithFaces` | "Faces found in N of M photos" | "searchable", "understood", "checked" |
+
+**Why People reads the catalog, not the ledger (18 November 2026).** The owner deleted all People
+data from Explore → People ("Delete face data") and the Coverage sheet still said "3,612 of N
+photos checked for faces". Root cause: `buildCoverage` mapped the Faces row's `indexed` from the
+ML ledger's `done` rows, which prove a scan was scheduled and never decrement, so they kept
+claiming photos over an empty `faces` table. The count now reads `COUNT(DISTINCT media_id)` over
+visible media, so it falls to zero with the purge — and the wording names the evidence ("faces
+found"), never a scan history ("checked"), because history cannot prove what is on the phone now.
+Reproduced end-to-end in `core/data/…/search/FaceCoverageTruthTest` through the real
+`CatalogPeopleRepository.setConsent(Declined, purge = true)`. A scan that settles with **zero**
+face rows can no longer claim "The rest have no faces" (unknowable after a purge); the copy says
+"No face data on this phone" (`CoverageCopy.ResolvedNone`), which is true both after a genuine
+zero-find pass and after a deletion.
 
 The line under the field is `CoverageLine.of`, which reads **Visual only**: Text and People counts
 can never make it say done. The sheet's status copy follows the same rule ("Every photo is
-searchable" only for Visual; "Every photo has been checked for text/faces" for the others). A row
-with no reported total shows no count at all rather than "0 of 0".
+searchable" only for Visual; "Text/Faces found in every photo" for the others). A row with no
+reported total shows no count at all rather than "0 of 0".
 
 When the pack is verified but no vectors are committed while work is queued, both the line and the
 sheet say "Model on this phone · N queued" rather than "0 of N" looking stalled or complete. If the

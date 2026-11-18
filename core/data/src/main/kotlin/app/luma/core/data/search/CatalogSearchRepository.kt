@@ -197,6 +197,7 @@ class CatalogSearchRepository(
                 total = mediaDao.visibleCount(),
                 vectorRows = dao.observeActiveImageVectorCount().first(),
                 textRows = dao.observeTextCount().first(),
+                facePhotoRows = dao.observeFacePhotoCount().first(),
                 objectRows = objectDao.observeMediaCount().first(),
                 visual = runtime.coverage(IndexSpace.Visual).value,
                 text = runtime.coverage(IndexSpace.Text).value,
@@ -280,6 +281,12 @@ class CatalogSearchRepository(
      * Catalog counts say what is actually searchable; runtime [Coverage] says what is queued,
      * failed or intentionally skipped and whether the slot's weights are verified. Consent is read
      * from the same settings the indexer obeys, so People can say "off" honestly.
+     *
+     * Faces is the one space whose "indexed" number must come from the catalog, not the ledger: the
+     * ledger's `done` rows record that a scan was scheduled and never decrement, so after "Delete
+     * face data" they would keep claiming photos as checked (the 18 November owner report: a
+     * "checked for faces" count over an empty faces table). The committed face rows are the
+     * evidence that survives, and they are what the count says.
      */
     override fun observeCoverage(): Flow<SearchCoverage> {
         val catalog =
@@ -287,9 +294,10 @@ class CatalogSearchRepository(
                 mediaDao.observeVisibleCount(),
                 dao.observeActiveImageVectorCount(),
                 dao.observeTextCount(),
+                dao.observeFacePhotoCount(),
                 objectDao.observeMediaCount(),
-            ) { total, vectors, text, objects ->
-                Counts(total, vectors, text, objects)
+            ) { total, vectors, text, facePhotos, objects ->
+                Counts(total, vectors, text, facePhotos, objects)
             }
         val spaces =
             combine(
@@ -312,6 +320,7 @@ class CatalogSearchRepository(
                     total = c.total,
                     vectorRows = c.vectors,
                     textRows = c.text,
+                    facePhotoRows = c.facePhotos,
                     objectRows = c.objects,
                     visual = s.visual,
                     text = s.text,
@@ -326,7 +335,13 @@ class CatalogSearchRepository(
             .flowOn(io)
     }
 
-    private class Counts(val total: Int, val vectors: Int, val text: Int, val objects: Int)
+    private class Counts(
+        val total: Int,
+        val vectors: Int,
+        val text: Int,
+        val facePhotos: Int,
+        val objects: Int,
+    )
 
     private class Spaces(
         val visual: Coverage,
@@ -339,6 +354,7 @@ class CatalogSearchRepository(
         total: Int,
         vectorRows: Int,
         textRows: Int,
+        facePhotoRows: Int,
         objectRows: Int,
         visual: Coverage,
         text: Coverage,
@@ -349,7 +365,10 @@ class CatalogSearchRepository(
     ): SearchCoverage {
         val visualIndexed = minOf(vectorRows, total).coerceAtLeast(0)
         val textIndexed = minOf(textRows, total).coerceAtLeast(0)
-        val facesIndexed = minOf(faces.done, total).coerceAtLeast(0)
+        // Live face rows, never the ledger's `done`: deleting People data empties the faces table
+        // while the ledger keeps its scheduling history, and the coverage number must follow the
+        // evidence, not the history.
+        val facesIndexed = minOf(facePhotoRows, total).coerceAtLeast(0)
         val objectsIndexed = minOf(objectRows, total).coerceAtLeast(0)
         val spaces =
             listOf(

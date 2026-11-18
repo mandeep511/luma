@@ -63,7 +63,6 @@
     <string name="search_coverage_timed_out">Search took too long. Showing what was found</string>
     <string name="search_coverage_runtime_failed">Visual search hit a problem. Showing exact matches now</string>
     <string name="search_coverage_rebuilding">Rebuilding the visual index. Dates, places and text work now</string>
-    <string name="search_coverage_indexed">Indexed photos</string>
 
     <!-- Coverage sheet -->
     <string name="search_coverage_title">Search coverage</string>
@@ -75,8 +74,8 @@
     <string name="search_coverage_people_status">Faces found and grouped on this phone</string>
     <!-- Each row names what it measures. Only Visual may say searchable/understood. -->
     <string name="search_coverage_count">%1$s of %2$s photos searchable</string>
-    <string name="search_coverage_count_text">%1$s of %2$s photos checked for text</string>
-    <string name="search_coverage_count_people">%1$s of %2$s photos checked for faces</string>
+    <string name="search_coverage_count_text">Text found in %1$s of %2$s photos</string>
+    <string name="search_coverage_count_people">Faces found in %1$s of %2$s photos</string>
     <string name="search_coverage_status_waiting">Waiting to start</string>
     <string name="search_coverage_status_waiting_text">Waiting to check for text</string>
     <string name="search_coverage_status_waiting_people">Waiting to check for faces</string>
@@ -96,16 +95,17 @@
     <string name="search_coverage_status_indexing_text">Reading text · %1$s queued</string>
     <string name="search_coverage_status_indexing_people">Scanning faces · %1$s queued</string>
     <string name="search_coverage_status_partial">Searchable so far</string>
-    <string name="search_coverage_status_partial_text">Checked for text so far</string>
-    <string name="search_coverage_status_partial_people">Checked for faces so far</string>
+    <string name="search_coverage_status_partial_text">Text found so far</string>
+    <string name="search_coverage_status_partial_people">Faces found so far</string>
     <string name="search_coverage_status_complete">Every photo is searchable</string>
-    <string name="search_coverage_status_complete_text">Every photo has been checked for text</string>
-    <string name="search_coverage_status_complete_people">Every photo has been checked for faces</string>
+    <string name="search_coverage_status_complete_text">Text found in every photo</string>
+    <string name="search_coverage_status_complete_people">Faces found in every photo</string>
     <string name="search_coverage_status_failed">%1$s couldn\'t be read</string>
     <string name="search_coverage_status_failed_people">%1$s couldn\'t be checked for faces</string>
     <string name="search_coverage_resolved_visual">The rest couldn\'t be read</string>
     <string name="search_coverage_resolved_text">The rest have no text</string>
     <string name="search_coverage_resolved_people">The rest have no faces</string>
+    <string name="search_coverage_resolved_people_none">No face data on this phone</string>
     <string name="search_coverage_note">Newest photos are learned first. Dates, places and file names always search everything.</string>
 
     <!-- Not ready / no results (empty-edge-states.md §5) -->
