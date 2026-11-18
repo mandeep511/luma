@@ -352,6 +352,14 @@ sealed interface CutoutAvailability {
      * Still a calm "not now", never an error: nothing was produced and the subject is untouched.
      */
     data object Busy : CutoutAvailability
+
+    /**
+     * No cutout model is on this phone (the editing pack never arrived). This is not "busy": the
+     * gesture cannot work until a one-time download happens, so the surface says that and points at
+     * the Models page instead of shrugging with a generic line. Reported only from measured
+     * residency while the runtime is connected; unknown readings stay [Ready].
+     */
+    data object ModelMissing : CutoutAvailability
 }
 
 /**

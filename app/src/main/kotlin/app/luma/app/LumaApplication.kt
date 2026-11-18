@@ -12,12 +12,19 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.work.WorkManager
 import app.luma.app.di.AppGraph
+import app.luma.app.settings.DiskModelPackFiles
+import app.luma.app.settings.PackHealth
+import app.luma.app.settings.PackHealthScheduler
 import app.luma.core.common.LumaTrace
 import app.luma.core.common.traceSection
+import app.luma.core.ml.work.ModelDownloadWorker
 import app.luma.core.telemetry_android.AndroidTelemetry
 import app.luma.core.telemetry_android.TelemetryOptions
 import dev.zacsweers.metro.createGraphFactory
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class LumaApplication : Application(), androidx.work.Configuration.Provider {
@@ -100,6 +107,21 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         searchSetup.start()
+        // A pack whose download failed (space, network) re-arms itself once the condition clears:
+        // one quiet pass here — the moment the app opens with room to spare — and the periodic
+        // charging-constrained pass covers the phone that stays in a pocket.
+        PackHealthScheduler.schedule(this)
+        onboardingScope.launch(Dispatchers.IO) {
+            val root = File(filesDir, ModelDownloadWorker.MODELS_DIR)
+            PackHealth(
+                    settings = graph.settingsStore,
+                    files = DiskModelPackFiles(root),
+                    queue = app.luma.app.ai.WorkManagerSearchDownload(this@LumaApplication),
+                    liveRoot = root,
+                    workManager = { WorkManager.getInstance(this@LumaApplication) },
+                )
+                .pass()
+        }
         onboardingScope.launch {
             val reminders =
                 app.luma.feature.memories.state.MemoriesReminderSettings(this@LumaApplication)

@@ -12,6 +12,7 @@ import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.api.RuntimeState
 import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPack
+import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.work.ModelDownloadWorker
 import app.luma.feature.settings.SettingsCopy
 import app.luma.feature.settings.ai.ModelAction
@@ -81,6 +82,12 @@ class ModelPackMonitor(
     private val work = MutableStateFlow<Map<String, SearchWorkState>>(emptyMap())
     private val verifying = MutableStateFlow<Set<String>>(emptySet())
 
+    /**
+     * Live free bytes on the models volume, or null until measured. The one number the
+     * waiting-for-space rows quote, measured with the disk probe so it cannot go stale on screen.
+     */
+    private val free = MutableStateFlow<Long?>(null)
+
     /** Resident slots change at most on load/release; ignore the runtime's 4 Hz battery ticks. */
     private val residentByPack: Flow<Map<String, Boolean>> =
         ml.state
@@ -98,16 +105,26 @@ class ModelPackMonitor(
 
     /** Every catalog pack in display order, or null until the disk probe has answered. */
     val rows: StateFlow<ImmutableList<ModelRow>?> =
-        combine(disk, work, residentByPack, verifying) { packs, work, resident, verifying ->
+        combine(disk, work, residentByPack, verifying, free) {
+                packs,
+                work,
+                resident,
+                verifying,
+                free ->
                 packs?.let { evidence ->
                     specs
                         .map { spec ->
+                            val disk = evidence[spec.id] ?: PackDisk(totalBytes = spec.totalBytes)
                             modelPackRow(
                                 spec = spec,
-                                disk = evidence[spec.id] ?: PackDisk(totalBytes = spec.totalBytes),
+                                disk = disk,
                                 work = work[spec.id] ?: SearchWorkState(),
                                 resident = resident[spec.id] == true,
                                 verifying = spec.id in verifying,
+                                freeBytes = free,
+                                spaceNeededBytes =
+                                    (disk.totalBytes - disk.downloadedBytes).coerceAtLeast(0L) +
+                                        ModelPackManager.SPACE_HEADROOM_BYTES,
                             )
                         }
                         .toImmutableList()
@@ -124,14 +141,15 @@ class ModelPackMonitor(
 
     /** Re-reads disk evidence on IO; call after an action that may have changed files. */
     suspend fun refresh() {
-        val evidence =
-            withContext(Dispatchers.IO) {
-                catalog.associate { pack ->
-                    pack.id to
-                        runCatching { files.probe(pack) }
-                            .getOrDefault(PackDisk(totalBytes = pack.totalBytes))
-                }
+        val evidence: Map<String, PackDisk>
+        withContext(Dispatchers.IO) {
+            evidence = catalog.associate { pack ->
+                pack.id to
+                    runCatching { files.probe(pack) }
+                        .getOrDefault(PackDisk(totalBytes = pack.totalBytes))
             }
+            free.value = appContext.filesDir.usableSpace
+        }
         disk.value = evidence
     }
 
@@ -311,11 +329,15 @@ internal fun searchWorkState(
     }
 }
 
-/** Worker storage failure output: "Needs 400 MB; 120 MB free." */
+/**
+ * Worker storage failure output (a terminal record from the pre-fix builds): the same words as the
+ * live waiting row, from the bytes the attempt measured. "Needs ~240 MB free · 3.2 GB available."
+ */
 internal fun storageFailure(output: Data): String? {
     val needed = output.longOrNull(ModelDownloadWorker.KEY_NEEDED) ?: return null
     val available = output.longOrNull(ModelDownloadWorker.KEY_AVAILABLE) ?: return null
-    return "Needs ${SettingsCopy.bytes(needed)}; ${SettingsCopy.bytes(available)} free."
+    return "Needs ~${SettingsCopy.bytes(needed + ModelPackManager.SPACE_HEADROOM_BYTES)} free · " +
+        "${SettingsCopy.bytes(available)} available."
 }
 
 private fun Data.longOrNull(key: String): Long? =

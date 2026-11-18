@@ -235,6 +235,17 @@ internal fun MutableList<NavKey>.openViewerAiSetup() {
     add(SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer"))
 }
 
+/**
+ * Opens Settings › AI & search › Models over the viewer, for the cutout refusal whose fix is a
+ * download. Same return contract as [openViewerAiSetup]: Back lands on the same photo. The
+ * highlight id is the Models block itself (`ai.models_list`, page `ai.models`) so the user lands in
+ * the room with the pack rows, not one tap away.
+ */
+internal fun MutableList<NavKey>.openViewerModels() {
+    if (lastOrNull() !is ViewerRoute) return
+    add(SettingsRoute(highlightKey = "ai.models_list", from = "Viewer"))
+}
+
 private fun NavKey.isRootAt(index: Int): Boolean =
     when (index) {
         0 -> this is AllRoute
@@ -965,6 +976,7 @@ fun LumaNavDisplay(
                                 selection = if (key.selecting) viewerSelection else null,
                                 onMediaGone = { gone -> selection.set(gone.value, false) },
                                 onOpenAiSetup = { backStack.openViewerAiSetup() },
+                                onOpenModels = { backStack.openViewerModels() },
                                 beforeVaultMove = requestVaultMove,
                                 // The settled id is recorded per swipe (cheap); the grid is moved
                                 // only when the close starts, under the viewer's fade.

@@ -15,8 +15,10 @@ import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlControl
 import app.luma.core.ml.api.MlResult
 import app.luma.core.ml.api.MlTask
+import app.luma.core.ml.api.ModelResidency
 import app.luma.core.ml.api.Partial
 import app.luma.core.ml.api.Priority
+import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.api.RuntimeState
 import app.luma.core.ml.api.SegSession
 import app.luma.core.ml.api.SupersessionKey
@@ -200,6 +202,49 @@ class CoreMlGatewayCutoutTest {
             (result as SubjectCutoutResult.Failure).reason,
         )
         assertTrue(ml.calls.isEmpty())
+    }
+
+    @Test
+    fun missingCutoutModelsAreNamedBeforeTheRuntimeIsAsked() = runBlocking {
+        // The ormbg incident's honest pre-flight: both cutout slots measured Absent means the pack
+        // never arrived, and the gesture says that instead of letting the runtime mislabel it.
+        val ml = FakeMl(mask = boxMask(0.9f))
+        ml.state.value =
+            ml.state.value.copy(
+                residency =
+                    listOf(
+                        ModelResidency("segmenter.encoder", ResidencyLevel.Absent, 0L),
+                        ModelResidency("segmenter.lowend", ResidencyLevel.Absent, 0L),
+                    )
+            )
+        assertSame(CutoutAvailability.ModelMissing, gateway(ml).cutoutAvailability())
+        assertTrue(ml.calls.isEmpty())
+    }
+
+    @Test
+    fun onePresentSegmenterIsEnoughToTry() = runBlocking {
+        val ml = FakeMl(mask = boxMask(0.9f))
+        ml.state.value =
+            ml.state.value.copy(
+                residency =
+                    listOf(
+                        ModelResidency("segmenter.encoder", ResidencyLevel.OnDisk, 40_000_000L),
+                        ModelResidency("segmenter.lowend", ResidencyLevel.Absent, 0L),
+                    )
+            )
+        assertSame(CutoutAvailability.Ready, gateway(ml).cutoutAvailability())
+    }
+
+    @Test
+    fun unmeasuredResidencyStaysReadyRatherThanRefusing() = runBlocking {
+        // Connected but residency not published yet: unknown is Ready — refusing on a reading we
+        // could not take would be a worse lie than trying.
+        assertSame(
+            CutoutAvailability.Ready,
+            gateway(FakeMl(mask = boxMask(0.9f))).cutoutAvailability(),
+        )
+        val offline = FakeMl(mask = boxMask(0.9f)).apply { state.value = RuntimeState.Disconnected }
+        assertSame(CutoutAvailability.Ready, gateway(offline).cutoutAvailability())
     }
 
     private fun boxMask(score: Float): Mask =

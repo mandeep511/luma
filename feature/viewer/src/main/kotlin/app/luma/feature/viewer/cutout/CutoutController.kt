@@ -163,6 +163,19 @@ class CutoutController(
                     CutoutAvailability.Ready
                 }
             if (mutable.value.generation != gen) return@launch
+            if (availability == CutoutAvailability.ModelMissing) {
+                // The pack never arrived: a condition with a way out, not "busy". Published as an
+                // honest failure that stays, because the gesture cannot work until the download
+                // happens — a 4.5 s calm line would hide the one fact that matters.
+                mutable.value =
+                    CutoutUi(
+                        phase = CutoutPhase.Failed,
+                        failure = SubjectCutoutFailure.ModelMissing,
+                        point = point,
+                        generation = gen,
+                    )
+                return@launch
+            }
             if (availability != CutoutAvailability.Ready) {
                 refuse(availability, point, gen)
                 return@launch

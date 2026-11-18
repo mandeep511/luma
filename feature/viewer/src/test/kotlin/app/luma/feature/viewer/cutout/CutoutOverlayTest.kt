@@ -78,6 +78,7 @@ class CutoutOverlayTest {
                     onCollection = {},
                     onEdit = {},
                     onCancel = {},
+                    onOpenModels = {},
                 )
             }
         }
@@ -120,6 +121,7 @@ class CutoutOverlayTest {
                         onCollection = {},
                         onEdit = {},
                         onCancel = {},
+                        onOpenModels = {},
                     )
                 }
             }
@@ -149,10 +151,71 @@ class CutoutOverlayTest {
                     onCollection = {},
                     onEdit = {},
                     onCancel = {},
+                    onOpenModels = {},
                 )
             }
         }
         rule.onNodeWithText("No subject there", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aMissingModelNamesTheDownloadAndOffersTheWayOut() {
+        var openedModels = 0
+        rule.setContent {
+            LumaTheme(darkTheme = true, reducedMotion = false) {
+                CutoutActionBar(
+                    ui =
+                        CutoutUi(
+                            phase = CutoutPhase.Failed,
+                            failure = SubjectCutoutFailure.ModelMissing,
+                        ),
+                    expanded = false,
+                    onToggleExpanded = {},
+                    onCopyPhoto = {},
+                    onCopySticker = {},
+                    onShare = {},
+                    onSave = {},
+                    onCollection = {},
+                    onEdit = {},
+                    onCancel = {},
+                    onOpenModels = { openedModels++ },
+                )
+            }
+        }
+        // The refusal names its cause, never a bare "cancelled".
+        rule
+            .onNodeWithText("Cutouts need a one-time download", substring = true)
+            .assertIsDisplayed()
+        // And the row carries the way out, not a shrug.
+        rule.onNodeWithText("Set up").performClick()
+        rule.waitForIdle()
+        assertEquals(1, openedModels)
+    }
+
+    @Test
+    fun otherFailuresDoNotGrowADownloadAffordanceTheyCannotHonour() {
+        rule.setContent {
+            LumaTheme(darkTheme = true, reducedMotion = false) {
+                CutoutActionBar(
+                    ui =
+                        CutoutUi(
+                            phase = CutoutPhase.Failed,
+                            failure = SubjectCutoutFailure.RuntimeUnavailable,
+                        ),
+                    expanded = false,
+                    onToggleExpanded = {},
+                    onCopyPhoto = {},
+                    onCopySticker = {},
+                    onShare = {},
+                    onSave = {},
+                    onCollection = {},
+                    onEdit = {},
+                    onCancel = {},
+                    onOpenModels = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Set up").assertDoesNotExist()
     }
 
     @Test
@@ -174,6 +237,7 @@ class CutoutOverlayTest {
                     onCollection = {},
                     onEdit = {},
                     onCancel = {},
+                    onOpenModels = {},
                 )
             }
         }

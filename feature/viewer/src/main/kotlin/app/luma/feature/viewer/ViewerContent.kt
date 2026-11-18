@@ -247,6 +247,8 @@ fun ViewerContent(
     animateOpen: Boolean = true,
     detailsActions: DetailsActions = DetailsActions.None,
     onOpenAiSetup: () -> Unit = {},
+    /** Cutouts failed because their pack never arrived: open Settings › Models over the photo. */
+    onOpenModels: () -> Unit = {},
     snackbar: LumaSnackbarHostState = remember { LumaSnackbarHostState() },
     layoutOverride: ViewerLayout? = null,
     selecting: Boolean = false,
@@ -1321,6 +1323,10 @@ fun ViewerContent(
                         onNavigate(ViewerDestination.Editor(item.id))
                     },
                     onCancel = { controller.dismiss() },
+                    onOpenModels = {
+                        controller.dismiss()
+                        onOpenModels()
+                    },
                     modifier = cardModifier,
                 )
             }

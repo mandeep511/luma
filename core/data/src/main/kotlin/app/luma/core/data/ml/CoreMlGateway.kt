@@ -497,13 +497,28 @@ open class CoreMlGateway(
     override suspend fun embedGarment(mediaId: MediaId, box: NormBox): FloatArray? = null
 
     /**
-     * The two facts the owner meets as "too warm / not enough battery", read before anything is
-     * queued. This is the calm pre-flight: a warm phone or a battery under the user's floor refuses
-     * the gesture instead of turning into a scheduler error after a spinner. Unknown readings are
-     * [Ready]; refusing on a reading we could not take would be a worse lie than trying.
+     * The facts the owner meets as "too warm / not enough battery / the model isn't here", read
+     * before anything is queued. This is the calm pre-flight: a warm phone or a battery under the
+     * user's floor refuses the gesture instead of turning into a scheduler error after a spinner; a
+     * phone with no cutout model on it says *that* instead of letting a slow runtime roundtrip
+     * mislabel the missing pack as contention or a cancelled job. Unknown readings are [Ready];
+     * refusing on a reading we could not take would be a worse lie than trying.
      */
     override suspend fun cutoutAvailability(): CutoutAvailability =
         withContext(Dispatchers.Default) {
+            val state = ml.state.value
+            if (state.connected) {
+                // Measured residency only. Both cutout slots registered and Absent means the pack
+                // never arrived; anything less certain (disconnected, only one slot published)
+                // stays Ready and lets the runtime's own ModelMissing answer speak.
+                val cutoutSlots = state.residency.filter { it.slot in CUTOUT_SLOTS }
+                if (
+                    cutoutSlots.size == CUTOUT_SLOTS.size &&
+                        cutoutSlots.all { it.level == ResidencyLevel.Absent }
+                ) {
+                    return@withContext CutoutAvailability.ModelMissing
+                }
+            }
             val power = context.getSystemService(PowerManager::class.java)
             if (power != null && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
                 return@withContext CutoutAvailability.TooWarm
@@ -1026,6 +1041,14 @@ open class CoreMlGateway(
 
         /** Residency is published per slot; this is the encoder a text query embeds with. */
         val SEMANTIC_SLOT = SlotIds.Semantic.value
+
+        /**
+         * The slots an interactive point cutout can run on: EdgeTAM (encoder+decoder) or the
+         * MediaPipe low-end segmenter. Every slot descriptor is registered with the residency
+         * manager even when its pack is missing, so a measured `Absent` for both is proof the
+         * cutout pack never arrived — the one fact the gesture needs before it promises anything.
+         */
+        val CUTOUT_SLOTS = listOf(SlotIds.SegEncoder.value, SlotIds.SegLowEnd.value)
 
         /** Bigger pages halve the binder call count; the delay keeps the rate civil. */
         const val PLAN_PAGE = 512

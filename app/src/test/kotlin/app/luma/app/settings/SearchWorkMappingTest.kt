@@ -29,13 +29,11 @@ class SearchWorkMappingTest {
 
     @Test
     fun enqueuedIsQueuedUnlessAnAttemptWasCounted() {
-        val first =
-            searchWorkState(WorkInfo.State.ENQUEUED, 0, noData, noData, unmetered = true)
+        val first = searchWorkState(WorkInfo.State.ENQUEUED, 0, noData, noData, unmetered = true)
         assertEquals(SearchWorkPhase.Enqueued, first.phase)
         assertTrue(first.unmetered)
 
-        val retry =
-            searchWorkState(WorkInfo.State.ENQUEUED, 2, noData, noData, unmetered = false)
+        val retry = searchWorkState(WorkInfo.State.ENQUEUED, 2, noData, noData, unmetered = false)
         assertEquals(SearchWorkPhase.Retrying, retry.phase)
         assertEquals(2, retry.attempt)
         assertFalse(retry.unmetered)
@@ -58,12 +56,10 @@ class SearchWorkMappingTest {
 
     @Test
     fun blockedKeepsTheActualConstraint() {
-        val wifi =
-            searchWorkState(WorkInfo.State.BLOCKED, 0, noData, noData, unmetered = true)
+        val wifi = searchWorkState(WorkInfo.State.BLOCKED, 0, noData, noData, unmetered = true)
         assertEquals(SearchWorkPhase.Blocked, wifi.phase)
         assertTrue(wifi.unmetered)
-        val other =
-            searchWorkState(WorkInfo.State.BLOCKED, 0, noData, noData, unmetered = false)
+        val other = searchWorkState(WorkInfo.State.BLOCKED, 0, noData, noData, unmetered = false)
         assertFalse(other.unmetered)
     }
 
@@ -74,13 +70,16 @@ class SearchWorkMappingTest {
                 .putLong(ModelDownloadWorker.KEY_NEEDED, 400_000_000)
                 .putLong(ModelDownloadWorker.KEY_AVAILABLE, 120_000_000)
                 .build()
-        val failed =
-            searchWorkState(WorkInfo.State.FAILED, 1, noData, storage, unmetered = false)
+        val failed = searchWorkState(WorkInfo.State.FAILED, 1, noData, storage, unmetered = false)
         assertEquals(SearchWorkPhase.Failed, failed.phase)
-        assertEquals("Needs 400 MB; 120 MB free.", failed.failure)
+        // Same words as the live waiting row, headroom included: the number is what the download
+        // actually insists on, not the bare pack size.
+        assertEquals(
+            "Needs ~${(400_000_000L + app.luma.core.ml.models.ModelPackManager.SPACE_HEADROOM_BYTES) / 1_000_000} MB free · 120 MB available.",
+            failed.failure,
+        )
 
-        val plain =
-            searchWorkState(WorkInfo.State.FAILED, 1, noData, noData, unmetered = false)
+        val plain = searchWorkState(WorkInfo.State.FAILED, 1, noData, noData, unmetered = false)
         assertNull(plain.failure)
     }
 
@@ -97,8 +96,7 @@ class SearchWorkMappingTest {
     @Test
     fun unmeteredComesFromTheRequestsNetworkConstraint() {
         assertFalse(
-            searchWorkState(WorkInfo.State.RUNNING, 0, noData, noData, unmetered = false)
-                .unmetered
+            searchWorkState(WorkInfo.State.RUNNING, 0, noData, noData, unmetered = false).unmetered
         )
         assertEquals(
             NetworkType.UNMETERED,
@@ -113,16 +111,77 @@ class SearchWorkMappingTest {
     fun everyPackHasItsOwnUniqueWorkAndUpdateFlag() {
         assertEquals("luma-model-search", ModelDownloadWorker.uniqueWork("search"))
         assertEquals("luma-model-people", ModelDownloadWorker.uniqueWork("people"))
-        assertFalse(ModelDownloadWorker.request("people").workSpec.input.getBoolean("shadow", false))
+        assertFalse(
+            ModelDownloadWorker.request("people").workSpec.input.getBoolean("shadow", false)
+        )
         assertTrue(
-            ModelDownloadWorker.request("people", shadow = true).workSpec.input.getBoolean("shadow", false)
+            ModelDownloadWorker.request("people", shadow = true)
+                .workSpec
+                .input
+                .getBoolean("shadow", false)
         )
         assertTrue(
             ModelDownloadWorker.TAG_SHADOW in
                 ModelDownloadWorker.request("people", shadow = true).tags
         )
-        assertFalse(
-            ModelDownloadWorker.TAG_SHADOW in ModelDownloadWorker.request("people").tags
+        assertFalse(ModelDownloadWorker.TAG_SHADOW in ModelDownloadWorker.request("people").tags)
+    }
+
+    @Test
+    fun spaceIsThePreflightsJobNotAWorkManagerConstraint() {
+        // The OS "storage low" flag parked the 16 Nov editing-pack download forever in a queue
+        // that could not name its condition. The gate is the pre-flight's own numbers now.
+        val constraints = ModelDownloadWorker.request("editing").workSpec.constraints
+        assertFalse(constraints.requiresStorageNotLow())
+    }
+
+    @Test
+    fun aPersistentConditionBacksOffExponentiallyInsteadOfHammering() {
+        val spec = ModelDownloadWorker.request("editing").workSpec
+        assertEquals(androidx.work.BackoffPolicy.EXPONENTIAL, spec.backoffPolicy)
+        assertEquals(30_000L, spec.backoffDelayDuration)
+    }
+
+    @Test
+    fun resultForKeepsSpaceAndNetworkAliveAndFailsOnlyWhatCannotRun() {
+        // Space and transient network failures are conditions: the unique work stays armed and
+        // re-measures. A repeatedly unverifiable file stops, and an unpublished pack was never
+        // downloadable. One honest mapping, tested where it lives.
+        assertEquals(
+            androidx.work.ListenableWorker.Result.retry(),
+            ModelDownloadWorker.resultFor(
+                app.luma.core.ml.models.DownloadResult.NoSpace(176_240_148, 0),
+                attempt = 3,
+            ),
+        )
+        assertEquals(
+            androidx.work.ListenableWorker.Result.retry(),
+            ModelDownloadWorker.resultFor(
+                app.luma.core.ml.models.DownloadResult.Network(0, "timeout"),
+                attempt = 0,
+            ),
+        )
+        assertEquals(
+            androidx.work.ListenableWorker.Result.retry(),
+            ModelDownloadWorker.resultFor(
+                app.luma.core.ml.models.DownloadResult.Corrupt("ormbg.tflite"),
+                attempt = ModelDownloadWorker.MAX_CORRUPT_ATTEMPTS - 1,
+            ),
+        )
+        assertEquals(
+            androidx.work.ListenableWorker.Result.failure(),
+            ModelDownloadWorker.resultFor(
+                app.luma.core.ml.models.DownloadResult.Corrupt("ormbg.tflite"),
+                attempt = ModelDownloadWorker.MAX_CORRUPT_ATTEMPTS,
+            ),
+        )
+        assertEquals(
+            androidx.work.ListenableWorker.Result.failure(),
+            ModelDownloadWorker.resultFor(app.luma.core.ml.models.DownloadResult.Unpinned, 0),
+        )
+        assertEquals(
+            androidx.work.ListenableWorker.Result.success(),
+            ModelDownloadWorker.resultFor(app.luma.core.ml.models.DownloadResult.Done, 0),
         )
     }
 }

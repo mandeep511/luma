@@ -403,6 +403,15 @@ private fun ModelItem(m: ModelRow, c: SettingsController) {
                     SettingsFootnote(detail, error = m.state == ModelState.Failed)
                 }
                 SettingsFootnote(modelBytesLine(m))
+                // The one condition the user can fix in place gets the fix, right here: the
+                // storage page, opened over Settings without losing the Models stack.
+                if (m.state == ModelState.WaitingSpace) {
+                    LumaLinkButton(
+                        "Free up space",
+                        onClick = { c.open("storage") },
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
                 if (m.actions.isNotEmpty()) ModelActionRow(m, c)
             }
         },
@@ -484,6 +493,12 @@ private fun ModelTrailing(m: ModelRow) {
             )
         ModelState.Failed ->
             LumaText("Failed", style = LumaTheme.typography.caption, color = LumaTheme.colors.error)
+        ModelState.WaitingSpace ->
+            LumaText(
+                "Waiting for space",
+                style = LumaTheme.typography.caption,
+                color = secondary,
+            )
         else ->
             LumaText(
                 when (m.state) {

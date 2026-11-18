@@ -53,6 +53,7 @@ import app.luma.core.model.CollectionKind
 import app.luma.core.model.MediaItem
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
+import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaTextField
 import app.luma.designsystem.foundation.LumaIcon
@@ -411,6 +412,8 @@ fun CutoutActionBar(
     onCollection: () -> Unit,
     onEdit: () -> Unit,
     onCancel: () -> Unit,
+    /** Opens Settings › Models over this photo, for the one failure that has a way out. */
+    onOpenModels: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LumaTheme.colors
@@ -539,6 +542,15 @@ fun CutoutActionBar(
                     style = LumaTheme.typography.caption,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                // The one refusal with a way out gets the way out, right here: "Set up" opens
+                // Settings › Models without leaving the photo.
+                if (ui.failure == app.luma.core.data.ml.SubjectCutoutFailure.ModelMissing) {
+                    Spacer(Modifier.width(12.dp))
+                    LumaLinkButton(
+                        stringResource(R.string.cutout_set_up),
+                        onClick = onOpenModels,
+                    )
+                }
             }
         }
     }
