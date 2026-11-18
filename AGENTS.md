@@ -8,6 +8,12 @@ fixes (`a9b436b`) and the real-device grouping audit (`35f564f`). Continue in th
 worktree. Review and integrate remaining uncommitted wave changes in verified groups.
 The old minimal-main and restore-to-`01f16b0` plan is superseded.
 
+This names the **default integration point**, not a prohibition on branches. The owner's latest
+explicit instruction always wins: when he asks for a separate branch — exploration, a parallel
+lane, an isolated experiment, a reviewable slice — create and work on it exactly as this repo
+always has (one lane, one owner, verified commits, merge when it lands). Nothing here forbids
+branching; it answers only "where does integration go by default while nothing else is said?"
+
 
 For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). **Before non-trivial
 work, read [.agents/skills/taste/SKILL.md](.agents/skills/taste/SKILL.md)** — it is required reading.

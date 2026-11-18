@@ -158,7 +158,10 @@ On the wave: the research series at `docs/research/embedding-acceleration/`, the
 ## Next actions, in order
 
 1. Continue fixes on `main`, as the owner explicitly requested on 18 November. All
-   committed wave changes through `a397450` are already ancestors of `main`.
+   committed wave changes through `a397450` are already ancestors of `main`. This names
+   the default integration point, not a prohibition on branches: when the owner asks for
+   a separate branch — exploration, a parallel lane, an isolated experiment — create and
+   work on it as this repo always has, and merge when it lands.
 2. The wave worktree still has uncommitted edits across 217 tracked files, including
    formatting and People changes overlapping main. Its owner should review the diff,
    preserve useful changes, and integrate verified groups into main. This audit has
