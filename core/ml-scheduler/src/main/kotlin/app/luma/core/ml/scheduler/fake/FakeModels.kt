@@ -22,6 +22,7 @@ import app.luma.core.ml.scheduler.LaneCost
 import app.luma.core.ml.scheduler.ModelDescriptor
 import app.luma.core.ml.scheduler.ModelHost
 import app.luma.core.ml.scheduler.ModelId
+import app.luma.core.ml.scheduler.ModelLease
 import app.luma.core.ml.scheduler.NodeKeys
 import app.luma.core.ml.scheduler.NodeOutput
 import app.luma.core.ml.scheduler.QuantumKind
@@ -232,6 +233,9 @@ public class FakeBulkExecutor(
     private val burner: Burner,
     public var perItemNanos: Long = 5_000_000L,
     private val model: ModelId? = null,
+    /** The acquire target for [model]; the real drain executor uses Prepared, not Hot. */
+    private val modelTarget: ResidencyLevel = ResidencyLevel.Hot,
+    private val secondModel: ModelId? = null,
     private val facts: Map<String, Int> = emptyMap(),
 ) : BulkNodeExecutor {
     public val processed: MutableList<ContentFp> =
@@ -244,18 +248,21 @@ public class FakeBulkExecutor(
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
         batches += items.size
-        val lease = model?.let { scope.acquire(it) }
+        val lease = model?.let { scope.acquire(it, modelTarget) }
+        var secondLease: ModelLease? = null
         try {
-            scope.quantum(
-                QuantumSpec.single(
-                    QuantumKind.Invoke,
-                    lane,
-                    predictedNanos(items.size),
-                    node,
-                    batch = items.size,
-                )
-            ) {
-                burner.burn(predictedNanos(items.size))
+            secondLease = secondModel?.let { scope.acquire(it, modelTarget) }
+            // One bounded quantum per item, exactly as the real bulk executors do (section 1.4):
+            // a batch is many items with admission between them, so a lane frees at item
+            // boundaries and a parked climb's Load quantum can be granted without waiting a
+            // whole batch out — one giant quantum per batch closed those gaps and starved
+            // the load-admission layer in the lane-share simulations.
+            for (item in items) {
+                scope.quantum(
+                    QuantumSpec.single(QuantumKind.Invoke, lane, perItemNanos, node, batch = 1)
+                ) {
+                    burner.burn(perItemNanos)
+                }
             }
             processed += items.map { it.fp }
             return items.map {
@@ -265,6 +272,7 @@ public class FakeBulkExecutor(
                 )
             }
         } finally {
+            secondLease?.close()
             lease?.close()
         }
     }

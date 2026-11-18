@@ -157,10 +157,10 @@ object FaceThresholdCalibration {
             }
         }
 
-        // Same-photo negatives: different identities by construction, much cheaper to obtain than
-        // hand labels, and harder than random pairs because lighting/event match.
+        // Same-photo negatives need owner-established identities. Reflections, composites and
+        // duplicate detections mean separate observations alone cannot supply a negative label.
         val samePhoto = ArrayList<Float>()
-        val byMedia = faces.filter { it.embedding.isNotEmpty() }.groupBy { it.mediaId }
+        val byMedia = labelled.groupBy { it.mediaId }
         photo@ for (group in byMedia.values) {
             if (group.size < 2) continue
             for (i in group.indices) {
@@ -307,8 +307,8 @@ object FaceThresholdCalibration {
     }
 
     /**
-     * True accept rate at the lowest threshold whose observed FMR is at or below [fmr]. FMR falls as
-     * the threshold rises, so the first qualifying value is the one that keeps the most genuine
+     * True accept rate at the lowest threshold whose observed FMR is at or below [fmr]. FMR falls
+     * as the threshold rises, so the first qualifying value is the one that keeps the most genuine
      * pairs without exceeding the target.
      */
     private fun tarAtFmr(same: List<Float>, different: List<Float>, fmr: Float): Float? {

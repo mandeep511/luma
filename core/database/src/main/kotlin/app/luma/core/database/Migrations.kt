@@ -201,6 +201,14 @@ object Migrations {
             }
         }
 
+    val MIGRATION_10_11: Migration =
+        object : Migration(10, 11) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE faces ADD COLUMN embedding_producer TEXT")
+                connection.execSQL("ALTER TABLE faces ADD COLUMN embedding_revision INTEGER")
+            }
+        }
+
     val ALL: Array<Migration> =
         arrayOf(
             MIGRATION_1_2,
@@ -212,6 +220,7 @@ object Migrations {
             MIGRATION_7_8,
             MIGRATION_8_9,
             MIGRATION_9_10,
+            MIGRATION_10_11,
         )
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"

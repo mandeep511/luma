@@ -23,6 +23,7 @@ interface AppGraph : ViewModelGraph {
     val settingsStore: app.luma.core.preferences.SettingsStore
     val indexingControl: app.luma.core.data.api.IndexingControl
     val indexingStatus: app.luma.core.data.api.IndexingStatusSource
+    val mlResultsBridge: app.luma.core.data.ml.MlResultsBridge
     val peopleRepository: app.luma.core.data.api.PeopleRepository
 
     /** Debug-only threshold calibration (user-confirmed labels, no image export). */

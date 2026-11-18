@@ -25,7 +25,20 @@ class PeopleRegrouperTest {
             media,
             ByteArray(512).also { it[identity] = 100 },
             0,
+            embeddingProducer = "test-producer",
+            embeddingRevision = 0,
         )
+
+    @Test
+    fun differentProducersNeverShareAClusterEvenWithIdenticalVectors() {
+        val a = face(1, 1, 0)
+        val b = face(2, 2, 0).copy(embeddingProducer = "different-model")
+        val unknown = face(3, 3, 0).copy(embeddingProducer = null)
+        val rows = PeopleRegrouper.plan(listOf(a, b, unknown), emptyList()).rows
+        assertNotEquals(rows[0].clusterId, rows[1].clusterId)
+        assertNull(rows[2].clusterId)
+        assertNull(rows[2].personId)
+    }
 
     @Test
     fun splitsContaminatedIdentityWithoutUsingItsOldSeeds() {

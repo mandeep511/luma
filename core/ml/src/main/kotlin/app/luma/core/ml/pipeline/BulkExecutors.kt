@@ -1,6 +1,7 @@
 package app.luma.core.ml.pipeline
 
 import android.graphics.Bitmap
+import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
 import app.luma.core.ml.models.EmbeddingInvokeTimeout
@@ -11,7 +12,6 @@ import app.luma.core.ml.models.ObjectDetector
 import app.luma.core.ml.models.ResolvedBackend
 import app.luma.core.ml.models.SlotIds
 import app.luma.core.ml.models.spaceFor
-import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.scheduler.AnalysisDag
 import app.luma.core.ml.scheduler.BulkNodeExecutor
 import app.luma.core.ml.scheduler.BulkOutcome
@@ -160,7 +160,8 @@ internal constructor(
                 decode = { item -> decodeForEmbedding(scope, item) },
                 // The preemption boundary. An item that never starts is never appended: the runtime
                 // releases it and the ledger re-claims it after the query is done. An item whose
-                // invoke already ran is persisted and kept ΓÇö cheaper and safer than discarding it.
+                // invoke already ran is persisted and kept ΓÇö cheaper and safer than discarding
+                // it.
                 stop = { q.stopBeforeItem(items.size) },
             ) { _, item, decoded ->
                 val itemStart = System.nanoTime()
@@ -184,11 +185,12 @@ internal constructor(
                                         "EmbedImage invoke ${item.asset.id.value}",
                                     )
                                     val started = System.nanoTime()
-                                    // No outer monitor: the slot owns the one fair invoke mutex, so a
-                                    // query queues behind an in-flight invoke on a fair lock instead
+                                    // No outer monitor: the slot owns the one fair invoke mutex, so
+                                    // a
+                                    // query queues behind an in-flight invoke on a fair lock
+                                    // instead
                                     // of an unspecified JVM monitor.
-                                    val v =
-                                        model.embedImage(bytes, EmbeddingRole.Index)
+                                    val v = model.embedImage(bytes, EmbeddingRole.Index)
                                     CpuStages.record(
                                         "embed.image.invoke",
                                         System.nanoTime() - started,
@@ -317,7 +319,8 @@ internal constructor(
 
     private suspend fun computeProbe(scope: QuantumScope): FloatArray {
         // A gate heuristic (is this photo a screenshot/document?), not a ranked query. It runs on
-        // the index engine's text stage so a batch never pays a role switch per photo; its cosine is
+        // the index engine's text stage so a batch never pays a role switch per photo; its cosine
+        // is
         // compared with a fixed threshold below, never used to order results.
         val raw =
             scope.quantum(
@@ -345,7 +348,6 @@ internal constructor(
         const val SPACE_PAUSED_BACKOFF_MILLIS = 30_000L
     }
 }
-
 
 /** detect.obj: letterbox 640 (decode lane) -> YOLO26n invoke -> boxes blob. */
 class DetectObjectsExecutor(
@@ -494,8 +496,12 @@ class EmbedFacesExecutor(
     private var timedNanos = 0L
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
+        // Prepared, not Hot (19 November 2026): the lane-share slice leases the drain's engine
+        // out, and at the measured 392 MB budget ArcFace fits at Prepared (360 MB declared) but
+        // never at Hot (480 MB) — a slice spent parked on the warm-up steps would commit nothing.
+        // Same shape as the drain's own Prepared acquire (acf48d5).
         val lease =
-            scope.acquire(SlotIds.FaceEmbed)
+            scope.acquire(SlotIds.FaceEmbed, ResidencyLevel.Prepared)
                 ?: return items.map { BulkOutcome.Skip(it.fp, SkipReasons.MODEL_ABSENT) }
         try {
             val out = items.map { item ->

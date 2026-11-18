@@ -1,11 +1,11 @@
 # Subject cutout (viewer)
 
 ## 1. What it does
-A long-press on a still asks the on-device segmenter for the object under the finger. The photo is
-uncovered **from the bottom upward** while the finger is down (the reveal is the wait; nothing
-spins), the subject's existing contour arrives with it, and a small card anchored to the subject
-offers **Copy photo** and **Copy sticker**. Share / Save cutout / Add to collection / Edit stay one
-disclosure away under the card's chevron. The original file is never modified.
+A recognised Android long-press on a still requests the object under the finger. A small
+photo-local dwell acknowledges the request, followed by one fill/ring/grain arrival when
+a real mask lands. Releasing after recognition keeps inference running. A subject-anchored
+card offers Copy photo and Copy sticker, with other actions under its chevron. The original
+file is never modified.
 
 **The automatic highlight is off by construction (2026-11-16 owner pass).** The hint still exists
 behind its default-off Labs flag, but in production it only prepares and seeds the mask; it draws
@@ -66,28 +66,41 @@ long-press (screen px)
 - The contour is `CutoutGeometry.contour`: marching squares over a ≤192 px downsample, one Chaikin
   pass, Douglas–Peucker, ≤360 points. It is a closed normalized polyline, built off-main.
 
+### Pinned point-decoder contract
+
+Inspection of the installed ONNX graph confirms six required inputs. The three image
+embedding outputs feed matching `image_embeddings.0/1/2` inputs. Points are float32
+`[1,1,N,2]`, labels are int64 `[1,1,N]`, and `input_boxes` is required even for point-only
+requests. `edgeTamDecoderInputs` binds an empty float32 `[1,0,4]` box tensor. Previously
+that input was silently omitted, causing inference failure after the gesture feedback.
+`EdgeTamInputsTest` covers the complete binding and rejects unknown required inputs.
+The export's model card is empty, so the installed graph is the binding authority.
+The base card documents point and box prompts. [Base model card](https://huggingface.co/yonigozlan/EdgeTAM-hf)
+
 ## 4. Visual & gesture rules
-- **The press reveal (the one bold moment).** On the long-press, a low warm veil and the subject
-  contour are uncovered from the **bottom of the photo upward**, tied to the press. `Animatable` 0 →
-  1 over **380 ms** (`LumaEasing.Standard`); release before **0.92** reverses over **180 ms** and
-  cancels the pending job; after that the gesture is committed and the card arrives when the mask
-  does. The contour is the existing `CutoutGeometry.contour` clipped to the same rising edge, with a
-  **260 ms** arrival after the mask lands. Only transform/opacity/draw are animated; no layout.
-  **All four numbers are design guesses until measured on a device.**
-- **Contour:** drawn *inside* the photo box so fit, zoom, pan, EXIF orientation, dismiss and the
-  lift all come from one transform. A 1 px-blurred canvas halo plus a crisp bronze 1.6 px line,
-  both scaled by `1/zoom.scale` so the weight stays 4dp/1.6dp on screen. Round joins, no dash,
-  no repeating animation. The Ready edge fades in over 120 ms; there is no sweep.
-- **No spinner, no caption:** `Working` draws nothing but the reveal. The old bottom status pill is
-  gone; an indeterminate ring where the system knows nothing is a lie.
+- **Recognised intent commits.** Android's long-press timeout is the only hold threshold.
+  Release cannot cancel a cold model load based on how far an animation has progressed.
+  Cancel, Back, page changes and viewer closure still dismiss/cancel the request.
+- **Working.** Two small accent discs develop at the recognised point over 100 ms. A quiet
+  Preparing cutout line offers Cancel. Working does not place a full-screen tap catcher over
+  the photo, so navigation and page changes remain available.
+- **Ready arrival.** `CutoutBreeze` adapts the extracted Pixel reference into a photo-local
+  360 ms wave. Fill peaks at 15% and disappears by 56%, ring peaks at 20% and dissolves
+  while growing, and bounded grain travels with the ring. The source photo remains visible.
+  Geometry is read in draw, with cached paint/directions and no per-frame geometry objects.
+  These durations are design choices, not measured latency promises.
+- **Contour.** A real mask's existing contour reveals over 260 ms using the same photo
+  transform. The subject card's actions depend on Ready, never animation completion.
+- **Failure/exit.** Pending dwell retracts and fades over 240 ms. Completed waves disappear
+  without reversing their radius. Reduced motion omits the travelling wave and grain.
 - **Lift:** `Animatable` 1 → 1.02 on `LumaSprings.carry`; translation is compensated so the photo
   scales about its centre. Reduced motion snaps. The photo stays fully opaque.
 - **Actions belong to the subject:** the card is placed just below the subject's `bbox`, flips above
   it when the subject is low, and clamps inside the viewport (`CutoutAnchor`, pure and unit-tested).
   It fades and lifts 8 dp into place over 200 ms after the reveal. It never sits on the screen edge
   unless the subject is at the edge.
-- **No dim until intent:** the scrim is a transparent tap catcher; only the small card appears.
-  Tap/scrim/back/page-scroll dismisses; `BackHandler` owns Back while the overlay is up.
+- **Ready interaction:** a transparent tap catcher dismisses a ready card. Working remains
+  navigable and cancellable. Back owns dismissal while any cutout state is visible.
 - **A refusal is not modal:** `Waiting` is a single calm line at the bottom that never catches the
   photo's gestures, never blocks paging, and retires itself after **4.5 s**. No red, no icon, no
   spinner.
@@ -100,6 +113,16 @@ long-press (screen px)
   finger); anywhere else — including a word below the confidence gate — it is the cutout prompt. A
   long-press that lands on blank photo while a text selection is open dismisses the selection
   instead of starting a cutout. Both overlays share the `Detent` tick.
+
+### Action processing
+
+Copy/share/save is single-flight. The card reads its busy state locally, disables and dims
+its controls, and exposes the processing state to accessibility. Errors use the existing
+failure message and restore availability. Cancellation still propagates normally.
+`ViewerCutoutGestureTest` covers release while inference is pending and eventual action
+card arrival. `CutoutControllerTest` and `CutoutOverlayTest` cover result and refusal states.
+The debug-only explicit `CUTOUT_PROBE` broadcast measures the real gateway independently
+of gesture/animation, logging result reason and elapsed time without exporting pixels.
 
 ## 5. Actions
 The card's primary pair is exactly **Copy photo** and **Copy sticker**; the chevron discloses the

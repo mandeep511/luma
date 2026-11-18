@@ -245,6 +245,32 @@ class ConductorSimulationTest {
     }
 
     @Test
+    fun parkedSecondModelAcquisitionReleasesRevokedFirstModel() = runTest {
+        val h =
+            Harness(
+                this,
+                bulkModel = FakeModels.Detector,
+                bulkSecondModel = FakeModels.Text,
+                budgetBytes = 500L * 1024 * 1024,
+            )
+        h.residency.register(FakeModels.descriptor(FakeModels.Detector, 400, Lane.CpuLittle))
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(200))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(ResidencyLevel.Hot, h.residency.levelOf(FakeModels.Detector))
+        assertEquals(0, h.processed())
+        val result =
+            withTimeoutOrNull(5_000) { h.runtime.run(MlTask.EmbedText("cutout preemption")) }
+        assertTrue(
+            "a parked second acquire must release its revoked first lease",
+            result is MlResult.Ok,
+        )
+    }
+
+    @Test
     fun searchLikelyHintWarmsTheTextEncoder() = runTest {
         val h = Harness(this)
         // The harness is foreground and visible with no bulk window open: exactly the state a phone

@@ -140,7 +140,6 @@ import app.luma.feature.viewer.cutout.CutoutHintPhase
 import app.luma.feature.viewer.cutout.CutoutHintUi
 import app.luma.feature.viewer.cutout.CutoutPhase
 import app.luma.feature.viewer.cutout.CutoutRender
-import app.luma.feature.viewer.cutout.CutoutRevealVeil
 import app.luma.feature.viewer.cutout.CutoutUi
 import app.luma.feature.viewer.details.DetailsActions
 import app.luma.feature.viewer.details.MediaDetails
@@ -373,11 +372,11 @@ fun ViewerContent(
         }
     }
     // A refusal is visible but not modal: it never catches the photo's gestures or blocks paging.
-    val cutoutBlocking =
-        cutoutUi.phase == CutoutPhase.Working ||
-            cutoutUi.phase == CutoutPhase.Ready ||
-            cutoutUi.phase == CutoutPhase.Failed
-    val cutoutVisible = cutoutBlocking || cutoutUi.phase == CutoutPhase.Waiting
+    val cutoutBlocking = cutoutUi.phase == CutoutPhase.Ready || cutoutUi.phase == CutoutPhase.Failed
+    val cutoutVisible =
+        cutoutBlocking ||
+            cutoutUi.phase == CutoutPhase.Waiting ||
+            cutoutUi.phase == CutoutPhase.Working
     val textActive by remember { derivedStateOf { textState.value !is TextUi.Idle } }
 
     fun textReadyFor(item: MediaItem): Boolean {
@@ -902,7 +901,6 @@ fun ViewerContent(
                         onPhotoDown = { point -> hint?.onPointerDown(point) },
                         onPhotoUp = { hint?.onPointerUp() },
                         onHintPassComplete = { hint?.onPassComplete() },
-                        onCutoutRelease = { cutout?.cancelWorking() },
                         onDismiss = { vx, vy, zoom ->
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
@@ -1163,6 +1161,10 @@ fun ViewerContent(
                         scope.launch {
                             try {
                                 action()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                snackbar.show(context.getString(R.string.cutout_failed))
                             } finally {
                                 cutoutBusy = false
                             }
@@ -1230,6 +1232,7 @@ fun ViewerContent(
                 CutoutActionBar(
                     ui = cutoutUi,
                     expanded = cutoutExpanded,
+                    busy = { cutoutBusy },
                     onToggleExpanded = { cutoutExpanded = !cutoutExpanded },
                     onCopyPhoto = {
                         runFileAction {
@@ -1515,8 +1518,6 @@ private fun ViewerPage(
     onPhotoDown: (NormPoint?) -> Unit,
     onPhotoUp: () -> Unit,
     onHintPassComplete: () -> Unit,
-    /** The finger lifted before the reveal committed: drop the pending cutout, keep a ready one. */
-    onCutoutRelease: () -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -1572,48 +1573,45 @@ private fun ViewerPage(
             normOut,
         )
 
-    // The press reveal: 0 at the bottom of the photo, 1 when the air has moved all the way up.
-    // It is driven by the same gesture owner as the long-press (never a second one), reverses from
-    // wherever it is when the finger lifts, and snaps under reduced motion.
-    var pressHeld by remember(item.id) { mutableStateOf(false) }
-    // A rotation can restore a Working request with no finger down. The gesture already happened;
-    // the reveal completes rather than cancelling work the user asked for.
-    var pressSeen by remember(item.id) { mutableStateOf(false) }
-    val reveal = remember { Animatable(0f) }
-    val veil = remember { Animatable(0f) }
-    val releaseCutout by rememberUpdatedState(onCutoutRelease)
-    LaunchedEffect(cutoutUi?.phase, pressHeld) {
-        val phase = cutoutUi?.phase
-        if (reduced) {
-            reveal.snapTo(
-                if (phase == CutoutPhase.Working || phase == CutoutPhase.Ready) 1f else 0f
-            )
-            return@LaunchedEffect
-        }
-        when {
-            phase == CutoutPhase.Working && pressHeld ->
-                reveal.animateTo(1f, tween(REVEAL_MS, easing = LumaEasing.Standard))
-            phase == CutoutPhase.Working -> {
-                if (!pressSeen) {
-                    // Restored mid-flight (rotation): finish the reveal, do not cancel the job.
-                    reveal.animateTo(1f, tween(REVEAL_MS, easing = LumaEasing.Standard))
-                } else if (reveal.value < REVEAL_COMMIT) {
-                    // Before the reveal commits, letting go settles it back and drops the request.
-                    // Once the photo is fully uncovered the gesture is committed: the mask may
-                    // still be on its way, and the card will arrive with it.
-                    reveal.animateTo(0f, tween(RELEASE_MS, easing = LumaEasing.Standard))
-                    releaseCutout()
+    // Android's recognised long-press commits the request. Releasing after recognition
+    // must not cancel a cold model load or gate the action card on animation progress.
+    val reveal = remember(item.id) { Animatable(0f) }
+    val veil = remember(item.id) { Animatable(0f) }
+    val completion = remember(item.id) { Animatable(0f) }
+    LaunchedEffect(cutoutUi?.phase, cutoutUi?.generation, reduced) {
+        when (cutoutUi?.phase) {
+            CutoutPhase.Working -> {
+                completion.snapTo(0f)
+                reveal.snapTo(0f)
+                if (reduced) veil.snapTo(0.45f) else veil.animateTo(1f, tween(100))
+            }
+            CutoutPhase.Ready -> {
+                if (reduced) {
+                    veil.snapTo(0f)
+                    reveal.snapTo(1f)
+                    completion.snapTo(1f)
+                } else {
+                    launch { veil.animateTo(0f, tween(83)) }
+                    launch { reveal.animateTo(1f, tween(CONTOUR_MS, easing = LumaEasing.Standard)) }
+                    completion.snapTo(0f)
+                    completion.animateTo(
+                        1f,
+                        tween(360, easing = androidx.compose.animation.core.LinearEasing),
+                    )
                 }
             }
-            phase == CutoutPhase.Ready ->
-                reveal.animateTo(1f, tween(CONTOUR_MS, easing = LumaEasing.Standard))
-            else -> reveal.animateTo(0f, tween(RELEASE_MS, easing = LumaEasing.Standard))
+            else -> {
+                if (reduced) {
+                    veil.snapTo(0f)
+                    reveal.snapTo(0f)
+                    completion.snapTo(0f)
+                } else {
+                    launch { reveal.animateTo(0f, tween(RELEASE_MS)) }
+                    completion.snapTo(0f)
+                    veil.animateTo(0f, tween(240, easing = LumaEasing.Standard))
+                }
+            }
         }
-    }
-    LaunchedEffect(cutoutUi?.phase, reduced) {
-        if (reduced) veil.snapTo(0f)
-        else if (cutoutUi?.phase == CutoutPhase.Working) veil.animateTo(1f, tween(120))
-        else veil.animateTo(0f, tween(220))
     }
 
     val handler =
@@ -1782,10 +1780,8 @@ private fun ViewerPage(
                     ) {
                         val point = normAt(down.position.x, down.position.y)
                         if (point != null) {
-                            // The finger is still down: the reveal may start as soon as the
-                            // controller publishes Working. The same owner reports the release.
-                            pressHeld = true
-                            pressSeen = true
+                            // The platform long-press threshold is the commitment point.
+                            // Inference and its feedback continue after the finger lifts.
                             longPress(point)
                         }
                     }
@@ -1793,11 +1789,9 @@ private fun ViewerPage(
                         val event = awaitPointerEvent(PointerEventPass.Main)
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change == null) {
-                            pressHeld = false
                             break
                         }
                         if (!change.pressed) {
-                            pressHeld = false
                             change.consume()
                             break
                         }
@@ -1903,9 +1897,10 @@ private fun ViewerPage(
                 )
             }
             if (!reduced && isCurrent) {
-                CutoutRevealVeil(
-                    reveal = { reveal.value },
-                    veil = { veil.value },
+                app.luma.feature.viewer.cutout.CutoutBreeze(
+                    point = cutoutUi?.point,
+                    dwell = { veil.value },
+                    completion = { completion.value },
                     modifier = Modifier.matchParentSize(),
                 )
             }
@@ -2176,11 +2171,10 @@ private const val PANE_MS = 240
 
 // The cutout reveal. These are the design targets for the one bold moment; every one is a guess
 // until measured on a device at 1x (the Pixel 9 benchmark build), and the task record says so.
-private const val REVEAL_MS = 380
 private const val RELEASE_MS = 180
 private const val CONTOUR_MS = 260
+
 /** Past this point the press is committed: release no longer settles it back. */
-private const val REVEAL_COMMIT = 0.92f
 
 /** Why the text surface cannot show boxes, in the same words the details sheet uses. */
 @Composable

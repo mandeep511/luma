@@ -16,6 +16,8 @@ import app.luma.core.ml.work.ModelDownloadWorker
 import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.IndexSpace
+import app.luma.core.model.MediaId
+import app.luma.core.model.NormPoint
 import app.luma.core.model.SearchQuery
 import app.luma.core.preferences.SettingKeys
 import java.io.File
@@ -36,6 +38,37 @@ class DebugIndexReceiver : BroadcastReceiver() {
         val app = context.applicationContext as LumaApplication
         Log.i("LumaIndex", "debug receive ${intent.action}")
         when (intent.action) {
+            "app.luma.debug.CUTOUT_PROBE" -> {
+                val id = intent.getLongExtra("mediaId", -1)
+                if (id <= 0) return
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    try {
+                        val result =
+                            app.graph.mlGateway.segmentSubject(
+                                MediaId(id),
+                                NormPoint(
+                                    intent.getFloatExtra("x", 0.5f),
+                                    intent.getFloatExtra("y", 0.5f),
+                                ),
+                                "debug.cutout",
+                            )
+                        val detail =
+                            when (result) {
+                                is app.luma.core.data.ml.SubjectCutoutResult.Ok ->
+                                    "ready source=${result.source} coverage=${result.coverage}"
+                                is app.luma.core.data.ml.SubjectCutoutResult.Failure ->
+                                    "failure=${result.reason}"
+                            }
+                        Log.i(
+                            "LumaCutout",
+                            "$detail elapsedMs=${android.os.SystemClock.elapsedRealtime()-start}",
+                        )
+                    } catch (error: Exception) {
+                        Log.e("LumaCutout", "probe failed", error)
+                    }
+                }
+            }
             "app.luma.debug.REGROUP_PEOPLE" -> {
                 app.onboardingScope.launch(Dispatchers.IO) {
                     try {

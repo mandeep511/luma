@@ -56,6 +56,9 @@ data class FaceEntity(
     @ColumnInfo(name = "sort_key") val sortKey: Long,
     val embedding: ByteArray?,
     @ColumnInfo(name = "created_at") val createdAtMillis: Long,
+    /** Null marks legacy evidence whose model/preprocessing provenance is unknown. */
+    @ColumnInfo(name = "embedding_producer") val embeddingProducer: String? = null,
+    @ColumnInfo(name = "embedding_revision") val embeddingRevision: Long? = null,
 )
 
 @Entity(tableName = "face_clusters", indices = [Index("person_id")])

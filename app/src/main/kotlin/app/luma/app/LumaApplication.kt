@@ -133,6 +133,10 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             }
         }
         graph.thisIsMeSync.start()
+        // Evidence delivery belongs to the process, independent of which gallery surface opened.
+        // The bridge owns consent checks and visibility-gated runtime polling, and start is
+        // idempotent.
+        graph.mlResultsBridge.start()
         // A face purge recorded before this build left the runtime claiming face results the
         // catalog no longer holds; nothing the owner taps can restart that state. Settle it once
         // per process start, before any collection replays it back.

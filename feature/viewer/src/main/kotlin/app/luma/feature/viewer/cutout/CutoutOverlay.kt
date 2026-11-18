@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -415,12 +416,27 @@ fun CutoutActionBar(
     /** Opens Settings › Models over this photo, for the one failure that has a way out. */
     onOpenModels: () -> Unit,
     modifier: Modifier = Modifier,
+    busy: () -> Boolean = { false },
 ) {
+    val processingAction = busy()
     val colors = LumaTheme.colors
     val shape = RoundedCornerShape(24.dp)
     when (ui.phase) {
-        CutoutPhase.Idle,
-        CutoutPhase.Working -> Unit
+        CutoutPhase.Idle -> Unit
+        CutoutPhase.Working -> {
+            Row(
+                modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LumaText(
+                    stringResource(R.string.cutout_preparing),
+                    color = colors.contentSecondary,
+                    style = LumaTheme.typography.caption,
+                )
+                Spacer(Modifier.width(12.dp))
+                LumaLinkButton(stringResource(R.string.cutout_cancel), onClick = onCancel)
+            }
+        }
         CutoutPhase.Waiting -> {
             val text =
                 stringResource(
@@ -450,13 +466,17 @@ fun CutoutActionBar(
         }
         CutoutPhase.Ready -> {
             val actions = stringResource(R.string.cutout_actions)
+            val processing = stringResource(R.string.cutout_preparing)
             Column(
                 modifier
                     .clip(shape)
                     .background(colors.surfaceOverlay)
                     .border(1.dp, colors.divider, shape)
                     .padding(4.dp)
-                    .semantics { contentDescription = actions },
+                    .semantics {
+                        contentDescription = actions
+                        if (processingAction) stateDescription = processing
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -464,15 +484,21 @@ fun CutoutActionBar(
                         icon = LumaIcons.Image,
                         label = stringResource(R.string.cutout_copy_photo),
                         onClick = onCopyPhoto,
+                        enabled = !processingAction,
                         minWidth = 104.dp,
                     )
                     Action(
                         icon = LumaIcons.Copy,
                         label = stringResource(R.string.cutout_copy_sticker),
                         onClick = onCopySticker,
+                        enabled = !processingAction,
                         minWidth = 104.dp,
                     )
-                    MoreAction(expanded = expanded, onClick = onToggleExpanded)
+                    MoreAction(
+                        expanded = expanded,
+                        onClick = onToggleExpanded,
+                        enabled = !processingAction,
+                    )
                 }
                 if (expanded) {
                     Spacer(Modifier.height(2.dp))
@@ -481,24 +507,28 @@ fun CutoutActionBar(
                             icon = LumaIcons.Share,
                             label = stringResource(R.string.cutout_share),
                             onClick = onShare,
+                            enabled = !processingAction,
                             minWidth = 68.dp,
                         )
                         Action(
                             icon = LumaIcons.Download,
                             label = stringResource(R.string.cutout_save),
                             onClick = onSave,
+                            enabled = !processingAction,
                             minWidth = 68.dp,
                         )
                         Action(
                             icon = LumaIcons.Collection,
                             label = stringResource(R.string.cutout_collection),
                             onClick = onCollection,
+                            enabled = !processingAction,
                             minWidth = 68.dp,
                         )
                         Action(
                             icon = LumaIcons.Pencil,
                             label = stringResource(R.string.cutout_edit),
                             onClick = onEdit,
+                            enabled = !processingAction,
                             minWidth = 68.dp,
                         )
                     }
@@ -562,13 +592,15 @@ private fun Action(
     label: String,
     onClick: () -> Unit,
     minWidth: androidx.compose.ui.unit.Dp = 74.dp,
+    enabled: Boolean = true,
 ) {
     val colors = LumaTheme.colors
     Column(
         Modifier.widthIn(min = minWidth)
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(20.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -587,13 +619,14 @@ private fun Action(
 }
 
 @Composable
-private fun MoreAction(expanded: Boolean, onClick: () -> Unit) {
+private fun MoreAction(expanded: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
     val colors = LumaTheme.colors
     val label = stringResource(R.string.cutout_more_actions)
     Box(
         Modifier.size(48.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

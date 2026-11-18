@@ -1,5 +1,13 @@
 # Handoff for the next agent
 
+**Latest usage-boundary handoff:** [People and cutout continuation, 19 November](docs/development/people-cutout-handoff-2026-11-19.md).
+Read it first. Final scheduler suite is 158/0; latest in-place installed APK SHA starts
+`919b901e`, including the device-discovered multi-model revocation fix. Native cutout and
+sustained face indexing are not yet certified. The detailed handoff supersedes older WIP
+paragraphs below and includes exact next steps, regression evidence, source/merge state,
+commands, hypotheses and a copy-ready smaller-agent instruction.
+
+
 Continue **Gallery**, a native Kotlin/Jetpack Compose Android gallery (internal name Luma). Make a
 scattered photo library feel effortless through craftsmanship, continuity, speed and useful
 on-device AI. Implementation is **active again**; the 10 November documentation pause is over.
@@ -17,136 +25,105 @@ cannot establish near-zero false merges. Validate the complete procedure on held
 events and report coverage and uncertainty. The smaller agent owns in-flight face-majority
 time-sharing. Keep its runtime work separate from the solver/schema ownership freeze.
 
-## Resume here — People regrouping, 18 November 2026
+## Active People and cutout work — 19 November 2026
 
-The owner explicitly paused this work to preserve a handoff before usage exhaustion.
-Resume implementation only when asked. Work in the main checkout
-`C:/Projects/android-stuff/gallery-app/app` on `main`. The original Codex worktree
-`C:/Users/klinu/.codex/worktrees/embedding-open/app` is an old detached checkout.
-Do not use it as the implementation baseline.
+The owner assigned both People and cutout to this agent. They asked that remaining usage
+be used on implementation and a smaller-agent handoff be preserved before exhaustion.
+Use `C:/Projects/android-stuff/gallery-app/app` on main, not the old detached Codex checkout.
 
-### Owner objective and authorization
+### Current source and ownership
 
-The owner wants a polished People feature that converges identity fragments and prevents
-identity leaks, with correct deletion/edit/restoration behavior. They authorize discarding
-experimental People grouping and repeating embedding/indexing when necessary. They asked
-us to continue implementing, then explicitly requested this pause and a resumable document.
-Their default integration point is main. Follow any later explicit branching instruction.
+Base HEAD is `d1a3fe0`. A pending merge of `fix/face-timeshare` at `529ea7c` was started
+without committing, then the lane's six-file uncommitted face-majority snapshot was
+copied into main. The source worktree was preserved. Additional runtime fixes below exist
+only on main. Do not replace them with the older time-share snapshot.
 
-### Committed baseline and concurrent activity
+- Runtime now targets seven-minute People slices and a three-minute embedding floor for
+  deep queues, with shallow-queue starvation protection. C0 cutout bypasses background
+  share ownership. Main fixes a zero-time retry livelock by delaying bulk admission
+  retries for two seconds, permits reclaiming Mapped caches, and prevents lower-priority
+  work stealing a deep People queue's turn. See `docs/features/ml.md`.
+- Catalog schema 11 adds `embedding_producer` and `embedding_revision` to faces, with a
+  10-to-11 migration and committed-schema candidate. Legacy rows retain bytes and labels
+  with null provenance. FaceAnalysis transports durable result versions into the catalog.
+  Seed selection filters producers before sampling, cluster keys are namespaced, duplicate
+  reconciliation refuses incompatible/unknown vectors, and regroup v2 partitions them.
+  Purge resets completion markers. Dormant vectors cannot match across producers.
+- Calibration now uses the requested producer and current revision. Same-photo negatives
+  require confirmed identities, and named-people counts are distinct identities.
+- Application startup starts the existing idempotent results bridge, avoiding dependence
+  on visiting All. Existing consent/visibility gates stay in the bridge/gateway.
+- Cutout no longer cancels inference when a finger lifts after Android recognised a
+  long-press. It has cancellable Preparing feedback, a photo-clipped 360ms fill/ring/grain
+  completion adapted from the extracted Pixel reference, reduced-motion handling, local
+  action-processing state and disabled/dimmed duplicate actions. Errors restore controls.
+- Debug `CUTOUT_PROBE`, sent explicitly to DebugIndexReceiver with a mediaId and x/y floats,
+  calls the real point-segmentation gateway and logs LumaCutout result/time without pixels.
 
-The consolidated wave through `a397450` is already in main. People lifecycle fixes are
-`a9b436b`, the measured audit is `35f564f`, and the main integration instruction is
-`071ed1b`. At pause, HEAD is `b10038e`, after another agent committed `9fcac5d` (branching
-clarification) and `b10038e` (W9 certification guard diagnosis). Preserve these commits.
-The other agent's wave worktree has substantial uncommitted work, including formatting
-and overlap with the People code. Do not overwrite this main implementation with that
-snapshot. Review differences when integrating that agent's changes.
+### Verification and known remaining work
 
-### What is implemented but uncommitted
+The real viewer gesture regression passed with delayed inference and finger release,
+then Copy sticker visible. New producer-isolation and migration tests exist. The short
+migration fixture name avoids a Windows SQLite path-length failure. A populated schema-10
+fixture upgrades successfully and preserves legacy bytes without inventing provenance.
 
-All source below is present in the main working tree and belongs to this People pass.
+The combined scheduler run initially spun in the low-budget simulation. A JVM stack dump
+proved zero-time admission retries. After real backoff, five failures narrowed to two,
+then one. Direct reservation tests now request real upward transitions and use a budget
+that can hold either engine. Pressure simulations restore capacity before asserting both
+rates. Thermal testing warms the drain before adding competing faces, and its forecast
+must be re-sampled every ten seconds. The last thermal failure was an unsampled initial
+20-second settle against a 15-second expiry; the test has been corrected. Full combined
+verification must be rerun/confirmed before claiming success.
 
-- New `core/data/.../people/PeopleRegrouper.kt` computes clean automatic assignments from
-  stored vectors without old automatic person/cluster seeds. Confirmed vector anchors and
-  explicit corrections are retained. It does not establish old vector provenance.
-- `CatalogPeopleRepository.rebuildAutomaticGroups()` holds the ingestion mutex, snapshots
-  visible face rows, constraints and identities, computes on Default, and publishes in a
-  write transaction only if that snapshot still matches. It retries conflicts three times.
-  Marker `people.regroup.clean.v1=complete` is committed with the assignments. A cancelled
-  computation retries from its snapshot on the next visit, rather than persisting partial
-  assignments. New automatic people require three distinct photos in this rebuild.
-- `observePeople()` invokes that migration on first collection. Face-learning state carries
-  a `regrouping` flag. `PeopleStages` and the existing status line show “Rebuilding people
-  groups”. This is a coarse state change, with no invented percentage.
-- `PeopleDao` adds snapshot queries and detaches hidden/inaccessible automatic assignments
-  during publication. Restoration cannot simply revive the old contaminated memberships.
-  DAO-only changes do not alter the Room entity schema, which remains catalog version 10.
-- `OnlineFaceClusterer.ClusterSeed` now carries optional photo ID and box metadata. Both
-  adapters populate them. Occupancy includes stored seeds, extending separate-face
-  exclusions beyond the current observation batch.
-- Debug action `app.luma.debug.REGROUP_PEOPLE` in `DebugIndexReceiver` calls the same method
-  and logs `LumaPeople: clean regroup completed changed=...`. Use an explicit receiver
-  component, since no manifest intent filter was added for this action.
-- Tests are new `PeopleRegrouperTest` and two new Room-backed cases in
-  `PeopleClusterIngestionTest`. Existing tests continue to cover the earlier lifecycle work.
-- Additional changed files are `core/model/.../People.kt`, feature People stages/root/string
-  resources, `docs/features/people.md`, and `docs/development/open-work.md`.
+The final combined scheduler/ML/APK gate passed (session 80073): scheduler 157,
+ML 244, data 379, selected cutout/viewer 48, app 127, all zero failures/errors.
+The data/viewer/app suites were from the preceding frozen-source run. APK installed
+in place successfully on Pixel 9 and its device checksum matches host:
+`2406ff2c68e9821863440271973fa013746ef796ce16ff153332b2a0bc0b3025`.
+Catalog migration to schema 11 was verified. At the first fresh snapshot faces=0,
+media_vectors=3501; detect.face queued=22467/running=1/done=1/failed=754,
+face.embed skipped=1, embed.image done=3680. A detector completion with no faces
+is not a face embedding success.
 
-### Fresh verification at pause
+The real cutout probe revealed a further runtime deadlock: `ocr.detector` holds its
+lease while `ocr.recognizer` waits for memory, so C0 `segmenter.encoder` reports
+no-victim. Revocation was checked only at quantum boundaries, not while acquiring
+another model. A two-model acquisition regression has been added to the scheduler
+harness and is being run red before fixing the acquisition/wait checkpoints.
+Do not claim native cutout success or sustained People progress yet. No global
+settings or original media were changed.
 
-Scoped Spotless ran on owned Kotlin files, followed by one Gradle invocation with
-`:core:data:testDebugUnitTest :feature:people:testDebugUnitTest :app:testDebugUnitTest
-:app:assembleDebug --continue --no-daemon --max-workers=2 --console=plain`.
-It completed with `BUILD SUCCESSFUL in 2m 32s`. XML reports show 367 data tests,
-52 People tests, and 127 app tests, all with zero failures/errors (546 total).
-The ten ingestion tests include clean-regroup idempotence/splitting and hidden restoration.
-Five pure regrouping tests cover contamination splitting, same-photo exclusion, stored seed
-exclusion, confirmed anchors and shuffled arrival order. `git diff --check` passed.
+A second cutout root cause was proven by parsing the ONNX files actually installed on
+the phone. Its decoder requires input_boxes in addition to points, labels and the three
+image_embeddings.0/1/2 inputs. The old adapter omitted input_boxes. New EdgeTamInputs.kt
+binds empty float32 [1,0,4] boxes for point-only inference and rejects unknown inputs.
+EdgeTamInputsTest covers the complete real signature. The ONNX export README is empty;
+the installed graph and linked base model card are the contract evidence. This new code
+is in the final ML gate above and has not yet had a phone inference probe.
 
-The built regular debug APK is `app/build/outputs/apk/debug/app-debug.apk`,
-210031953 bytes at pause, SHA-256
-`5e328eae5f49750bf115624ae680fb86b8a03a6d882b28b8bb0749bad1308db7`.
-This rebuild APK HAS NOT BEEN INSTALLED. No phone regroup has been performed by this pass.
-The last verified installed regular APK is the earlier lifecycle build from 21:20,
-SHA-256 `ab9b00e2d98911e6ae25be2bd7a3cfcb42c0edee6776911a28b9b6dfa48d89ff`.
-A prior isolated check package also exists, but the owner wants regular Gallery updated.
-The Gradle session completed before pause. There is no pending Gradle invocation from us.
-Recheck current source and artifact identity because another agent is active.
+The phone now has the combined schema-11 build above. The former APK was
+`dist/app-debug-main-74897ff.apk`, SHA256
+`1e760e75ef1858f3c8ddb8fc4126b5997bc8a53b219ea51330c23fb52052f257`.
+USB is connected. Candidate photos with a person object label are media IDs 23254,
+16608 and 9128 (the last is portrait). Always pass serial `51031VDAQ0008S`.
+Do not modify device-global settings or erase the daily app.
 
-### Device evidence motivating the change
+After host gates, install regular Gallery in place, verify its checksum/schema, launch
+it and use the existing FINISH_NOW action if needed for a foreground indexing window.
+Measure detect.face and face.embed commits separately from embed.image growth. The share
+has a startup floor and thermal/memory gates, so inspect actual reasons rather than
+announcing a rate. Probe cutout on a real subject photo at an appropriate point, then
+verify the actual action card and release behavior. Append exact installed APK identity
+and before/after ledger/catalog counts here and in the verification ledger.
 
-Pixel 9 serial `51031VDAQ0008S` was connected at the last check. Always pass that serial.
-Temporary read-only catalog snapshots measured 10849 face vectors, 85 visible groups,
-8911 Suggested assignments, 16 Confirmed, and 440 ambiguous faces. Of 1394 person/photo
-combinations with multiple automatically assigned faces, 1365 contain non-overlapping
-boxes. Reflections/composites are possible, so this is not a labelled false-match rate.
-The largest group spans 3293 photos. All vectors have 512 bytes, none are empty, and
-10570 vectors are distinct, with maximum identical-vector multiplicity four.
-Snapshots were taken separately against a live DB, not as a frozen benchmark corpus.
-No private names/photos/vectors were retained in repo docs.
-
-The app's runtime preferences had no face geometry override. The current default is
-Stretch, not Letterbox. The earlier claim that Letterbox was already shipped was corrected
-in `docs/features/people.md`. Existing face rows do not persist producer identity, although
-runtime result blobs do. Reusing the vectors now is a salvage regroup, not validated fresh
-recognition or a model upgrade. Original algorithm calibration had only 21 confirmed faces
-across four identities. Do not claim an exponential accuracy gain from synthetic tests.
-
-### Resume steps
-
-1. Read the current diff and recent commits. Preserve all other-agent changes. Source has
-   passed the gates above, but has not had an independent review. Review publication,
-   consent/cancellation, explicit decisions, old Undo tokens and snapshot concurrency.
-2. Install the regular APK in place on the Pixel (`adb -s ... install -r ...`), launch
-   `app.luma.gallery.debug/app.luma.app.MainActivity`, and verify the installed checksum.
-   If source/artifact changed, build and verify it first. Use the Windows toolchain/cache
-   setup documented in `docs/development/windows.md`. Only one Gradle invocation at a time.
-3. With the app visible, send the explicit broadcast
-   `adb -s 51031VDAQ0008S shell am broadcast -a app.luma.debug.REGROUP_PEOPLE -n app.luma.gallery.debug/app.luma.app.DebugIndexReceiver`.
-   Watch `LumaPeople` for completion/error. A normal People visit runs the same migration.
-   A second call should report changed=false. Do not erase app data to get a clean result.
-4. Measure actual group counts and separate-box collisions again. Verify the completion
-   marker, unchanged face evidence count and retained corrections. Check People UI refresh
-   and deletion/edit/restoration behavior. If the rebuild is incorrect, diagnose before
-   committing or claiming improvement. Do not infer quality from reduced group count.
-5. Record actual device results and commit the verified owned source and docs. Main's
-   latest docs still need a current summary of the regroup result and APK identity.
-6. Continue with producer/revision provenance, preprocessing parity, fresh inference for
-   incompatible rows, and broader full-library refinement. This initial pass still uses
-   the online clusterer over the whole clean snapshot. It does not implement a separate
-   graph/refinement algorithm or prove profile/aging/relative recognition quality. Obtain
-   labelled evaluation evidence before tuning thresholds or changing the recognition model.
-   The full requirements are in `docs/features/people.md` under the device audit section.
-
-### Separate embedding certification issue
-
-Another agent is diagnosing W9 in `docs/development/open-work.md`. Repeated certification
-refusals (`inflight`, `busy`) have not produced a certified total. Running work alone does
-not establish unique-vector growth. The owner reports vectors frozen at 2823 despite
-increasing done counts. Preserve the other agent's diagnosis and coordinate its writer
-quiescence fix. Avoid more blind broadcast retry loops. Certification is separate from
-clean People regrouping, and has not been fixed in this uncommitted source pass.
+Graph refinement, full preprocessing/backend provenance, labelled holdout evaluation,
+and GPU qualification of CPU face models remain open. Producer tags now isolate model
+versions, but cannot retroactively prove legacy configuration. The plan and owner label
+protocol are in `docs/architecture/people-convergence.md` and
+`docs/features/people-labelling.md`. Never claim measured identity convergence from the
+structural regroup or synthetic tests. The last labelled convergence example still has
+one apparent identity split across groups. No owner labelling has occurred in this pass.
 
 ## Current integration
 

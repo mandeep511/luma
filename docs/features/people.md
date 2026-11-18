@@ -11,6 +11,27 @@ Face groups like Google Photos, but conservative: named and unnamed people in a 
 | `PersonScreen`, `PeopleReviewScreen`, `ChooseMeScreen`, `TagFaceScreen` (stand-alone destinations) | `PeopleNavigation.kt` |
 | `PeopleViewModel` (one for all surfaces) | `PeopleViewModel.kt` |
 
+## Producer-aware face evidence
+
+Catalog schema 11 stores each vector's producer and media revision. The 10-to-11 migration
+keeps legacy bytes and labels while leaving their provenance unknown. Runtime result
+versions flow through FaceAnalysis into those fields. Seed selection filters the producer
+before choosing per-identity representatives, and generated cluster keys are namespaced.
+Duplicate reconciliation refuses unknown, mixed or incompatible producer groups. Clean
+regroup v2 partitions compatible producers and keeps unknown vectors out of automatic
+matching. Dormant decisions cannot compare identity vectors across producer versions.
+Purge clears the regroup completion markers as well as face evidence.
+
+Calibration queries require the requested producer and current media revision. Named
+identity counts are distinct people, and same-photo negatives need confirmed identities.
+Reflections and duplicate detections no longer fabricate calibration negatives. The full
+configuration/backend parity contract and event-held-out evaluation remain qualification
+work. The result tag alone cannot retroactively establish missing legacy configuration.
+
+The process starts the shared ML results bridge independently of visiting All. Consent
+and app-visibility checks remain owned by the bridge and gateway. Completion can therefore
+reach People and Search while another app surface is open.
+
 ## Convergence design and owner labels
 
 The proposed [convergence architecture](../architecture/people-convergence.md) defines
@@ -30,7 +51,7 @@ cannot revive the old contaminated grouping.
 `CatalogPeopleRepository.rebuildAutomaticGroups` serializes ingestion, computes on
 Default, and publishes on IO in one catalog transaction. It rechecks faces, constraints,
 identities and visibility before publishing and retries a changed snapshot up to three
-times. The `people.regroup.clean.v1` completion marker commits with the assignments.
+times. The `people.regroup.clean.v2` completion marker commits with the assignments.
 Cancellation or process death before commit retains the previous generation and retries
 on the next visit. People reports “Rebuilding people groups” during the operation.
 

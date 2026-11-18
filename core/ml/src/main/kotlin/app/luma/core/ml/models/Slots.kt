@@ -30,7 +30,8 @@ private const val MB = 1024L * 1024L
 private const val MS = 1_000_000L
 
 /** Stable slot ids (ml-runtime.md preamble). */
-object SlotIds {    val Semantic = ModelId("embedder.semantic")
+object SlotIds {
+    val Semantic = ModelId("embedder.semantic")
     val Objects = ModelId("detector.object")
     val Faces = ModelId("detector.face")
     val FaceEmbed = ModelId("embedder.face")
@@ -94,9 +95,11 @@ internal constructor(
         hotBytes = 700 * MB,
         loadNanos = 4_000 * MS,
         // The drain's engine (18 November 2026): embed.image is the reason a bulk window exists,
-        // and a query needs this slot too. A lower-priority bulk climb (face/object/OCR) may not
-        // evict it while embed rows are queued — it parks instead of starting an eviction war.
-        priority = 1,
+        // and a query needs this slot too. A lower-priority bulk climb may not evict it while
+        // embed rows are queued — it parks instead of starting an eviction war. Rank 2 of 3
+        // (19 November 2026): the face pipeline sits between the drain and every other bulk
+        // lane, because the owner put people over the embeddings' competitors.
+        priority = 2,
     ),
     EmbeddingModel {
     private val lock = Any()
@@ -107,6 +110,7 @@ internal constructor(
     @Volatile private var visionQualified = false
     override val imageCalibrationPending: Boolean
         get() = !visionQualified && backends.plan.vision != ResolvedBackend.Cpu
+
     /** A failed accelerator stays rejected across residency churn for the same user request. */
     private var portableOnlyForRequest: EmbeddingBackend? = null
     private var needsPortableRecovery = false
@@ -131,8 +135,8 @@ internal constructor(
     @Volatile private var openRole: EmbeddingRole? = null
 
     /**
-     * Backend the *active* corpus was produced with (from the space journal). A query vector is only
-     * rankable inside the space that produced it, so the query role's text encoder follows the
+     * Backend the *active* corpus was produced with (from the space journal). A query vector is
+     * only rankable inside the space that produced it, so the query role's text encoder follows the
      * active space: `cpu` while the CPU corpus is still active, `gpu` only after a GPU space is
      * published. Without this, a rebuild into a GPU space would tag CPU-produced query vectors with
      * a GPU identity, or refuse every query for the length of the drain.
@@ -164,7 +168,9 @@ internal constructor(
      */
     @Volatile internal var onAcceleratorLost: ((EmbeddingRole, Throwable) -> Unit)? = null
 
-    /** An accelerated invoke that outlived its watchdog; its engine must stay open until it ends. */
+    /**
+     * An accelerated invoke that outlived its watchdog; its engine must stay open until it ends.
+     */
     private var abandoned: Future<FloatArray>? = null
 
     /** A step-down arrived while an abandoned invoke still owned the engine. */
@@ -173,13 +179,17 @@ internal constructor(
     /** The debug bake-off owns the engine and the residency lifecycle must not close it. */
     private var bakeOffActive = false
 
-    /** A timed-out bake-off invoke still owns its native engine; only a process restart clears it. */
+    /**
+     * A timed-out bake-off invoke still owns its native engine; only a process restart clears it.
+     */
     private var bakeOffHung = false
 
     /** The first image invoke also pays vision-graph and shader setup. */
     private var firstVisionInvoke = true
 
-    /** The first text invoke on a fresh engine, when the debug override put text on an accelerator. */
+    /**
+     * The first text invoke on a fresh engine, when the debug override put text on an accelerator.
+     */
     private var firstTextInvoke = true
 
     /** Engine-shape generation the live engine was opened with (debug override staleness check). */
@@ -231,10 +241,8 @@ internal constructor(
                         candidatePlan.supportsSelectedBackends &&
                             candidatePlan.text == ResolvedBackend.Npu &&
                             candidatePlan.vision == ResolvedBackend.Npu &&
-                            !(
-                                role == EmbeddingRole.Query &&
-                                    querySpaceBackend?.invoke() == ResolvedBackend.Cpu
-                            )
+                            !(role == EmbeddingRole.Query &&
+                                querySpaceBackend?.invoke() == ResolvedBackend.Cpu)
                     ) {
                         modelFile = candidate
                         plan = candidatePlan.effectiveFor(role)
@@ -265,7 +273,8 @@ internal constructor(
                         onAcceleratorLost?.invoke(role, error)
                         activeFile = file()
                         openEngine(planFor(role), file())
-                    }.also {
+                    }
+                    .also {
                         openRole = role
                         openGeneration = EmbeddingConfigOverride.state().generation
                     }
@@ -286,8 +295,7 @@ internal constructor(
         val modelHash =
             runCatching { File(modelFile.parentFile, modelFile.name + ".ok").readText().trim() }
                 .getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?: "${modelFile.length()}-${modelFile.lastModified()}"
+                ?.takeIf { it.isNotBlank() } ?: "${modelFile.length()}-${modelFile.lastModified()}"
         val cached = "$modelHash/${EmbeddingPrep.marker()}"
         val dtypeTag =
             if (plan.text != ResolvedBackend.Cpu || plan.vision != ResolvedBackend.Cpu) "-f32"
@@ -314,7 +322,8 @@ internal constructor(
                 // "Run inference in bfloat16 or float32. Do not use float16. EmbeddingGemma 2's
                 // activation range exceeds the dynamic range of float16. In float16 the model
                 // returns NaN or silently degraded embeddings rather than raising an error."
-                // `null` resolves to FLOAT16 on GPU (LiteRT-LM 0.19.1, embedding_engine_settings.cc),
+                // `null` resolves to FLOAT16 on GPU (LiteRT-LM 0.19.1,
+                // embedding_engine_settings.cc),
                 // so keeping null was a silent corpus-poisoning bug: fp16 recall@5 against the CPU
                 // space measured 0.950 vs 0.975 at fp32. The Kotlin API has no bfloat16, so FLOAT32
                 // is the only correct accelerated dtype. A pure-CPU engine keeps the model default
@@ -435,9 +444,9 @@ internal constructor(
                 }
                 computeLocked(input, request, vision)
             }
-            ?: throw EmbeddingQueryBusy(
-                "engine held by indexing for more than ${QUERY_ENGINE_WAIT_MILLIS}ms"
-            )
+                ?: throw EmbeddingQueryBusy(
+                    "engine held by indexing for more than ${QUERY_ENGINE_WAIT_MILLIS}ms"
+                )
         val total = (System.nanoTime() - started) / 1_000_000
         val waited = priority.lastQueryWaitNanos / 1_000_000
         if (priority.lastQueryPreemptedIndexing) {
@@ -455,9 +464,10 @@ internal constructor(
         input: InputData,
         request: EmbeddingRole,
         vision: Boolean,
-    ): FloatArray = synchronized(lock) {
-        computeStructural(input, request, vision)
-    }
+    ): FloatArray =
+        synchronized(lock) {
+            computeStructural(input, request, vision)
+        }
 
     /** The invoke itself; [lock] is already held. */
     private fun computeStructural(
@@ -512,8 +522,9 @@ internal constructor(
         // fallback attribution, and it must be the live engine's stage (not a freshly resolved
         // plan that a runtime fallback may have moved on from).
         val live = checkNotNull(engine) { "not prepared" }
-        val backend = openShape?.let { if (vision) it.vision else it.text }
-            ?: if (vision) backends.plan.vision else backends.plan.text
+        val backend =
+            openShape?.let { if (vision) it.vision else it.text }
+                ?: if (vision) backends.plan.vision else backends.plan.text
         if (backend == ResolvedBackend.Cpu) {
             // The safe path keeps its old shape: no thread hop and no watchdog.
             return live.computeEmbedding(input).also(::requireValidEmbedding)
@@ -580,7 +591,8 @@ internal constructor(
             } catch (t: Throwable) {
                 if (t is OutOfMemoryError) throw t
                 // A failed reopen is infrastructure, not a bad asset: mark recovery so the
-                // next item retries the open, and report it in the shape the executors checkpoint on.
+                // next item retries the open, and report it in the shape the executors checkpoint
+                // on.
                 needsRecovery = true
                 throw IllegalStateException("not prepared: reopen failed", t)
             }
@@ -632,7 +644,6 @@ internal constructor(
         return if (aa > 0.0 && bb > 0.0) dot / kotlin.math.sqrt(aa * bb) else -1.0
     }
 
-
     /**
      * A previous accelerated invoke timed out. Wait a bounded moment for it (so a burst does not
      * fail every item), then either recover to CPU or fail fast: a hang is never a silent stall.
@@ -670,8 +681,7 @@ internal constructor(
         // engine shape (text on the GPU, or FP32) can compile for longer than the production 10 s
         // warm budget, and a watchdog fallback there would silently measure the CPU path instead.
         val firstOfModality =
-            if (vision) firstVisionInvoke
-            else firstTextInvoke && EmbeddingConfigOverride.isSet
+            if (vision) firstVisionInvoke else firstTextInvoke && EmbeddingConfigOverride.isSet
         val timeout =
             if (firstOfModality) {
                 if (EmbeddingConfigOverride.isSet) DEBUG_FIRST_INVOKE_MILLIS
@@ -852,8 +862,7 @@ internal constructor(
                 FloatArray(n) { i ->
                     val a = gpu.vectors.getOrNull(i)
                     val b = gpu.repeatVectors.getOrNull(i)
-                    if (a == null || b == null || a.dims == 0 || b.dims == 0) -1f
-                    else a.dot(b)
+                    if (a == null || b == null || a.dims == 0 || b.dims == 0) -1f else a.dot(b)
                 }
             return BakeOffReport(
                 cosine,
@@ -1024,8 +1033,7 @@ internal constructor(
                                 "repeat failed at asset $i: ${cause.javaClass.simpleName}",
                             )
                         }
-                    repeatVectors +=
-                        app.luma.core.ml.api.Vector.truncateNormalized(again, dims)
+                    repeatVectors += app.luma.core.ml.api.Vector.truncateNormalized(again, dims)
                 }
             }
         } finally {
@@ -1055,9 +1063,9 @@ internal constructor(
          * Document-side instruction, exactly as the model card specifies: `title: {title} | text:
          * {content}`, with `title: none` when there is no title. Only the `texty` gate uses it
          * today; **images are passed with no prefix at all** (the card applies prefixes to text
-         * only). The threshold was calibrated against the old, wrong string
-         * (`task: search result | text:`, which is the query task with `query:` misspelled as
-         * `text:`), so it needs a re-measured gate before it is trusted again.
+         * only). The threshold was calibrated against the old, wrong string (`task: search result |
+         * text:`, which is the query task with `query:` misspelled as `text:`), so it needs a
+         * re-measured gate before it is trusted again.
          */
         const val DOCUMENT_PREFIX = "title: none | text: "
 
@@ -1081,9 +1089,9 @@ internal constructor(
         private const val RECOVERY_WAIT_MILLIS = 3_000L
 
         /**
-         * How long a query waits for the engine before answering with what is already embedded.
-         * One in-flight vision invoke (~0.85 s measured on the Pixel 9 GPU path) + the encode
-         * (~0.19 s) fits; anything longer is contention the result surface must not wait for.
+         * How long a query waits for the engine before answering with what is already embedded. One
+         * in-flight vision invoke (~0.85 s measured on the Pixel 9 GPU path) + the encode (~0.19 s)
+         * fits; anything longer is contention the result surface must not wait for.
          */
         internal const val QUERY_ENGINE_WAIT_MILLIS = 1_500L
 
@@ -1118,6 +1126,9 @@ class YuNetFaceDetector(packs: ModelPackManager) :
         Lane.CpuLittle,
         8 * MB,
         20 * MS,
+        // Between the drain (2) and the other bulk lanes (0): a resident detector is not
+        // evicted by an object/OCR climb while faces are queued (19 November 2026).
+        priority = 1,
     ),
     FaceDetector {
     override val inputSize: Int = 640
@@ -1162,6 +1173,10 @@ class ArcFaceEmbedder(packs: ModelPackManager) :
         Lane.CpuBig,
         hotBytes = 480 * MB,
         loadNanos = 900 * MS,
+        // Between the drain (2) and the other bulk lanes (0): while the face queue is deep the
+        // majority slice belongs to this lane before any object/OCR lane (owner, 19 November
+        // 2026: people over the embeddings, and over their competitors too).
+        priority = 1,
     ),
     FaceEmbedder {
     override val dims: Int = 512
@@ -1234,20 +1249,8 @@ class EdgeTamSegmenter(packs: ModelPackManager) :
 
     override fun decode(embedding: SegEmbedding, points: FloatArray, labels: IntArray): SegOutput {
         val d = checkNotNull(decoder) { "not prepared" }
-        val n = labels.size.toLong()
-        val floats = HashMap<String, Tensor>()
-        val longs = HashMap<String, Pair<LongArray, LongArray>>()
-        for (name in d.inputNames) {
-            val emb = embedding.tensors[name]
-            when {
-                emb != null -> floats[name] = Tensor(emb, embedding.shapes.getValue(name))
-                name.contains("point") -> floats[name] = Tensor(points, longArrayOf(1, 1, n, 2))
-                name.contains("label") ->
-                    longs[name] =
-                        LongArray(labels.size) { labels[it].toLong() } to longArrayOf(1, 1, n)
-            }
-        }
-        val out = d.run(floats, longs)
+        val inputs = edgeTamDecoderInputs(d.inputNames, embedding, points, labels)
+        val out = d.run(inputs.floats, inputs.longs)
         val masks = out.entries.firstOrNull { it.key.contains("mask") }?.value ?: out.values.first()
         val ious = out.entries.firstOrNull { it.key.contains("iou") }?.value
         val count = ious?.data?.size ?: 1
@@ -1477,9 +1480,11 @@ class PpOcrDetectorSlot(
                 gpuActive = false
             } else {
                 runner = gpuRunner
-                reference = runCatching {
-                    LiteRtRunner(file().absolutePath, gpu = false)
-                }.getOrNull()
+                reference =
+                    runCatching {
+                        LiteRtRunner(file().absolutePath, gpu = false)
+                    }
+                        .getOrNull()
                 if (reference == null) {
                     // Cannot prove parity without a CPU reference; never publish unverified GPU.
                     runCatching { gpuRunner.close() }
@@ -1606,9 +1611,11 @@ class PpOcrRecognizerSlot(
                 gpuActive = false
             } else {
                 runner = gpuRunner
-                reference = runCatching {
-                    LiteRtRunner(file(0).absolutePath, gpu = false)
-                }.getOrNull()
+                reference =
+                    runCatching {
+                        LiteRtRunner(file(0).absolutePath, gpu = false)
+                    }
+                        .getOrNull()
                 if (reference == null) {
                     runCatching { gpuRunner.close() }
                     runner = null

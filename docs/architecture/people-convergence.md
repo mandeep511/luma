@@ -1,7 +1,8 @@
 # People identity convergence
 
 19 November 2026. Proposed design and implementation plan, grounded in `df793b5`.
-The current clean regroup is shipped. The refinement in this document is unimplemented.
+The current clean regroup is shipped. The graph refinement in this document is unimplemented. Schema-11 producer/revision
+fields, compatible seed selection and calibration input isolation are now implemented.
 The owner performs all identity labelling through existing People actions. All processing
 and evidence remain on-device. Never infer a person's name from a model.
 

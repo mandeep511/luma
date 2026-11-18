@@ -220,6 +220,30 @@ class PeopleClusterIngestionTest {
         }
     }
 
+    @Test
+    fun ingestionDoesNotReuseAnIdenticalVectorsClusterFromAnotherProducer() = runBlocking {
+        fixture { catalog, people ->
+            fun observation(id: Long, producer: String): FaceAnalysis {
+                val source = vectorAnalysis(id, 0)
+                return FaceAnalysis(
+                    source.mediaId,
+                    source.faces,
+                    listOf(null),
+                    listOf(false),
+                    producer = producer,
+                )
+            }
+            people.ingest((1L..3L).map { observation(it, "model-a") })
+            people.ingest((4L..6L).map { observation(it, "model-b") })
+            val first = catalog.db.peopleDao().facesIn(1).single()
+            val second = catalog.db.peopleDao().facesIn(4).single()
+            assertNotEquals(first.clusterId, second.clusterId)
+            assertNotEquals(first.personId, second.personId)
+            assertEquals("model-a", first.embeddingProducer)
+            assertEquals("model-b", second.embeddingProducer)
+        }
+    }
+
     private suspend fun fixture(block: suspend (TestCatalog, CatalogPeopleRepository) -> Unit) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
@@ -260,6 +284,7 @@ class PeopleClusterIngestionTest {
             ),
             listOf(CLUSTER),
             listOf(false),
+            producer = "test-producer",
         )
 
     private fun analysis(media: Long, count: Int = 1): FaceAnalysis =

@@ -89,7 +89,7 @@ IndexWorker / FinishNowService Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ |  bul
 - **Quanta (â”¬Âº1.4):** every bounded step is `QuantumScope.quantum(spec) { work }`. The work runs `NonCancellable` on the granted lane. If the job was superseded meanwhile, the result is dropped (Abandoned). Non-C0 quanta are admitted only if the predicted p95 (from `CostModel`) fits the mode cap: Gesture 0, Animating 8, Still 30, Background 250, ScreenOff 1000 ms.
 - **Supersession / coalescing / inheritance (â”¬Âº1.3):** a new job with the same key cancels the old one, which returns `Unavailable(Superseded)`. Tasks with the same `ResultKey` share one job (`sharedFlight`), and that job is raised to the most urgent waiter's class.
 - **Governor (â”¬Âº4):** feed-forward on touch and scroll. Hysteresis is 250 ms after the last frame and 150 ms after touch-up. A foreground duty cycle limits bulk. Thermal headroom above 0.85 means C0 only. AIMD batch sizing and lane bans react to frame overruns. Bulk outside the app only runs inside an open window (WorkManager, Finish now). `BulkPowerPolicy` holds the D2 charger and battery rules.
-- **Residency (â”¬Âº2):** levels Absent < OnDisk < Mapped < Prepared < AccelResident < Hot. Admission works from declared bytes. Eviction picks the lowest `P(use) â”œÃ¹ reloadCost / bytes`, where P(use) combines pins, hints, a screen Markov model and queued bulk, and models step down one level at a time. Hints never evict anything worth more than the hinted model. A C0 load that doesn't fit asks bulk lease holders to checkpoint. 4 GB devices run single-heavy-model mode.
+- **Residency (â”¬Âº2):** levels Absent < OnDisk < Mapped < Prepared < AccelResident < Hot. Admission works from declared bytes. Eviction picks the lowest `P(use) â”œÃ¹ reloadCost / bytes`, where P(use) combines pins, hints, a screen Markov model and queued bulk, and models step down one level at a time. Hints never evict anything worth more than the hinted model. A C0 load that doesn't fit asks bulk lease holders to checkpoint. 4 GB devices run single-heavy-model mode. Drain priority (18 November 2026): a *bulk* climb may not evict - or, in single-heavy mode, step down - a higher-priority model that is pinned or has queued bulk work; it parks with a reason. The lane-share floor (19 November 2026, owner decision: time-share) bounds that protection - see the face-lane share below.
 - **Model truth ladder:** *declared* (catalog/pin), *downloaded* (verified `.ok` marker), *loaded* (residency above `OnDisk`), *indexed* (committed result row) and *useful* (a query actually returns it) are separate facts. Coverage and Settings may claim only the level they can prove; `model_absent` skips are deferrals, never "understood".
 - **DAG + ledger (â”¬Âº3, â”¬Âº1.6):** `fingerprint` -> `embed.image`, `detect.obj`, `detect.face` -> `face.embed`. `ocr.latin` is defined, but the DAG only includes nodes that have an executor. `node_key = H(node, model@ver, preproc, input digests)`, which gives early cutoff. Gates write `skipped` rows so scheduling can complete; a skip is never counted as "done": `Coverage.understood` is `done` only, while `Coverage.complete` (`done + failed + skipped >= total`) is the scheduling predicate. A skip whose reason is `model_absent` is a deferral: when the slot's pinned files are verified on disk, `MlRuntime.rearmSkippedWork()` returns exactly those rows to `queued` (at start, after a download callback and on policy change). Intentional skips (`not_texty`, `no_faces`, `unreadable`) keep their reason. The ledger (`ml_work_item`, `ml_asset`) is keyed by content fingerprint and uses 60 s leases; at host start every `Running` row returns to `Queued` (one writer process owns the database, so a claim cannot survive its process's death — without that pass a killed runner's rows read as in flight forever). Two crash-attributed failures quarantine an item; three failed attempts mark it failed.
 - **Purge recovery (§1.6):** `Done` is a result, and a result whose consumer no longer holds it is a lie. When the catalog purges its face data, `WorkLedger.requeueDone` returns the face root's `Done` rows to `Queued` under their **current** key (evidence cleared; `seed` keeps a same-key `Done` row forever and the result-aware re-seed adopts it, so no plan can repair the state), `WorkLedger.deleteNodeRows` removes the dependent's rows (re-created by the next completion), and `FaceEvidence` also deletes the `face.result`/`detect.face` blobs and tombstones the face vector index. `MlHost.reconcileFaceEvidence` runs it exactly when the catalog's four face tables are empty while the ledger still claims face results — called at the purge, at consent changes, at the face collection start and once per app start, idempotent. Failed and quarantined rows are untouched: they claim no evidence.
@@ -116,6 +116,31 @@ IndexWorker / FinishNowService Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ |  bul
 | Bulk image embed waits for windows | A ~120-175 ms invoke can't fit the 30 ms Still cap (â”¬Âº1.4) | Running bulk in the foreground at a lower nice value |
 | Quiet WorkManager; FGS only on Finish now (D2) | No permanent scanner and no notification spam | Always-on FGS |
 | CPU ONNX Runtime for EdgeTAM/BiRefNet/YuNet/ArcFace | Phone-ready exports exist today; the GPU/NPU paths need calibration | Converting everything to LiteRT up front |
+
+**Face-majority sharing, 19 November 2026.** The deep People queue now requests seven-minute
+slices, separated by a three-minute embedding floor, while at least 2000 claimable rows
+wait in the highest eligible lower-priority lane. Shallow queues retain the 45-second
+starvation slice per 15 minutes. The target allocation is 70/30 eligible scheduled lane
+time, not a measured ratio of photo counts. Detection and face embedding have priority 1,
+semantic indexing priority 2, and other bulk lanes priority 0. A small detector can be
+co-admitted beside a protected engine; heavy engines still require real admission.
+
+Interactive C0 requests such as cutout ignore background slice ownership. Background
+climbers release pins while parked. Retries use a real two-second delay, because separate
+climbers' pin/unpin notifications otherwise wake each other at zero elapsed time. Mapped
+caches remain reclaimable under pressure. Lower-ranked queues cannot steal a slice while
+a deep People lane waits. Thermal, battery and charging gates remain in force.
+
+Memory recovery is distinct from fairness. A 525MB engine cannot be reloaded under a
+392MB allowance. Simulations cover a pressure phase followed by restored capacity, and
+verify that both lanes advance when resources permit. No fixed 70/30 wall-clock or item
+throughput claim is made under memory/thermal refusal. Device rates remain to be measured.
+The two heavy engines pay checkpoint and reload costs, which is why slices last minutes.
+
+Guards are `FaceLaneShareTest` and `ResidencyManagerTest`. The thermal simulation samples
+its forecast at ten-second intervals so the fifteen-second freshness expiry cannot
+silently reopen the gate during a test. The code was imported from the time-share lane,
+then the zero-time retry and cache-reclaim defects were corrected on main.
 
 ## 5. Performance contracts
 - No caller thread does work. `MlClient` does binder transactions on IO or the ordered `luma-ml-client` thread. Frame activity is coalesced to 10 Hz. `hint()` and `signal()` only enqueue a message.
@@ -518,3 +543,12 @@ same backend. Nothing reopens on CPU inside an accelerated space.
 Merged into `main` and device-exercised on 16 November (GPU drain, query preemption); focused suites
 are green. The full 23k index and the labelled retrieval gate remain open. See
 `docs/architecture/ml-runtime.md` section 6.4 for the migration/debug commands.
+
+### Multi-model acquisition preemption (19 November)
+
+A bulk job may hold one model while acquiring its next dependency. Revocation must be
+checked during acquisition retries and governor/lane-share waits, as well as before
+quanta. Otherwise OCR can hold its detector forever while its recognizer waits for
+memory, leaving interactive cutout with no evictable victim. The scheduler regression
+reproduces a two-model wait and requires the interactive request to finish within five
+seconds of virtual time. Pins are released by the job's existing checkpoint cleanup.

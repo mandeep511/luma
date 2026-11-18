@@ -108,6 +108,28 @@ class DuplicatePersonMergerTest {
         )
     }
 
+    @Test
+    fun incompatibleOrUnknownProducersCannotAuthorizeAMerge() {
+        val a = face(1, 1, 1f, 0f)
+        val b = face(2, 2, 1f, 0f)
+        assertTrue(
+            DuplicatePersonMerger.plan(
+                    listOf(person(1), person(2)),
+                    listOf(a, b.copy(embeddingProducer = "other-producer")),
+                    emptyList(),
+                )
+                .isEmpty()
+        )
+        assertTrue(
+            DuplicatePersonMerger.plan(
+                    listOf(person(1), person(2)),
+                    listOf(a.copy(embeddingProducer = null), b.copy(embeddingProducer = null)),
+                    emptyList(),
+                )
+                .isEmpty()
+        )
+    }
+
     private fun person(id: Long, name: String? = null) =
         PersonEntity(id, name, null, false, 1, false, false, 0, 0, 0)
 
@@ -131,5 +153,7 @@ class DuplicatePersonMergerTest {
             sortKey = 0,
             embedding = ByteArray(values.size) { (values[it] * 127).toInt().toByte() },
             createdAtMillis = 0,
+            embeddingProducer = "test-producer",
+            embeddingRevision = 0,
         )
 }

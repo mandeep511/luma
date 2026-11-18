@@ -27,8 +27,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.yield
 
 /**
- * Bounded replay of the runtime's committed analysis pages. The cursor is durable and monotonic:
- * a page that does not advance it ends the cycle (never a hot loop), a null page means "nothing new
+ * Bounded replay of the runtime's committed analysis pages. The cursor is durable and monotonic: a
+ * page that does not advance it ends the cycle (never a hot loop), a null page means "nothing new
  * right now" and the poller waits [POLL_MS] before asking again. A reconnect or process restart may
  * restart the cursor; committing is idempotent in [MlResultsBridge], so replay is safe.
  *
@@ -149,7 +149,9 @@ internal object AnalysisPaging {
         .flowOn(Dispatchers.IO)
         .buffer(0)
 
-    /** A transport hiccup is "nothing this cycle", not a dead bridge; cancellation still propagates. */
+    /**
+     * A transport hiccup is "nothing this cycle", not a dead bridge; cancellation still propagates.
+     */
     private suspend fun <T> ask(call: suspend () -> T?): T? =
         try {
             call()
@@ -199,7 +201,8 @@ internal object AnalysisPaging {
     /**
      * Face records arrive with float32 identities; the catalog stores int8 512-D vectors, which is
      * what [CatalogPeopleRepository][app.luma.core.data.people.CatalogPeopleRepository] and the
-     * clusterer consume. Cluster keys stay null here; the catalog computes them with existing seeds.
+     * clusterer consume. Cluster keys stay null here; the catalog computes them with existing
+     * seeds.
      */
     internal fun faceAnalysis(record: FaceRecord): FaceAnalysis? {
         if (record.assetId <= 0 || record.revision < 0) return null
@@ -222,6 +225,7 @@ internal object AnalysisPaging {
             clusterKeys = record.clusterKeys,
             ambiguous = List(faces.size) { false },
             revision = record.revision,
+            producer = record.version,
         )
     }
 

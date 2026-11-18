@@ -12,6 +12,19 @@ import org.junit.Test
  */
 class FaceThresholdCalibrationTest {
     @Test
+    fun unconfirmedSamePhotoObservationsDoNotInventNegativeLabels() {
+        val rows =
+            listOf(
+                face(1, media = 1, person = null, confirmed = false, vector = unit(1f, 0f)),
+                face(2, media = 1, person = null, confirmed = false, vector = unit(1f, 0f)),
+            )
+        val report = FaceThresholdCalibration.analyse("test@1", rows, namedPeople = 0)
+        assertEquals(0, report.samePhotoDifferentPerson.pairs)
+        assertEquals(0, report.different.pairs)
+        assertNull(report.recommendedThreshold)
+    }
+
+    @Test
     fun sameIdentityPairsComeOnlyFromConfirmedFaces() {
         val faces =
             listOf(

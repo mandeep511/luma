@@ -23,9 +23,10 @@ interface FaceCalibrationSource {
 @ContributesBinding(AppScope::class)
 class CatalogFaceCalibrationSource(private val dao: PeopleDao) : FaceCalibrationSource {
     override suspend fun report(producer: String): FaceThresholdReport {
-        val rows = dao.calibrationFaces(MAX_FACES)
+        val rows = dao.calibrationFaces(MAX_FACES, producer)
         val mustLink = dao.mustLinkFaceIds().toHashSet()
-        val named = rows.count { !it.name.isNullOrBlank() }
+        val named =
+            rows.filter { !it.name.isNullOrBlank() }.mapNotNull { it.personId }.distinct().size
         val faces = rows.mapNotNull { row ->
             val bytes = row.embedding ?: return@mapNotNull null
             CalibrationFace(

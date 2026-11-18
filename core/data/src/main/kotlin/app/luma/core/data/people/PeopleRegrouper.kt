@@ -8,6 +8,41 @@ internal object PeopleRegrouper {
     data class Plan(val rows: List<FaceEntity>, val anchoredPeople: Map<Long, Long>)
 
     fun plan(faces: List<FaceEntity>, constraints: List<FaceConstraintEntity>): Plan {
+        val compatible =
+            faces.filter { it.embeddingProducer != null }.groupBy { it.embeddingProducer!! }
+        val replacements = HashMap<Long, FaceEntity>()
+        val owners = HashMap<Long, Long>()
+        val reserved = HashSet<Long>()
+        for ((producer, rows) in compatible.toSortedMap()) {
+            val partition = planProducer(rows, constraints)
+            val keys = HashMap<Long, Long>()
+            for (key in partition.rows.mapNotNull { it.clusterId }.distinct().sorted()) {
+                var namespaced = faceProducerKey(key, producer)
+                while (!reserved.add(namespaced)) namespaced =
+                    if (namespaced == Long.MAX_VALUE) 1 else namespaced + 1
+                keys[key] = namespaced
+            }
+            for (row in partition.rows) replacements[row.id] =
+                row.copy(clusterId = row.clusterId?.let(keys::get))
+            for ((key, person) in partition.anchoredPeople) owners[keys.getValue(key)] = person
+        }
+        return Plan(
+            faces.map { row ->
+                replacements[row.id]
+                    ?: row.copy(
+                        clusterId = null,
+                        personId = row.personId.takeIf { row.assignment >= 2 },
+                        ambiguous = false,
+                    )
+            },
+            owners,
+        )
+    }
+
+    private fun planProducer(
+        faces: List<FaceEntity>,
+        constraints: List<FaceConstraintEntity>,
+    ): Plan {
         val explicit = constraints.mapTo(HashSet()) { it.faceId }
         val anchors = faces.filter { it.assignment in 2..3 && it.personId != null }
         val seeds = anchors.mapNotNull { face ->

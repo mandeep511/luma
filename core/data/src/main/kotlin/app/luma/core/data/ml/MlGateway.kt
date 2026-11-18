@@ -464,6 +464,8 @@ class FaceAnalysis(
     /** Per-face "unsure" flags for the review queue (same order). */
     val ambiguous: List<Boolean>,
     val revision: Long? = null,
+    /** Exact recognition producer identity, transported with the durable runtime result. */
+    val producer: String? = null,
 )
 
 /** A gateway for tests and for builds where the ML runtime is not wired yet. */

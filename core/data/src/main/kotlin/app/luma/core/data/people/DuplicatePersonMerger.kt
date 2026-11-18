@@ -57,6 +57,11 @@ object DuplicatePersonMerger {
                 val bFaces = byPerson[b.id].orEmpty()
                 val bEmbeddings = vectors[b.id].orEmpty()
                 if (bEmbeddings.isEmpty()) continue
+                val aProducers =
+                    aFaces.filter { it.embedding != null }.map { it.embeddingProducer }.toSet()
+                val bProducers =
+                    bFaces.filter { it.embedding != null }.map { it.embeddingProducer }.toSet()
+                if (aProducers.size != 1 || null in aProducers || aProducers != bProducers) continue
                 if (pair(a.id, b.id) in vetoes) continue
                 if (aEmbeddings.first().dimension != bEmbeddings.first().dimension) continue
                 if (media.getValue(a.id).any { it in media.getValue(b.id) }) continue

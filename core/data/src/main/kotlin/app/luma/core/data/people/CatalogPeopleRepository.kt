@@ -117,7 +117,7 @@ class CatalogPeopleRepository(
     suspend fun rebuildAutomaticGroups(): Boolean =
         withContext(io) {
             ingestMutex.withLock {
-                val generationKey = "people.regroup.clean.v1"
+                val generationKey = "people.regroup.clean.v2"
                 if (!granted() || kv.kv(generationKey) == "complete") return@withLock false
                 regrouping.value = true
                 try {
@@ -130,7 +130,8 @@ class CatalogPeopleRepository(
                             )
                         }
                         val (faces, constraints, people) = snapshot
-                        if (faces.none { it.embedding != null }) return@withLock false
+                        if (faces.none { it.embedding != null && it.embeddingProducer != null })
+                            return@withLock false
                         val plan =
                             withContext(Dispatchers.Default) {
                                 PeopleRegrouper.plan(faces, constraints)
@@ -233,6 +234,7 @@ class CatalogPeopleRepository(
                         dao.purgeClusters()
                         dao.purgeFaces()
                         dao.purgePersons()
+                        dao.resetRegroupGeneration()
                         purged = true
                     }
                 }
@@ -517,7 +519,9 @@ class CatalogPeopleRepository(
         if (batch.isEmpty() || !granted()) return
         // Two deliveries can overlap (runtime pages, manual re-analysis). Serialize so a merge
         // planned against one snapshot can never target a person another delivery just removed.
-        ingestMutex.withLock { ingestLocked(batch) }
+        ingestMutex.withLock {
+            for (producerBatch in batch.groupBy { it.producer }.values) ingestLocked(producerBatch)
+        }
     }
 
     private suspend fun ingestLocked(incoming: List<FaceAnalysis>) {
@@ -529,10 +533,13 @@ class CatalogPeopleRepository(
                 (analysis.revision == null || analysis.revision == media.revision)
         }
         if (batch.isEmpty()) return
-        val seeds = dao.clusterSeeds(8)
+        val producer = batch.first().producer
+        val seeds = dao.clusterSeeds(8, producer)
         val reserved = seeds.mapNotNullTo(HashSet()) { it.clusterId }
         val sameMedia =
-            dao.facesInMedia(batch.map { it.mediaId.value }).filter { it.assignment >= 0 }
+            dao.facesInMedia(batch.map { it.mediaId.value }).filter {
+                it.assignment >= 0 && it.embeddingProducer == producer
+            }
         val existing = (sameMedia + seeds).distinctBy { it.id }
         val constraints =
             if (existing.isEmpty()) emptyList()
@@ -590,7 +597,9 @@ class CatalogPeopleRepository(
                             .asSequence()
                             .filter { it.id !in matched && iou(it, box) > 0.5f }
                             .filter {
-                                it.assignment >= 0 || sameIdentity(it.embedding, d.embedding)
+                                it.assignment >= 0 ||
+                                    (it.embeddingProducer == analysis.producer &&
+                                        sameIdentity(it.embedding, d.embedding))
                             }
                             .maxByOrNull { iou(it, box) }
                     if (match != null) {
@@ -608,6 +617,12 @@ class CatalogPeopleRepository(
                                     boxBottom = box.bottom,
                                     quality = d.quality,
                                     embedding = d.embedding ?: match.embedding,
+                                    embeddingProducer =
+                                        if (d.embedding != null) analysis.producer
+                                        else match.embeddingProducer,
+                                    embeddingRevision =
+                                        if (d.embedding != null) media.revision
+                                        else match.embeddingRevision,
                                 )
                             )
                         )
@@ -646,6 +661,8 @@ class CatalogPeopleRepository(
                             sortKey = media.sortTakenMillis,
                             embedding = d.embedding,
                             createdAtMillis = now,
+                            embeddingProducer = analysis.producer,
+                            embeddingRevision = if (d.embedding != null) media.revision else null,
                         )
                     )
                     personId?.let(touched::add)

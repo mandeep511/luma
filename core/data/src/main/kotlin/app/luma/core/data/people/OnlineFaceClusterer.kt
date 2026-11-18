@@ -81,6 +81,7 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
         val matchThreshold: Float = DEFAULT_MATCH_THRESHOLD,
         val ambiguityMargin: Float = DEFAULT_AMBIGUITY_MARGIN,
         val ambiguityBand: Float = DEFAULT_AMBIGUITY_BAND,
+        val producer: String? = null,
     ) {
         init {
             require(matchThreshold in 0f..1f) { "matchThreshold must be in 0..1" }
@@ -501,7 +502,7 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
 
     private fun keyOf(embedding: FaceEmbedding): Long {
         val key = embedding.fingerprint and Long.MAX_VALUE
-        return if (key == 0L) 1L else key
+        return faceProducerKey(if (key == 0L) 1L else key, config.producer)
     }
 
     private fun nextKey(start: Long): Long {
@@ -801,7 +802,8 @@ object FaceClusterKeys {
         existingFaces: List<FaceEntity>,
         constraints: List<FaceConstraintEntity>,
         reservedKeys: Set<Long> = emptySet(),
-        clusterer: OnlineFaceClusterer = OnlineFaceClusterer(),
+        clusterer: OnlineFaceClusterer =
+            OnlineFaceClusterer(OnlineFaceClusterer.Config(producer = analysis.producer)),
     ): FaceAnalysis {
         val seeds =
             existingFaces
@@ -848,6 +850,7 @@ object FaceClusterKeys {
             clusterKeys = result.assignments.map { it.clusterKey },
             ambiguous = ambiguous,
             revision = analysis.revision,
+            producer = analysis.producer,
         )
     }
 
@@ -861,7 +864,10 @@ object FaceClusterKeys {
         existingFaces: List<FaceEntity>,
         constraints: List<FaceConstraintEntity>,
         reservedKeys: Set<Long> = emptySet(),
-        clusterer: OnlineFaceClusterer = OnlineFaceClusterer(),
+        clusterer: OnlineFaceClusterer =
+            OnlineFaceClusterer(
+                OnlineFaceClusterer.Config(producer = batch.firstOrNull()?.producer)
+            ),
     ): List<FaceAnalysis> {
         if (batch.isEmpty()) return batch
         val seeds =
@@ -915,6 +921,7 @@ object FaceClusterKeys {
                 clusterKeys = keys[ai],
                 ambiguous = ambiguous[ai].toList(),
                 revision = analysis.revision,
+                producer = analysis.producer,
             )
         }
     }
@@ -978,4 +985,14 @@ private fun dot(unit: FloatArray, embedding: FaceEmbedding): Float {
         sum += unit[index].toDouble() * embedding.component(index).toDouble()
     }
     return sum.coerceIn(-1.0, 1.0).toFloat()
+}
+
+/** Producer identity namespaces local keys even when two models emit byte-identical vectors. */
+internal fun faceProducerKey(key: Long, producer: String?): Long {
+    if (producer == null) return key
+    val salt =
+        producer.fold(0x6eed0e9da4d94a4fL) { hash, c ->
+            (hash xor c.code.toLong()) * 1099511628211L
+        }
+    return ((key xor salt) and Long.MAX_VALUE).coerceAtLeast(1)
 }

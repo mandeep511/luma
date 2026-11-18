@@ -21,6 +21,36 @@ notifications still read `1`. The cutout pack file and ready marker were present
 Real-photo grouping quality, cutout and Locked Folder
 walks, and vector certification remain in [open work](open-work.md).
 
+## 19 November 2026 People, runtime and cutout integration
+
+Final addendum: the multi-model acquisition fix passed the full scheduler suite
+**158 tests, zero failures/errors**, and assembleDebug (session55535). Installed in place
+successfully; host and device SHA-256 match
+`919b901e36c27d2f0f6ae633029e0ee5f8850738e6dd8d01b6a0c8bbb54c417e`.
+This supersedes the candidate hash below. First immediate probe saw RuntimeUnavailable
+while service startup was incomplete; a later probe + FINISH_NOW were sent, outcome pending.
+The [detailed handoff](people-cutout-handoff-2026-11-19.md) records the continuation order.
+
+The combined gate (session 80073) passed: scheduler 157, ML 244 and assembleDebug.
+The preceding frozen-source run passed data 379, selected cutout/viewer 48 and app 127.
+All reports had zero failures/errors. Producer/revision schema 11, seed and duplicate
+isolation, calibration label corrections, process-wide result bridge startup,
+long-press commitment, local completion animation and explicit EdgeTAM decoder inputs
+are included. The decoder input test reflects graph metadata extracted from the phone.
+
+The APK was installed in place on Pixel 9; host and installed SHA-256 both read
+`2406ff2c68e9821863440271973fa013746ef796ce16ff153332b2a0bc0b3025`.
+Catalog user_version=11, faces=0, media_vectors=3501 at the first fresh snapshot.
+Ledger detect.face done=1, face.embed skipped=1, embed.image done=3680.
+This is installation/migration evidence, not face recognition quality or cutout success.
+
+The native cutout probe exposed retained OCR leases while waiting for a second model.
+A two-model scheduler regression reproduced the interactive timeout. A further runtime
+fix checks revocation during acquisition retries and parked waits; its scheduler/APK
+gate and fresh device probe are pending. See HANDOFF.md for live state and continuation.
+Full graph refinement, labelled holdout evaluation, face GPU qualification and visual
+motion/performance qualification remain open.
+
 ## Verified source groups
 
 | Date / group | Commit / scope | Recorded evidence and limits |

@@ -225,6 +225,8 @@ interface PeopleDao {
           ) AS sample_rank
           FROM faces f JOIN media m ON m.id = f.media_id
           WHERE f.cluster_id IS NOT NULL AND f.embedding IS NOT NULL AND f.ambiguous = 0
+              AND f.embedding_producer IS :producer
+              AND (f.embedding_producer IS NULL OR f.embedding_revision = m.revision)
             AND (f.person_id IS NULL OR EXISTS (SELECT 1 FROM face_clusters c
                 WHERE c.id = f.cluster_id AND c.person_id = f.person_id))
             AND f.assignment IN (0, 1, 2, 3) AND m.accessible = 1 AND m.hidden = 0
@@ -232,7 +234,7 @@ interface PeopleDao {
         SELECT f.* FROM candidates c JOIN faces f ON f.id = c.id WHERE c.sample_rank <= :perIdentity
         """
     )
-    suspend fun clusterSeeds(perIdentity: Int): List<FaceEntity>
+    suspend fun clusterSeeds(perIdentity: Int, producer: String? = null): List<FaceEntity>
 
     @Query("SELECT * FROM faces WHERE media_id IN (:mediaIds)")
     suspend fun facesInMedia(mediaIds: List<Long>): List<FaceEntity>
@@ -306,12 +308,13 @@ interface PeopleDao {
         JOIN media m ON m.id = f.media_id
         LEFT JOIN persons p ON p.id = f.person_id
         WHERE f.embedding IS NOT NULL AND f.assignment BETWEEN 0 AND 4
+          AND f.embedding_producer = :producer AND f.embedding_revision = m.revision
           AND m.accessible = 1 AND m.hidden = 0
         ORDER BY f.id
         LIMIT :limit
         """
     )
-    suspend fun calibrationFaces(limit: Int): List<CalibrationFaceRow>
+    suspend fun calibrationFaces(limit: Int, producer: String): List<CalibrationFaceRow>
 
     /** Faces with an explicit "belongs to this person" constraint (user decision). */
     @Query("SELECT face_id FROM face_constraints WHERE kind = 0")
@@ -342,6 +345,11 @@ interface PeopleDao {
     suspend fun regroupConstraints(): List<FaceConstraintEntity>
 
     @Query("SELECT * FROM persons ORDER BY id") suspend fun regroupPersons(): List<PersonEntity>
+
+    @Query(
+        "DELETE FROM kv_state WHERE key IN ('people.regroup.clean.v1', 'people.regroup.clean.v2')"
+    )
+    suspend fun resetRegroupGeneration()
 
     // ---- purge (consent withdrawn with purge) ----
 
