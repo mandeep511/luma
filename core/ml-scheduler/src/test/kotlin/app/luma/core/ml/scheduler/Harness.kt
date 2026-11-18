@@ -5,6 +5,7 @@ import app.luma.core.ml.api.AssetRef
 import app.luma.core.ml.api.BulkItem
 import app.luma.core.ml.api.BulkOrigin
 import app.luma.core.ml.api.BulkPlan
+import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.scheduler.fake.Burner
 import app.luma.core.ml.scheduler.fake.FakeBulkExecutor
 import app.luma.core.ml.scheduler.fake.FakeFingerprinter
@@ -29,6 +30,16 @@ internal class Harness(
     val ledger: WorkLedger = InMemoryLedger(),
     /** Model a bulk node acquires before its invoke, e.g. the text encoder for embed.image. */
     bulkModel: ModelId? = null,
+    /**
+     * Per-node model + acquire target, overriding [bulkModel] (the lane-share simulation needs a
+     * different model per node: the semantic engine for embed.image, the face embedder for
+     * face.embed).
+     */
+    nodeModels: Map<String, Pair<ModelId, ResidencyLevel>>? = null,
+    /** Per-node item cost, overriding [perItemNanos] when the lanes run at different rates. */
+    perNodeNanos: Map<String, Long>? = null,
+    /** State publish cadence; a long virtual-time simulation raises it (publishing is not under test). */
+    publishIntervalMillis: Long = 250,
     scope: CoroutineScope? = null,
 ) {
     val dispatcher = StandardTestDispatcher(test.testScheduler)
@@ -39,7 +50,14 @@ internal class Harness(
     val residency = ResidencyManager(host, predictor, budgetBytes)
     val executor = FakeTaskExecutor(Burner.Delay, embedLanes = embedLanes)
     val bulk = bulkNodes.map { (node, lane) ->
-        FakeBulkExecutor(node, lane, Burner.Delay, perItemNanos, model = bulkModel)
+        FakeBulkExecutor(
+            node,
+            lane,
+            Burner.Delay,
+            perNodeNanos?.get(node) ?: perItemNanos,
+            model = nodeModels?.get(node)?.first ?: bulkModel,
+            modelTarget = nodeModels?.get(node)?.second ?: ResidencyLevel.Hot,
+        )
     }
 
     val runtime: MlRuntime
@@ -72,6 +90,7 @@ internal class Harness(
                 predictor = predictor,
                 prefs = prefs,
                 defaultSpaces = setOf(IndexSpace.Visual, IndexSpace.Objects, IndexSpace.Faces),
+                publishIntervalMillis = publishIntervalMillis,
             )
         runtime.start()
     }

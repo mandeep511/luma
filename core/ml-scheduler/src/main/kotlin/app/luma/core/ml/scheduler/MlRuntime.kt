@@ -822,6 +822,11 @@ public class MlRuntime(
                     return null
                 }
                 if (level.ordinal < target.ordinal) awaitLoadAdmissible(model, desc.lane)
+                // The lane-share lease (19 November 2026): while a lower-priority lane runs the
+                // slice this model's holder yielded, its own bulk climbs stand down — parked here,
+                // before any pin, so the slice is uncontested instead of a claim/pin race the
+                // holder would win on rank alone (it outranks every other bulk climb).
+                awaitLaneShareClear(model)
             }
             // A parked climb re-pins on every retry: the pin is dropped while waiting (see the
             // deferral catches below) so a climber that sleeps never makes eviction impossible for
@@ -840,7 +845,6 @@ public class MlRuntime(
                             .getOrPut(model) { Mutex() }
                             .withLock {
                                 while (true) {
-                                    val seen = residency.changed.value
                                     val cur = residency.levelOf(model)
                                     if (cur == ResidencyLevel.Absent) {
                                         MlLog.info(
@@ -929,20 +933,23 @@ public class MlRuntime(
                                                         "reason=${reservation.reason} -> waiting"
                                                 )
                                             }
-                                            // A lower-priority holder we just asked to checkpoint
-                                            // is transient: its batch ends at the next item
-                                            // boundary, and this climb must not burn its park
-                                            // budget (or park for 60 s) on it.
-                                            if (!reservation.reason.startsWith("pinned(")) {
+                                            // A holder we just asked to checkpoint is transient:
+                                            // its batch ends at the next item boundary, and this
+                                            // climb must not burn its park budget (or park for
+                                            // 60 s) on it — that includes a lane-share lease
+                                            // (`lane-shared(…)`): the slice is bounded by
+                                            // construction, and the yielded holder re-climbs the
+                                            // moment it expires.
+                                            val transient =
+                                                reservation.reason.startsWith("pinned(") ||
+                                                    reservation.reason.startsWith("lane-shared(")
+                                            if (!transient) {
                                                 deferrals++
                                             }
                                             // Wait outside the lock: another job may need only a
                                             // lower level of the same model, and must not queue
                                             // behind this one's climb.
-                                            throw LoadReservationDeferred(
-                                                seen,
-                                                reservation.reason.startsWith("pinned("),
-                                            )
+                                            throw LoadReservationDeferred(transient)
                                         }
                                     }
                                 }
@@ -976,6 +983,9 @@ public class MlRuntime(
                         // The window closed between the backoff and the grant: drop the lock and
                         // park again, so an interactive load of the same model can overtake.
                         awaitLoadAdmissible(model, desc.lane)
+                        // A lane slice may have been granted while this climb slept; never
+                        // re-enter the reservation war against the slice's holder.
+                        awaitLaneShareClear(model)
                     } catch (deferred: LoadReservationDeferred) {
                         if (bulkClimb && deferred.counted && ++deferrals >= BULK_LOAD_DEFER_LIMIT) {
                             MlLog.info(
@@ -989,11 +999,16 @@ public class MlRuntime(
                         // its pin held makes every other eviction impossible, and the residency
                         // system froze exactly this way (silent for minutes: no log, no work).
                         lease.close()
-                        // Wake early when residency actually changed, but never retry faster than
-                        // the backoff: every pin/unpin bumps the counter, and without this floor a
-                        // denied climb burned its whole deferral budget in milliseconds.
+                        // Wake early when residency actually changed, but never retry faster
+                        // than the backoff. The snapshot must be taken *after* the close: this
+                        // climb's own pin/unpin bumps the counter, and a predicate against the
+                        // pre-close snapshot matched immediately — the "wait" was a 0-delay
+                        // spin (whole batch boundaries on device, an unbounded livelock on
+                        // virtual time). Waiting for a value the close has not produced makes
+                        // the poll real: 2 s floors, woken early by the holder's unpin.
+                        val afterClose = residency.changed.value
                         withTimeoutOrNull(BULK_LOAD_RETRY_MILLIS) {
-                            residency.changed.first { it != deferred.seen }
+                            residency.changed.first { it != afterClose }
                         }
                         lease = residency.pin(model)
                     }
@@ -1031,6 +1046,36 @@ public class MlRuntime(
                     MlLog.info(
                         "load parked model=${model.value} lane=${lane.trackName} " +
                             "class=${job.effectiveClass} refusal=$refusal"
+                    )
+                }
+                delay(LOAD_PARK_POLL_MILLIS)
+            }
+        }
+
+        /**
+         * The lane-share lease: while [model]'s holder yielded its lane to a lower-priority climb,
+         * this job (a bulk climb of the holder) parks — no pin, no claim — until the slice ends.
+         * Same shape as [awaitLoadAdmissible]: one line when it parks, one when the lane returns,
+         * re-read every poll so it can never outlive the lease by more than one poll.
+         */
+        private suspend fun awaitLaneShareClear(model: ModelId) {
+            var logged = false
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val remainingMs = residency.laneLeaseRemainingNanos(model, clock.nanos()) / MS
+                if (remainingMs <= 0) {
+                    if (logged) {
+                        MlLog.info(
+                            "lane share resumed model=${model.value} class=${job.effectiveClass}"
+                        )
+                    }
+                    return
+                }
+                if (!logged) {
+                    logged = true
+                    MlLog.info(
+                        "load parked model=${model.value} class=${job.effectiveClass} " +
+                            "reason=lane-shared remainingMs=$remainingMs"
                     )
                 }
                 delay(LOAD_PARK_POLL_MILLIS)
@@ -1545,7 +1590,7 @@ public class MlRuntime(
     }
 
     /** A climb needs memory it cannot get; the lock is released while waiting for a change. */
-    private class LoadReservationDeferred(val seen: Long, val counted: Boolean) : RuntimeException() {
+    private class LoadReservationDeferred(val counted: Boolean) : RuntimeException() {
         override fun fillInStackTrace(): Throwable = this
     }
 }

@@ -114,6 +114,21 @@ form while indexing continues, at some cost to drain speed. Implementation const
 drain must still own its windows (the eviction war must never return), the thermal gates are
 untouched, and the time-share must be bounded and measured — both lanes' rates reported honestly.
 
+**Implemented 19 November on `fix/face-timeshare` (branch tip, not merged).** Shape chosen: a
+demand-driven starvation floor — the protected drain yields one bounded 45 s slice after holding a
+waiting lower-priority climb for 15 min; the clock restarts on every lease, so no ping-pong and the
+drain keeps the large majority of every window (simulated: 93% of window lane time, face cadence one
+slice per interval, 352 face commits in ~56 min against a 20k-row drain). Thermal gates, park
+machinery and the drain-priority invariant untouched; two latent defects the simulations exposed
+were fixed alongside (the transient retry's residency-wait never suspended; the bulk fake ran one
+quantum per batch instead of per item). The full contract, constants and log lines:
+[docs/features/ml.md §4 "The face-lane share"](../features/ml.md). Host gates green
+(`:core:ml-scheduler:test` 151, `:core:ml:testDebugUnitTest` 242, `:core:data:testDebugUnitTest`
+374, `:app:testDebugUnitTest` 127, `:app:assembleDebug`). **Device proof still pending USB
+reattachment** — same session as the delete-reseed healing capture above: one drain window's
+per-node commits, the face slice firing within the stated bound, literal `load parked …
+reason=lane-shared` / `drain yields lane` lines, and the thermal streak cadence unchanged.
+
 ---
 
 ## Known defects not yet fixed

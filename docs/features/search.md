@@ -774,3 +774,9 @@ running rows (`expiredLeasesAreReclaimed`), so they recovered as soon as the loo
 The launch-reset re-embed damage (every completed row re-embedding an already-vectorised photo) is
 recovered by the existing `app.luma.debug.CERTIFY_VECTORS` broadcast, not by this change.
 
+**19 November 2026 — the measured consequence, and the owner's time-share.** With a ~20k-row
+`embed.image` drain behind thermal gates, this policy left `face.embed` parked for ~22 h: ArcFace
+can never climb while the semantic engine holds the 614 MB budget. The owner chose time-share —
+faces get scheduled lane time while the drain runs. The lane-share floor and its contract live in
+[ml.md](ml.md) §4 ("The face-lane share"); implemented on `fix/face-timeshare`.
+

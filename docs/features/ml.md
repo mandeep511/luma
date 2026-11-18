@@ -89,7 +89,7 @@ IndexWorker / FinishNowService Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ |  bul
 - **Quanta (â”¬Âº1.4):** every bounded step is `QuantumScope.quantum(spec) { work }`. The work runs `NonCancellable` on the granted lane. If the job was superseded meanwhile, the result is dropped (Abandoned). Non-C0 quanta are admitted only if the predicted p95 (from `CostModel`) fits the mode cap: Gesture 0, Animating 8, Still 30, Background 250, ScreenOff 1000 ms.
 - **Supersession / coalescing / inheritance (â”¬Âº1.3):** a new job with the same key cancels the old one, which returns `Unavailable(Superseded)`. Tasks with the same `ResultKey` share one job (`sharedFlight`), and that job is raised to the most urgent waiter's class.
 - **Governor (â”¬Âº4):** feed-forward on touch and scroll. Hysteresis is 250 ms after the last frame and 150 ms after touch-up. A foreground duty cycle limits bulk. Thermal headroom above 0.85 means C0 only. AIMD batch sizing and lane bans react to frame overruns. Bulk outside the app only runs inside an open window (WorkManager, Finish now). `BulkPowerPolicy` holds the D2 charger and battery rules.
-- **Residency (â”¬Âº2):** levels Absent < OnDisk < Mapped < Prepared < AccelResident < Hot. Admission works from declared bytes. Eviction picks the lowest `P(use) â”œÃ¹ reloadCost / bytes`, where P(use) combines pins, hints, a screen Markov model and queued bulk, and models step down one level at a time. Hints never evict anything worth more than the hinted model. A C0 load that doesn't fit asks bulk lease holders to checkpoint. 4 GB devices run single-heavy-model mode.
+- **Residency (â”¬Âº2):** levels Absent < OnDisk < Mapped < Prepared < AccelResident < Hot. Admission works from declared bytes. Eviction picks the lowest `P(use) â”œÃ¹ reloadCost / bytes`, where P(use) combines pins, hints, a screen Markov model and queued bulk, and models step down one level at a time. Hints never evict anything worth more than the hinted model. A C0 load that doesn't fit asks bulk lease holders to checkpoint. 4 GB devices run single-heavy-model mode. Drain priority (18 November 2026): a *bulk* climb may not evict - or, in single-heavy mode, step down - a higher-priority model that is pinned or has queued bulk work; it parks with a reason. The lane-share floor (19 November 2026, owner decision: time-share) bounds that protection - see the face-lane share below.
 - **Model truth ladder:** *declared* (catalog/pin), *downloaded* (verified `.ok` marker), *loaded* (residency above `OnDisk`), *indexed* (committed result row) and *useful* (a query actually returns it) are separate facts. Coverage and Settings may claim only the level they can prove; `model_absent` skips are deferrals, never "understood".
 - **DAG + ledger (â”¬Âº3, â”¬Âº1.6):** `fingerprint` -> `embed.image`, `detect.obj`, `detect.face` -> `face.embed`. `ocr.latin` is defined, but the DAG only includes nodes that have an executor. `node_key = H(node, model@ver, preproc, input digests)`, which gives early cutoff. Gates write `skipped` rows so scheduling can complete; a skip is never counted as "done": `Coverage.understood` is `done` only, while `Coverage.complete` (`done + failed + skipped >= total`) is the scheduling predicate. A skip whose reason is `model_absent` is a deferral: when the slot's pinned files are verified on disk, `MlRuntime.rearmSkippedWork()` returns exactly those rows to `queued` (at start, after a download callback and on policy change). Intentional skips (`not_texty`, `no_faces`, `unreadable`) keep their reason. The ledger (`ml_work_item`, `ml_asset`) is keyed by content fingerprint and uses 60 s leases; at host start every `Running` row returns to `Queued` (one writer process owns the database, so a claim cannot survive its process's death — without that pass a killed runner's rows read as in flight forever). Two crash-attributed failures quarantine an item; three failed attempts mark it failed.
 - **Purge recovery (§1.6):** `Done` is a result, and a result whose consumer no longer holds it is a lie. When the catalog purges its face data, `WorkLedger.requeueDone` returns the face root's `Done` rows to `Queued` under their **current** key (evidence cleared; `seed` keeps a same-key `Done` row forever and the result-aware re-seed adopts it, so no plan can repair the state), `WorkLedger.deleteNodeRows` removes the dependent's rows (re-created by the next completion), and `FaceEvidence` also deletes the `face.result`/`detect.face` blobs and tombstones the face vector index. `MlHost.reconcileFaceEvidence` runs it exactly when the catalog's four face tables are empty while the ledger still claims face results — called at the purge, at consent changes, at the face collection start and once per app start, idempotent. Failed and quarantined rows are untouched: they claim no evidence.
@@ -116,6 +116,51 @@ IndexWorker / FinishNowService Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ |  bul
 | Bulk image embed waits for windows | A ~120-175 ms invoke can't fit the 30 ms Still cap (â”¬Âº1.4) | Running bulk in the foreground at a lower nice value |
 | Quiet WorkManager; FGS only on Finish now (D2) | No permanent scanner and no notification spam | Always-on FGS |
 | CPU ONNX Runtime for EdgeTAM/BiRefNet/YuNet/ArcFace | Phone-ready exports exist today; the GPU/NPU paths need calibration | Converting everything to LiteRT up front |
+
+**The face-lane share (19 November 2026, owner decision: time-share).** The two heavy engines
+cannot coexist: `embedder.semantic` accounts 525-612 MB at Prepared/above and `embedder.face`
+(ArcFace) 360 MB against a measured 614 MB budget, and both load on `ml/cpu-big`. The drain
+priority fix (`acf48d5`) made the drain own its windows — and, measured, left `face.embed`
+parked for ~22 h behind a ~20k-row drain, so People groups could not form while indexing ran.
+The owner chose time-share: **faces get scheduled lane time while the drain runs, at some cost
+to drain speed.** The chosen shape is a **starvation floor**, not a per-window slice: a waiting
+lower-priority bulk climb is parked at most `laneShareIntervalNanos` (15 min) before the
+protected holder yields **one bounded slice** (`laneSliceNanos` = 45 s) — the holder's own bulk
+climbs stand down (pre-pin, `load parked … reason=lane-shared remainingMs=…`), its protection
+lapses for the slice, and one line says why: `drain yields lane holder=embedder.semantic
+climber=embedder.face heldMs=… sliceMs=45000 intervalMs=900000`. The clock is demand-driven
+(starts at the first park behind the holder, restarts on every lease, clears when the holder's
+queued work ends), so the two engines can never ping-pong: at most one slice per interval, no
+matter how short or frequent the windows are. The drain's return needs no new machinery: its
+climb outranks the face, a mid-slice re-climb asks the face's batch to checkpoint and waits
+(transient `pinned(embedder.face)`, never burning park budget), then evicts and re-climbs.
+Thermal gates (`forecast > 0.85`, `thermalSevere`) are untouched; interactive (C0/C1) climbs
+ignore the lease — the user always wins.
+
+| Property | Simulated (4 windows x 9 min, 20k-row drain, 36/min measured; face 250 ms/item estimate) |
+|---|---|
+| Drain share of window lane time | 93% (1184 items committed; bound asserted >= 65%) |
+| Face cadence | 3 slices in ~56 min (one per interval), 352 items committed |
+| Slices per window | <= 1 (grants need an open window; asserted `yields <= windows`) |
+| Thermal gate | Both lanes frozen for 2+ min; no slice spent |
+
+Why a floor and not the alternatives: a per-window slice pays the switch pair (ArcFace climb
+~1.4 s + semantic re-climb 4 s + first-invoke setup) once per *window* — at short thermal-gated
+windows the two transitions eat most of the lane, and the fixed tax applies even when no face
+work waits. A whole K-th face window starves the drain for a full window to deliver the same
+face batch. The floor charges the switch pair once per *interval*, skips slices when nobody
+waits, and lets face cadence stretch exactly as far as the thermal gates stretch the drain —
+both lanes' rates stay measurable in the existing `perf bulk node=… perMin=…` stage lines.
+Known bound: a slice granted inside a thermal streak is spent parking (nothing admits); the
+next slice comes one interval later. Two latent defects the simulations surfaced on the way,
+both fixed here: the `LoadReservationDeferred` retry's residency-change "wait" matched its own
+pin/unpin bump and never suspended — a transient boundary wait spun at 0 delay instead of
+polling at the documented 2 s backoff (whole batch boundaries on device, an unbounded livelock
+on virtual time); and `FakeBulkExecutor` burned one giant quantum per batch, closing the
+per-item lane gaps the real executors leave, which starved load admission in simulations. Guard:
+`FaceLaneShareTest` (`:core:ml-scheduler`) and the seven new `ResidencyManagerTest` cases
+(yield-after-floor, stand-down, one-slice-per-interval, pinned checkpoint, demand-driven
+clock, interactive override, pinned-holder naming). Device proof pending USB reattachment.
 
 ## 5. Performance contracts
 - No caller thread does work. `MlClient` does binder transactions on IO or the ordered `luma-ml-client` thread. Frame activity is coalesced to 10 Hz. `hint()` and `signal()` only enqueue a message.

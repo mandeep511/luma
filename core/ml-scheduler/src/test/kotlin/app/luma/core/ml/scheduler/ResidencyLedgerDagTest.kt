@@ -261,6 +261,220 @@ class ResidencyManagerTest {
         assertTrue(m.levelOf(ModelId("engine")).ordinal < ResidencyLevel.Hot.ordinal)
     }
 
+    // ------------------------------------------------------ 19 November 2026 lane share
+
+    /** The drain's engine outranks the face lane, but only for one stated interval at a time. */
+    private fun sharedManager(
+        intervalNanos: Long,
+        singleHeavy: Boolean = false,
+    ): ResidencyManager {
+        val m =
+            ResidencyManager(
+                FakeModelHost(Burner.Delay),
+                UsePredictor(clock),
+                500 * mb,
+                singleHeavy,
+                laneShareIntervalNanos = intervalNanos,
+            )
+        m.register(FakeModels.descriptor(ModelId("engine"), 400, Lane.CpuLittle, priority = 1))
+        m.register(FakeModels.descriptor(ModelId("face"), 300, Lane.CpuLittle))
+        return m
+    }
+
+    private fun reserveFace(m: ResidencyManager, interactive: Boolean = false): Reservation =
+        m.reserve(
+            ModelId("face"),
+            ResidencyLevel.Prepared,
+            now,
+            interactive = interactive,
+            hintOnly = false,
+        )
+
+    @Test
+    fun theDrainYieldsItsLaneOnceTheFloorLapses() {
+        val interval = 60 * SEC
+        val m = sharedManager(interval)
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 5)
+        // The first park starts the floor clock; a minute less is still the drain's lane.
+        assertEquals("drain-priority(engine)", (reserveFace(m) as Reservation.NoRoom).reason)
+        now += interval - SEC
+        assertEquals("drain-priority(engine)", (reserveFace(m) as Reservation.NoRoom).reason)
+        assertEquals(ResidencyLevel.Hot, m.levelOf(ModelId("engine")))
+        // Past the floor: one slice. The engine becomes a plain victim and steps down.
+        now += 2 * SEC
+        assertEquals(Reservation.Granted, reserveFace(m))
+        assertTrue(m.levelOf(ModelId("engine")).ordinal < ResidencyLevel.Hot.ordinal)
+        assertTrue(
+            "the slice is leased for a bounded time",
+            m.laneLeaseRemainingNanos(ModelId("engine"), now) > 0,
+        )
+    }
+
+    @Test
+    fun theYieldedHolderStandsDownUntilTheSliceExpires() {
+        val m = sharedManager(SEC)
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 5)
+        assertEquals("drain-priority(engine)", (reserveFace(m) as Reservation.NoRoom).reason)
+        now += 2 * SEC
+        assertEquals(Reservation.Granted, reserveFace(m))
+        assertTrue(m.levelOf(ModelId("engine")).ordinal < ResidencyLevel.Hot.ordinal)
+        assertTrue(m.laneLeaseRemainingNanos(ModelId("engine"), now) > 0)
+        // The holder's own bulk climb is refused for the whole slice — the slice is uncontested.
+        val r =
+            m.reserve(
+                ModelId("engine"),
+                ResidencyLevel.Hot,
+                now,
+                interactive = false,
+                hintOnly = false,
+            )
+        assertEquals("lane-shared(engine)", (r as Reservation.NoRoom).reason)
+        now += 45 * SEC + 2 * SEC
+        assertEquals(
+            "the lane returns when the slice ends",
+            Reservation.Granted,
+            m.reserve(
+                ModelId("engine"),
+                ResidencyLevel.Hot,
+                now,
+                interactive = false,
+                hintOnly = false,
+            ),
+        )
+    }
+
+    @Test
+    fun aYieldRestartsTheFloorSoClimbsCannotPingPong() {
+        val interval = 60 * SEC
+        val m = sharedManager(interval)
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 5)
+        assertEquals("drain-priority(engine)", (reserveFace(m) as Reservation.NoRoom).reason)
+        now += interval + SEC
+        assertEquals("the first slice is granted", Reservation.Granted, reserveFace(m))
+        now += 45 * SEC + SEC // slice over: the drain re-climbs and re-arms its queued work
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 9)
+        assertEquals(
+            "no second slice inside one interval",
+            "drain-priority(engine)",
+            (reserveFace(m) as Reservation.NoRoom).reason,
+        )
+        now += interval
+        assertEquals("the next slice arrives on schedule", Reservation.Granted, reserveFace(m))
+    }
+
+    @Test
+    fun aPinnedDrainIsAskedToCheckpointWhenTheFloorLapses() {
+        val m = sharedManager(SEC)
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 5)
+        val holder = m.pin(ModelId("engine"))
+        assertEquals("drain-priority(engine)", (reserveFace(m) as Reservation.NoRoom).reason)
+        now += 2 * SEC
+        // The grant revokes the holder's batch; the climb waits on the boundary, transiently.
+        val r = reserveFace(m)
+        assertTrue(r is Reservation.NoRoom)
+        assertEquals("pinned(engine)", (r as Reservation.NoRoom).reason)
+        assertTrue("the yielded holder was asked to checkpoint", holder.revokeRequested)
+        assertTrue(m.laneLeaseRemainingNanos(ModelId("engine"), now) > 0)
+        holder.close()
+        assertEquals(Reservation.Granted, reserveFace(m))
+        assertTrue(m.levelOf(ModelId("engine")).ordinal < ResidencyLevel.Hot.ordinal)
+    }
+
+    @Test
+    fun theFloorIsDemandDrivenItStartsAtTheFirstParkNotAtProtection() {
+        val m = sharedManager(SEC)
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 5)
+        // The engine has been protected for a long time, but nobody asked for the lane until now.
+        now += 10 * 60 * SEC
+        assertEquals(
+            "protection alone does not grant a slice",
+            "drain-priority(engine)",
+            (reserveFace(m) as Reservation.NoRoom).reason,
+        )
+        now += 2 * SEC
+        assertEquals("the slice comes one interval after the first park", Reservation.Granted, reserveFace(m))
+    }
+
+    @Test
+    fun interactiveClimbsTakeAYieldedLaneAnyway() {
+        val m = sharedManager(SEC)
+        climb(m, "engine")
+        m.setBulkInterest(ModelId("engine"), 5)
+        assertEquals("drain-priority(engine)", (reserveFace(m) as Reservation.NoRoom).reason)
+        now += 2 * SEC
+        assertEquals(Reservation.Granted, reserveFace(m))
+        climb(m, "face")
+        // A face slice is leased, but the user always wins: C0 is never told to stand down.
+        assertEquals(
+            Reservation.Granted,
+            m.reserve(
+                ModelId("engine"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = true,
+                hintOnly = false,
+            ),
+        )
+    }
+
+    @Test
+    fun aPinnedLowerPriorityHolderIsNamedNotNoVictim() {
+        // The drain's own re-climb against a lower-priority holder mid-slice: the park line must
+        // name the holder (a transient wait), not the old dishonest "no-victim".
+        val m =
+            ResidencyManager(
+                FakeModelHost(Burner.Delay),
+                UsePredictor(clock),
+                400 * mb,
+                singleHeavy = false,
+            )
+        m.register(FakeModels.descriptor(ModelId("engine"), 400, Lane.CpuLittle, priority = 1))
+        m.register(FakeModels.descriptor(ModelId("face"), 300, Lane.CpuLittle))
+        climb(m, "face")
+        val holder = m.pin(ModelId("face"))
+        assertEquals(
+            Reservation.Granted,
+            m.reserve(
+                ModelId("engine"),
+                ResidencyLevel.Mapped,
+                now,
+                interactive = false,
+                hintOnly = false,
+            ),
+        )
+        m.commitUp(ModelId("engine"), ResidencyLevel.Mapped)
+        val r =
+            m.reserve(
+                ModelId("engine"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            )
+        assertTrue(r is Reservation.NoRoom)
+        assertEquals("pinned(face)", (r as Reservation.NoRoom).reason)
+        assertTrue("the drain asks the holder to end its batch", holder.revokeRequested)
+        holder.close()
+        assertEquals(
+            "once the boundary lands the drain re-climbs",
+            Reservation.Granted,
+            m.reserve(
+                ModelId("engine"),
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            ),
+        )
+        assertTrue(m.levelOf(ModelId("face")).ordinal < ResidencyLevel.Hot.ordinal)
+    }
+
     @Test
     fun budgetFormula() {
         val r = MemoryReading(totalMem = 12_000 * mb, availMem = 6_000 * mb, threshold = 500 * mb)
