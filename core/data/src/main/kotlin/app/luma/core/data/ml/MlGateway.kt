@@ -145,6 +145,8 @@ interface MlGateway {
     fun resumeBackgroundIndexing() {}
 
     /** Durable library indexing for every enabled space. Idempotent. */
+    suspend fun enqueueChangedMedia(ids: List<MediaId>) = Unit
+
     suspend fun enqueueLibraryIndex()
 
     /** "Finish now": the only foreground-service path. */
@@ -447,6 +449,7 @@ class FaceAnalysis(
     val clusterKeys: List<Long?>,
     /** Per-face "unsure" flags for the review queue (same order). */
     val ambiguous: List<Boolean>,
+    val revision: Long? = null,
 )
 
 /** A gateway for tests and for builds where the ML runtime is not wired yet. */

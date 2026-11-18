@@ -2,6 +2,21 @@
 
 Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as §). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Historical wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Runtime modules are integrated and inference has run on device; full-corpus quality and physical performance remain unqualified. Every performance number is a target or a prior.
 
+## Catalog revisions and result delivery
+
+Source sync submits inserted, revised and newly accessible items after the catalog
+write commits. It uses the normal consent, scheduling and power policy. New
+fingerprints include catalog ID and revision so a repeated byte sample cannot
+attach an old commit to a new revision. Previously committed fingerprints remain
+usable until the corresponding photo changes. New cross-asset deduplication is
+traded for revision isolation.
+
+Face and Things pages use completion order and an asset-ID tie breaker. Search,
+OCR, Things, Documents and People require current revision evidence. Search keeps
+historical bytes for its vector store but invalidates the visible identity
+atomically when the source changes. An edit recipe that has not changed the
+source revision does not invalidate the source analysis.
+
 ## Automatic semantic acceleration (13 November 2026)
 
 An unset/invalid embedding backend preference now defaults to Auto; explicit CPU preferences remain

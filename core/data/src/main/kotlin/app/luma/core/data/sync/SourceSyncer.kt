@@ -60,6 +60,7 @@ internal class SourceSyncer(
     private val db: LumaDatabase,
     private val exif: ExifDateSource,
     private val clock: () -> Long,
+    private val onAnalysisChanged: (List<Long>) -> Unit = {},
     private val onCommit: (mutation: Boolean) -> Unit,
 ) {
     private val dao = db.mediaDao()
@@ -157,6 +158,7 @@ internal class SourceSyncer(
     ): SyncStats {
         if (items.isEmpty()) return SyncStats()
         val now = clock()
+        val changedForAnalysis = ArrayList<Long>()
         val stats = db.withWriteTransaction {
             val existing = HashMap<String, ExistingRow>(items.size * 2)
             for (chunk in items.chunked(MAX_BIND)) {
@@ -237,7 +239,17 @@ internal class SourceSyncer(
                     }
                 }
             }
-            if (inserts.isNotEmpty()) dao.insert(inserts)
+            if (inserts.isNotEmpty()) {
+                val inserted = dao.insert(inserts)
+                inserts.forEachIndexed { index, row ->
+                    if (row.hidden == 0 && row.accessible == 1)
+                        changedForAnalysis.add(inserted[index])
+                }
+            }
+            changedForAnalysis.addAll(
+                updates.filter { it.hidden == 0 && it.accessible == 1 }.map { it.id }
+            )
+            changedForAnalysis.addAll(revive)
             if (updates.isNotEmpty()) dao.update(updates)
             for (chunk in revive.chunked(MAX_BIND)) dao.markAccessible(chunk)
             for (i in refolderIds.indices) dao.assignFolder(
@@ -252,6 +264,7 @@ internal class SourceSyncer(
                 revived = revive.size,
             )
         }
+        if (changedForAnalysis.isNotEmpty()) onAnalysisChanged(changedForAnalysis)
         if (stats.inserted + stats.updated + stats.revived > 0) {
             onCommit(stats.updated + stats.revived > 0)
         }

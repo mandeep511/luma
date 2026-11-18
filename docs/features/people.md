@@ -11,6 +11,60 @@ Face groups like Google Photos, but conservative: named and unnamed people in a 
 | `PersonScreen`, `PeopleReviewScreen`, `ChooseMeScreen`, `TagFaceScreen` (stand-alone destinations) | `PeopleNavigation.kt` |
 | `PeopleViewModel` (one for all surfaces) | `PeopleViewModel.kt` |
 
+## Current recognition and deletion behavior
+
+Online matching samples up to eight visible, non-ambiguous observations per identity or
+unpromoted cluster, with confirmed faces first. A dominant group can no longer use up a
+global prototype limit. Separate face boxes in one photo cannot automatically join the
+same cluster. This can split reflections and composites with repeated faces. Uncertain matches go to Review without entering that person's collection
+or helping promote a group.
+
+Duplicate reconciliation uses visible, non-ambiguous evidence. It vetoes co-occurrence,
+cannot-links and different names. A named group can absorb a corroborated unnamed
+duplicate only when two independent photo pairs clear the existing strong-match
+threshold and the centroids agree. This preserves the named identity in the normal case.
+The existing ArcFace model and thresholds are unchanged. Measure false merges and splits
+on a labelled device corpus before tuning them.
+
+Media visibility changes and deletion refresh counts and covers for the affected people
+in the same catalog transaction. A collection with zero visible photos disappears while
+the identity is retained for restoration. When a selected cover becomes unavailable,
+the pin is cleared and the best eligible face becomes the cover. Existing cached summaries and ambiguous assignments are repaired once on open.
+
+The earlier [Google Gallery investigation](../research/google-gallery-face-re-2026-11-13.md)
+identified a small, separate recognition model and a native clustering stage. It did
+not establish the competitor's grouping rules. Main already uses YuNet letterbox
+geometry and corrected ArcFace landmarks. The next quality gate is an offline replay
+of current Android-produced embeddings with time and photo event held out. Compare
+identity fragments, false merges, unassigned faces, and runtime before and after,
+using separate slices for children or aging, relatives, side profiles, and group shots.
+Include confirmed identities and explicit negative corrections. Score existing
+confident legacy mistakes separately because this repair only revisits ambiguous
+automatic assignments.
+
+
+## Edited photos and late results
+
+The catalog invalidates automatic faces and search-vector identities in the same transaction
+as a photo revision change. OCR, Documents and Things already invalidate their
+revision-bound rows there. A late face result must match the current revision and
+visibility before it can be written. User decisions are retained privately while
+stale, with no People membership or face overlay. A new detection can reactivate
+a decision when geometry overlaps and its identity vector strongly agrees.
+Manual tags without matching identity evidence stay dormant after a pixel change.
+
+Source reconciliation queues changed and restored items for the existing consent
+and power-gated indexing path. Face and object result streams order by completion
+so a new result for a lower photo ID is delivered without restarting the app.
+An empty current object result clears earlier labels. Conflicting strong centroid
+and exemplar votes leave the face in Review and out of both groups.
+
+Verification before integration used 66 targeted host tests and a synthetic Pixel 9
+check covering edit, late result, fresh result and deletion across People, Documents,
+Things, OCR and Search. The combined code runs in the regular Gallery package on
+catalog schema 10. Real-photo recognition quality still requires the labelled replay
+above.
+
 ## How it works
 
 Runtime identity proposals enter through `CatalogPeopleRepository.ingest`. Promotion uses the committed cluster observation count after the batch, then assigns earlier undecided observations as well as the latest one. Replaying a proposal keeps the existing person identity and counts; explicit face decisions and positive/negative constraints stay authoritative. Refresh touches only affected old/new cluster keys: SQL counts and at most eight representative IDs avoid loading an entire cluster's identity vectors. Hidden or inaccessible observations do not count toward promotion or become representatives. The existing three-observation threshold is a visibility gate, not a face similarity threshold. Actual identity matching still belongs to the calibrated face-model runtime; these ingestion fixes do not claim that model pipeline is available.

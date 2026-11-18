@@ -11,6 +11,16 @@ tree keeps growing); rows marked uncommitted are code/tests only unless they say
 commands/limits are below and in the [session record](session-2026-11-11.md). The 16 November row is
 the current integration evidence; earlier rows describe their frozen snapshot.
 
+## 18 November 2026 Android integration
+
+The combined schema-10 wave and People lifecycle build passed the data, ML, scheduler,
+app, Settings, and People test suites (1,018 tests, zero failures). The regular Pixel 9
+package updated in place at 21:20 with matching APK SHA-256, cold startup succeeded,
+SQLite remained at version 10, and the People repair marker was present. Heads-up
+notifications still read `1`. The cutout pack file and ready marker were present.
+Real-photo grouping quality, cutout and Locked Folder
+walks, and vector certification remain in [open work](open-work.md).
+
 ## Verified source groups
 
 | Date / group | Commit / scope | Recorded evidence and limits |

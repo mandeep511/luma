@@ -1,5 +1,10 @@
 # Gallery implementation roadmap
 
+On 18 November 2026, `main` integrated the schema-10 wave and the People grouping and media
+lifecycle repairs. The People quality gate is a labelled real-photo replay measuring identity
+splits, false merges, unassigned faces and runtime. Follow the
+[open-work queue](development/open-work.md) for device checks.
+
 Updated 16 November 2026 after the GPU-space merge; the task queue below is still mostly the
 11 November ordering and is superseded where a row says so. U35 permits dependency-aware parallel
 feature work; U36 authorizes stale-log/checkpoint cleanup while preserving the original transfer ZIP.

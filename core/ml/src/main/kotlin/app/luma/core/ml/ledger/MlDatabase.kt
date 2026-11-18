@@ -172,6 +172,7 @@ data class CommittedObjectRow(
     @ColumnInfo(name = "asset_id") val assetId: Long,
     val revision: Long,
     @ColumnInfo(name = "asset_fp") val assetFp: String,
+    @ColumnInfo(name = "updated_at") val sequence: Long,
 )
 
 /** Committed `face.embed` row; face payloads are content-addressed by [assetFp]. */
@@ -179,6 +180,7 @@ data class CommittedFaceRow(
     @ColumnInfo(name = "asset_id") val assetId: Long,
     val revision: Long,
     @ColumnInfo(name = "asset_fp") val assetFp: String,
+    @ColumnInfo(name = "updated_at") val sequence: Long,
 )
 
 /**
@@ -336,44 +338,45 @@ interface LedgerDao {
         now: Long,
     ): Int
 
-    /**
-     * Committed object rows for [nodeKey]. Object blobs have no payload ref, so this pages by asset
-     * id; a cursor sequence of 0 is the object page convention.
-     */
+    /** Completed object rows in completion order, including new revisions of earlier asset IDs. */
     @Query(
         """
-        SELECT a.asset_id, a.revision, w.asset_fp
+        SELECT a.asset_id, a.revision, w.asset_fp, w.updated_at
         FROM ml_work_item w
         JOIN ml_asset a ON a.fp = w.asset_fp
         WHERE w.node = 'detect.obj' AND w.state = 2 AND w.node_key = :nodeKey
-          AND a.asset_id > :afterAsset
-        ORDER BY a.asset_id
+          AND (w.updated_at > :afterSeq OR (w.updated_at = :afterSeq AND a.asset_id > :afterAsset))
+        ORDER BY w.updated_at, a.asset_id
         LIMIT :limit
         """
     )
     suspend fun committedObjectPage(
         nodeKey: String,
+        afterSeq: Long,
         afterAsset: Long,
         limit: Int,
     ): List<CommittedObjectRow>
 
     /** The committed object node key, independent of DAG reconstruction. */
-    @Query("SELECT node_key FROM ml_work_item WHERE node = 'detect.obj' AND state = 2 LIMIT 1")
+    @Query(
+        "SELECT node_key FROM ml_work_item WHERE node = 'detect.obj' AND state = 2 ORDER BY updated_at DESC LIMIT 1"
+    )
     suspend fun committedObjectNodeKey(): String?
 
-    /** Committed `face.embed` rows, paged by asset id like objects. */
+    /** Committed `face.embed` rows in completion order. */
     @Query(
         """
-        SELECT a.asset_id, a.revision, w.asset_fp
+        SELECT a.asset_id, a.revision, w.asset_fp, w.updated_at
         FROM ml_work_item w
         JOIN ml_asset a ON a.fp = w.asset_fp
         WHERE w.node = 'face.embed' AND w.state = 2
-          AND a.asset_id > :afterAsset
-        ORDER BY a.asset_id
+          AND (w.updated_at > :afterSeq OR (w.updated_at = :afterSeq AND a.asset_id > :afterAsset))
+        ORDER BY w.updated_at, a.asset_id
         LIMIT :limit
         """
     )
     suspend fun committedFacePage(
+        afterSeq: Long,
         afterAsset: Long,
         limit: Int,
     ): List<CommittedFaceRow>
@@ -492,6 +495,9 @@ interface LedgerDao {
         """
     )
     suspend fun countAssetsIn(node: String, states: List<Int>): Int
+
+    @Query("SELECT MAX(updated_at) FROM ml_work_item WHERE node = :node AND state = 2")
+    suspend fun lastCommittedTime(node: String): Long?
 
     @Query("SELECT MAX(payload_ref) FROM ml_work_item WHERE node = :node AND state = 2")
     suspend fun maxPayloadRef(node: String): Long?

@@ -126,18 +126,33 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         }
     }
 
+    // Only the write transaction accesses this floor. It also covers the case
+    // where all previously published rows were removed within the same service lifetime.
+    private val publicationFloor = HashMap<String, Long>()
+
     override suspend fun complete(completions: List<Completion>) {
         if (completions.isEmpty()) return
         val now = wall.millis()
         db.withWriteTransaction {
-            for (c in completions) dao.complete(
-                c.fp.hex,
-                c.node,
-                c.nodeKey,
-                c.payloadRef,
-                c.outDigest,
-                now,
-            )
+            val published = HashMap<String, Long>()
+            for (c in completions) {
+                val sequence =
+                    when (c.node) {
+                        AnalysisDag.DETECT_OBJECTS,
+                        AnalysisDag.EMBED_FACES -> {
+                            val previous =
+                                published[c.node]
+                                    ?: maxOf(
+                                        publicationFloor[c.node] ?: 0L,
+                                        dao.lastCommittedTime(c.node) ?: 0L,
+                                    )
+                            maxOf(now, previous + 1).also { published[c.node] = it }
+                        }
+                        else -> now
+                    }
+                dao.complete(c.fp.hex, c.node, c.nodeKey, c.payloadRef, c.outDigest, sequence)
+            }
+            publicationFloor.putAll(published)
         }
     }
 

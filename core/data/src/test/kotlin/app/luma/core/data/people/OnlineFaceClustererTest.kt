@@ -32,8 +32,8 @@ class OnlineFaceClustererTest {
             clusterer.cluster(
                 listOf(
                     observation(vec(1f, 0f, 0f), quality = 0.9f, left = 0.1f),
-                    observation(vec(0.94f, 0.34f, 0f), quality = 0.85f, left = 0.2f),
-                    observation(vec(0.92f, -0.39f, 0f), quality = 0.8f, left = 0.3f),
+                    observation(vec(0.94f, 0.34f, 0f), mediaId = 2L, quality = 0.85f, left = 0.2f),
+                    observation(vec(0.92f, -0.39f, 0f), mediaId = 3L, quality = 0.8f, left = 0.3f),
                 )
             )
 
@@ -51,7 +51,7 @@ class OnlineFaceClustererTest {
                 listOf(
                     observation(vec(1f, 0f, 0f), quality = 0.9f, left = 0.1f),
                     observation(vec(0f, 1f, 0f), quality = 0.8f, left = 0.2f),
-                    observation(vec(0.2f, 0.98f, 0f), quality = 0.8f, left = 0.3f),
+                    observation(vec(0.2f, 0.98f, 0f), mediaId = 2L, quality = 0.8f, left = 0.3f),
                 )
             )
 
@@ -67,9 +67,7 @@ class OnlineFaceClustererTest {
     @Test
     fun nearThresholdCreatesNewClusterAndFlagsReview() {
         val seeds =
-            listOf(
-                seed(key = 10L, faceId = 1L, personId = null, embedding = vec(1f, 0f, 0f))
-            )
+            listOf(seed(key = 10L, faceId = 1L, personId = null, embedding = vec(1f, 0f, 0f)))
         val result =
             clusterer.cluster(
                 listOf(
@@ -94,12 +92,42 @@ class OnlineFaceClustererTest {
     fun strongNearestExemplarRescuesADilutedCentroid() {
         val seeds =
             listOf(
-                seed(key = 10L, faceId = 1L, personId = null, embedding = vec(1f, 0f, 0f, 0f, 0f, 0f)),
-                seed(key = 10L, faceId = 2L, personId = null, embedding = vec(0f, 1f, 0f, 0f, 0f, 0f)),
-                seed(key = 10L, faceId = 3L, personId = null, embedding = vec(0f, 0f, 1f, 0f, 0f, 0f)),
-                seed(key = 10L, faceId = 4L, personId = null, embedding = vec(0f, 0f, 0f, 1f, 0f, 0f)),
-                seed(key = 10L, faceId = 5L, personId = null, embedding = vec(0f, 0f, 0f, 0f, 1f, 0f)),
-                seed(key = 10L, faceId = 6L, personId = null, embedding = vec(0f, 0f, 0f, 0f, 0f, 1f)),
+                seed(
+                    key = 10L,
+                    faceId = 1L,
+                    personId = null,
+                    embedding = vec(1f, 0f, 0f, 0f, 0f, 0f),
+                ),
+                seed(
+                    key = 10L,
+                    faceId = 2L,
+                    personId = null,
+                    embedding = vec(0f, 1f, 0f, 0f, 0f, 0f),
+                ),
+                seed(
+                    key = 10L,
+                    faceId = 3L,
+                    personId = null,
+                    embedding = vec(0f, 0f, 1f, 0f, 0f, 0f),
+                ),
+                seed(
+                    key = 10L,
+                    faceId = 4L,
+                    personId = null,
+                    embedding = vec(0f, 0f, 0f, 1f, 0f, 0f),
+                ),
+                seed(
+                    key = 10L,
+                    faceId = 5L,
+                    personId = null,
+                    embedding = vec(0f, 0f, 0f, 0f, 1f, 0f),
+                ),
+                seed(
+                    key = 10L,
+                    faceId = 6L,
+                    personId = null,
+                    embedding = vec(0f, 0f, 0f, 0f, 0f, 1f),
+                ),
             )
         // Centroid cosine is 1/sqrt(6) = 0.408, below the 0.45 assignment threshold. The exact
         // matching exemplar is strong evidence, so this must not create a duplicate person.
@@ -153,7 +181,12 @@ class OnlineFaceClustererTest {
         assertTrue(second.ambiguous)
         assertFalse(first.createdCluster)
         assertFalse(second.createdCluster)
-        assertEquals("the ambiguous vector did not move the centroid", first.bestSimilarity, second.bestSimilarity, 1e-5f)
+        assertEquals(
+            "the ambiguous vector did not move the centroid",
+            first.bestSimilarity,
+            second.bestSimilarity,
+            1e-5f,
+        )
         assertEquals(0.9553365f, first.bestSimilarity, 1e-4f)
     }
 
@@ -161,9 +194,7 @@ class OnlineFaceClustererTest {
     fun cannotLinkNeverAssignsAcrossTheConstraint() {
         val seeds = listOf(seed(100L, 1L, 7L, vec(1f, 0f, 0f)))
         val constraints =
-            listOf(
-                FaceLinkConstraint(faceId = 3L, personId = 7L, link = FaceLink.CannotLink)
-            )
+            listOf(FaceLinkConstraint(faceId = 3L, personId = 7L, link = FaceLink.CannotLink))
         val result =
             clusterer.cluster(
                 listOf(observation(vec(1f, 0f, 0f), faceId = 3L)),
@@ -228,7 +259,7 @@ class OnlineFaceClustererTest {
     @Test
     fun replayIsDeterministicAndStableAcrossBatchOrder() {
         val first = observation(vec(1f, 0f, 0f), quality = 0.9f, left = 0.1f)
-        val second = observation(vec(0.9f, 0.44f, 0f), quality = 0.8f, left = 0.2f)
+        val second = observation(vec(0.9f, 0.44f, 0f), mediaId = 2L, quality = 0.8f, left = 0.2f)
 
         val forward = clusterer.cluster(listOf(first, second))
         val reversed = clusterer.cluster(listOf(second, first))
@@ -284,7 +315,8 @@ class OnlineFaceClustererTest {
     fun adapterUsesCrossPhotoSeedsAndPreservesRuntimeAmbiguity() {
         val a = int8(127, 0, 0)
         val b = int8(0, 127, 0)
-        val seedFace = faceRow(id = 1L, mediaId = 1L, clusterId = 100L, personId = 7L, embedding = a)
+        val seedFace =
+            faceRow(id = 1L, mediaId = 1L, clusterId = 100L, personId = 7L, embedding = a)
         val analysis =
             FaceAnalysis(
                 mediaId = MediaId(2L),
@@ -338,7 +370,8 @@ class OnlineFaceClustererTest {
     @Test
     fun adapterMatchesSameMediaRowSoItsConstraintsApply() {
         val a = int8(127, 0, 0)
-        val existing = faceRow(id = 5L, mediaId = 1L, clusterId = 100L, personId = 7L, embedding = a)
+        val existing =
+            faceRow(id = 5L, mediaId = 1L, clusterId = 100L, personId = 7L, embedding = a)
         val analysis =
             FaceAnalysis(
                 mediaId = MediaId(1L),
@@ -362,19 +395,43 @@ class OnlineFaceClustererTest {
         assertFalse(resolved.ambiguous[0])
     }
 
+    @Test
+    fun identicalVectorsAtDifferentPositionsInOnePhotoDoNotCoalesce() {
+        val vector = vec(1f, 0f, 0f)
+        val result =
+            clusterer.cluster(listOf(observation(vector), observation(vector, left = 0.5f)))
+        assertEquals(2, result.clusterKeys.filterNotNull().distinct().size)
+    }
+
+    @Test
+    fun disagreedCentroidAndStrongExemplarGoToReview() {
+        val seeds =
+            listOf(
+                seed(1, 10, 1, vec(0.7f, 0.714f)),
+                seed(2, 20, 2, vec(0.9f, 0.436f)),
+                seed(2, 21, 2, vec(0f, 1f)),
+                seed(2, 22, 2, vec(0f, 1f)),
+                seed(2, 23, 2, vec(0f, 1f)),
+            )
+        val result = clusterer.cluster(listOf(observation(vec(1f, 0f))), seeds)
+        assertEquals(1L, result.clusterKeys.single())
+        assertTrue(result.assignments.single().ambiguous)
+    }
+
     private fun observation(
         embedding: FaceEmbedding?,
         mediaId: Long = 1L,
         quality: Float = 0.9f,
         faceId: Long? = null,
         left: Float = 0f,
-    ) = FaceObservation(
-        mediaId = mediaId,
-        box = FaceBox(left, 0f, left + 0.2f, 0.2f),
-        embedding = embedding,
-        quality = quality,
-        faceId = faceId,
-    )
+    ) =
+        FaceObservation(
+            mediaId = mediaId,
+            box = FaceBox(left, 0f, left + 0.2f, 0.2f),
+            embedding = embedding,
+            quality = quality,
+            faceId = faceId,
+        )
 
     private fun seed(
         key: Long,
@@ -382,19 +439,19 @@ class OnlineFaceClustererTest {
         personId: Long?,
         embedding: FaceEmbedding,
         quality: Float = 0.9f,
-    ) = ClusterSeed(
-        clusterKey = key,
-        faceId = faceId,
-        personId = personId,
-        embedding = embedding,
-        quality = quality,
-    )
+    ) =
+        ClusterSeed(
+            clusterKey = key,
+            faceId = faceId,
+            personId = personId,
+            embedding = embedding,
+            quality = quality,
+        )
 
     private fun vec(vararg values: Float): FaceEmbedding =
         requireNotNull(FaceEmbedding.ofFloat(floatArrayOf(*values)))
 
-    private fun int8(vararg values: Int): ByteArray =
-        ByteArray(values.size) { values[it].toByte() }
+    private fun int8(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
 
     private fun detection(box: NormBox, quality: Float, embedding: ByteArray?) =
         FaceDetection(
@@ -414,24 +471,25 @@ class OnlineFaceClustererTest {
         personId: Long?,
         embedding: ByteArray?,
         ambiguous: Boolean = false,
-    ) = FaceEntity(
-        id = id,
-        mediaId = mediaId,
-        boxLeft = 0f,
-        boxTop = 0f,
-        boxRight = 0.2f,
-        boxBottom = 0.2f,
-        quality = 0.9f,
-        sizePx = 100,
-        frontal = true,
-        sharp = true,
-        occluded = false,
-        personId = personId,
-        clusterId = clusterId,
-        assignment = FaceAssignment.Suggested.ordinal,
-        ambiguous = ambiguous,
-        sortKey = 0L,
-        embedding = embedding,
-        createdAtMillis = 0L,
-    )
+    ) =
+        FaceEntity(
+            id = id,
+            mediaId = mediaId,
+            boxLeft = 0f,
+            boxTop = 0f,
+            boxRight = 0.2f,
+            boxBottom = 0.2f,
+            quality = 0.9f,
+            sizePx = 100,
+            frontal = true,
+            sharp = true,
+            occluded = false,
+            personId = personId,
+            clusterId = clusterId,
+            assignment = FaceAssignment.Suggested.ordinal,
+            ambiguous = ambiguous,
+            sortKey = 0L,
+            embedding = embedding,
+            createdAtMillis = 0L,
+        )
 }

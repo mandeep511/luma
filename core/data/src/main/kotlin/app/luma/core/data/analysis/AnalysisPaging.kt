@@ -192,7 +192,7 @@ internal object AnalysisPaging {
                 // Runtime order is not part of the contract; a deterministic order keeps the
                 // catalog write and its tests stable.
                 .sortedWith(compareByDescending<ObjectLabel> { it.bestScore }.thenBy { it.label })
-        if (labels.isEmpty()) return null
+        if (labels.isEmpty() && record.labels.isNotEmpty()) return null
         return ObjectRecord(record.assetId, record.revision, labels, record.version)
     }
 
@@ -221,6 +221,7 @@ internal object AnalysisPaging {
             faces = faces,
             clusterKeys = record.clusterKeys,
             ambiguous = List(faces.size) { false },
+            revision = record.revision,
         )
     }
 

@@ -122,6 +122,29 @@ internal object CatalogTriggers {
         "(OLD.folder_id IS NOT NEW.folder_id OR OLD.sort_taken IS NOT NEW.sort_taken " +
             "OR ${inFolder("OLD")} IS NOT ${inFolder("NEW")})"
 
+    private fun refreshPeople(where: String, excluded: String = "NULL"): String {
+        val visible =
+            "f.person_id = persons.id AND m.accessible = 1 AND m.hidden = 0 AND m.id IS NOT $excluded"
+        val members = "$visible AND f.assignment IN (1, 2, 3)"
+        val pinned =
+            "cover_pinned = 1 AND EXISTS (SELECT 1 FROM faces f JOIN media m ON m.id = f.media_id WHERE $members AND f.id = persons.cover_face_id)"
+        return """
+            UPDATE persons SET
+              photo_count = (SELECT COUNT(DISTINCT f.media_id) FROM faces f JOIN media m ON m.id = f.media_id WHERE $members),
+              pending_review = (SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id
+                                WHERE $visible AND f.assignment = 1 AND f.ambiguous = 1),
+              cover_pinned = CASE WHEN $pinned THEN 1 ELSE 0 END,
+              cover_face_id = CASE WHEN $pinned THEN cover_face_id ELSE (
+                SELECT f.id FROM faces f JOIN media m ON m.id = f.media_id WHERE $members
+                ORDER BY IFNULL(f.quality, 0) DESC, f.sort_key DESC, f.id ASC LIMIT 1) END,
+              updated_at = MAX(updated_at + 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000)
+            WHERE $where;
+        """
+    }
+
+    private fun peopleIn(mediaId: String) =
+        "id IN (SELECT person_id FROM faces WHERE media_id = $mediaId AND person_id IS NOT NULL)"
+
     /** Every trigger name this version creates; migrations drop older definitions by name. */
     val names: List<String> =
         listOf(
@@ -138,6 +161,10 @@ internal object CatalogTriggers {
             "media_sort_key_sync",
             "media_cascade_delete",
             "media_analysis_revision",
+            "media_people_visibility",
+            "media_people_delete",
+            "media_derived_revision",
+            "media_derived_delete",
             "collection_member_insert",
             "collection_member_delete",
             "memory_bucket_eligible_insert",
@@ -278,6 +305,34 @@ internal object CatalogTriggers {
               UPDATE media_fts SET ocr = '' WHERE rowid = NEW.id;
             END
             """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_people_visibility AFTER UPDATE OF accessible, hidden ON media
+            WHEN OLD.revision IS NEW.revision AND ${visible("OLD")} IS NOT ${visible("NEW")}
+            BEGIN ${refreshPeople(peopleIn("NEW.id"))} END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_people_delete BEFORE DELETE ON media
+            WHEN ${visible("OLD")}
+            BEGIN ${refreshPeople(peopleIn("OLD.id"), excluded = "OLD.id")} END
+            """,
+            // Negative assignments preserve older user decisions without exposing stale boxes.
+            """
+            CREATE TRIGGER IF NOT EXISTS media_derived_revision AFTER UPDATE OF revision ON media
+            WHEN OLD.revision IS NOT NEW.revision BEGIN
+              ${refreshPeople(peopleIn("NEW.id"), excluded = "NEW.id")}
+              UPDATE faces SET assignment = -assignment - 1
+                WHERE media_id = NEW.id AND assignment >= 0 AND
+                  (assignment >= 2 OR EXISTS (SELECT 1 FROM face_constraints WHERE face_id = faces.id));
+              DELETE FROM faces WHERE media_id = NEW.id AND assignment >= 0;
+              DELETE FROM kv_state WHERE key = 'ml.image.identity:' || NEW.id;
+            END
+            """,
+            """
+            CREATE TRIGGER IF NOT EXISTS media_derived_delete AFTER DELETE ON media
+            BEGIN
+              DELETE FROM kv_state WHERE key = 'ml.image.identity:' || OLD.id;
+            END
+            """,
             // Members only count while their media is visible. The cascade above deletes members
             // after the media row is gone, so these EXISTS checks never double-count it.
             """
@@ -392,6 +447,18 @@ internal object CatalogTriggers {
         object : RoomDatabase.Callback() {
             override suspend fun onOpen(connection: SQLiteConnection) {
                 create(connection)
+                val key = "'people.membership-repair.v1'"
+                val pending = "NOT EXISTS (SELECT 1 FROM kv_state WHERE key = $key)"
+                connection.execSQL(
+                    """
+                    UPDATE faces SET person_id = NULL
+                    WHERE $pending AND assignment = 1 AND ambiguous = 1 AND person_id IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM face_constraints c WHERE c.face_id = faces.id)
+                """
+                        .trimIndent()
+                )
+                connection.execSQL(refreshPeople(pending))
+                connection.execSQL("INSERT OR IGNORE INTO kv_state (key, value) VALUES ($key, '1')")
             }
         }
 }

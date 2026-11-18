@@ -85,7 +85,8 @@ interface PeopleDao {
     )
     fun observePeople(includeHidden: Boolean): Flow<List<PersonRow>>
 
-    @Query("$PERSON_SELECT WHERE p.id = :id") fun observePerson(id: Long): Flow<PersonRow?>
+    @Query("$PERSON_SELECT WHERE p.id = :id AND p.photo_count > 0")
+    fun observePerson(id: Long): Flow<PersonRow?>
 
     /**
      * Faces found vs faces with an identity vector, for the People screen's two-stage status. One
@@ -96,7 +97,7 @@ interface PeopleDao {
         """SELECT COUNT(*) AS detected,
                   IFNULL(SUM(CASE WHEN embedding IS NOT NULL OR assignment = 3 THEN 1 ELSE 0 END), 0)
                       AS learned
-           FROM faces WHERE assignment != 5"""
+           FROM faces WHERE assignment BETWEEN 0 AND 4"""
     )
     fun observeFaceLearning(): Flow<FaceLearningRow>
 
@@ -138,7 +139,9 @@ interface PeopleDao {
                             WHERE f.person_id = persons.id AND f.assignment = 1 AND f.ambiguous = 1),
           cover_face_id = CASE WHEN cover_pinned = 1 AND cover_face_id IS NOT NULL
                                 AND EXISTS (SELECT 1 FROM faces c WHERE c.id = persons.cover_face_id
-                                            AND c.person_id = persons.id)
+                                            AND c.person_id = persons.id
+                                            AND EXISTS (SELECT 1 FROM media m WHERE m.id = c.media_id
+                                                        AND m.accessible = 1 AND m.hidden = 0))
                                THEN cover_face_id
                                ELSE (SELECT f.id FROM faces f JOIN media m ON m.id = f.media_id
                                      WHERE f.person_id = persons.id AND f.assignment IN (1, 2, 3)
@@ -154,7 +157,7 @@ interface PeopleDao {
     // ---- faces ----
 
     @Query(
-        "SELECT * FROM faces WHERE media_id = :mediaId AND assignment != 5 ORDER BY box_t, box_l"
+        "SELECT * FROM faces WHERE media_id = :mediaId AND assignment BETWEEN 0 AND 4 ORDER BY box_t, box_l"
     )
     fun observeFacesIn(mediaId: Long): Flow<List<FaceEntity>>
 
@@ -169,6 +172,12 @@ interface PeopleDao {
     @Query("SELECT * FROM faces WHERE person_id IN (:personIds)")
     suspend fun facesOf(personIds: List<Long>): List<FaceEntity>
 
+    @Query(
+        "SELECT f.* FROM faces f JOIN media m ON m.id = f.media_id " +
+            "WHERE f.person_id IN (:personIds) AND m.accessible = 1 AND m.hidden = 0"
+    )
+    suspend fun visibleFacesOf(personIds: List<Long>): List<FaceEntity>
+
     @Insert suspend fun insertFace(row: FaceEntity): Long
 
     @Insert suspend fun insertFaces(rows: List<FaceEntity>): List<Long>
@@ -180,11 +189,12 @@ interface PeopleDao {
     @Query(
         """
         SELECT f.id, f.media_id, f.box_l, f.box_t, f.box_r, f.box_b, f.quality, f.size_px,
-               f.frontal, f.sharp, f.occluded, f.person_id, f.cluster_id, f.assignment,
-               m.uri, m.revision
+               f.frontal, f.sharp, f.occluded, COALESCE(f.person_id, c.person_id) AS person_id,
+               f.cluster_id, f.assignment, m.uri, m.revision
         FROM faces f JOIN media m ON m.id = f.media_id
+        LEFT JOIN face_clusters c ON c.id = f.cluster_id
         WHERE f.assignment = 1 AND f.ambiguous = 1
-          AND (:personId IS NULL OR f.person_id = :personId)
+          AND (:personId IS NULL OR COALESCE(f.person_id, c.person_id) = :personId)
           AND m.accessible = 1 AND m.hidden = 0
         ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT :limit
         """
@@ -207,10 +217,22 @@ interface PeopleDao {
      * cluster. Confirming a face clears `ambiguous`, which makes it eligible again.
      */
     @Query(
-        "SELECT * FROM faces WHERE cluster_id IS NOT NULL AND embedding IS NOT NULL " +
-            "AND ambiguous = 0 ORDER BY quality DESC LIMIT :limit"
+        """
+        WITH candidates AS (
+          SELECT f.id, ROW_NUMBER() OVER (
+            PARTITION BY (f.person_id IS NOT NULL), COALESCE(f.person_id, f.cluster_id)
+            ORDER BY (f.assignment = 2) DESC, IFNULL(f.quality, 0) DESC, f.id ASC
+          ) AS sample_rank
+          FROM faces f JOIN media m ON m.id = f.media_id
+          WHERE f.cluster_id IS NOT NULL AND f.embedding IS NOT NULL AND f.ambiguous = 0
+            AND (f.person_id IS NULL OR EXISTS (SELECT 1 FROM face_clusters c
+                WHERE c.id = f.cluster_id AND c.person_id = f.person_id))
+            AND f.assignment IN (0, 1, 2, 3) AND m.accessible = 1 AND m.hidden = 0
+        )
+        SELECT f.* FROM candidates c JOIN faces f ON f.id = c.id WHERE c.sample_rank <= :perIdentity
+        """
     )
-    suspend fun clusterSeeds(limit: Int): List<FaceEntity>
+    suspend fun clusterSeeds(perIdentity: Int): List<FaceEntity>
 
     @Query("SELECT * FROM faces WHERE media_id IN (:mediaIds)")
     suspend fun facesInMedia(mediaIds: List<Long>): List<FaceEntity>
@@ -228,7 +250,7 @@ interface PeopleDao {
     @Query(
         """
         SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id
-        WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3)
+        WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3) AND f.ambiguous = 0
           AND m.accessible = 1 AND m.hidden = 0
         """
     )
@@ -238,7 +260,7 @@ interface PeopleDao {
     @Query(
         """
         SELECT f.id FROM faces f JOIN media m ON m.id = f.media_id
-        WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3)
+        WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3) AND f.ambiguous = 0
           AND m.accessible = 1 AND m.hidden = 0
         ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT 8
         """
@@ -249,7 +271,7 @@ interface PeopleDao {
     @Query(
         """
         UPDATE faces SET person_id = :personId, assignment = 1
-        WHERE cluster_id = :clusterId AND assignment IN (0, 1)
+        WHERE cluster_id = :clusterId AND assignment IN (0, 1) AND ambiguous = 0
           AND NOT EXISTS (SELECT 1 FROM face_constraints c WHERE c.face_id = faces.id)
           AND EXISTS (SELECT 1 FROM media m WHERE m.id = faces.media_id
                       AND m.accessible = 1 AND m.hidden = 0)
@@ -260,6 +282,12 @@ interface PeopleDao {
     @Upsert suspend fun upsertClusters(rows: List<FaceClusterEntity>)
 
     @Insert suspend fun insertCluster(row: FaceClusterEntity): Long
+
+    @Query(
+        "DELETE FROM face_clusters WHERE id IN (:ids) AND NOT EXISTS " +
+            "(SELECT 1 FROM faces WHERE cluster_id = face_clusters.id)"
+    )
+    suspend fun deleteEmptyClusters(ids: List<Long>)
 
     // ---- constraints ----
 
@@ -277,7 +305,7 @@ interface PeopleDao {
         FROM faces f
         JOIN media m ON m.id = f.media_id
         LEFT JOIN persons p ON p.id = f.person_id
-        WHERE f.embedding IS NOT NULL AND f.assignment != 5
+        WHERE f.embedding IS NOT NULL AND f.assignment BETWEEN 0 AND 4
           AND m.accessible = 1 AND m.hidden = 0
         ORDER BY f.id
         LIMIT :limit

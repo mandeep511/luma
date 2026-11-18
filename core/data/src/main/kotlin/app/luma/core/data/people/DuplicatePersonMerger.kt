@@ -16,8 +16,8 @@ data class PersonMerge(val from: Long, val into: Long, val similarity: Float)
 object DuplicatePersonMerger {
     /**
      * Deliberately kept high for the buffalo_l R50 space (13 November 2026 report): a merge needs a
-     * nearest pair at ≈ the genuine-pair median (0.659) *and* a centroid at 0.58, both far above the
-     * hardest observed impostor pair (0.42). The calibration sample cannot justify lowering an
+     * nearest pair at ≈ the genuine-pair median (0.659) *and* a centroid at 0.58, both far above
+     * the hardest observed impostor pair (0.42). The calibration sample cannot justify lowering an
      * automatic, destructive merge; only the single-face assignment thresholds moved.
      */
     const val MIN_NEAREST = 0.66f
@@ -29,28 +29,53 @@ object DuplicatePersonMerger {
         people: List<PersonEntity>,
         faces: List<FaceEntity>,
         constraints: List<FaceConstraintEntity>,
+        owners: Map<Long, Long?> = faces.associate { it.id to it.personId },
     ): List<PersonMerge> {
-        val byPerson = faces.filter { it.personId != null && it.embedding != null }.groupBy { it.personId!! }
+        val byPerson =
+            faces
+                .filter { it.personId != null && !it.ambiguous && it.assignment in 1..3 }
+                .groupBy { it.personId!! }
+        val vectors = byPerson.mapValues { (_, group) -> embeddings(group) }
+        val centers =
+            vectors.filterValues { it.isNotEmpty() }.mapValues { (_, group) -> centroid(group) }
+        val media = byPerson.mapValues { (_, group) -> group.mapTo(HashSet()) { it.mediaId } }
+        val vetoes =
+            constraints
+                .asSequence()
+                .filter { it.kind == FaceConstraintEntity.CANNOT_LINK }
+                .mapNotNull { rule -> owners[rule.faceId]?.let { pair(it, rule.personId) } }
+                .toHashSet()
         val candidates = ArrayList<PersonMerge>()
         for (i in people.indices) {
             val a = people[i]
             val aFaces = byPerson[a.id].orEmpty()
-            val aEmbeddings = embeddings(aFaces)
+            val aEmbeddings = vectors[a.id].orEmpty()
             if (aEmbeddings.isEmpty()) continue
             for (j in i + 1 until people.size) {
                 val b = people[j]
                 if (!compatibleNames(a, b)) continue
                 val bFaces = byPerson[b.id].orEmpty()
-                val bEmbeddings = embeddings(bFaces)
+                val bEmbeddings = vectors[b.id].orEmpty()
                 if (bEmbeddings.isEmpty()) continue
-                if (cannotLinked(a.id, b.id, aFaces, bFaces, constraints)) continue
-                val nearest = nearest(aEmbeddings, bEmbeddings)
+                if (pair(a.id, b.id) in vetoes) continue
+                if (aEmbeddings.first().dimension != bEmbeddings.first().dimension) continue
+                if (media.getValue(a.id).any { it in media.getValue(b.id) }) continue
+                if (cosine(centers.getValue(a.id), centers.getValue(b.id)) < MIN_CENTROID) continue
+                val namedVersusUnnamed = a.name.isNullOrBlank() != b.name.isNullOrBlank()
+                val nearest = nearest(aEmbeddings, bEmbeddings, namedVersusUnnamed)
                 if (nearest < MIN_NEAREST) continue
-                val centroid = cosine(centroid(aEmbeddings), centroid(bEmbeddings))
-                if (centroid < MIN_CENTROID) continue
-                val target = if (aFaces.size >= bFaces.size) a.id else b.id
-                val source = if (target == a.id) b.id else a.id
-                candidates += PersonMerge(source, target, nearest)
+                val target =
+                    when {
+                        a.isMe != b.isMe -> if (a.isMe) a.id else b.id
+                        namedVersusUnnamed -> if (a.name.isNullOrBlank()) b.id else a.id
+                        a.coverPinned != b.coverPinned -> if (a.coverPinned) a.id else b.id
+                        aFaces.size > bFaces.size -> a.id
+                        bFaces.size > aFaces.size -> b.id
+                        else -> minOf(a.id, b.id)
+                    }
+                val source = if (target == a.id) b else a
+                if (source.coverPinned) continue
+                candidates += PersonMerge(source.id, target, nearest)
             }
         }
         // Deterministic strongest-first pass; never merge the same person twice in one pass.
@@ -59,11 +84,12 @@ object DuplicatePersonMerger {
         // and the second merge targeted a person the first had already deleted.
         val used = HashSet<Long>()
         val out = ArrayList<PersonMerge>(candidates.size)
-        for (merge in candidates.sortedWith(
-            compareByDescending<PersonMerge> { it.similarity }
-                .thenBy { it.into }
-                .thenBy { it.from }
-        )) {
+        for (merge in
+            candidates.sortedWith(
+                compareByDescending<PersonMerge> { it.similarity }
+                    .thenBy { it.into }
+                    .thenBy { it.from }
+            )) {
             if (merge.from in used || merge.into in used) continue
             used += merge.from
             used += merge.into
@@ -76,33 +102,41 @@ object DuplicatePersonMerger {
         val an = a.name?.trim()?.lowercase().orEmpty()
         val bn = b.name?.trim()?.lowercase().orEmpty()
         // Never collapse two identities the user deliberately named differently.
-        return (an.isEmpty() && bn.isEmpty()) || an == bn
+        return an.isEmpty() || bn.isEmpty() || an == bn
     }
 
-    private fun cannotLinked(
-        a: Long,
-        b: Long,
-        aFaces: List<FaceEntity>,
-        bFaces: List<FaceEntity>,
-        constraints: List<FaceConstraintEntity>,
-    ): Boolean {
-        val aIds = aFaces.mapTo(HashSet()) { it.id }
-        val bIds = bFaces.mapTo(HashSet()) { it.id }
-        return constraints.any {
-            it.kind == FaceConstraintEntity.CANNOT_LINK &&
-                ((it.faceId in aIds && it.personId == b) || (it.faceId in bIds && it.personId == a))
-        }
-    }
+    private fun pair(a: Long, b: Long) = minOf(a, b) to maxOf(a, b)
 
     private fun embeddings(faces: List<FaceEntity>): List<FaceEmbedding> =
         faces
+            .asSequence()
+            .filter { it.embedding != null }
             .sortedWith(compareByDescending<FaceEntity> { it.quality ?: 0f }.thenBy { it.id })
-            .mapNotNull { it.embedding?.let(FaceEmbedding::ofInt8) }
+            .distinctBy { it.mediaId }
             .take(EXEMPLARS)
+            .mapNotNull { it.embedding?.let(FaceEmbedding::ofInt8) }
+            .toList()
+            .let { rows -> rows.filter { it.dimension == rows.firstOrNull()?.dimension } }
 
-    private fun nearest(a: List<FaceEmbedding>, b: List<FaceEmbedding>): Float {
+    private fun nearest(
+        a: List<FaceEmbedding>,
+        b: List<FaceEmbedding>,
+        corroborate: Boolean,
+    ): Float {
         var best = -1f
-        for (left in a) for (right in b) best = maxOf(best, cosine(left, right))
+        val strongPairs = ArrayList<Pair<Int, Int>>()
+        for (i in a.indices) for (j in b.indices) {
+            val score = cosine(a[i], b[j])
+            best = maxOf(best, score)
+            if (corroborate && score >= MIN_NEAREST) strongPairs += i to j
+        }
+        if (
+            corroborate &&
+                strongPairs.none { (i, j) ->
+                    strongPairs.any { (otherI, otherJ) -> i != otherI && j != otherJ }
+                }
+        )
+            return -1f
         return best
     }
 

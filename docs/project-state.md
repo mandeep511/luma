@@ -1,6 +1,13 @@
 # Gallery project state
 
-## 16 November 2026 — current
+## 18 November 2026 — current
+
+`main` carries the consolidated `a397450` wave and the People grouping and media lifecycle fixes.
+Build the regular `app.luma.gallery.debug` package from `main`; it uses catalog schema 10.
+See [People](features/people.md) for behavior and [open work](development/open-work.md) for
+remaining device verification. The 16 November snapshot below records the earlier GPU integration.
+
+## 16 November 2026 — GPU integration
 
 `main` was `35f24f3` before this docs pass: the `gpu-index` merge (`fbf51d8`), its reconciliation
 (`82e2b9d`), the post-merge docs, the taste-skill rewrite (`19d47a6`) and the model-discovery skill

@@ -243,10 +243,16 @@ class CatalogPeopleRepository(
             is PersonCorrection.NotThisPerson -> {
                 val f = tx.face(correction.face.value) ?: throw NotFound()
                 tx.constraint(f.id, correction.person.value, FaceConstraintEntity.CANNOT_LINK)
-                if (f.personId == correction.person.value) {
+                if (
+                    f.personId == correction.person.value ||
+                        (f.ambiguous &&
+                            f.clusterId?.let { clusterById(it)?.personId } ==
+                                correction.person.value)
+                ) {
                     tx.saveFace(
                         f.copy(
                             personId = null,
+                            clusterId = null,
                             assignment = FaceAssignment.None.ordinal,
                             ambiguous = false,
                         )
@@ -317,12 +323,23 @@ class CatalogPeopleRepository(
     override suspend fun analyzeNow(mediaId: MediaId): Outcome<Unit> =
         withContext(io) {
             if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
+            val revision =
+                db.mediaDao().byId(mediaId.value)?.revision
+                    ?: return@withContext Outcome.Failure(LumaError.AccessRevoked)
             val faces =
                 ml.detectFaces(mediaId)
                     ?: return@withContext Outcome.Failure(LumaError.Io("face analysis unavailable"))
             guarded {
                 ingest(
-                    listOf(FaceAnalysis(mediaId, faces, faces.map { null }, faces.map { false }))
+                    listOf(
+                        FaceAnalysis(
+                            mediaId,
+                            faces,
+                            faces.map { null },
+                            faces.map { false },
+                            revision,
+                        )
+                    )
                 )
             }
         }
@@ -341,13 +358,23 @@ class CatalogPeopleRepository(
         ingestMutex.withLock { ingestLocked(batch) }
     }
 
-    private suspend fun ingestLocked(batch: List<FaceAnalysis>) {
-        val seeds = dao.clusterSeeds(512)
+    private suspend fun ingestLocked(incoming: List<FaceAnalysis>) {
+        val batch = incoming.filter { analysis ->
+            val media = db.mediaDao().byId(analysis.mediaId.value)
+            media != null &&
+                media.accessible == 1 &&
+                media.hidden == 0 &&
+                (analysis.revision == null || analysis.revision == media.revision)
+        }
+        if (batch.isEmpty()) return
+        val seeds = dao.clusterSeeds(8)
         val reserved = seeds.mapNotNullTo(HashSet()) { it.clusterId }
-        val sameMedia = dao.facesInMedia(batch.map { it.mediaId.value })
+        val sameMedia =
+            dao.facesInMedia(batch.map { it.mediaId.value }).filter { it.assignment >= 0 }
         val existing = (sameMedia + seeds).distinctBy { it.id }
         val constraints =
-            if (existing.isEmpty()) emptyList() else dao.constraintsFor(existing.map { it.id })
+            if (existing.isEmpty()) emptyList()
+            else existing.map { it.id }.chunked(512).flatMap { dao.constraintsFor(it) }
         val keyless = batch.indices.filter { i -> batch[i].clusterKeys.all { it == null } }
         val clustered = batch.toMutableList()
         if (keyless.isNotEmpty()) {
@@ -367,8 +394,15 @@ class CatalogPeopleRepository(
         val touchedClusters = HashSet<Long>()
         val now = clock.now()
         db.withWriteTransaction {
+            if (!granted()) return@withWriteTransaction
             for (analysis in clustered) {
                 val media = db.mediaDao().byId(analysis.mediaId.value) ?: continue
+                if (
+                    media.accessible != 1 ||
+                        media.hidden != 0 ||
+                        (analysis.revision != null && analysis.revision != media.revision)
+                )
+                    continue
                 val existing = dao.facesIn(media.id)
                 existing.mapNotNullTo(touchedClusters) { it.clusterId }
                 analysis.clusterKeys.filterNotNullTo(touchedClusters)
@@ -380,17 +414,36 @@ class CatalogPeopleRepository(
                 // exists.
                 val (decided, replaceable) =
                     existing.partition {
-                        it.assignment >= FaceAssignment.Confirmed.ordinal || it.id in constrained
+                        it.assignment < 0 ||
+                            it.assignment >= FaceAssignment.Confirmed.ordinal ||
+                            it.id in constrained
                     }
                 replaceable.mapNotNullTo(touched) { it.personId }
                 if (replaceable.isNotEmpty()) dao.deleteFaces(replaceable.map { it.id })
+                val matched = HashSet<Long>()
                 analysis.faces.forEachIndexed { i, d ->
                     val box = d.box
-                    val match = decided.firstOrNull { iou(it, box) > 0.5f }
+                    val match =
+                        decided
+                            .asSequence()
+                            .filter { it.id !in matched && iou(it, box) > 0.5f }
+                            .filter {
+                                it.assignment >= 0 || sameIdentity(it.embedding, d.embedding)
+                            }
+                            .maxByOrNull { iou(it, box) }
                     if (match != null) {
+                        matched += match.id
+                        match.personId?.let(touched::add)
                         dao.upsertFaces(
                             listOf(
                                 match.copy(
+                                    assignment =
+                                        if (match.assignment < 0) -match.assignment - 1
+                                        else match.assignment,
+                                    boxLeft = box.left,
+                                    boxTop = box.top,
+                                    boxRight = box.right,
+                                    boxBottom = box.bottom,
                                     quality = d.quality,
                                     embedding = d.embedding ?: match.embedding,
                                 )
@@ -399,10 +452,11 @@ class CatalogPeopleRepository(
                         return@forEachIndexed
                     }
                     val clusterKey = analysis.clusterKeys.getOrNull(i)
+                    val ambiguous = analysis.ambiguous.getOrNull(i) == true
                     var personId: Long? = null
                     if (clusterKey != null) {
                         val cluster = ensureCluster(clusterKey, now)
-                        personId = cluster.personId
+                        personId = cluster.personId.takeUnless { ambiguous }
                         val forbidden = constraints.any { c ->
                             c.kind == FaceConstraintEntity.CANNOT_LINK && c.personId == personId
                         }
@@ -423,10 +477,10 @@ class CatalogPeopleRepository(
                             personId = personId,
                             clusterId = clusterKey,
                             assignment =
-                                (if (personId != null) FaceAssignment.Suggested
+                                (if (personId != null || ambiguous) FaceAssignment.Suggested
                                     else FaceAssignment.None)
                                     .ordinal,
-                            ambiguous = analysis.ambiguous.getOrNull(i) == true,
+                            ambiguous = ambiguous,
                             sortKey = media.sortTakenMillis,
                             embedding = d.embedding,
                             createdAtMillis = now,
@@ -436,9 +490,18 @@ class CatalogPeopleRepository(
                 }
             }
             refreshClusters(touchedClusters, touched, now)
-            reconcileDuplicatePeople(now, touched)
             if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), now)
+            reconcileDuplicatePeople(now)
         }
+    }
+
+    private fun sameIdentity(previous: ByteArray?, current: ByteArray?): Boolean {
+        val a = previous?.let(FaceEmbedding::ofInt8) ?: return false
+        val b = current?.let(FaceEmbedding::ofInt8) ?: return false
+        if (a.dimension != b.dimension) return false
+        var score = 0f
+        for (i in 0 until a.dimension) score += a.component(i) * b.component(i)
+        return score >= OnlineFaceClusterer.Config.STRONG_EXEMPLAR_THRESHOLD
     }
 
     /**
@@ -446,13 +509,27 @@ class CatalogPeopleRepository(
      * centroid. Reconcile only strong, independently compatible matches; user names and cannot-link
      * decisions remain authoritative. Throttled because this is a catalog-wide comparison.
      */
-    private suspend fun reconcileDuplicatePeople(now: Long, touched: MutableSet<Long>) {
+    private suspend fun reconcileDuplicatePeople(now: Long) {
         if (now - lastDuplicateReconcile < DUPLICATE_RECONCILE_MS) return
-        lastDuplicateReconcile = now
         val people = dao.peopleWithPhotos()
         if (people.size < 2) return
+        lastDuplicateReconcile = now
         val ids = people.map { it.id }
-        val plan = DuplicatePersonMerger.plan(people, dao.facesOf(ids), dao.constraintsOf(ids))
+        val constraints = ids.chunked(512).flatMap { dao.constraintsOf(it) }
+        val owners =
+            constraints
+                .map { it.faceId }
+                .distinct()
+                .chunked(512)
+                .flatMap { dao.faces(it) }
+                .associate { it.id to it.personId }
+        val plan =
+            DuplicatePersonMerger.plan(
+                people,
+                ids.chunked(512).flatMap { dao.visibleFacesOf(it) },
+                constraints,
+                owners,
+            )
         if (plan.isEmpty()) return
         val tx = Tx()
         for (merge in plan) {
@@ -464,7 +541,7 @@ class CatalogPeopleRepository(
                 // is correct and must never abort face ingestion.
             }
         }
-        touched += tx.touched
+        if (tx.touched.isNotEmpty()) dao.refreshPersons(tx.touched.toList(), now)
     }
 
     private var lastDuplicateReconcile = 0L
@@ -526,6 +603,7 @@ class CatalogPeopleRepository(
         val clustersBefore = HashMap<Long, FaceClusterEntity>()
         val constraintsBefore = HashMap<Long, FaceConstraintEntity>()
         val createdPersons = ArrayList<Long>()
+        val createdClusters = ArrayList<Long>()
         val insertedFaces = ArrayList<Long>()
         val insertedConstraints = ArrayList<Long>()
         val touched = HashSet<Long>()
@@ -582,10 +660,29 @@ class CatalogPeopleRepository(
         suspend fun assign(faceId: Long, personId: Long, confirm: Boolean) {
             val f = face(faceId) ?: throw NotFound()
             if (person(personId) == null) throw NotFound()
-            val previous = f.personId
+            val previous = f.personId ?: f.clusterId?.let { clusterById(it)?.personId }
+            val cluster = f.clusterId?.let { clusterById(it) }
+            val targetCluster =
+                when {
+                    cluster?.personId == personId -> cluster.id
+                    f.embedding == null -> null
+                    else ->
+                        dao.clustersOf(listOf(personId)).minOfOrNull { it.id }
+                            ?: dao.insertCluster(
+                                    FaceClusterEntity(
+                                        0,
+                                        personId,
+                                        1,
+                                        faceId.toString(),
+                                        clock.now(),
+                                    )
+                                )
+                                .also(createdClusters::add)
+                }
             saveFace(
                 f.copy(
                     personId = personId,
+                    clusterId = targetCluster,
                     assignment = if (confirm) FaceAssignment.Confirmed.ordinal else f.assignment,
                     ambiguous = false,
                 )
@@ -646,6 +743,9 @@ class CatalogPeopleRepository(
             if (tx.insertedFaces.isNotEmpty()) dao.deleteFaces(tx.insertedFaces)
             if (tx.clustersBefore.isNotEmpty())
                 dao.upsertClusters(tx.clustersBefore.values.toList())
+            // A later ingest can already have added observations to a new cluster. Only
+            // remove clusters left empty by restoring this correction.
+            if (tx.createdClusters.isNotEmpty()) dao.deleteEmptyClusters(tx.createdClusters)
             if (tx.createdPersons.isNotEmpty()) dao.deletePersons(tx.createdPersons)
             val touched = (tx.touched + tx.personsBefore.keys) - tx.createdPersons.toSet()
             if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), clock.now())

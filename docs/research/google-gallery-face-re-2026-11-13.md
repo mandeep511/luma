@@ -131,3 +131,72 @@ Recommended implementation gate: golden Android bitmap/EXIF/landmark/tensor/crop
 the published ArcFace preprocessing, stale-vector provenance audit, followed by broader labeled
 detector/recognition/clustering evaluation. Keep a smaller licensed model as a measured candidate;
 do not compensate for an unverified pipeline by increasing model size again.
+
+## 18 November follow-up: model parameters and MediaStore reconciliation
+
+Same pinned Photos Go APK as above. REA 6.9.0 with JADX 0.7.1 traced Android
+references and decompiled the relevant callers. The existing Ghidra JNI evidence
+and a direct LiteRT FlatBuffer read supplied the native boundary and graph counts.
+Methods below are raw APK selectors so the observations are reproducible with
+`rea inspect-android-method <apk> <class> <method> --overload-index 0`. The
+`defpackage.` prefix applies to the short obfuscated class names.
+
+| Graph | Stored weight elements | Stored bias elements | Graph operators |
+| --- | ---: | ---: | ---: |
+| FaceNet Mobile v1 8-bit recognizer | 1,720,480 | 8,464 | 98 |
+| FSSD v2 8-bit detector | 178,928 | 3,660 | 65 |
+
+Counts sum the unique constant buffers supplied as weights or bias to Conv2D,
+DepthwiseConv2D and FullyConnected. The recognizer ends in L2 normalization.
+Both model inputs use UINT8 quantization with scale 1/128 and zero point 128.
+The detector emits class and box tensors at 20×20, 10×10, 5×5 and 3×3. It has
+a separate `fssd_anchors_v2.pb` asset. These are graph configuration facts.
+The runtime confidence and NMS cutoffs, crop warp and thread/delegate options
+remain unverified.
+
+**Clustering.** A single identified direct JNI call in `dkq.a` serializes a
+protobuf and invokes `ClusterManager.nativeClusterFaces(byte[]): byte[]`
+(`classes2.dex`, code-unit offset 1432). Nearby control flow reports both new
+faces and existing people and consumes returned region and cluster IDs.
+The native artifact contains DPvMF, kernel matching, assignment optimization,
+and filter reason names for pose, landmarks, crop size and spatial edits.
+Those strings describe packaged capabilities. They leave the active algorithm
+variant, flags and numeric thresholds unresolved. Reference evidence
+`ev_67f545fcb8814ec3202a1ad604376be2df1e9fb7b5056bc37f112edd8ba64a4d`.
+
+**Automatic catalog updates.**
+
+1. `dtk.run`, cases 11–12, registers and unregisters descendant observers
+   on external MediaStore Images, Video and Files. `eac.<init>` constructs
+   separate named observers.
+2. `hdl.a` ignores self events and dispatches work to an executor. A URI
+   with a parseable item ID routes to a targeted sync. A missing or
+   unparseable ID routes to general sync with configurable coalescing.
+   The constructor's delay argument is measured in milliseconds. The
+   effective value was not recovered. Evidence
+   `ev_9420a8994ceaddc0b46ad7e75440a489f3b52aa6ea7a890ec0a2e3b9539f4f8e`.
+3. `eae.d` selects new IDs above a saved high-water mark or rows with a
+   newer `date_modified`. The query converts the stored millisecond
+   cutoff to seconds. The APK scan found no direct
+   `MediaStore.getGeneration` invocation.
+4. The foreground full-sync path queries ordered MediaStore IDs and ordered
+   local IDs. `cyi.a`, case 13, computes missing IDs with an ordered merge.
+   One reconciliation branch in `jtk.v` marks qualifying missing items
+   with a different status, writes a timestamp, and clears fields
+   including the external ID. An alternate branch exists. The follow-on
+   face membership and exact purge timing were not established.
+5. The in-app trash path in `cyi.a` has a copy-then-delete branch. It copies
+   bytes before asking MediaStore to delete the source row and cleans up
+   the copy on failure. This does not establish the behavior of every
+   Android version or every trash route.
+
+**Application to Luma.** The reusable design is a targeted row refresh for
+a known ID, a coalesced catch-up for incomplete callbacks, and an independent
+ordered reconciliation for disappeared IDs. Treat catalog freshness and
+face freshness independently. Compare the pixel-affecting revision before
+invalidating detections. Hide stale automatic assignments in that same
+transaction, retain user confirmations where the face can be recovered, and
+refresh affected groups as fresh results arrive. The exact Google behavior
+after an in-place pixel edit, and the cascade from missing media to the
+visible People card, still require a synthetic device fixture. No app or phone
+was modified by this investigation.

@@ -73,6 +73,7 @@ class CatalogLibrarySync(
     private val moves: MoveEngine,
     private val trash: CatalogTrashRepository,
     private val mlResults: MlResultsBridge,
+    private val mlGateway: app.luma.core.data.ml.MlGateway,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
     @ApplicationScope private val scope: CoroutineScope,
 ) : LibrarySync {
@@ -80,6 +81,7 @@ class CatalogLibrarySync(
     private val mutex = Mutex()
     private val requests = Channel<Unit>(Channel.CONFLATED)
     private val started = AtomicBoolean(false)
+    private val analysisChanges = Channel<List<Long>>(Channel.UNLIMITED)
 
     private val _version = MutableStateFlow(CatalogVersion.Initial)
     override val version: StateFlow<CatalogVersion> = _version.asStateFlow()
@@ -91,7 +93,14 @@ class CatalogLibrarySync(
         get() = MediaPermissions.requested
 
     private val syncer =
-        SourceSyncer(db, exifReader, System::currentTimeMillis) { mutation ->
+        SourceSyncer(
+            db,
+            exifReader,
+            System::currentTimeMillis,
+            onAnalysisChanged = { ids ->
+                analysisChanges.trySend(ids)
+            },
+        ) { mutation ->
             _version.update { v ->
                 val next = v.counter + 1
                 CatalogVersion(next, if (mutation) next else v.lastMutation)
@@ -102,6 +111,17 @@ class CatalogLibrarySync(
     override fun start() {
         if (!started.compareAndSet(false, true)) return
         mlResults.start()
+        scope.launch(io) {
+            for (ids in analysisChanges) {
+                try {
+                    mlGateway.enqueueChangedMedia(ids.map { app.luma.core.model.MediaId(it) })
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    android.util.Log.w("LumaIndex", "Could not queue changed media", error)
+                }
+            }
+        }
         // Durable moves interrupted by process death finish first (never losing a source).
         scope.launch(io) { moves.recover() }
         scope.launch(io) { for (request in requests) runPass() }

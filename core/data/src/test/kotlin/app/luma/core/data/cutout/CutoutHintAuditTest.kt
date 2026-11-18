@@ -1,6 +1,9 @@
 package app.luma.core.data.cutout
 
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -102,7 +105,9 @@ class CutoutHintAuditTest {
         val audit = CutoutHintAudit(tmp.root, enabled = { true })
         audit.record(entry(42, Verdict.Glow))
         val text = File(tmp.root, CutoutHintAudit.AUDIT_FILE).readText()
-        assertTrue(text.contains(CutoutHintAudit.hash(42)))
-        assertFalse(text.contains("42,"))
+        val auditRow = Json.parseToJsonElement(text).jsonObject
+        assertEquals(CutoutHintAudit.hash(42), auditRow.getValue("photo").jsonPrimitive.content)
+        assertFalse("mediaId" in auditRow)
+        assertFalse("path" in auditRow)
     }
 }

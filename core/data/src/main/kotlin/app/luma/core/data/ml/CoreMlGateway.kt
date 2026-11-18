@@ -945,35 +945,7 @@ open class CoreMlGateway(
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val ids = dao.visibleIdsPage(afterId, PLAN_PAGE)
                 if (ids.isEmpty()) break
-                val assets = refs.resolve(ids.map(::MediaId))
-                ml.enqueueBulk(
-                    app.luma.core.ml.api.BulkPlan(
-                        items = assets.map { app.luma.core.ml.api.BulkItem(it, 0) },
-                        spaces =
-                            buildSet {
-                                add(IndexSpace.Visual)
-                                add(IndexSpace.Objects)
-                                // The runtime only seeds DAG roots for spaces named here, so OCR is
-                                // produced only while the user allows reading text in photos.
-                                if (
-                                    settings
-                                        .observe(app.luma.core.preferences.SettingKeys.AiReadText)
-                                        .value
-                                )
-                                    add(IndexSpace.Text)
-                                if (
-                                    settings
-                                        .observe(app.luma.core.preferences.SettingKeys.AiFaces)
-                                        .value
-                                )
-                                    add(IndexSpace.Faces)
-                            },
-                        origin =
-                            if (ml.state.value.firstIndexDone)
-                                app.luma.core.ml.api.BulkOrigin.Incremental
-                            else app.luma.core.ml.api.BulkOrigin.FirstIndex,
-                    )
-                )
+                enqueuePage(ids.map(::MediaId))
                 afterId = ids.last()
                 // Android punishes a cached app for "excessive binder traffic" (it killed both
                 // processes mid-index). A whole-library plan is ~45 pages; pacing it keeps the
@@ -981,6 +953,44 @@ open class CoreMlGateway(
                 kotlinx.coroutines.delay(PLAN_PAGE_DELAY_MS)
             }
         }
+
+    override suspend fun enqueueChangedMedia(ids: List<MediaId>) {
+        if (ids.isEmpty()) return
+        val policy = currentPolicy()
+        if (!policy.understandingEnabled) return
+        control.setIndexPolicy(policy)
+        for (page in ids.chunked(PLAN_PAGE)) enqueuePage(page)
+        app.luma.core.ml.work.IndexScheduler.schedule(
+            context,
+            ml.state.value.firstIndexDone,
+            policy,
+        )
+    }
+
+    private suspend fun enqueuePage(ids: List<MediaId>) {
+        val assets = refs.resolve(ids)
+        ml.enqueueBulk(
+            app.luma.core.ml.api.BulkPlan(
+                items = assets.map { app.luma.core.ml.api.BulkItem(it, 0) },
+                spaces =
+                    buildSet {
+                        add(IndexSpace.Visual)
+                        add(IndexSpace.Objects)
+                        // The runtime only seeds DAG roots for spaces named here, so OCR is
+                        // produced only while the user allows reading text in photos.
+                        if (
+                            settings.observe(app.luma.core.preferences.SettingKeys.AiReadText).value
+                        )
+                            add(IndexSpace.Text)
+                        if (settings.observe(app.luma.core.preferences.SettingKeys.AiFaces).value)
+                            add(IndexSpace.Faces)
+                    },
+                origin =
+                    if (ml.state.value.firstIndexDone) app.luma.core.ml.api.BulkOrigin.Incremental
+                    else app.luma.core.ml.api.BulkOrigin.FirstIndex,
+            )
+        )
+    }
 
     override suspend fun finishNow(): Boolean {
         // Authoritative read: the cached observe value can still be the pre-load default while the

@@ -29,13 +29,15 @@ class DuplicatePersonMergerTest {
     fun cannotLinkAndDistinctUserNamesAlwaysWin() {
         val people = listOf(person(1), person(2))
         val faces = listOf(face(1, 1, 1f, 0f), face(2, 2, 1f, 0f))
-        val cannot =
-            listOf(FaceConstraintEntity(1, 1, 2, FaceConstraintEntity.CANNOT_LINK, 0))
+        val cannot = listOf(FaceConstraintEntity(1, 1, 2, FaceConstraintEntity.CANNOT_LINK, 0))
         assertTrue(DuplicatePersonMerger.plan(people, faces, cannot).isEmpty())
         assertTrue(
             DuplicatePersonMerger.plan(
-                listOf(person(1, "Alice"), person(2, "Bob")), faces, emptyList()
-            ).isEmpty()
+                    listOf(person(1, "Alice"), person(2, "Bob")),
+                    faces,
+                    emptyList(),
+                )
+                .isEmpty()
         )
     }
 
@@ -68,6 +70,42 @@ class DuplicatePersonMergerTest {
                 emptyList(),
             )
         assertTrue(plan.isEmpty())
+    }
+
+    @Test
+    fun coOccurrenceAndUncertainVectorsCannotAuthorizeAMerge() {
+        val people = listOf(person(1), person(2))
+        val first = face(1, 1, 1f, 0f)
+        val second = face(2, 2, 1f, 0f)
+        assertTrue(
+            DuplicatePersonMerger.plan(people, listOf(first, second.copy(mediaId = 1)), emptyList())
+                .isEmpty()
+        )
+        assertTrue(
+            DuplicatePersonMerger.plan(
+                    people,
+                    listOf(first, second.copy(ambiguous = true)),
+                    emptyList(),
+                )
+                .isEmpty()
+        )
+    }
+
+    @Test
+    fun corroboratedUnnamedDuplicateMergesIntoNamedIdentity() {
+        val people = listOf(person(1, "Alice"), person(2))
+        val faces =
+            listOf(
+                face(1, 1, 1f, 0f),
+                face(2, 1, 1f, 0f),
+                face(3, 2, 1f, 0f),
+                face(4, 2, 1f, 0f),
+                face(5, 2, 1f, 0f),
+            )
+        assertEquals(
+            listOf(2L to 1L),
+            DuplicatePersonMerger.plan(people, faces, emptyList()).map { it.from to it.into },
+        )
     }
 
     private fun person(id: Long, name: String? = null) =

@@ -13,8 +13,8 @@ import kotlin.math.sqrt
  *
  * The catalog (`CatalogPeopleRepository.ingest`) consumes one stable local cluster key per face and
  * promotes a key to a person once it holds `MIN_CLUSTER_FACES` observations. This class is the
- * missing deterministic step between a runtime `FaceAnalysis` and that ingestion: it turns
- * boxes + 512-D (or any dimension) face vectors into those keys.
+ * missing deterministic step between a runtime `FaceAnalysis` and that ingestion: it turns boxes +
+ * 512-D (or any dimension) face vectors into those keys.
  *
  * Why this shape:
  * - Online greedy assignment keeps per-photo work bounded and replayable. It is deliberately not a
@@ -27,30 +27,30 @@ import kotlin.math.sqrt
  * Thresholds are constants measured against the **buffalo_l ArcFace R50** space (13 November 2026;
  * the previous values were tuned on buffalo_s, whose product vectors were also produced by a broken
  * landmark correspondence, so they carried no information):
- * - [Config.DEFAULT_MATCH_THRESHOLD] = 0.45 cosine. On the library's 21 user-confirmed faces
- *   (4 identities, 68 same pairs, 142 different-person pairs, 38 same-photo pairs) R50 gives
- *   same p05/p50 0.468/0.659 and different p50/p95/max 0.069/0.184/0.210, with the hardest
- *   same-photo pair at 0.42. 0.45 accepts 65/68 confirmed same pairs (95.6%), is 0.03 above the
- *   observed impostor ceiling, and 0.26 above the cross-person p95. Raising it to 0.50 loses
- *   another 4.4 points of genuine pairs for no measured precision gain. `docs/features/people.md`
- *   records the full report and the (thin) label count. An observation below it always creates a
- *   new local cluster.
+ * - [Config.DEFAULT_MATCH_THRESHOLD] = 0.45 cosine. On the library's 21 user-confirmed faces (4
+ *   identities, 68 same pairs, 142 different-person pairs, 38 same-photo pairs) R50 gives same
+ *   p05/p50 0.468/0.659 and different p50/p95/max 0.069/0.184/0.210, with the hardest same-photo
+ *   pair at 0.42. 0.45 accepts 65/68 confirmed same pairs (95.6%), is 0.03 above the observed
+ *   impostor ceiling, and 0.26 above the cross-person p95. Raising it to 0.50 loses another 4.4
+ *   points of genuine pairs for no measured precision gain. `docs/features/people.md` records the
+ *   full report and the (thin) label count. An observation below it always creates a new local
+ *   cluster.
  * - [Config.DEFAULT_AMBIGUITY_MARGIN] = 0.04. When the best and second-best eligible clusters are
  *   this close, the assignment is still made (people must appear somewhere) but flagged for the
  *   one-at-a-time review queue, and the match is **quarantined**: it does not update the chosen
  *   cluster's centroid, exemplars or face set until the user resolves it.
  * - [Config.DEFAULT_AMBIGUITY_BAND] = 0.06. A best score this far *below* the match threshold is
- *   also flagged: it is a near-miss that a later, better vector could move. Such a face starts a new
- *   (not yet promotable) cluster; the flag enters the review queue only if that cluster later reaches
- *   `MIN_CLUSTER_FACES` and gets a person.
+ *   also flagged: it is a near-miss that a later, better vector could move. Such a face starts a
+ *   new (not yet promotable) cluster; the flag enters the review queue only if that cluster later
+ *   reaches `MIN_CLUSTER_FACES` and gets a person.
  *
  * Determinism:
  * - Observations are processed in a canonical order (quality, media, box, vector fingerprint,
  *   original index), so shuffling a batch does not change the grouping.
  * - A new key is a positive 63-bit FNV-1a hash of the founding normalized vector. Replaying the
  *   same vector therefore proposes the same key even before the catalog has stored it.
- * - Centroids are sums of normalized vectors, accumulated in canonical order and renormalized.
- *   Seed rows are sorted by face id so a replay produces bit-identical centroids.
+ * - Centroids are sums of normalized vectors, accumulated in canonical order and renormalized. Seed
+ *   rows are sorted by face id so a replay produces bit-identical centroids.
  * - Ties between equal similarities are broken by the smaller cluster key.
  *
  * Constraints (Room's `face_constraints`, face -> person):
@@ -94,9 +94,9 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
             const val DEFAULT_AMBIGUITY_BAND: Float = 0.06f
 
             /**
-             * Strict nearest-exemplar rescue, separate from the centroid match threshold. 0.15 above
-             * the assignment threshold and 0.18 above the hardest observed impostor pair: a blurred
-             * centroid can reject a face the person's best crop still matches decisively.
+             * Strict nearest-exemplar rescue, separate from the centroid match threshold. 0.15
+             * above the assignment threshold and 0.18 above the hardest observed impostor pair: a
+             * blurred centroid can reject a face the person's best crop still matches decisively.
              */
             const val STRONG_EXEMPLAR_THRESHOLD: Float = 0.60f
             const val MAX_EXEMPLARS_PER_CLUSTER: Int = 24
@@ -137,6 +137,13 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
 
         val results = arrayOfNulls<FaceAssignmentResult>(observations.size)
         val order = canonicalOrder(observations)
+        val knownFaces = observations.filter { it.faceId != null }.groupBy { it.mediaId }
+        val occupied = HashMap<Pair<Long, Long>, MutableList<FaceBox>>()
+        fun record(cluster: WorkingCluster, observation: FaceObservation) {
+            occupied
+                .getOrPut(cluster.key to observation.mediaId) { ArrayList() }
+                .add(observation.box)
+        }
 
         for (index in order) {
             val observation = observations[index]
@@ -191,6 +198,7 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
                             active = joined.active,
                             usedKeys = usedKeys,
                         )
+                    record(created, observation)
                     results[index] =
                         FaceAssignmentResult(
                             clusterKey = created.key,
@@ -213,6 +221,7 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
                     forcedCluster.add(embedding, weight)
                     observation.faceId?.let(forcedCluster.faceIds::add)
                 }
+                record(forcedCluster, observation)
                 results[index] =
                     FaceAssignmentResult(
                         clusterKey = forcedCluster.key,
@@ -234,11 +243,21 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
             for (cluster in joined.active.values) {
                 if (cluster.dimension != embedding.dimension) continue
                 if (cannot.any { it in cluster.personIds }) continue
+                val distinctFaceInPhoto =
+                    occupied[cluster.key to observation.mediaId].orEmpty().any {
+                        it.iou(observation.box) <= FaceClusterKeys.BOX_MATCH_IOU
+                    } ||
+                        knownFaces[observation.mediaId].orEmpty().any {
+                            it.faceId in cluster.faceIds &&
+                                it.box.iou(observation.box) <= FaceClusterKeys.BOX_MATCH_IOU
+                        }
+                if (distinctFaceInPhoto) continue
                 val similarity = dot(cluster.unit, embedding)
                 val currentBest = best
-                if (currentBest == null ||
-                    similarity > bestSimilarity ||
-                    (similarity == bestSimilarity && cluster.key < currentBest.key)
+                if (
+                    currentBest == null ||
+                        similarity > bestSimilarity ||
+                        (similarity == bestSimilarity && cluster.key < currentBest.key)
                 ) {
                     secondSimilarity = bestSimilarity
                     best = cluster
@@ -261,20 +280,31 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
             // centroid without creating evidence for a new person. It still needs clear separation
             // from the runner-up, and never crosses a cannot-link.
             val centroidMatch =
-                best?.takeIf { bestSimilarity >= config.matchThreshold }?.let {
-                    Triple(it, bestSimilarity, secondSimilarity)
-                }
+                best
+                    ?.takeIf { bestSimilarity >= config.matchThreshold }
+                    ?.let {
+                        Triple(it, bestSimilarity, secondSimilarity)
+                    }
             val exemplarMatch =
-                nearest?.takeIf {
-                    nearestSimilarity >= Config.STRONG_EXEMPLAR_THRESHOLD &&
-                        nearestSimilarity - secondNearestSimilarity >= config.ambiguityMargin
-                }?.let { Triple(it, nearestSimilarity, secondNearestSimilarity) }
+                nearest
+                    ?.takeIf {
+                        nearestSimilarity >= Config.STRONG_EXEMPLAR_THRESHOLD &&
+                            nearestSimilarity - secondNearestSimilarity >= config.ambiguityMargin
+                    }
+                    ?.let { Triple(it, nearestSimilarity, secondNearestSimilarity) }
             val matched = centroidMatch ?: exemplarMatch
+            // A strong exemplar and the centroid can point to different people. Preserve the
+            // suggestion for review, but neither collection should learn from that disagreement.
+            val conflictingEvidence =
+                centroidMatch != null &&
+                    exemplarMatch != null &&
+                    centroidMatch.first.key != exemplarMatch.first.key
             if (matched != null) {
                 val (cluster, score, secondScore) = matched
                 val ambiguous =
-                    (score - secondScore) < config.ambiguityMargin &&
-                        secondScore >= config.matchThreshold - config.ambiguityBand
+                    conflictingEvidence ||
+                        ((score - secondScore) < config.ambiguityMargin &&
+                            secondScore >= config.matchThreshold - config.ambiguityBand)
                 // Ambiguity quarantine: the assignment is recorded (the face still appears with
                 // its likely person and enters the one-at-a-time review queue), but the prototype
                 // is not reinforced until the user resolves it. Adding the vector here would let a
@@ -283,6 +313,7 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
                 // A newly created cluster is different: its founding vector is the only evidence it
                 // has, so it is added by createCluster() and the promoted cluster stays flagged.
                 if (!ambiguous) {
+                    record(cluster, observation)
                     cluster.add(embedding, weight)
                     observation.faceId?.let(cluster.faceIds::add)
                 }
@@ -305,6 +336,7 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
                         active = joined.active,
                         usedKeys = usedKeys,
                     )
+                record(created, observation)
                 results[index] =
                     FaceAssignmentResult(
                         clusterKey = created.key,
@@ -365,7 +397,9 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
             val group =
                 grouped
                     .getValue(key)
-                    .sortedWith(compareBy<ClusterSeed> { it.faceId }.thenByDescending { it.quality })
+                    .sortedWith(
+                        compareBy<ClusterSeed> { it.faceId }.thenByDescending { it.quality }
+                    )
             val dimension = group.first().embedding.dimension
             val persons = LinkedHashSet<Long>()
             val cannot = HashSet<Long>()
@@ -397,9 +431,7 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
      * Joins seed clusters that share a person (same vector dimension only) and reports the
      * non-canonical -> canonical mapping. The smallest numeric key wins.
      */
-    private fun joinMustLinked(
-        clusters: Map<Long, WorkingCluster>
-    ): JoinedClusters {
+    private fun joinMustLinked(clusters: Map<Long, WorkingCluster>): JoinedClusters {
         if (clusters.isEmpty()) return JoinedClusters(LinkedHashMap(), emptyMap())
 
         val parent = HashMap<Long, Long>()
@@ -516,7 +548,9 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
         }
 
         fun absorb(other: WorkingCluster) {
-            require(dimension == other.dimension) { "cannot merge different face-vector dimensions" }
+            require(dimension == other.dimension) {
+                "cannot merge different face-vector dimensions"
+            }
             for (index in sum.indices) sum[index] += other.sum[index]
             weight += other.weight
             unit = normalizeSum(sum)
@@ -613,9 +647,14 @@ data class FaceLinkConstraint(val faceId: Long, val personId: Long, val link: Fa
 
 /** Normalized orthogonal box in displayed-image coordinates; only used for ordering and overlap. */
 data class FaceBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
-    val width: Float get() = max(0f, right - left)
-    val height: Float get() = max(0f, bottom - top)
-    val area: Float get() = width * height
+    val width: Float
+        get() = max(0f, right - left)
+
+    val height: Float
+        get() = max(0f, bottom - top)
+
+    val area: Float
+        get() = width * height
 
     fun iou(other: FaceBox): Float {
         val l = max(left, other.left)
@@ -635,11 +674,13 @@ data class FaceBox(val left: Float, val top: Float, val right: Float, val bottom
  * int8 is treated as signed per-dimension quantization, matching `ml-runtime.md` §15 (no per-vector
  * scale byte). If a future embedder adds a scale, apply it before calling [ofInt8].
  */
-class FaceEmbedding private constructor(
+class FaceEmbedding
+private constructor(
     private val unit: FloatArray,
     internal val fingerprint: Long,
 ) {
-    val dimension: Int get() = unit.size
+    val dimension: Int
+        get() = unit.size
 
     internal fun component(index: Int): Float = unit[index]
 
@@ -699,16 +740,19 @@ data class FaceAssignmentResult(
 )
 
 /**
- * Assignments aligned with the input observation list. [mergedClusterKeys] maps seed keys that
- * were joined by a shared person onto their canonical key; a catalog that wants a full visual merge
+ * Assignments aligned with the input observation list. [mergedClusterKeys] maps seed keys that were
+ * joined by a shared person onto their canonical key; a catalog that wants a full visual merge
  * should re-point those rows, while new observations already use the canonical key.
  */
 class ClusterResult(
     val assignments: List<FaceAssignmentResult>,
     val mergedClusterKeys: Map<Long, Long> = emptyMap(),
 ) {
-    val clusterKeys: List<Long?> get() = assignments.map { it.clusterKey }
-    val ambiguous: List<Boolean> get() = assignments.map { it.ambiguous }
+    val clusterKeys: List<Long?>
+        get() = assignments.map { it.clusterKey }
+
+    val ambiguous: List<Boolean>
+        get() = assignments.map { it.ambiguous }
 }
 
 /**
@@ -720,8 +764,8 @@ class ClusterResult(
  *    its `faceId` and therefore its must-link / cannot-link constraints;
  * 2. every row with a `cluster_id` and an embedding is a cluster seed, including rows from other
  *    photos. Cross-photo grouping depends on those seeds: a new photo has no same-media cluster
- *    rows, so an implementation that seeds only `facesIn(mediaId)` would create a fresh cluster
- *    per photo. Keep the seed set bounded (for example one to three best faces per cluster).
+ *    rows, so an implementation that seeds only `facesIn(mediaId)` would create a fresh cluster per
+ *    photo. Keep the seed set bounded (for example one to three best faces per cluster).
  *
  * `existingFaces` must contain every row of the current media (otherwise a re-analysis loses its
  * `faceId` and constraints) and may additionally contain representative rows from other clusters.
@@ -737,6 +781,7 @@ class ClusterResult(
  * )
  * // then iterate resolved.faces / read resolved.clusterKeys / resolved.ambiguous
  * ```
+ *
  * `seedFaces` must be the current photo's rows plus representative rows from other clusters; the
  * existing `dao.facesIn(media.id)` alone is not a cross-photo seed set.
  */
@@ -751,20 +796,24 @@ object FaceClusterKeys {
         clusterer: OnlineFaceClusterer = OnlineFaceClusterer(),
     ): FaceAnalysis {
         val seeds =
-            existingFaces.distinctBy { it.id }.mapNotNull { face ->
-                // Ambiguous rows are quarantined prototypes: they may be shown with a suggestion
-                // but must not seed (attract) a cluster until the user resolves them.
-                if (face.ambiguous) return@mapNotNull null
-                val key = face.clusterId ?: return@mapNotNull null
-                val embedding = face.embedding?.let { FaceEmbedding.ofInt8(it) } ?: return@mapNotNull null
-                ClusterSeed(
-                    clusterKey = key,
-                    faceId = face.id,
-                    personId = face.personId,
-                    embedding = embedding,
-                    quality = face.quality ?: 0f,
-                )
-            }
+            existingFaces
+                .distinctBy { it.id }
+                .mapNotNull { face ->
+                    // Ambiguous rows are quarantined prototypes: they may be shown with a
+                    // suggestion
+                    // but must not seed (attract) a cluster until the user resolves them.
+                    if (face.assignment < 0 || face.ambiguous) return@mapNotNull null
+                    val key = face.clusterId ?: return@mapNotNull null
+                    val embedding =
+                        face.embedding?.let { FaceEmbedding.ofInt8(it) } ?: return@mapNotNull null
+                    ClusterSeed(
+                        clusterKey = key,
+                        faceId = face.id,
+                        personId = face.personId,
+                        embedding = embedding,
+                        quality = face.quality ?: 0f,
+                    )
+                }
         val links = constraints.mapNotNull { it.toLink() }
         val sameMedia = existingFaces.filter { it.mediaId == analysis.mediaId.value }
         val observations =
@@ -788,6 +837,7 @@ object FaceClusterKeys {
             faces = analysis.faces,
             clusterKeys = result.assignments.map { it.clusterKey },
             ambiguous = ambiguous,
+            revision = analysis.revision,
         )
     }
 
@@ -805,20 +855,22 @@ object FaceClusterKeys {
     ): List<FaceAnalysis> {
         if (batch.isEmpty()) return batch
         val seeds =
-            existingFaces.distinctBy { it.id }.mapNotNull { face ->
-                // Same quarantine as forAnalysis: an unresolved face is not a prototype.
-                if (face.ambiguous) return@mapNotNull null
-                val key = face.clusterId ?: return@mapNotNull null
-                val embedding =
-                    face.embedding?.let { FaceEmbedding.ofInt8(it) } ?: return@mapNotNull null
-                ClusterSeed(
-                    clusterKey = key,
-                    faceId = face.id,
-                    personId = face.personId,
-                    embedding = embedding,
-                    quality = face.quality ?: 0f,
-                )
-            }
+            existingFaces
+                .distinctBy { it.id }
+                .mapNotNull { face ->
+                    // Same quarantine as forAnalysis: an unresolved face is not a prototype.
+                    if (face.assignment < 0 || face.ambiguous) return@mapNotNull null
+                    val key = face.clusterId ?: return@mapNotNull null
+                    val embedding =
+                        face.embedding?.let { FaceEmbedding.ofInt8(it) } ?: return@mapNotNull null
+                    ClusterSeed(
+                        clusterKey = key,
+                        faceId = face.id,
+                        personId = face.personId,
+                        embedding = embedding,
+                        quality = face.quality ?: 0f,
+                    )
+                }
         val links = constraints.mapNotNull { it.toLink() }
         val owners = ArrayList<Pair<Int, Int>>()
         val observations = ArrayList<FaceObservation>()
@@ -842,8 +894,7 @@ object FaceClusterKeys {
         result.assignments.forEachIndexed { index, assignment ->
             val (ai, fi) = owners[index]
             keys[ai][fi] = assignment.clusterKey
-            ambiguous[ai][fi] =
-                assignment.ambiguous || batch[ai].ambiguous.getOrElse(fi) { false }
+            ambiguous[ai][fi] = assignment.ambiguous || batch[ai].ambiguous.getOrElse(fi) { false }
         }
         return batch.mapIndexed { ai, analysis ->
             FaceAnalysis(
@@ -851,12 +902,12 @@ object FaceClusterKeys {
                 faces = analysis.faces,
                 clusterKeys = keys[ai],
                 ambiguous = ambiguous[ai].toList(),
+                revision = analysis.revision,
             )
         }
     }
 
-    private fun FaceEntity.toFaceBox(): FaceBox =
-        FaceBox(boxLeft, boxTop, boxRight, boxBottom)
+    private fun FaceEntity.toFaceBox(): FaceBox = FaceBox(boxLeft, boxTop, boxRight, boxBottom)
 
     private fun NormBox.toFaceBox(): FaceBox = FaceBox(left, top, right, bottom)
 

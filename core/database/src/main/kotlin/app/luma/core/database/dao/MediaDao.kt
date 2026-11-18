@@ -110,7 +110,7 @@ interface MediaDao {
     )
     suspend fun existing(sourceId: Long, keys: List<String>): List<ExistingRow>
 
-    @Insert suspend fun insert(items: List<MediaEntity>)
+    @Insert suspend fun insert(items: List<MediaEntity>): List<Long>
 
     @Update suspend fun update(items: List<MediaEntity>)
 

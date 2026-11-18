@@ -51,6 +51,25 @@ class PeopleClusterIngestionTest {
     }
 
     @Test
+    fun hidingRestoringAndDeletingPhotosRefreshesPeopleWithoutFaceIngestion() = runBlocking {
+        fixture { catalog, people ->
+            people.ingest(listOf(analysis(1), analysis(2), analysis(3)))
+            val person = people.observePeople().first().single()
+            val media = catalog.db.mediaDao()
+            val cover = requireNotNull(person.coverMediaId).value
+            media.setHiddenBit(listOf(cover), 2)
+            val hidden = people.observePeople().first().single()
+            assertEquals(2, hidden.photoCount)
+            assertNotEquals(person.coverMediaId, hidden.coverMediaId)
+            media.clearHiddenBit(listOf(cover), 2)
+            assertEquals(3, people.observePeople().first().single().photoCount)
+            media.deleteByIds(listOf(1L, 2L, 3L))
+            assertTrue(people.observePeople().first().isEmpty())
+            assertNull(people.observePerson(person.id).first())
+        }
+    }
+
+    @Test
     fun multipleObservationsInOnePhotoUseCommittedCountForPromotion() = runBlocking {
         fixture { catalog, people ->
             people.ingest(listOf(analysis(1, count = 3)))
@@ -68,11 +87,16 @@ class PeopleClusterIngestionTest {
             val person = people.observePeople().first().single()
             val rejected = catalog.db.peopleDao().facesIn(1).single()
             val stranger = catalog.db.peopleDao().facesIn(2).single()
-            people.correct(PersonCorrection.NotThisPerson(FaceId(rejected.id), PersonId(person.id.value)))
+            people.correct(
+                PersonCorrection.NotThisPerson(FaceId(rejected.id), PersonId(person.id.value))
+            )
             people.correct(PersonCorrection.Stranger(FaceId(stranger.id)))
             people.ingest(listOf(analysis(1), analysis(2), analysis(3), analysis(4)))
             assertNull(catalog.db.peopleDao().face(rejected.id)!!.personId)
-            assertEquals(FaceAssignment.Stranger.ordinal, catalog.db.peopleDao().face(stranger.id)!!.assignment)
+            assertEquals(
+                FaceAssignment.Stranger.ordinal,
+                catalog.db.peopleDao().face(stranger.id)!!.assignment,
+            )
             assertEquals(2, people.observePeople().first().single().photoCount)
             people.setConsent(FaceGroupingConsent.Declined)
             people.ingest(listOf(analysis(5)))
@@ -102,12 +126,66 @@ class PeopleClusterIngestionTest {
             people.ingest(listOf(analysis(1), analysis(2), analysis(3)))
             val person = people.observePeople().first().single()
             val unclustered = analysis(1)
-            people.ingest(listOf(FaceAnalysis(unclustered.mediaId, unclustered.faces, listOf(null), listOf(false))))
+            people.ingest(
+                listOf(
+                    FaceAnalysis(
+                        unclustered.mediaId,
+                        unclustered.faces,
+                        listOf(null),
+                        listOf(false),
+                    )
+                )
+            )
             val cluster = people.observeClusters(person.id).first().single()
             assertEquals(2, cluster.faceCount)
             assertEquals(2, cluster.representatives.size)
             assertNull(catalog.db.peopleDao().facesIn(1).single().clusterId)
             assertEquals(2, people.observePeople().first().single().photoCount)
+        }
+    }
+
+    @Test
+    fun uncertainCandidateStaysInReviewUntilConfirmed() = runBlocking {
+        fixture { catalog, people ->
+            people.ingest(listOf(analysis(1), analysis(2), analysis(3)))
+            val person = people.observePeople().first().single()
+            val fourth = analysis(4)
+            people.ingest(
+                listOf(FaceAnalysis(fourth.mediaId, fourth.faces, fourth.clusterKeys, listOf(true)))
+            )
+            assertEquals(3, people.observePeople().first().single().photoCount)
+            assertNull(catalog.db.peopleDao().facesIn(4).single().personId)
+            val review = people.observeReviewQueue(person.id).first().single()
+            assertEquals(person.id, review.suggestedPersonId)
+            people.correct(PersonCorrection.Confirm(review.face.id, person.id))
+            assertEquals(4, people.observePeople().first().single().photoCount)
+        }
+    }
+
+    @Test
+    fun editRemovesOldMembershipAndRejectsLateResultUntilFreshAnalysisArrives() = runBlocking {
+        fixture { catalog, people ->
+            val media = catalog.db.mediaDao()
+            val before = requireNotNull(media.byId(1))
+            people.ingest(listOf(analysis(1), analysis(2), analysis(3)))
+            val person = people.observePeople().first().single()
+            media.update(listOf(before.copy(revision = before.revision + 1)))
+            assertEquals(2, people.observePeople().first().single().photoCount)
+            assertTrue(catalog.db.peopleDao().facesIn(1).isEmpty())
+            val detection = analysis(1)
+            fun page(revision: Long) =
+                FaceAnalysis(
+                    detection.mediaId,
+                    detection.faces,
+                    detection.clusterKeys,
+                    detection.ambiguous,
+                    revision,
+                )
+            people.ingest(listOf(page(before.revision)))
+            assertTrue(catalog.db.peopleDao().facesIn(1).isEmpty())
+            people.ingest(listOf(page(before.revision + 1)))
+            assertEquals(person.id, people.observePeople().first().single().id)
+            assertEquals(3, people.observePeople().first().single().photoCount)
         }
     }
 
@@ -118,7 +196,15 @@ class PeopleClusterIngestionTest {
                 catalog.seed(10)
                 val settings = SourceSettingsStore(InMemorySettingsSource(), scope)
                 settings.awaitLoaded()
-                val people = CatalogPeopleRepository(catalog.db, UnavailableMlGateway(), UndoRegistry(), Clock { TestCatalog.NOW }, Dispatchers.IO, settings)
+                val people =
+                    CatalogPeopleRepository(
+                        catalog.db,
+                        UnavailableMlGateway(),
+                        UndoRegistry(),
+                        Clock { TestCatalog.NOW },
+                        Dispatchers.IO,
+                        settings,
+                    )
                 people.setConsent(FaceGroupingConsent.Granted)
                 block(catalog, people)
             }
@@ -127,12 +213,25 @@ class PeopleClusterIngestionTest {
         }
     }
 
-    private fun analysis(media: Long, count: Int = 1): FaceAnalysis = FaceAnalysis(
-        MediaId(media),
-        List(count) { index -> FaceDetection(NormBox(index * 0.25f, 0f, index * 0.25f + 0.2f, 0.2f), 0.9f, 100, true, true, false, null) },
-        List(count) { CLUSTER },
-        List(count) { false },
-    )
+    private fun analysis(media: Long, count: Int = 1): FaceAnalysis =
+        FaceAnalysis(
+            MediaId(media),
+            List(count) { index ->
+                FaceDetection(
+                    NormBox(index * 0.25f, 0f, index * 0.25f + 0.2f, 0.2f),
+                    0.9f,
+                    100,
+                    true,
+                    true,
+                    false,
+                    null,
+                )
+            },
+            List(count) { CLUSTER },
+            List(count) { false },
+        )
 
-    private companion object { const val CLUSTER = 101L }
+    private companion object {
+        const val CLUSTER = 101L
+    }
 }

@@ -4,6 +4,12 @@ Continue **Gallery**, a native Kotlin/Jetpack Compose Android gallery (internal 
 scattered photo library feel effortless through craftsmanship, continuity, speed and useful
 on-device AI. Implementation is **active again**; the 10 November documentation pause is over.
 
+## Current integration
+
+Use `main` for the consolidated schema-10 build. The wave at `a397450` is the integration baseline,
+and `main` adds People grouping and media lifecycle repairs. Follow the
+[open-work queue](docs/development/open-work.md) for remaining device verification.
+
 ## Get up to speed
 
 Read [.agents/skills/taste/SKILL.md](.agents/skills/taste/SKILL.md) first — required before

@@ -67,10 +67,10 @@ object FaceBlobs {
 }
 
 /**
- * Content fingerprint (section 3.3) over `size || first 64 KB || 3 x 16 KB at 25/50/75% || last 64
- * KB` (~176 KB of I/O). The spec names xxh3_128; until an xxh3 implementation lands this uses
- * SHA-256 truncated to 128 bits over the same sampled bytes (I/O-bound either way). Changing the
- * hash changes every fingerprint, so do it before the first release.
+ * Content fingerprint over `size || catalog id || revision || first 64 KB || 3 x 16 KB at 25/50/75%
+ * || last 64 KB` (~176 KB of I/O). The spec names xxh3_128; until an xxh3 implementation lands this
+ * uses SHA-256 truncated to 128 bits over the same sampled bytes (I/O-bound either way). Changing
+ * the hash changes every fingerprint, so do it before the first release.
  */
 class SampledFingerprinter(private val resolver: ContentResolver) : Fingerprinter {
     override suspend fun fingerprint(scope: QuantumScope, asset: AssetRef): ContentFp? =
@@ -87,7 +87,16 @@ class SampledFingerprinter(private val resolver: ContentResolver) : Fingerprinte
                 FileInputStream(pfd.fileDescriptor).channel.use { ch ->
                     val size = ch.size()
                     val md = MessageDigest.getInstance("SHA-256")
-                    md.update(ByteBuffer.allocate(8).putLong(size).array())
+                    // Keep a late result or an identical sampled prefix from certifying a new
+                    // catalog revision. Old completed entries remain valid until their asset
+                    // changes.
+                    md.update(
+                        ByteBuffer.allocate(24)
+                            .putLong(size)
+                            .putLong(asset.id.value)
+                            .putLong(asset.revision)
+                            .array()
+                    )
                     val buf = ByteBuffer.allocate(HEAD)
                     fun sample(pos: Long, len: Int) {
                         if (pos < 0 || pos >= size) return

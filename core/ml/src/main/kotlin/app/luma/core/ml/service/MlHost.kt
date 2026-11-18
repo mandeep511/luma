@@ -616,7 +616,7 @@ class MlHost private constructor(private val context: Context) {
     /**
      * One bounded page of committed object detections. Rows are joined to the current ledger commit
      * and the content-addressed `detect.obj` blob; a stale revision or missing blob is dropped,
-     * never guessed. Cursor sequence is 0 and pages by asset id.
+     * never guessed. The cursor follows the commit, including edits to an earlier asset.
      */
     suspend fun objectPage(
         after: app.luma.core.model.AnalysisCursor
@@ -625,7 +625,8 @@ class MlHost private constructor(private val context: Context) {
         if (!runtimePrefs.indexPolicy.understandingEnabled) return null
         val key = db.ledgerDao().committedObjectNodeKey() ?: return null
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val rows = db.ledgerDao().committedObjectPage(key, after.assetId, OBJECT_PAGE)
+            val rows =
+                db.ledgerDao().committedObjectPage(key, after.sequence, after.assetId, OBJECT_PAGE)
             val records = rows.mapNotNull { row ->
                 blobs.read(AnalysisDag.DETECT_OBJECTS, ContentFp(row.assetFp)) { input ->
                     val count = input.readInt()
@@ -674,7 +675,7 @@ class MlHost private constructor(private val context: Context) {
             if (!runtimePrefs.indexPolicy.understandingEnabled) return@withContext null
             val cursor =
                 rows.lastOrNull()?.let {
-                    app.luma.core.model.AnalysisCursor(0, it.assetId)
+                    app.luma.core.model.AnalysisCursor(it.sequence, it.assetId)
                 } ?: after
             app.luma.core.model.ObjectPage(cursor, records)
         }
@@ -688,7 +689,7 @@ class MlHost private constructor(private val context: Context) {
         if (residency.descriptor(app.luma.core.ml.models.SlotIds.FaceEmbed)?.version == null)
             return null
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
-            val rows = db.ledgerDao().committedFacePage(after.assetId, FACE_PAGE)
+            val rows = db.ledgerDao().committedFacePage(after.sequence, after.assetId, FACE_PAGE)
             val records = rows.mapNotNull { row ->
                 val record =
                     app.luma.core.ml.pipeline.FaceResults.read(
@@ -703,7 +704,7 @@ class MlHost private constructor(private val context: Context) {
             }
             val cursor =
                 rows.lastOrNull()?.let {
-                    app.luma.core.model.AnalysisCursor(0, it.assetId)
+                    app.luma.core.model.AnalysisCursor(it.sequence, it.assetId)
                 } ?: after
             app.luma.core.model.FacePage(cursor, records)
         }
