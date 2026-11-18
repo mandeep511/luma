@@ -101,6 +101,7 @@ while the matte computes, one ~360 ms orchestrated entrance, retract on failure)
 | W6 | `processing` is modelled but never published | code | The `N processing` copy exists and is tested; nothing supplies the number. Left `null` rather than faked. |
 | W7 | Disconnected runtime still claims a wait reason | §Needs a contract change | "Waiting for a charger" can show while the ML link is down. Needs `RuntimeConnected` on the shared status. |
 | W8 | `docs/design/memories/scope.md` has committed conflict markers | pre-existing | Cosmetic, but it is a doc that no longer parses as one. |
+| W9 | **The certification guard is unreachable while the drain is healthy** | 60+ `CERTIFY_VECTORS` broadcasts on 18 November, across window gaps, a dense 15 s retry loop, and a cold start 15 s after force-stop — every one refused `certify refused reason=inflight running=8–24`. The cold-start refusal proves the guard reads **stale ledger lease rows** as inflight; there is no startup lease-release pass, and the drain's live claims keep the count nonzero besides. | The ~2,700 re-queued vectors stay queued; the drain spends real windows re-embedding photos it already has (done 406, all re-embeds; vectors flat at 2,823). Fix lane: `fix/certify-quiesce` — expired leases are not inflight; a quiet image writer must be reachable while indexing is active. |
 
 ---
 
