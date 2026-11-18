@@ -4,6 +4,137 @@ Continue **Gallery**, a native Kotlin/Jetpack Compose Android gallery (internal 
 scattered photo library feel effortless through craftsmanship, continuity, speed and useful
 on-device AI. Implementation is **active again**; the 10 November documentation pause is over.
 
+## Resume here — People regrouping, 18 November 2026
+
+The owner explicitly paused this work to preserve a handoff before usage exhaustion.
+Resume implementation only when asked. Work in the main checkout
+`C:/Projects/android-stuff/gallery-app/app` on `main`. The original Codex worktree
+`C:/Users/klinu/.codex/worktrees/embedding-open/app` is an old detached checkout.
+Do not use it as the implementation baseline.
+
+### Owner objective and authorization
+
+The owner wants a polished People feature that converges identity fragments and prevents
+identity leaks, with correct deletion/edit/restoration behavior. They authorize discarding
+experimental People grouping and repeating embedding/indexing when necessary. They asked
+us to continue implementing, then explicitly requested this pause and a resumable document.
+Their default integration point is main. Follow any later explicit branching instruction.
+
+### Committed baseline and concurrent activity
+
+The consolidated wave through `a397450` is already in main. People lifecycle fixes are
+`a9b436b`, the measured audit is `35f564f`, and the main integration instruction is
+`071ed1b`. At pause, HEAD is `b10038e`, after another agent committed `9fcac5d` (branching
+clarification) and `b10038e` (W9 certification guard diagnosis). Preserve these commits.
+The other agent's wave worktree has substantial uncommitted work, including formatting
+and overlap with the People code. Do not overwrite this main implementation with that
+snapshot. Review differences when integrating that agent's changes.
+
+### What is implemented but uncommitted
+
+All source below is present in the main working tree and belongs to this People pass.
+
+- New `core/data/.../people/PeopleRegrouper.kt` computes clean automatic assignments from
+  stored vectors without old automatic person/cluster seeds. Confirmed vector anchors and
+  explicit corrections are retained. It does not establish old vector provenance.
+- `CatalogPeopleRepository.rebuildAutomaticGroups()` holds the ingestion mutex, snapshots
+  visible face rows, constraints and identities, computes on Default, and publishes in a
+  write transaction only if that snapshot still matches. It retries conflicts three times.
+  Marker `people.regroup.clean.v1=complete` is committed with the assignments. A cancelled
+  computation retries from its snapshot on the next visit, rather than persisting partial
+  assignments. New automatic people require three distinct photos in this rebuild.
+- `observePeople()` invokes that migration on first collection. Face-learning state carries
+  a `regrouping` flag. `PeopleStages` and the existing status line show “Rebuilding people
+  groups”. This is a coarse state change, with no invented percentage.
+- `PeopleDao` adds snapshot queries and detaches hidden/inaccessible automatic assignments
+  during publication. Restoration cannot simply revive the old contaminated memberships.
+  DAO-only changes do not alter the Room entity schema, which remains catalog version 10.
+- `OnlineFaceClusterer.ClusterSeed` now carries optional photo ID and box metadata. Both
+  adapters populate them. Occupancy includes stored seeds, extending separate-face
+  exclusions beyond the current observation batch.
+- Debug action `app.luma.debug.REGROUP_PEOPLE` in `DebugIndexReceiver` calls the same method
+  and logs `LumaPeople: clean regroup completed changed=...`. Use an explicit receiver
+  component, since no manifest intent filter was added for this action.
+- Tests are new `PeopleRegrouperTest` and two new Room-backed cases in
+  `PeopleClusterIngestionTest`. Existing tests continue to cover the earlier lifecycle work.
+- Additional changed files are `core/model/.../People.kt`, feature People stages/root/string
+  resources, `docs/features/people.md`, and `docs/development/open-work.md`.
+
+### Fresh verification at pause
+
+Scoped Spotless ran on owned Kotlin files, followed by one Gradle invocation with
+`:core:data:testDebugUnitTest :feature:people:testDebugUnitTest :app:testDebugUnitTest
+:app:assembleDebug --continue --no-daemon --max-workers=2 --console=plain`.
+It completed with `BUILD SUCCESSFUL in 2m 32s`. XML reports show 367 data tests,
+52 People tests, and 127 app tests, all with zero failures/errors (546 total).
+The ten ingestion tests include clean-regroup idempotence/splitting and hidden restoration.
+Five pure regrouping tests cover contamination splitting, same-photo exclusion, stored seed
+exclusion, confirmed anchors and shuffled arrival order. `git diff --check` passed.
+
+The built regular debug APK is `app/build/outputs/apk/debug/app-debug.apk`,
+210031953 bytes at pause, SHA-256
+`5e328eae5f49750bf115624ae680fb86b8a03a6d882b28b8bb0749bad1308db7`.
+This rebuild APK HAS NOT BEEN INSTALLED. No phone regroup has been performed by this pass.
+The last verified installed regular APK is the earlier lifecycle build from 21:20,
+SHA-256 `ab9b00e2d98911e6ae25be2bd7a3cfcb42c0edee6776911a28b9b6dfa48d89ff`.
+A prior isolated check package also exists, but the owner wants regular Gallery updated.
+The Gradle session completed before pause. There is no pending Gradle invocation from us.
+Recheck current source and artifact identity because another agent is active.
+
+### Device evidence motivating the change
+
+Pixel 9 serial `51031VDAQ0008S` was connected at the last check. Always pass that serial.
+Temporary read-only catalog snapshots measured 10849 face vectors, 85 visible groups,
+8911 Suggested assignments, 16 Confirmed, and 440 ambiguous faces. Of 1394 person/photo
+combinations with multiple automatically assigned faces, 1365 contain non-overlapping
+boxes. Reflections/composites are possible, so this is not a labelled false-match rate.
+The largest group spans 3293 photos. All vectors have 512 bytes, none are empty, and
+10570 vectors are distinct, with maximum identical-vector multiplicity four.
+Snapshots were taken separately against a live DB, not as a frozen benchmark corpus.
+No private names/photos/vectors were retained in repo docs.
+
+The app's runtime preferences had no face geometry override. The current default is
+Stretch, not Letterbox. The earlier claim that Letterbox was already shipped was corrected
+in `docs/features/people.md`. Existing face rows do not persist producer identity, although
+runtime result blobs do. Reusing the vectors now is a salvage regroup, not validated fresh
+recognition or a model upgrade. Original algorithm calibration had only 21 confirmed faces
+across four identities. Do not claim an exponential accuracy gain from synthetic tests.
+
+### Resume steps
+
+1. Read the current diff and recent commits. Preserve all other-agent changes. Source has
+   passed the gates above, but has not had an independent review. Review publication,
+   consent/cancellation, explicit decisions, old Undo tokens and snapshot concurrency.
+2. Install the regular APK in place on the Pixel (`adb -s ... install -r ...`), launch
+   `app.luma.gallery.debug/app.luma.app.MainActivity`, and verify the installed checksum.
+   If source/artifact changed, build and verify it first. Use the Windows toolchain/cache
+   setup documented in `docs/development/windows.md`. Only one Gradle invocation at a time.
+3. With the app visible, send the explicit broadcast
+   `adb -s 51031VDAQ0008S shell am broadcast -a app.luma.debug.REGROUP_PEOPLE -n app.luma.gallery.debug/app.luma.app.DebugIndexReceiver`.
+   Watch `LumaPeople` for completion/error. A normal People visit runs the same migration.
+   A second call should report changed=false. Do not erase app data to get a clean result.
+4. Measure actual group counts and separate-box collisions again. Verify the completion
+   marker, unchanged face evidence count and retained corrections. Check People UI refresh
+   and deletion/edit/restoration behavior. If the rebuild is incorrect, diagnose before
+   committing or claiming improvement. Do not infer quality from reduced group count.
+5. Record actual device results and commit the verified owned source and docs. Main's
+   latest docs still need a current summary of the regroup result and APK identity.
+6. Continue with producer/revision provenance, preprocessing parity, fresh inference for
+   incompatible rows, and broader full-library refinement. This initial pass still uses
+   the online clusterer over the whole clean snapshot. It does not implement a separate
+   graph/refinement algorithm or prove profile/aging/relative recognition quality. Obtain
+   labelled evaluation evidence before tuning thresholds or changing the recognition model.
+   The full requirements are in `docs/features/people.md` under the device audit section.
+
+### Separate embedding certification issue
+
+Another agent is diagnosing W9 in `docs/development/open-work.md`. Repeated certification
+refusals (`inflight`, `busy`) have not produced a certified total. Running work alone does
+not establish unique-vector growth. The owner reports vectors frozen at 2823 despite
+increasing done counts. Preserve the other agent's diagnosis and coordinate its writer
+quiescence fix. Avoid more blind broadcast retry loops. Certification is separate from
+clean People regrouping, and has not been fixed in this uncommitted source pass.
+
 ## Current integration
 
 Use `main` for the consolidated schema-10 build. The wave at `a397450` is the integration baseline,
