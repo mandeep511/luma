@@ -45,8 +45,14 @@ The owner still sees incorrect legacy groups after the lifecycle update. A read-
 Pixel audit found 1,365 person/photo combinations with separate automatically assigned
 face boxes and a largest group spanning 3,293 photos. See the
 [People audit and rebuild requirements](../features/people.md#18-november-device-audit-and-required-regrouping).
-Implement a clean versioned rebuild plus full-library split/refinement. Existing
-confident assignments must not seed the new generation. This work is pending.
+The clean stored-vector rebuild is implemented and device-qualified on the Pixel 9
+(18 November 2026): one broadcast regrouped the owner-deleted, re-grown evidence (550
+faces, 16→21 visible groups, 6→0 person/photo combos with multiple suggested faces,
+largest 147→126, 17 confirmed faces and 30 constraints retained, marker `complete`,
+second run `changed=false`). Identity convergence itself is unlabelled and unproven —
+the confirmed anchor of the largest identity absorbed only 4 of its photos while 126 sit
+in a separate unnamed group — so provenance, threshold calibration against a labelled
+set, and the full-library split/merge refinement remain the open work.
 
 ## Pending device runs
 

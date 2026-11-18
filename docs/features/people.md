@@ -11,6 +11,65 @@ Face groups like Google Photos, but conservative: named and unnamed people in a 
 | `PersonScreen`, `PeopleReviewScreen`, `ChooseMeScreen`, `TagFaceScreen` (stand-alone destinations) | `PeopleNavigation.kt` |
 | `PeopleViewModel` (one for all surfaces) | `PeopleViewModel.kt` |
 
+## Clean automatic regrouping
+
+The first People visit after this upgrade computes a fresh grouping from stored face
+vectors. `PeopleRegrouper` ignores previous automatic cluster and person assignments,
+retains confirmed vector anchors and explicit corrections, and applies same-photo box
+exclusions across stored seeds and the whole regrouping batch. New unnamed groups need
+three distinct visible photos. Hidden automatic assignments are detached so restoration
+cannot revive the old contaminated grouping.
+
+`CatalogPeopleRepository.rebuildAutomaticGroups` serializes ingestion, computes on
+Default, and publishes on IO in one catalog transaction. It rechecks faces, constraints,
+identities and visibility before publishing and retries a changed snapshot up to three
+times. The `people.regroup.clean.v1` completion marker commits with the assignments.
+Cancellation or process death before commit retains the previous generation and retries
+on the next visit. People reports “Rebuilding people groups” during the operation.
+
+This is a regroup of existing vectors. It does not establish their producer provenance,
+re-run recognition, or provide a labelled accuracy result. Future preprocessing/model
+migrations and full-library refinement still require the quality gates below.
+
+Tests are `PeopleRegrouperTest` and the regrouping cases in `PeopleClusterIngestionTest`.
+The debug-only `app.luma.debug.REGROUP_PEOPLE` action sent explicitly to
+`app.luma.gallery.debug/app.luma.app.DebugIndexReceiver` invokes the same method.
+
+### Device result, 18 November 2026 (MEASURED)
+
+Installed regular APK `app-debug.apk`, SHA-256
+`7e66b2ad0c6669230e39a88cee531b7bc5b5e20a358565f663e9da9549a30951`, 210,035,965 bytes,
+installed 22:37 on the Pixel 9. The owner had deleted all People data from Explore first;
+face evidence had re-grown to 550 rows (all with 512-byte embeddings) in 16 visible groups
+with 17 retained confirmed faces and 30 constraints. Read-only catalog snapshots, before
+and after one broadcast:
+
+| Metric | Before | After |
+|---|---|---|
+| Face rows (evidence) | 550 | 550 (unchanged) |
+| Visible groups | 16 | 21 |
+| Largest group (photos) | 147 | 126 |
+| Confirmed faces / constraints | 17 / 30 | 17 / 30 (retained) |
+| Person/photo combos with multiple suggested faces | 6 (5 with separate boxes) | **0** |
+| Ambiguous suggested faces | 4 | 19 |
+| `people.regroup.clean.v1` | absent | `complete` |
+
+`LumaPeople: clean regroup completed changed=true` (22:38:15); the second broadcast
+reported `changed=false` (22:38:36). The dominant before-groups stayed coherent —
+147→126 plus small fragments, 116→114, 79→61 — while one after-group absorbed faces from
+several before-groups (62→72). Eleven old automatic persons now hold zero photos and never
+surface.
+
+Convergence is only half-proven. Same-photo identity leaks are structurally eliminated,
+legacy seeds no longer propagate, and hidden memberships detach — but whether one person
+now lands in one group is UNMEASURED without labels: the largest identity's photos spread
+across four groups (126 unnamed / 4 on the confirmed person / 3 / 2), so the confirmed
+anchor did not absorb the main body; the group count rose while the largest group fell,
+consistent with splitting contaminated groups and with over-splitting alike. The
+uncalibrated 0.57 threshold post-RGB and the absent full-library split/merge refinement
+remain the documented causes of residual fragments. Tuning thresholds or adding
+refinement requires a labelled set first.
+
 ## Current recognition and deletion behavior
 
 Online matching samples up to eight visible, non-ambiguous observations per identity or
@@ -524,6 +583,7 @@ Required replacement, in implementation order
 
 Resetting the existing groups alone is insufficient because the old seed propagation
 and absence of full-library split/refinement would allow the defects to recur.
-The implementation above remains pending. This audit changed documentation only and
-left the phone catalog intact. Current model replacement is a separate decision after
+The clean stored-vector regrouping described at the top is implemented. Producer
+provenance, fresh inference qualification, broader refinement and labelled evaluation
+remain pending. Current model replacement is a separate decision after
 preprocessing and grouping have been measured on compatible evidence.

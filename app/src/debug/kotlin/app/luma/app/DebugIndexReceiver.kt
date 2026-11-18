@@ -36,6 +36,19 @@ class DebugIndexReceiver : BroadcastReceiver() {
         val app = context.applicationContext as LumaApplication
         Log.i("LumaIndex", "debug receive ${intent.action}")
         when (intent.action) {
+            "app.luma.debug.REGROUP_PEOPLE" -> {
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val changed =
+                            (app.graph.peopleRepository
+                                    as app.luma.core.data.people.CatalogPeopleRepository)
+                                .rebuildAutomaticGroups()
+                        Log.i("LumaPeople", "clean regroup completed changed=$changed")
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "clean regroup failed", error)
+                    }
+                }
+            }
             "app.luma.debug.SEARCH_TIMING" -> {
                 val q = intent.getStringExtra("q")?.trim().orEmpty()
                 if (q.isEmpty()) return

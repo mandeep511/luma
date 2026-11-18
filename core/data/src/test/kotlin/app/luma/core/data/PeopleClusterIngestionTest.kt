@@ -189,6 +189,37 @@ class PeopleClusterIngestionTest {
         }
     }
 
+    @Test
+    fun cleanRegroupSplitsLegacyContaminationAndRunsOnce() = runBlocking {
+        fixture { catalog, people ->
+            val batch = (1L..6L).map { vectorAnalysis(it, if (it <= 3) 0 else 1) }
+            people.ingest(batch)
+            assertEquals(1, catalog.db.peopleDao().peopleWithPhotos().size)
+            assertTrue(people.rebuildAutomaticGroups())
+            val rebuilt = people.observePeople().first()
+            assertEquals(2, rebuilt.size)
+            assertTrue(rebuilt.all { it.photoCount == 3 })
+            assertFalse(people.rebuildAutomaticGroups())
+            assertEquals(rebuilt.map { it.id }, people.observePeople().first().map { it.id })
+            assertEquals(6, (1L..6L).sumOf { catalog.db.peopleDao().facesIn(it).size })
+        }
+    }
+
+    @Test
+    fun regroupDetachesHiddenLegacyMembershipBeforeRestoration() = runBlocking {
+        fixture { catalog, people ->
+            val batch = (1L..4L).map { vectorAnalysis(it, 0) }
+            people.ingest(batch)
+            catalog.db.mediaDao().setHiddenBit(listOf(4), 2)
+            assertTrue(people.rebuildAutomaticGroups())
+            catalog.db.mediaDao().clearHiddenBit(listOf(4), 2)
+            val restored = catalog.db.peopleDao().facesIn(4).single()
+            assertNull(restored.personId)
+            assertNull(restored.clusterId)
+            assertEquals(3, people.observePeople().first().single().photoCount)
+        }
+    }
+
     private suspend fun fixture(block: suspend (TestCatalog, CatalogPeopleRepository) -> Unit) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
@@ -212,6 +243,24 @@ class PeopleClusterIngestionTest {
             scope.cancel()
         }
     }
+
+    private fun vectorAnalysis(media: Long, axis: Int): FaceAnalysis =
+        FaceAnalysis(
+            MediaId(media),
+            listOf(
+                FaceDetection(
+                    NormBox(0f, 0f, 0.2f, 0.2f),
+                    0.9f,
+                    100,
+                    true,
+                    true,
+                    false,
+                    ByteArray(512).also { it[axis] = 100 },
+                )
+            ),
+            listOf(CLUSTER),
+            listOf(false),
+        )
 
     private fun analysis(media: Long, count: Int = 1): FaceAnalysis =
         FaceAnalysis(

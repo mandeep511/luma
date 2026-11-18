@@ -665,6 +665,7 @@ internal fun PeopleStatusLine(
                 AnnotatedString(
                     resources.getString(
                         when (stage) {
+                            PeopleStage.Regrouping -> R.string.people_stage_regrouping
                             is PeopleStage.ModelMissing -> R.string.people_stage_model_missing
                             else -> R.string.people_stage_up_to_date
                         }
@@ -674,6 +675,7 @@ internal fun PeopleStatusLine(
         val lead =
             remember(stage) {
                 if (stage is PeopleStage.ModelMissing) LumaStatusLead.ErrorGlyph(LumaIcons.Alert)
+                else if (stage == PeopleStage.Regrouping) LumaStatusLead.Glyph(LumaIcons.People)
                 else LumaStatusLead.Glyph(LumaIcons.Check)
             }
         LumaStatusLine(text = text, lead = lead, modifier = modifier.fillMaxWidth())

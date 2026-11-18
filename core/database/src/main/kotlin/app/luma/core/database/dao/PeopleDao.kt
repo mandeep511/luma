@@ -327,6 +327,22 @@ interface PeopleDao {
     @Query("DELETE FROM face_constraints WHERE id IN (:ids)")
     suspend fun deleteConstraints(ids: List<Long>)
 
+    @Query(
+        "UPDATE faces SET person_id = NULL, cluster_id = NULL, assignment = 0, ambiguous = 0 WHERE assignment IN (0, 1) AND NOT EXISTS (SELECT 1 FROM face_constraints c WHERE c.face_id = faces.id) AND NOT EXISTS (SELECT 1 FROM media m WHERE m.id = faces.media_id AND m.accessible = 1 AND m.hidden = 0)"
+    )
+    suspend fun detachInvisibleAutomaticFaces()
+
+    /** Snapshot for a clean regroup. Visibility is rechecked before publication. */
+    @Query(
+        "SELECT f.* FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND f.assignment >= 0 ORDER BY f.id"
+    )
+    suspend fun regroupFaces(): List<FaceEntity>
+
+    @Query("SELECT * FROM face_constraints ORDER BY id")
+    suspend fun regroupConstraints(): List<FaceConstraintEntity>
+
+    @Query("SELECT * FROM persons ORDER BY id") suspend fun regroupPersons(): List<PersonEntity>
+
     // ---- purge (consent withdrawn with purge) ----
 
     @Query("DELETE FROM face_constraints") suspend fun purgeConstraints()

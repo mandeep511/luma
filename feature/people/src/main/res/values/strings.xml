@@ -223,4 +223,5 @@
     <string name="people_msg_undo_failed">Couldn\'t undo that</string>
     <string name="people_msg_failed">That didn\'t work. Try again.</string>
     <string name="people_msg_needs_consent">Turn on face groups first</string>
+    <string name="people_stage_regrouping">Rebuilding people groups</string>
 </resources>

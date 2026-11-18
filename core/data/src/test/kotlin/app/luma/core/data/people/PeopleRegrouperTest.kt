@@ -1,0 +1,78 @@
+package app.luma.core.data.people
+
+import app.luma.core.database.model.FaceEntity
+import org.junit.Assert.*
+import org.junit.Test
+
+class PeopleRegrouperTest {
+    private fun face(id: Long, media: Long, identity: Int, left: Float = 0f) =
+        FaceEntity(
+            id,
+            media,
+            left,
+            0f,
+            left + 0.2f,
+            0.2f,
+            0.9f,
+            100,
+            true,
+            true,
+            false,
+            999L,
+            888L,
+            1,
+            false,
+            media,
+            ByteArray(512).also { it[identity] = 100 },
+            0,
+        )
+
+    @Test
+    fun splitsContaminatedIdentityWithoutUsingItsOldSeeds() {
+        val faces = (1L..6L).map { face(it, it, if (it <= 3) 0 else 1) }
+        val result = PeopleRegrouper.plan(faces, emptyList())
+        val groups = result.rows.groupBy { it.clusterId }
+        assertEquals(2, groups.size)
+        assertTrue(groups.values.all { it.size == 3 })
+        assertTrue(result.rows.all { it.personId == null })
+    }
+
+    @Test
+    fun separateBoxesInOnePhotoNeverEnterTheSameAutomaticCluster() {
+        val result = PeopleRegrouper.plan(listOf(face(1, 1, 0), face(2, 1, 0, 0.6f)), emptyList())
+        assertNotEquals(result.rows[0].clusterId, result.rows[1].clusterId)
+    }
+
+    @Test
+    fun storedSeedCannotAttractAnotherFaceFromItsOwnPhoto() {
+        val vector = requireNotNull(FaceEmbedding.ofInt8(byteArrayOf(100, 0)))
+        val result =
+            OnlineFaceClusterer()
+                .cluster(
+                    listOf(FaceObservation(1, FaceBox(0.6f, 0f, 0.8f, 0.2f), vector)),
+                    listOf(ClusterSeed(5, 1, null, vector, 0.9f, 1, FaceBox(0f, 0f, 0.2f, 0.2f))),
+                )
+        assertNotEquals(5L, result.assignments.single().clusterKey)
+    }
+
+    @Test
+    fun confirmedIdentityRemainsAnAnchorButItsOldAutomaticMembersDoNot() {
+        val anchor = face(1, 1, 0).copy(assignment = 2, personId = 7)
+        val result = PeopleRegrouper.plan(listOf(anchor, face(2, 2, 0), face(3, 3, 1)), emptyList())
+        assertEquals(7L, result.rows[0].personId)
+        assertEquals(result.rows[0].clusterId, result.rows[1].clusterId)
+        assertNotEquals(result.rows[0].clusterId, result.rows[2].clusterId)
+    }
+
+    @Test
+    fun reorderedInputProducesTheSameMembership() {
+        val faces = (1L..6L).map { face(it, it, if (it <= 3) 0 else 1) }
+        val first =
+            PeopleRegrouper.plan(faces, emptyList()).rows.associate { it.id to it.clusterId }
+        val second =
+            PeopleRegrouper.plan(faces.reversed(), emptyList()).rows.associate {
+                it.id to it.clusterId
+            }
+        assertEquals(first, second)
+    }
+}

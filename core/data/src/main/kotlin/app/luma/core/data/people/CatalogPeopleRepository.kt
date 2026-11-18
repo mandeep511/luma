@@ -43,6 +43,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -86,6 +88,7 @@ class CatalogPeopleRepository(
     private val dao = db.peopleDao()
     private val kv = db.searchDao()
     private val ingestMutex = Mutex()
+    private val regrouping = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     override val consent: Flow<FaceGroupingConsent> =
         kotlinx.coroutines.flow
@@ -105,6 +108,111 @@ class CatalogPeopleRepository(
         consent
             .flatMapLatest { if (it == FaceGroupingConsent.Granted) source() else flowOf(empty) }
             .distinctUntilChanged()
+
+    /**
+     * One clean grouping generation from stored vectors. Old automatic identities never seed it.
+     * Publication is atomic, and a concurrent correction or media change retries the snapshot. An
+     * interrupted computation leaves the old generation and retries on the next People visit.
+     */
+    suspend fun rebuildAutomaticGroups(): Boolean =
+        withContext(io) {
+            ingestMutex.withLock {
+                val generationKey = "people.regroup.clean.v1"
+                if (!granted() || kv.kv(generationKey) == "complete") return@withLock false
+                regrouping.value = true
+                try {
+                    repeat(3) {
+                        val snapshot = db.withWriteTransaction {
+                            Triple(
+                                dao.regroupFaces(),
+                                dao.regroupConstraints(),
+                                dao.regroupPersons(),
+                            )
+                        }
+                        val (faces, constraints, people) = snapshot
+                        if (faces.none { it.embedding != null }) return@withLock false
+                        val plan =
+                            withContext(Dispatchers.Default) {
+                                PeopleRegrouper.plan(faces, constraints)
+                            }
+                        val committed = db.withWriteTransaction {
+                            if (!granted()) return@withWriteTransaction false
+                            val current = dao.regroupFaces()
+                            if (
+                                !PeopleRegrouper.sameSnapshot(faces, current) ||
+                                    constraints != dao.regroupConstraints() ||
+                                    people != dao.regroupPersons()
+                            ) {
+                                return@withWriteTransaction false
+                            }
+                            val now = clock.now()
+                            // Retain user identities and dormant observations. Replace cluster
+                            // evidence
+                            // for visible observations, then refresh every summary in this
+                            // generation.
+                            val owners = HashMap<Long, Long>()
+                            for ((key, person) in plan.anchoredPeople) owners[key] = person
+                            for ((key, members) in plan.rows.groupBy { it.clusterId }) {
+                                if (key == null || key in owners) continue
+                                if (
+                                    members
+                                        .filter { !it.ambiguous && it.embedding != null }
+                                        .map { it.mediaId }
+                                        .distinct()
+                                        .size >= MIN_CLUSTER_FACES
+                                ) {
+                                    owners[key] = dao.insertPerson(newPerson(null, now))
+                                }
+                            }
+                            val updated =
+                                plan.rows.map { row ->
+                                    if (row.assignment >= FaceAssignment.Confirmed.ordinal) row
+                                    else
+                                        row.copy(
+                                            personId =
+                                                if (row.ambiguous) null
+                                                else row.clusterId?.let(owners::get),
+                                            assignment =
+                                                if (row.clusterId != null)
+                                                    FaceAssignment.Suggested.ordinal
+                                                else FaceAssignment.None.ordinal,
+                                        )
+                                }
+                            dao.detachInvisibleAutomaticFaces()
+                            if (updated.isNotEmpty()) dao.upsertFaces(updated)
+                            for ((key, members) in
+                                updated
+                                    .filter { it.clusterId != null }
+                                    .groupBy { it.clusterId!! }) {
+                                dao.upsertClusters(
+                                    listOf(
+                                        FaceClusterEntity(
+                                            key,
+                                            owners[key],
+                                            members.count { !it.ambiguous },
+                                            members
+                                                .filter { !it.ambiguous }
+                                                .sortedByDescending { it.quality ?: 0f }
+                                                .take(8)
+                                                .joinToString(",") { it.id.toString() },
+                                            now,
+                                        )
+                                    )
+                                )
+                            }
+                            val allPeople = dao.regroupPersons().map { it.id }
+                            for (chunk in allPeople.chunked(256)) dao.refreshPersons(chunk, now)
+                            kv.putKv(KvEntity(generationKey, "complete"))
+                            true
+                        }
+                        if (committed) return@withLock true
+                    }
+                    false
+                } finally {
+                    regrouping.value = false
+                }
+            }
+        }
 
     override suspend fun setConsent(consent: FaceGroupingConsent, purge: Boolean): Outcome<Unit> =
         withContext(io) {
@@ -127,7 +235,9 @@ class CatalogPeopleRepository(
 
     override fun observePeople(includeHidden: Boolean): Flow<List<Person>> =
         gated(emptyList<Person>()) {
-                dao.observePeople(includeHidden).map { rows -> rows.map { it.toModel() } }
+                dao.observePeople(includeHidden)
+                    .map { rows -> rows.map { it.toModel() } }
+                    .onStart { rebuildAutomaticGroups() }
             }
             .flowOn(io)
 
@@ -139,7 +249,11 @@ class CatalogPeopleRepository(
 
     override fun observeFaceLearning(): Flow<FaceLearning> =
         gated(FaceLearning(0, 0)) {
-                dao.observeFaceLearning().map { FaceLearning(it.detected, it.learned) }
+                kotlinx.coroutines.flow.combine(dao.observeFaceLearning(), regrouping) {
+                    counts,
+                    rebuilding ->
+                    FaceLearning(counts.detected, counts.learned, rebuilding)
+                }
             }
             .flowOn(io)
 

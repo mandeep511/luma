@@ -139,6 +139,12 @@ class OnlineFaceClusterer(private val config: Config = Config()) {
         val order = canonicalOrder(observations)
         val knownFaces = observations.filter { it.faceId != null }.groupBy { it.mediaId }
         val occupied = HashMap<Pair<Long, Long>, MutableList<FaceBox>>()
+        for (seed in seeds) {
+            val mediaId = seed.mediaId ?: continue
+            val box = seed.box ?: continue
+            val key = joined.mergedKeys[seed.clusterKey] ?: seed.clusterKey
+            occupied.getOrPut(key to mediaId) { ArrayList() }.add(box)
+        }
         fun record(cluster: WorkingCluster, observation: FaceObservation) {
             occupied
                 .getOrPut(cluster.key to observation.mediaId) { ArrayList() }
@@ -635,6 +641,8 @@ data class ClusterSeed(
     val personId: Long? = null,
     val embedding: FaceEmbedding,
     val quality: Float = 0f,
+    val mediaId: Long? = null,
+    val box: FaceBox? = null,
 )
 
 /** User decisions, mirroring `face_constraints`: a face is (or is not) a person. */
@@ -812,6 +820,8 @@ object FaceClusterKeys {
                         personId = face.personId,
                         embedding = embedding,
                         quality = face.quality ?: 0f,
+                        mediaId = face.mediaId,
+                        box = face.toFaceBox(),
                     )
                 }
         val links = constraints.mapNotNull { it.toLink() }
@@ -869,6 +879,8 @@ object FaceClusterKeys {
                         personId = face.personId,
                         embedding = embedding,
                         quality = face.quality ?: 0f,
+                        mediaId = face.mediaId,
+                        box = face.toFaceBox(),
                     )
                 }
         val links = constraints.mapNotNull { it.toLink() }

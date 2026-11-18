@@ -25,7 +25,11 @@ public data class FaceQuality(
  * Real catalog counts, never estimates. A manual tag counts as learned because its identity is
  * user-provided; "not a face" observations are excluded from both.
  */
-public data class FaceLearning(val detected: Int, val learned: Int) {
+public data class FaceLearning(
+    val detected: Int,
+    val learned: Int,
+    val regrouping: Boolean = false,
+) {
     public val complete: Boolean
         get() = detected <= 0 || learned >= detected
 }
