@@ -2,6 +2,13 @@
 
 ## Start here and current authorization
 
+**18 November owner instruction.** Keep the consolidated work and new fixes on `main`.
+The committed wave through `a397450` is already included, followed by People lifecycle
+fixes (`a9b436b`) and the real-device grouping audit (`35f564f`). Continue in the main
+worktree. Review and integrate remaining uncommitted wave changes in verified groups.
+The old minimal-main and restore-to-`01f16b0` plan is superseded.
+
+
 For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). **Before non-trivial
 work, read [.agents/skills/taste/SKILL.md](.agents/skills/taste/SKILL.md)** — it is required reading.
 It makes you commit to a lane and state the **VARIANCE / MOTION / DENSITY** dial (project defaults

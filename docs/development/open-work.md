@@ -157,10 +157,15 @@ On the wave: the research series at `docs/research/embedding-acceleration/`, the
 
 ## Next actions, in order
 
-1. Install the wave build — all three lanes merged at `861a226`. Then run the certification (§1,
-   with the phone reattached) and the owner walks the UI runs (§2).
-2. Owner taste-pass on the four ripple frames; implement the breeze adaptation.
-3. Judge the wave: keep/cut per feature, restore `main` to `01f16b0`, then merge and delete this
-   file's resolved rows.
-4. Fix W1 — the watchdog must read the durable pending count.
-5. Decide W7, the connectivity contract, and land it in one pass across its four readers.
+1. Continue fixes on `main`, as the owner explicitly requested on 18 November. All
+   committed wave changes through `a397450` are already ancestors of `main`.
+2. The wave worktree still has uncommitted edits across 217 tracked files, including
+   formatting and People changes overlapping main. Its owner should review the diff,
+   preserve useful changes, and integrate verified groups into main. This audit has
+   not imported that uncommitted snapshot.
+3. Complete vector certification with a properly quiesced image writer. Repeated
+   `inflight` refusals do not prove new-photo coverage is growing. Verify unique
+   vectors, searchable coverage and queued work before and after.
+4. Implement the clean People generation and refinement described above.
+5. Complete the pending cutout and Locked Folder device walks, W1 durable-count
+   watchdog fix, and W7 connectivity contract.
