@@ -3,7 +3,7 @@
 A living index. One row per branch, one section per pending device operation. When something lands,
 delete its row and let the commit carry the detail — this file is a queue, not a history.
 
-Last updated: 2026-11-16, after the afternoon integration.
+Last updated: 2026-11-18, evening.
 
 ---
 
@@ -11,50 +11,67 @@ Last updated: 2026-11-16, after the afternoon integration.
 
 | Branch | Contains |
 |---|---|
-| **`wave/2026-11-16`** | Everything: Locked Folder + first-run setup + illustration, text copy, day pivot, cutout affordance (glow off) and delight pass, sheet scrolling, vector-based progress, one storage fact, density 3/4/5/7, trash retention, "Checking…" states, drain successor + watchdog, per-launch reseed fix, and vector certification. DB **v10**, wire **v10**. |
+| **`wave/2026-11-16`** | Everything: Locked Folder + first-run setup + illustration, text copy (CTC word boxes), the day pivot, cutout affordance (glow **off**) and the delight pass, scrolling sheets with Locked promoted, vector-based progress on every indexing surface, one storage fact, density 3/4/5/7, trash retention, "Checking…" states, drain successor + watchdog, per-launch reseed fix, vector certification (`CERTIFY_VECTORS`), the vault door crash fix + honest errors, post-move refresh on both surfaces, grid+viewer action parity (one `PhotoActions` provider), the catalog writer fix (`criticalWrite`, throw-on-timeout), the extracted unlock-ripple design reference, and the device-integrity rule. DB **v10**, wire **v10**. |
 
-`main` (`01f16b0`) holds only the drain-completion fix and the docs. The wave is the branch to judge.
+Installed on the phone: **2026-11-18 15:59:51**, built from the wave (`f32e9b47…`).
+
+`main` is temporarily at `394e849` — a stray docs commit landed there when the shared worktree was
+switched to `main` mid-pass. It goes back to `01f16b0` (docs + drain-completion only) as soon as the
+shared worktree frees it. **Do not build on `main`.**
 
 **Installing is one-way**: the phone migrated `8 → 10`.
 
-**Always pass `-s 51031VDAQ0008S`.** An emulator (`emulator-5554`) is usually also attached and a bare
-`adb install` will silently target whichever is first. That already happened once.
+**Always pass `-s 51031VDAQ0008S`.** An emulator is usually also attached; a bare adb command will
+silently target whichever is first. The cable is suspect — the phone has dropped off USB 6+ times.
 
 ---
 
-## Pending device runs — do these first
+## In flight — three lanes, none merged yet
 
-### 1. Restore the owner's photo
+| Lane | Where | The problem (measured) | The fix in progress |
+|---|---|---|---|
+| **Drain window stall** | on `wave/2026-11-16` directly (device agent) | Windows open every ~9 min but nearly nothing completes: `embedder.face Mapped->Prepared` retries every ~1.5 s from eight threads and never commits; `embed.image` claims 1 item and never invokes; vectors flat at **2,823** for two days — every "done" was a re-embed of an already-vectorized photo. Suspects: the face pack damaged by the 100 %-full storage day, or engine contention (semantic engine resident in role=Query; `singleHeavy` denying the C3 face climb and spinning instead of parking). | A load that cannot be admitted parks once and logs why — never spins. A damaged pack fails loudly and refetches. The embedding drain is the reason the window exists; a lower-priority model never starves it. Then prove a window doing ≥10 images/min and run the certification below. **Shared-tree note:** this lane holds uncommitted People-repository edits in the app worktree (clustering, merger, DAO, triggers, `people.md`); check W5 after it lands. |
+| **Pack lifecycle** | `fix/pack-lifecycle` (worktree `packs`) | `ormbg.tflite` (176,240,148 B) **never downloaded** — the phone was at 100 % storage the day the cutout build installed. No ormbg file, no `.ok` marker, no retry for two days; the gesture honestly said "cutout canceled". **Cutouts cannot work on device until this pack lands.** | Self-heal: re-arm on freed space/network with bounded backoff (one unique work per pack preserved), pre-flight space check, a quiet charging health pass, honest Models-page rows (`Needs ~180 MB free · 3.0 GB available`), and consuming surfaces that point to the download instead of a bare "canceled". Storage is now ~3 GB free — the acceptance test is the pack landing and the cutout working. |
+| **Cutout gate honesty** | `feature/cutout-delight` `c604167` | The gate refused with "The phone is warm" on a phone at `Thermal Status: 0` — it was refusing on the bulk lane's 10-second **forecast** (0.81–0.89 against the 0.85 threshold) while queries at the same forecast preempt and run. Same class C0, opposite treatment; and the copy attributed a refusal to heat that wasn't measured. | Measured-heat-only refusal: `THERMAL_STATUS_SEVERE` or battery below the floor; the forecast is out of the decision entirely; unknown readings proceed. Copy names the real cause — *too warm* only for measured heat, *battery* for the floor, *busy* for contention. 50 + 44 cutout tests green; the exact observed case (status 0, forecast 0.87 → attempted) is asserted. |
 
-Still in the vault: `IMG-20261116-WA0001.jpg`, media `23574`, taken **16 Nov 2026 02:12:56 IST**,
-`hidden = 4`, entry `READY`. The WhatsApp folder makes it a *foreign source* — the exact case that
-used to duplicate.
+---
 
-```powershell
-adb -s 51031VDAQ0008S install -r app\app\build\outputs\apk\debug\app-debug.apk
-adb -s 51031VDAQ0008S shell am broadcast -n app.luma.gallery.debug/app.luma.app.DebugVaultReceiver -a app.luma.debug.VAULT_RESTORE
-```
+## Pending device runs
 
-Prove it: `vault_entries` empty · exactly one row for that name · `hidden = 0` · All shows it under
-**16 Nov 2026** · the log reads `restored=1 reused=1 discarded=0 failed=0` (reused, not restored, when
-the source row still exists).
+### 1. Certify the vectors the resets orphaned
 
-### 2. Certify the vectors the resets orphaned
-
-`done` climbs while `vectors` stays at 2,825 — the drain is re-embedding photos that already have
-vectors. ~2,700–2,745 rows are affected (inferred; only the device's own summary line counts).
+`done` climbs while vectors stay at 2,823 — the drain re-embeds photos that already have vectors.
+~2,700 rows are affected (inferred; only the device's own summary line counts).
 
 ```powershell
 adb -s 51031VDAQ0008S shell am broadcast -a app.luma.debug.CERTIFY_VECTORS -p app.luma.gallery.debug
 ```
 
-Prove it: one `certify done scanned=… certified=… skipped=… vectorsBefore=2825 vectorsAfter=2825`,
-no `certify mismatch`, `queued − certified == queued_after`, `failed` unchanged at 286, catalog
-`media_vectors` unchanged, and the UI's `searchable` leaves 82 for ~2,810–2,825. Then a second run
-must certify **0**.
+Prove it: one `certify done scanned=… certified=… vectorsBefore=2823 vectorsAfter=2823`, no
+`certify mismatch`, `queued − certified == queued_after`, `failed` unchanged at 286, catalog
+`media_vectors` unchanged. A second run must certify **0**. Run it **after** the drain-stall fix —
+throughput numbers stay polluted until then.
 
-`certified` counts ledger rows, `searchable` counts photos — shared fingerprints make them differ on
-purpose. Do not compare the two directly.
+### 2. Owner UI walks (the owner performs every step; agents read logs/DB/screenshots after)
+
+1. Vault: move a photo into Locked from the grid; both surfaces refresh; move it back out; it
+   returns under its own day.
+2. Viewer action parity: More → Trash, Move to Locked, Move out, Delete from Locked — from both
+   the grid and the viewer.
+3. Long-press cutout (with the ormbg pack present): the bottom-up reveal, no warm line at
+   thermal status 0.
+4. The cutout gate sequence: forced `SEVERE` → the warm line; battery below the AI floor → the
+   battery line; runtime contention → the busy line; each retires after 4.5 s, no spinner, no red.
+
+### 3. The cutout breeze adaptation
+
+The reference is extracted from the phone's own `SystemUIGoogle.apk` — AGSL shader sources parsed
+out of `classes2.dex`: **3 shader layers over 800 ms**, sparkle peaks at 100 ms, fill at 120 ms,
+ring at 160 ms, and **no exit** — growth and exit are the same tween (opacity peaks 20 % in, then
+decays linearly while the radius keeps growing). Four frames + spec table:
+`docs/design/cutout-breeze-reference.svg` + `.md`. **Waiting on the owner's taste pass over the
+four frames** before implementing the adaptation (dwell pulse ≈100 ms feedback, a transient veil
+while the matte computes, one ~360 ms orchestrated entrance, retract on failure).
 
 ---
 
@@ -63,12 +80,12 @@ purpose. Do not compare the two directly.
 | # | Defect | Evidence | Impact |
 |---|---|---|---|
 | W1 | **The watchdog is blind** | `index watchdog decision=idle reason=app-visible pending=-1 scheduled=1` | It cannot read the pending count, so it will not rescue a lost successor. It fails safe, but it isn't the safety net it was built to be. |
-| W2 | **The phone drops off USB mid-run** | Three separate passes lost the device during install or verification | Each drop costs a full build-install cycle. Suspect cable or USB power-saving before the next device pass. |
-| W3 | Drain throughput is low while other nodes are backlogged | ~11–20 images/min versus 32–50 measured earlier | Polluted by duplicate work today; re-measure after certification. |
+| W2 | **The phone drops off USB mid-run** | Six-plus drops across passes, most recently today | Each drop costs a full build-install cycle. Suspect the cable before the next device pass. |
+| W3 | Drain throughput is low while other nodes are backlogged | ~1 item/window today versus 32–50 images/min measured on 16 Nov | Polluted by the face-load spin and duplicate work; re-measure after the stall fix + certification. |
 | W4 | `IndexWork.shouldShow` still tests only `kind != Off` | code | With no keeper alive it could post an idle/complete line. The keeper owns the ID while hidden, so it does not happen in practice. |
-| W5 | People / Viewer "checked for faces" read the ledger | code | A catalog-based count would go down and never reach the total; needs a per-photo face-analysis marker. |
+| W5 | People / Viewer "checked for faces" read the ledger | code | A catalog-based count would go down and never reach the total; needs a per-photo face-analysis marker. **The drain lane's uncommitted edits touch exactly these files — re-check this row when it commits.** |
 | W6 | `processing` is modelled but never published | code | The `N processing` copy exists and is tested; nothing supplies the number. Left `null` rather than faked. |
-| W7 | Disconnected runtime still claims a wait reason | `open-work.md` §Needs a contract change | "Waiting for a charger" can show while the ML link is down. Needs `RuntimeConnected` on the shared status. |
+| W7 | Disconnected runtime still claims a wait reason | §Needs a contract change | "Waiting for a charger" can show while the ML link is down. Needs `RuntimeConnected` on the shared status. |
 | W8 | `docs/design/memories/scope.md` has committed conflict markers | pre-existing | Cosmetic, but it is a doc that no longer parses as one. |
 
 ---
@@ -90,27 +107,47 @@ it spans four merged surfaces.
 | `explore/ui-ux` | `docs/research/competitive/gallery-patterns-2026-11-16.md` — decompiled Gallery 1.9.4 and Photos 8.0.0 strings, three patterns to steal, second-maximum refusals, three signature moments |
 | `acceleration-audit` | Retrieval-agreement harness, embedding-space forensics, labelled-relevance harness, acceleration reports and patches |
 
-On `main`: the research series at `docs/research/embedding-acceleration/`, the model surveys at
-`docs/research/models/`, the cutout spec, and the two skills — `.agents/skills/taste` (v2.0) and
-`.agents/skills/model-discovery`.
+On the wave: the research series at `docs/research/embedding-acceleration/`, the model surveys at
+`docs/research/models/`, the cutout spec, the unlock-ripple reference, and the two skills —
+`.agents/skills/taste` (v2.0) and `.agents/skills/model-discovery`.
 
 ---
 
 ## Deliberate gaps in shipped features
 
-1. **Locked Folder is not encrypted at rest.** App-sandboxed and excluded from backup, not scrambled.
-   The spec's encrypted space is open, and the setup flow says so in plain words.
+1. **Locked Folder is not encrypted at rest.** App-sandboxed and excluded from backup, not
+   scrambled. The spec's encrypted space is open, and the setup flow says so in plain words.
 2. **Videos are not admitted** to Locked.
 3. **Search inside Locked is filename-only** — no OCR, no vectors, by design.
-4. **The cutout glow is off.** It enables only after the 200-photo calibration clears precision 0.90 /
-   recall 0.50, and the audit file is what makes that study possible.
+4. **The cutout glow is off.** It enables only after the 200-photo calibration clears precision
+   0.90 / recall 0.50; the audit harness (`cutout-hint-audit/`) is what makes that study possible.
+5. **The vault photo stays in the vault.** The owner accepted that `IMG-20261116-WA0001.jpg` (media
+   23574) remains Locked; its restore failed only because storage was at 100 %. `VAULT_RESTORE`
+   exists (`docs/features/locked-folder.md` §12) if he ever changes his mind. Do not loop on it.
+
+---
+
+## Incident log (device)
+
+- **2026-11-18 — heads-up notifications buried phone-wide.** `settings get global
+  heads_up_notifications_enabled` returned `0` — a key not exposed anywhere in the Settings UI,
+  reachable essentially only via `adb shell settings put` — which silently buried every heads-up
+  notification (calls, NoBroker approvals, everything) in the shade for days. Restored to `1` and
+  verified; DND was off, no OTA, no per-app demotion — the one key explains every symptom.
+  Attribution: the key is adb-only-reachable and the automation window matches; no recorded command
+  sets it. New rule, now in AGENTS.md, HANDOFF.md, workflow.md and the quality standard: agents may
+  **read** device-global state, **never modify it**; a required device-level change is proposed to
+  the owner first.
 
 ---
 
 ## Next actions, in order
 
-1. Plug the phone in. Restore the photo. Certify the vectors. Both sequences above.
-2. Fix W1 — the watchdog must read the durable pending count.
-3. Re-measure throughput after certification, with the other node backlogs in mind.
-4. Decide W7, the connectivity contract, and land it in one pass across its four readers.
-5. Judge the wave: keep/cut per feature, then merge to `main` and delete this file's resolved rows.
+1. Land the three in-flight lanes on the wave: the drain-stall fix with its window proof, the pack
+   lifecycle with the ormbg download, the cutout gate. Build once, install once.
+2. Run the certification (§1) after the drain-stall fix, then the owner walks the UI runs (§2).
+3. Owner taste-pass on the four ripple frames; implement the breeze adaptation.
+4. Judge the wave: keep/cut per feature, restore `main` to `01f16b0`, then merge and delete this
+   file's resolved rows.
+5. Fix W1 — the watchdog must read the durable pending count.
+6. Decide W7, the connectivity contract, and land it in one pass across its four readers.
