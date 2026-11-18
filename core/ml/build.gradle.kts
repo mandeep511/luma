@@ -43,4 +43,7 @@ dependencies {
     // real enqueue path (APPEND/KEEP semantics included), not a mock.
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.work.testing)
+    // Ledger tests run Room on the host JVM: the JVM build of the bundled SQLite driver supplies
+    // the same SQLite the app ships (the Android artifact would need libsqliteJni.so).
+    testImplementation(libs.androidx.sqlite.bundled.jvm)
 }

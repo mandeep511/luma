@@ -38,8 +38,10 @@ public interface ActiveVectorLookup {
  * (the only output evidence left), and the texty fact is failed open so a certified photo is never
  * silently excluded from OCR.
  *
- * Not a scheduler behaviour: [awaitWindow] is the caller's pause/window check, and a second run
- * certifies nothing.
+ * Not a scheduler behaviour: [awaitWindow] is the caller's pause/quiesce check, and a second run
+ * certifies nothing. Before scanning, expired `Running` claims of the node return to `Queued` —
+ * a dead process's rows are reclaimable work, so this run settles them instead of leaving them
+ * to read as in flight until the drain re-claims them.
  */
 public class VectorCertification(
     private val ledger: RoomWorkLedger,
@@ -66,6 +68,10 @@ public class VectorCertification(
             log("certify refused reason=inflight")
             return Report(0, 0, 0, queued, queued, vectors, vectors, refused = true)
         }
+        // A row whose lease expired is reclaimable work, not in-flight: settle it to Queued
+        // before the counts are read, so it is scanned (and, when provable, certified) in this
+        // run instead of waiting for a drain window that would re-embed a vector it already has.
+        ledger.reclaimExpiredLeases(AnalysisDag.EMBED_IMAGE)
         val queuedBefore = ledger.queuedImageCount(nodeKey)
         val vectorsBefore = active.liveAssets
         var scanned = 0

@@ -305,9 +305,15 @@ interface LedgerDao {
     )
     suspend fun queuedImageRows(nodeKey: String, afterFp: String, limit: Int): List<QueuedImageRow>
 
-    /** Rows for one node in [state] (0 queued, 1 running, 2 done, ...). */
-    @Query("SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state = :state")
-    suspend fun rowsIn(node: String, state: Int): Int
+    /**
+     * `Running` rows of one node whose lease has not expired: the only claims a quiesce guard may
+     * count as in flight. A `Running` row with an expired lease is reclaimable work by the same
+     * rule as [ready] — a dead process's claim, not a live writer.
+     */
+    @Query(
+        "SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state = 1 AND lease_until > :now"
+    )
+    suspend fun runningWithLiveLease(node: String, now: Long): Int
 
     /** `Queued` rows for one node at the current DAG key. */
     @Query(
@@ -466,6 +472,30 @@ interface LedgerDao {
         "UPDATE ml_work_item SET state = 0, lease_until = 0 WHERE asset_fp = :fp AND node = :node AND state = 1"
     )
     suspend fun release(fp: String, node: String)
+
+    /**
+     * Process-start recovery: every `Running` row back to `Queued`. This database has exactly one
+     * writer process, so at host start no claim can be live; a row still `Running` belongs to the
+     * process that died mid-batch. Attempts are not burned — the same outcome as an expired-lease
+     * reclaim.
+     */
+    @Query(
+        "UPDATE ml_work_item SET state = 0, lease_until = 0, updated_at = :now WHERE state = 1"
+    )
+    suspend fun releaseOrphanedRunning(now: Long): Int
+
+    /**
+     * Expired `Running` claims of one node return to `Queued`: the same transition the claim
+     * query's [ready] rule performs on re-claim, offered to the recovery path so one run can
+     * settle rows a dead process left behind. Live leases are untouched.
+     */
+    @Query(
+        """
+        UPDATE ml_work_item SET state = 0, lease_until = 0, updated_at = :now
+        WHERE node = :node AND state = 1 AND lease_until <= :now
+        """
+    )
+    suspend fun reclaimExpiredLeases(node: String, now: Long): Int
 
     @Query("SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state IN (0, 1)")
     suspend fun pending(node: String): Int

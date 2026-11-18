@@ -470,6 +470,14 @@ class MlHost private constructor(private val context: Context) {
                 if (exits.nativeCrashLast) ledger.fail(ContentFp(fp), node, crashAttributed = true)
             }
             flight.clear()
+            // A killed process leaves its claimed rows `Running`, and nothing else ever releases
+            // them: no job exists to cancel, and the drain's expired-lease reclaim re-marks them
+            // `Running` with a fresh lease. This database has one writer process — at start, no
+            // claim can be live, so every `Running` row is an orphan from the dead process.
+            val orphans = ledger.releaseOrphanedClaims()
+            if (orphans > 0) {
+                android.util.Log.i("LumaIndex", "startup lease release requeued=$orphans")
+            }
             // Bind the index before the stale-key pass so its result probe can see the space that
             // will be written. resumeSpace() binds again (idempotent) and may roll back an unstarted
             // migration, in which case its re-seed reconciles the restored key.
@@ -1476,7 +1484,10 @@ class MlHost private constructor(private val context: Context) {
     /**
      * Debug-only, one-time recovery for the launch-reset damage. The broadcast is explicit; this
      * never runs as part of normal indexing. It takes the bulk window, requires the active and
-     * write spaces to agree, and delegates the row-by-row proof to [VectorCertification].
+     * write spaces to agree, pauses bulk and waits out the batch already in flight (the count is
+     * lease-aware: only a claim with a live lease is in flight), and delegates the row-by-row
+     * proof to [VectorCertification], which first settles expired claims a dead process left
+     * behind.
      */
     private suspend fun certifyVectors() {
         ready.await()
@@ -1524,6 +1535,9 @@ class MlHost private constructor(private val context: Context) {
             // A batch claimed before the pause is still appending and flushing vectors. Let it
             // finish so vectorsBefore/After and the queued delta cannot move under the counts; a
             // claim that will not settle is exactly the in-flight case this guard must refuse.
+            // The count is lease-aware — an expired lease is reclaimable work the certify pass
+            // settles below, never a live writer — and the startup release has already returned
+            // a dead process's claims to Queued, so only this process's batch can be counted.
             val quiesced =
                 withTimeoutOrNull(CERTIFY_WINDOW_MILLIS) {
                     while (ledger.runningImageCount() > 0) delay(50)
