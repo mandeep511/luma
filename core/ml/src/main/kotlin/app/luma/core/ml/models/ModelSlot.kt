@@ -29,7 +29,9 @@ interface ModelSlot {
 
 /** embedder.semantic: EmbeddingGemma 2 text + vision, one shared 768-D space (Matryoshka). */
 interface EmbeddingModel : ModelSlot {
-    /** First image may also qualify the accelerator; its cold cost is not steady-state inference. */
+    /**
+     * First image may also qualify the accelerator; its cold cost is not steady-state inference.
+     */
     val imageCalibrationPending: Boolean
         get() = false
 
@@ -179,8 +181,11 @@ abstract class FileSlot(
     lane: Lane,
     hotBytes: Long,
     loadNanos: Long,
-    /** Drain priority; see [ModelDescriptor.priority]. The embedding engine is the window's engine. */
+    /**
+     * Drain priority; see [ModelDescriptor.priority]. The embedding engine is the window's engine.
+     */
     priority: Int = 0,
+    sharingGroup: String? = null,
 ) : ModelSlot {
     final override val descriptor: ModelDescriptor =
         ModelDescriptor(
@@ -191,6 +196,7 @@ abstract class FileSlot(
             lane = lane,
             small = hotBytes < 30L * 1024 * 1024,
             priority = priority,
+            sharingGroup = sharingGroup,
         )
 
     protected fun file(i: Int = 0): File = packs.fileFor(files[i])

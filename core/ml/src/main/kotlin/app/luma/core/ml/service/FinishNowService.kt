@@ -78,7 +78,6 @@ class FinishNowService : Service() {
         watcher =
             host.scope.launch {
                 host.ready.await()
-                host.runtime.setBulkPaused(false)
                 token = host.runtime.openBulkWindow(BulkContext.FinishNow)
                 var lastPost = 0L
                 host.runtime.state

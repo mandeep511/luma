@@ -236,7 +236,7 @@ public class FakeBulkExecutor(
     /** The acquire target for [model]; the real drain executor uses Prepared, not Hot. */
     private val modelTarget: ResidencyLevel = ResidencyLevel.Hot,
     private val secondModel: ModelId? = null,
-    private val facts: Map<String, Int> = emptyMap(),
+    public var facts: Map<String, Int> = emptyMap(),
 ) : BulkNodeExecutor {
     public val processed: MutableList<ContentFp> =
         java.util.Collections.synchronizedList(ArrayList())
@@ -244,9 +244,14 @@ public class FakeBulkExecutor(
     /** Batch size of every claim this executor ran (proves the loop's claim policy). */
     public val batches: MutableList<Int> = java.util.Collections.synchronizedList(ArrayList())
 
+    override var maxBatch: Int = Int.MAX_VALUE
+
+    public var batchFailure: Throwable? = null
+
     override fun predictedNanos(batch: Int): Long = perItemNanos * batch
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> {
+        batchFailure?.let { throw it }
         batches += items.size
         val lease = model?.let { scope.acquire(it, modelTarget) }
         var secondLease: ModelLease? = null

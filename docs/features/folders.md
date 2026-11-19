@@ -239,3 +239,10 @@ saveable) so the reselect token can animate the active one; a sheet or dialog co
 without moving the list, and list-detail suppresses the root swipe because it has two panes. The
 scaffold also hosts the All/Folders/Explore swipe (`paging?.swipe(…)`) with the shared
 `RootPageGesture` gate. See [interaction polish](../development/interaction-polish-2026-11-14.md).
+
+### Indexing controls
+
+Sources resumes the shared background queues with an immediate optimistic phase change.
+A failed acknowledgement restores the observed state and posts a short error toast.
+Numeric coverage stays throttled; control phase changes are immediate. Resume does not
+block on a library scan, and automatic startup scheduling preserves an explicit user pause.

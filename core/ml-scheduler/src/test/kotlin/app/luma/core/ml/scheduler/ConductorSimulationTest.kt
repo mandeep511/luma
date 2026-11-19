@@ -36,6 +36,88 @@ import org.junit.Test
 class ConductorSimulationTest {
 
     @Test
+    fun restorePersistedPauseAndResumeEveryQueue() = runTest {
+        val prefs = RuntimePrefs.InMemory(bulkPaused = true)
+        val nodes =
+            listOf(
+                AnalysisDag.EMBED_IMAGE to Lane.CpuBig,
+                AnalysisDag.DETECT_OBJECTS to Lane.CpuLittle,
+                AnalysisDag.DETECT_FACES to Lane.CpuLittle,
+                AnalysisDag.EMBED_FACES to Lane.CpuLittle,
+                AnalysisDag.OCR_LATIN to Lane.CpuLittle,
+            )
+        val h = Harness(this, prefs = prefs, bulkNodes = nodes)
+        h.bulk.forEach {
+            it.facts = mapOf(AnalysisDag.FACT_FACES to 1, AnalysisDag.FACT_TEXTY to 1)
+        }
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(
+            Harness.plan(
+                200,
+                setOf(IndexSpace.Visual, IndexSpace.Objects, IndexSpace.Faces, IndexSpace.Text),
+            )
+        )
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(0, h.processed())
+        h.runtime.setBulkPaused(false)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val notStarted = h.bulk.filter { it.processed.isEmpty() }.map { it.node }
+        assertTrue("queues not started after resume: $notStarted", notStarted.isEmpty())
+        h.runtime.setBulkPaused(true)
+        assertTrue(prefs.bulkPaused)
+        advanceTimeBy(100)
+        runCurrent()
+        val stopped = h.processed()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(stopped, h.processed())
+        val perQueue = h.bulk.map { it.processed.size }
+        h.runtime.setBulkPaused(false)
+        advanceTimeBy(1_000)
+        runCurrent()
+        h.bulk.forEachIndexed { i, executor ->
+            assertTrue("${executor.node} did not resume", executor.processed.size > perQueue[i])
+        }
+        assertFalse(prefs.bulkPaused)
+    }
+
+    @Test
+    fun boundedNodePublishesOnePhotoWithoutShrinkingOtherNodes() = runTest {
+        val h = Harness(this)
+        h.bulk[0].maxBatch = 1
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(200))
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(h.processed() > 1)
+        assertTrue(h.bulk[0].batches.all { it == 1 })
+    }
+
+    @Test
+    fun batchInfrastructureFailureDoesNotBurnPhotoAttempts() = runTest {
+        val h = Harness(this)
+        h.bulk[0].batchFailure = IllegalStateException("synthetic model initialization failure")
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(200))
+        advanceTimeBy(100_000)
+        runCurrent()
+        assertEquals(0, h.processed())
+        assertTrue(h.ledger.pendingCount(AnalysisDag.EMBED_IMAGE) > 0)
+        h.bulk[0].batchFailure = null
+        advanceTimeBy(35_000)
+        runCurrent()
+        assertTrue("released work must recover after the model returns", h.processed() > 0)
+    }
+
+    @Test
     fun faceConsentWithdrawalStopsOnlyFaceStreams() = runTest {
         val h =
             Harness(
@@ -242,6 +324,33 @@ class ConductorSimulationTest {
         assertTrue("an interactive encode queued behind a refused bulk load", r is MlResult.Ok)
         assertTrue("latency $latency ms", latency <= 500)
         assertEquals(ResidencyLevel.Hot, h.residency.levelOf(FakeModels.Text))
+    }
+
+    @Test
+    fun thermalAdmissionWaitReleasesRevokedBulkModelForInteractiveWork() = runTest {
+        val h =
+            Harness(
+                this,
+                bulkModel = FakeModels.Detector,
+                perItemNanos = 500 * MS,
+                budgetBytes = 500L * 1024 * 1024,
+            )
+        h.residency.register(FakeModels.descriptor(FakeModels.Detector, 400, Lane.CpuLittle))
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(200))
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(ResidencyLevel.Hot, h.residency.levelOf(FakeModels.Detector))
+        h.runtime.onSystem(SystemSignal.Thermal(0.9f, severe = false))
+        advanceTimeBy(1_000)
+        runCurrent()
+        val result = withTimeoutOrNull(5_000) { h.runtime.run(MlTask.EmbedText("interactive")) }
+        assertTrue(
+            "a thermal-paused queued quantum retained a revoked lease",
+            result is MlResult.Ok,
+        )
     }
 
     @Test

@@ -34,6 +34,8 @@ public class ModelDescriptor(
      * lane-share lease.
      */
     public val priority: Int = 0,
+    /** Dependent stages share backlog depth, but only stages with actual work may claim a slice. */
+    public val sharingGroup: String? = null,
 ) {
     init {
         require(bytesAt.size == ResidencyLevel.entries.size)
@@ -70,6 +72,8 @@ public data class MemoryReading(
     val threshold: Long,
     /** 0.7 for 24 h after an LMK exit while ML was resident, else 1.0. */
     val lmkPenalty: Float = 1f,
+    /** Measured private resident bytes of the ML process, excluding swapped memory. */
+    val processResidentBytes: Long = 0,
 )
 
 public object MemoryBudget {
@@ -83,8 +87,18 @@ public object MemoryBudget {
             else -> 1_800 * MB
         }
 
-    public fun compute(r: MemoryReading, uiReserve: Long = 200 * MB): Long {
-        val dynamic = r.availMem - r.threshold - uiReserve - r.availMem / 10
+    public fun compute(
+        r: MemoryReading,
+        uiReserve: Long = 200 * MB,
+        residentModelBytes: Long = 0,
+    ): Long {
+        // availMem is additional headroom: resident allocations have already reduced it.
+        // Credit is bounded by both declared model usage and measured resident private pages;
+        // virtual arenas/swapped pages cannot manufacture capacity. Negative headroom must
+        // still shrink the budget under real external pressure.
+        val credit =
+            minOf(residentModelBytes.coerceAtLeast(0), r.processResidentBytes.coerceAtLeast(0))
+        val dynamic = credit + r.availMem - r.threshold - uiReserve - r.availMem / 10
         return (minOf(tierCap(r.totalMem), dynamic.coerceAtLeast(0)) * r.lmkPenalty).toLong()
     }
 
@@ -234,6 +248,7 @@ public class ResidencyManager(
 ) {
     private val descriptors = LinkedHashMap<ModelId, ModelDescriptor>()
     private val level = HashMap<ModelId, ResidencyLevel>()
+    private val reservedUp = HashMap<ModelId, ResidencyLevel>()
     private val pins = HashMap<ModelId, MutableList<ModelLease>>()
     private val hintUntil = HashMap<ModelId, Long>()
     private val bulkInterest = HashMap<ModelId, Int>()
@@ -246,6 +261,7 @@ public class ResidencyManager(
     private val laneHeldSince = HashMap<ModelId, Long>()
 
     private val laneLeaseUntil = HashMap<ModelId, Long>()
+    private val laneLeaseOwner = HashMap<ModelId, ModelId>()
     private var exclusiveHolder: ModelLease? = null
     private val changes = MutableStateFlow(0L)
 
@@ -283,6 +299,29 @@ public class ResidencyManager(
         for ((id, d) in descriptors) s += d.bytes(level[id] ?: ResidencyLevel.Absent)
         return s
     }
+
+    private fun occupiedBytes(): Long =
+        descriptors.entries.sumOf { (id, descriptor) ->
+            val current = level[id] ?: ResidencyLevel.Absent
+            descriptor.bytes(maxOf(current, reservedUp[id] ?: current))
+        }
+
+    @Synchronized public fun pendingBytes(): Long = occupiedBytes() - usedBytes()
+
+    @Synchronized
+    public fun cancelReservation(model: ModelId, target: ResidencyLevel) {
+        if (reservedUp[model] == target) {
+            reservedUp.remove(model)
+            bump()
+        }
+    }
+
+    @Synchronized
+    internal fun diagnostic(): String =
+        "levels=$level reserved=$reservedUp pins=" +
+            pins.mapValues { (_, list) ->
+                list.map { "revoke=${it.revokeRequested},returned=${it.onClose != null}" }
+            }
 
     @Synchronized
     public fun updateBudget(bytes: Long) {
@@ -325,8 +364,21 @@ public class ResidencyManager(
 
     /** Remaining nanos of the lane slice leased off [model] (0 = its lane is its own again). */
     @Synchronized
-    public fun laneLeaseRemainingNanos(model: ModelId, now: Long): Long =
-        ((laneLeaseUntil[model] ?: 0L) - now).coerceAtLeast(0L)
+    public fun laneLeaseRemainingNanos(model: ModelId, now: Long): Long {
+        var until = laneLeaseUntil[model] ?: 0L
+        val descriptor = descriptors[model]
+        for ((holder, owner) in laneLeaseOwner) {
+            val ownerDescriptor = descriptors[owner] ?: continue
+            if (
+                descriptor != null &&
+                    model != owner &&
+                    descriptor.lane == ownerDescriptor.lane &&
+                    descriptor.priority < ownerDescriptor.priority
+            )
+                until = maxOf(until, laneLeaseUntil[holder] ?: 0L)
+        }
+        return (until - now).coerceAtLeast(0L)
+    }
 
     private fun pUse(model: ModelId, now: Long): Double {
         if (!pins[model].isNullOrEmpty()) return 1.0
@@ -382,7 +434,11 @@ public class ResidencyManager(
         val cur = level[model] ?: ResidencyLevel.Absent
         if (cur == ResidencyLevel.Absent) return Reservation.Absent
         if (to.ordinal <= cur.ordinal) return Reservation.Granted
+        reservedUp.remove(model)
         val delta = d.bytes(to) - d.bytes(cur)
+        // A speculative climb that cannot fit even by itself must not destroy useful caches.
+        if (hintOnly && d.bytes(to) > budgetBytes)
+            return Reservation.NoRoom(delta, budgetBytes, "budget")
         if (!interactive && !hintOnly) {
             // My lane is leased out: stand down until the slice ends. The runtime's climb path
             // parks before ever calling this; the line is the honest answer for any other caller.
@@ -434,7 +490,7 @@ public class ResidencyManager(
             }
         }
         val myValue = retention(model, now)
-        admission@ while (usedBytes() + delta > budgetBytes) {
+        admission@ while (occupiedBytes() + delta > budgetBytes) {
             val victim =
                 lowestVictim(model, now, if (hintOnly) myValue else Double.MAX_VALUE, interactive)
             if (victim == null) {
@@ -444,6 +500,7 @@ public class ResidencyManager(
                 // is resident regardless, and 8 MB beside 525 MB over a 392 MB budget is rounding
                 // error, not a new eviction war. Heavy climbers never take this path.
                 if (!interactive && d.small && blockedBytes(d, interactive, now) >= budgetBytes) {
+                    reservedUp[model] = to
                     return Reservation.Granted
                 }
                 val blocked = protectedBlockers(d, interactive, now)
@@ -494,6 +551,7 @@ public class ResidencyManager(
             }
             stepDown(victim)
         }
+        reservedUp[model] = to
         return Reservation.Granted
     }
 
@@ -516,7 +574,7 @@ public class ResidencyManager(
                     id != holder &&
                     other.priority > d.priority &&
                     other.priority < holderPriority &&
-                    (bulkInterest[id] ?: 0) >= majorityPendingRows
+                    sharingDemand(id) >= majorityPendingRows
             }
         )
             return false
@@ -526,6 +584,11 @@ public class ResidencyManager(
         val slice = if (majority) majoritySliceNanos else laneSliceNanos
         val heldMs = (now - (laneHeldSince[holder] ?: now)) / MS
         laneLeaseUntil[holder] = now + slice
+        laneLeaseOwner[holder] = climber
+        for ((id, descriptor) in descriptors) {
+            if (id != climber && descriptor.lane == d.lane && descriptor.priority < d.priority)
+                pins[id]?.forEach { it.revokeRequested = true }
+        }
         laneHeldSince[holder] = now
         pins[holder]?.forEach { it.revokeRequested = true }
         MlLog.info(
@@ -544,13 +607,24 @@ public class ResidencyManager(
      * lane that is outranked keeps parking with its honest reason and gets its turn when the lane
      * above it drains below the threshold.
      */
+    private fun sharingDemand(id: ModelId): Int {
+        val own = bulkInterest[id] ?: 0
+        if (own <= 0) return 0
+        val group = descriptors[id]?.sharingGroup ?: return own
+        var depth = own
+        for ((otherId, descriptor) in descriptors) {
+            if (descriptor.sharingGroup == group) depth = maxOf(depth, bulkInterest[otherId] ?: 0)
+        }
+        return depth
+    }
+
     private fun majorityWorthy(holder: ModelId, climber: ModelDescriptor): Boolean {
-        if ((bulkInterest[climber.id] ?: 0) < majorityPendingRows) return false
+        if (sharingDemand(climber.id) < majorityPendingRows) return false
         val holderPriority = descriptors[holder]?.priority ?: return false
         for ((id, other) in descriptors) {
             if (id == climber.id || id == holder) continue
             if (other.priority <= climber.priority || other.priority >= holderPriority) continue
-            if ((bulkInterest[id] ?: 0) >= majorityPendingRows) return false
+            if (sharingDemand(id) >= majorityPendingRows) return false
         }
         return true
     }
@@ -581,7 +655,8 @@ public class ResidencyManager(
                     d.priority > climber.priority &&
                         now >= (laneLeaseUntil[id] ?: 0L) &&
                         ((bulkInterest[id] ?: 0) > 0 || !pins[id].isNullOrEmpty()) &&
-                        (level[id] ?: ResidencyLevel.Absent).ordinal > ResidencyLevel.Mapped.ordinal
+                        (level[id] ?: ResidencyLevel.Absent).ordinal >=
+                            ResidencyLevel.Mapped.ordinal
                 }
                 .map { it.key }
 
@@ -654,6 +729,7 @@ public class ResidencyManager(
     /** Called after a successful Load quantum. */
     @Synchronized
     public fun commitUp(model: ModelId, to: ResidencyLevel) {
+        reservedUp.remove(model)
         val cur = level[model] ?: ResidencyLevel.Absent
         if (to.ordinal > cur.ordinal) level[model] = to
         bump()

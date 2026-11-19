@@ -326,6 +326,7 @@ class ResidencyManagerTest {
         assertEquals("drain-priority(engine)", (reserveFace(m) as Reservation.NoRoom).reason)
         now += 2 * SEC
         assertEquals(Reservation.Granted, reserveFace(m))
+        m.commitUp(ModelId("face"), ResidencyLevel.Prepared)
         assertTrue(m.levelOf(ModelId("engine")).ordinal < ResidencyLevel.Hot.ordinal)
         assertTrue(m.laneLeaseRemainingNanos(ModelId("engine"), now) > 0)
         // The holder's own bulk climb is refused for the whole slice — the slice is uncontested.
@@ -361,6 +362,7 @@ class ResidencyManagerTest {
         assertEquals("drain-priority(engine)", (reserveFace(m) as Reservation.NoRoom).reason)
         now += interval + SEC
         assertEquals("the first slice is granted", Reservation.Granted, reserveFace(m))
+        m.commitUp(ModelId("face"), ResidencyLevel.Prepared)
         now += 45 * SEC + SEC // slice over: the drain re-climbs and re-arms its queued work
         climb(m, "engine")
         m.setBulkInterest(ModelId("engine"), 9)
@@ -763,6 +765,132 @@ class ResidencyManagerTest {
             SEC,
             m.laneLeaseRemainingNanos(ModelId("engine"), now),
         )
+    }
+
+    @Test
+    fun residentMemoryDoesNotGetChargedAgainAsMissingFreeMemory() {
+        val cold = MemoryReading(12_000 * mb, 1_400 * mb, 300 * mb)
+        val loaded = cold.copy(availMem = 900 * mb, processResidentBytes = 500 * mb)
+        val coldBudget = MemoryBudget.compute(cold)
+        val loadedBudget = MemoryBudget.compute(loaded, residentModelBytes = 500 * mb)
+        assertTrue(loadedBudget >= coldBudget)
+        assertTrue(loadedBudget >= 500 * mb)
+        // An arena declaration alone is not evidence of resident pages.
+        assertEquals(
+            MemoryBudget.compute(loaded.copy(processResidentBytes = 0)),
+            MemoryBudget.compute(
+                loaded.copy(processResidentBytes = 0),
+                residentModelBytes = 900 * mb,
+            ),
+        )
+        // External pressure still forces reclamation below current model use.
+        assertTrue(
+            MemoryBudget.compute(loaded.copy(availMem = 300 * mb), residentModelBytes = 500 * mb) <
+                500 * mb
+        )
+    }
+
+    @Test
+    fun smallEmbeddingQueueInheritsDeepUpstreamPeopleDemand() {
+        val m = ResidencyManager(FakeModelHost(Burner.Delay), UsePredictor(clock), 110 * mb)
+        fun register(id: String, size: Long, priority: Int, group: String? = null) {
+            val d = FakeModels.descriptor(ModelId(id), size, Lane.CpuBig, priority = priority)
+            m.register(
+                ModelDescriptor(
+                    d.id,
+                    d.version,
+                    d.bytesAt,
+                    d.climbNanos,
+                    d.lane,
+                    d.small,
+                    d.priority,
+                    group,
+                )
+            )
+        }
+        register("engine", 100, 2)
+        register("face", 100, 1, "people")
+        register("detect", 8, 1, "people")
+        register("object", 8, 0)
+        m.commitUp(ModelId("engine"), ResidencyLevel.Hot)
+        m.setBulkInterest(ModelId("engine"), 20_000)
+        m.setBulkInterest(ModelId("face"), 305)
+        m.setBulkInterest(ModelId("detect"), 22_000)
+        assertTrue(
+            m.reserve(
+                ModelId("face"),
+                ResidencyLevel.Prepared,
+                0,
+                interactive = false,
+                hintOnly = false,
+            ) is Reservation.NoRoom
+        )
+        assertEquals(
+            Reservation.Granted,
+            m.reserve(
+                ModelId("face"),
+                ResidencyLevel.Prepared,
+                181 * SEC,
+                interactive = false,
+                hintOnly = false,
+            ),
+        )
+        assertEquals(420 * SEC, m.laneLeaseRemainingNanos(ModelId("engine"), 181 * SEC))
+        assertEquals(
+            "lower-priority CPU work cannot steal the face slice",
+            420 * SEC,
+            m.laneLeaseRemainingNanos(ModelId("object"), 181 * SEC),
+        )
+        assertEquals(0L, m.laneLeaseRemainingNanos(ModelId("face"), 181 * SEC))
+    }
+
+    @Test
+    fun anImpossibleHintDoesNotEvictAWorkingDetector() {
+        val m = ResidencyManager(FakeModelHost(Burner.Delay), UsePredictor(clock), 300 * mb)
+        m.register(FakeModels.descriptor(FakeModels.Text, 400, Lane.CpuBig))
+        m.register(FakeModels.descriptor(FakeModels.Detector, 20, Lane.CpuLittle))
+        m.commitUp(FakeModels.Text, ResidencyLevel.Prepared)
+        m.commitUp(FakeModels.Detector, ResidencyLevel.Hot)
+        m.hint(FakeModels.Text, now + SEC)
+        assertTrue(
+            m.reserve(FakeModels.Text, ResidencyLevel.Hot, now, false, true) is Reservation.NoRoom
+        )
+        assertEquals(
+            "a hint that cannot fit must leave the detector warm",
+            ResidencyLevel.Hot,
+            m.levelOf(FakeModels.Detector),
+        )
+    }
+
+    @Test
+    fun concurrentLoadsCannotSpendTheSameHeadroom() {
+        val m = manager(350 * mb)
+        val a = ModelId("a")
+        val b = ModelId("b")
+        m.commitUp(a, ResidencyLevel.Mapped)
+        m.commitUp(b, ResidencyLevel.Mapped)
+        val pinA = m.pin(a)
+        val pinB = m.pin(b)
+        try {
+            assertEquals(
+                Reservation.Granted,
+                m.reserve(a, ResidencyLevel.Prepared, now, false, false),
+            )
+            assertTrue(
+                "the first uncommitted load already owns that memory",
+                m.reserve(b, ResidencyLevel.Prepared, now, false, false) is Reservation.NoRoom,
+            )
+            m.cancelReservation(a, ResidencyLevel.Prepared)
+            assertEquals(
+                Reservation.Granted,
+                m.reserve(b, ResidencyLevel.Prepared, now, false, false),
+            )
+            m.commitUp(b, ResidencyLevel.Prepared)
+            assertTrue(m.usedBytes() <= 350 * mb)
+        } finally {
+            pinA.close()
+            pinB.close()
+        }
     }
 
     @Test

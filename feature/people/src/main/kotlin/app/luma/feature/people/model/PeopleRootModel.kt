@@ -94,9 +94,15 @@ class PeopleRootModel(
         repo.setConsent(FaceGroupingConsent.Declined, purge = deleteData)
     }
 
-    fun pauseGrouping() = commands.launch { indexing.pause() }
+    fun pauseGrouping() = commands.launch {
+        if (indexing.pause() is Outcome.Failure)
+            commands.post(PeopleMessage(MessageKind.IndexingFailed))
+    }
 
-    fun resumeGrouping() = commands.launch { indexing.resume() }
+    fun resumeGrouping() = commands.launch {
+        if (indexing.resume() is Outcome.Failure)
+            commands.post(PeopleMessage(MessageKind.IndexingFailed))
+    }
 
     /** Whole-group merge: [from] fold into [into]. Posts "Merged into {name}" with Undo. */
     fun merge(from: List<PersonCard>, into: PersonCard) = commands.launch {

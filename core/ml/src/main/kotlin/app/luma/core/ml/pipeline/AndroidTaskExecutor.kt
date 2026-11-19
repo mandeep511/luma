@@ -117,8 +117,8 @@ internal constructor(
     /** Resolved text/vision backends; drives the accelerator lane preference. */
     private val backends: EmbeddingBackendResolver,
     /**
-     * Detector input fitting. Defaults to the shipped stretch path; the debug hook can switch to the
-     * letterbox experiment without rebuilding.
+     * Detector input fitting. Defaults to the shipped stretch path; the debug hook can switch to
+     * the letterbox experiment without rebuilding.
      */
     private val faceGeometry: () -> FaceDetectorGeometry = { FaceDetectorGeometry.Stretch },
     /** Space identity + guards. Null only in tests that exercise the executor without a corpus. */
@@ -263,8 +263,10 @@ internal constructor(
         try {
             val started = System.nanoTime()
             // No outer monitor and no role switch: the slot takes its fair invoke mutex, preempting
-            // an indexing batch at its next item boundary, and the query encodes on the same engine.
-            // It is bounded (EmbeddingGemmaSlot.QUERY_ENGINE_WAIT_MILLIS), so an indexing invoke can
+            // an indexing batch at its next item boundary, and the query encodes on the same
+            // engine.
+            // It is bounded (EmbeddingGemmaSlot.QUERY_ENGINE_WAIT_MILLIS), so an indexing invoke
+            // can
             // delay this query but never host it hostage.
             val raw =
                 try {
@@ -296,7 +298,9 @@ internal constructor(
             )
             // The engine may have fallen back mid-invoke; the vector that came back is then not in
             // the space this query promised. Never cache or rank it.
-            if (!semanticAllowed(produced)) return MlResult.Unavailable(UnavailableReason.Rebuilding)
+            val executed = backends.plan.spaceFor(EmbeddingRole.Query, vision = false, dims)
+            if (executed != produced || !semanticAllowed(executed))
+                return MlResult.Unavailable(UnavailableReason.Rebuilding)
             synchronized(queryCache) { queryCache[key] = v }
             return MlResult.Ok(v)
         } finally {
@@ -321,7 +325,8 @@ internal constructor(
 
     private suspend fun embedImage(scope: QuantumScope, ref: AssetRef, region: NormRect?): Vector? {
         val model = slot<EmbeddingModel>(SlotIds.Semantic) ?: return null
-        // A region crop is embedded by the query role, which now shares the corpus engine's shape, so
+        // A region crop is embedded by the query role, which now shares the corpus engine's shape,
+        // so
         // its vector is in the same space as the corpus (see pinnedTo).
         model.requestRole(EmbeddingRole.Query)
         val bytes =
@@ -345,9 +350,15 @@ internal constructor(
                         model.embedImage(bytes, EmbeddingRole.Query)
                     }
                 } catch (busy: EmbeddingQueryBusy) {
-                    android.util.Log.i("LumaIndex", "image query could not preempt indexing: ${busy.message}")
+                    android.util.Log.i(
+                        "LumaIndex",
+                        "image query could not preempt indexing: ${busy.message}",
+                    )
                     return null
                 }
+            val executed =
+                backends.plan.spaceFor(EmbeddingRole.Query, vision = true, semanticIndex.dims)
+            if (!semanticAllowed(executed)) return null
             return Vector.truncateNormalized(raw, semanticIndex.dims)
         } finally {
             lease.close()
@@ -589,9 +600,10 @@ internal constructor(
     }
 
     /**
-     * YuNet on a 640 input; results normalized to the displayed image. [FaceDetectorGeometry.Stretch]
-     * is the shipped path; [FaceDetectorGeometry.Letterbox] preserves aspect and is an experiment.
-     * Both feed the same normalized output contract, so downstream alignment does not change.
+     * YuNet on a 640 input; results normalized to the displayed image.
+     * [FaceDetectorGeometry.Stretch] is the shipped path; [FaceDetectorGeometry.Letterbox]
+     * preserves aspect and is an experiment. Both feed the same normalized output contract, so
+     * downstream alignment does not change.
      */
     internal suspend fun detectFaces(scope: QuantumScope, ref: AssetRef): List<StoredFace>? {
         val det = slot<FaceDetector>(SlotIds.Faces) ?: return null
@@ -652,16 +664,15 @@ internal constructor(
             val s = size.toFloat()
             fun nx(x: Float): Float = lb?.normX(x) ?: (x / s).coerceIn(0f, 1f)
             fun ny(y: Float): Float = lb?.normY(y) ?: (y / s).coerceIn(0f, 1f)
-            val stored =
-                raw.map { f ->
-                    StoredFace(
-                        floatArrayOf(nx(f.x), ny(f.y), nx(f.x + f.w), ny(f.y + f.h)),
-                        FloatArray(10) { i ->
-                            if (i % 2 == 0) nx(f.landmarks[i]) else ny(f.landmarks[i])
-                        },
-                        f.score,
-                    )
-                }
+            val stored = raw.map { f ->
+                StoredFace(
+                    floatArrayOf(nx(f.x), ny(f.y), nx(f.x + f.w), ny(f.y + f.h)),
+                    FloatArray(10) { i ->
+                        if (i % 2 == 0) nx(f.landmarks[i]) else ny(f.landmarks[i])
+                    },
+                    f.score,
+                )
+            }
             if (raw.isEmpty()) FaceStageDump.pending = null
             dump?.let { request ->
                 val largest = raw.indices.maxByOrNull { raw[it].w * raw[it].h }

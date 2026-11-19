@@ -193,12 +193,33 @@ class MlHost private constructor(private val context: Context) {
 
     init {
         embedding.onAcceleratorLost = { role, cause ->
-            // Only the corpus producer can invalidate the space. A query-side fallback merely makes
-            // queries unproducible, and the space guard already refuses them by comparing spaces;
-            // pausing indexing for it would stop a healthy drain.
-            if (role == EmbeddingRole.Index) {
-                spaceGate.pause()
-                android.util.Log.w("LumaSpace", "index backend lost; space paused", cause)
+            // Both query and index roles use the pinned corpus basis. A fallback in either
+            // makes the accelerated basis unproducible; never rank a CPU query against it.
+            spaceGate.pause()
+            android.util.Log.w(
+                "LumaSpace",
+                "backend lost role=$role; space paused reason=${cause.javaClass.simpleName}",
+                cause,
+            )
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val prefs = context.getSharedPreferences("luma_ml_runtime", Context.MODE_PRIVATE)
+                val now = System.currentTimeMillis()
+                val previous = prefs.getLong("accelerator_recovery_at", 0L)
+                if (now - previous in 0L..600_000L) {
+                    android.util.Log.w(
+                        "LumaSpace",
+                        "accelerator recovery rate limited; space remains paused",
+                    )
+                } else if (prefs.edit().putLong("accelerator_recovery_at", now).commit()) {
+                    // The durable journal is paused and leases recover at startup. Restart only
+                    // the isolated ML process; native calls cannot be safely patched in place.
+                    kotlinx.coroutines.delay(2_000)
+                    android.util.Log.w(
+                        "LumaSpace",
+                        "restarting isolated ML process after accelerator loss",
+                    )
+                    android.os.Process.killProcess(android.os.Process.myPid())
+                }
             }
         }
         // A query vector is only rankable inside the space that produced it, so the query role's
@@ -221,12 +242,14 @@ class MlHost private constructor(private val context: Context) {
             packs,
             gpu = ocrAcceleration::gpuFor,
             qualifications = embeddingQualification,
+            onGpuRejected = ocrAcceleration::rejectGpu,
         )
     private val ocrRecognizer =
         PpOcrRecognizerSlot(
             packs,
             gpu = ocrAcceleration::gpuFor,
             qualifications = embeddingQualification,
+            onGpuRejected = ocrAcceleration::rejectGpu,
         )
     private val slots: List<ModelSlot> =
         listOf(
@@ -1704,6 +1727,14 @@ internal class SharedPrefsRuntimePrefs(context: Context) : RuntimePrefs {
         get() = prefs.getBoolean(KEY_FIRST, false)
         set(value) {
             prefs.edit().putBoolean(KEY_FIRST, value).apply()
+        }
+
+    override var bulkPaused: Boolean
+        get() = prefs.getBoolean("bulk_paused", false)
+        set(value) {
+            check(prefs.edit().putBoolean("bulk_paused", value).commit()) {
+                "Cannot persist indexing pause"
+            }
         }
 
     override var indexPolicy: app.luma.core.ml.api.IndexPolicy

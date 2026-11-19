@@ -552,3 +552,68 @@ quanta. Otherwise OCR can hold its detector forever while its recognizer waits f
 memory, leaving interactive cutout with no evictable victim. The scheduler regression
 reproduces a two-model wait and requires the interactive request to finish within five
 seconds of virtual time. Pins are released by the job's existing checkpoint cleanup.
+
+### Residency and People bootstrap repair (19 November follow-up)
+
+Memory samples include measured private resident ML-process pages. The total model budget
+credits at most the smaller of those pages and declared current residency, then adds signed
+remaining system headroom. Virtual/swapped arenas are not credit; negative headroom still
+forces reclamation. The existing device tier cap, UI reserve, margin and LMK penalty remain.
+A sampled budget log reports declared/resident/available/threshold bytes in coarse buckets.
+This replaces comparing all resident bytes to an additional-headroom-only allowance.
+
+YuNet and ArcFace share the `people` scheduling group. A stage with actual pending work
+inherits the maximum backlog depth of that group for majority-slice eligibility; an empty
+stage earns no slice. Thus a few hundred face crops can run while the upstream detector
+still has tens of thousands of images. Other groups retain independent accounting.
+Transient pinned/lane-shared waits do not consume the permanent admission-deferral budget;
+the former inverted flag parked ArcFace immediately after its slice was granted.
+
+Background C3 model loading requires a real work window and a thermal pacing slot.
+It cannot repeatedly compile/reload models while the worker is hard-paused for heat. C0 still loads outside background windows. OCR remembers
+a rejected GPU artifact for the current process and uses its CPU path on subsequent reloads;
+a changed artifact or new process can retry. This does not change the semantic corpus backend.
+
+Memory exhaustion checkpoints/releases the batch with a 30-second retry instead of failing
+individual photos. Other per-item failures remain isolated; batch logs aggregate bounded
+exception/reason codes without source URIs. Existing terminal failures are not blindly reset.
+
+Asynchronous loads now retain an admission reservation until native load completion or
+failure, preventing two climbers spending the same headroom. Mapped protected holders
+participate in the slice clock. Governor and lane-share waits hold no speculative pins;
+queued bulk quanta poll revocation before native admission, without interrupting invokes.
+Exceptions outside per-item isolation release/retry the batch and never fail all its photos.
+
+LiteRT CompiledModels share a process-lifetime explicit Environment, also retained before
+creating a LiteRT-LM engine. Model eviction closes tensor/model resources without destroying
+the plugin-registration anchor. Either semantic role losing its accelerator pauses the
+pinned space. Text/image query paths validate the post-invoke executing plan rather than
+rechecking only the promised space. The isolated ML process can restart once per ten minutes
+after accelerator loss; the journal remains paused and existing startup recovery re-probes
+before resuming. No UI process/app-data reset occurs. Native lifecycle qualification is
+recorded in the verification ledger rather than inferred from a configured backend.
+
+### Moderate-heat liveness and indexing controls
+
+At moderate measured status, a forecast between0.85 and1.0 paces heavy C3 lanes using
+measured occupied time (10-30 percent duty near that boundary), including model loads.
+A timer re-admits the next quantum after its cooling interval; individual native calls
+are not interrupted. Measured SEVERE or forecast>=1.0 still refuses bulk work. This replaces
+zero progress plus repeated five-minute gate successors at moderate heat. Frame/interaction,
+consent, battery, saver, charging and memory gates remain. Cold-load cooling is bounded at60s.
+
+Pause/resume is global across the ML queues. A tap publishes optimistic phase immediately;
+ordered native acknowledgements settle it, and failure restores observed state. Counts stay
+throttled to4Hz while phase/wait changes are immediate. Pause is persisted across ML restarts;
+its RPC no longer scans skipped work. Resume unpauses durable queues before any library scan.
+People Resume is an explicit foreground Finish-now request and restores the same work window;
+Sources remains the quiet background resume. Neither shows a spinner or disables the toggle.
+People/Sources failures show a short toast. Late replies from superseded taps cannot roll back
+the newer intent. Foreground service startup does not overwrite a later Pause command.
+
+The pause regression also exposed a fingerprint-loop checkpoint spin: fingerprinting now
+waits on the same master pause signal at claim, asset and retry boundaries. Native Pause
+no longer scans skipped roots, and background Resume no longer sets policy/scans the
+library before clearing the flag. Pack-health startup only arms background work; it does
+not clear user Pause. Acknowledged client pause commands are not replayed over newer
+server/notification intent. The server persists pause before acknowledging it.

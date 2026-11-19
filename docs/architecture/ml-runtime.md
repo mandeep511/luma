@@ -356,7 +356,7 @@ ScreenOff  : as Background, Q=1000ms, larger batches.
 
 There is **hysteresis**: return to Still only after 250 ms with no frames *and* 150 ms after the last touch-up. Fling deceleration counts as Gesture until it rests. When the user scrolls in bursts, bulk work doesn't flap between paused and running.
 
-**Bulk duty cycle in the foreground:** `d = clamp(1 − (headroom − 0.5)/0.35, 0, 1) × (charging ? 1 : 0.5) × (powerSave ? 0 : 1)`. Within each 1 s window, bulk runs for at most `d × 1 s` of lane time. This keeps the phone cool even during long still periods, such as the user reading a photo. Beyond thermal headroom 0.85: C3 off and C2 off. Only C0 runs, on the lowest-power correct lane.
+**Bulk duty cycle in the foreground:** `d = clamp(1 − (headroom − 0.5)/0.35, 0, 1) × (charging ? 1 : 0.5) × (powerSave ? 0 : 1)`. Within each 1 s window, bulk runs for at most `d × 1 s` of lane time. This keeps the phone cool even during long still periods, such as the user reading a photo. For an open C3 work window, forecasts between 0.85 and 1.0 pace heavy lanes by measured occupied time, with a timer-based cooling interval (capped at 60 seconds after a cold load). This avoids permanent starvation at measured MODERATE status. Measured SEVERE or forecast at/above 1.0 stops C3. C1/C2 retain the conservative 0.85 forecast gate; C0 admission is unchanged.
 
 ### 4.3 Reactive feedback
 
@@ -864,3 +864,22 @@ Script: `ml/scripts/eval_embedding_storage.py` (raw output in `ml/out/embedding-
 - Caveat: the corpus is 1,000 images, about 50x smaller than a 50k library, so absolute recall is optimistic and the K=200/500/1000 prefilter is a larger share of the corpus than on a real library. Larger-corpus recall is expected to fall for every representation; the ratio to fp32 is the quantity this test validates. Re-run with a larger `--limit` before changing D4's thresholds.
 
 **Verdict:** keep D4 (256-D int8 + 256-D sign bits, 288 B/item). 256-D int8 holds 99.3% of 768-D fp32 recall@20 (target 97%), 128-D (95.6%) and 1-bit alone (92.0%) do not meet the target, and the 1-bit prefilter with K >= 200 loses at most 0.2 pt of recall@20 (K=500 matches the full scan). The "Search precision" setting (512-D int8) remains available as a fallback; it adds 0.6 pt R@20 and 2 pt R@1 for 2x storage.
+
+## 19 November control/residency corrections
+
+Admission accounts for in-flight upward reservations until commit/cancellation. Total
+residency allowance credits only min(declared current models, measured private resident
+ML-process pages), then adds signed free headroom and applies the existing tier/LMK caps.
+Do not credit swap or an estimated future allocation. A revoked bulk holder waits longer
+than the claimant's two-second retry, avoiding pin-reacquisition livelock. Queued admission
+checks revocation before native work begins; active native work remains non-cancellable.
+The process retains a shared LiteRT Environment across model evictions to preserve GPU
+plugin registration. Backend loss in either semantic role pauses the space and permits
+bounded isolated-process recovery; query validation uses the post-invoke plan.
+
+Pause/resume is an immediate optimistic command, followed by ordered acknowledged native
+state and error rollback. Coarse numeric progress is throttled independently of phase
+changes. Pause persists across ML-process restarts and includes fingerprinting; automatic
+startup scheduling preserves it. The People Resume action explicitly opens a foreground
+work window; background resume only clears pause and re-arms the scheduler. Neither path
+waits for a whole-library scan. See the ML feature doc and verification ledger for evidence.

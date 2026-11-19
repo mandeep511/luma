@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Debug
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
@@ -17,8 +18,8 @@ import app.luma.core.ml.scheduler.JobClass
 import app.luma.core.ml.scheduler.Lane
 import app.luma.core.ml.scheduler.LaneDispatchers
 import app.luma.core.ml.scheduler.MemoryReading
-import app.luma.core.ml.scheduler.MlTracer
 import app.luma.core.ml.scheduler.MlLog
+import app.luma.core.ml.scheduler.MlTracer
 import app.luma.core.ml.scheduler.SystemSignal
 import java.io.File
 import java.io.RandomAccessFile
@@ -249,9 +250,10 @@ class SystemMonitor(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         sampleSafely("thermal listener registration") {
-            val listenerExecutor = java.util.concurrent.Executor { command ->
-                scope.launch { command.run() }
-            }
+            val listenerExecutor =
+                java.util.concurrent.Executor { command ->
+                    scope.launch { command.run() }
+                }
             power?.addThermalStatusListener(listenerExecutor, thermalListener)
             thermalListenerRegistered = power != null
         }
@@ -317,9 +319,11 @@ class SystemMonitor(
         // indistinguishable from a real one unless the samples are visible.
         val now = System.currentTimeMillis()
         val bucket = (headroom * 100).toInt()
-        if (status != lastThermalStatus ||
-            bucket != lastThermalBucket ||
-            now - lastThermalAt >= 30_000) {
+        if (
+            status != lastThermalStatus ||
+                bucket != lastThermalBucket ||
+                now - lastThermalAt >= 30_000
+        ) {
             lastThermalStatus = status
             lastThermalBucket = bucket
             lastThermalAt = now
@@ -344,6 +348,9 @@ class SystemMonitor(
         val am = activity ?: return
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
-        onMemory(MemoryReading(info.totalMem, info.availMem, info.threshold, lmkPenalty))
+        val process = Debug.MemoryInfo()
+        Debug.getMemoryInfo(process)
+        val resident = (process.totalPrivateDirty.toLong() + process.totalPrivateClean) * 1024L
+        onMemory(MemoryReading(info.totalMem, info.availMem, info.threshold, lmkPenalty, resident))
     }
 }

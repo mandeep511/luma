@@ -309,4 +309,5 @@
     <string name="folders_trash_capability_default">Recoverable where the storage supports it.</string>
     <string name="folders_trash_capability_has">%1$s: recoverable from Trash.</string>
     <string name="folders_trash_capability_none">%1$s: no Trash. Deleting here is permanent.</string>
+    <string name="folders_indexing_control_failed">Couldn\'t resume indexing. Try again.</string>
 </resources>

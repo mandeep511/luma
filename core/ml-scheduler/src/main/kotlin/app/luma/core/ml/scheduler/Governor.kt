@@ -330,15 +330,31 @@ public class Governor(
             GovernorMode.ScreenOff -> config.backgroundBatchNanos
         }
 
+    private val thermalReadyAt = LongArray(Lane.entries.size)
+
+    private fun bulkHeatBlocked(): Boolean = thermalSevere || thermalHeadroom >= 1f
+
+    private fun forecastFraction(): Float {
+        val forecast = thermalHeadroom
+        return if (forecast.isFinite()) (1f - (forecast - 0.5f) / 0.5f).coerceIn(0.1f, 1f) else 1f
+    }
+
+    private fun thermalPacing(lane: Lane, now: Long): Boolean =
+        thermalHeadroom > 0.85f &&
+            lane != Lane.Net &&
+            lane != Lane.Decode &&
+            now < thermalReadyAt[lane.ordinal]
+
     /** Foreground bulk duty cycle d (section 4.2). */
     public fun dutyCycle(): Float {
-        if (powerSave) return 0f
+        if (powerSave || thermalSevere) return 0f
+        if (bulkWindowOpenNow() && (finishingNow || !visible))
+            return if (bulkHeatBlocked()) 0f else forecastFraction()
         val headroom = thermalHeadroom
         // An unavailable optional forecast is not a measured zero. Report NaN above and use
         // live system status for admission; keep the normal duty budget finite here.
         val thermal =
-            if (headroom.isFinite()) (1f - (headroom - 0.5f) / 0.35f).coerceIn(0f, 1f)
-            else 1f
+            if (headroom.isFinite()) (1f - (headroom - 0.5f) / 0.35f).coerceIn(0f, 1f) else 1f
         return thermal * if (charging) 1f else 0.5f
     }
 
@@ -355,7 +371,7 @@ public class Governor(
                 charging,
                 batteryPercent,
                 powerSave,
-                thermalSevere || thermalHeadroom > 0.85f,
+                bulkHeatBlocked(),
                 firstIndexDone,
                 policy,
             )
@@ -377,8 +393,8 @@ public class Governor(
     public fun bulkWindowOpenNow(): Boolean = windows.any { it > 0 }
 
     /**
-     * Model loading is infrastructure, not a user-visible quantum: admit it whenever a bulk window
-     * is open (or the app is hidden), independent of the 30 ms interactive cap. Otherwise a load
+     * Model loading is infrastructure, not a user-visible quantum: bulk loads require an open work
+     * window and thermal clearance, independent of the 30 ms interactive cap. Otherwise a load
      * request submitted just before a window opens can sit forever and starve the queue.
      *
      * A load that a user-visible request needs is also infrastructure *outside* a window. Search on
@@ -407,7 +423,12 @@ public class Governor(
                 !finishingNow &&
                 isLaneBanned(lane, clock.nanos()) -> "laneBanned(${lane.trackName})"
             thermalSevere -> "thermalSevere"
-            bulkWindowOpenNow() || !visible -> null
+            cls != JobClass.C0 &&
+                (thermalHeadroom >= 1f || (thermalHeadroom > 0.85f && cls != JobClass.C3)) ->
+                "thermalForecast"
+            cls == JobClass.C3 && thermalPacing(lane, clock.nanos()) -> "thermalPacing"
+            bulkWindowOpenNow() -> null
+            !visible && cls.ordinal < JobClass.C3.ordinal -> null
             hinted || cls.ordinal <= JobClass.C1.ordinal -> null
             else -> "noBulkWindow(cls=${cls.name})"
         }
@@ -448,12 +469,11 @@ public class Governor(
             }
             return true
         }
-        if (lane != Lane.Net &&
-            lane != Lane.Decode &&
-            !finishingNow &&
-            isLaneBanned(lane, now)) return false
+        if (lane != Lane.Net && lane != Lane.Decode && !finishingNow && isLaneBanned(lane, now))
+            return false
         // Thermal emergency or headroom > 0.85: only C0 runs (sections 4.2, 9).
-        if (hot) return false
+        if (hot && cls != JobClass.C3) return false
+        if (cls == JobClass.C3 && thermalPacing(lane, now)) return false
         // Background/ScreenOff bulk has no frame to protect: a cold first invoke can legitimately
         // exceed the 250 ms/1 s interactive cap. Use the same generous bulk cap as Finish now so a
         // single slow sample cannot veto all later work.
@@ -488,7 +508,7 @@ public class Governor(
                         charging,
                         batteryPercent,
                         powerSave,
-                        hot,
+                        bulkHeatBlocked(),
                         firstIndexDone,
                         policy,
                     )
@@ -529,6 +549,9 @@ public class Governor(
     /** Earliest time an admission decision can change without a new event (timer wake-up). */
     public fun nextWakeAt(now: Long): Long {
         var t = Long.MAX_VALUE
+        if (thermalHeadroom > 0.85f) {
+            for (ready in thermalReadyAt) if (ready > now) t = minOf(t, ready)
+        }
         val forecastExpiresAt = lastThermalHeadroomAt + THERMAL_FORECAST_TTL_NANOS
         if (lastThermalHeadroom.isFinite() && forecastExpiresAt > now)
             t = minOf(t, forecastExpiresAt)
@@ -563,6 +586,16 @@ public class Governor(
         runningClass[i] = null
         runningStream[i] = null
         val dur = end - start
+        if (
+            cls == JobClass.C3 &&
+                thermalHeadroom > 0.85f &&
+                !bulkHeatBlocked() &&
+                lane != Lane.Net &&
+                lane != Lane.Decode
+        ) {
+            val rest = (dur.coerceAtLeast(0) * (1.0 / forecastFraction() - 1.0)).toLong()
+            thermalReadyAt[i] = end + rest.coerceAtMost(60 * SEC)
+        }
         if (cls == JobClass.C3 || cls == JobClass.C4) dutyUsed[i] += dur
         rollSpec(end)
         val b = (specBucketIndex % specBuckets).toInt()

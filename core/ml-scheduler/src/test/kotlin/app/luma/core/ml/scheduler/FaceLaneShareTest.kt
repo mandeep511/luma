@@ -160,6 +160,43 @@ class FaceLaneShareTest {
      * where measured; ArcFace's 250 ms/item is an estimate until the phone returns.
      */
     @Test
+    fun aPinnedHandoverDoesNotBurnTheParkBudget() = runTest {
+        val h = newHarness(this)
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.residency.commitUp(FakeModels.Text, ResidencyLevel.Prepared)
+        val held = h.residency.pin(FakeModels.Text)
+        try {
+            seedRows(h, AnalysisDag.EMBED_IMAGE, 1..20_000)
+            seedRows(h, AnalysisDag.EMBED_FACES, 20_001..23_000)
+            h.runtime.openBulkWindow(BulkContext.Worker)
+            advanceTimeBy(300_000)
+            runCurrent()
+            val counts =
+                synchronized(lines) {
+                    lines
+                        .filter { it.startsWith("load parked model=${FakeModels.FaceEmbed.value}") }
+                        .mapNotNull {
+                            Regex("deferrals=(\\d+)").find(it)?.groupValues?.get(1)?.toInt()
+                        }
+                }
+            assertTrue(
+                "the regression must exercise blocked acquisitions",
+                countLines("drain yields lane") > 0,
+            )
+            assertTrue(
+                "a transient handover accumulated unbounded deferrals: $counts",
+                counts.all { it <= 8 },
+            )
+        } finally {
+            held.close()
+        }
+        advanceTimeBy(90_000)
+        runCurrent()
+        assertTrue("faces resume after the holder releases its pin", faceItems(h) > 0)
+    }
+
+    @Test
     fun facesTakeTheMajorityWhileDeepAndTheDrainKeepsItsStatedShare() = runTest {
         val h = newHarness(this)
         h.power(charging = true)
@@ -208,7 +245,7 @@ class FaceLaneShareTest {
         // 2. The embedder lived at majority scale — impossible under 45 s starvation slices.
         assertTrue("face.embed committed nothing", faces > 0)
         assertTrue(
-            "face commits stayed at starvation scale (items=$faces)",
+            "face commits stayed at starvation scale (items=$faces) ${h.residency.diagnostic()} batches=${h.bulk[2].batches.size} state=${h.runtime.state.value}",
             faces > 3_000,
         )
         assertTrue("no majority slices fired (yields=$yields)", majorityLines > 0)
@@ -349,20 +386,20 @@ class FaceLaneShareTest {
         // Warm the drain first so the test isolates the gate from startup load ordering.
         seedRows(h, AnalysisDag.EMBED_FACES, 2_001..2_500)
 
-        // The unchanged thermal gate (forecast > 0.85): neither lane gets lane time. The
+        // The measured SEVERE thermal gate: neither lane gets lane time. The
         // forecast expires after 15 s, so re-sample it like the device's ~1 Hz monitor does,
         // and let the batch that was already in flight finish first (an invoke is never
         // interrupted — that is the contract the gate keeps).
-        h.runtime.onSystem(SystemSignal.Thermal(headroom = 0.9f, severe = false))
+        h.runtime.onSystem(SystemSignal.Thermal(headroom = 0.9f, severe = true))
         repeat(2) {
-            h.runtime.onSystem(SystemSignal.Thermal(headroom = 0.9f, severe = false))
+            h.runtime.onSystem(SystemSignal.Thermal(headroom = 0.9f, severe = true))
             advanceTimeBy(10_000)
             runCurrent()
         }
         val gated = drainItems(h)
         val facesGated = faceItems(h)
         repeat(10) {
-            h.runtime.onSystem(SystemSignal.Thermal(headroom = 0.9f, severe = false))
+            h.runtime.onSystem(SystemSignal.Thermal(headroom = 0.9f, severe = true))
             advanceTimeBy(10_000)
             runCurrent()
         }

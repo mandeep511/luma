@@ -13,7 +13,14 @@ internal class OcrAccelerationPolicy(
     private val qualifications: EmbeddingQualificationStore,
     private val log: (String) -> Unit = { android.util.Log.i("LumaBackend", it) },
 ) {
+    private val rejected = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun rejectGpu(model: File) {
+        rejected += embeddingModelIdentity(model)
+    }
+
     fun gpuFor(model: File): Boolean {
+        if (embeddingModelIdentity(model) in rejected) return false
         val request = requested()
         val gpu =
             when (request) {
@@ -42,9 +49,7 @@ internal data class OcrParity(
     val argmaxEqual: Boolean? = null,
 ) {
     fun passes(text: Boolean): Boolean =
-        cosine >= 0.999 &&
-            maxAbs <= 0.02f &&
-            (!text || argmaxEqual == true)
+        cosine >= 0.999 && maxAbs <= 0.02f && (!text || argmaxEqual == true)
 }
 
 internal fun ocrTensorParity(

@@ -12,7 +12,6 @@ import app.luma.core.data.ml.MlResultsBridge
 import app.luma.core.data.ml.RuntimeSnapshot
 import app.luma.core.data.ml.SpaceProgress
 import app.luma.core.data.people.PeopleConsent
-import app.luma.core.data.util.throttleLatest
 import app.luma.core.database.LumaDatabase
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.IndexPhase
@@ -98,7 +97,7 @@ class MlIndexingStatusSource(
                 build(counts.first, counts.second, runtime, consent, understandingEnabled, spaces)
             }
             .distinctUntilChanged()
-            .throttleLatest(250)
+            .indexingUpdates()
             .flowOn(io)
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), IndexingStatus.Idle)
 

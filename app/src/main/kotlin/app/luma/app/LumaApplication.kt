@@ -59,7 +59,7 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
         app.luma.app.ai.SearchSetupCoordinator(
             graph.settingsStore,
             app.luma.app.ai.WorkManagerSearchDownload(this),
-            { graph.indexingControl.resume() },
+            { graph.mlGateway.resumeBackgroundIndexing() },
             onboardingScope,
         )
     }

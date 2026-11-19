@@ -1129,6 +1129,7 @@ class YuNetFaceDetector(packs: ModelPackManager) :
         // Between the drain (2) and the other bulk lanes (0): a resident detector is not
         // evicted by an object/OCR climb while faces are queued (19 November 2026).
         priority = 1,
+        sharingGroup = "people",
     ),
     FaceDetector {
     override val inputSize: Int = 640
@@ -1177,6 +1178,7 @@ class ArcFaceEmbedder(packs: ModelPackManager) :
         // majority slice belongs to this lane before any object/OCR lane (owner, 19 November
         // 2026: people over the embeddings, and over their competitors too).
         priority = 1,
+        sharingGroup = "people",
     ),
     FaceEmbedder {
     override val dims: Int = 512
@@ -1444,6 +1446,7 @@ class PpOcrDetectorSlot(
     packs: ModelPackManager,
     private val gpu: (File) -> Boolean = { false },
     private val qualifications: EmbeddingQualificationStore = EmbeddingQualificationStore.None,
+    private val onGpuRejected: (File) -> Unit = {},
 ) :
     FileSlot(
         SlotIds.OcrDet,
@@ -1477,6 +1480,7 @@ class PpOcrDetectorSlot(
                     attempt.exceptionOrNull(),
                 )
                 qualifications.recordFailure(file(), ResolvedBackend.Gpu, vision = false)
+                onGpuRejected(file())
                 gpuActive = false
             } else {
                 runner = gpuRunner
@@ -1539,6 +1543,7 @@ class PpOcrDetectorSlot(
             return output
         }
         qualifications.recordFailure(file(), ResolvedBackend.Gpu, vision = false)
+        onGpuRejected(file())
         runCatching { primary.close() }
         runner = cpu
         reference = null
@@ -1563,6 +1568,7 @@ class PpOcrRecognizerSlot(
     packs: ModelPackManager,
     private val gpu: (File) -> Boolean = { false },
     private val qualifications: EmbeddingQualificationStore = EmbeddingQualificationStore.None,
+    private val onGpuRejected: (File) -> Unit = {},
 ) :
     FileSlot(
         SlotIds.OcrRec,
@@ -1608,6 +1614,7 @@ class PpOcrRecognizerSlot(
                     attempt.exceptionOrNull(),
                 )
                 qualifications.recordFailure(file(0), ResolvedBackend.Gpu, vision = false)
+                onGpuRejected(file(0))
                 gpuActive = false
             } else {
                 runner = gpuRunner
@@ -1679,6 +1686,7 @@ class PpOcrRecognizerSlot(
             return OcrRecognition(out, steps, REC_CLASSES)
         }
         qualifications.recordFailure(file(0), ResolvedBackend.Gpu, vision = false)
+        onGpuRejected(file(0))
         runCatching { primary.close() }
         runner = cpu
         reference = null

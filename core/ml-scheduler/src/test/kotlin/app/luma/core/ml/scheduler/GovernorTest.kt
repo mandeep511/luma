@@ -13,6 +13,41 @@ import org.junit.Test
 
 class GovernorTest {
     @Test
+    fun moderateForecastPacesBulkAndSevereStillStopsIt() {
+        charging()
+        g.onUi(UiSignal.AppVisible(false))
+        g.openWindow(BulkContext.Worker)
+        g.onSystem(SystemSignal.Thermal(0.9f, severe = false))
+        assertNull(g.bulkWaitReason(now))
+        assertTrue(g.admits(JobClass.C3, Lane.CpuBig, 100 * MS, 0, now))
+        g.onQuantumStart(Lane.CpuBig, JobClass.C3, StreamId("faces"), now)
+        g.onQuantumEnd(Lane.CpuBig, JobClass.C3, StreamId("faces"), now, now + 100 * MS)
+        now += 100 * MS
+        assertFalse(g.admits(JobClass.C3, Lane.CpuBig, 100 * MS, 0, now))
+        assertFalse(g.admitsLoad(Lane.CpuBig, JobClass.C3))
+        assertTrue(g.nextWakeAt(now) > now)
+        now += 600 * MS
+        assertTrue(g.admits(JobClass.C3, Lane.CpuBig, 100 * MS, 0, now))
+        g.onSystem(SystemSignal.Thermal(0.9f, severe = true))
+        assertEquals(WaitReason.Thermal, g.bulkWaitReason(now))
+        assertFalse(g.admits(JobClass.C3, Lane.CpuBig, MS, 0, now))
+        assertFalse(g.admitsLoad(Lane.CpuBig, JobClass.C3))
+    }
+
+    @Test
+    fun backgroundLoadsDoNotWarmModelsDuringAClosedOrHotWindow() {
+        charging()
+        g.onUi(UiSignal.AppVisible(false))
+        assertFalse(g.admitsLoad(Lane.CpuBig, JobClass.C3))
+        g.openWindow(BulkContext.Worker)
+        g.onSystem(SystemSignal.Thermal(1.1f, severe = false))
+        assertFalse(g.admitsLoad(Lane.CpuBig, JobClass.C3))
+        assertTrue(g.admitsLoad(Lane.CpuBig, JobClass.C0))
+        g.onSystem(SystemSignal.Thermal(0.7f, severe = false))
+        assertTrue(g.admitsLoad(Lane.CpuBig, JobClass.C3))
+    }
+
+    @Test
     fun consentBlocksBulkEvenWhenChargingWithFinishNowWindow() {
         charging()
         g.openWindow(BulkContext.FinishNow)
@@ -69,7 +104,10 @@ class GovernorTest {
         g.onUi(UiSignal.AppVisible(false))
         assertFalse(g.admits(JobClass.C3, Lane.Gpu, 100 * MS, 0, now))
         g.openWindow(BulkContext.Worker)
-        assertTrue("background bulk may exceed the interactive cap", g.admits(JobClass.C3, Lane.Gpu, 200 * MS, 0, now))
+        assertTrue(
+            "background bulk may exceed the interactive cap",
+            g.admits(JobClass.C3, Lane.Gpu, 200 * MS, 0, now),
+        )
         assertTrue(
             "background bulk has its own generous cap",
             g.admits(JobClass.C3, Lane.Gpu, 300 * MS, 0, now),
@@ -171,9 +209,12 @@ class GovernorTest {
         // A frame penalty must still end on its own instead of blocking every load for the session.
         now += 11 * SEC
         assertFalse(g.isLaneBanned(Lane.CpuBig))
-        assertEquals(null, g.loadRefusal(Lane.CpuBig, JobClass.C3, hinted = false)?.takeIf {
-            it.startsWith("laneBanned")
-        })
+        assertEquals(
+            null,
+            g.loadRefusal(Lane.CpuBig, JobClass.C3, hinted = false)?.takeIf {
+                it.startsWith("laneBanned")
+            },
+        )
     }
 
     @Test

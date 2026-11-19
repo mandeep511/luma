@@ -79,6 +79,8 @@ open class CoreMlGateway(
      * engine init has been measured at ~1.7 s on CPU after a focus warm, but a cold GPU path can
      * take much longer, and cancelling the load halfway is exactly the "never embeds" failure.
      */
+    private val indexingCommands = OptimisticIndexingCommands(scope)
+
     private val searchWarmLock = Any()
     private var searchWarm: HintLease? = null
     private var searchWarmUntilNanos = 0L
@@ -909,7 +911,9 @@ open class CoreMlGateway(
             .map { state ->
                 RuntimeSnapshot(
                     phase =
-                        if (state.finishingNow) app.luma.core.model.IndexingPhase.FinishingNow
+                        if (state.bulkPhase == app.luma.core.ml.api.BulkPhase.Paused)
+                            app.luma.core.model.IndexingPhase.Paused
+                        else if (state.finishingNow) app.luma.core.model.IndexingPhase.FinishingNow
                         else
                             when (state.bulkPhase) {
                                 app.luma.core.ml.api.BulkPhase.Idle ->
@@ -929,6 +933,23 @@ open class CoreMlGateway(
                     onlyWhileCharging = state.onlyWhileCharging,
                     firstIndexDone = state.firstIndexDone,
                 )
+            }
+            .combine(indexingCommands.paused) { observed, desired ->
+                when (desired) {
+                    true ->
+                        observed.copy(
+                            phase = app.luma.core.model.IndexingPhase.Paused,
+                            waitingFor = null,
+                        )
+                    false ->
+                        if (observed.phase == app.luma.core.model.IndexingPhase.Paused)
+                            observed.copy(
+                                phase = app.luma.core.model.IndexingPhase.Running,
+                                waitingFor = null,
+                            )
+                        else observed
+                    null -> observed
+                }
             }
             .distinctUntilChanged()
 
@@ -995,34 +1016,43 @@ open class CoreMlGateway(
         )
     }
 
-    override suspend fun finishNow(): Boolean {
-        // Authoritative read: the cached observe value can still be the pre-load default while the
-        // Settings screen is opening, which would silently refuse a user-requested finish-now.
-        val enabled = settings.read(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled)
-        if (!enabled) return false
-        app.luma.core.ml.service.FinishNowService.start(context)
-        return true
-    }
+    override suspend fun finishNow(): Boolean =
+        indexingCommands.request(false) {
+            if (!settings.read(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled))
+                return@request false
+            val wasPaused =
+                indexingCommands.acknowledged == true ||
+                    ml.state.value.bulkPhase == app.luma.core.ml.api.BulkPhase.Paused
+            control.setBulkPaused(false)
+            try {
+                app.luma.core.ml.service.FinishNowService.start(context)
+            } catch (failure: Exception) {
+                control.setBulkPaused(wasPaused)
+                throw failure
+            }
+            true
+        }
 
-    override suspend fun pause(): Boolean {
-        control.setBulkPaused(true)
-        return true
-    }
+    override suspend fun pause(): Boolean =
+        indexingCommands.request(true) {
+            control.setBulkPaused(true)
+            true
+        }
 
-    override suspend fun resume(): Boolean {
-        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
-            return false
-        enqueueLibraryIndex()
-        val policy = currentPolicy()
-        control.setIndexPolicy(policy)
-        control.setBulkPaused(false)
-        app.luma.core.ml.work.IndexScheduler.schedule(
-            context,
-            ml.state.value.firstIndexDone,
-            policy,
-        )
-        return true
-    }
+    override suspend fun resume(): Boolean =
+        indexingCommands.request(false) {
+            if (!settings.read(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled))
+                return@request false
+            val policy = currentPolicy()
+            control.setBulkPaused(false)
+            // Existing durable work resumes first. Never walk the entire library before unpausing.
+            app.luma.core.ml.work.IndexScheduler.schedule(
+                context,
+                ml.state.value.firstIndexDone,
+                policy,
+            )
+            true
+        }
 
     private companion object {
         const val DIMS = 256

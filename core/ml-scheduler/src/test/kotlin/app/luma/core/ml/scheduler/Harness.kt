@@ -78,6 +78,11 @@ internal class Harness(
         if (bulkNodes.any { it.first == AnalysisDag.EMBED_FACES }) {
             residency.register(FakeModels.descriptor(FakeModels.FaceEmbed, 20, Lane.CpuLittle))
         }
+        // The OCR node declares ModelId("ocr.latin") in the DAG; without a registered descriptor
+        // buildDagState() filters the node and the fake executor never runs.
+        if (bulkNodes.any { it.first == AnalysisDag.OCR_LATIN }) {
+            residency.register(FakeModels.descriptor(ModelId("ocr.latin"), 20, Lane.CpuLittle))
+        }
         runtime =
             MlRuntime(
                 scope = scope ?: test.backgroundScope,

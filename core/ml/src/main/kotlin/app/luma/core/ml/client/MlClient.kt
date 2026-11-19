@@ -475,8 +475,20 @@ class MlClient(
     }
 
     override suspend fun setBulkPaused(paused: Boolean) {
+        val previous = this.paused
         this.paused = paused
-        call(Unit) { it.setBulkPaused(paused) }
+        val acknowledged =
+            call(false) {
+                it.setBulkPaused(paused)
+                true
+            }
+        if (!acknowledged) {
+            this.paused = previous
+            throw IllegalStateException("Indexing runtime unavailable")
+        }
+        // The server persists acknowledged intent. Replay only an unacknowledged command;
+        // an old client value must not undo a newer notification pause after reconnect.
+        if (this.paused == paused) this.paused = null
     }
 
     override suspend fun setIndexPolicy(policy: IndexPolicy) {

@@ -105,6 +105,10 @@ public sealed interface BulkOutcome {
 public interface BulkNodeExecutor {
     public val node: String
 
+    /** Maximum atomic claim; nodes with expensive per-photo work can publish each photo. */
+    public val maxBatch: Int
+        get() = Int.MAX_VALUE
+
     /** Predicted p95 for a batch of [batch] on the node's lane (for batch sizing). */
     public fun predictedNanos(batch: Int): Long
 
@@ -119,11 +123,16 @@ public interface Fingerprinter {
 /** Tiny persisted runtime flags. */
 public interface RuntimePrefs {
     public var firstIndexDone: Boolean
+    public var bulkPaused: Boolean
+        get() = false
+        set(value) {}
+
     public var indexPolicy: app.luma.core.ml.api.IndexPolicy
 
     public class InMemory(
         override var firstIndexDone: Boolean = false,
         override var indexPolicy: app.luma.core.ml.api.IndexPolicy =
             app.luma.core.ml.api.IndexPolicy(),
+        override var bulkPaused: Boolean = false,
     ) : RuntimePrefs
 }

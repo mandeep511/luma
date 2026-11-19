@@ -647,3 +647,22 @@ The clean stored-vector regrouping described at the top is implemented. Producer
 provenance, fresh inference qualification, broader refinement and labelled evaluation
 remain pending. Current model replacement is a separate decision after
 preprocessing and grouping have been measured on compatible evidence.
+
+### Bootstrap scheduling
+
+Face detection and face embedding declare the same `people` sharing group. Majority-slice
+eligibility accounts for the upstream detector backlog even before 2,000 crop rows exist.
+Only a stage with pending work can use group demand. Residency pressure and thermal/window
+gates still apply; see the ML feature doc for budget accounting and handover retry semantics.
+
+### Pause and Resume
+
+People shares the master indexing pause across semantic, object/OCR and face queues.
+The control changes immediately with optimistic state; no spinner/disabled state is used.
+Failure restores the observed state and shows a toast. Rapid inverse taps are ordered and
+older replies cannot revert the newer intent. Resume explicitly restarts a foreground
+work window instead of waiting for a whole-library scan or a charging-job successor.
+Persisted Pause survives ML-process recovery; automatic pack-health scheduling preserves it.
+Fingerprinting sleeps while paused and yields after checkpoints, avoiding the tight-loop
+bug that previously starved the Resume command itself. Severe heat still pauses work;
+moderate predictive pressure paces it (see the ML contract).

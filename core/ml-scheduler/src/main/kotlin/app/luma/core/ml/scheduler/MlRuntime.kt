@@ -186,6 +186,8 @@ public class MlRuntime(
         // Android host calls start on IO after recovery, so reading persisted policy never
         // waits for SharedPreferences disk loading on the service/main thread.
         policy = prefs.indexPolicy
+        bulkPausedFlag = prefs.bulkPaused
+        governor.bulkPaused = bulkPausedFlag
         governor.setPolicy(policy)
         conductor.start()
         governor.onSystem(SystemSignal.FirstIndexDone(prefs.firstIndexDone))
@@ -454,8 +456,21 @@ public class MlRuntime(
         dirty.value++
     }
 
+    private var lastMemoryBucket = Long.MIN_VALUE
+
     public fun updateMemory(reading: MemoryReading) {
-        residency.updateBudget(MemoryBudget.compute(reading))
+        val used = residency.usedBytes()
+        val budget = MemoryBudget.compute(reading, residentModelBytes = used)
+        residency.updateBudget(budget)
+        val bucket = budget / (32 * MIB)
+        if (bucket != lastMemoryBucket) {
+            lastMemoryBucket = bucket
+            MlLog.info(
+                "memory budgetMb=${budget / MIB} declaredMb=${used / MIB} " +
+                    "residentPrivateMb=${reading.processResidentBytes / MIB} " +
+                    "availableMb=${reading.availMem / MIB} thresholdMb=${reading.threshold / MIB}"
+            )
+        }
     }
 
     override suspend fun forget(assets: List<AssetId>) {
@@ -471,7 +486,10 @@ public class MlRuntime(
     }
 
     override suspend fun setBulkPaused(paused: Boolean) {
-        bulkPausedFlag = paused
+        withContext(control) {
+            prefs.bulkPaused = paused
+            bulkPausedFlag = paused
+        }
         onConductor { governor.bulkPaused = paused }
         dirty.value++
         // A pause must reach the running batches, not just future admissions: the loop keeps
@@ -482,7 +500,6 @@ public class MlRuntime(
         // finishes (it is non-cancellable), every claimed row is released back to Queued, and
         // no attempt is burned.
         for ((node, job) in bulkJobs) if (paused || !consentAllows(node)) job.cancel()
-        rearmSkippedWork()
         wake.value++
         dirty.value++
     }
@@ -769,11 +786,18 @@ public class MlRuntime(
                     }
             val lane =
                 try {
-                    if (admissionTimeoutMillis == null) req.grant.await()
-                    else
-                        withTimeout(admissionTimeoutMillis) {
-                            req.grant.await()
+                    if (admissionTimeoutMillis != null) {
+                        withTimeout(admissionTimeoutMillis) { req.grant.await() }
+                    } else if (job.baseClass.ordinal >= JobClass.C3.ordinal) {
+                        // A queued quantum has not entered native work yet. Re-check retained
+                        // leases while thermal/window admission is paused so C0 can reclaim them.
+                        var granted: Lane? = null
+                        while (granted == null) {
+                            granted = withTimeoutOrNull(200) { req.grant.await() }
+                            if (granted == null) checkpointRevokedLeases()
                         }
+                        granted
+                    } else req.grant.await()
                 } catch (e: TimeoutCancellationException) {
                     conductor.post(ConductorEvent.Release(req, 0, abandoned = true))
                     throw LoadAdmissionDeferred()
@@ -807,7 +831,8 @@ public class MlRuntime(
         private fun checkpointRevokedLeases() {
             if (job.baseClass.ordinal >= JobClass.C3.ordinal) {
                 synchronized(leases) {
-                    if (leases.any { it.revokeRequested }) throw CheckpointRequested()
+                    if (leases.any { it.revokeRequested })
+                        throw CheckpointRequested(BULK_LOAD_RETRY_MILLIS + 50)
                 }
             }
         }
@@ -846,6 +871,8 @@ public class MlRuntime(
                 // interactive encode behind a bulk climb waiting for a higher level (Hot warm-up)
                 // that the current memory budget may never allow.
                 while (residency.levelOf(model).ordinal < target.ordinal) {
+                    if (bulkClimb && lease.revokeRequested)
+                        throw CheckpointRequested(BULK_LOAD_RETRY_MILLIS + 50)
                     checkpointRevokedLeases()
                     try {
                         loadLocks
@@ -884,20 +911,25 @@ public class MlRuntime(
                                                     "class=${job.effectiveClass} " +
                                                     "hinted=${job.hinted}"
                                             )
-                                            quantumWithin(
-                                                QuantumSpec.single(
-                                                    QuantumKind.Load,
-                                                    desc.lane,
-                                                    cost,
-                                                    "load",
-                                                    costKey = "${model.value}@load@${cur.name}",
-                                                    model = model,
-                                                ),
-                                                admissionTimeoutMillis =
-                                                    if (bulkClimb) BULK_LOAD_ADMISSION_MILLIS
-                                                    else null,
-                                            ) {
-                                                residencyHost(model, cur)
+                                            try {
+                                                quantumWithin(
+                                                    QuantumSpec.single(
+                                                        QuantumKind.Load,
+                                                        desc.lane,
+                                                        cost,
+                                                        "load",
+                                                        costKey = "${model.value}@load@${cur.name}",
+                                                        model = model,
+                                                    ),
+                                                    admissionTimeoutMillis =
+                                                        if (bulkClimb) BULK_LOAD_ADMISSION_MILLIS
+                                                        else null,
+                                                ) {
+                                                    residencyHost(model, cur)
+                                                }
+                                            } catch (failure: Throwable) {
+                                                residency.cancelReservation(model, next)
+                                                throw failure
                                             }
                                             residency.commitUp(model, next)
                                             MlLog.info(
@@ -936,7 +968,8 @@ public class MlRuntime(
                                                         "${reservation.neededBytes / MIB} " +
                                                         "budgetMb=" +
                                                         "${reservation.budgetBytes / MIB} " +
-                                                        "target=${target.name} " +
+                                                        "target=${target.name} usedMb=${residency.usedBytes() / MIB} " +
+                                                        "reservedMb=${residency.pendingBytes() / MIB} " +
                                                         "reason=${reservation.reason} -> waiting"
                                                 )
                                             }
@@ -949,14 +982,13 @@ public class MlRuntime(
                                             // moment it expires.
                                             val transient =
                                                 reservation.reason.startsWith("pinned(") ||
-                                                    reservation.reason.startsWith("lane-shared(")
-                                            if (!transient) {
-                                                deferrals++
-                                            }
+                                                    reservation.reason.startsWith("lane-shared(") ||
+                                                    reservation.reason.startsWith("drain-priority(")
+
                                             // Wait outside the lock: another job may need only a
                                             // lower level of the same model, and must not queue
                                             // behind this one's climb.
-                                            throw LoadReservationDeferred(transient)
+                                            throw LoadReservationDeferred(counted = !transient)
                                         }
                                     }
                                 }
@@ -986,13 +1018,13 @@ public class MlRuntime(
                         )
                         lease.close()
                         delay(BULK_LOAD_RETRY_MILLIS)
-                        lease = residency.pin(model)
                         // The window closed between the backoff and the grant: drop the lock and
                         // park again, so an interactive load of the same model can overtake.
                         awaitLoadAdmissible(model, desc.lane)
                         // A lane slice may have been granted while this climb slept; never
                         // re-enter the reservation war against the slice's holder.
                         awaitLaneShareClear(model)
+                        lease = residency.pin(model)
                     } catch (deferred: LoadReservationDeferred) {
                         if (bulkClimb && deferred.counted && ++deferrals >= BULK_LOAD_DEFER_LIMIT) {
                             MlLog.info(
@@ -1122,7 +1154,9 @@ public class MlRuntime(
                 val batch = onConductor {
                     val now = clock.nanos()
                     val cap = governor.bulkBatchCapNanos(lane, governor.mode(now), now)
-                    governor.bulkBatch(stream, cap) { exec.predictedNanos(it) }
+                    governor
+                        .bulkBatch(stream, cap) { exec.predictedNanos(it) }
+                        .coerceAtMost(exec.maxBatch.coerceAtLeast(1))
                 }
                 val now = wall.millis()
                 val claimStart = System.nanoTime()
@@ -1176,10 +1210,18 @@ public class MlRuntime(
                         }
                         if (currentCoroutineContext().isActive) continue
                         throw e
+                    } catch (t: OutOfMemoryError) {
+                        for (it in items) ledger.release(it.fp, node)
+                        MlLog.info("bulk resource wait node=$node reason=out-of-memory")
+                        delay(30_000)
+                        continue
                     } catch (t: Throwable) {
-                        items.map {
-                            BulkOutcome.Fail(it.fp, crashAttributed = false, message = t.message)
-                        }
+                        // An exception outside per-item isolation belongs to the executor/model,
+                        // not all photos in its claim. Preserve attempts and retry infrastructure.
+                        MlLog.error("bulk execution retry node=$node", t)
+                        for (it in items) ledger.release(it.fp, node)
+                        delay(30_000)
+                        continue
                     }
                 CpuStages.record("bulk.$node.run", System.nanoTime() - runStart)
                 if (!consentAllows(node) || bulkPausedFlag) {
@@ -1224,6 +1266,7 @@ public class MlRuntime(
         val byFp = items.associateBy { it.fp }
         val completions = ArrayList<Completion>(outcomes.size)
         val handled = HashSet<ContentFp>()
+        val failures = HashMap<String, Int>()
         for (o in outcomes) {
             val item = byFp[o.fp] ?: continue
             handled += o.fp
@@ -1232,9 +1275,17 @@ public class MlRuntime(
                     completions +=
                         Completion(o.fp, node, item.nodeKey, o.output.payloadRef, o.output.encode())
                 is BulkOutcome.Skip -> ledger.skip(o.fp, node, item.nodeKey, o.reason)
-                is BulkOutcome.Fail -> ledger.fail(o.fp, node, o.crashAttributed)
+                is BulkOutcome.Fail -> {
+                    val code =
+                        o.message?.takeIf {
+                            it.length <= 64 && it.all { c -> c.isLetterOrDigit() || c in "_.-" }
+                        } ?: "unclassified"
+                    failures[code] = (failures[code] ?: 0) + 1
+                    ledger.fail(o.fp, node, o.crashAttributed)
+                }
             }
         }
+        if (failures.isNotEmpty()) MlLog.info("bulk failures node=$node reasons=$failures")
         if (completions.isNotEmpty()) {
             ledger.complete(completions)
             onBulkCommitted?.invoke(node, completions.size)
@@ -1266,7 +1317,7 @@ public class MlRuntime(
         val stream = StreamId("fingerprint")
         while (currentCoroutineContext().isActive) {
             val seen = wake.value
-            if (!consentAllows("fingerprint")) {
+            if (!consentAllows("fingerprint") || bulkPausedFlag) {
                 wake.first { it != seen }
                 continue
             }
@@ -1279,9 +1330,10 @@ public class MlRuntime(
             }
             val seeds = ArrayList<Seed>()
             for (b in batch) {
-                while (!consentAllows("fingerprint")) {
+                while (!consentAllows("fingerprint") || bulkPausedFlag) {
                     val observed = wake.value
-                    if (!consentAllows("fingerprint")) wake.first { it != observed }
+                    if (!consentAllows("fingerprint") || bulkPausedFlag)
+                        wake.first { it != observed }
                 }
                 val job =
                     newJob(
@@ -1326,15 +1378,17 @@ public class MlRuntime(
     ): ContentFp? {
         while (currentCoroutineContext().isActive) {
             val observed = wake.value
-            if (!consentAllows("fingerprint")) {
+            if (!consentAllows("fingerprint") || bulkPausedFlag) {
                 wake.first { it != observed }
                 continue
             }
             try {
                 return fpr.fingerprint(ScopeImpl(job), asset)
-            } catch (_: CheckpointRequested) {
+            } catch (checkpoint: CheckpointRequested) {
                 // Consent changed during a bounded read. Retry the same asset after re-consent;
-                // never misclassify that checkpoint as an unreadable file.
+                // never misclassify that checkpoint as an unreadable file. A pause waits at
+                // the loop predicate; other checkpoints still yield instead of spinning.
+                delay(checkpoint.backoffMillis)
             }
         }
         currentCoroutineContext().ensureActive()

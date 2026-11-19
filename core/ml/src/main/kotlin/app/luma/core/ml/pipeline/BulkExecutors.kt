@@ -55,7 +55,7 @@ internal inline fun outcome(item: ClaimedItem, block: () -> BulkOutcome): BulkOu
         throw e
     } catch (e: OutOfMemoryError) {
         FloatPool.clear()
-        BulkOutcome.Fail(item.fp, crashAttributed = false, message = "oom")
+        throw CheckpointRequested(30_000L)
     } catch (e: Exception) {
         BulkOutcome.Fail(item.fp, crashAttributed = false, message = e.javaClass.simpleName)
     }
@@ -488,6 +488,10 @@ class EmbedFacesExecutor(
     private val index: VectorIndex,
 ) : BulkNodeExecutor {
     override val node: String = AnalysisDag.EMBED_FACES
+
+    // Publish all faces of one photo atomically before admitting another photo. A 16-photo
+    // claim could lose its entire completed prefix when a thermal/lane-share checkpoint fired.
+    override val maxBatch: Int = 1
 
     override fun predictedNanos(batch: Int): Long = Priors.FACE_EMBED * 3 * batch
 

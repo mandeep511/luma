@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -70,6 +71,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -160,9 +162,16 @@ public class SourcesViewModel(
         viewModelScope.launch { storageSource.refresh() }
     }
 
+    private val indexingErrorEvents =
+        kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    public val indexingErrors = indexingErrorEvents.receiveAsFlow()
+
     /** Low priority: opening photos stays fast while understanding catches up. */
     public fun resumeIndexing() {
-        viewModelScope.launch { indexingControl.resume() }
+        viewModelScope.launch {
+            if (indexingControl.resume() is app.luma.core.common.Outcome.Failure)
+                indexingErrorEvents.send(Unit)
+        }
     }
 
     public fun finishActivity(id: Long) {
@@ -188,6 +197,16 @@ public fun SourcesScreen(
     }
     val sources by vm.sources.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    LaunchedEffect(vm, context) {
+        vm.indexingErrors.collect {
+            android.widget.Toast.makeText(
+                    context,
+                    R.string.folders_indexing_control_failed,
+                    android.widget.Toast.LENGTH_SHORT,
+                )
+                .show()
+        }
+    }
     val manageAccess =
         remember(context) {
             {

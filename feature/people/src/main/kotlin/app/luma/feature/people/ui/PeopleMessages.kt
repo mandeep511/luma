@@ -31,13 +31,23 @@ internal fun PeopleMessagesEffect(
     host: LumaSnackbarHostState,
     onClosed: ((PeopleMessage) -> Unit)? = null,
 ) {
-    val resources = LocalContext.current.resources
+    val context = LocalContext.current
+    val resources = context.resources
     val view = LocalView.current
     val haptics = LumaTheme.haptics
     val res = rememberUpdatedState(resources)
     val currentOnClosed = rememberUpdatedState(onClosed)
     LaunchedEffect(commands, host) {
         commands.messages.collect { message ->
+            if (message.kind == MessageKind.IndexingFailed) {
+                android.widget.Toast.makeText(
+                        context,
+                        message.text(res.value),
+                        android.widget.Toast.LENGTH_SHORT,
+                    )
+                    .show()
+                return@collect
+            }
             // Commits that change identity confirm with a haptic (motion.md haptics table).
             if (message.kind == MessageKind.Merged || message.kind == MessageKind.Moved) {
                 haptics.perform(view, LumaHapticEvent.Confirm)
@@ -118,6 +128,7 @@ internal fun PeopleMessage.text(r: Resources): String {
         MessageKind.MeCleared -> r.getString(R.string.people_msg_me_cleared)
         MessageKind.CoverReset -> r.getString(R.string.people_msg_cover_reset)
         MessageKind.UndoFailed -> r.getString(R.string.people_msg_undo_failed)
+        MessageKind.IndexingFailed -> r.getString(R.string.people_msg_indexing_failed)
         MessageKind.Failed -> r.getString(R.string.people_msg_failed)
         MessageKind.NeedsConsent -> r.getString(R.string.people_msg_needs_consent)
     }
