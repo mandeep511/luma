@@ -1,5 +1,16 @@
 # Indexing controls and People throughput — paused handoff, 19 November 2026
 
+> **Status update (19 Nov evening):** the steps below are executed. The fixture repair is in
+> `31685d5` (the fake `ocr.latin` model registered in Harness; the first-start assertion now
+> names any queue that did not start), all gates are green — **1,068 tests / 0 failures**
+> (scheduler 169 including the previously failing all-queue regression, ml 247, data 383,
+> people 52, folders 90, app 127) plus `assembleDebug` — and the whole implementation batch is
+> **committed as `31685d5`** with its feature/spec docs. A byte-identical rebuild of that
+> commit produces the `9a7c5882…` APK (`dist\app-debug-main-31685d5.apk`), still **not
+> installed**; the phone still runs the older `b78e2e01` build. Everything below is the
+> handing-off agent's evidence and remains accurate as history; the "intentionally
+> uncommitted" state is superseded. The device walk in its step 4 is the live next action.
+
 ## Owner instruction and continuation boundary
 
 The owner asked this agent to pause implementation, update documentation and hand off.

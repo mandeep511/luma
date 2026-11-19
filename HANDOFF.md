@@ -10,17 +10,21 @@ first. It is sufficient to resume without chat or ignored runtime artifacts.
 
 - Integration directory: `C:\Projects\android-stuff\gallery-app\app`, branch **main**.
   The desktop-provided embedding-open checkout is stale; do not edit there.
-- HEAD before this docs checkpoint: `5505d3f`. Always inspect current HEAD/status.
-- A substantial **uncommitted source batch belongs to the handing-off agent**: indexing control,
+- The paused implementation batch is **committed as `31685d5`**: indexing control,
   memory reservations, fair People handover, moderate-heat pacing, GPU lifecycle/fences/recovery,
-  OCR rejection and one-photo face publication. Preserve it. No pending merge/schema change.
-- Earlier full integration passed **1,066 tests, zero failures**. Final expanded scheduler
-  regression: **169 tests, one failure**; its Harness omits the OCR model. The follow-up repair
-  did not execute because the owner paused work. Exact next change is in the detailed handoff.
-- Installed normal Gallery debug APK SHA starts **b78e2e01**. Newest assembled **9a7c5882** is
-  **not installed**. Do not conflate source/build/install/device qualification.
+  OCR rejection and one-photo face publication, plus the repaired all-queue fixture (the fake
+  `ocr.latin` model its node declares). Gates: **1,068 tests, 0 failures** (scheduler 169, ml 247,
+  data 383, people 52, folders 90, app 127) and `assembleDebug`.
+- Installed normal Gallery debug APK SHA starts **b78e2e01** — it **predates `31685d5`** and
+  carries the owner's live Pause/Resume complaint. The verified APK **`9a7c5882…`**
+  (`dist\app-debug-main-31685d5.apk`, byte-identical rebuild of the committed source) is
+  **not installed**; install it when the owner authorizes device work.
 - People progressed beyond one face: WAL snapshot28 face records/17 completed face photos;
   later UI46 learned faces. This proves liveness, not grouping accuracy or sustained speed.
+  The owner's 19 Nov evening read: a mixed early group (a named face + an unprocessed person +
+  a false-positive candidate) and `Finding faces` stalled at 33 of 23,657 — consistent with the
+  durable Pause left set on the old build plus thermal gating. Judge grouping only after the
+  corpus completes and the owner's labelling session.
 - Actual final Pause/Resume device walk, native GPU lifetime/recovery, sustained fairness,
   labelled identity quality and cutout animation/options feel remain open.
 
@@ -30,11 +34,14 @@ first. It is sufficient to resume without chat or ignored runtime artifacts.
    [project state](docs/project-state.md), [open work](docs/development/open-work.md),
    [quality standard](docs/quality-standard.md), [workflow](docs/development/workflow.md)
    and [Windows setup](docs/development/windows.md). Follow applicable AGENTS/skills.
-2. Repair the all-queue test fixture, strengthen its second Resume assertion, run affected
-   tests and scoped formatting. **One Gradle invocation at a time.** Do not weaken the existing
-   numerical FaceLaneShare throughput assertions. Commit verified source plus its feature docs.
-3. Tell the owner the manual People/Sources/notification checks needed. No automated device
-   taps/probes/installs until authorization is renewed. No phone-global setting changes.
+   The fixture repair, full gates (1,068/0) and the source commit `31685d5` are **done**.
+2. With the owner's authorization, install `dist\app-debug-main-31685d5.apk` (SHA
+   `9a7c5882…`) and read only evidence that settles the open questions: queue movement on
+   Resume, litert GPU registration across eviction/reopen, `face.embed` provenance.
+   No autonomous taps/probes without renewed authorization. No phone-global setting changes.
+3. Give the owner the manual People/Sources/notification Pause → Resume walk (below) —
+   only he can confirm the instant state change, the toast-on-failure contract and the
+   notification consistency.
 4. Establish sustained face progress/GPU behavior before threshold tuning. Owner labelling
    (confirm10–20 representative faces) is required to measure identity convergence.
 

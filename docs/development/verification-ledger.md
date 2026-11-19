@@ -9,6 +9,24 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 19 November 2026 — indexing controls committed; fixture repaired; gates 1,068/0
+
+Successor to the paused checkpoint below: the fixture repair is applied (Harness registers the
+fake `ocr.latin` model its node declares; the first-start assertion names any queue that did
+not start), the previously failing all-queue regression passes, and the whole implementation
+batch is **committed as `31685d5`** with its feature/spec docs. Full gates: **1,068 tests / 0
+failures** — scheduler **169** (including `restorePersistedPauseAndResumeEveryQueue` with the
+strengthened second-resume per-queue growth assertion), ML247, data383, People52, Folders90,
+app127 — plus `assembleDebug`. Scoped ktfmt via `spotlessKotlin -PspotlessIdeHook` on the two
+owned test files; the shared dirty-baseline rule was respected (no whole-tree apply).
+A byte-identical rebuild of `31685d5` produces the `9a7c5882…` APK, copied to
+`dist\app-debug-main-31685d5.apk`; it is **still not installed** — the phone runs the older
+`b78e2e01`, which predates the control fixes the owner's Pause/Resume complaint needs. Manual
+Pause → Resume device walk, native GPU lifecycle/recovery, sustained face-majority rate and
+labelled identity quality remain unverified. Owner's evening read: an early mixed People group
+and `Finding faces` stalled at 33 of 23,657 — judged consistent with the durable Pause left set
+on the old build plus thermal gating; regroup quality is not measurable on a ~0.2% corpus.
+
 ## 19 November 2026 — indexing controls and throughput, owner-paused checkpoint
 
 The [current handoff](indexing-controls-handoff-2026-11-19.md) carries exact source ownership,
