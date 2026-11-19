@@ -100,7 +100,7 @@ Posted while the `mediaProcessing` FGS runs after the user taps "Finish now" (Ex
 | Battery Saver on | Paused | Battery Saver is on · 2,825 of 23,560 searchable | determinate snapshot | Waiting | ongoing |
 | Thermal pause | Paused | Phone is warm · 2,825 of 23,560 searchable | determinate snapshot | Waiting | ongoing |
 | Waiting for free space | Waiting for free space | 2,825 of 23,560 searchable | determinate snapshot | Waiting | ongoing |
-| Paused by the user | Paused | 2,825 of 23,560 searchable · resume in Settings | determinate snapshot | Paused | ongoing |
+| Paused by the user | — | **no notification** (the run's notification is removed with its service; the paused state lives in the app — People, Sources, Settings — and a new run clears any line a previous run left) | — | — | — |
 | Using the phone | — | **no new line** (the last honest state stays; no nag) | — | — | — |
 | Complete | — | **no notification** (the service stops; no "100%" trophy) | — | — | — |
 | Finish now, out of budget | Finish now stopped | 2,825 of 23,560 searchable | none | Waiting | 2 h |

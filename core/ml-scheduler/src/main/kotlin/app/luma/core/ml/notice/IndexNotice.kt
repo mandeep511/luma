@@ -146,14 +146,18 @@ public data class IndexNotice(
     val public: IndexNoticePublic,
 ) {
     /**
-     * False for states that must not post a new line: nothing to do, complete, or a pause the user
-     * caused by using their own phone. Services suppress or cancel instead of nagging.
+     * False for states that must not post a new line: nothing to do, complete, off, or a pause the
+     * user caused themselves (in use, or their own Pause). Services suppress or cancel instead of
+     * nagging, and no surface may park a paused line in the shade that the next resume would have
+     * to overwrite — the quiet contract is "removed on return, pause or completion".
      */
     val visible: Boolean
         get() =
             kind != IndexNoticeKind.Idle &&
                 kind != IndexNoticeKind.Complete &&
-                kind != IndexNoticeKind.WaitingInUse
+                kind != IndexNoticeKind.Off &&
+                kind != IndexNoticeKind.WaitingInUse &&
+                kind != IndexNoticeKind.Paused
 
     public companion object {
         /** Initial notification before the runtime has reported anything. Never a promise. */

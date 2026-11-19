@@ -39,7 +39,11 @@ internal fun PeopleMessagesEffect(
     val currentOnClosed = rememberUpdatedState(onClosed)
     LaunchedEffect(commands, host) {
         commands.messages.collect { message ->
-            if (message.kind == MessageKind.IndexingFailed) {
+            // Control outcomes are toasts, not snackbars: no action to offer, no row to cover.
+            if (
+                message.kind == MessageKind.IndexingFailed ||
+                    message.kind == MessageKind.IndexingResumed
+            ) {
                 android.widget.Toast.makeText(
                         context,
                         message.text(res.value),
@@ -129,6 +133,7 @@ internal fun PeopleMessage.text(r: Resources): String {
         MessageKind.CoverReset -> r.getString(R.string.people_msg_cover_reset)
         MessageKind.UndoFailed -> r.getString(R.string.people_msg_undo_failed)
         MessageKind.IndexingFailed -> r.getString(R.string.people_msg_indexing_failed)
+        MessageKind.IndexingResumed -> r.getString(R.string.people_msg_indexing_resumed)
         MessageKind.Failed -> r.getString(R.string.people_msg_failed)
         MessageKind.NeedsConsent -> r.getString(R.string.people_msg_needs_consent)
     }

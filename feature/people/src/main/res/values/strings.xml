@@ -225,4 +225,5 @@
     <string name="people_msg_needs_consent">Turn on face groups first</string>
     <string name="people_stage_regrouping">Rebuilding people groups</string>
     <string name="people_msg_indexing_failed">Couldn\'t change indexing. Try again.</string>
+    <string name="people_msg_indexing_resumed">Indexing resumed</string>
 </resources>

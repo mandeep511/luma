@@ -36,7 +36,6 @@ import app.luma.core.ml.models.ModelCatalog
 import app.luma.core.ml.models.ModelPack
 import app.luma.core.ml.models.ModelPackManager
 import app.luma.core.ml.notice.IndexNotice
-import app.luma.core.ml.notice.IndexNoticeKind
 import app.luma.core.ml.service.IndexingForegroundService
 import app.luma.core.ml.service.MlNotifications
 import app.luma.core.ml.service.runtimeNotice
@@ -501,7 +500,10 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             val shouldShow =
                 away &&
                     !state.finishingNow &&
-                    notice.kind != IndexNoticeKind.Off &&
+                    // One policy owner: IndexNotice.visible names every state that must not post
+                    // a new line — off, idle, complete, in-use, and the user's own pause (the
+                    // quiet contract removes on pause, it never parks a stale line).
+                    notice.visible &&
                     !IndexingForegroundService.active &&
                     MlNotifications.canPost(applicationContext)
             if (shouldShow) {

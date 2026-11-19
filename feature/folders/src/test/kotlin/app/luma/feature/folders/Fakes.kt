@@ -465,6 +465,9 @@ internal class FakeIndexing(status: IndexingStatus = IndexingStatus.Idle) :
     override val status: StateFlow<IndexingStatus> = state
     var resumed = 0
 
+    /** The control outcome the screen's resume event reports. */
+    var resumeOutcome: Outcome<Unit> = Outcome.Success(Unit)
+
     fun set(value: IndexingStatus) {
         state.value = value
     }
@@ -475,7 +478,7 @@ internal class FakeIndexing(status: IndexingStatus = IndexingStatus.Idle) :
 
     override suspend fun resume(): Outcome<Unit> {
         resumed++
-        return Outcome.Success(Unit)
+        return resumeOutcome
     }
 }
 

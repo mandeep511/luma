@@ -10,7 +10,6 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.luma.core.ml.api.BulkContext
-import app.luma.core.ml.api.BulkPhase
 import app.luma.core.ml.api.RuntimeState
 import app.luma.core.ml.notice.IndexNoticeKind
 import app.luma.core.model.IndexSpace
@@ -63,6 +62,9 @@ class FinishNowService : Service() {
 
     private fun start() {
         MlNotifications.ensureChannel(this)
+        // A previous run's status line (a quota stop, or a pause left by an older build) must
+        // not survive a new run: one shade, one truth.
+        MlNotifications.cancel(this, STATUS_ID)
         // Let the platform use the service's manifest-declared types
         // (`mediaProcessing|dataSync`). Passing an explicit bit here was rejected on API 37 as
         // "type none" even though the manifest declared it, which crashed "Finish now".
@@ -134,23 +136,14 @@ class FinishNowService : Service() {
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
-        val notice =
-            when (ending) {
-                Ending.Finished ->
-                    runtimeNotice(
-                        state.copy(bulkPhase = BulkPhase.Complete, waitingFor = null),
-                        coverage(),
-                        finishNow = true,
-                    )
-                Ending.Paused ->
-                    runtimeNotice(
-                        state.copy(bulkPhase = BulkPhase.Paused, waitingFor = null),
-                        coverage(),
-                        finishNow = true,
-                    )
-                Ending.Stopped -> runtimeNotice(state, coverage(), finishNow = true, stopped = true)
-            }
-        notify(STATUS_ID, MlNotifications.status(this, notice))
+        // The run's notification is removed with the service. Only the budget stop leaves a
+        // line — it is the one ending the user cannot see anywhere else. Completion posts no
+        // trophy (notifications.md §5.1), and a pause the user set from a screen needs no shade
+        // nag; both would also go stale the moment work resumes.
+        if (ending == Ending.Stopped) {
+            val notice = runtimeNotice(state, coverage(), finishNow = true, stopped = true)
+            notify(STATUS_ID, MlNotifications.status(this, notice))
+        }
     }
 
     private fun notify(id: Int, n: Notification) {

@@ -29,6 +29,8 @@ class IndexNoticeTest {
         assertEquals(IndexNoticeBody.Off, n.text.body)
         assertEquals(IndexNoticeProgress.None, n.progress)
         assertEquals(IndexNoticePublic.Off, n.public)
+        // Off is a fact with no work behind it; it must not hold a shade line either.
+        assertFalse(n.visible)
     }
 
     @Test
@@ -210,6 +212,9 @@ class IndexNoticeTest {
         assertEquals(IndexNoticeBody.Paused, n.text.body)
         assertEquals(IndexNoticeProgress.Determinate(2_825, 23_560), n.progress)
         assertEquals(IndexNoticePublic.Paused, n.public)
+        // The user's own pause removes the notification; it never parks a line in the shade
+        // that the next resume would have to overwrite.
+        assertFalse("a user pause must not leave a shade line", n.visible)
     }
 
     @Test

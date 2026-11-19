@@ -87,13 +87,12 @@ class IndexingForegroundService : Service() {
                 .distinctUntilChanged()
                 .collect { notice ->
                     when {
-                        // Consent is off: there is nothing to keep alive or to claim.
-                        notice.kind == IndexNoticeKind.Off -> stopSelf()
                         // The user is using their own phone. Keep the last honest line; posting
                         // "paused because you're using it" is noise the user caused.
                         notice.kind == IndexNoticeKind.WaitingInUse -> Unit
-                        // Complete or idle: nothing left to say. Stopping releases the UID; the
-                        // worker re-promotes if work returns.
+                        // Off, complete, idle, or the user's own pause (the set IndexNotice.visible
+                        // owns): nothing to keep alive or to claim. Stopping releases the UID and
+                        // removes this notification; the worker re-promotes if work returns.
                         !notice.visible -> stopSelf()
                         else ->
                             MlNotifications.post(

@@ -284,6 +284,24 @@ and therefore says what is happening without a number rather than printing the p
 
 `docs/design/notifications.md` §5.1 carries the exact copy for every state.
 
+### Pause removes the line; a new run clears the shade (19 November 2026)
+
+The owner's device walk caught the shade lying across pause/resume: pausing left a "Paused ·
+N of M" status notification that nothing ever cancelled, so a later Resume posted the fresh
+progress notification **beside** the stale paused line, and completion left a trophy. The
+policy is now one owner, three consequences:
+
+- `IndexNotice.visible` is the single "may this state post a line" predicate. It is false for
+  `Off`, `Idle`, `Complete`, `WaitingInUse` and the user's own `Paused` — every driver follows
+  it and no driver keeps its own exception list.
+- The quiet surfaces remove on pause exactly as the contract always said: `IndexWork`
+  (`shouldShow` is now `notice.visible`) and `IndexingForegroundService` stop and cancel when
+  the notice stops being visible, so a paused phone has no line to go stale.
+- `FinishNowService` ends its run on pause and **posts nothing** — no trophy on completion
+  either (§5.1 row 105). Its one lasting status is the quota stop, and a new run cancels
+  `STATUS_ID` on start, so no line from a previous run can survive a Resume. `IndexNoticeTest`
+  pins `Paused` and `Off` as not visible while keeping their honest copy for in-app surfaces.
+
 ### Silent stop: why background indexing froze at a count (11 November 2026, Pixel 9)
 
 The queue did not stall in inference; the **window ended early**. `IndexWorker` waited for

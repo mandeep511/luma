@@ -94,6 +94,13 @@ class PeopleRootModel(
         repo.setConsent(FaceGroupingConsent.Declined, purge = deleteData)
     }
 
+    /**
+     * The control contract, both directions: the optimistic flip is instant; the data layer bounds
+     * the native acknowledgement at five seconds, rolls the state back and reports here on failure.
+     * A successful Resume confirms with [MessageKind.IndexingResumed] — unless a newer inverse
+     * Pause already owns the truth. A successful Pause stays silent: the stage line names "paused"
+     * itself.
+     */
     fun pauseGrouping() = commands.launch {
         if (indexing.pause() is Outcome.Failure)
             commands.post(PeopleMessage(MessageKind.IndexingFailed))
@@ -102,6 +109,8 @@ class PeopleRootModel(
     fun resumeGrouping() = commands.launch {
         if (indexing.resume() is Outcome.Failure)
             commands.post(PeopleMessage(MessageKind.IndexingFailed))
+        else if (!indexing.faces.value.paused)
+            commands.post(PeopleMessage(MessageKind.IndexingResumed))
     }
 
     /** Whole-group merge: [from] fold into [into]. Posts "Merged into {name}" with Undo. */

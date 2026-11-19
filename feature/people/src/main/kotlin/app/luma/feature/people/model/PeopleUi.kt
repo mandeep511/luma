@@ -93,6 +93,7 @@ enum class MessageKind {
     CoverReset,
     UndoFailed,
     IndexingFailed,
+    IndexingResumed,
     Failed,
     NeedsConsent,
 }

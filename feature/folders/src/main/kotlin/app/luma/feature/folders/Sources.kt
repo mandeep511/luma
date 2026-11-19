@@ -162,15 +162,32 @@ public class SourcesViewModel(
         viewModelScope.launch { storageSource.refresh() }
     }
 
-    private val indexingErrorEvents =
-        kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.BUFFERED)
-    public val indexingErrors = indexingErrorEvents.receiveAsFlow()
+    /** One control outcome the screen turns into a toast; the kinds are the copy's owners. */
+    public sealed interface IndexingControlEvent {
+        public data object Failed : IndexingControlEvent
 
-    /** Low priority: opening photos stays fast while understanding catches up. */
+        public data object Resumed : IndexingControlEvent
+    }
+
+    private val indexingControlChannel =
+        kotlinx.coroutines.channels.Channel<IndexingControlEvent>(
+            kotlinx.coroutines.channels.Channel.BUFFERED
+        )
+    public val indexingControlEvents: kotlinx.coroutines.flow.Flow<IndexingControlEvent> =
+        indexingControlChannel.receiveAsFlow()
+
+    /**
+     * Low priority: opening photos stays fast while understanding catches up. The data layer bounds
+     * the native acknowledgement; success confirms with [IndexingControlEvent.Resumed] because a
+     * resumed background pass looks identical to a stalled one.
+     */
     public fun resumeIndexing() {
         viewModelScope.launch {
-            if (indexingControl.resume() is app.luma.core.common.Outcome.Failure)
-                indexingErrorEvents.send(Unit)
+            val event =
+                if (indexingControl.resume() is app.luma.core.common.Outcome.Failure)
+                    IndexingControlEvent.Failed
+                else IndexingControlEvent.Resumed
+            indexingControlChannel.send(event)
         }
     }
 
@@ -198,10 +215,12 @@ public fun SourcesScreen(
     val sources by vm.sources.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(vm, context) {
-        vm.indexingErrors.collect {
+        vm.indexingControlEvents.collect { event ->
             android.widget.Toast.makeText(
                     context,
-                    R.string.folders_indexing_control_failed,
+                    if (event == SourcesViewModel.IndexingControlEvent.Failed)
+                        R.string.folders_indexing_control_failed
+                    else R.string.folders_indexing_resumed,
                     android.widget.Toast.LENGTH_SHORT,
                 )
                 .show()
