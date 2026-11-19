@@ -1,5 +1,12 @@
 # Open work — branches, pending device runs, and what is not done
 
+**Latest owner boundary: implementation paused; no device control.** Read the
+[current handoff](indexing-controls-handoff-2026-11-19.md). Main contains this agent's owned
+uncommitted runtime/control fixes. Expanded final queue test is169/1failure (OCR fixture),
+latest APK built but not installed. First continuation: repair fixture, gate, commit; owner
+performs Pause/Resume walk. Current schema is11. Older branch/schema/installed rows below
+are historical and cannot establish current status.
+
 Current 19 November implementation/evidence is in [HANDOFF.md](../../HANDOFF.md) and the
 [verification ledger](verification-ledger.md#19-november-2026-people-runtime-and-cutout-integration).
 The historical lane roster and schema-10 snapshots below do not describe the current
@@ -108,9 +115,9 @@ capture is the face-specific yield and `face.embed` commits under the evolved ma
 | W10 | **Videos and zero-dimension images burn face-detection attempts** | 754 failed rows (521 videos the decoder throws on, ~245 unreadable), each costing 3 attempts; ~1,300 more queued behind them | Needs a named skip reason — honest deferral, not failure — so the queue stops paying for work that can never succeed. |
 | W11 | **The ormbg pack and a real working cutout** | **RESOLVED 19 Nov 16:53–16:55** — two native masks via `CUTOUT_PROBE`: `ready source=Point coverage=0.0016` (mediaId 9128) and `coverage=0.2105` (mediaId 23254); encoder climbed OnDisk→Mapped→Prepared→AccelResident→Hot; the empty-box EdgeTAM binding produces real masks. Remaining: the owner's warm in-app long-press feel — the 49 s / 22 s probe times include cold model loads. | Closed as a defect; the owner's UI walk is the taste check. |
 | W12 | **A clone test package sits on the phone** from the earlier People lane | Synthetic data only | Removal pending the owner's go-ahead. |
-| W13 | **embed.image rows burn systematically** | 1,730 failed rows, all `attempts=3, crashes=0` — **+1,441 in one day** (289 → 1,730) while done grew +2,426 | Three clean failures each with zero crash attribution: a deadline/contention policy burning the queue. Likely entangled with W15. The failure path must be named honestly before more of the 20k queue burns. |
-| W14 | **A climb that fits is refused** | `acquire no-room model=embedder.face needMb=300 budgetMb=380 target=Prepared reason=no-victim` (19 Nov 17:01) — need < budget, refused; `LumaBackend` warning stacks from `MlRuntime.residencyHost` at the same instants | Contradiction in the reservation/victim math. |
-| W15 | **The GPU accelerator fails to load on `:ml` re-init and the pipeline silently falls back to CPU** | `litert: GPU accelerator could not be loaded and registered → RegisterAccelerator: name=CpuAccelerator` (17:01:12, post-eviction engine re-open); NPU `kLiteRtStatusErrorNotFound` | Violates the do-not-regress invariant *accelerator loss pauses the accelerated space; never silently continue on CPU* — a corpus-mixing risk for every vector written during a GPU-lost interval, and the likely root of W13 and the day's CPU-class rates (187 embeds/h against the GPU-qualified 36–55/min). The vectors written today need a backend audit against the space journal's qualification. |
+| W13 | **Failure isolation implemented; source classification pending** | Dirty source retries model/batch/OOM aborts; bounded logs now name FileNotFoundException/DecodeException. Historical1730 includes640 videos. | Gate/commit source, classify source existence and video admission before retry. attempts=3 does not establish GPU/deadline cause. No durable fail_reason added. |
+| W14 | **Reservation/fairness fixes implemented, qualification pending** | Dirty source accounts used + reserved bytes, bounds resident credit, includes Mapped protected holders and fair lane handover. | needMb is a delta, not total demand; need < budget alone is not contradictory. Passing simulations + real face progress; final candidate device proof remains. |
+| W15 | **GPU lifecycle/fences implemented, native recovery pending** | Dirty source retains process Environment, pauses either semantic role on loss, fences post-invoke queries, permits bounded isolated :ml restart. | No CPU-written corpus item proven; historical executing backend unprovable. Qualify eviction/reopen/recovery after owner resumes. Generic CPU registration alone is insufficient. |
 
 (W3 — polluted drain throughput — was re-measured away by the stall fix's device proof at 36–55
 images/min; W9 — the unreachable certification guard — was fixed and device-proven by

@@ -1,16 +1,13 @@
 # Start here: continue Gallery without chat
 
-**Implementation is active.** `main` (through `d1a3fe0`, catalog schema 10) carries the 16 November
-GPU-space merge, the consolidated wave (`a397450`), and the 18–19 November passes: the clean People
-regroup (`ccd2b7d`, device-qualified), the coverage-popup truth fix (`c6a40c2`), the W9 certify fix
-(`948de76`, device-proven), and the delete-reseed healing (`74897ff`, device-proven). One pinned
-embedding space is the runtime contract, and the GPU path has device evidence (Pixel 9: 32–50
-images/min, query during the drain 0.3–1.0 s). Open: the bigger agent's People-convergence /
-cutout / GPU-share lane (behind the owner's labelling session), the W-defect queue in
-[open work](development/open-work.md), the full 23k index, the labelled retrieval gate, the
-30-minute away drain, a signed multi-device APK, lint and benchmarks. Read
-[project state](project-state.md) for exact limits; [the intent audit](development/user-intent-audit.md)
-carries the owner's words and their disposition.
+**Implementation is paused at the owner's request.** Read the
+[current indexing/People handoff](development/indexing-controls-handoff-2026-11-19.md) first.
+Work remains on main, schema11, with a substantial owned uncommitted source batch. The prior
+integrated1,066-test gate passed; the final expanded scheduler regression has1 failing fixture
+and needs repair before committing source. Latest built APK is not installed. **Do not control
+the phone; let the owner perform requested device actions.** Resume only when requested.
+Earlier 32–50 images/min figures below/in older docs belong to their old frozen builds, not
+current sustained performance. [Project state](project-state.md) records current limits.
 
 For the short copy-ready continuation brief, use [HANDOFF.md](../HANDOFF.md).
 

@@ -9,6 +9,30 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 19 November 2026 — indexing controls and throughput, owner-paused checkpoint
+
+The [current handoff](indexing-controls-handoff-2026-11-19.md) carries exact source ownership,
+commands, artifact identities and limits. Source remains uncommitted on main; do not describe
+this documentation checkpoint as shipping the implementation. Full integrated test gate passed
+1,066/0 (scheduler167, ML247, data383, People52, Folders90, app127) plus APK. Later
+fairness/hint and one-photo face-cap affected gates passed. Final expanded all-queue scheduler
+run: **169 tests,1 failure**, first start assertion in restorePersistedPauseAndResumeEveryQueue;
+Harness omitted the OCR model. The proposed fixture repair/build was not executed after the
+owner paused implementation. No final all-queue success claim.
+
+Installed SHA256 `b78e2e01af4a7a24848605e4bba981dd12745b9970d6ace7f40f70b7d4759d45`.
+Newest assembled APK (not installed):
+`9a7c588218c228e069853244019a1cd17a29c25417c9aa29b9cea854b116041a`.
+Pixel9 debug/WAL-aware18:32:33: faces28 (was1), face.embed done17, detect.face done585,
+embed.image done6146/failed1788, catalog vectors6240. Later UI46 faces found/learned.
+Catalog vector delta includes imported older output; it is not new-encoding throughput.
+Warm invoke/query timings are diagnostic only. Final Pause/Resume UX and GPU-lifecycle recovery,
+sustained face-majority rate and labelled identity quality remain unverified.
+
+**Owner now forbids agent device control; propose manual steps instead.** No further UI/probes
+or installation were performed after that instruction. Follow-up code/build was rejected by
+automatic approval review because it conflicted with the docs-only pause; it was not retried.
+
 ## 18 November 2026 Android integration
 
 The combined schema-10 wave and People lifecycle build passed the data, ML, scheduler,

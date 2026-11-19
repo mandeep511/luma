@@ -1,21 +1,20 @@
 # Gallery project state
 
-## 19 November 2026 — current
+## 19 November 2026 — paused implementation checkpoint
 
-`main` (through `d1a3fe0`, catalog schema 10) carries the consolidated `a397450` wave, the People
-grouping and media lifecycle fixes, and the 18–19 November truth passes: the clean regroup without
-legacy seeds (`ccd2b7d`, device-qualified — 550 faces, 16 → 21 groups, largest 147 → 126,
-second run `changed=false`), the coverage-popup truth fix (`c6a40c2`), the W9 certify fix
-(`948de76`, device-proven — `certify certified=2391 vectorsBefore=2825 vectorsAfter=2825`, second
-run 0), and the delete-reseed healing (`74897ff`, device-proven — a face purge reconciles the
-ledger, `requeued=5121`). Build the regular `app.luma.gallery.debug` package from `main`.
+Read the [current handoff](development/indexing-controls-handoff-2026-11-19.md). The owner asked
+for a pause and another-person handoff, and instructed agents **not to control the device**.
+Integration is on main at `5505d3f` before the docs checkpoint, catalog schema11. The runtime,
+GPU-lifecycle, thermal, People throughput and optimistic Pause/Resume source batch is uncommitted
+and owned by the handing-off agent. Do not discard it. Prior integration passed1,066 tests; the
+expanded final scheduler run is169 tests/1 failure (OCR fixture missing a model). Repair and gate
+before the source commit. Installed APK `b78e2e01…`; newest built `9a7c5882…` is not installed.
 
-The **bigger agent** (owner-coordinated, 19 November) owns People convergence, the cutout surface
-and cross-feature GPU sharing; smaller lanes stand down while it works. The owner's labelling
-session (confirm ~10–20 faces in the biggest group, name / This-is-me) is the prerequisite for
-identity convergence and threshold calibration. What is not done lives in one place:
-[open work](development/open-work.md). The 16 November snapshot below records the earlier GPU
-integration; the sections below it are historical.
+People is no longer stuck at1: a WAL snapshot had28 face records/17 completed face photos, and
+later UI showed46 learned faces. This is liveness evidence, not labelled grouping quality or a
+throughput benchmark. Actual final Pause/Resume device behavior and GPU lifecycle remain open.
+The older d1a3fe0/schema10 status paragraphs elsewhere are historical. See the
+[open-work queue](development/open-work.md) for pending verification and owner labelling.
 
 ## 16 November 2026 — GPU integration
 
