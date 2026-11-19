@@ -19,10 +19,11 @@ first. It is sufficient to resume without chat or ignored runtime artifacts.
   notification, a new run clears any stale status line, completion posts no trophy).
   Gates: **1,078 tests, 0 failures** (scheduler 169, ml 247, data 383, people 56, folders 91,
   app 127) and `assembleDebug`.
-- Installed normal Gallery debug APK SHA starts **b78e2e01** — it **predates both commits** and
-  carries the owner's live Pause/Resume complaint. The verified APK **`73205536…`**
-  (`dist\app-debug-main-1ca5b3e.apk`, built from `1ca5b3e`) is **not installed**; install it
-  when the owner authorizes device work.
+- **Installed on the Pixel 9 (19 Nov 22:46:54): `73205536…`**
+  (`dist\app-debug-main-1ca5b3e.apk`, built from `1ca5b3e`; on-device base.apk SHA-256 verified
+  byte-identical, in-place `-r`, data retained). The previous build `b78e2e01` — the one that
+  carried the owner's live Pause/Resume complaint — is history; this build is the one the walk
+  below verifies.
 - People progressed beyond one face: WAL snapshot28 face records/17 completed face photos;
   later UI46 learned faces. This proves liveness, not grouping accuracy or sustained speed.
   The owner's 19 Nov evening read: a mixed early group (a named face + an unprocessed person +
@@ -40,10 +41,10 @@ first. It is sufficient to resume without chat or ignored runtime artifacts.
    and [Windows setup](docs/development/windows.md). Follow applicable AGENTS/skills.
    The fixture repair, full gates (1,078/0) and the source commits `31685d5` + `1ca5b3e` are
     **done**.
-2. With the owner's authorization, install `dist\app-debug-main-1ca5b3e.apk` (SHA
-   `73205536…`) and read only evidence that settles the open questions: queue movement on
-   Resume, litert GPU registration across eviction/reopen, `face.embed` provenance.
-   No autonomous taps/probes without renewed authorization. No phone-global setting changes.
+2. The owner authorized the install; it is **done** (22:46:54, `73205536...` on the phone,
+   data retained). Read only evidence that settles the open questions when the walk produces
+   them: queue movement on Resume, litert GPU registration across eviction/reopen,
+   `face.embed` provenance. No autonomous taps/probes; no phone-global setting changes.
 3. Give the owner the manual People/Sources/notification Pause → Resume walk (below) —
    only he can confirm the instant state change, the toast-on-failure contract and the
    notification consistency.
