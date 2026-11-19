@@ -10,15 +10,19 @@ first. It is sufficient to resume without chat or ignored runtime artifacts.
 
 - Integration directory: `C:\Projects\android-stuff\gallery-app\app`, branch **main**.
   The desktop-provided embedding-open checkout is stale; do not edit there.
-- The paused implementation batch is **committed as `31685d5`**: indexing control,
-  memory reservations, fair People handover, moderate-heat pacing, GPU lifecycle/fences/recovery,
-  OCR rejection and one-photo face publication, plus the repaired all-queue fixture (the fake
-  `ocr.latin` model its node declares). Gates: **1,068 tests, 0 failures** (scheduler 169, ml 247,
-  data 383, people 52, folders 90, app 127) and `assembleDebug`.
-- Installed normal Gallery debug APK SHA starts **b78e2e01** — it **predates `31685d5`** and
-  carries the owner's live Pause/Resume complaint. The verified APK **`9a7c5882…`**
-  (`dist\app-debug-main-31685d5.apk`, byte-identical rebuild of the committed source) is
-  **not installed**; install it when the owner authorizes device work.
+- The paused implementation batch is **committed as `31685d5`** and the control-truth follow-up
+  as **`1ca5b3e`**: indexing control, memory reservations, fair People handover, moderate-heat
+  pacing, GPU lifecycle/fences/recovery, OCR rejection, one-photo face publication, the repaired
+  all-queue fixture, **resume-confirmation toasts** (a confirmed Resume says "Indexing resumed";
+  a newer inverse Pause stays silent; failure toasts and rolls back), and **pause/resume shade
+  truth** (`IndexNotice.visible` is the one may-post predicate — a user pause removes the
+  notification, a new run clears any stale status line, completion posts no trophy).
+  Gates: **1,078 tests, 0 failures** (scheduler 169, ml 247, data 383, people 56, folders 91,
+  app 127) and `assembleDebug`.
+- Installed normal Gallery debug APK SHA starts **b78e2e01** — it **predates both commits** and
+  carries the owner's live Pause/Resume complaint. The verified APK **`73205536…`**
+  (`dist\app-debug-main-1ca5b3e.apk`, built from `1ca5b3e`) is **not installed**; install it
+  when the owner authorizes device work.
 - People progressed beyond one face: WAL snapshot28 face records/17 completed face photos;
   later UI46 learned faces. This proves liveness, not grouping accuracy or sustained speed.
   The owner's 19 Nov evening read: a mixed early group (a named face + an unprocessed person +
@@ -34,9 +38,10 @@ first. It is sufficient to resume without chat or ignored runtime artifacts.
    [project state](docs/project-state.md), [open work](docs/development/open-work.md),
    [quality standard](docs/quality-standard.md), [workflow](docs/development/workflow.md)
    and [Windows setup](docs/development/windows.md). Follow applicable AGENTS/skills.
-   The fixture repair, full gates (1,068/0) and the source commit `31685d5` are **done**.
-2. With the owner's authorization, install `dist\app-debug-main-31685d5.apk` (SHA
-   `9a7c5882…`) and read only evidence that settles the open questions: queue movement on
+   The fixture repair, full gates (1,078/0) and the source commits `31685d5` + `1ca5b3e` are
+    **done**.
+2. With the owner's authorization, install `dist\app-debug-main-1ca5b3e.apk` (SHA
+   `73205536…`) and read only evidence that settles the open questions: queue movement on
    Resume, litert GPU registration across eviction/reopen, `face.embed` provenance.
    No autonomous taps/probes without renewed authorization. No phone-global setting changes.
 3. Give the owner the manual People/Sources/notification Pause → Resume walk (below) —

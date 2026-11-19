@@ -9,6 +9,24 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 19 November 2026 — control confirmation and shade truth (`1ca5b3e`)
+
+The owner's device walk (on the old `b78e2e01` build) produced two follow-ups, both landed
+post-`31685d5`: (1) **Resume confirms** — a short "Indexing resumed" toast on People and
+Sources once the native ACK returns (the five-second bound and rollback already lived in
+`OptimisticIndexingCommands`); a Resume ACK superseded by a newer inverse Pause stays silent;
+a successful Pause stays silent because the stage line itself says "paused". (2) **Pause/resume
+shade truth** — a user pause previously left a "Paused" status notification nothing ever
+cancelled, so Resume posted fresh progress beside the stale line, and completion left a trophy.
+`IndexNotice.visible` is now the single may-post predicate (false for Off, Idle, Complete,
+WaitingInUse, user Paused); the quiet surfaces remove on pause; `FinishNowService` ends a
+paused/complete run posting nothing and cancels `STATUS_ID` when a new run starts, so no prior
+run's line survives a Resume. Gates for `1ca5b3e`: **690 tests / 0 failures** post-format
+(scheduler 169, ml 247, people 56, folders 91, app 127) plus `assembleDebug`; APK
+`732055366e82c1e6a38bbc055bf3522438f9be9d4d56ed62c6c50a75cbee07e2` staged as
+`dist\app-debug-main-1ca5b3e.apk`, **not installed**. Device qualification of both behaviors
+is the owner's next walk.
+
 ## 19 November 2026 — indexing controls committed; fixture repaired; gates 1,068/0
 
 Successor to the paused checkpoint below: the fixture repair is applied (Harness registers the
