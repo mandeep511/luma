@@ -1,14 +1,11 @@
 # Start here: continue Gallery without chat
 
-**Implementation is paused at the owner's request.** Read the
-[current indexing/People handoff](development/indexing-controls-handoff-2026-11-19.md) first.
-Work remains on main, schema11, with a substantial owned uncommitted source batch. The prior
-integrated1,066-test gate passed; the final expanded scheduler regression has1 failing fixture
-and needs repair before committing source. Latest built APK is not installed. **Do not control
-the phone; let the owner perform requested device actions.** Resume only when requested.
-Earlier 32–50 images/min figures below/in older docs belong to their old frozen builds, not
-current sustained performance. [Project state](project-state.md) records current limits.
-
+**Implementation resumed on 21 November.** Read [HANDOFF.md](../HANDOFF.md) for the current
+unattended-indexing/People batch and manual device check. Work on main in the integration repo;
+the desktop embedding-open checkout is stale. **Do not control the phone.** Explain actions for
+the owner to perform. [Project state](project-state.md) and the
+[verification ledger](development/verification-ledger.md) distinguish local fixes, the built APK,
+and still-unqualified unattended/GPU/identity behavior. Earlier speed figures are historical.
 For the short copy-ready continuation brief, use [HANDOFF.md](../HANDOFF.md).
 
 ## First five minutes

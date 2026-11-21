@@ -1,24 +1,18 @@
 # Open work — branches, pending device runs, and what is not done
 
-**Latest owner boundary: implementation paused; no device control.** Read the
-[current handoff](indexing-controls-handoff-2026-11-19.md). Main contains this agent's owned
-uncommitted runtime/control fixes. Expanded final queue test is169/1failure (OCR fixture),
-latest APK built but not installed. First continuation: repair fixture, gate, commit; owner
-performs Pause/Resume walk. Current schema is11. Older branch/schema/installed rows below
-are historical and cannot establish current status.
+**21 November: implementation resumed; no device control.** Read [HANDOFF](../../HANDOFF.md)
+and the [ledger](verification-ledger.md). The old dirty batch/OCR fixture/install work is completed
+in main (31685d5 + 1ca5b3e); older sections below are history, not a request to redo those changes.
 
-Current 19 November implementation/evidence is in [HANDOFF.md](../../HANDOFF.md) and the
-[verification ledger](verification-ledger.md#19-november-2026-people-runtime-and-cutout-integration).
-The historical lane roster and schema-10 snapshots below do not describe the current
-schema-11 installed candidate. Deep People queues now target 7-minute slices against a
-3-minute semantic floor; the older 45-second/15-minute policy remains for shallow queues.
-Full graph refinement and labelled identity evaluation remain open.
-
-
+Local unattended-host/People-correction gates passed (861 tests, zero failures) and the APK is
+preserved, not installed. Next: owner verifies wall-charger/screen-off scan movement. GPU native lifecycle and
+sustained throughput still require device evidence. Identity convergence remains a separate
+labelled refinement task, not a consequence of a larger scanned count. Keep schema 11 and the
+normal app. No phone commands, installs or probes were used in the 21 November pass.
 A living index. One row per branch, one section per pending device operation. When something lands,
 delete its row and let the commit carry the detail — this file is a queue, not a history.
 
-Last updated: 2026-11-19.
+Last updated: 2026-11-21.
 
 ---
 

@@ -49,10 +49,8 @@ class IndexingForegroundService : Service() {
     private var watcher: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!MlNotifications.canPost(this)) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        // POST_NOTIFICATIONS governs shade visibility, not permission to host an FGS.
+        // Android still requires the foreground notification when the shade is disabled.
         MlNotifications.ensureChannel(this)
         // Claim the ID before the first post so the worker never races this service for it.
         active = true
@@ -109,6 +107,12 @@ class IndexingForegroundService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15+ bounds dataSync time. Release promptly instead of crashing the app.
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
 
     override fun onDestroy() {
         active = false

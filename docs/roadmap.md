@@ -1,5 +1,12 @@
 # Gallery implementation roadmap
 
+Current priority (21 November): qualify unattended charging indexing and native GPU recovery after
+the lifecycle/detection/thread-pool corrections; then implement and evaluate multi-mode People
+refinement against labelled events. See [HANDOFF](../HANDOFF.md) and
+[People convergence](architecture/people-convergence.md). No device control by agents.
+The dated ordering below is historical where it conflicts with the current handoff.
+
+
 On 18 November 2026, `main` integrated the schema-10 wave and the People grouping and media
 lifecycle repairs. The People quality gate is a labelled real-photo replay measuring identity
 splits, false merges, unassigned faces and runtime. Follow the

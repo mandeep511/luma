@@ -39,6 +39,21 @@ producer isolation, component checks, calibration gates and implementation lanes
 The [one-sitting labelling protocol](people-labelling.md) uses existing People actions.
 These plans do not establish a measured recognition improvement.
 
+## Corrected faces and unattended detection (21 November 2026)
+
+A cannot-link means this face is not that person. It must not remove the face from every other
+candidate identity. The clean regrouper previously excluded every face with any explicit rule;
+now it passes cannot-links into the matcher and permits those faces to join another compatible
+identity. Must-link decisions and confirmed anchors remain authoritative. Producer isolation,
+co-occurrence exclusions and ambiguity quarantine remain in force. The v3 generation reruns once
+for a catalog already marked v2-complete; original media and other indexes are untouched.
+
+Face detection now commits each photo before the next admission boundary, matching face embedding.
+The background-host and ONNX thread-pool corrections are described in [ML](ml.md#unattended-indexing-corrections-21-november-2026).
+These are structural/liveness fixes. The multi-mode refinement in
+[People convergence](../architecture/people-convergence.md) and held-out identity evaluation remain
+open. Neither completing the scan nor reducing group count proves better recognition. No claim of
+Google-quality parity, GPU face execution or a measured speed multiplier follows from this patch.
 ## Clean automatic regrouping
 
 The first People visit after this upgrade computes a fresh grouping from stored face
@@ -51,7 +66,7 @@ cannot revive the old contaminated grouping.
 `CatalogPeopleRepository.rebuildAutomaticGroups` serializes ingestion, computes on
 Default, and publishes on IO in one catalog transaction. It rechecks faces, constraints,
 identities and visibility before publishing and retries a changed snapshot up to three
-times. The `people.regroup.clean.v2` completion marker commits with the assignments.
+times. The `people.regroup.clean.v3` completion marker commits with the assignments.
 Cancellation or process death before commit retains the previous generation and retries
 on the next visit. People reports “Rebuilding people groups” during the operation.
 

@@ -194,6 +194,9 @@ class PeopleClusterIngestionTest {
         fixture { catalog, people ->
             val batch = (1L..6L).map { vectorAnalysis(it, if (it <= 3) 0 else 1) }
             people.ingest(batch)
+            catalog.db
+                .searchDao()
+                .putKv(app.luma.core.database.model.KvEntity("people.regroup.clean.v2", "complete"))
             assertEquals(1, catalog.db.peopleDao().peopleWithPhotos().size)
             assertTrue(people.rebuildAutomaticGroups())
             val rebuilt = people.observePeople().first()

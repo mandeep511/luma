@@ -442,6 +442,9 @@ class DetectFacesExecutor(
 ) : BulkNodeExecutor {
     override val node: String = AnalysisDag.DETECT_FACES
 
+    // Commit each scanned photo before the next admission can yield to heat or another lane.
+    override val maxBatch: Int = 1
+
     override fun predictedNanos(batch: Int): Long = Priors.FACE_DETECT * batch
 
     override suspend fun run(scope: QuantumScope, items: List<ClaimedItem>): List<BulkOutcome> =

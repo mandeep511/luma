@@ -2,6 +2,36 @@
 
 Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as §). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Historical wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Runtime modules are integrated and inference has run on device; full-corpus quality and physical performance remain unqualified. Every performance number is a target or a prior.
 
+## Unattended indexing corrections (21 November 2026)
+
+The owner reports Finding faces with a stationary photo counter; opening People refreshes the
+catalog counts. That observation does not establish fresh inference or GPU execution. No phone
+commands, installs or probes were used for this investigation.
+
+- Runtime state remains disconnected until its first durable publication. The old connected/idle
+  placeholder could prematurely stop the foreground keeper before startup recovery completed.
+- ML bindings use ordinary AUTO_CREATE priority inheritance. NOT_FOREGROUND suppressed foreground
+  CPU scheduling even when a worker or foreground service hosted inference. This is a scheduling
+  correction, not proof that this flag alone caused a cached-process freeze.
+- Shade notification permission does not gate the work host. Both the keeper and worker attempt
+  the mandatory foreground notification even when POST_NOTIFICATIONS is denied. Ordinary shade
+  posts still honor permission. Worker promotion failures now log their cause rather than silently
+  falling back; Android service/job quotas still apply. The keeper handles its dataSync timeout.
+- Face detection, like face embedding, claims one photo at a time. A later admission checkpoint
+  cannot discard the completed prefix of a 16-photo detection batch. Semantic batches are unchanged.
+- ONNX sessions disable ORT thread spinning. When XNNPACK is available it owns the configured
+  compute threads and ORT uses one intra-op thread; the CPU fallback retains its configured thread
+  count. SessionOptions are closed after session creation. No measured speedup is claimed.
+
+People currently uses CPU YuNet and ArcFace R50. Semantic GPU acceleration and cutout GPU residency
+share memory with these CPU models; a GPU setting is not a face-recognition accelerator. The
+process-lifetime LiteRT environment and semantic-space fences from the prior pass remain intact.
+GPU eviction/reopen recovery and sustained throughput still require physical qualification.
+
+Primary references: [Android binding flags](https://developer.android.com/reference/android/content/Context#BIND_NOT_FOREGROUND),
+[notification permission](https://developer.android.com/develop/ui/compose/notifications/notification-permission),
+[foreground-service time limits](https://developer.android.com/develop/background-work/services/fgs/timeout),
+[ONNX XNNPACK guidance](https://onnxruntime.ai/docs/execution-providers/Xnnpack-ExecutionProvider.html).
 ## Catalog revisions and result delivery
 
 Source sync submits inserted, revised and newly accessible items after the catalog
@@ -184,7 +214,7 @@ See [core/ml/WIRING.md](../../core/ml/WIRING.md). In short:
 - Segmentation and matte inputs are a stretched square resize, not an aspect-preserving letterbox. Masks are normalized to the full image (1024Â² final, 256Â² low-res partial).
 - Not built yet: the NPU lane and calibration/parity (Â§4.6, so `CostModel` uses priors), `ExitHistory`-driven delegate disabling, shadow-index migration, the query-vector disk cache (it is in RAM only), materialized chips, Compose signal modifiers, the dev overlay, and a UIDT download notification. Face clustering now exists catalog-side (`OnlineFaceClusterer`), not a full C4 re-cluster.
 - `FinishNowService` and `IndexWorker` read the runtime's real policy through the pure `IndexNotice` table (charging-only, battery floor, wait reason, real ledger fraction); the tap target is still the launch intent instead of `gallery://settings/understanding`.
-- `bindService(BIND_NOT_FOREGROUND)` must be checked against B11 so that the LMK kills `:ml` first and the freezer doesn't freeze it.
+- `bindService(BIND_AUTO_CREATE)` inherits its current work host's importance. B11 must measure CPU scheduling, freezer state and memory pressure; NOT_FOREGROUND never established a lower LMK priority and suppressed useful CPU scheduling.
 
 ## 9. Tests
 | Where | Covers |

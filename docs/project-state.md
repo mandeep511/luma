@@ -1,21 +1,22 @@
 # Gallery project state
 
-## 19 November 2026 — paused implementation checkpoint
+## 21 November 2026 — unattended indexing and People correction repair
 
-Read the [current handoff](development/indexing-controls-handoff-2026-11-19.md). The owner asked
-for a pause and another-person handoff, and instructed agents **not to control the device**.
-Integration is on main at `5505d3f` before the docs checkpoint, catalog schema11. The runtime,
-GPU-lifecycle, thermal, People throughput and optimistic Pause/Resume source batch is uncommitted
-and owned by the handing-off agent. Do not discard it. Prior integration passed1,066 tests; the
-expanded final scheduler run is169 tests/1 failure (OCR fixture missing a model). Repair and gate
-before the source commit. Installed APK `b78e2e01…`; newest built `9a7c5882…` is not installed.
+The owner resumed implementation: background charging indexing appears stalled, and face identity
+quality is still insufficient. Opening People updates its counts but leaves Finding faces static.
+[HANDOFF](../HANDOFF.md) now owns the current continuation; older pause/uncommitted/failed-fixture
+paragraphs are historical. The 19 November source fixes were committed as 31685d5 + 1ca5b3e.
 
-People is no longer stuck at1: a WAL snapshot had28 face records/17 completed face photos, and
-later UI showed46 learned faces. This is liveness evidence, not labelled grouping quality or a
-throughput benchmark. Actual final Pause/Resume device behavior and GPU lifecycle remain open.
-The older d1a3fe0/schema10 status paragraphs elsewhere are historical. See the
-[open-work queue](development/open-work.md) for pending verification and owner labelling.
+This pass addresses first-ledger readiness, ML binding CPU priority, notification permission versus
+FGS hosting, bounded detection publication, ONNX thread contention/options lifetime, and cannot-link
+regrouping. See [ML](features/ml.md) and [People](features/people.md). Clean regroup generation v3
+upgrades v2 once; catalog schema stays 11. Source started clean at 073fc41 on main. Exact gate/APK
+identity is in the [ledger](development/verification-ledger.md).
 
+**No phone control or installation this pass.** Native GPU recovery, wall-charger/screen-off
+progress, sustained throughput and labelled face quality are not certified by host tests. Full
+multi-mode People refinement remains unimplemented. The last recorded installed artifact is the
+19 November 73205536 build; do not present a newly built APK as installed.
 ## 16 November 2026 — GPU integration
 
 `main` was `35f24f3` before this docs pass: the `gpu-index` merge (`fbf51d8`), its reconciliation

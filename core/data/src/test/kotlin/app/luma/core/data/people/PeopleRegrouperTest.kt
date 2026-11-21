@@ -5,6 +5,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PeopleRegrouperTest {
+    @Test
+    fun rejectingOnePersonDoesNotExcludeTheFaceFromAllOtherGroups() {
+        val anchor = face(1, 1, 0).copy(assignment = 2, personId = 7)
+        val other = face(2, 2, 1).copy(assignment = 2, personId = 8)
+        val candidate = face(3, 3, 1)
+        val rule =
+            app.luma.core.database.model.FaceConstraintEntity(
+                faceId = 3,
+                personId = 7,
+                kind = 1,
+                createdAtMillis = 0,
+            )
+        val rows = PeopleRegrouper.plan(listOf(anchor, other, candidate), listOf(rule)).rows
+        assertEquals(rows[1].clusterId, rows[2].clusterId)
+        assertNotNull(rows[2].clusterId)
+    }
+
+    @Test
+    fun rejectedPersonCannotReattractAnOtherwiseIdenticalFace() {
+        val anchor = face(1, 1, 0).copy(assignment = 2, personId = 7)
+        val candidate = face(2, 2, 0)
+        val rule =
+            app.luma.core.database.model.FaceConstraintEntity(
+                faceId = 2,
+                personId = 7,
+                kind = 1,
+                createdAtMillis = 0,
+            )
+        val rows = PeopleRegrouper.plan(listOf(anchor, candidate), listOf(rule)).rows
+        assertNotNull(rows[1].clusterId)
+        assertNotEquals(rows[0].clusterId, rows[1].clusterId)
+    }
+
     private fun face(id: Long, media: Long, identity: Int, left: Float = 0f) =
         FaceEntity(
             id,

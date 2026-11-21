@@ -26,14 +26,24 @@ class OnnxRunner(path: String, threads: Int = 2) : AutoCloseable {
     private val session: OrtSession
 
     init {
-        val opts =
-            OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(threads)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                // XNNPACK EP when the AAR ships it; CPU EP otherwise.
-                runCatching { addXnnpack(mapOf("intra_op_num_threads" to threads.toString())) }
+        OrtSession.SessionOptions().use { opts ->
+            opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            // XNNPACK owns its compute pool. ORT's default spinning pool otherwise competes
+            // with it and with semantic GPU submission on a thermally constrained phone.
+            opts.addConfigEntry("session.intra_op.allow_spinning", "0")
+            opts.addConfigEntry("session.inter_op.allow_spinning", "0")
+            val xnnpack = runCatching {
+                opts.addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
             }
-        session = env.createSession(path, opts)
+                .isSuccess
+            // Keep a useful threaded fallback when this AAR/device has no XNNPACK provider.
+            opts.setIntraOpNumThreads(if (xnnpack) 1 else threads)
+            session = env.createSession(path, opts)
+            android.util.Log.i(
+                "LumaBackend",
+                "ONNX CPU xnnpack=$xnnpack computeThreads=$threads spinning=false",
+            )
+        }
     }
 
     val inputNames: List<String> = session.inputNames.toList()

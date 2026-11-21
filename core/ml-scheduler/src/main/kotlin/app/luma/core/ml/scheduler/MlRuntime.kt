@@ -173,7 +173,7 @@ public class MlRuntime(
     @Volatile private var blockedCached = false
     private val coverageFlows: Map<IndexSpace, MutableStateFlow<Coverage>> =
         IndexSpace.entries.associateWith { MutableStateFlow(Coverage.empty(it)) }
-    private val stateFlow = MutableStateFlow(RuntimeState.Disconnected.copy(connected = true))
+    private val stateFlow = MutableStateFlow(RuntimeState.Disconnected)
 
     private class Flight(val job: MlJob, val deferred: Deferred<Any?>) {
         var waiters = 0

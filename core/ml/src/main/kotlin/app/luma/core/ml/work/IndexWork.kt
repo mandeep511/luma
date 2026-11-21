@@ -504,8 +504,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     // a new line — off, idle, complete, in-use, and the user's own pause (the
                     // quiet contract removes on pause, it never parks a stale line).
                     notice.visible &&
-                    !IndexingForegroundService.active &&
-                    MlNotifications.canPost(applicationContext)
+                    !IndexingForegroundService.active
             if (shouldShow) {
                 val now = SystemClock.elapsedRealtime()
                 if (!shown || (notice != lastNotice && now - lastPost >= 900)) {
@@ -522,6 +521,9 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                             )
                         )
                     }
+                        .onFailure {
+                            Log.w("LumaIndex", "worker foreground promotion refused window=$id", it)
+                        }
                     MlNotifications.post(
                         applicationContext,
                         MlNotifications.BACKGROUND_ID,

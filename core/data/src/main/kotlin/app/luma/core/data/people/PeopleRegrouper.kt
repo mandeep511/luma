@@ -43,7 +43,10 @@ internal object PeopleRegrouper {
         faces: List<FaceEntity>,
         constraints: List<FaceConstraintEntity>,
     ): Plan {
-        val explicit = constraints.mapTo(HashSet()) { it.faceId }
+        val explicit =
+            constraints
+                .filter { it.kind == FaceConstraintEntity.MUST_LINK }
+                .mapTo(HashSet()) { it.faceId }
         val anchors = faces.filter { it.assignment in 2..3 && it.personId != null }
         val seeds = anchors.mapNotNull { face ->
             val vector = face.embedding?.let(FaceEmbedding::ofInt8) ?: return@mapNotNull null
@@ -67,7 +70,16 @@ internal object PeopleRegrouper {
                 face.id,
             )
         }
-        val result = OnlineFaceClusterer().cluster(observations, seeds)
+        val links = constraints.mapNotNull { rule ->
+            val link =
+                when (rule.kind) {
+                    FaceConstraintEntity.MUST_LINK -> FaceLink.MustLink
+                    FaceConstraintEntity.CANNOT_LINK -> FaceLink.CannotLink
+                    else -> return@mapNotNull null
+                }
+            FaceLinkConstraint(rule.faceId, rule.personId, link)
+        }
+        val result = OnlineFaceClusterer().cluster(observations, seeds, links)
         val replacements =
             eligible
                 .mapIndexed { index, face ->

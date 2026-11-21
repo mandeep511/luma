@@ -206,15 +206,15 @@ class MlClient(
             }
         }
 
-    /** Binds (idempotent). Lower importance than the UI so the LMK kills `:ml` first. */
+    /** Binds idempotently. Inference inherits the importance of the active UI or work host. */
     fun connect() {
         if (bound) return
         bound =
             context.bindService(
                 Intent(context, MlService::class.java),
                 connection,
-                // *(verify with B11)*: NOT_FOREGROUND keeps :ml below the UI's scheduling class.
-                Context.BIND_AUTO_CREATE or Context.BIND_NOT_FOREGROUND,
+                // Native inference must inherit its active UI, worker or foreground-service host.
+                Context.BIND_AUTO_CREATE,
             )
     }
 

@@ -34,6 +34,15 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConductorSimulationTest {
+    @Test
+    fun unobservedLedgerIsNotPublishedAsConnectedAndIdle() = runTest {
+        val h = Harness(this)
+        assertFalse("No durable ledger sample has run yet", h.runtime.state.value.connected)
+        runCurrent()
+        advanceTimeBy(300)
+        runCurrent()
+        assertTrue(h.runtime.state.value.connected)
+    }
 
     @Test
     fun restorePersistedPauseAndResumeEveryQueue() = runTest {

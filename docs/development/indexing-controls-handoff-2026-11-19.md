@@ -1,3 +1,7 @@
+> **Superseded 21 November:** implementation is resumed. Read [current HANDOFF](../../HANDOFF.md),
+> [project state](../project-state.md) and [ledger](verification-ledger.md) for current work and
+> artifact identity. The pause, dirty-tree, failing-fixture and installed-build paragraphs below
+> describe earlier checkpoints. The owner's no-device-control boundary remains in force.
 # Indexing controls and People throughput — paused handoff, 19 November 2026
 
 > **Status update (19 Nov evening):** the steps below are executed. The fixture repair is in

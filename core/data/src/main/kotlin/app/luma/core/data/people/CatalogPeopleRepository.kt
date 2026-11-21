@@ -117,7 +117,7 @@ class CatalogPeopleRepository(
     suspend fun rebuildAutomaticGroups(): Boolean =
         withContext(io) {
             ingestMutex.withLock {
-                val generationKey = "people.regroup.clean.v2"
+                val generationKey = "people.regroup.clean.v3"
                 if (!granted() || kv.kv(generationKey) == "complete") return@withLock false
                 regrouping.value = true
                 try {

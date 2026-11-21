@@ -3,12 +3,52 @@
 Portable reconciliation. Historical results apply to frozen source and are not whole-app
 coverage; the device is named in each row — a **Pixel 11 Pro (API 37, 13,779 photos)** for the 11
 November AI wave, and the owner's **Pixel 9 (API 37, 23,516 photos, serial `51031VDAQ0008S`)** for
-everything since. Earlier rows describe their frozen snapshot; the **18–19 November sections are
+everything since. Earlier rows describe their frozen snapshot; the **21 November section is
 the current integration evidence**. Under U36 stale logs/checkpoints may be removed after
 consolidation; the original transfer ZIP is preserved. Exact commands/limits are in the
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 21 November 2026 — unattended indexing and corrected-face regrouping
+
+Source candidate starts on clean main `073fc41`; the commit containing this entry and source fixes
+identifies the tested tree. Separate scoped Kotlin formatting passed, followed by:
+
+```text
+:core:ml:testDebugUnitTest :core:ml-scheduler:test :core:data:testDebugUnitTest
+:feature:people:testDebugUnitTest :app:assembleDebug
+--continue --no-daemon --max-workers=2 --console=plain
+```
+
+**BUILD SUCCESSFUL, exit 0, 2m21s.** Parsed XML: scheduler170, ml250, data385, People56;
+**861 tests, 0 failures/errors/skips**. App assembly passed. Full-app lint, benchmarks and
+native physical qualification were not run. The final gates ran after scoped formatting completed,
+with no concurrent source edits or second Gradle invocation.
+
+Regressions were observed failing before repair: unobserved-ledger connected/idle publication,
+ML binding scheduling flags, denied notification permission disabling FGS hosting, and two
+cannot-link regroup cases. A separate v2-complete catalog upgrade test failed before the v3 marker
+and now passes, including idempotent second call and unchanged face count. An intermediate
+foreground-service test hit Robolectric's null fake Binder during teardown; declaring the ML
+component unbindable isolates notification hosting. The repaired fixture and both service tests
+pass. The original face-share numerical tests remain unchanged and pass in the scheduler suite.
+
+Preserved APK: `dist/app-debug-indexing-2026-11-21.apk`, **212,949,517 bytes**.
+SHA-256: `b9314300068d784daa4614e76b301a179f3291f0e0f5b677404c9374f04c258a`.
+Package `app.luma.gallery.debug`, debug variant, versionCode1/versionName0.1.0,
+minSdk29/targetSdk37. Signature verification passed; Android Debug certificate SHA-256
+`b6f8621aa138cca63071f7a76bd3100272abfd18e3de1328f6fda56e8ab4ea23`.
+Packaged ABIs: arm64-v8a, armeabi-v7a, x86, x86_64 (not proof of ML support on each).
+This is the normal Gallery app, an in-place data-preserving upgrade.
+**NOT INSTALLED by this agent.** No device commands, probes, taps or phone-global settings changed.
+The last recorded installed artifact is the 19 November `73205536` build; current installation was
+not independently inspected. Owner must perform the unattended wall-charger/screen-off test in
+[HANDOFF](../../HANDOFF.md). A host gate does not certify GPU recovery, NPU execution, throughput,
+cutout feel or identity quality. Full multi-mode People refinement remains unimplemented.
+
+Mechanisms and primary references are in [ML](../features/ml.md) and [People](../features/people.md).
+Ignored local logs (`validation/indexing-*.log`) support these portable facts, but are not required
+to continue from the repo. Original media, semantic vector space and schema11 are retained.
 ## 19 November 2026 — control confirmation and shade truth (`1ca5b3e`)
 
 The owner's device walk (on the old `b78e2e01` build) produced two follow-ups, both landed
