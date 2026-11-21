@@ -1,16 +1,18 @@
 # Open work — current queue
 
 **21 November: owner requested documentation pause.** Resume from [HANDOFF](../../HANDOFF.md)
-when asked. Current source is main, catalog11/ML3/wire11. The normal Gallery repair APK is installed
+when asked. Current source is main, catalog11/ML3/wire12. The normal Gallery repair APK is installed
 and hash-verified. 871 host tests and assembly pass; private audit fixture1/1 passes.
 See [audit](../research/people-indexing-audit-2026-11-21.md) for evidence and exact scope.
 
 1. **P0 admission stall:** declared87–235MB vs private1.7–2.4GB, repeated model reloads and budgets
    below semantic/ArcFace requirements. Durable Done did not advance in the final interval.
    Measure construction/release and reservation lifetime; do not raise limits blindly.
-2. **P0 People quality:** confirmed four-panel collage should be one identity; universal shared-photo
-   veto prevents convergence. Implement contextual constraints, diverse appearance cores and
-   resumable split/refinement. Keep ordinary group-photo/relative false merges conservative.
+2. **P0 People quality:** v4 cohesion pass implemented over stored vectors (three-photo witness,
+   no same-photo merge edges, collage attachment via two cross-photo neighbours; anchors, names and
+   constraints preserved). Device qualification pending: the next People visit publishes the pass;
+   verify the confirmed collage closes and ordinary group photos do not. Full split/refinement and
+   labelled accuracy remain unimplemented.
 3. **P1 unattended qualification:** CPU wake lease is proven through Pause/Resume, but the screen
    woke before the end read. Prove successful durable detector/learner movement on a wall charger
    without host interaction. GPU opens are not sustained performance or vector-backend parity.
@@ -127,6 +129,9 @@ capture is the face-specific yield and `face.embed` commits under the evolved ma
 | W13 | **Failure isolation implemented; source classification pending** | Committed `31685d5` (all gates green): retries model/batch/OOM aborts; bounded logs now name FileNotFoundException/DecodeException. Historical1730 includes640 videos. | Classify source existence and video admission before retry. attempts=3 does not establish GPU/deadline cause. No durable fail_reason added. |
 | W14 | **Reservation/fairness fixes implemented, qualification pending** | Committed `31685d5`: accounts used + reserved bytes, bounds resident credit, includes Mapped protected holders and fair lane handover. | needMb is a delta, not total demand; need < budget alone is not contradictory. Passing simulations + real face progress; final candidate device proof remains. |
 | W15 | **GPU lifecycle/fences implemented, native recovery pending** | Committed `31685d5`: retains process Environment, pauses either semantic role on loss, fences post-invoke queries, permits bounded isolated :ml restart. | No CPU-written corpus item proven; historical executing backend unprovable. Qualify eviction/reopen/recovery on the `9a7c5882`/`31685d5` build after owner installs it. Generic CPU registration alone is insufficient. |
+| W16 | **People cohesion v4: implemented, device qualification pending** | `PeopleCohesion` runs after the v3 online pass over stored vectors: merges existing groups only with a three-photo bipartite witness at ≥.66 (≥2 faces/side, top-8 centroid ≥.58), never uses same-photo merge edges, attaches an unassigned face in an already-represented photo only with ≥2 cross-photo strong neighbours. Anchors, names, constraints and fixed negatives are preserved; marker `people.regroup.cohesion.v4` with a 200-face growth re-run under 4k faces. Tests: `PeopleCohesionTest` (7). | Next People visit publishes once; verify the owner-confirmed collage closes, ordinary group photos and relatives stay separate, and names/covers survive. Full split/refinement and labelled accuracy are still open. |
+| W17 | **Image search required a stored vector** | Implemented: `MlTask.EmbedImage` (wire12) + `CoreMlGateway.embedRegion` encode an example photo (whole image or region) with the query role when the index has not learned it; the catalog still owns ranking, visibility and scope. Coarse preview stays stored-vector-only; the final phase is bounded and returns `Preparing`/`ReferenceUnavailable` honestly. | Verify on the Pixel: "Similar to this photo" on a photo outside the 7,143 searchable, and region find-similar. Text search was healthy in the same build; no lexical regression. |
+| W18 | **Interactive encode had no deadline** | Implemented: `CoreMlGateway.embedText/embedRegion` now bound `MlClient.run` at 8 s and return `RuntimeBusy` instead of awaiting admission forever (the debug probe ANR'd 60 s). | Root admission fix still needs the measured plan in `memory-admission-plan-2026-11-21.md`; this is a truthful backstop, not a throughput fix. |
 
 (W3 — polluted drain throughput — was re-measured away by the stall fix's device proof at 36–55
 images/min; W9 — the unreachable certification guard — was fixed and device-proven by

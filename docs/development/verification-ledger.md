@@ -9,6 +9,34 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 21 November 2026 — image search + People cohesion + bounded encode
+
+The owner reported text search healthy but image search returning "Dates, places and file names work
+now" for a photo outside the 7,143 embedded. Root cause: the whole-image path required a stored
+vector (`IndexNotStarted` when absent) and `embedRegion` was a stub. Fix: `MlTask.EmbedImage`
+(wire12) encodes the example photo/region with the query role in `:ml`; the catalog still ranks the
+returned vector, so visibility and scope stay in one owner. The coarse phase stays stored-vector-only;
+the final phase is deadline-bounded, waits a bounded slice for a cold slot (`Preparing`), and
+distinguishes an unreadable reference (`ReferenceUnavailable`). `embedText`/`embedRegion` now bound
+the client await at 8 s instead of hanging (the debug probe had ANR'd at 60 s).
+
+People: the confirmed four-panel collage was split by grouping logic, not embeddings. `PeopleCohesion`
+v4 runs after the online pass over the same stored vectors and merges existing groups only with a
+three-photo bipartite witness at ≥.66 (two faces/side, top-8 centroid ≥.58); same-photo pairs never
+create a merge edge; an unpromoted face in an already-represented photo attaches only with two
+cross-photo strong neighbours. Anchors, confirmed/manual/stranger/not-a-face rows, constraints,
+names, covers and display ids are preserved (one person per component). Marker
+`people.regroup.cohesion.v4`, 200-face growth re-run below 4k, purge clears v1–v4.
+
+Gates (full run): **1,082 tests / 0 failures** — scheduler174, ml251, data398, search76, people56,
+app127 — plus `assembleDebug`. After the final two edits, `:core:data:testDebugUnitTest` 398/0 and
+`assembleDebug` passed again; final APK SHA-256 `124ab58d5708514b9cbecee27c83732ceeaacfd084ea1efa983b8778fac7914b`.
+Scoped ktfmt on every changed Kotlin file. No lint, benchmark or whole-app UI qualification.
+
+Private replay (21 Nov snapshot: 2,928 faces, 597 clusters): **13** witness merges, **11** unpromoted
+faces attached; the confirmed media-1277 collage reaches one 516-face component with its fourth face
+attaching at .932 and three distinct-photo supporters. Snapshot aggregate, not accuracy.
+
 ## 21 November 2026 — installed follow-up and private audit
 
 The commit containing this entry adds the post-`7d270db` follow-up; the earlier same-day host-only

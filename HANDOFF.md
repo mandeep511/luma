@@ -2,16 +2,45 @@
 
 ## Copy-ready instruction
 
-The owner asked to pause implementation and leave a complete handoff before credits run out.
-Resume only when asked. Work on **main** in `C:\Projects\android-stuff\gallery-app\app`;
-the desktop embedding-open checkout is stale. Read this, [start here](docs/start-here.md),
-[quality](docs/quality-standard.md), [workflow](docs/development/workflow.md), and the
-[full audit](docs/research/people-indexing-audit-2026-11-21.md). Preserve unrelated launcher changes.
-Do not repeat completed probes or mistake pending graph design for implemented recognition quality.
+Resume on **main** in `C:\Projects\android-stuff\gallery-app\app`; the desktop embedding-open
+checkout is stale. Read this, [start here](docs/start-here.md), [quality](docs/quality-standard.md),
+[workflow](docs/development/workflow.md), the [full audit](docs/research/people-indexing-audit-2026-11-21.md),
+and the three lane reports under `docs/development/`:
+[people recluster](docs/development/people-recluster-plan-2026-11-21.md),
+[memory admission](docs/development/memory-admission-plan-2026-11-21.md) and
+[search hang](docs/development/search-hang-analysis-2026-11-21.md).
+Preserve the unrelated launcher changes in the worktree.
 
-The next implementation priority is **residency/admission churn preventing durable inference**,
-then People convergence using confirmed real labels. Do not reset all data, lower similarity
-thresholds, or claim Google parity. Original media must remain intact.
+The next implementation priority is still **residency/admission churn preventing durable
+inference**, then the labelled People refinement (split/cores) beyond the v4 cohesion pass. Do
+not reset all data, lower similarity thresholds, or claim Google parity. Original media must
+remain intact.
+
+## Latest pass — search and People (21 November evening)
+
+Two owner-reported defects, fixed from the same stored data:
+
+- **Image search** (`164d0aa`): the whole-image path required a stored vector, so a photo
+  outside the 7,143 embedded returned "Dates, places and file names work now"; region queries
+  always failed. `MlTask.EmbedImage` (wire12) now encodes the example photo/region with the
+  query role in `:ml`, and the catalog still ranks it (visibility/scope stay in one owner).
+  The coarse phase stays stored-vector-only; the final phase is deadline-bounded and reports
+  `Preparing`/`ReferenceUnavailable` honestly. Interactive `embedText`/`embedRegion` bound the
+  client await at 8 s instead of hanging (the debug probe ANR'd at 60 s). Text search was
+  verified healthy in the same build.
+- **People grouping** (`5312ef9`): the confirmed four-panel collage was split by grouping logic,
+  not embeddings. `PeopleCohesion` v4 merges existing groups only with a three-photo witness at
+  ≥.66 (two faces/side, centroid ≥.58), never with a same-photo edge, and attaches an unpromoted
+  face only with two cross-photo strong neighbours. Anchors, names, covers, constraints and
+  display ids are preserved. Marker `people.regroup.cohesion.v4`; a 200-face growth re-run below
+  4k. Offline replay: 13 merges, 11 attachments; the media-1277 collage reaches one 516-face
+  component. Snapshot aggregate, not accuracy.
+
+Gates: **1,082 tests / 0 failures** (scheduler174, ml251, data398, search76, people56, app127)
+plus `assembleDebug`. Final APK SHA-256
+`124ab58d5708514b9cbecee27c83732ceeaacfd084ea1efa983b8778fac7914b`, built from
+`164d0aa`+`5312ef9` with the uncommitted launcher assets. Install identity is recorded below
+once the in-place install is verified.
 
 ## Authorization and device
 
@@ -23,28 +52,22 @@ Use serial **51031VDAQ0008S**, package **app.luma.gallery.debug**, UID10665. No 
 
 ## Delivered and installed
 
-Previous source `7d270db` already contains readiness/binding/notification-host fixes, one-photo face
-checkpoints, ONNX thread-pool cleanup and cannot-link regroup v3. This handoff's commit adds:
+The **current** build is `164d0aa`+`5312ef9` (catalog11/ML3/**wire12**), with the search and
+People cohesion work above. Its APK is staged at `dist/app-debug-main-search-people-2026-11-21.apk`
+(SHA-256 `124ab58d…`); the install identity is appended once the in-place install is verified.
+The built artifact includes the other lane's uncommitted launcher artwork; our commits exclude
+those files, so do not claim byte reproducibility from source alone.
 
-- publish current phase before Pause/Resume ACK; clear v3 marker on face purge;
-- RF-DETR multi-tensor graphs use the process-lifetime LiteRT environment;
-- Finding faces reads detection coverage, rather than successful face-bearing embed work;
-- wire11 bounded runtime-ID paging and catalog-visible membership reconciliation;
-- post-commit source deletion notification, acknowledged forget and cancelled bulk claims;
-- explicit video skips for image-only executors, including historical failed work;
-- Finish-now partial CPU wake lease only while Running, released on waits/end/destruction,
-  capped6h. It does not keep the screen awake. Worker wake ownership remains WorkManager's.
+The previous installed build was `7d270db`+follow-up (`dist/app-debug-indexing-final-2026-11-21.apk`,
+211,793,595 bytes, SHA-256 `338d81ec…`). It contains readiness/binding/notification-host fixes,
+one-photo face checkpoints, ONNX thread-pool cleanup, v3 regroup, wire11 ID paging and
+catalog-visible reconciliation, post-commit deletion notification, video skips and the Finish-now
+wake lease. Catalog schema **11**, ML schema **3**. No schema migration or semantic-space change.
 
-Catalog schema **11**, ML schema **3**, wire **11**. No schema migration or semantic-space change.
-Installed and independently read back:
-`dist/app-debug-indexing-final-2026-11-21.apk`, **211,793,595 bytes**,
-SHA256 **338d81ec6dd4f3b6f1dbc8611ba52c93e8b4f17af9eda80ef1247c3721098ea4**.
-In-place install succeeded. Built APK includes the other lane's uncommitted launcher artwork;
-our source commit excludes those files. Do not claim byte reproducibility from our commit alone.
-
-Gates: scheduler174 + data390 + ML251 + People56 = **871 tests, 0 failures/errors/skips**;
-APK assembly and scoped formatting passed. Python audit fixture1/1 passes. No benchmark/lint or
-full physical UI qualification. See [ledger](docs/development/verification-ledger.md).
+Gates for the current build: **1,082 tests / 0 failures** (scheduler174, data398, ML251,
+search76, people56, app127); APK assembly and scoped formatting passed. Python audit fixture1/1
+passes. No benchmark/lint or full physical UI qualification. See
+[ledger](docs/development/verification-ledger.md).
 
 ## Device evidence and remaining fault
 
@@ -83,23 +106,31 @@ in one People group**. This is a real regression label, stored privately in `own
 it has not been applied as a live catalog correction.
 
 Implement contextual co-occurrence and owner must-links without merging ordinary different people
-in group photos. Add diverse appearance/event cores and resumable full-library split/refinement;
-the current greedy/top8/first24 exemplar mechanisms remain. Quality flags are not measured; small
-crowd crops need preprocessing checks. See [convergence](docs/architecture/people-convergence.md).
-Full multi-mode refinement is still **unimplemented**. Resetting groups alone cannot fix it.
+in group photos. The **v4 cohesion pass** now handles the conservative half: witness merges of
+existing groups, no same-photo merge edges, and collage attachment via cross-photo neighbours.
+Diverse appearance/event cores, full-library split/refinement and owner must-link propagation
+remain unimplemented; the greedy/top8/first24 exemplar mechanisms remain for **new** ingestion.
+Quality flags are not measured; small crowd crops need preprocessing checks. See
+[convergence](docs/architecture/people-convergence.md).
+Resetting groups alone cannot fix the remaining refinement.
 
 ## Exact continuation steps
 
 1. Read portable audit; check current HEAD/dirty tree, device and other lane activity first.
-2. Fix memory/admission using a bounded regression and measured native open/release allocations.
-   Prove actual successful inference after pressure, model handover and query interruption.
-3. Verify all alternate lifecycle paths: hide/delete source, access loss, reconnect and late results.
+2. Verify on the installed build: image search on an unindexed photo and a region; the v4 People
+   pass's merge/attachment result (log `LumaPeople regroup plan ... ms`), the confirmed collage,
+   ordinary group photos and names/covers. Report exact toasts/state lines if anything fails.
+3. Fix memory/admission using the measured plan and a bounded regression; prove successful
+   inference after pressure, model handover and query interruption. The 8 s encode bound is a
+   truthful backstop, not a throughput fix.
+4. Verify all alternate lifecycle paths: hide/delete source, access loss, reconnect and late results.
    Startup repair is proven; every alternate path is not. Align image-only searchable denominator.
-4. Build/format once per frozen batch, install normal app, read back hash, then collect durable
+5. Build/format once per frozen batch, install normal app, read back hash, then collect durable
    detector/learner deltas during a genuinely unattended screen-off wall-charger run.
-5. Implement People graph refinement against real labels, including confirmed collage, real group
-   photos, lookalikes/relatives and low-quality bridges. Test arrival order, cancellation and recovery.
-6. Update this handoff and canonical state with evidence; no performance or accuracy claims from
+6. Implement the remaining People split/refinement against real labels, including the confirmed
+   collage, group photos, lookalikes/relatives and low-quality bridges. Test arrival order,
+   cancellation and recovery. The current one-shot v4 pass is the rollback baseline.
+7. Update this handoff and canonical state with evidence; no performance or accuracy claims from
    synthetic tests alone. Original private evidence never enters Git.
 
 ## Local evidence and environment
