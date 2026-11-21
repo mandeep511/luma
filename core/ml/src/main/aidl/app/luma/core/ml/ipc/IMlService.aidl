@@ -42,6 +42,8 @@ interface IMlService {
      * `app.luma.core.model.FacePage`; null when face grouping is off or nothing is new.
      */
     byte[] facePage(long afterSeq, long afterAsset);
+    /** Bounded metadata-only membership page; no paths, pixels or vectors. */
+    long[] assetIdsAfter(long after, int limit);
     void forget(in long[] assets);
     void setHidden(in long[] assets, boolean hidden);
     void setBulkPaused(boolean paused);

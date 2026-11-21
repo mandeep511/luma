@@ -466,8 +466,18 @@ class MlClient(
             }
         }
 
+    override suspend fun assetIdsAfter(after: Long, limit: Int): List<AssetId>? =
+        call(null) { it.assetIdsAfter(after, limit).map(::AssetId) }
+
     override suspend fun forget(assets: List<AssetId>) {
-        call(Unit) { it.forget(Wire.encodeAssets(assets)) }
+        check(
+            call(false) {
+                it.forget(Wire.encodeAssets(assets))
+                true
+            }
+        ) {
+            "ML runtime did not acknowledge catalog removal"
+        }
     }
 
     override suspend fun setHidden(assets: List<AssetId>, hidden: Boolean) {

@@ -196,6 +196,17 @@ public class MlRuntime(
                 for (n in dag.nodes.values) fairness.setWeight(StreamId(n.id), n.streamWeight)
             }
         )
+        scope.launch(control) {
+            val reclassified =
+                ledger.skipUnsupportedMedia(
+                    executorsByNode.values.filter { !it.supportsVideo }.mapTo(HashSet()) { it.node }
+                )
+            if (reclassified > 0) {
+                MlLog.info("image-only work reclassified=$reclassified reason=unsupported_media")
+                dirty.value++
+                wake.value++
+            }
+        }
         syncBulkLoops()
         if (fingerprinter != null) scope.launch(control) { fingerprintLoop() }
         scope.launch(control) { publishLoop() }
@@ -473,8 +484,16 @@ public class MlRuntime(
         }
     }
 
+    override suspend fun assetIdsAfter(after: Long, limit: Int): List<AssetId> {
+        require(after >= 0 && limit in 1..512)
+        return withContext(control) { ledger.assetIdsAfter(after, limit).map(::AssetId) }
+    }
+
     override suspend fun forget(assets: List<AssetId>) {
         withContext(control) {
+            // Checkpoint current bulk claims before tombstoning: their late append must not
+            // resurrect an asset whose source was removed.
+            for (job in bulkJobs.values) job.cancel()
             executor.onForget(assets)
             ledger.forget(assets)
             dirty.value++
@@ -500,6 +519,9 @@ public class MlRuntime(
         // finishes (it is non-cancellable), every claimed row is released back to Queued, and
         // no attempt is burned.
         for ((node, job) in bulkJobs) if (paused || !consentAllows(node)) job.cancel()
+        // A command ACK is also a phase boundary. FinishNowService subscribes immediately
+        // after Resume; the throttled publisher may still hold Paused and end that new run.
+        withContext(control) { publishOnce() }
         wake.value++
         dirty.value++
     }
@@ -1191,7 +1213,22 @@ public class MlRuntime(
                                 if (!consentAllows(node) || bulkPausedFlag) {
                                     throw CheckpointRequested()
                                 }
-                                exec.run(ScopeImpl(job), items)
+                                val unsupported =
+                                    if (exec.supportsVideo) emptyList()
+                                    else
+                                        items.filter {
+                                            it.asset.mimeType?.startsWith("video/", true) == true
+                                        }
+                                val supported =
+                                    if (unsupported.isEmpty()) items
+                                    else items - unsupported.toSet()
+                                val outcomes =
+                                    if (supported.isEmpty()) emptyList()
+                                    else exec.run(ScopeImpl(job), supported)
+                                outcomes +
+                                    unsupported.map {
+                                        BulkOutcome.Skip(it.fp, SkipReasons.UNSUPPORTED_MEDIA)
+                                    }
                             } finally {
                                 bulkJobs.remove(node)
                             }
@@ -1411,23 +1448,38 @@ public class MlRuntime(
     public suspend fun publishOnce() {
         for (space in IndexSpace.entries) {
             val flow = coverageFlows.getValue(space)
-            val node = dag.nodeFor(space).firstOrNull()
+            // Faces photo coverage is the detector pass. face.embed only has successful
+            // face-bearing photos, so using it hid both no-face scans and a growing detector.
+            val node =
+                if (space == IndexSpace.Faces) {
+                    declaredNodes.nodes[AnalysisDag.DETECT_FACES]
+                        ?: dag.nodeFor(space).firstOrNull()
+                } else dag.nodeFor(space).firstOrNull()
             val next =
                 if (node == null) {
                     // No executor on this build (e.g. OCR): honest "not supported", never 100%.
                     Coverage(space, 0, 0, 0, supported = false)
                 } else {
                     val c = ledger.coverage(node.id)
+                    val missingLearner =
+                        space == IndexSpace.Faces &&
+                            declaredNodes.nodes[AnalysisDag.EMBED_FACES]?.model?.let {
+                                residency.levelOf(it).ordinal < ResidencyLevel.OnDisk.ordinal
+                            } == true
                     val model =
-                        node.model?.let { id ->
-                            if (residency.levelOf(id).ordinal >= ResidencyLevel.OnDisk.ordinal)
-                                ModelPresence.OnDisk
-                            else ModelPresence.Missing
-                        } ?: ModelPresence.Unknown
+                        if (missingLearner) ModelPresence.Missing
+                        else
+                            node.model?.let { id ->
+                                if (residency.levelOf(id).ordinal >= ResidencyLevel.OnDisk.ordinal)
+                                    ModelPresence.OnDisk
+                                else ModelPresence.Missing
+                            } ?: ModelPresence.Unknown
                     Coverage(
                         space = space,
                         done = c.done,
-                        total = c.total,
+                        total =
+                            (c.total - (c.skippedByReason[SkipReasons.UNSUPPORTED_MEDIA] ?: 0))
+                                .coerceAtLeast(0),
                         failed = c.failed,
                         skipped = c.skipped,
                         pending = c.pending,

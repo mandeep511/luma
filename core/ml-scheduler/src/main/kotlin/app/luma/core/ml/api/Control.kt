@@ -14,6 +14,9 @@ public interface MlControl {
      */
     public fun signal(signal: UiSignal)
 
+    /** Bounded ID-only ledger page. Null means this runtime cannot reconcile membership. */
+    public suspend fun assetIdsAfter(after: Long, limit: Int): List<AssetId>? = null
+
     /** Tombstones every vector and cancels queued work for [assets] (deleted, revoked). */
     public suspend fun forget(assets: List<AssetId>)
 

@@ -200,6 +200,12 @@ class MlBinder private constructor(private val host: MlHost) : IMlService.Stub()
         }
     }
 
+    override fun assetIdsAfter(after: Long, limit: Int): LongArray =
+        runBlocking(Dispatchers.IO) {
+            host.ready.await()
+            host.runtime.assetIdsAfter(after, limit).map { it.value }.toLongArray()
+        }
+
     override fun forget(assets: LongArray) {
         runBlocking(Dispatchers.IO) {
             host.ready.await()

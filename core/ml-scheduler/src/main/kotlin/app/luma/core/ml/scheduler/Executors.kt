@@ -105,6 +105,10 @@ public sealed interface BulkOutcome {
 public interface BulkNodeExecutor {
     public val node: String
 
+    /** Image pipelines skip video unless a real frame-based executor explicitly opts in. */
+    public val supportsVideo: Boolean
+        get() = false
+
     /** Maximum atomic claim; nodes with expensive per-photo work can publish each photo. */
     public val maxBatch: Int
         get() = Int.MAX_VALUE

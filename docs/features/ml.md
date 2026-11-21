@@ -5,8 +5,8 @@ Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections ci
 ## Unattended indexing corrections (21 November 2026)
 
 The owner reports Finding faces with a stationary photo counter; opening People refreshes the
-catalog counts. That observation does not establish fresh inference or GPU execution. No phone
-commands, installs or probes were used for this investigation.
+catalog counts. Delivery alone does not establish fresh inference or GPU execution. The later
+authorized device/private audit is in the [21 November report](../research/people-indexing-audit-2026-11-21.md).
 
 - Runtime state remains disconnected until its first durable publication. The old connected/idle
   placeholder could prematurely stop the foreground keeper before startup recovery completed.
@@ -32,6 +32,31 @@ Primary references: [Android binding flags](https://developer.android.com/refere
 [notification permission](https://developer.android.com/develop/ui/compose/notifications/notification-permission),
 [foreground-service time limits](https://developer.android.com/develop/background-work/services/fgs/timeout),
 [ONNX XNNPACK guidance](https://onnxruntime.ai/docs/execution-providers/Xnnpack-ExecutionProvider.html).
+## Runtime membership, controls and wake ownership
+
+Wire11 exposes ordered asset-ID pages (max512, nullable when unreachable). Full library planning
+reconciles them against catalog-visible IDs with keyset pagination and pacing. Source deletion
+notifies analysis after commit; changed invisible IDs are forgotten before consent gating. Forget
+requires an ACK and checkpoints active bulk claims, preventing their late ledger publication.
+Startup reconciliation healed1894 historical stale/hidden assets; alternate source-hide/reconnect
+paths still need qualification. Catalog11 and ML3 schemas are unchanged.
+
+Image-only executors reject videos before model acquisition with `unsupported_media`; startup
+reclassifies queued/running/failed historical video work. Opt-in video executors require real frame
+processing plus explicit skip re-arming. Image-space coverage excludes these unsupported rows.
+Overall searchable percentage still uses visible catalog count including videos (remaining issue).
+Faces photo coverage is detector completion; learned-face counts remain separate.
+
+Pause/Resume ACK publishes the fresh phase before returning; service startup cannot consume a
+stale Paused snapshot. Standalone Finish-now owns `Gallery:FinishNow`, a non-reference-counted
+partial CPU wake lease only while Running, released on waits/finish/destruction and bounded6h.
+WorkManager owns worker wake locks. No display wake or global setting change is involved.
+RF-DETR shares `ProcessLiteRtEnvironment` rather than creating/closing graph-local environments.
+
+Tests: scheduler ConductorSimulationTest, data RuntimeCatalogReconcilerTest/SourceSyncerTest,
+ML IndexingWakeLeaseTest. Device pause/lease transitions and cleanup are proven. Memory admission
+churn still blocks durable work; no sustained GPU or screen-off success is claimed.
+
 ## Catalog revisions and result delivery
 
 Source sync submits inserted, revised and newly accessible items after the catalog

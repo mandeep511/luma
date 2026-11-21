@@ -227,8 +227,8 @@ internal class SourceSyncer(
                                 refolderFolders += folder.id
                                 refolderHidden +=
                                     (e.hidden and
-                                        (MediaEntity.HIDDEN_TRASHED or MediaEntity.HIDDEN_LOCKED)) or
-                                        excludedBit
+                                        (MediaEntity.HIDDEN_TRASHED or
+                                            MediaEntity.HIDDEN_LOCKED)) or excludedBit
                             }
                         }
                     }
@@ -389,6 +389,7 @@ internal class SourceSyncer(
             }
         }
         onCommit(true)
+        onAnalysisChanged(missing)
         return if (deleteMissing) SyncStats(removed = missing.size)
         else SyncStats(hidden = missing.size)
     }
@@ -482,8 +483,8 @@ internal class SourceSyncer(
 }
 
 /**
- * A restored row's dates came back from the Locked folder's snapshot. MediaProvider may re-date
- * the new source row, so a sync update must not re-derive them; the pin is durable until the user
+ * A restored row's dates came back from the Locked folder's snapshot. MediaProvider may re-date the
+ * new source row, so a sync update must not re-derive them; the pin is durable until the user
  * changes the date explicitly.
  */
 private fun MediaEntity.pinnedToVaultSnapshot(existing: ExistingRow): MediaEntity =

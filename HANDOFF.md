@@ -1,78 +1,117 @@
-# Continue Gallery
+# Continue Gallery — 21 November 2026 handoff
 
-Implementation resumed on **21 November 2026**. Work in
-`C:\Projects\android-stuff\gallery-app\app`, on **main**. The desktop's embedding-open checkout
-is stale. **Do not control the phone:** explain the required actions and let the owner perform them.
-No device commands, installs, navigation or inference probes were run in this pass.
+## Copy-ready instruction
 
-## Current work
+The owner asked to pause implementation and leave a complete handoff before credits run out.
+Resume only when asked. Work on **main** in `C:\Projects\android-stuff\gallery-app\app`;
+the desktop embedding-open checkout is stale. Read this, [start here](docs/start-here.md),
+[quality](docs/quality-standard.md), [workflow](docs/development/workflow.md), and the
+[full audit](docs/research/people-indexing-audit-2026-11-21.md). Preserve unrelated launcher changes.
+Do not repeat completed probes or mistake pending graph design for implemented recognition quality.
 
-Owner: People still groups poorly and runs slowly; unattended charging indexing appears to stop.
-Opening People refreshes its counts, but Finding faces stays stationary. That can be delivery of
-old results rather than proof of new detection. Do not equate catalog imports with inference rate.
+The next implementation priority is **residency/admission churn preventing durable inference**,
+then People convergence using confirmed real labels. Do not reset all data, lower similarity
+thresholds, or claim Google parity. Original media must remain intact.
 
-This batch fixes:
+## Authorization and device
 
-- premature connected/idle publication before the first durable ledger sample;
-- suppressed CPU scheduling priority inheritance on the ML service binding;
-- notification permission incorrectly disabling the foreground work host; worker promotion
-  exceptions are logged, and the keeper handles the Android dataSync timeout;
-- detection losing a completed prefix when a later photo's admission checkpoints: commit one
-  detected photo at a time, matching face embedding;
-- ONNX thread-pool competition: disable ORT spinning, let XNNPACK own its compute pool, retain
-  threaded CPU fallback, and close SessionOptions after construction;
-- corrected faces being excluded from every group after rejecting one identity. Cannot-links
-  now reach the matcher; compatible other identities remain eligible. The clean regroup marker
-  advances v2 -> v3, with a once-only upgrade test. Confirmed decisions/producers stay isolated.
+The latest owner explicitly authorized installation/testing and private catalog/vector/image
+inspection. Fresh confirmation: **“Yes—install and continue testing.”** This superseded the older
+no-device instruction. Now the owner requests a documentation pause; do not begin more tests in
+this handoff pass. No uploads, global device setting changes or original-media deletion occurred.
+Use serial **51031VDAQ0008S**, package **app.luma.gallery.debug**, UID10665. No separate People app.
 
-Read [ML](docs/features/ml.md) and [People](docs/features/people.md) for details and primary sources.
-Catalog schema remains **11**, semantic vector-space identity is unchanged, and no media or
-embedding catalog was deleted. No thresholds were loosened. The previous control fixes are in
-`31685d5` and `1ca5b3e`; the last recorded installed APK is `73205536...` from 19 November.
-The current phone installation has not been independently read back in this pass.
+## Delivered and installed
 
-## Verification and delivery
+Previous source `7d270db` already contains readiness/binding/notification-host fixes, one-photo face
+checkpoints, ONNX thread-pool cleanup and cannot-link regroup v3. This handoff's commit adds:
 
-Final frozen gates: **861 tests / 0 failures**, plus `assembleDebug` (exit0).
-Preserved APK: `dist/app-debug-indexing-2026-11-21.apk`, 212,949,517 bytes,
-SHA-256 `b9314300068d784daa4614e76b301a179f3291f0e0f5b677404c9374f04c258a`.
-**Not installed.** See [verification ledger](docs/development/verification-ledger.md) for exact scopes.
-The commit containing this handoff reproduces the tested source on main. Formatting completed
-separately before the final gates; only one Gradle invocation ran at a time. This resumed batch
-started on clean main at `073fc41`. Preserve any future unrelated dirty changes.
+- publish current phase before Pause/Resume ACK; clear v3 marker on face purge;
+- RF-DETR multi-tensor graphs use the process-lifetime LiteRT environment;
+- Finding faces reads detection coverage, rather than successful face-bearing embed work;
+- wire11 bounded runtime-ID paging and catalog-visible membership reconciliation;
+- post-commit source deletion notification, acknowledged forget and cancelled bulk claims;
+- explicit video skips for image-only executors, including historical failed work;
+- Finish-now partial CPU wake lease only while Running, released on waits/end/destruction,
+  capped6h. It does not keep the screen awake. Worker wake ownership remains WorkManager's.
 
-## Next device check (owner performs it)
+Catalog schema **11**, ML schema **3**, wire **11**. No schema migration or semantic-space change.
+Installed and independently read back:
+`dist/app-debug-indexing-final-2026-11-21.apk`, **211,793,595 bytes**,
+SHA256 **338d81ec6dd4f3b6f1dbc8611ba52c93e8b4f17af9eda80ef1247c3721098ea4**.
+In-place install succeeded. Built APK includes the other lane's uncommitted launcher artwork;
+our source commit excludes those files. Do not claim byte reproducibility from our commit alone.
 
-1. Install the newly identified regular debug APK in place; retain app data. No separate People app.
-2. Open People. Allow the one-time regroup to finish. Record the scanned-photo and learned-face
-   counts. Pause/Resume should change state immediately; failure toasts and rolls back.
-3. Leave Gallery, use a wall charger without a computer attached, lock the screen for 10 minutes,
-   then reopen People and compare both counters. Record any cooling/charger/pause message and
-   whether the quiet understanding notification existed. A single UI refresh is not a throughput
-   measurement. Repeat after a process restart if needed.
-4. If it stalls, collect a bounded read-only diagnostic with the owner's permission. Distinguish
-   worker scheduling, foreground promotion/quota, live :ml process state, durable detect.face and
-   face.embed movement, and GPU open/invoke failure. No autonomous taps, probes or global settings.
+Gates: scheduler174 + data390 + ML251 + People56 = **871 tests, 0 failures/errors/skips**;
+APK assembly and scoped formatting passed. Python audit fixture1/1 passes. No benchmark/lint or
+full physical UI qualification. See [ledger](docs/development/verification-ledger.md).
 
-## Still open; do not overclaim
+## Device evidence and remaining fault
 
-- Native GPU eviction/reopen recovery and unattended sustained speed remain unqualified. The
-  process-lifetime LiteRT environment, CPU/GPU space fences and bounded isolated-process recovery
-  from the prior pass are retained. GPU semantic work is not GPU face inference: YuNet and ArcFace
-  R50 currently run on CPU. Pixel 9 NPU support is not established by a GPU label.
-- Full multi-mode, split-and-merge People refinement is **not implemented**. Existing greedy
-  assignment plus conservative duplicate merging can still fragment pose/age/lighting modes.
-  [People convergence](docs/architecture/people-convergence.md) defines the intended repair.
-  Confirm representative identities, relatives, profiles and age changes using
-  [labelling](docs/features/people-labelling.md); evaluate held-out events before shipping new
-  thresholds/model/backend. More faces or fewer groups is not proof of recognition improvement.
-- Cutout native masks were proven previously; animation/options feel remains open. Do not repeat
-  expensive probes simply to reconfirm masks. Cutout, GPU semantic and People share a scheduler.
-- Existing unreadable-media/video admission failures need classification before broad retry.
-  Explore Memories placeholder expansion can still shift the People entry.
+Startup removed **1,894** runtime assets absent/hidden in catalog. Verified snapshot:21,812 runtime
+assets; **0 missing/inaccessible/hidden**. Historical video work now has named unsupported skips.
+Failed rows: semantic2154→3, detector.face756→2, detector.object849→2, OCR1→0.
+Pause released `Gallery:FinishNow`; acknowledged Resume persisted false and reacquired it.
 
-[Quality](docs/quality-standard.md), [workflow](docs/development/workflow.md),
-[Windows build setup](docs/development/windows.md), [project state](docs/project-state.md),
-[open work](docs/development/open-work.md). The old
-[19 November handoff](docs/development/indexing-controls-handoff-2026-11-19.md) is historical;
-its pause/dirty-tree/test/install paragraphs are superseded by this file and the ledger.
+**Still stalled:** post-repair to handoff (~17:08–17:12) durable Done did not advance:
+face detection4237, object4777, semantic6982, face embedding1656, OCR697. Catalog faces2154→2928
+reflect delayed bridge delivery, not new inference. Live model loads churn with declared87–235MB,
+private resident~1.7–2.4GB, budget~166–479MB. Semantic Prepared needs437MB, ArcFace300MB.
+An open model's allocations may be missing from admission credit, native arenas may be retained,
+or external pressure may dominate: hypotheses requiring measurement, not established causes.
+Inspect MemoryBudget.compute/updateMemory, Residency reserve/trim, model open/release and process
+memory sampling. Keep safety gates. Record construction/release allocations and durable commits.
+
+GPU Index open requests were observed twice with text/visionGpu; no sustained successful GPU
+throughput or per-vector actual-backend proof. OCR GPU compile failed and used CPU. Standalone
+LiteRT CPU-only registration is not proof of LiteRT-LM GPU loss. One query returned Preparing;
+no successful final query was observed. No NPU proof. Avoid simultaneous bake-offs/cutout probes.
+
+Screen was Dozing with wake lease held at17:10:58 but Awake before the17:12:25 read. Therefore
+screen-off/unplugged/wall-charger progress remains **unqualified**. No host-attempt throughput
+number substitutes for a durable count delta. Old Faces679→1019 measured embedding-photo coverage,
+not detection; do not compare it with historical detector33/hour. Perf item rates include attempts.
+
+## People audit: confirmed defect, not a solved quality upgrade
+
+Private1796-vector audit: current RGB producer, proper512-byte int8 vectors, no zero vectors;
+1795 eligible,72 groups,0 explicit label constraints. No producer mismatch explains empty calibration.
+51 faces have stronger other-group neighbors by>.04. Nine pairs pass nearest-top8≥.66 but all
+share photos and hit the universal co-face merge veto. Inspecting authorized originals exposed
+collages, statues and printed faces. The owner confirmed **all four portrait-collage faces belong
+in one People group**. This is a real regression label, stored privately in `owner-labels.json`;
+it has not been applied as a live catalog correction.
+
+Implement contextual co-occurrence and owner must-links without merging ordinary different people
+in group photos. Add diverse appearance/event cores and resumable full-library split/refinement;
+the current greedy/top8/first24 exemplar mechanisms remain. Quality flags are not measured; small
+crowd crops need preprocessing checks. See [convergence](docs/architecture/people-convergence.md).
+Full multi-mode refinement is still **unimplemented**. Resetting groups alone cannot fix it.
+
+## Exact continuation steps
+
+1. Read portable audit; check current HEAD/dirty tree, device and other lane activity first.
+2. Fix memory/admission using a bounded regression and measured native open/release allocations.
+   Prove actual successful inference after pressure, model handover and query interruption.
+3. Verify all alternate lifecycle paths: hide/delete source, access loss, reconnect and late results.
+   Startup repair is proven; every alternate path is not. Align image-only searchable denominator.
+4. Build/format once per frozen batch, install normal app, read back hash, then collect durable
+   detector/learner deltas during a genuinely unattended screen-off wall-charger run.
+5. Implement People graph refinement against real labels, including confirmed collage, real group
+   photos, lookalikes/relatives and low-quality bridges. Test arrival order, cancellation and recovery.
+6. Update this handoff and canonical state with evidence; no performance or accuracy claims from
+   synthetic tests alone. Original private evidence never enters Git.
+
+## Local evidence and environment
+
+Ignored `validation/device-2026-11-21-indexing/` contains WAL-aware `snapshot.py`, snapshots
+`after-soak/`, `post-repair/`, `handoff/`, `vector-audit.json`, `owner-labels.json`, images and
+`live-runtime.log`. Both databases passed quick_check. These files are optional; the portable audit
+contains needed findings. Read-only reusable audit/tool test are committed under `tools/people/`.
+Python: `C:\Users\klinu\miniconda3\python.exe` (numpy available).
+ADB: `..\.toolchain\android-sdk\platform-tools\adb.exe`.
+Gradle env: JAVA_HOME Android Studio jbr, ANDROID_HOME/SDK_ROOT `..\.toolchain\android-sdk`,
+GRADLE_USER_HOME `..\.gradle-local`. One invocation, --no-daemon --max-workers=2 --console=plain.
+Sandbox shell startup currently fails; commands used reviewed escalated PowerShell in actual repo.
+No new worktree or subagents were used. The final documentation pause stops our owned logcat
+monitor; indexing is left in its acknowledged running state, though progress is not proven healthy.

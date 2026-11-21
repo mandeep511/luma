@@ -9,7 +9,35 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
-## 21 November 2026 — unattended indexing and corrected-face regrouping
+## 21 November 2026 — installed follow-up and private audit
+
+The commit containing this entry adds the post-`7d270db` follow-up; the earlier same-day host-only
+stage below is historical. Scoped format then reconciliation gates: **BUILD SUCCESSFUL2m36s**;
+subsequent wake-lease ML tests + APK assembly: **BUILD SUCCESSFUL1m1s**. Parsed final XML:
+scheduler174, data390, ML251, People56 = **871 tests, zero failures/errors/skips**.
+Python private-audit fixture1/1 passes. No lint, benchmark or whole-app device qualification.
+
+Installed in place and device hash independently verified:
+`dist/app-debug-indexing-final-2026-11-21.apk`, **211,793,595 bytes**, SHA256
+`338d81ec6dd4f3b6f1dbc8611ba52c93e8b4f17af9eda80ef1247c3721098ea4`.
+Normal `app.luma.gallery.debug` package, catalog11/ML3/wire11. Built artifact includes parallel,
+uncommitted launcher assets; this commit preserves but does not own those resource edits.
+The owner freshly confirmed installation and private catalog/vector/image audit authorization.
+
+Proven: startup membership repair forgot1894 missing/hidden IDs, leaving zero stale/invisible assets;
+semantic failed rows2154→3; named video skips; common Pause persisted and released CPU wake lease;
+foreground Resume persisted false and reacquired it. Private snapshot integrity checks passed.
+The owner confirmed all four portrait-collage faces are one identity; current co-face veto splits it.
+
+Not proven: sustained inference after repair (Done counters stationary in final interval), GPU
+throughput or successful final query, NPU use, uninterrupted screen-off/wall-charger progress,
+recognition accuracy, every rapid-tap/lifecycle edge. Severe residency churn remains. Catalog faces
+2154→2928 reflect delivery, not evidence of new inference. Old Faces679→1019 was learner coverage,
+not detector throughput. Bulk perf items count attempts. Full details and labels distinction:
+[audit](../research/people-indexing-audit-2026-11-21.md), [handoff](../../HANDOFF.md).
+
+## 21 November 2026 — earlier host-only stage (historical)
+
 
 Source candidate starts on clean main `073fc41`; the commit containing this entry and source fixes
 identifies the tested tree. Separate scoped Kotlin formatting passed, followed by:

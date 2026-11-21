@@ -80,6 +80,7 @@ open class CoreMlGateway(
      * take much longer, and cancelling the load halfway is exactly the "never embeds" failure.
      */
     private val indexingCommands = OptimisticIndexingCommands(scope)
+    private val catalogReconcileMutex = kotlinx.coroutines.sync.Mutex()
 
     private val searchWarmLock = Any()
     private var searchWarm: HintLease? = null
@@ -958,6 +959,25 @@ open class CoreMlGateway(
             control.setIndexPolicy(currentPolicy())
             if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
                 return@withContext
+            catalogReconcileMutex.lock()
+            try {
+                val reconciled =
+                    RuntimeCatalogReconciler.run(
+                        page = { after, size ->
+                            control.assetIdsAfter(after, size)?.map { it.value }
+                        },
+                        visible = { ids -> dao.visibleRows(ids).mapTo(HashSet()) { it.id } },
+                        forget = { ids -> control.forget(ids.map(::AssetId)) },
+                        betweenPages = { kotlinx.coroutines.delay(PLAN_PAGE_DELAY_MS) },
+                    )
+                android.util.Log.i(
+                    "LumaIndex",
+                    "catalog reconcile checked=${reconciled.checked} " +
+                        "forgotten=${reconciled.forgotten} complete=${reconciled.complete}",
+                )
+            } finally {
+                catalogReconcileMutex.unlock()
+            }
             var afterId = 0L
             while (true) {
                 if (
@@ -980,6 +1000,16 @@ open class CoreMlGateway(
 
     override suspend fun enqueueChangedMedia(ids: List<MediaId>) {
         if (ids.isEmpty()) return
+        catalogReconcileMutex.lock()
+        try {
+            for (page in ids.chunked(PLAN_PAGE)) {
+                val visibleIds = dao.visibleRows(page.map { it.value }).mapTo(HashSet()) { it.id }
+                val removed = page.filter { it.value !in visibleIds }
+                if (removed.isNotEmpty()) control.forget(removed.map { AssetId(it.value) })
+            }
+        } finally {
+            catalogReconcileMutex.unlock()
+        }
         val policy = currentPolicy()
         if (!policy.understandingEnabled) return
         control.setIndexPolicy(policy)

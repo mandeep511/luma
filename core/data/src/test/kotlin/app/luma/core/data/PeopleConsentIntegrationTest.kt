@@ -26,6 +26,16 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class PeopleConsentIntegrationTest {
     @Test
+    fun purgeForgetsTheCurrentRegroupGenerationToo() = runBlocking {
+        TestCatalog().use { catalog ->
+            val dao = catalog.db.searchDao()
+            dao.putKv(app.luma.core.database.model.KvEntity("people.regroup.clean.v3", "complete"))
+            catalog.db.peopleDao().resetRegroupGeneration()
+            org.junit.Assert.assertNull(dao.kv("people.regroup.clean.v3"))
+        }
+    }
+
+    @Test
     fun peopleAndSettingsUseTheSameFaceConsent() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         TestCatalog().use { catalog ->

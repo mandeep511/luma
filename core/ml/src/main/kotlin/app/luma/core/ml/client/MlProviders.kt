@@ -133,6 +133,11 @@ class LocalMlConnection(private val host: MlHost, private val resolver: AssetRef
 
     override fun signal(signal: UiSignal) = rt.signal(signal)
 
+    override suspend fun assetIdsAfter(after: Long, limit: Int): List<AssetId> {
+        host.ready.await()
+        return rt.assetIdsAfter(after, limit)
+    }
+
     override suspend fun forget(assets: List<AssetId>) = rt.forget(assets)
 
     override suspend fun setHidden(assets: List<AssetId>, hidden: Boolean) =

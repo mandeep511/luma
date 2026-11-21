@@ -73,7 +73,7 @@ public object Wire {
      * [Hint.MatteLikely] control value (cutout). A `:ml` process from either branch is older than
      * this and is rejected at bind, so a stale service can never decode byte 5 as another hint.
      */
-    public const val VERSION: Int = 10
+    public const val VERSION: Int = 11
 
     /** At most this many OCR records per page (the ledger reads the same bound). */
     public const val MAX_OCR_RECORDS: Int = 32

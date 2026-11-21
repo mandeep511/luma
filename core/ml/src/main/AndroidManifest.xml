@@ -10,6 +10,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- CPU-only lease for explicit Finish now; screen remains free to sleep. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- API 35+: Finish now runs as mediaProcessing (6 h per 24 h). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <!-- API 34 only (mediaProcessing does not exist there): dataSync fallback type. -->

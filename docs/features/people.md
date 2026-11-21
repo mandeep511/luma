@@ -18,9 +18,9 @@ keeps legacy bytes and labels while leaving their provenance unknown. Runtime re
 versions flow through FaceAnalysis into those fields. Seed selection filters the producer
 before choosing per-identity representatives, and generated cluster keys are namespaced.
 Duplicate reconciliation refuses unknown, mixed or incompatible producer groups. Clean
-regroup v2 partitions compatible producers and keeps unknown vectors out of automatic
+regroup v3 partitions compatible producers and keeps unknown vectors out of automatic
 matching. Dormant decisions cannot compare identity vectors across producer versions.
-Purge clears the regroup completion markers as well as face evidence.
+Purge clears v1/v2/v3 completion markers as well as face evidence.
 
 Calibration queries require the requested producer and current media revision. Named
 identity counts are distinct people, and same-photo negatives need confirmed identities.
@@ -31,6 +31,19 @@ work. The result tag alone cannot retroactively establish missing legacy configu
 The process starts the shared ML results bridge independently of visiting All. Consent
 and app-visibility checks remain owned by the bridge and gateway. Completion can therefore
 reach People and Search while another app surface is open.
+
+## Current audit and photo progress
+
+Finding faces now reads durable `detect.face` completion; face-bearing `face.embed` work and catalog
+face imports are separate counters. Pause/Resume publishes current native phase before ACK;
+Finish-now CPU wake ownership is described in [ML](ml.md). Imports can rise while inference stalls.
+
+The [private audit report](../research/people-indexing-audit-2026-11-21.md) records compatible vectors,
+72 groups and an owner-confirmed four-panel collage that should be one identity. Current blanket
+same-photo exclusion blocks that convergence. Statues/printed faces and undersampled crowd crops
+also need measured quality policy. Do not remove group-photo protections or infer identities from
+similarity alone. Contextual co-occurrence and full refinement remain unimplemented. Private label
+is retained outside Git, without applying a catalog correction. No Google-quality claim is made.
 
 ## Convergence design and owner labels
 

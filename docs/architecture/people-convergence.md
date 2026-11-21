@@ -1,10 +1,12 @@
 # People identity convergence
 
-19 November 2026. Proposed design and implementation plan, grounded in `df793b5`.
+Updated 21 November 2026. Proposed refinement design; current evidence is in the
+[private audit report](../research/people-indexing-audit-2026-11-21.md).
 The current clean regroup is shipped. The graph refinement in this document is unimplemented. Schema-11 producer/revision
 fields, compatible seed selection and calibration input isolation are now implemented.
-The owner performs all identity labelling through existing People actions. All processing
-and evidence remain on-device. Never infer a person's name from a model.
+The owner supplies identity labels; product corrections use existing People actions. Authorized
+private local audit copies are permitted; production processing remains on-device and no evidence
+is uploaded. Never infer a person's name from a model.
 
 ## Problem and current evidence
 
@@ -19,9 +21,13 @@ strong exemplar 0.60, and duplicate merge nearest 0.66 plus centroid 0.58. The h
 0.57 is historical. `PeopleRegrouper` constructs `OnlineFaceClusterer()` without an
 override. None of these constants establish accuracy after a producer change.
 
-The 21-face/four-identity report is insufficient for library-wide guarantees. Existing
-catalog vectors lack producer identity. Unknown and incompatible evidence must be
-recomputed under a pinned producer before entering this proposed refinement.
+The older 21-face/four-identity report is insufficient for library-wide guarantees. The new
+1796-vector audit has current producer/revision evidence; 1795 observations are eligible.
+Unknown legacy and incompatible evidence must still be recomputed under a pinned producer.
+The owner confirmed all four panels in the audited portrait collage should be one identity.
+Thus a universal distinct-face/same-photo veto is a confirmed failure, not a valid hard
+identity constraint. Nine strong cross-group pairs are blocked by shared-photo vetoes.
+Other images contain statues/printed artwork; detector confidence is not face-recognition quality.
 
 ## Decisions
 
@@ -56,6 +62,13 @@ Capture correction origin and scope. A whole-group Merge is an explicit identity
 for that generation, but must not fabricate per-face recognition labels for its automatic
 members. New evaluation labels need face-level owner confirmation.
 
+Co-occurrence is contextual evidence. Distinct people in an ordinary group photo require
+protection, but collages, reflections and printed portraits can repeat one identity. Explicit
+owner must-links must not be contradicted by inferred same-photo negatives. Introduce provenance
+for inferred constraints; ambiguous composites stay unresolved rather than becoming universal
+cannot-links. Add the owner-confirmed four-panel same-identity fixture and ordinary multi-person
+photo fixtures before changing publication behavior. This contextual rule is not yet implemented.
+
 Collapse explicit must-links before proposing automatic unions. Propagate cannot-links
 through components, including a face-to-person prohibition against any component that
 contains that person's confirmed anchors. Contradictory explicit corrections enter a
@@ -82,7 +95,7 @@ negative identity examples. [Interactive clustering research](https://proceeding
    scores and corroboration across independent photo events. A singleton can remain a
    singleton. Explicit must-link anchors may span multiple appearance cores.
 4. Evaluate component unions strongest-first. Require no propagated prohibition, no
-   automatic co-occurrence conflict across ALL members, no distinct owner identities,
+   validated contextual co-occurrence conflict across ALL members, no distinct owner identities,
    and corroborated cross-component evidence. Start development with three disjoint
    event-pair witnesses, covering at least three events on each side. Burst copies count
    once. This witness count is a proposed safety heuristic, not an accuracy guarantee.

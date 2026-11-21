@@ -35,6 +35,86 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConductorSimulationTest {
     @Test
+    fun videoIsAnExplicitSkipWithoutOpeningAnImageExecutor() = runTest {
+        val h = Harness(this)
+        h.power(charging = true)
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        val plan = Harness.plan(10)
+        h.runtime.enqueueBulk(
+            plan.copy(
+                items =
+                    plan.items.map {
+                        it.copy(asset = it.asset.copy(mimeType = "video/mp4"))
+                    }
+            )
+        )
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(0, h.processed())
+        assertEquals(
+            10,
+            h.ledger
+                .coverage(AnalysisDag.EMBED_IMAGE)
+                .skippedByReason[SkipReasons.UNSUPPORTED_MEDIA],
+        )
+        assertEquals(0, h.runtime.coverage(IndexSpace.Visual).value.total)
+    }
+
+    @Test
+    fun membershipPagesIncludeUnfingerprintedAssetsAndRemainStableAcrossRemoval() = runTest {
+        val h = Harness(this)
+        h.ledger.upsertAssets(Harness.plan(5).items)
+        assertEquals(listOf(1L, 2L), h.runtime.assetIdsAfter(0, 2).map { it.value })
+        h.runtime.forget(listOf(AssetId(2), AssetId(4)))
+        assertEquals(listOf(3L, 5L), h.runtime.assetIdsAfter(2, 2).map { it.value })
+    }
+
+    @Test
+    fun facePhotoCoverageMeasuresDetectionWhileLearningIsStillPending() = runTest {
+        val h =
+            Harness(
+                this,
+                bulkNodes =
+                    listOf(
+                        AnalysisDag.DETECT_FACES to Lane.CpuLittle,
+                        AnalysisDag.EMBED_FACES to Lane.CpuLittle,
+                    ),
+            )
+        h.bulk[0].facts = mapOf(AnalysisDag.FACT_FACES to 1)
+        h.bulk[1].batchFailure = IllegalStateException("hold learning for coverage regression")
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(10, setOf(IndexSpace.Faces)))
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(10, h.ledger.coverage(AnalysisDag.DETECT_FACES).done)
+        assertEquals(0, h.ledger.coverage(AnalysisDag.EMBED_FACES).done)
+        assertEquals(
+            "Finding faces must report the completed detector pass, not the learner",
+            10,
+            h.runtime.coverage(IndexSpace.Faces).value.done,
+        )
+    }
+
+    @Test
+    fun resumeAcknowledgementCannotLeaveTheServiceObservingPaused() = runTest {
+        val h = Harness(this, prefs = RuntimePrefs.InMemory(bulkPaused = true))
+        h.power(charging = true)
+        h.runtime.enqueueBulk(Harness.plan(200))
+        advanceTimeBy(500)
+        runCurrent()
+        assertEquals(app.luma.core.ml.api.BulkPhase.Paused, h.runtime.state.value.bulkPhase)
+        h.runtime.setBulkPaused(false)
+        assertFalse(
+            "FinishNow must not immediately stop on a stale Paused snapshot after ACK",
+            h.runtime.state.value.bulkPhase == app.luma.core.ml.api.BulkPhase.Paused,
+        )
+        h.runtime.setBulkPaused(true)
+        assertEquals(app.luma.core.ml.api.BulkPhase.Paused, h.runtime.state.value.bulkPhase)
+    }
+
+    @Test
     fun unobservedLedgerIsNotPublishedAsConnectedAndIdle() = runTest {
         val h = Harness(this)
         assertFalse("No durable ledger sample has run yet", h.runtime.state.value.connected)

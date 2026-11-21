@@ -88,6 +88,7 @@ public object SkipReasons {
     public const val NO_FACES: String = "no_faces"
     /** The asset could not be read (revoked, moved, corrupt). Intentional, never re-armed. */
     public const val UNREADABLE: String = "unreadable"
+    public const val UNSUPPORTED_MEDIA: String = "unsupported_media"
 }
 
 /**
@@ -96,6 +97,12 @@ public object SkipReasons {
  * single-process debug) and the Room ledger in :core:ml. All functions are main-safe.
  */
 public interface WorkLedger {
+    /** Reclassifies retryable video rows for image-only nodes without burning attempts. */
+    public suspend fun skipUnsupportedMedia(nodes: Set<String>): Int = 0
+
+    /** All registered IDs, including unfingerprinted assets, in ascending bounded pages. */
+    public suspend fun assetIdsAfter(after: Long, limit: Int): List<Long>
+
     /** Inserts or updates assets. A revision/size change clears the fingerprint (re-analyse). */
     public suspend fun upsertAssets(items: List<BulkItem>)
 
@@ -529,6 +536,35 @@ public class InMemoryLedger : WorkLedger {
         items.values
             .filter { it.node == node && it.state == WorkState.Done }
             .maxOfOrNull { it.payloadRef ?: -1L } ?: -1L
+    }
+
+    override suspend fun skipUnsupportedMedia(nodes: Set<String>): Int = mutex.withLock {
+        val video =
+            assets.values
+                .filter { it.ref.mimeType?.startsWith("video/", true) == true }
+                .mapNotNull { it.fp?.hex }
+                .toSet()
+        var changed = 0
+        for ((key, row) in items.toMap()) {
+            if (
+                key.first in video &&
+                    row.node in nodes &&
+                    row.state in setOf(WorkState.Queued, WorkState.Running, WorkState.Failed)
+            ) {
+                items[key] =
+                    row.copy(
+                        state = WorkState.Skipped,
+                        skipReason = SkipReasons.UNSUPPORTED_MEDIA,
+                        leaseUntilMillis = 0,
+                    )
+                changed++
+            }
+        }
+        changed
+    }
+
+    override suspend fun assetIdsAfter(after: Long, limit: Int): List<Long> = mutex.withLock {
+        assets.keys.asSequence().filter { it > after }.sorted().take(limit).toList()
     }
 
     override suspend fun forget(assets: List<AssetId>): Unit = mutex.withLock {

@@ -1,12 +1,16 @@
 # Start here: continue Gallery without chat
 
-**Implementation resumed on 21 November.** Read [HANDOFF.md](../HANDOFF.md) for the current
-unattended-indexing/People batch and manual device check. Work on main in the integration repo;
-the desktop embedding-open checkout is stale. **Do not control the phone.** Explain actions for
-the owner to perform. [Project state](project-state.md) and the
-[verification ledger](development/verification-ledger.md) distinguish local fixes, the built APK,
-and still-unqualified unattended/GPU/identity behavior. Earlier speed figures are historical.
-For the short copy-ready continuation brief, use [HANDOFF.md](../HANDOFF.md).
+**Documentation pause, 21 November.** The owner requested a complete handoff before credits run
+out. Read [HANDOFF.md](../HANDOFF.md) for installed state, current authorization, exact continuation
+and remaining failures. Work on main in `C:\Projects\android-stuff\gallery-app\app`;
+the desktop embedding-open checkout is stale. Device testing/private local inspection were
+explicitly authorized and performed; the older no-device instruction is superseded. Do not start
+new implementation during this requested pause.
+
+The [audit](research/people-indexing-audit-2026-11-21.md) records 871 passing host tests, the installed
+APK hash, successful stale-queue cleanup and the remaining admission stall. Full People refinement
+is still unimplemented; the owner confirmed a collage identity regression. No fast-GPU or
+uninterrupted screen-off success is claimed. Preserve unrelated launcher artwork changes.
 
 ## First five minutes
 

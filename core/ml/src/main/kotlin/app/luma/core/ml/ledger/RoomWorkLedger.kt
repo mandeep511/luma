@@ -224,6 +224,20 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
     override suspend fun get(fp: ContentFp, node: String): WorkItem? =
         dao.item(fp.hex, node)?.toItem()
 
+    override suspend fun skipUnsupportedMedia(nodes: Set<String>): Int {
+        if (nodes.isEmpty()) return 0
+        return dao.skipUnsupportedMedia(
+            nodes.toList(),
+            listOf(0, 1, 3),
+            5,
+            app.luma.core.ml.scheduler.SkipReasons.UNSUPPORTED_MEDIA,
+            wall.millis(),
+        )
+    }
+
+    override suspend fun assetIdsAfter(after: Long, limit: Int): List<Long> =
+        dao.assetIdsAfter(after, limit)
+
     override suspend fun fingerprintOf(asset: AssetId): ContentFp? =
         dao.fingerprintOf(asset.value)?.let { ContentFp(it) }
 

@@ -1,22 +1,28 @@
 # Gallery project state
 
-## 21 November 2026 — unattended indexing and People correction repair
+## 21 November 2026 — installed queue repair; documentation pause
 
-The owner resumed implementation: background charging indexing appears stalled, and face identity
-quality is still insufficient. Opening People updates its counts but leaves Finding faces static.
-[HANDOFF](../HANDOFF.md) now owns the current continuation; older pause/uncommitted/failed-fixture
-paragraphs are historical. The 19 November source fixes were committed as 31685d5 + 1ca5b3e.
+The owner requested handoff before credits run out. [HANDOFF](../HANDOFF.md) is the current
+continuation; [audit](research/people-indexing-audit-2026-11-21.md) holds portable details.
+Prior fixes are committed at `7d270db`; the commit containing this update adds Resume phase ACK,
+purge marker, shared RF-DETR environment, detector-based Faces coverage, catalog/runtime membership
+repair, explicit unsupported-video skips and Finish-now partial CPU wake ownership.
+Catalog11, ML3, wire11. Main integration repo; preserve the other lane's launcher artwork.
 
-This pass addresses first-ledger readiness, ML binding CPU priority, notification permission versus
-FGS hosting, bounded detection publication, ONNX thread contention/options lifetime, and cannot-link
-regrouping. See [ML](features/ml.md) and [People](features/people.md). Clean regroup generation v3
-upgrades v2 once; catalog schema stays 11. Source started clean at 073fc41 on main. Exact gate/APK
-identity is in the [ledger](development/verification-ledger.md).
+**Installed and independently read back:** normal debug APK SHA256
+`338d81ec6dd4f3b6f1dbc8611ba52c93e8b4f17af9eda80ef1247c3721098ea4`.
+Host gates:871 tests, zero failures/errors/skips, plus assembly; Python audit test1/1.
+Startup removed1894 stale/hidden runtime assets; post-repair snapshot has zero invisible/missing
+assets. Failed semantic rows2154→3. Pause releases the CPU wake lease; Resume reacquires it.
 
-**No phone control or installation this pass.** Native GPU recovery, wall-charger/screen-off
-progress, sustained throughput and labelled face quality are not certified by host tests. Full
-multi-mode People refinement remains unimplemented. The last recorded installed artifact is the
-19 November 73205536 build; do not present a newly built APK as installed.
+**Still unresolved:** durable inference stalled in the final observed interval under severe
+residency/admission churn (private~1.7–2.4GB, declared~87–235MB). Catalog imports alone advanced.
+The screen woke before our end read, so uninterrupted screen-off/wall-charger operation is not
+qualified. GPU Index opening was observed, sustained GPU performance/query success was not.
+Full multi-mode People refinement is unimplemented. Private vector audit found a confirmed collage
+split: the owner says all four portrait panels should share one People group. Do not treat the
+universal same-photo veto as a valid identity constraint for composites.
+
 ## 16 November 2026 — GPU integration
 
 `main` was `35f24f3` before this docs pass: the `gpu-index` merge (`fbf51d8`), its reconciliation

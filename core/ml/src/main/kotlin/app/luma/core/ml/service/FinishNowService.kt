@@ -36,6 +36,7 @@ class FinishNowService : Service() {
 
     private var token: Long = -1
     private var watcher: Job? = null
+    private var wakeLease: IndexingWakeLease? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,6 +78,8 @@ class FinishNowService : Service() {
             type,
         )
         if (watcher != null) return
+        val lease = IndexingWakeLease(this)
+        wakeLease = lease
         watcher =
             host.scope.launch {
                 host.ready.await()
@@ -86,6 +89,7 @@ class FinishNowService : Service() {
                     .map { progressNotice(it) }
                     .distinctUntilChanged()
                     .collect { notice ->
+                        lease.update(notice.kind)
                         when (notice.kind) {
                             IndexNoticeKind.Complete,
                             IndexNoticeKind.Idle -> finish(Ending.Finished)
@@ -127,6 +131,8 @@ class FinishNowService : Service() {
 
     private fun finish(ending: Ending) {
         val state = host.runtime.state.value
+        wakeLease?.close()
+        wakeLease = null
         watcher?.cancel()
         watcher = null
         if (token >= 0) {
@@ -144,6 +150,19 @@ class FinishNowService : Service() {
             val notice = runtimeNotice(state, coverage(), finishNow = true, stopped = true)
             notify(STATUS_ID, MlNotifications.status(this, notice))
         }
+    }
+
+    override fun onDestroy() {
+        wakeLease?.close()
+        wakeLease = null
+        watcher?.cancel()
+        watcher = null
+        if (token >= 0) {
+            val t = token
+            token = -1
+            host.scope.launch { host.runtime.closeBulkWindow(t) }
+        }
+        super.onDestroy()
     }
 
     private fun notify(id: Int, n: Notification) {

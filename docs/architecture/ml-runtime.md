@@ -1,6 +1,14 @@
 # Gallery ML runtime: architecture
 
-Status: proposed design, 9 October 2026. Nothing here has been built or benchmarked. Latency, size and bandwidth numbers are either publisher figures quoted in `../research/model-research.md` or arithmetic estimates, and each one says which. Android API levels marked *(verify)* must be checked against current reference docs before code depends on them.
+Status: the numbered sections retain the 9 October 2026 design; they are not an implementation checklist. Runtime implementation exists. Current behavior and verification are owned by [ML feature](../features/ml.md), [project state](../project-state.md) and the [21 November audit](../research/people-indexing-audit-2026-11-21.md). Latency, size and bandwidth numbers are either publisher figures quoted in `../research/model-research.md` or arithmetic estimates, and each one says which. Android API levels marked *(verify)* must be checked against current reference docs before code depends on them.
+
+Current contract (21 November): catalog11/ML3/wire11. Catalog visibility is authoritative over
+bounded runtime ID pages; committed deletions invalidate runtime work. Unsupported videos have
+named skips in image-only executors. Faces photo progress measures detection, not face learning.
+Pause/Resume ACK publishes fresh phase. Standalone Finish-now owns a partial CPU wake lease only
+while Running; WorkManager owns its workers' wake locks. RF-DETR shares the process LiteRT
+environment. Measured native memory/admission churn remains unresolved; model opens do not prove
+sustained GPU inference. The owner requested a documentation pause; continue via HANDOFF.
 
 Read with: `../brief.md` (ambition), `../spec.md` (features, phases), `../research/android-performance.md` (frame/memory budgets), `../research/model-research.md` + `model-followup.md` + `segmentation.md` (artifacts), `search-people.md`, `wardrobe-research.md`.
 

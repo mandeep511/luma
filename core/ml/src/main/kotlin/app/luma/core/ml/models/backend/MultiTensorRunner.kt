@@ -22,7 +22,9 @@ import java.io.File
  * the existing single-input [LiteRtRunner] is used.
  */
 class MultiTensorRunner(path: String, gpu: Boolean = false) : AutoCloseable {
-    /** Flatbuffer I/O description; names are signature names when the model declares a signature. */
+    /**
+     * Flatbuffer I/O description; names are signature names when the model declares a signature.
+     */
     val graph: TfGraph = TfliteMetadata.read(File(path))
 
     private val signature: String = graph.signatureKey
@@ -36,6 +38,9 @@ class MultiTensorRunner(path: String, gpu: Boolean = false) : AutoCloseable {
             CompiledModel.create(
                 path,
                 CompiledModel.Options(if (gpu) Accelerator.GPU else Accelerator.CPU),
+                // Both RF-DETR graphs must share the process anchor. A short-lived default
+                // environment can tear down accelerator registration during residency churn.
+                ProcessLiteRtEnvironment.instance,
             )
         try {
             inputBuffers = buffers(graph.inputs, input = true)

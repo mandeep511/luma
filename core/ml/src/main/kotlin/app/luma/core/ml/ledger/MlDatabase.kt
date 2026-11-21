@@ -406,6 +406,22 @@ interface LedgerDao {
     )
     suspend fun setFingerprint(id: Long, revision: Long, fp: String)
 
+    @Query(
+        """UPDATE ml_work_item SET state = :skipped, skip_reason = :reason,
+        lease_until = 0, updated_at = :now WHERE node IN (:nodes) AND state IN (:states)
+        AND asset_fp IN (SELECT fp FROM ml_asset WHERE LOWER(mime) LIKE 'video/%' AND fp IS NOT NULL)"""
+    )
+    suspend fun skipUnsupportedMedia(
+        nodes: List<String>,
+        states: List<Int>,
+        skipped: Int,
+        reason: String,
+        now: Long,
+    ): Int
+
+    @Query("SELECT asset_id FROM ml_asset WHERE asset_id > :after ORDER BY asset_id LIMIT :limit")
+    suspend fun assetIdsAfter(after: Long, limit: Int): List<Long>
+
     @Query("SELECT fp FROM ml_asset WHERE asset_id = :id")
     suspend fun fingerprintOf(id: Long): String?
 

@@ -1,20 +1,35 @@
-# Open work — branches, pending device runs, and what is not done
+# Open work — current queue
 
-**21 November: implementation resumed; no device control.** Read [HANDOFF](../../HANDOFF.md)
-and the [ledger](verification-ledger.md). The old dirty batch/OCR fixture/install work is completed
-in main (31685d5 + 1ca5b3e); older sections below are history, not a request to redo those changes.
+**21 November: owner requested documentation pause.** Resume from [HANDOFF](../../HANDOFF.md)
+when asked. Current source is main, catalog11/ML3/wire11. The normal Gallery repair APK is installed
+and hash-verified. 871 host tests and assembly pass; private audit fixture1/1 passes.
+See [audit](../research/people-indexing-audit-2026-11-21.md) for evidence and exact scope.
 
-Local unattended-host/People-correction gates passed (861 tests, zero failures) and the APK is
-preserved, not installed. Next: owner verifies wall-charger/screen-off scan movement. GPU native lifecycle and
-sustained throughput still require device evidence. Identity convergence remains a separate
-labelled refinement task, not a consequence of a larger scanned count. Keep schema 11 and the
-normal app. No phone commands, installs or probes were used in the 21 November pass.
-A living index. One row per branch, one section per pending device operation. When something lands,
-delete its row and let the commit carry the detail — this file is a queue, not a history.
+1. **P0 admission stall:** declared87–235MB vs private1.7–2.4GB, repeated model reloads and budgets
+   below semantic/ArcFace requirements. Durable Done did not advance in the final interval.
+   Measure construction/release and reservation lifetime; do not raise limits blindly.
+2. **P0 People quality:** confirmed four-panel collage should be one identity; universal shared-photo
+   veto prevents convergence. Implement contextual constraints, diverse appearance cores and
+   resumable split/refinement. Keep ordinary group-photo/relative false merges conservative.
+3. **P1 unattended qualification:** CPU wake lease is proven through Pause/Resume, but the screen
+   woke before the end read. Prove successful durable detector/learner movement on a wall charger
+   without host interaction. GPU opens are not sustained performance or vector-backend parity.
+4. **P1 lifecycle completeness:** startup removed1894 stale/hidden IDs; normal deletion callbacks
+   now notify after commit. Verify alternate hide/delete-source, access-loss and reconnect paths,
+   late outcomes, and image-only progress denominators. Current semantic total includes videos.
+5. **P1 control polish:** cold readiness/background FGS failures still share generic error copy;
+   verify rapid actual UI Pause/Resume and error rollback across People and Sources.
+6. Continue existing cutout feel/interactive-preemption and relevance qualification after admission
+   stabilizes. No overlapping inference bake-offs. Preserve the other lane's launcher changes.
 
-Last updated: 2026-11-21.
+Full refinement is unimplemented. Recognition quality needs labels, not lower group counts.
+Private inputs/outputs stay ignored; no uploads or original-media deletion. Agent device testing
+was subsequently authorized; older no-device text below is historical. One Gradle invocation.
 
----
+## Historical queue context — superseded where inconsistent above
+
+The remaining sections preserve earlier evidence and unresolved context; their HEAD, schema,
+installation state, lane allocation and next-action ordering are historical, not current authority.
 
 ## The branch to build
 

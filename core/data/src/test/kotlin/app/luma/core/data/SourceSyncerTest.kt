@@ -27,6 +27,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SourceSyncerTest {
+    @Test
+    fun deletedSourceRowsNotifyAnalysisAfterTheirCatalogCommit() = runBlocking {
+        val src = listSource(10)
+        catalog.syncer.fullScan(src, src.id, catalog.zone, true, false)
+        val before = catalog.db.mediaDao().visibleIdsPage(0, 100)
+        val notified = ArrayList<Long>()
+        val syncer =
+            app.luma.core.data.sync.SourceSyncer(
+                catalog.db,
+                ExifDateSource { _, _ -> null },
+                System::currentTimeMillis,
+                onAnalysisChanged = { ids ->
+                    notified.addAll(ids)
+                },
+                onCommit = {},
+            )
+        src.items = src.items.take(5)
+        syncer.fullScan(src, src.id, catalog.zone, true, false)
+        val remaining = catalog.db.mediaDao().visibleIdsPage(0, 100).toSet()
+        assertEquals(before.filter { it !in remaining }.toSet(), notified.toSet())
+    }
+
     private var exifDate: Long? = null
     private val catalog = TestCatalog(exif = ExifDateSource { _, _ -> exifDate })
 
