@@ -117,8 +117,19 @@ class CatalogPeopleRepository(
     suspend fun rebuildAutomaticGroups(): Boolean =
         withContext(io) {
             ingestMutex.withLock {
-                val generationKey = "people.regroup.clean.v3"
-                if (!granted() || kv.kv(generationKey) == "complete") return@withLock false
+                val generationKey = "people.regroup.cohesion.v4"
+                val countKey = "$generationKey.faces"
+                if (!granted()) return@withLock false
+                val passedAt = kv.kv(countKey)?.toLongOrNull() ?: 0L
+                val currentFaces = dao.faceCount()
+                // A one-shot pass would go stale as indexing adds faces. Re-run when at least
+                // [REGROUP_GROWTH] new observations arrived, but only while the exact pass is
+                // cheap enough; larger libraries wait for the bounded top-k refinement.
+                val due =
+                    kv.kv(generationKey) != "complete" ||
+                        (currentFaces - passedAt >= REGROUP_GROWTH &&
+                            currentFaces <= REGROUP_MAX_FACES)
+                if (!due) return@withLock false
                 regrouping.value = true
                 try {
                     repeat(3) {
@@ -132,10 +143,16 @@ class CatalogPeopleRepository(
                         val (faces, constraints, people) = snapshot
                         if (faces.none { it.embedding != null && it.embeddingProducer != null })
                             return@withLock false
+                        val planStarted = android.os.SystemClock.elapsedRealtime()
                         val plan =
                             withContext(Dispatchers.Default) {
-                                PeopleRegrouper.plan(faces, constraints)
+                                PeopleRegrouper.plan(faces, constraints, people)
                             }
+                        android.util.Log.i(
+                            "LumaPeople",
+                            "regroup plan faces=${faces.size} personas=${people.size} ms=" +
+                                (android.os.SystemClock.elapsedRealtime() - planStarted),
+                        )
                         val committed = db.withWriteTransaction {
                             if (!granted()) return@withWriteTransaction false
                             val current = dao.regroupFaces()
@@ -204,6 +221,7 @@ class CatalogPeopleRepository(
                             val allPeople = dao.regroupPersons().map { it.id }
                             for (chunk in allPeople.chunked(256)) dao.refreshPersons(chunk, now)
                             kv.putKv(KvEntity(generationKey, "complete"))
+                            kv.putKv(KvEntity(countKey, dao.faceCount().toString()))
                             true
                         }
                         if (committed) return@withLock true
@@ -1026,6 +1044,10 @@ class CatalogPeopleRepository(
         const val OWNER = "people"
         const val REVIEW_LIMIT = 50
         const val MIN_CLUSTER_FACES = 3
+        /** New observations that make the exact cohesion pass worth repeating. */
+        private const val REGROUP_GROWTH = 200L
+        /** Above this, the all-pairs pass is replaced by the future bounded top-k refinement. */
+        private const val REGROUP_MAX_FACES = 4_000L
         const val DUPLICATE_RECONCILE_MS = 30_000L
     }
 }

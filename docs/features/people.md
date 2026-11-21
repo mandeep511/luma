@@ -39,11 +39,13 @@ face imports are separate counters. Pause/Resume publishes current native phase 
 Finish-now CPU wake ownership is described in [ML](ml.md). Imports can rise while inference stalls.
 
 The [private audit report](../research/people-indexing-audit-2026-11-21.md) records compatible vectors,
-72 groups and an owner-confirmed four-panel collage that should be one identity. Current blanket
-same-photo exclusion blocks that convergence. Statues/printed faces and undersampled crowd crops
-also need measured quality policy. Do not remove group-photo protections or infer identities from
-similarity alone. Contextual co-occurrence and full refinement remain unimplemented. Private label
-is retained outside Git, without applying a catalog correction. No Google-quality claim is made.
+72 groups and an owner-confirmed four-panel collage that should be one identity. The blanket
+same-photo exclusion blocked that convergence in v3; the v4 cohesion pass below repairs it through
+cross-photo witnesses rather than by merging same-photo faces. Statues/printed faces and
+undersampled crowd crops also need measured quality policy. Do not remove group-photo protections
+or infer identities from similarity alone. Contextual co-occurrence and full refinement remain
+unimplemented. Private label is retained outside Git, without applying a catalog correction. No
+Google-quality claim is made.
 
 ## Convergence design and owner labels
 
@@ -76,10 +78,49 @@ exclusions across stored seeds and the whole regrouping batch. New unnamed group
 three distinct visible photos. Hidden automatic assignments are detached so restoration
 cannot revive the old contaminated grouping.
 
+### Cohesion pass (v4, 21 November 2026)
+
+The v3 pass is order-dependent and treats a second face in a photo as a hard negative.
+On the audited 1,796-vector library that split one owner-confirmed four-panel collage
+across groups of 237, 5 and 34 faces plus one unassigned face, although every panel had
+cross-photo matches at .905–.970 to the same identity. The embeddings were sound; the
+grouping logic was not.
+
+`PeopleCohesion` now repairs that class of failure over the **same stored vectors**, with
+no re-embedding, image decode or ML call:
+
+- same-photo pairs never create a merge edge (ordinary group photos keep their
+  protection);
+- two automatic groups merge only with a three-photo bipartite witness at cosine ≥ .66,
+  at least two participating faces per side, and the existing .58 top-8-centroid gate;
+- an unassigned face joining a group that already contains its photo needs at least two
+  strong cross-photo neighbours (the measured collage mechanism);
+- confirmed/manual/stranger/not-a-face rows, anchors, constraints and names are never
+  moved; two different named or anchored identities are never auto-merged.
+
+It runs inside `PeopleRegrouper.planProducer` for each compatible producer, then is
+keyed deterministically by the smallest face id. `rebuildAutomaticGroups` uses the
+`people.regroup.cohesion.v4` marker (and a purge clears v1–v4). Tests:
+`PeopleCohesionTest` (collage closure, ordinary group photo, single-face bridge,
+named-identity guard, attachment, constraint/ancestor preservation, shuffle determinism).
+
+The pass is conservative by design: it fixes fragmentation and unassigned faces, and
+does not split an existing group. False-merge risk is bounded by the three-photo witness
+and centroid gates; the owner can still correct individual faces. No accuracy, precision
+or near-zero-error claim is made from synthetic fixtures.
+
+Private replay (read-only, 21 Nov snapshot: 2,928 faces, 597 clusters, 153 persons): the
+same algorithm produced **13** witness merges and attached **11** unpromoted faces. The
+owner-confirmed four-panel collage (`media_id 1277`) ended in one 516-face component; its
+fourth face attached with best cosine .932 and three distinct-photo supporters. These are
+snapshot aggregates, not a labelled accuracy result and not current device counts.
+
+
 `CatalogPeopleRepository.rebuildAutomaticGroups` serializes ingestion, computes on
 Default, and publishes on IO in one catalog transaction. It rechecks faces, constraints,
 identities and visibility before publishing and retries a changed snapshot up to three
-times. The `people.regroup.clean.v3` completion marker commits with the assignments.
+times. The `people.regroup.clean.v3` completion marker commits with the assignments;
+the cohesion pass supersedes it with `people.regroup.cohesion.v4`.
 Cancellation or process death before commit retains the previous generation and retries
 on the next visit. People reports “Rebuilding people groups” during the operation.
 

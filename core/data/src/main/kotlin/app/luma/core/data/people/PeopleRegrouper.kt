@@ -7,14 +7,18 @@ import app.luma.core.database.model.FaceEntity
 internal object PeopleRegrouper {
     data class Plan(val rows: List<FaceEntity>, val anchoredPeople: Map<Long, Long>)
 
-    fun plan(faces: List<FaceEntity>, constraints: List<FaceConstraintEntity>): Plan {
+    fun plan(
+        faces: List<FaceEntity>,
+        constraints: List<FaceConstraintEntity>,
+        persons: List<app.luma.core.database.model.PersonEntity> = emptyList(),
+    ): Plan {
         val compatible =
             faces.filter { it.embeddingProducer != null }.groupBy { it.embeddingProducer!! }
         val replacements = HashMap<Long, FaceEntity>()
         val owners = HashMap<Long, Long>()
         val reserved = HashSet<Long>()
         for ((producer, rows) in compatible.toSortedMap()) {
-            val partition = planProducer(rows, constraints)
+            val partition = planProducer(rows, constraints, persons)
             val keys = HashMap<Long, Long>()
             for (key in partition.rows.mapNotNull { it.clusterId }.distinct().sorted()) {
                 var namespaced = faceProducerKey(key, producer)
@@ -42,6 +46,7 @@ internal object PeopleRegrouper {
     private fun planProducer(
         faces: List<FaceEntity>,
         constraints: List<FaceConstraintEntity>,
+        persons: List<app.luma.core.database.model.PersonEntity>,
     ): Plan {
         val explicit =
             constraints
@@ -93,14 +98,34 @@ internal object PeopleRegrouper {
                 }
                 .toMap()
         val anchorKeys = seeds.associate { it.faceId to it.clusterKey }
-        return Plan(
-            faces.map { face ->
-                replacements[face.id]
-                    ?: anchorKeys[face.id]?.let { face.copy(clusterId = it) }
-                    ?: face.copy(clusterId = null)
-            },
-            seeds.associate { it.clusterKey to it.personId!! },
-        )
+        val baseRows = faces.map { face ->
+            replacements[face.id]
+                ?: anchorKeys[face.id]?.let { face.copy(clusterId = it) }
+                ?: face.copy(clusterId = null)
+        }
+        // Repair the online pass's order-dependent splits over the same stored vectors. This never
+        // touches embeddings, anchors, manual tags or constraints; it only coalesces groups with
+        // independent cross-photo evidence and attaches faces the greedy pass left unassigned.
+        val cohesion =
+            PeopleCohesion.apply(
+                faces = baseRows,
+                constraints = constraints,
+                persons = persons,
+                producer = faces.firstOrNull()?.embeddingProducer,
+                previousOwner =
+                    faces
+                        .mapNotNull { face ->
+                            face.personId?.let { face.id to it }
+                        }
+                        .toMap(),
+            )
+        val owners = LinkedHashMap<Long, Long>(cohesion.owners)
+        for (row in cohesion.rows) {
+            if (row.assignment >= 2 && row.personId != null && row.clusterId != null) {
+                owners[row.clusterId!!] = row.personId!!
+            }
+        }
+        return Plan(cohesion.rows, owners)
     }
 
     fun sameSnapshot(a: List<FaceEntity>, b: List<FaceEntity>): Boolean =
