@@ -179,7 +179,7 @@ pass that skipped work because the model was absent is re-armed by the runtime
 
 ## Integration update (9 October 2026)
 
-App registers Explore, text-query and find-similar routes and connects root tab 2. Production DI uses core/data Search/Explore repositories, PeopleRepositoryDirectory and CatalogPreviewLookup. Image-query picking and circle-origin transform are still unwired.
+App registers Explore, text-query and find-similar routes and connects root tab 2. Production DI uses core/data Search/Explore repositories, PeopleRepositoryDirectory and CatalogPreviewLookup. Circle-origin transform is wired; image-query picking is wired through `FindSimilarRoute`/the viewer hand-off.
 Validation: source wiring applied; awaiting first full assembleDebug and device checks. No performance targets are claimed as measured.
 
 Search close callbacks read rememberUpdatedState through the Compose getValue delegate.
@@ -200,6 +200,28 @@ Both `onOpenSpace` and `onSetupSpace` for `ExploreSpaceKind.Collections` now pus
 lands on the Folders root's Collections tab rather than tab 0. Back returns to Explore, the physical
 Folders entry underneath keeps its own tab/scroll, and no fourth dock tab was added. Regression
 tests: `RootNavigationTest` in `:app`.
+
+## 21 November 2026 — image search no longer requires a stored vector
+
+The owner's text search was healthy in the same build, but "Similar to this photo" returned
+"Dates, places and file names work now" with a source photo outside the 7,143 already embedded.
+`SearchEngine` used `FlatVectorIndex.vectorOf(id)` for a whole-image query and gave up with
+`IndexNotStarted` when the photo had no committed vector; region queries always failed because
+`CoreMlGateway.embedRegion` was a stub.
+
+Now `MlTask.EmbedImage` (wire12) encodes the example photo — whole frame or a `NormRect` region —
+with the query role in `:ml`, and `CoreMlGateway.embedRegion` maps its reasons honestly. The catalog
+still owns ranking, visibility and scope (the returned vector is scanned by `FlatVectorIndex`), so
+no second corpus or ranker appears. The coarse preview stays stored-vector-only (it must emit
+synchronously); the final phase is bounded by the semantic deadline, waits a bounded slice for a
+cold shared slot and reports `Preparing` rather than killing the load, and a photo that cannot be
+decoded reports `ReferenceUnavailable` instead of the misleading "No similar photos found yet".
+`CoreMlGateway.embedText/embedRegion` also bound the client await at 8 s so a stuck `:ml` admission
+returns `RuntimeBusy` instead of hanging a caller.
+
+Regression: `SemanticPreparationTest.anUnindexedExamplePhotoIsEncodedAtQueryTime` (source photo has
+no vector; the query still returns the stored neighbour) and the wire round-trip. Device
+qualification pending on the next installed build.
 
 ## 11 November 2026 — device truth
 

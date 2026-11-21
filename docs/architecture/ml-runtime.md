@@ -2,7 +2,7 @@
 
 Status: the numbered sections retain the 9 October 2026 design; they are not an implementation checklist. Runtime implementation exists. Current behavior and verification are owned by [ML feature](../features/ml.md), [project state](../project-state.md) and the [21 November audit](../research/people-indexing-audit-2026-11-21.md). Latency, size and bandwidth numbers are either publisher figures quoted in `../research/model-research.md` or arithmetic estimates, and each one says which. Android API levels marked *(verify)* must be checked against current reference docs before code depends on them.
 
-Current contract (21 November): catalog11/ML3/wire11. Catalog visibility is authoritative over
+Current contract (21 November): catalog11/ML3/wire12. Catalog visibility is authoritative over
 bounded runtime ID pages; committed deletions invalidate runtime work. Unsupported videos have
 named skips in image-only executors. Faces photo progress measures detection, not face learning.
 Pause/Resume ACK publishes fresh phase. Standalone Finish-now owns a partial CPU wake lease only

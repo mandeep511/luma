@@ -232,9 +232,9 @@ public enum class SearchUnavailable {
     RuntimeFailure,
 
     /**
-     * The visual index is being rebuilt into a new embedding space (or its accelerator went away and
-     * the stream is paused). Visual ranking is withheld on purpose so two spaces are never compared;
-     * exact text/OCR/metadata/file-name results are complete and still shown.
+     * The visual index is being rebuilt into a new embedding space (or its accelerator went away
+     * and the stream is paused). Visual ranking is withheld on purpose so two spaces are never
+     * compared; exact text/OCR/metadata/file-name results are complete and still shown.
      */
     Rebuilding,
 
@@ -246,9 +246,15 @@ public enum class SearchUnavailable {
     RuntimeError,
 
     /**
+     * The example photo itself cannot be read as an image (deleted, hidden, locked or undecodable).
+     * The corpus is fine; this source is not. Never phrased as "no similar photos".
+     */
+    ReferenceUnavailable,
+
+    /**
      * The query itself did not finish inside its bound (a stalled runtime, a frozen process, a
-     * database that stopped answering). The surface stops waiting and shows what it has; this is the
-     * one reason that must never be dressed up as a spinner.
+     * database that stopped answering). The surface stops waiting and shows what it has; this is
+     * the one reason that must never be dressed up as a spinner.
      */
     TimedOut,
 }

@@ -34,7 +34,9 @@ Primary references: [Android binding flags](https://developer.android.com/refere
 [ONNX XNNPACK guidance](https://onnxruntime.ai/docs/execution-providers/Xnnpack-ExecutionProvider.html).
 ## Runtime membership, controls and wake ownership
 
-Wire11 exposes ordered asset-ID pages (max512, nullable when unreachable). Full library planning
+Wire11 exposes ordered asset-ID pages (max512, nullable when unreachable); wire12 adds
+`MlTask.EmbedImage`, the query-role example-photo vector used when the index has not learned that
+photo yet (or for a region query). Full library planning
 reconciles them against catalog-visible IDs with keyset pagination and pacing. Source deletion
 notifies analysis after commit; changed invisible IDs are forgotten before consent gating. Forget
 requires an ACK and checkpoints active bulk claims, preventing their late ledger publication.

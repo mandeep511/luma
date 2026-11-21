@@ -91,6 +91,19 @@ public sealed interface MlTask<R> {
     /** Query/caption text embedding (Matryoshka-truncated and re-normalized to [dims]). */
     public data class EmbedText(val text: String, val dims: Int = 256) : MlTask<Vector>
 
+    /**
+     * Example-image or region query vector, produced with the query role in the active corpus
+     * space. A whole-image asset with a stored vector never needs this; it exists so "find similar"
+     * works for a photo the index has not learned yet (and so region queries are real). The catalog
+     * ranks the returned vector itself, keeping visibility and scope in the one place that owns
+     * them.
+     */
+    public data class EmbedImage(
+        val asset: AssetId,
+        val region: NormRect? = null,
+        val dims: Int = 256,
+    ) : MlTask<Vector>
+
     public data class Search(val query: Query, val scope: Scope, val k: Int = 200) :
         MlTask<RankedHits>
 

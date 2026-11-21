@@ -119,7 +119,9 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
         }
     val rebuilding by
         remember(controller) {
-            derivedStateOf { line == CoverageLine.DescribeUnavailable(SearchUnavailable.Rebuilding) }
+            derivedStateOf {
+                line == CoverageLine.DescribeUnavailable(SearchUnavailable.Rebuilding)
+            }
         }
     val state by
         remember(controller) {
@@ -166,6 +168,7 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
     val timedOut = stringResource(R.string.search_coverage_timed_out)
     val runtimeFailed = stringResource(R.string.search_coverage_runtime_failed)
     val rebuildingLabel = stringResource(R.string.search_coverage_rebuilding)
+    val reference = stringResource(R.string.search_coverage_reference_unavailable)
     CoverageStatusRow(
         state = state,
         indeterminate = preparing,
@@ -186,7 +189,8 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
                             formatter.format(l.searchable),
                             formatter.format(l.total),
                         )
-                    } else learning.format(formatter.format(l.searchable), formatter.format(l.total))
+                    } else
+                        learning.format(formatter.format(l.searchable), formatter.format(l.total))
                 is CoverageLine.Done -> done.format(formatter.format(l.total))
                 is CoverageLine.Queued -> queued.format(formatter.format(l.queued))
                 is CoverageLine.DescribeUnavailable ->
@@ -196,13 +200,15 @@ private fun CoverageStatus(controller: SearchController, formatter: NumberFormat
                         SearchUnavailable.IndexNotStarted -> off
                         SearchUnavailable.Preparing -> preparingLabel
                         // Contention never suppresses the line any more (CoverageLine.of ignores
-                        // it); if it is ever surfaced, it is a quiet note, not "only exact results".
+                        // it); if it is ever surfaced, it is a quiet note, not "only exact
+                        // results".
                         SearchUnavailable.RuntimeBusy -> indexingContinues
                         SearchUnavailable.Restarting -> restarting
                         SearchUnavailable.Throttled -> throttled
                         SearchUnavailable.RuntimeFailure -> failed
                         SearchUnavailable.Rebuilding -> rebuildingLabel
                         SearchUnavailable.RuntimeError -> runtimeFailed
+                        SearchUnavailable.ReferenceUnavailable -> reference
                         SearchUnavailable.TimedOut -> timedOut
                     }
                 CoverageLine.Unknown -> ""

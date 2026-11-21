@@ -70,10 +70,11 @@ import java.nio.ByteOrder
 public object Wire {
     /**
      * One version for the integrated wave: 9 added OCR word boxes (text copy), 10 adds the
-     * [Hint.MatteLikely] control value (cutout). A `:ml` process from either branch is older than
-     * this and is rejected at bind, so a stale service can never decode byte 5 as another hint.
+     * [Hint.MatteLikely] control value (cutout), 11 adds bounded runtime-ID paging (catalog
+     * reconciliation), 12 adds [MlTask.EmbedImage] so image search can encode an example photo the
+     * index has not learned yet. A `:ml` process from an older branch is rejected at bind.
      */
-    public const val VERSION: Int = 11
+    public const val VERSION: Int = 12
 
     /** At most this many OCR records per page (the ledger reads the same bound). */
     public const val MAX_OCR_RECORDS: Int = 32
@@ -731,6 +732,7 @@ public object Wire {
     public fun assetsOf(task: MlTask<*>): List<AssetId> =
         when (task) {
             is MlTask.EmbedText -> emptyList()
+            is MlTask.EmbedImage -> listOf(task.asset)
             is MlTask.Search ->
                 when (val q = task.query) {
                     is Query.Image -> listOf(q.asset)
@@ -871,6 +873,12 @@ internal class WireWriter(initial: Int = 128) {
             is MlTask.EmbedText -> {
                 byte(0)
                 string(t.text)
+                int(t.dims)
+            }
+            is MlTask.EmbedImage -> {
+                byte(9)
+                long(t.asset.value)
+                rect(t.region)
                 int(t.dims)
             }
             is MlTask.Search -> {
@@ -1121,6 +1129,7 @@ internal class WireReader(src: ByteBuffer) {
                 MlTask.Search(q, scope(), int())
             }
             2 -> MlTask.Similar(AssetId(long()), rect(), scope())
+            9 -> MlTask.EmbedImage(AssetId(long()), rect(), int())
             3 -> MlTask.Detect(AssetId(long()), DetectKind.entries[byte()])
             4 -> MlTask.SegmentPrepare(AssetId(long()))
             5 -> {

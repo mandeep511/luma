@@ -7,7 +7,6 @@ import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.data.ml.Embedding
 import app.luma.core.data.ml.MlGateway
-import app.luma.core.data.ml.SemanticSpaceState
 import app.luma.core.data.ml.TextEncoderState
 import app.luma.core.data.util.bindChunks
 import app.luma.core.database.LumaDatabase
@@ -17,6 +16,7 @@ import app.luma.core.database.dao.LexicalRow
 import app.luma.core.database.dao.TextHitRow
 import app.luma.core.model.AiFilter
 import app.luma.core.model.AiInfoState
+import app.luma.core.model.ImageQuery
 import app.luma.core.model.MatchStrength
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
@@ -41,12 +41,12 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -202,30 +202,34 @@ class SearchEngine(
      * Semantic document labels are metadata: a query that asks for a document/scan/receipt should
      * include the classifier's positive rows even when the word is not in a file name or OCR text.
      */
-    private suspend fun documentHits(plan: SearchPlan): List<SearchHit> = withContext(io) {
-        val text = plan.semanticText?.lowercase(Locale.ROOT)?.trim().orEmpty()
-        if (DOCUMENT_LABEL_WORDS.none { word -> text == word || text.contains(word) })
-            return@withContext emptyList()
-        val filter = ScopeSql.build(plan.scope, "m", includeTextScope = false)
-        val sql =
-            "SELECT m.id FROM media_documents d " +
-                "JOIN media m ON m.id = d.media_id AND m.revision = d.revision " +
-                "WHERE m.accessible = 1 AND m.hidden = 0" +
-                filter.sql +
-                " ORDER BY d.score DESC LIMIT ?"
-        val ids =
-            dao.ids(
-                RoomRawQuery(sql) { st ->
-                    var i = 1
-                    for (a in filter.args) st.bindLong(i++, a)
-                    st.bindLong(i, DOCUMENT_SOURCE_LIMIT.toLong())
-                }
-            )
-        val cells = cells(ids)
-        ids.mapNotNull { id ->
-            cells[id]?.toHit(0f, listOf(SearchEvidence.Metadata("Document", "Detected document")))
+    private suspend fun documentHits(plan: SearchPlan): List<SearchHit> =
+        withContext(io) {
+            val text = plan.semanticText?.lowercase(Locale.ROOT)?.trim().orEmpty()
+            if (DOCUMENT_LABEL_WORDS.none { word -> text == word || text.contains(word) })
+                return@withContext emptyList()
+            val filter = ScopeSql.build(plan.scope, "m", includeTextScope = false)
+            val sql =
+                "SELECT m.id FROM media_documents d " +
+                    "JOIN media m ON m.id = d.media_id AND m.revision = d.revision " +
+                    "WHERE m.accessible = 1 AND m.hidden = 0" +
+                    filter.sql +
+                    " ORDER BY d.score DESC LIMIT ?"
+            val ids =
+                dao.ids(
+                    RoomRawQuery(sql) { st ->
+                        var i = 1
+                        for (a in filter.args) st.bindLong(i++, a)
+                        st.bindLong(i, DOCUMENT_SOURCE_LIMIT.toLong())
+                    }
+                )
+            val cells = cells(ids)
+            ids.mapNotNull { id ->
+                cells[id]?.toHit(
+                    0f,
+                    listOf(SearchEvidence.Metadata("Document", "Detected document")),
+                )
+            }
         }
-    }
 
     /**
      * FTS rows with a per-column snippet. The short `…` window keeps evidence bounded; the column
@@ -318,7 +322,9 @@ class SearchEngine(
         // next query to start it again, so the owner never got a single semantic result. A load
         // in progress is a calm [Preparing], and a warm already running gets a bounded chance to
         // finish rather than failing this query.
-        prepareText(plan)?.let { return emptyList<SearchHit>() to it }
+        prepareText(plan)?.let {
+            return emptyList<SearchHit>() to it
+        }
         val startedAt = System.nanoTime()
         return try {
             withTimeout(SEMANTIC_DEADLINE_MS) {
@@ -350,14 +356,63 @@ class SearchEngine(
     }
 
     /**
+     * The query vector for an example photo. A committed whole-image vector is the fast path (zero
+     * inference). A photo the index has not learned yet, or an explicit region, is encoded now with
+     * the query role: image search must not depend on whether that particular photo has already
+     * been indexed. A cold encoder is a calm [SearchUnavailable.Preparing] — the load runs detached
+     * on the application scope and the same query is retried when it lands, never a deadline-killed
+     * load. The caller's semantic deadline still bounds the encode.
+     */
+    private suspend fun imageQueryVector(
+        image: ImageQuery,
+        coarse: Boolean = false,
+    ): Pair<FloatArray?, SearchUnavailable?> {
+        if (image.region == null) {
+            index.vectorOf(image.mediaId.value)?.let {
+                return it to null
+            }
+        }
+        // The coarse preview is a synchronous first frame; it may only use a vector that already
+        // exists. Encoding an unindexed source belongs to the bounded final phase, never before the
+        // first emission.
+        if (coarse) return null to null
+        if (ml.textEncoderState() == TextEncoderState.Preparing) {
+            ml.warmTextEncoder()
+            return null to SearchUnavailable.Preparing
+        }
+        return when (val e = ml.embedRegion(image.mediaId, image.region, SUPERSEDE)) {
+            is Embedding.Ok -> FlatVectorIndex.normalized(e.vector) to null
+            is Embedding.Unavailable -> null to e.reason
+        }
+    }
+
+    /**
      * Keep the current query subscribed to its detached preparation. Preparing is an intermediate
      * result; completion refines the same query once, without requiring another keystroke. The
      * caller owns only this wait, never the application-scoped model load.
      */
-    fun semanticUpdates(plan: SearchPlan, limit: Int = SEMANTIC_LIMIT): Flow<Pair<List<SearchHit>, SearchUnavailable?>> = flow {
+    fun semanticUpdates(
+        plan: SearchPlan,
+        limit: Int = SEMANTIC_LIMIT,
+    ): Flow<Pair<List<SearchHit>, SearchUnavailable?>> = flow {
         val first = semanticHits(plan, coarse = false, limit = limit)
         emit(first)
         if (first.second != SearchUnavailable.Preparing) return@flow
+        if (plan.query.image != null) {
+            // An image query owns no detached text encode. Wait a bounded slice for the shared
+            // semantic slot to become encodable, then answer once; if it is still loading, keep the
+            // calm Preparing state so the screen's readiness edge can retry the same query.
+            val ready =
+                withTimeoutOrNull(IMAGE_PREPARE_WAIT_MS) {
+                    while (ml.textEncoderState() != TextEncoderState.Ready) delay(50)
+                    true
+                }
+            emit(
+                if (ready == true) semanticHits(plan, coarse = false, limit = limit)
+                else emptyList<SearchHit>() to SearchUnavailable.Preparing
+            )
+            return@flow
+        }
         val preparation = synchronized(textWarmLock) { textWarm }
         val completed = withTimeoutOrNull(PREPARATION_COMPLETION_WAIT_MS) { preparation?.await() }
         when (completed) {
@@ -417,24 +472,33 @@ class SearchEngine(
      * first encode (and the load it pays), not a type-ahead to cancel. At most one runs at a time;
      * a burst of keystrokes shares the same model load.
      */
-    private fun warmDetached(text: String): Deferred<Embedding> = synchronized(textWarmLock) {
-        textWarm?.takeIf { it.isActive }
-            ?: scope.async(io) {
-                try {
-                    ml.embedText(text, supersede = null).also { result ->
-                        if (result is Embedding.Ok) rememberQuery(text, result.vector)
+    private fun warmDetached(text: String): Deferred<Embedding> =
+        synchronized(textWarmLock) {
+            textWarm?.takeIf { it.isActive }
+                ?: scope
+                    .async(io) {
+                        try {
+                            ml.embedText(text, supersede = null).also { result ->
+                                if (result is Embedding.Ok) rememberQuery(text, result.vector)
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (t: Throwable) {
+                            // Keep the native cause in the runtime log; never print query content
+                            // here.
+                            Log.e(
+                                "LumaSearch",
+                                "detached query encode failed type=${t.javaClass.simpleName}",
+                            )
+                            Embedding.Unavailable(SearchUnavailable.RuntimeFailure)
+                        }
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (t: Throwable) {
-                    // Keep the native cause in the runtime log; never print query content here.
-                    Log.e("LumaSearch", "detached query encode failed type=${t.javaClass.simpleName}")
-                    Embedding.Unavailable(SearchUnavailable.RuntimeFailure)
-                }
-            }.also { textWarm = it }
-    }
+                    .also { textWarm = it }
+        }
 
-    /** Unit query vector for [text], from the LRU or the encoder. Null vector carries the reason. */
+    /**
+     * Unit query vector for [text], from the LRU or the encoder. Null vector carries the reason.
+     */
     private suspend fun queryVector(text: String): Pair<FloatArray?, SearchUnavailable?> {
         cachedQuery(text)?.let {
             return it to null
@@ -458,17 +522,11 @@ class SearchEngine(
         val query = plan.query
         val vector: FloatArray =
             when {
-                query.image != null && query.image!!.region == null ->
-                    index.vectorOf(query.image!!.mediaId.value)
-                        ?: return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
-                query.image != null ->
-                    when (
-                        val e =
-                            ml.embedRegion(query.image!!.mediaId, query.image!!.region, SUPERSEDE)
-                    ) {
-                        is Embedding.Ok -> e.vector
-                        is Embedding.Unavailable -> return emptyList<SearchHit>() to e.reason
-                    }
+                query.image != null -> {
+                    val (imageVector, reason) = imageQueryVector(query.image!!, coarse)
+                    if (imageVector == null) return emptyList<SearchHit>() to reason
+                    imageVector
+                }
                 plan.semanticText != null -> {
                     val (textVector, reason) = queryVector(plan.semanticText)
                     if (textVector == null) return emptyList<SearchHit>() to reason
@@ -488,8 +546,7 @@ class SearchEngine(
         // A colour+garment query needs a wider candidate set than the visible list so the
         // independent attribute bands can see enough of the corpus. Still bounded; the exact
         // cosine scan is over resident vectors only.
-        val attributes =
-            if (coarse) null else plan.semanticText?.let(SearchAttributes::parse)
+        val attributes = if (coarse) null else plan.semanticText?.let(SearchAttributes::parse)
         val wanted = if (attributes != null) maxOf(limit + 1, HYBRID_CANDIDATES) else limit + 1
         val scored =
             index.search(q, allowed, wanted, coarse).filter { it.mediaId != exclude }.take(wanted)
@@ -504,11 +561,12 @@ class SearchEngine(
         // including "dog" and "sunset". The list ended in a noise tail that looked random while
         // scrolling. Keep the Strong band relative to the query's own best score instead.
         val floor = semanticFloor(top)
-        val hits = scored.take(limit).mapNotNull { s ->
-            val c = cells[s.mediaId] ?: return@mapNotNull null
-            if (s.score < floor) return@mapNotNull null
-            c.toHit(s.score, listOf(SearchEvidence.Visual(strength(s.score, top))))
-        }
+        val hits =
+            scored.take(limit).mapNotNull { s ->
+                val c = cells[s.mediaId] ?: return@mapNotNull null
+                if (s.score < floor) return@mapNotNull null
+                c.toHit(s.score, listOf(SearchEvidence.Visual(strength(s.score, top))))
+            }
         return hits to null
     }
 
@@ -610,7 +668,10 @@ class SearchEngine(
      * found fewer than [FUZZY_EXACT_BELOW] rows, and is cached per token so typing cannot scan the
      * catalog on every keystroke.
      */
-    internal suspend fun lexicalHits(plan: SearchPlan, limit: Int = LEXICAL_LIMIT): List<SourceList> {
+    internal suspend fun lexicalHits(
+        plan: SearchPlan,
+        limit: Int = LEXICAL_LIMIT,
+    ): List<SourceList> {
         val queryTokens = queryTokens(plan.semanticText)
         val filtered = if (plan.filterOnly) filterHits(plan, FILTER_LIMIT) else emptyList()
         if (queryTokens.isEmpty()) {
@@ -627,7 +688,10 @@ class SearchEngine(
                 val (kind, matched) = columnMatch(queryTokens, row.displayName) ?: continue
                 groups
                     .source(LexicalSource.Name, kind, queryTokens.size)
-                    .add(row.toHit(listOf(SearchEvidence.Metadata("File name", row.displayName))), matched)
+                    .add(
+                        row.toHit(listOf(SearchEvidence.Metadata("File name", row.displayName))),
+                        matched,
+                    )
             }
             if (hasMarker(row.ocrSnippet)) {
                 val text = row.ocrText.orEmpty()
@@ -668,7 +732,9 @@ class SearchEngine(
         if (objects.isNotEmpty())
             groups.source(LexicalSource.Metadata, MatchKind.Exact, queryTokens.size).addAll(objects)
         if (filtered.isNotEmpty())
-            groups.source(LexicalSource.Metadata, MatchKind.Exact, queryTokens.size).addAll(filtered)
+            groups
+                .source(LexicalSource.Metadata, MatchKind.Exact, queryTokens.size)
+                .addAll(filtered)
 
         // Collection names are metadata, not folder paths: membership is explicit and ordered.
         val collections =
@@ -677,7 +743,8 @@ class SearchEngine(
                 .take(MAX_COLLECTIONS)
         for ((collection, match) in collections) {
             val (kind, matched) = match
-            val members = withContext(io) { dao.collectionMembers(collection.id, COLLECTION_MEMBERS) }
+            val members =
+                withContext(io) { dao.collectionMembers(collection.id, COLLECTION_MEMBERS) }
             val memberCells = cells(members)
             for (id in members) {
                 val cell = memberCells[id] ?: continue
@@ -719,8 +786,7 @@ class SearchEngine(
         fun add(hit: SearchHit, matchedTokens: Int) {
             if (!seen.add(hit.mediaId.value)) return
             hits += hit
-            coverage +=
-                (matchedTokens.toFloat() / tokenCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+            coverage += (matchedTokens.toFloat() / tokenCount.coerceAtLeast(1)).coerceIn(0f, 1f)
         }
 
         fun addAll(other: List<SearchHit>) {
@@ -823,11 +889,12 @@ class SearchEngine(
         if (candidates.isEmpty()) return emptyList()
         val total = queryTokens.size.coerceAtLeast(1)
         val groups = LinkedHashMap<LexicalSource, MutableList<Pair<SearchHit, Float>>>()
-        for (candidate in candidates.values.sortedWith(
-            compareByDescending<FuzzyMatch> { it.matched.size }
-                .thenBy { sourcePriority(it, documents) }
-                .thenBy { it.row.id }
-        )) {
+        for (candidate in
+            candidates.values.sortedWith(
+                compareByDescending<FuzzyMatch> { it.matched.size }
+                    .thenBy { sourcePriority(it, documents) }
+                    .thenBy { it.row.id }
+            )) {
             val source = sourceOf(candidate, documents)
             val evidence = ArrayList<SearchEvidence>()
             if (candidate.name)
@@ -892,9 +959,11 @@ class SearchEngine(
         val now = stamp.get()
         val key = "$token|${plan.scope}"
         synchronized(fuzzyCache) {
-            fuzzyCache[key]?.takeIf { it.stamp == now }?.let {
-                return it.rows
-            }
+            fuzzyCache[key]
+                ?.takeIf { it.stamp == now }
+                ?.let {
+                    return it.rows
+                }
         }
         val anchor = token.take(4)
         val filter = ScopeSql.build(plan.scope, "m", includeTextScope = false)
@@ -948,8 +1017,7 @@ class SearchEngine(
             var rowMin = current[0]
             for (j in 1..b.length) {
                 val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-                current[j] =
-                    minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+                current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
                 if (current[j] < rowMin) rowMin = current[j]
             }
             if (rowMin > max) return false
@@ -966,7 +1034,10 @@ class SearchEngine(
         val end = (match.range.last + 31).coerceAtMost(source.length)
         val highlightStart = match.range.first - start
         val highlightEnd = match.range.last - start + 1
-        return SearchEvidence.Text(source.substring(start, end), listOf(highlightStart until highlightEnd))
+        return SearchEvidence.Text(
+            source.substring(start, end),
+            listOf(highlightStart until highlightEnd),
+        )
     }
 
     /** One-shot evaluation for live collections: literal + filter + semantic, de-duplicated. */
@@ -1146,6 +1217,8 @@ class SearchEngine(
          * "preparing" instead of freezing the final phase.
          */
         private const val PREPARE_WAIT_MS = 1_800L
+        /** How long an image query waits for the shared semantic slot before saying "preparing". */
+        private const val IMAGE_PREPARE_WAIT_MS = 2_000L
         private const val PREPARATION_COMPLETION_WAIT_MS = 60_000L
         private const val PREPARE_POLL_MS = 50L
 

@@ -48,9 +48,9 @@ import app.luma.feature.search.state.SearchMode
 import app.luma.feature.search.state.documentsEmptyState
 
 /**
- * Empty, error and not-ready states are copy only. Blank grid frames read as loading skeletons on
- * a real device (emulator walk, 12 November 2026): nine outlined cells dominated the screen while
- * the real message sat under the keyboard. A state panel must never imply that cells are coming.
+ * Empty, error and not-ready states are copy only. Blank grid frames read as loading skeletons on a
+ * real device (emulator walk, 12 November 2026): nine outlined cells dominated the screen while the
+ * real message sat under the keyboard. A state panel must never imply that cells are coming.
  */
 internal val SEARCH_STATE_MATERIAL: LumaStateMaterial = LumaStateMaterial.None
 
@@ -173,6 +173,8 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
     val rebuilding = stringResource(R.string.search_coverage_rebuilding)
     val similarTitle = stringResource(R.string.search_similar_none_title)
     val similarBody = stringResource(R.string.search_similar_none_body)
+    val referenceTitle = stringResource(R.string.search_similar_reference_title)
+    val referenceBody = stringResource(R.string.search_similar_reference_body)
     val timedOutTitle = stringResource(R.string.search_timed_out_title)
     val timedOutBody = stringResource(R.string.search_timed_out_body)
     val copy by
@@ -189,6 +191,9 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
             failed,
             rebuilding,
             similarTitle,
+            similarBody,
+            referenceTitle,
+            referenceBody,
             timedOutTitle,
             timedOutBody,
         ) {
@@ -196,7 +201,10 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
                 val c = controller.coverage
                 val similar = controller.image != null && controller.text.isBlank()
                 when {
-                    similar -> similarTitle to similarBody
+                    // A technical reason outranks the "no similar photos yet" copy: saying that
+                    // while the encoder is loading (or the source is unreadable) is a lie.
+                    controller.unavailable == SearchUnavailable.ReferenceUnavailable ->
+                        referenceTitle to referenceBody
                     // The query did not finish in its bound. That is the app's problem, stated
                     // calmly, and the rest of search still works.
                     controller.unavailable == SearchUnavailable.TimedOut ->
@@ -209,6 +217,7 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
                     // The corpus is being rebuilt into another space (or is paused): visual ranking
                     // is withheld on purpose, so this is never "no matching photo".
                     controller.unavailableNow == SearchUnavailable.Rebuilding -> rebuilding to off
+                    similar -> similarTitle to similarBody
                     controller.unavailableNow != null || c.total <= 0 -> generic to off
                     else ->
                         titleFormat.format(formatter.format(c.visualIndexed)) to

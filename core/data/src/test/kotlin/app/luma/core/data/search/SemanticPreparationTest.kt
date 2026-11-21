@@ -7,9 +7,9 @@ import app.luma.core.data.ml.TextEncoderState
 import app.luma.core.data.ml.UnavailableMlGateway
 import app.luma.core.data.util.Clock
 import app.luma.core.database.model.KvEntity
-import app.luma.core.model.SearchQuery
 import app.luma.core.model.ImageQuery
 import app.luma.core.model.MediaId
+import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchUnavailable
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -86,15 +86,17 @@ class SemanticPreparationTest {
     @Test
     fun disconnectedStartupLoadIsDetachedBeforeTheEncodeDeadline() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val encoder = SimulatedEncoder(
-            loadMs = 3_000,
-            encodeMs = 40,
-            initialState = TextEncoderState.Preparing,
-        )
+        val encoder =
+            SimulatedEncoder(
+                loadMs = 3_000,
+                encodeMs = 40,
+                initialState = TextEncoderState.Preparing,
+            )
         TestCatalog().use { catalog ->
             try {
                 census(catalog)
-                val engine = SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
                 assertEquals(TextEncoderState.Preparing, encoder.textEncoderState())
                 val first = engine.plan(SearchQuery(text = "sunset"))
                 val (hits, reason) = engine.semanticHits(first, coarse = false)
@@ -108,7 +110,10 @@ class SemanticPreparationTest {
                     engine.semanticHits(engine.plan(SearchQuery(text = "beach")), coarse = false)
                 assertEquals(null, secondReason)
                 assertEquals(1, secondHits.size)
-                assertTrue("hot encode fits 2.5s", (System.nanoTime() - started) / 1_000_000 < 2_500)
+                assertTrue(
+                    "hot encode fits 2.5s",
+                    (System.nanoTime() - started) / 1_000_000 < 2_500,
+                )
             } finally {
                 encoder.close()
                 scope.cancel()
@@ -180,24 +185,30 @@ class SemanticPreparationTest {
     fun failedColdWarmSurfacesItsCauseAndCanRetry() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         var failure: SearchUnavailable? = SearchUnavailable.RuntimeFailure
-        val encoder = object : MlGateway by UnavailableMlGateway() {
-            override fun textEncoderState() = TextEncoderState.Preparing
-            override suspend fun embedText(text: String, supersede: String?): Embedding {
-                delay(30)
-                return failure?.let { Embedding.Unavailable(it) }
-                    ?: Embedding.Ok(queryVector(), "test")
+        val encoder =
+            object : MlGateway by UnavailableMlGateway() {
+                override fun textEncoderState() = TextEncoderState.Preparing
+
+                override suspend fun embedText(text: String, supersede: String?): Embedding {
+                    delay(30)
+                    return failure?.let { Embedding.Unavailable(it) }
+                        ?: Embedding.Ok(queryVector(), "test")
+                }
             }
-        }
         TestCatalog().use { catalog ->
             try {
                 census(catalog)
-                val engine = SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
                 val plan = engine.plan(SearchQuery(text = "sunset"))
                 val started = System.nanoTime()
                 val (hits, reason) = engine.semanticHits(plan, coarse = false)
                 assertEquals(SearchUnavailable.RuntimeFailure, reason)
                 assertTrue(hits.isEmpty())
-                assertTrue("a failed load is not a 1.8s preparing wait", (System.nanoTime() - started) / 1_000_000 < 1_000)
+                assertTrue(
+                    "a failed load is not a 1.8s preparing wait",
+                    (System.nanoTime() - started) / 1_000_000 < 1_000,
+                )
                 failure = null
                 val (retryHits, retryReason) = engine.semanticHits(plan, coarse = false)
                 assertEquals(null, retryReason)
@@ -215,16 +226,22 @@ class SemanticPreparationTest {
         TestCatalog().use { catalog ->
             try {
                 census(catalog)
-                val engine = SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
-                val updates = withTimeout(10_000) {
-                    engine.semanticUpdates(engine.plan(SearchQuery(text = "sunset"))).toList()
-                }
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val updates =
+                    withTimeout(10_000) {
+                        engine.semanticUpdates(engine.plan(SearchQuery(text = "sunset"))).toList()
+                    }
                 assertEquals(2, updates.size)
                 assertEquals(SearchUnavailable.Preparing, updates.first().second)
                 assertTrue(updates.first().first.isEmpty())
                 assertEquals(null, updates.last().second)
                 assertEquals(1, updates.last().first.size)
-                assertEquals("same query completes without a second encode", 1, encoder.encodes.get())
+                assertEquals(
+                    "same query completes without a second encode",
+                    1,
+                    encoder.encodes.get(),
+                )
             } finally {
                 encoder.close()
                 scope.cancel()
@@ -239,7 +256,8 @@ class SemanticPreparationTest {
         TestCatalog().use { catalog ->
             try {
                 census(catalog)
-                val engine = SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
                 val plan = engine.plan(SearchQuery(text = "sunset"))
                 val first = engine.semanticUpdates(plan).take(1).toList().single()
                 assertEquals(SearchUnavailable.Preparing, first.second)
@@ -259,22 +277,29 @@ class SemanticPreparationTest {
     fun latePreparationFailureIsFinalWithoutAnAutomaticRetry() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val encodes = AtomicInteger()
-        val encoder = object : MlGateway by UnavailableMlGateway() {
-            override fun textEncoderState() = TextEncoderState.Preparing
-            override suspend fun embedText(text: String, supersede: String?): Embedding {
-                encodes.incrementAndGet()
-                delay(2_100)
-                return Embedding.Unavailable(SearchUnavailable.RuntimeFailure)
+        val encoder =
+            object : MlGateway by UnavailableMlGateway() {
+                override fun textEncoderState() = TextEncoderState.Preparing
+
+                override suspend fun embedText(text: String, supersede: String?): Embedding {
+                    encodes.incrementAndGet()
+                    delay(2_100)
+                    return Embedding.Unavailable(SearchUnavailable.RuntimeFailure)
+                }
             }
-        }
         TestCatalog().use { catalog ->
             try {
                 census(catalog)
-                val engine = SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
-                val updates = withTimeout(10_000) {
-                    engine.semanticUpdates(engine.plan(SearchQuery(text = "sunset"))).toList()
-                }
-                assertEquals(listOf(SearchUnavailable.Preparing, SearchUnavailable.RuntimeFailure), updates.map { it.second })
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val updates =
+                    withTimeout(10_000) {
+                        engine.semanticUpdates(engine.plan(SearchQuery(text = "sunset"))).toList()
+                    }
+                assertEquals(
+                    listOf(SearchUnavailable.Preparing, SearchUnavailable.RuntimeFailure),
+                    updates.map { it.second },
+                )
                 assertEquals(1, encodes.get())
             } finally {
                 scope.cancel()
@@ -289,7 +314,8 @@ class SemanticPreparationTest {
         TestCatalog().use { catalog ->
             try {
                 census(catalog)
-                val engine = SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
                 val text = engine.plan(SearchQuery(text = "sunset"))
                 assertEquals(1, engine.semanticHits(text, coarse = false).first.size)
                 encoder.enabled = false
@@ -303,6 +329,48 @@ class SemanticPreparationTest {
                     assertTrue(result.first.isEmpty())
                 }
                 assertEquals(1, encoder.encodes.get())
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun anUnindexedExamplePhotoIsEncodedAtQueryTime() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val encoder =
+            object : MlGateway by UnavailableMlGateway() {
+                var imageEncodes = 0
+                    private set
+
+                override fun textEncoderState(): TextEncoderState = TextEncoderState.Ready
+
+                override suspend fun embedRegion(
+                    mediaId: MediaId,
+                    region: app.luma.core.model.NormBox?,
+                    supersede: String?,
+                ): Embedding {
+                    imageEncodes++
+                    assertEquals(MediaId(2), mediaId)
+                    assertEquals(null, region)
+                    return Embedding.Ok(FloatArray(256) { if (it == 0) 1f else 0f }, "test")
+                }
+            }
+        TestCatalog().use { catalog ->
+            try {
+                catalog.seed(2)
+                val row = catalog.db.mediaDao().byId(1) ?: error("missing seed row")
+                catalog.db
+                    .searchDao()
+                    .putKv(KvEntity("ml.image.identity:1", "test:${row.revision}"))
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val query = engine.plan(SearchQuery(image = ImageQuery(MediaId(2))))
+                val (hits, reason) = engine.semanticHits(query, coarse = false)
+                // The source photo has no committed vector; "find similar" must not give up.
+                assertEquals(null, reason)
+                assertEquals(listOf(1L), hits.map { it.mediaId.value })
+                assertEquals(1, encoder.imageEncodes)
             } finally {
                 scope.cancel()
             }
@@ -383,7 +451,9 @@ class SemanticPreparationTest {
     /** An always-hot encoder that refuses to answer twice for the same text. */
     private class CountingEncoder : MlGateway by UnavailableMlGateway() {
         var enabled = true
+
         override fun semanticSearchEnabled() = enabled
+
         val encodes = AtomicInteger()
 
         override fun textEncoderState(): TextEncoderState = TextEncoderState.Ready

@@ -63,6 +63,7 @@
     <string name="search_coverage_timed_out">Search took too long. Showing what was found</string>
     <string name="search_coverage_runtime_failed">Visual search hit a problem. Showing exact matches now</string>
     <string name="search_coverage_rebuilding">Rebuilding the visual index. Dates, places and text work now</string>
+    <string name="search_coverage_reference_unavailable">That photo can\'t be compared. Pick another, or describe what you\'re looking for</string>
 
     <!-- Coverage sheet -->
     <string name="search_coverage_title">Search coverage</string>
@@ -126,6 +127,8 @@
     <string name="search_reformulate_count">%1$s · %2$s</string>
     <string name="search_similar_none_title">No similar photos found yet</string>
     <string name="search_similar_none_body">Gallery compares photos it has learned. Try again as it learns more, or describe what you\'re looking for.</string>
+    <string name="search_similar_reference_title">That photo can\'t be compared</string>
+    <string name="search_similar_reference_body">Pick another photo, or describe what you\'re looking for.</string>
     <string name="search_similar_unavailable_title">This photo can\'t be compared</string>
     <string name="search_similar_unavailable_body">It may have been moved, deleted or be on storage that\'s not connected.</string>
     <string name="search_unavailable_title">Search needs photo access first</string>

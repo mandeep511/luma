@@ -170,6 +170,30 @@ public class FakeTaskExecutor(
                     lease.close()
                 }
             }
+            is MlTask.EmbedImage -> {
+                val lease =
+                    scope.acquire(FakeModels.Text)
+                        ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+                try {
+                    val v =
+                        scope.quantum(
+                            QuantumSpec(
+                                QuantumKind.Invoke,
+                                embedLanes.map { LaneCost(it, embedNanos) },
+                                "embed.image",
+                            )
+                        ) {
+                            burner.burn(embedNanos)
+                            deterministicVector(
+                                "image:${task.asset.value}:${task.region}",
+                                task.dims,
+                            )
+                        }
+                    MlResult.Ok(v) as MlResult<R>
+                } finally {
+                    lease.close()
+                }
+            }
             is MlTask.Search -> {
                 val hits =
                     scope.quantum(

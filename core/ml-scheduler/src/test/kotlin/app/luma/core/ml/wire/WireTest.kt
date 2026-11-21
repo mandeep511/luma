@@ -34,9 +34,18 @@ import org.junit.Test
 class WireTest {
     @Test
     fun boundedCommittedImagePagePreservesCursorRevisionAndVector() {
-        val page = app.luma.core.ml.api.ImageVectorPage(
-            app.luma.core.ml.api.ImageVectorCursor(9, 100), app.luma.core.ml.api.ImageVectorPage.MODEL,
-            List(32) { i -> app.luma.core.ml.api.ImageVectorRecord(AssetId(i.toLong() + 1), 73, FloatArray(256) { d -> d / 256f }) })
+        val page =
+            app.luma.core.ml.api.ImageVectorPage(
+                app.luma.core.ml.api.ImageVectorCursor(9, 100),
+                app.luma.core.ml.api.ImageVectorPage.MODEL,
+                List(32) { i ->
+                    app.luma.core.ml.api.ImageVectorRecord(
+                        AssetId(i.toLong() + 1),
+                        73,
+                        FloatArray(256) { d -> d / 256f },
+                    )
+                },
+            )
         val encoded = Wire.encodeImageVectorPage(page)
         assertTrue(encoded.size < 40_000)
         val decoded = Wire.decodeImageVectorPage(bb(encoded))
@@ -44,20 +53,28 @@ class WireTest {
         assertEquals(page.model, decoded.model)
         assertEquals(32, decoded.records.size)
         assertEquals(73L, decoded.records.last().revision)
-        org.junit.Assert.assertArrayEquals(page.records.last().vector, decoded.records.last().vector, 0f)
+        org.junit.Assert.assertArrayEquals(
+            page.records.last().vector,
+            decoded.records.last().vector,
+            0f,
+        )
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun imagePageRejectsOversizedDimensionBeforeAllocation() {
-        val page = app.luma.core.ml.api.ImageVectorPage(app.luma.core.ml.api.ImageVectorCursor(),
-            app.luma.core.ml.api.ImageVectorPage.MODEL,
-            listOf(app.luma.core.ml.api.ImageVectorRecord(AssetId(1), 2, FloatArray(256))))
+        val page =
+            app.luma.core.ml.api.ImageVectorPage(
+                app.luma.core.ml.api.ImageVectorCursor(),
+                app.luma.core.ml.api.ImageVectorPage.MODEL,
+                listOf(app.luma.core.ml.api.ImageVectorRecord(AssetId(1), 2, FloatArray(256))),
+            )
         val encoded = Wire.encodeImageVectorPage(page)
         val data = ByteBuffer.wrap(encoded).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         val dimensionOffset = 16 + 4 + page.model.toByteArray().size + 4 + 8 + 8
         data.putInt(dimensionOffset, Int.MAX_VALUE)
         Wire.decodeImageVectorPage(bb(encoded))
     }
+
     @Test
     fun consentAndPowerPolicyRoundTrip() {
         val policy = app.luma.core.ml.api.IndexPolicy(70, true, false, false, false)
@@ -87,6 +104,8 @@ class WireTest {
         val tasks: List<MlTask<*>> =
             listOf(
                 MlTask.EmbedText("red shoes", 256),
+                MlTask.EmbedImage(AssetId(9), null, 256),
+                MlTask.EmbedImage(AssetId(9), NormRect(0.5f, 0.5f, 0.2f, 0.3f), 256),
                 MlTask.Search(
                     Query.Text("beach"),
                     Scope(AssetSet.of(longArrayOf(3, 1, 2)), AssetSet.of(longArrayOf(7))),

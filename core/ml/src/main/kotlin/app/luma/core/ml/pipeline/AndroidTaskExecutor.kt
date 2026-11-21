@@ -203,6 +203,7 @@ internal constructor(
     ): MlResult<R> =
         when (task) {
             is MlTask.EmbedText -> embedText(scope, task.text, task.dims) as MlResult<R>
+            is MlTask.EmbedImage -> queryImage(scope, task) as MlResult<R>
             is MlTask.Search ->
                 search(scope, task, emit as suspend (RankedHits, Int) -> Unit) as MlResult<R>
             is MlTask.Similar -> similar(scope, task) as MlResult<R>
@@ -323,19 +324,55 @@ internal constructor(
         }
     }
 
-    private suspend fun embedImage(scope: QuantumScope, ref: AssetRef, region: NormRect?): Vector? {
-        val model = slot<EmbeddingModel>(SlotIds.Semantic) ?: return null
+    private suspend fun queryImage(scope: QuantumScope, task: MlTask.EmbedImage): MlResult<Vector> {
+        val ref = refs.get(task.asset) ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
+        return when (val result = embedImage(scope, ref, task.region)) {
+            is MlResult.Ok ->
+                MlResult.Ok(Vector.truncateNormalized(result.value.toFloatArray(), task.dims))
+            is MlResult.Unavailable -> result
+            is MlResult.Failed -> result
+        }
+    }
+
+    private suspend fun embedImage(
+        scope: QuantumScope,
+        ref: AssetRef,
+        region: NormRect?,
+    ): MlResult<Vector> {
+        val model =
+            slot<EmbeddingModel>(SlotIds.Semantic)
+                ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         // A region crop is embedded by the query role, which now shares the corpus engine's shape,
         // so
         // its vector is in the same space as the corpus (see pinnedTo).
         model.requestRole(EmbeddingRole.Query)
         val bytes =
-            scope.quantum(
-                QuantumSpec.single(QuantumKind.Decode, Lane.Decode, Priors.DECODE, "decode.embed")
-            ) {
-                if (region == null) images.encodedForEmbedding(ref) else cropEncoded(ref, region)
+            try {
+                scope.quantum(
+                    QuantumSpec.single(
+                        QuantumKind.Decode,
+                        Lane.Decode,
+                        Priors.DECODE,
+                        "decode.embed",
+                    )
+                ) {
+                    if (region == null) images.encodedForEmbedding(ref)
+                    else cropEncoded(ref, region)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                // The source is gone, unreadable or not a decodable image: a fact about this photo,
+                // not a runtime failure.
+                android.util.Log.w(
+                    "LumaIndex",
+                    "query image decode failed type=${t.javaClass.simpleName}",
+                )
+                return MlResult.Unavailable(UnavailableReason.NotIndexed)
             }
-        val lease = scope.acquire(SlotIds.Semantic) ?: return null
+        val lease =
+            scope.acquire(SlotIds.Semantic)
+                ?: return MlResult.Unavailable(UnavailableReason.ModelAbsent)
         try {
             val raw =
                 try {
@@ -354,12 +391,13 @@ internal constructor(
                         "LumaIndex",
                         "image query could not preempt indexing: ${busy.message}",
                     )
-                    return null
+                    return MlResult.Unavailable(UnavailableReason.Throttled)
                 }
             val executed =
                 backends.plan.spaceFor(EmbeddingRole.Query, vision = true, semanticIndex.dims)
-            if (!semanticAllowed(executed)) return null
-            return Vector.truncateNormalized(raw, semanticIndex.dims)
+            if (!semanticAllowed(executed))
+                return MlResult.Unavailable(UnavailableReason.Rebuilding)
+            return MlResult.Ok(Vector.truncateNormalized(raw, semanticIndex.dims))
         } finally {
             lease.close()
         }
@@ -448,10 +486,18 @@ internal constructor(
                                 Vector.truncateNormalized(it, semanticIndex.dims)
                             }
                         else null
-                    val v =
+                    val v: Vector =
                         stored
-                            ?: refs.get(q.asset)?.let { embedImage(scope, it, q.region) }
-                            ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
+                            ?: run {
+                                val ref =
+                                    refs.get(q.asset)
+                                        ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
+                                when (val embedded = embedImage(scope, ref, q.region)) {
+                                    is MlResult.Ok -> embedded.value
+                                    is MlResult.Unavailable -> return embedded
+                                    is MlResult.Failed -> return embedded
+                                }
+                            }
                     v to q.asset.value
                 }
             }
@@ -477,15 +523,27 @@ internal constructor(
         if (gateSpace != null && !semanticAllowed(gateSpace)) {
             return MlResult.Unavailable(UnavailableReason.Rebuilding)
         }
-        // Indexed photo, whole frame: a vector lookup, zero inference (section 10.1).
-        val v =
-            (if (task.region == null)
+        // Indexed photo, whole frame: a vector lookup, zero inference (section 10.1). An unindexed
+        // photo or a region is encoded now with the query role; "find similar" never refuses just
+        // because this particular photo has not been learned yet.
+        val stored =
+            if (task.region == null)
                 semanticIndex.activeVectorOf(task.asset.value)?.let {
                     Vector.truncateNormalized(it, semanticIndex.dims)
                 }
-            else null)
-                ?: refs.get(task.asset)?.let { embedImage(scope, it, task.region) }
-                ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
+            else null
+        val v: Vector =
+            stored
+                ?: run {
+                    val ref =
+                        refs.get(task.asset)
+                            ?: return MlResult.Unavailable(UnavailableReason.NotIndexed)
+                    when (val embedded = embedImage(scope, ref, task.region)) {
+                        is MlResult.Ok -> embedded.value
+                        is MlResult.Unavailable -> return embedded
+                        is MlResult.Failed -> return embedded
+                    }
+                }
         val active = space?.record()?.active
         if (active != null) {
             try {

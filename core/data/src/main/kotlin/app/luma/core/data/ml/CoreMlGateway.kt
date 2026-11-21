@@ -33,6 +33,7 @@ import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormPoint
+import app.luma.core.model.NormRect
 import app.luma.core.model.SearchUnavailable
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Main-safe data adapter for the real ML process API. Repository requests are consent-gated;
@@ -184,83 +186,153 @@ open class CoreMlGateway(
     override fun semanticSearchEnabled(): Boolean =
         settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value
 
-    override suspend fun embedText(text: String, supersede: String?): Embedding =
+    override suspend fun embedText(text: String, supersede: String?): Embedding {
         if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
-            Embedding.Unavailable(SearchUnavailable.IndexNotStarted)
-        else if (!semanticSpace().readable) {
+            return Embedding.Unavailable(SearchUnavailable.IndexNotStarted)
+        if (!semanticSpace().readable) {
             // Only an unknown or unreadable space is unrankable. A rebuild keeps answering from the
             // active space: the query encoder is pinned to that space's backend, so `Rebuilding`
             // does not black out search for the length of a drain.
-            Embedding.Unavailable(SearchUnavailable.Rebuilding)
-        } else
-            when (
-                val r =
-                    ml.run(
-                        MlTask.EmbedText(text, dims = DIMS),
-                        priority = Priority.Interactive,
-                        supersede = supersede?.let(::SupersessionKey),
-                    )
-            ) {
-                is MlResult.Ok -> Embedding.Ok(r.value.toFloatArray(), MODEL_TEXT)
-                is MlResult.Unavailable ->
-                    Embedding.Unavailable(
-                        when (r.reason) {
-                            UnavailableReason.Restarting -> {
-                                android.util.Log.i(
-                                    "LumaSearch",
-                                    "text encode unavailable=Restarting (contention)",
-                                )
-                                SearchUnavailable.Restarting
-                            }
-                            UnavailableReason.Throttled -> {
-                                android.util.Log.i(
-                                    "LumaSearch",
-                                    "text encode unavailable=Throttled (contention)",
-                                )
-                                SearchUnavailable.Throttled
-                            }
-                            UnavailableReason.Superseded -> {
-                                android.util.Log.i(
-                                    "LumaSearch",
-                                    "text encode unavailable=Superseded (contention)",
-                                )
-                                SearchUnavailable.RuntimeBusy
-                            }
-                            // Withheld on purpose: the corpus is being rebuilt (or paused), so no
-                            // query may be ranked against it.
-                            UnavailableReason.Rebuilding -> SearchUnavailable.Rebuilding
-                            UnavailableReason.DeviceUnsupported ->
-                                SearchUnavailable.DeviceUnsupported
-                            UnavailableReason.Disabled -> SearchUnavailable.IndexNotStarted
-                            UnavailableReason.ModelAbsent,
-                            UnavailableReason.ModelDownloading -> SearchUnavailable.ModelMissing
-                            else -> {
-                                android.util.Log.i(
-                                    "LumaSearch",
-                                    "text encode unavailable=${r.reason}",
-                                )
-                                SearchUnavailable.ModelMissing
-                            }
-                        }
-                    )
-                is MlResult.Failed -> {
-                    // A runtime failure is not contention. Log the cause the `:ml` process sent
-                    // (class and message) and say so honestly instead of "busy".
-                    android.util.Log.w(
-                        "LumaSearch",
-                        "text encode failed code=${r.error.code}: ${r.error.message}",
-                    )
-                    Embedding.Unavailable(SearchUnavailable.RuntimeError)
-                }
+            return Embedding.Unavailable(SearchUnavailable.Rebuilding)
+        }
+        // The runtime client has no deadline of its own. A cold `:ml` that is still replaying its
+        // ledger, or an admission that never resolves, must surface as contention rather than
+        // hanging the caller (a debug probe ANR'd for 60 s with no line in the log).
+        val r: MlResult<app.luma.core.ml.api.Vector> =
+            withTimeoutOrNull(ENCODE_BOUND_MS) {
+                ml.run(
+                    MlTask.EmbedText(text, dims = DIMS),
+                    priority = Priority.Interactive,
+                    supersede = supersede?.let(::SupersessionKey),
+                )
             }
+                ?: run {
+                    android.util.Log.i(
+                        "LumaSearch",
+                        "text encode bounded out after ${ENCODE_BOUND_MS}ms",
+                    )
+                    return Embedding.Unavailable(SearchUnavailable.RuntimeBusy)
+                }
+        return when (r) {
+            is MlResult.Ok -> Embedding.Ok(r.value.toFloatArray(), MODEL_TEXT)
+            is MlResult.Unavailable ->
+                Embedding.Unavailable(
+                    when (r.reason) {
+                        UnavailableReason.Restarting -> {
+                            android.util.Log.i(
+                                "LumaSearch",
+                                "text encode unavailable=Restarting (contention)",
+                            )
+                            SearchUnavailable.Restarting
+                        }
+                        UnavailableReason.Throttled -> {
+                            android.util.Log.i(
+                                "LumaSearch",
+                                "text encode unavailable=Throttled (contention)",
+                            )
+                            SearchUnavailable.Throttled
+                        }
+                        UnavailableReason.Superseded -> {
+                            android.util.Log.i(
+                                "LumaSearch",
+                                "text encode unavailable=Superseded (contention)",
+                            )
+                            SearchUnavailable.RuntimeBusy
+                        }
+                        // Withheld on purpose: the corpus is being rebuilt (or paused), so no
+                        // query may be ranked against it.
+                        UnavailableReason.Rebuilding -> SearchUnavailable.Rebuilding
+                        UnavailableReason.DeviceUnsupported -> SearchUnavailable.DeviceUnsupported
+                        UnavailableReason.Disabled -> SearchUnavailable.IndexNotStarted
+                        UnavailableReason.ModelAbsent,
+                        UnavailableReason.ModelDownloading -> SearchUnavailable.ModelMissing
+                        else -> {
+                            android.util.Log.i(
+                                "LumaSearch",
+                                "text encode unavailable=${r.reason}",
+                            )
+                            SearchUnavailable.ModelMissing
+                        }
+                    }
+                )
+            is MlResult.Failed -> {
+                // A runtime failure is not contention. Log the cause the `:ml` process sent
+                // (class and message) and say so honestly instead of "busy".
+                android.util.Log.w(
+                    "LumaSearch",
+                    "text encode failed code=${r.error.code}: ${r.error.message}",
+                )
+                Embedding.Unavailable(SearchUnavailable.RuntimeError)
+            }
+        }
+    }
 
     override suspend fun embedRegion(
         mediaId: MediaId,
         region: NormBox?,
         supersede: String?,
-    ): Embedding =
-        // No region-embedding task in the §8 sketch yet; whole-image queries use stored vectors.
-        Embedding.Unavailable(SearchUnavailable.ModelMissing)
+    ): Embedding {
+        if (!settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value)
+            return Embedding.Unavailable(SearchUnavailable.IndexNotStarted)
+        // Same fail-closed space rule as a text query: a vector produced in another space is never
+        // ranked against the stored corpus.
+        if (!semanticSpace().readable) return Embedding.Unavailable(SearchUnavailable.Rebuilding)
+        val r: MlResult<app.luma.core.ml.api.Vector> =
+            try {
+                withTimeoutOrNull(ENCODE_BOUND_MS) {
+                    ml.run(
+                        MlTask.EmbedImage(
+                            asset = AssetId(mediaId.value),
+                            region = region?.toNormRect(),
+                            dims = DIMS,
+                        ),
+                        priority = Priority.Interactive,
+                        supersede = supersede?.let(::SupersessionKey),
+                    )
+                }
+                    ?: run {
+                        android.util.Log.i(
+                            "LumaSearch",
+                            "image encode bounded out after ${ENCODE_BOUND_MS}ms",
+                        )
+                        return Embedding.Unavailable(SearchUnavailable.RuntimeBusy)
+                    }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                android.util.Log.e(
+                    "LumaSearch",
+                    "image encode threw type=${t.javaClass.simpleName}",
+                )
+                return Embedding.Unavailable(SearchUnavailable.RuntimeFailure)
+            }
+        return when (r) {
+            is MlResult.Ok -> Embedding.Ok(r.value.toFloatArray(), MODEL_TEXT)
+            is MlResult.Unavailable ->
+                Embedding.Unavailable(
+                    when (r.reason) {
+                        UnavailableReason.Restarting -> SearchUnavailable.Restarting
+                        UnavailableReason.Throttled -> SearchUnavailable.Throttled
+                        UnavailableReason.Superseded -> SearchUnavailable.RuntimeBusy
+                        UnavailableReason.Rebuilding -> SearchUnavailable.Rebuilding
+                        UnavailableReason.OutOfScope,
+                        UnavailableReason.NotIndexed -> SearchUnavailable.ReferenceUnavailable
+                        UnavailableReason.DeviceUnsupported,
+                        UnavailableReason.NotSupported -> SearchUnavailable.DeviceUnsupported
+                        UnavailableReason.Disabled -> SearchUnavailable.IndexNotStarted
+                        UnavailableReason.ModelAbsent,
+                        UnavailableReason.ModelDownloading -> SearchUnavailable.ModelMissing
+                    }
+                )
+            is MlResult.Failed -> {
+                android.util.Log.w(
+                    "LumaSearch",
+                    "image encode failed code=${r.error.code}: ${r.error.message}",
+                )
+                Embedding.Unavailable(SearchUnavailable.RuntimeError)
+            }
+        }
+    }
 
     /**
      * SearchLikely is a residency hint, not a task: it raises P(use) for the text encoder and
@@ -1084,6 +1156,15 @@ open class CoreMlGateway(
             true
         }
 
+    /** Center/size for the runtime, which encodes crops by centre and extent. */
+    private fun NormBox.toNormRect(): NormRect =
+        NormRect(
+            cx = (left + right) / 2f,
+            cy = (top + bottom) / 2f,
+            w = width,
+            h = height,
+        )
+
     private companion object {
         const val DIMS = 256
         const val MODEL_TEXT = app.luma.core.ml.api.ImageVectorPage.MODEL
@@ -1098,6 +1179,13 @@ open class CoreMlGateway(
          * A whole-library plan is ~45 paced binder pages; never let one slow plan stall the chain.
          */
         const val PLAN_TIMEOUT_MS = 180_000L
+
+        /**
+         * Backstop for one interactive encode. The search surface has a tighter 2.5 s semantic
+         * deadline; this exists so no caller (including a debug probe) can await `:ml` forever when
+         * admission or the startup ledger replay never resolves.
+         */
+        const val ENCODE_BOUND_MS = 8_000L
 
         /** How long a SearchLikely warm stays open. Covers a cold CPU load with room to spare. */
         val SEARCH_WARM_TTL: kotlin.time.Duration = 30.seconds
