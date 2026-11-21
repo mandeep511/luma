@@ -64,6 +64,31 @@ for founding/witnessing/promoting, 50-face growth re-run under 6k, and a 512-bit
 `73489969532d89f94a08bd239b44b6fc2173639041a99ddd2dc2b9b76b01a657`, **staged, not installed**
 (device removed). See the [sample audit](../development/people-audit-sample-2026-11-21.md).
 
+### v7 batch rebuild — device result, 22 November 2026
+
+The v6 pass still duplicated/mixed small identities on the live catalog (665 9/9, 619 inside 601,
+the beige-cap 599/726 pair). `PeopleBatch` replaced the online+cohesion reconstruction for clean
+rebuilds: centroid ladder .74→.34 with a .38 face-link floor, absorbed-series separation, small-
+identity protection, unrelated-fusion split, and evidenced fragment merge. Marker
+`people.regroup.batch.v7.4`.
+
+- Host gates: `:core:data:testDebugUnitTest :app:assembleDebug` — **407 tests / 0 failures**
+  (`PeopleBatchTest` 9, `PeopleRegrouperTest` contract), APK SHA-256
+  `ca046f90cf048f6ed9800ee8fcd53ad29020453a3adbf5e75f8d13e5a6bcf5d1`.
+- Installed in place on the Pixel 9 at 2026-11-22 00:46; `.v7.4` completed on **5,206 faces**
+  (4,452 comparable), plan **106,695 ms**, `separated=2 protected=7 mixed=1 fragments=0`.
+- Device audit on the published catalog: 100 persons with at least three photos, **0**
+  share-based duplicate-evidence pairs (v6: 4: 603/739, 620/703, 620/705, 599/718), 15 misplaced
+  faces (v6: 16), media-1277 collage one group, 665 one 18-face group, 1834/1836 with 599.
+- Residual, documented: 718 (107 faces) is likely the owner-confirmed beige-cap person but scores
+  only .731 to 599; 689/690 score .411 and stay split; 601/619 and 690+600 remain small mixed/junk
+  groups; 706/1468 are small fragments. These need labels/review or a better embedder.
+- The catalog grew from 4,162 to 5,206 faces during the work, so this is a live moving target. The
+  plan is 31–107 s and runs on a 50-new-face trigger, not per photo.
+
+See [the batch experiment](../development/people-batch-experiment-2026-11-21.md) and the
+[interactive report](../../validation/people-lab-2026-11-21/report/index.html) (git-ignored).
+
 ## 21 November 2026 — installed follow-up and private audit
 
 The commit containing this entry adds the post-`7d270db` follow-up; the earlier same-day host-only

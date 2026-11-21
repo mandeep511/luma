@@ -11,42 +11,52 @@ and the three lane reports under `docs/development/`:
 [search hang](docs/development/search-hang-analysis-2026-11-21.md).
 Preserve the unrelated launcher changes in the worktree.
 
-The next implementation priority is still **residency/admission churn preventing durable
-inference**, then the labelled People refinement (split/cores) beyond the v4 cohesion pass. Do
-not reset all data, lower similarity thresholds, or claim Google parity. Original media must
-remain intact.
+The next implementation priority is **residency/admission churn preventing durable inference**, then
+the labelled People refinement: a stable origin-person column, the review/merge surface, and the
+calibration session. Do not reset all data, lower similarity thresholds, or claim Google parity.
+Original media must remain intact.
 
-## Latest pass — search and People (21 November evening)
+## Latest pass — search, People batch rebuild and face-in-search (21–22 November)
 
-Two owner-reported defects, fixed from the same stored data:
+Three owner-reported lanes, all verified from stored/serial data:
 
-- **Image search** (`164d0aa`): the whole-image path required a stored vector, so a photo
-  outside the 7,143 embedded returned "Dates, places and file names work now"; region queries
-  always failed. `MlTask.EmbedImage` (wire12) now encodes the example photo/region with the
-  query role in `:ml`, and the catalog still ranks it (visibility/scope stay in one owner).
-  The coarse phase stays stored-vector-only; the final phase is deadline-bounded and reports
-  `Preparing`/`ReferenceUnavailable` honestly. Interactive `embedText`/`embedRegion` bound the
-  client await at 8 s instead of hanging (the debug probe ANR'd at 60 s). Text search was
-  verified healthy in the same build.
-- **People grouping** (`5312ef9`, then the v6 hardening in this pass): the confirmed four-panel
-  collage was split by grouping logic, not embeddings. `PeopleCohesion` merges existing groups
-  only with a three-photo witness at ≥.66 (two faces/side), never with a same-photo edge, and
-  attaches an unpromoted face only with two cross-photo strong neighbours. The owner's live audit
-  then confirmed more cases: 603/698 at .964, 599/726 at .899 (blocked by the .58 centroid at
-  .576), 42 misplaced faces, and 23 px pattern false positives. v6 adds an overwhelming-evidence
-  override for a diluted centroid, a conservative move for faces below the .55 own-evidence floor,
-  a 40 px minimum for founding/witnessing/promoting a group, a 50-face growth re-run, and a
-  512-bit sign prefilter (the v4 pass took 119 s on 4,093 faces). Marker
-  `people.regroup.cohesion.v6`. Anchors, names, covers, constraints and display ids are preserved.
-  See [the sample audit](docs/development/people-audit-sample-2026-11-21.md).
+- **Image search** (`164d0aa`): the whole-image path required a stored vector. `MlTask.EmbedImage`
+  (wire12) now encodes the example photo/region with the query role in `:ml`, and the catalog still
+  ranks it. Coarse stays stored-vector-only; the final phase is bounded and reports
+  `Preparing`/`ReferenceUnavailable`. Manual Pixel 9 probe: `"tshirt"` returns 30 semantic hits;
+  a collage photo returns the collage family at .91–.99; an **unindexed** WhatsApp photo returns
+  the same woman across photos at .80–.86. Cold start on a locked phone took ~36 s to admit the
+  encoder and correctly reported `Preparing`. Evidence:
+  [search image probe](docs/development/search-image-probe-2026-11-21.md).
+- **People batch rebuild** (`PeopleBatch`, marker `people.regroup.batch.v7.4`): the v6 cohesion
+  pass still duplicated or mixed small identities on the live catalog. The clean rebuild now runs
+  a centroid ladder .74→.34 ("the large groups stay whole"), then separates an absorbed tight
+  series, protects a split small prior identity, splits a small unrelated fusion, and merges an
+  evidenced fragment. On the live 5,206-face catalog (4,452 comparable) it produced 100 groups
+  with at least three photos and **0** share-based duplicate-evidence pairs (v6: 4); the 1277
+  collage is one group, 665 is one 18-face group, and the v6 duplicates 603/739, 620/703 and
+  620/705 are gone. **Not solved:** the beige-cap photos the owner confirmed as 599 score only
+  .731 in this space (a 107-face 718 group), 689/690 score .411, and 601/619 plus 690+600 remain
+  small mixed/junk groups. Those need labels/a review surface or a better embedder, not a lower
+  threshold. See [the batch experiment](docs/development/people-batch-experiment-2026-11-21.md)
+  and [the sample audit](docs/development/people-audit-sample-2026-11-21.md).
+- **People and faces in search** (`166dfea`): a people strip with real covers and counts, a
+  per-query "Hide people" state that strips face evidence without losing literal/visual hits,
+  a non-destructive region editor (draw, move, resize, no zoom), and an evidence-level person
+  route. `feature/search` 94/0; `:app:compileDebugKotlin` passed. Design notes:
+  [holistic parity](docs/development/holistic-feature-parity.md).
 
-Gates: **1,082 tests / 0 failures** (scheduler174, ml251, data398, search76, people56, app127)
-plus `assembleDebug` for the v4 build; after the v6 changes, `:core:data` is **400/0** and
-`assembleDebug` passed. Current APK SHA-256
-`73489969532d89f94a08bd239b44b6fc2173639041a99ddd2dc2b9b76b01a657`, built from the current
-source with the uncommitted launcher assets. **Not installed**: the owner removed the device after
-the v4 install. The phone currently runs the earlier `124ab58d…` (v4) build, which already
-published the first cohesion generation.
+Gates: full six-module **1,082/0** for the v4 build; after the batch work `:core:data` is
+**407/0** (including `PeopleBatchTest` and `PeopleRegrouperTest`) and `assembleDebug` passed.
+Current APK SHA-256
+`ca046f90cf048f6ed9800ee8fcd53ad29020453a3adbf5e75f8d13e5a6bcf5d1`, built from the current
+source with the uncommitted launcher assets. **Installed in place** on the Pixel 9
+(`lastUpdateTime` 2026-11-22 00:46) and the `.v7.4` generation is complete on 5,206 faces. The
+device kept indexing during the work (4,162 → 5,206 faces), so the catalog is the live moving
+target; the marker records the last complete pass.
+
+The v7.4 plan took **107 s** on 5,206 faces (the fragment/medium scan is the expensive part);
+the earlier passes were 31–42 s. It runs on `Default` after a 50-new-face trigger, not per photo.
 
 ## Authorization and device
 
@@ -58,24 +68,25 @@ Use serial **51031VDAQ0008S**, package **app.luma.gallery.debug**, UID10665. No 
 
 ## Delivered and installed
 
-The **current** build is the v6 source (catalog11/ML3/**wire12**), with the search and People
-cohesion work above. Its APK is staged as `dist/app-debug-main-people-v6-2026-11-21.apk`
-(SHA-256 `73489969…`) and is **not installed**: the owner removed the device after the v4 install.
-The phone last ran `124ab58d…` (21:09:23, v4), which already published the first cohesion
-generation. The built artifact includes the other lane's uncommitted launcher artwork; our commits
-exclude those files, so do not claim byte reproducibility from source alone.
+The **current** build is the v7.4 batch source (catalog11/ML3/**wire12**) plus the face-in-search
+and image-probe changes. Its APK is staged as `dist/app-debug-main-people-v7.4-2026-11-22.apk`
+(SHA-256 `ca046f90…`) and is **installed in place** on the Pixel 9 (`lastUpdateTime`
+2026-11-22 00:46). The built artifact includes the other lane's uncommitted launcher artwork; our
+commits exclude those files, so do not claim byte reproducibility from source alone.
 
-The previous installed build before that was `7d270db`+follow-up
-(`dist/app-debug-indexing-final-2026-11-21.apk`, 211,793,595 bytes, SHA-256 `338d81ec…`). It
-contains readiness/binding/notification-host fixes, one-photo face checkpoints, ONNX thread-pool
-cleanup, v3 regroup, wire11 ID paging and catalog-visible reconciliation, post-commit deletion
+The previous installed build was `124ab58d…` (v4 cohesion) at 21:09:23; it published the first
+cohesion generation (4,093 faces). The v6 build `73489969…` was staged but not installed. The
+build before that was `7d270db`+follow-up (`dist/app-debug-indexing-final-2026-11-21.apk`,
+211,793,595 bytes, SHA-256 `338d81ec…`): readiness/binding/notification-host fixes, one-photo face
+checkpoints, ONNX thread-pool cleanup, v3 regroup, wire11 ID paging, post-commit deletion
 notification, video skips and the Finish-now wake lease. Catalog schema **11**, ML schema **3**.
 No schema migration or semantic-space change.
 
 Gates: the full six-module run was **1,082 tests / 0 failures** (scheduler174, data398, ML251,
-search76, people56, app127) for the v4 build. After the v6 changes, `:core:data` is **400/0** and
-`assembleDebug` passed; scoped formatting passed. Python audit fixture1/1 passes. No benchmark/lint
-or full physical UI qualification. See [ledger](docs/development/verification-ledger.md).
+search76, people56, app127) for the v4 build. After the v7 batch work, `:core:data` is **407/0**
+(including `PeopleBatchTest` and `PeopleRegrouperTest`) and `assembleDebug` passed; scoped
+formatting passed. Python audit fixture1/1 passes. No benchmark/lint or full physical UI
+qualification. See [ledger](docs/development/verification-ledger.md).
 
 ## Device evidence and remaining fault
 

@@ -347,7 +347,7 @@ interface PeopleDao {
     @Query("SELECT * FROM persons ORDER BY id") suspend fun regroupPersons(): List<PersonEntity>
 
     @Query(
-        "DELETE FROM kv_state WHERE key IN ('people.regroup.clean.v1', 'people.regroup.clean.v2', 'people.regroup.clean.v3', 'people.regroup.cohesion.v4', 'people.regroup.cohesion.v5', 'people.regroup.cohesion.v6')"
+        "DELETE FROM kv_state WHERE key IN ('people.regroup.clean.v1', 'people.regroup.clean.v2', 'people.regroup.clean.v3', 'people.regroup.cohesion.v4', 'people.regroup.cohesion.v5', 'people.regroup.cohesion.v6', 'people.regroup.batch.v7', 'people.regroup.batch.v7.1', 'people.regroup.batch.v7.2', 'people.regroup.batch.v7.3', 'people.regroup.batch.v7.4')"
     )
     suspend fun resetRegroupGeneration()
 

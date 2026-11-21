@@ -288,6 +288,27 @@ sub-48 dp touch targets; colour-only status; haptics on everything.
 
 ---
 
+## Feature parity interview
+
+Before shipping a feature that touches more than one surface, answer these eight questions in
+the same file as the work. They are the difference between a feature that looks finished alone
+and one that belongs to the product:
+
+1. Who is the one person, and what did they just fail to do?
+2. What one feeling lands in the first two seconds?
+3. What action follows, and where is its control on this surface?
+4. What is the hook — the one thing that earns the next ten seconds?
+5. Which existing surface already owns each fact (identity, count, cover, selection, motion)?
+   If the answer is "this new one", say why the old owner is wrong.
+6. What states does the happy path hide — not indexed, not ready, empty, error, reduced motion,
+   screen reader, killed process?
+7. What is the reversible exit at every step?
+8. What is the one moment someone retells?
+
+A second copy of a repository, count, cover resolver or selection model is a boundary smell.
+Keep the first entry point where the user already is, and design the exit before the entrance.
+Worked example: [holistic feature parity](../development/holistic-feature-parity.md).
+
 ## The rubric
 
 Score 1, 3 or 5. No 2s or 4s — force a judgement.

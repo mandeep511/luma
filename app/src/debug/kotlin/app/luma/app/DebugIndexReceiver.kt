@@ -15,8 +15,10 @@ import app.luma.core.ml.work.IndexScheduler
 import app.luma.core.ml.work.ModelDownloadWorker
 import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.ImageQuery
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
+import app.luma.core.model.NormBox
 import app.luma.core.model.NormPoint
 import app.luma.core.model.SearchQuery
 import app.luma.core.preferences.SettingKeys
@@ -352,6 +354,67 @@ class DebugIndexReceiver : BroadcastReceiver() {
                         Log.i("LumaSearch", "probe written q=\"$q\" -> ${file.absolutePath}")
                     } catch (t: Throwable) {
                         Log.e("LumaSearch", "probe failed", t)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            "app.luma.debug.IMAGE_PROBE" -> {
+                // Exercises the exact image-query path the viewer uses: plan -> optional stored
+                // vector -> on-demand EmbedImage -> semantic ranking. Writes scores, not pictures.
+                val id = intent.getLongExtra("mediaId", -1L)
+                if (id <= 0) return
+                val hasRegion =
+                    intent.hasExtra("left") &&
+                        intent.hasExtra("top") &&
+                        intent.hasExtra("right") &&
+                        intent.hasExtra("bottom")
+                val region =
+                    if (hasRegion)
+                        NormBox(
+                            intent.getFloatExtra("left", 0f),
+                            intent.getFloatExtra("top", 0f),
+                            intent.getFloatExtra("right", 1f),
+                            intent.getFloatExtra("bottom", 1f),
+                        )
+                    else null
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        val engine = app.graph.searchEngine
+                        val index = app.graph.searchIndex
+                        val out = StringBuilder(16 * 1024)
+                        out.appendLine("mediaId=$id region=$region")
+                        out.appendLine("storedVector=${index.vectorOf(id) != null}")
+                        out.appendLine("indexSize=${index.size}")
+                        out.appendLine("encoder=${app.graph.mlGateway.textEncoderState()}")
+                        val plan = engine.plan(SearchQuery(image = ImageQuery(MediaId(id), region)))
+                        val t0 = android.os.SystemClock.elapsedRealtime()
+                        val coarse = engine.semanticHits(plan, coarse = true)
+                        out.appendLine(
+                            "coarse hits=${coarse.first.size} reason=${coarse.second} " +
+                                "ms=${android.os.SystemClock.elapsedRealtime()-t0}"
+                        )
+                        val t1 = android.os.SystemClock.elapsedRealtime()
+                        val fine = engine.semanticHits(plan, coarse = false)
+                        out.appendLine(
+                            "fine hits=${fine.first.size} reason=${fine.second} " +
+                                "ms=${android.os.SystemClock.elapsedRealtime()-t1}"
+                        )
+                        for (h in fine.first.take(40)) out.appendLine(
+                            "hit=${h.mediaId.value},${h.score},${h.evidence}"
+                        )
+                        val dir = File(context.filesDir, "search-probe").apply { mkdirs() }
+                        val file = File(dir, "image-${System.currentTimeMillis()}.txt")
+                        file.writeText(out.toString())
+                        Log.i(
+                            "LumaSearch",
+                            "image probe id=$id region=$region stored=${index.vectorOf(id) != null} " +
+                                "coarse=${coarse.first.size}/${coarse.second} " +
+                                "fine=${fine.first.size}/${fine.second} -> ${file.absolutePath}",
+                        )
+                    } catch (t: Throwable) {
+                        Log.e("LumaSearch", "image probe failed", t)
                     } finally {
                         pending.finish()
                     }

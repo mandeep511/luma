@@ -139,6 +139,63 @@ split an arbitrary mixed group into every possible identity. False-merge risk is
 witness, photo-count and evidence gates; the owner can still correct individual faces. No
 accuracy, precision or near-zero-error claim is made from synthetic fixtures.
 
+### Batch rebuild (v7, 21 November 2026)
+
+The live v6 audit still showed a small identity absorbed by a large one and a non-face series
+inside a real person's group. The online pass plus cohesion cannot refuse those on local
+geometry: person 665's 18 photos were split 9/9 between person 620's 492-face group and a
+601/619 group, with a best cross edge of only .683 and 2 of 18 photos supported.
+
+`PeopleBatch` replaces the online+cohesion combination for a **clean rebuild**. It runs on the
+same stored vectors and never re-embeds:
+
+1. **Centroid ladder.** Every eligible face starts as a cluster; a merge level is lowered from
+   .74 to .34 in .02 steps, and at each level clusters whose centroids are at or above the
+   level are merged (repeated until stable). This is centroid linkage: it keeps the long,
+   varied tail of a large identity together and joins the age-gap and post-pass fragments the
+   online pass split. The 512-bit sign prefilter is used at and above .42 only (the candidate
+   filter can miss weak pairs), and every surviving pair is scored exactly.
+2. **Separate an absorbed series.** Inside a group of at least 44 faces, a connected component
+   of cross-photo edges >= .70 with 4–20 faces over >= 3 photos, internal mean >= .62, cross
+   mean <= .52 and best < .78, whose majority prior person differs from the host's, becomes
+   its own cluster. This separates 619's back-of-head series from 601 and the 665 half from
+   620.
+3. **Protect a split small identity.** A prior person with 3–40 faces split over at least two
+   clusters, whose best evidence to the biggest host is < .72 and fewer than half of whose
+   photos are supported at .66, is collected into one cluster. This closes 665's 18 photos and
+   the small 606/618/671 cases.
+4. **Split a small unrelated fusion.** A cluster of 8–80 faces whose two largest prior groups
+   (>= 2 faces each) are weakly related to the *majority* host (best < .38, mean < .25) is
+   separated. This is the 690 + 600 clutter case; it does not fire on 689/690 (best .411).
+5. **Merge an evidenced fragment.** A cluster of 2–40 faces that is not owned by an anchor joins
+   its best host when the best cross edge is >= .72 and at least three of its photos are
+   supported at .66. A 41–150-face fragment needs >= .76 and at least half of its photos
+   supported. A centroid merge also requires a face pair at >= .38 (`.28` let 690 fuse with 600
+   through an average, not a face link).
+
+Anchors (assignment >= Confirmed), ambiguous rows, constrained faces and crops below 40 px are
+never moved. The prior person id is never a similarity input and never merges two different
+prior persons; it only decides whether a tight series is a *different* identity than its host
+(display-continuity evidence). Cluster keys are the producer-namespaced smallest face id, so a
+replay of the same snapshot is stable.
+
+On the audited snapshot (3,512 comparable faces) the batch produced 130 groups with at least
+two faces, 274 singles, no duplicate-evidence pairs and 0.2% large-person fragmentation; 599
+kept 817 faces, 600 517, 620 490, 602/603 one group each, 689/690 joined, and every owner
+sample pair closed. On the live 5,206-face snapshot (4,452 comparable) the device pass produced
+100 groups with at least three photos, **0** share-based duplicate-evidence pairs (v6: 4), and
+the 1277 collage in one group; 665 is one 18-face group. The batch does **not** guarantee zero:
+the owner-confirmed beige-cap photos (`599/726`) score only .731 against 599 in this space, and
+689/690 score .411, so both remain split; 601/619 (back-of-head) and 690+600 (a small fusion)
+also survive. Those are model/label limits, not a threshold to lower blindly. The experiment and
+its limits are [here](../development/people-batch-experiment-2026-11-21.md).
+`rebuildAutomaticGroups` uses the `people.regroup.batch.v7.4` marker (a purge clears v1–v7.4),
+re-runs after 50 new faces up to 6,000 comparable faces, and logs
+`comparable/clusters/separated/protected/mixed/fragments/ms`. Tests: `PeopleBatchTest`
+(absorbed-series separation, split-identity protection, fragment merge, age-gap centroid merge,
+anchors/small crops, constraints, shuffle determinism) and `PeopleRegrouperTest` (anchors,
+cannot-link, same-photo singletons, producer isolation, shuffle).
+
 Private replay (read-only, 21 Nov snapshot: 2,928 faces, 597 clusters, 153 persons): the
 first v4 implementation produced **13** witness merges and attached **11** unpromoted faces;
 the media-1277 collage reached one 516-face component. On the next live snapshot (4,162
@@ -154,7 +211,7 @@ a labelled accuracy result.
 Default, and publishes on IO in one catalog transaction. It rechecks faces, constraints,
 identities and visibility before publishing and retries a changed snapshot up to three
 times. The `people.regroup.clean.v3` completion marker commits with the assignments;
-the cohesion pass supersedes it with `people.regroup.cohesion.v6`.
+the batch rebuild supersedes it with `people.regroup.batch.v7.4`.
 Cancellation or process death before commit retains the previous generation and retries
 on the next visit. People reports “Rebuilding people groups” during the operation.
 

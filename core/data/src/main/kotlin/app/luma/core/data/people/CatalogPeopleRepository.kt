@@ -117,7 +117,7 @@ class CatalogPeopleRepository(
     suspend fun rebuildAutomaticGroups(): Boolean =
         withContext(io) {
             ingestMutex.withLock {
-                val generationKey = "people.regroup.cohesion.v6"
+                val generationKey = "people.regroup.batch.v7.4"
                 val countKey = "$generationKey.faces"
                 if (!granted()) return@withLock false
                 val passedAt = kv.kv(countKey)?.toLongOrNull() ?: 0L
@@ -151,7 +151,8 @@ class CatalogPeopleRepository(
                         android.util.Log.i(
                             "LumaPeople",
                             "regroup plan faces=${faces.size} personas=${people.size} ms=" +
-                                (android.os.SystemClock.elapsedRealtime() - planStarted),
+                                (android.os.SystemClock.elapsedRealtime() - planStarted) +
+                                " ${plan.batchSummary}",
                         )
                         val committed = db.withWriteTransaction {
                             if (!granted()) return@withWriteTransaction false
