@@ -46,11 +46,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
+import app.luma.core.model.PersonId
 import app.luma.core.model.SearchQuery
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaSprings
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.search.R
+import app.luma.feature.search.data.PreviewLookup
 import app.luma.feature.search.state.SearchController
 import app.luma.feature.search.state.SearchMode
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -116,6 +118,10 @@ internal fun SearchContent(
     autoFocus: Boolean = true,
     surface: SearchSurface = SearchSurface.Search,
     onOpenSettings: (() -> Unit)? = null,
+    /** Opens the existing People person page from the people strip. */
+    onOpenPerson: ((PersonId) -> Unit)? = null,
+    /** Resolves cover media for the people strip and the reference photo for region editing. */
+    previews: PreviewLookup? = null,
     gridState: LazyGridState = rememberLazyGridState(),
 ) {
     SearchProbe.onScreenComposed?.invoke()
@@ -190,7 +196,16 @@ internal fun SearchContent(
     val videoLabel = stringResource(R.string.search_tile_video)
     val evidenceLabel = stringResource(R.string.search_tile_evidence)
     val actions =
-        remember(controller, thumbnails, onOpenMedia, photoLabel, videoLabel, evidenceLabel) {
+        remember(
+            controller,
+            thumbnails,
+            onOpenMedia,
+            photoLabel,
+            videoLabel,
+            evidenceLabel,
+            previews,
+            onOpenPerson,
+        ) {
             ResultActions(
                 controller,
                 thumbnails,
@@ -198,6 +213,8 @@ internal fun SearchContent(
                 photoLabel,
                 videoLabel,
                 evidenceLabel,
+                previews,
+                onOpenPerson ?: {},
             )
         }
 
@@ -296,6 +313,7 @@ internal fun SearchContent(
         EvidenceSheet(controller, actions)
         FiltersSheet(controller)
         CoverageSheet(controller, onOpenSettings)
+        RegionSheet(controller, thumbnails, previews)
     }
 }
 
@@ -341,6 +359,7 @@ private fun SearchBody(
                     onOpenSettings,
                 )
             else NotReadyPanel(controller, panelPadding)
+        SearchMode.PeopleHidden -> PeopleHiddenPanel(controller, panelPadding)
     }
 }
 

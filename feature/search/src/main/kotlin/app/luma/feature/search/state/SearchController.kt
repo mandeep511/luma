@@ -1,5 +1,6 @@
 package app.luma.feature.search.state
 
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -25,8 +26,8 @@ import app.luma.core.model.SearchSuggestion
 import app.luma.core.model.SearchUnavailable
 import app.luma.core.model.SuggestionKind
 import app.luma.core.model.TimeRange
+import app.luma.feature.search.data.PersonLabel
 import app.luma.feature.search.data.SearchPeopleDirectory
-import android.util.Log
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -45,8 +46,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** How Search was opened. */
 @Immutable
@@ -80,6 +81,12 @@ enum class SearchMode {
      * Nothing yet, but the visual index is partial or unavailable: never claims "no such photo".
      */
     NotReady,
+
+    /**
+     * The query found person matches and the user hid them. A named state, not "no results": the
+     * people are still there and one tap brings them back.
+     */
+    PeopleHidden,
 }
 
 /**
@@ -130,9 +137,31 @@ internal constructor(
         private set
 
     // Streaming results.
-    /** Ordered hits on screen; a complete snapshot, keyed by media id in the grid. */
+    /**
+     * Ordered hits on screen after the current face scope; a complete snapshot, keyed by media id
+     * in the grid. [rawHits] keeps what the query delivered so hiding people is reversible without
+     * re-running anything.
+     */
     var hits: List<SearchHit> by mutableStateOf(emptyList())
         private set
+
+    /**
+     * "Hide people" for the current query. State, not a global setting: the same query restores the
+     * same choice when Back or Recent returns to it.
+     */
+    var hidePeople: Boolean by mutableStateOf(false)
+        private set
+
+    /** Named people in the query, plus faces the delivered results actually matched. */
+    var peopleMatches: List<PersonMatch> by mutableStateOf(emptyList())
+        private set
+
+    /** True when at least one delivered hit carries face evidence (the face scope is relevant). */
+    var hasPersonResults: Boolean by mutableStateOf(false)
+        private set
+
+    /** The region editor is open over the current image query. */
+    var regionOpen: Boolean by mutableStateOf(false)
 
     var phase: SearchPhase? by mutableStateOf(null)
         private set
@@ -205,11 +234,16 @@ internal constructor(
     var canGoBack: Boolean by mutableStateOf(false)
         private set
 
+    /** True when the face scope can change this result set, so the calm toggle is worth showing. */
+    val showFaceScope: Boolean by derivedStateOf { hasPersonResults }
+
     val mode: SearchMode by derivedStateOf {
         val blank = text.isBlank() && image == null && scope == SearchScope()
         when {
             blank -> SearchMode.Idle
             hits.isNotEmpty() -> SearchMode.Results
+            hidePeople && rawHits.isNotEmpty() && phase == SearchPhase.Final ->
+                SearchMode.PeopleHidden
             phase != SearchPhase.Final -> SearchMode.Searching
             partial || unavailableNow != null -> SearchMode.NotReady
             else -> SearchMode.NoResults
@@ -217,15 +251,14 @@ internal constructor(
     }
 
     /**
-     * The last query's reason for having no visual results, corrected for transients that have since
-     * resolved. A cold "preparing encoder" is only true while the encoder is still loading; once it
-     * is ready, the stale reason is dropped so the line and the panel cannot sit on a loading state
-     * that ended a minute ago.
+     * The last query's reason for having no visual results, corrected for transients that have
+     * since resolved. A cold "preparing encoder" is only true while the encoder is still loading;
+     * once it is ready, the stale reason is dropped so the line and the panel cannot sit on a
+     * loading state that ended a minute ago.
      */
-    val unavailableNow: SearchUnavailable? by
-        derivedStateOf {
-            if (unavailable == SearchUnavailable.Preparing && encoderReady) null else unavailable
-        }
+    val unavailableNow: SearchUnavailable? by derivedStateOf {
+        if (unavailable == SearchUnavailable.Preparing && encoderReady) null else unavailable
+    }
 
     private val queries = MutableStateFlow(SearchQuery())
 
@@ -236,7 +269,23 @@ internal constructor(
     private var retriedFor: SearchQuery? = null
     private val history = ArrayDeque<QueryState>()
     private val localNames = HashMap<PersonId, String>()
+    private var directory: List<PersonLabel> = emptyList()
     private var directoryNames: Map<PersonId, String> = emptyMap()
+
+    /** The query whose face choice is current, and the choice per query (state, not settings). */
+    private var policyQuery: SearchQuery? = null
+    private val faceScopeByQuery = HashMap<SearchQuery, Boolean>()
+
+    /** Primary results as delivered (face evidence may still be overlaid). */
+    private var rawHits: List<SearchHit> = emptyList()
+    private var primaryShown: List<SearchHit> = emptyList()
+
+    /** One person-scoped result list per matched person, applied in order. */
+    private val personOverlay = LinkedHashMap<PersonId, List<SearchHit>>()
+
+    /** Extra-only hit -> the query that produced it, so the viewer pages the list the user saw. */
+    private val personQueries = HashMap<Long, SearchQuery>()
+
     private var pendingHits: List<SearchHit>? = null
     /** The query that produced the hits currently shown (the live field may already be ahead). */
     private var shownQuery: SearchQuery = SearchQuery()
@@ -275,8 +324,10 @@ internal constructor(
             people.observePeople().collect { list ->
                 val map = HashMap<PersonId, String>(list.size * 2)
                 for (p in list) p.name?.let { map[p.id] = it }
+                directory = list
                 directoryNames = map
                 personNames = map + localNames
+                refreshPeople()
             }
         }
         publish()
@@ -346,7 +397,32 @@ internal constructor(
         image = null
         moreLike = emptyList()
         lessLike = emptyList()
+        regionOpen = false
         publish()
+    }
+
+    /** Replace the region of the current image query; null means the whole photo. */
+    fun setImageRegion(region: app.luma.core.model.NormBox?) {
+        val current = image ?: return
+        if (current.region == region) {
+            regionOpen = false
+            return
+        }
+        image = current.copy(region = region)
+        regionOpen = false
+        publish()
+    }
+
+    /**
+     * The calm face toggle. It changes only what is shown: the delivered hits are untouched, so
+     * showing people again is instant and never a second search. The choice sticks to this query.
+     */
+    fun setPeopleHidden(hide: Boolean) {
+        if (hidePeople == hide) return
+        val q = policyQuery
+        if (q != null) faceScopeByQuery[q] = hide
+        hidePeople = hide
+        hits = PeopleInSearch.applyFaceScope(rawHits, hide)
     }
 
     /** Image-to-image search from a result or the viewer. Back returns to the previous query. */
@@ -357,6 +433,7 @@ internal constructor(
         image = ImageQuery(id)
         moreLike = emptyList()
         lessLike = emptyList()
+        regionOpen = false
         publish()
     }
 
@@ -389,6 +466,7 @@ internal constructor(
         image = previous.image
         moreLike = previous.moreLike
         lessLike = previous.lessLike
+        regionOpen = false
         publish()
         return true
     }
@@ -403,8 +481,9 @@ internal constructor(
     fun applyRefined() {
         val pending = pendingHits ?: return
         pendingHits = null
-        hits = pending
+        primaryShown = pending
         refinedPending = false
+        recomposeRawHits()
     }
 
     /** The hit shown for [id], in the results or the Closest strip. Allocation-free. */
@@ -434,6 +513,10 @@ internal constructor(
      */
     fun viewerQuery(id: Long? = null): SearchQuery {
         if (id == null) return shownQuery
+        if (primaryShown.any { it.mediaId.value == id }) return shownQuery
+        personQueries[id]?.let {
+            return it
+        }
         if (hits.any { it.mediaId.value == id }) return shownQuery
         reformulations
             .firstOrNull { r -> r.top.any { it.mediaId.value == id } }
@@ -488,7 +571,35 @@ internal constructor(
         )
 
     private fun publish() {
-        queries.value = currentQuery()
+        val q = currentQuery()
+        if (q != policyQuery) {
+            policyQuery = q
+            hidePeople = faceScopeByQuery[q] ?: false
+            hits = PeopleInSearch.applyFaceScope(rawHits, hidePeople)
+        }
+        refreshPeople()
+        queries.value = q
+    }
+
+    /**
+     * Keeps the strip and the face toggle tied to the real directory and the delivered evidence.
+     */
+    private fun refreshPeople() {
+        val named = PeopleInSearch.matchingPeople(text, directory)
+        val inResults = PeopleInSearch.peopleInResults(rawHits, directory)
+        peopleMatches = PeopleInSearch.combine(named, inResults)
+        hasPersonResults = PeopleInSearch.hasPersonEvidence(rawHits)
+    }
+
+    /** Primary + every person overlay, in their stable order, then the current face scope. */
+    private fun recomposeRawHits() {
+        var merged = primaryShown
+        for ((id, list) in personOverlay) {
+            merged = PeopleInSearch.overlayPerson(merged, list, id)
+        }
+        rawHits = merged
+        hits = PeopleInSearch.applyFaceScope(merged, hidePeople)
+        refreshPeople()
     }
 
     /**
@@ -496,8 +607,8 @@ internal constructor(
      * clears (see [watchEncoder]).
      *
      * A collector that dies takes the whole screen with it: no later keystroke is ever collected
-     * again and `running` stays true, which is exactly an endless spinner. So this loop can absorb a
-     * failing query and re-subscribe, and [run] never propagates anything but cancellation.
+     * again and `running` stays true, which is exactly an endless spinner. So this loop can absorb
+     * a failing query and re-subscribe, and [run] never propagates anything but cancellation.
      */
     private suspend fun collectQueries() {
         while (currentCoroutineContext().isActive) {
@@ -518,8 +629,8 @@ internal constructor(
 
     /**
      * The encoder finished loading: a query answered with "preparing" is retried once, so the user
-     * gets the visual results they asked for without touching anything. Edge-triggered and
-     * one-shot per query, so a flapping encoder can never loop.
+     * gets the visual results they asked for without touching anything. Edge-triggered and one-shot
+     * per query, so a flapping encoder can never loop.
      */
     private suspend fun watchEncoder() {
         try {
@@ -546,14 +657,19 @@ internal constructor(
         refinedPending = false
         reformulations = emptyList()
         reformulated = false
+        primaryShown = emptyList()
+        personOverlay.clear()
+        personQueries.clear()
         if (q.isBlank()) {
             shownQuery = q
+            rawHits = emptyList()
             hits = emptyList()
             phase = null
             running = false
             partial = false
             hasVisualResults = false
             unavailable = null
+            refreshPeople()
             return
         }
         if (q != shownQuery) retriedFor = null
@@ -562,21 +678,90 @@ internal constructor(
         val startedAt = System.nanoTime()
         var sawFinal = false
         var first = true
-        Log.i("LumaSearch", "ui query start q=\"${q.text}\"")
+        var primaryPhase = SearchPhase.Coarse
+        var primaryPartial = false
+        var primaryUnavailable: SearchUnavailable? = null
+        var primaryFinal = false
+
+        // A name inside a longer query gets a real face-scoped companion query. An exact name is
+        // already a filter-only query in the engine, so it contributes no second stream.
+        val matches = PeopleInSearch.matchingPeople(q.text.orEmpty(), directory)
+        val extras = ArrayList<Pair<PersonMatch, SearchQuery>>(2)
+        for (match in matches) {
+            if (extras.size >= MAX_PERSON_QUERIES) break
+            PeopleInSearch.personQuery(q, match)?.let { extras += match to it }
+        }
+        var extrasRunning = extras.size
+
+        fun publishPhase() {
+            phase =
+                when {
+                    extras.isEmpty() -> primaryPhase
+                    !primaryFinal -> primaryPhase
+                    extrasRunning > 0 -> SearchPhase.Refined
+                    else -> SearchPhase.Final
+                }
+            partial = primaryPartial
+            // Face streams are additive; only the primary query may say visual search is
+            // unavailable.
+            unavailable = primaryUnavailable
+            hasVisualResults = rawHits.any { hit ->
+                hit.evidence.any { it is SearchEvidence.Visual }
+            }
+        }
+
+        Log.i("LumaSearch", "ui query start q=\"${q.text}\" people=${extras.size}")
         // Hard bound for one query. Everything downstream has its own (smaller) bound; this one is
         // the promise that the surface always reaches a terminal state, whatever the runtime does.
         val finished =
             try {
                 withTimeoutOrNull(TOTAL_BOUND_MS) {
-                        repository.search(q).collect { r ->
-                            val frozen = touched && !first
-                            first = false
-                            applyPhase(q, r, frozen)
-                            if (r.phase == SearchPhase.Final) sawFinal = true
+                    coroutineScope {
+                        launch {
+                            repository.search(q).collect { r ->
+                                val frozen = touched && !first
+                                first = false
+                                primaryPhase = r.phase
+                                primaryPartial = r.partial
+                                primaryUnavailable = r.unavailableReason
+                                if (r.phase == SearchPhase.Final) {
+                                    primaryFinal = true
+                                    sawFinal = true
+                                }
+                                applyPhase(q, r, frozen)
+                                publishPhase()
+                            }
                         }
-                        true
+                        for ((match, personQuery) in extras) {
+                            launch {
+                                try {
+                                    repository.search(personQuery).collect { r ->
+                                        personOverlay[match.id] = r.hits
+                                        for (hit in r.hits) {
+                                            personQueries[hit.mediaId.value] = personQuery
+                                        }
+                                        recomposeRawHits()
+                                        publishPhase()
+                                    }
+                                } catch (c: CancellationException) {
+                                    throw c
+                                } catch (t: Throwable) {
+                                    // A face stream is help, never a reason to lose the primary
+                                    // results or keep the surface running forever.
+                                    Log.w(
+                                        "LumaSearch",
+                                        "person query failed person=${match.id.value}",
+                                        t,
+                                    )
+                                } finally {
+                                    extrasRunning--
+                                    publishPhase()
+                                }
+                            }
+                        }
                     }
-                    ?: false
+                    true
+                } ?: false
             } catch (c: CancellationException) {
                 // Superseded by a newer keystroke (or the screen is going away): the new query owns
                 // the visible state, and it is already running. Never mark this one terminal.
@@ -591,13 +776,15 @@ internal constructor(
             // honestly that the visual part did not finish. No spinner survives this.
             finishQuietly(SearchUnavailable.TimedOut, "timeout")
         } else {
+            publishPhase()
             finishWithResults(q)
         }
         running = false
         Log.i(
             "LumaSearch",
-            "ui query done q=\"${q.text}\" hits=${hits.size} phase=$phase mode=$mode " +
-                "unavailable=$unavailable ms=${(System.nanoTime() - startedAt) / 1_000_000}",
+            "ui query done q=\"${q.text}\" hits=${hits.size} people=${peopleMatches.size} " +
+                "phase=$phase mode=$mode unavailable=$unavailable " +
+                "ms=${(System.nanoTime() - startedAt) / 1_000_000}",
         )
     }
 
@@ -610,6 +797,9 @@ internal constructor(
             glint++
             return
         }
+        // The delivered query matched people and the user hid them: that is a designed state with
+        // its own way back, not an empty search to reformulate.
+        if (rawHits.isNotEmpty()) return
         // While the encoder is loading or failed, reformulations would only queue more encoder work
         // for a list that already says why; wait for the next query instead.
         // Only a successful semantic phase can judge another wording. Every unavailable reason
@@ -619,28 +809,30 @@ internal constructor(
         withTimeoutOrNull(REFORMULATE_BOUND_MS) { reformulate(q) }
     }
 
-    /** One streamed phase into the visible state. The touched merge runs off the main thread. */
+    /**
+     * One streamed primary phase into the visible state. The touched merge runs off the main
+     * thread.
+     */
     private suspend fun applyPhase(q: SearchQuery, r: SearchResult, frozen: Boolean) {
         val outcome =
-            if (frozen) withContext(cpu) { ResultMerge.apply(hits, r.hits, touched = true) }
+            if (frozen) withContext(cpu) { ResultMerge.apply(primaryShown, r.hits, touched = true) }
             else MergeOutcome(r.hits, null)
         if (r.phase == SearchPhase.Coarse) epoch++
         shownQuery = q
-        hits = outcome.shown
+        primaryShown = outcome.shown
         pendingHits = outcome.pending
         refinedPending = outcome.pending != null
-        phase = r.phase
-        partial = r.partial
-        unavailable = r.unavailableReason
-        hasVisualResults = r.hits.any { hit -> hit.evidence.any { it is SearchEvidence.Visual } }
+        recomposeRawHits()
         Log.i(
             "LumaSearch",
-            "ui phase=${r.phase} hits=${r.hits.size} shown=${outcome.shown.size} " +
+            "ui phase=${r.phase} hits=${r.hits.size} shown=${primaryShown.size} " +
                 "partial=${r.partial} unavailable=${r.unavailableReason}",
         )
     }
 
-    /** Terminal state for a query that cannot finish: keep what is shown, say why, stop the ring. */
+    /**
+     * Terminal state for a query that cannot finish: keep what is shown, say why, stop the ring.
+     */
     private fun finishQuietly(reason: SearchUnavailable, why: String) {
         phase = SearchPhase.Final
         if (unavailable == null) unavailable = reason
@@ -694,9 +886,14 @@ internal constructor(
         private const val MAX_HISTORY = 16
 
         /**
-         * Hard bound for one query at the surface. The semantic phase has its own 2.5 s deadline and
-         * the coarse phase its own bound, so this only ever fires when something is genuinely stuck
-         * — and it fires into a calm terminal state, never into a longer spinner.
+         * At most two named people turn into companion face queries; the rest stay in the strip.
+         */
+        private const val MAX_PERSON_QUERIES = 2
+
+        /**
+         * Hard bound for one query at the surface. The semantic phase has its own 2.5 s deadline
+         * and the coarse phase its own bound, so this only ever fires when something is genuinely
+         * stuck — and it fires into a calm terminal state, never into a longer spinner.
          */
         private const val TOTAL_BOUND_MS = 4_500L
 

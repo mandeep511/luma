@@ -1,9 +1,12 @@
 package app.luma.feature.search.state
 
 import androidx.compose.runtime.snapshots.Snapshot
+import app.luma.core.model.MatchStrength
 import app.luma.core.model.MediaId
+import app.luma.core.model.NormBox
 import app.luma.core.model.PersonId
 import app.luma.core.model.SearchCoverage
+import app.luma.core.model.SearchEvidence
 import app.luma.core.model.SearchPhase
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchScope
@@ -115,24 +118,30 @@ class SearchControllerTest {
 
     @Test
     fun unavailableEncoderDoesNotQueueReformulationEmbeddings() = runTest {
-        for (reason in listOf(
-            SearchUnavailable.Preparing,
-            SearchUnavailable.RuntimeFailure,
-            SearchUnavailable.Restarting,
-            SearchUnavailable.Throttled,
-            SearchUnavailable.RuntimeBusy,
-            SearchUnavailable.ModelMissing,
-        )) {
+        for (reason in
+            listOf(
+                SearchUnavailable.Preparing,
+                SearchUnavailable.RuntimeFailure,
+                SearchUnavailable.Restarting,
+                SearchUnavailable.Throttled,
+                SearchUnavailable.RuntimeBusy,
+                SearchUnavailable.ModelMissing,
+            )) {
             val scripted = ScriptedRepository(mapOf("umbrella" to listOf(hit(1))))
-            val repository = object : app.luma.core.data.api.SearchRepository by scripted {
-                override fun search(query: SearchQuery) =
-                    scripted.search(query).map { it.copy(unavailableReason = reason) }
-            }
+            val repository =
+                object : app.luma.core.data.api.SearchRepository by scripted {
+                    override fun search(query: SearchQuery) =
+                        scripted.search(query).map { it.copy(unavailableReason = reason) }
+                }
             val c = controller(repository)
             c.start()
             c.onTextChange("red umbrella")
             advanceUntilIdle()
-            assertEquals("unavailable=$reason must not queue more encoder work", 1, scripted.asked.size)
+            assertEquals(
+                "unavailable=$reason must not queue more encoder work",
+                1,
+                scripted.asked.size,
+            )
             assertEquals(reason, c.unavailable)
             assertFalse(c.reformulated)
             assertFalse(c.running)
@@ -203,6 +212,27 @@ class SearchControllerTest {
     }
 
     @Test
+    fun imageRegionFeedsTheExistingImageQuery_andClearRestoresTheWholePhoto() = runTest {
+        val repo = ScriptedRepository(mapOf(null to listOf(hit(8))))
+        val c = controller(repo)
+        c.start()
+        c.findSimilar(MediaId(7))
+        advanceUntilIdle()
+        val part = NormBox(0.2f, 0.3f, 0.6f, 0.7f)
+
+        c.regionOpen = true
+        c.setImageRegion(part)
+        advanceUntilIdle()
+        assertEquals(part, repo.asked.last().image?.region)
+        assertFalse(c.regionOpen)
+
+        c.setImageRegion(null)
+        advanceUntilIdle()
+        assertEquals(null, repo.asked.last().image?.region)
+        assertEquals(MediaId(7), repo.asked.last().image?.mediaId)
+    }
+
+    @Test
     fun suggestions_followText() = runTest {
         val repo = FakeSearchRepository(timing = FakeTiming.Instant)
         val c = controller(repo)
@@ -230,5 +260,124 @@ class SearchControllerTest {
         repo.coverageFlow.value = next
         advanceUntilIdle()
         assertEquals(next, c.coverage)
+    }
+
+    /**
+     * The mandatory face-scope contract at the controller layer: hiding people removes a
+     * person-only hit and strips face evidence from a mixed hit, while literal and visual hits
+     * stay.
+     */
+    @Test
+    fun hidingPeopleExcludesPersonOnlyHits_andKeepsLiteralAndVisualHits() = runTest {
+        val mixed =
+            hit(1)
+                .copy(
+                    evidence =
+                        listOf(
+                            SearchEvidence.Person(PersonId(1), null),
+                            SearchEvidence.Visual(MatchStrength.Good),
+                        )
+                )
+        val personOnly = hit(2).copy(evidence = listOf(SearchEvidence.Person(PersonId(1), null)))
+        val text =
+            hit(3).copy(evidence = listOf(SearchEvidence.Text("boarding pass", listOf(0 until 8))))
+        val visual = hit(4)
+        val repo = ScriptedRepository(mapOf("asha" to listOf(mixed, personOnly, text, visual)))
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("asha")
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L, 4L), c.hits.map { it.mediaId.value })
+        assertTrue(c.showFaceScope)
+
+        c.setPeopleHidden(true)
+        assertEquals(listOf(1L, 3L, 4L), c.hits.map { it.mediaId.value })
+        assertTrue(c.hits.all { h -> h.evidence.none { it is SearchEvidence.Person } })
+        assertEquals(SearchMode.Results, c.mode)
+
+        c.setPeopleHidden(false)
+        assertEquals(listOf(1L, 2L, 3L, 4L), c.hits.map { it.mediaId.value })
+    }
+
+    @Test
+    fun hidingPeopleWhenOnlyFacesMatched_isANamedStateNotNoResults() = runTest {
+        val repo =
+            ScriptedRepository(
+                mapOf(
+                    "asha" to
+                        listOf(
+                            hit(1).copy(evidence = listOf(SearchEvidence.Person(PersonId(1), null)))
+                        )
+                )
+            )
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("asha")
+        advanceUntilIdle()
+        c.setPeopleHidden(true)
+        assertTrue(c.hits.isEmpty())
+        assertEquals(SearchMode.PeopleHidden, c.mode)
+        assertFalse(c.reformulated)
+    }
+
+    @Test
+    fun faceChoiceIsRememberedPerQuery_notGlobally() = runTest {
+        val repo =
+            ScriptedRepository(
+                mapOf(
+                    "asha" to
+                        listOf(
+                            hit(1).copy(evidence = listOf(SearchEvidence.Person(PersonId(1), null)))
+                        ),
+                    "beach" to listOf(hit(2)),
+                )
+            )
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("asha")
+        advanceUntilIdle()
+        c.setPeopleHidden(true)
+
+        c.onTextChange("beach")
+        advanceUntilIdle()
+        assertFalse("another query starts with everything shown", c.hidePeople)
+        assertEquals(1, c.hits.size)
+
+        c.onTextChange("asha")
+        advanceUntilIdle()
+        assertTrue("the same query restores its own choice", c.hidePeople)
+        assertTrue(c.hits.isEmpty())
+        assertEquals(SearchMode.PeopleHidden, c.mode)
+    }
+
+    @Test
+    fun aNameInsideALongerQuery_contributesThatPersonsPhotosWithEvidence() = runTest {
+        val repo =
+            ScriptedRepository(
+                mapOf(
+                    "Asha red shirt" to listOf(hit(10)),
+                    "red shirt" to listOf(hit(10), hit(11)),
+                )
+            )
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("Asha red shirt")
+        advanceUntilIdle()
+
+        assertEquals(listOf(10L, 11L), c.hits.map { it.mediaId.value })
+        assertTrue(
+            "the added photo says why it matched",
+            c.hits.last().evidence.any {
+                it is SearchEvidence.Person && it.personId == PersonId(1)
+            },
+        )
+        assertEquals(listOf(PersonId(1)), c.peopleMatches.map { it.id })
+        val personQuery =
+            repo.asked.firstOrNull {
+                it.text == "red shirt" && it.scope.people == setOf(PersonId(1))
+            }
+        assertTrue("a real person-scoped query ran", personQuery != null)
+        assertEquals(personQuery, c.viewerQuery(11))
+        assertEquals("Asha red shirt", c.viewerQuery(10).text)
     }
 }

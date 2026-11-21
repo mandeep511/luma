@@ -9,6 +9,7 @@ import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.ImageQuery
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
+import app.luma.core.model.PersonId
 import app.luma.core.model.SearchQuery
 import app.luma.core.model.SearchScope
 import app.luma.designsystem.component.RootPaging
@@ -74,6 +75,8 @@ data class FindSimilarRoute(
  * - [origin]: the dock circle's bounds for the container transform; null fades in.
  * - [onOpenSettings]: optional; enables the Coverage "Open Settings" action for a missing model
  *   (the Documents host already passes it).
+ * - [onOpenPerson]: a people-strip tap opens that person's existing People page. Optional so the
+ *   feature still builds and explains without it.
  */
 @Composable
 fun SearchScreen(
@@ -84,6 +87,7 @@ fun SearchScreen(
     onImageQuery: (() -> Unit)? = null,
     origin: SearchOrigin? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenPerson: ((PersonId) -> Unit)? = null,
     viewModel: SearchViewModel = metroViewModel(),
 ) {
     val controller = viewModel.controller
@@ -97,6 +101,8 @@ fun SearchScreen(
         origin = origin,
         modifier = modifier,
         onOpenSettings = onOpenSettings,
+        onOpenPerson = onOpenPerson,
+        previews = viewModel.previews,
     )
 }
 
@@ -131,6 +137,7 @@ fun DocumentsScreen(
         autoFocus = false,
         surface = SearchSurface.Documents,
         onOpenSettings = onOpenSettings,
+        previews = viewModel.previews,
     )
 }
 

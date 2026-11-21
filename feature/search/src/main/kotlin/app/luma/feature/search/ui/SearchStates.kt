@@ -327,6 +327,31 @@ internal fun DocumentsEmptyPanel(
 }
 
 /**
+ * The face scope removed every person-matched photo. This is not "no results": the photos exist,
+ * the user asked to leave them out, and one action brings them back. It also names what remains
+ * (literal and visual matches) so the toggle explains itself after the fact.
+ */
+@Composable
+internal fun PeopleHiddenPanel(controller: SearchController, contentPadding: PaddingValues) {
+    LumaStatePanel(
+        kind = LumaStateKind.Empty,
+        title = stringResource(R.string.search_faces_hidden_title),
+        body = stringResource(R.string.search_faces_hidden_body),
+        modifier = Modifier.fillMaxSize().padding(contentPadding).testTag(SEARCH_STATE_TAG),
+        material = SEARCH_STATE_MATERIAL,
+        placement = LumaStatePlacement.LowerStart,
+        action = {
+            LumaFilterChip(
+                label = stringResource(R.string.search_faces_show),
+                selected = false,
+                onSelectedChange = { controller.setPeopleHidden(false) },
+                icon = LumaIcons.Person,
+            )
+        },
+    )
+}
+
+/**
  * Complete index, nothing above the floor (empty-edge-states.md `search_no_results`): the headline
  * names the query, then reformulation chips with counts (tap applies, Back restores the original),
  * then Closest matches at 72% (still openable).

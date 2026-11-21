@@ -1024,6 +1024,7 @@ fun LumaNavDisplay(
                                 onOpenMedia = openSearchMedia,
                                 onBack = back,
                                 onImageQuery = openImageQuery,
+                                onOpenPerson = { id -> backStack.add(PersonRoute(id.value)) },
                                 onOpenSettings = {
                                     backStack.add(
                                         SettingsRoute(
@@ -1040,6 +1041,7 @@ fun LumaNavDisplay(
                                 entry = SearchEntry.Text(it.text),
                                 onBack = back,
                                 onImageQuery = openImageQuery,
+                                onOpenPerson = { id -> backStack.add(PersonRoute(id.value)) },
                                 onOpenSettings = {
                                     backStack.add(
                                         SettingsRoute(
@@ -1056,6 +1058,7 @@ fun LumaNavDisplay(
                                 entry = it.entry,
                                 onBack = back,
                                 onImageQuery = openImageQuery,
+                                onOpenPerson = { id -> backStack.add(PersonRoute(id.value)) },
                                 onOpenSettings = {
                                     backStack.add(
                                         SettingsRoute(

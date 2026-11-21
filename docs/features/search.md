@@ -1,15 +1,19 @@
 # Search and Explore (`:feature:search`)
 
 ## 1. What it does
-AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, evidence shows on long press, filters include "AI-generated", and coverage is honest. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit, and Add a space, plus the Documents space with its own calm empty state. Places is not a text query: the catalog has place names, but no grouped browse view, so its card explains that instead of searching for the word "Places".
+AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, evidence shows on long press, filters include "AI-generated", and coverage is honest. When the query is about a person, a quiet people strip sits above the results: real cover media, the user's name, and the catalog's photo count, tapping through to that person's existing People page. A calm, per-query "Hide people" toggle removes face-matched photos while keeping literal and semantic hits, so "what is this person wearing" works; hiding every face result is its own named state, not "no results". Image search can be narrowed to a region with a non-destructive editor (draw, move, resize, clear) that never zooms or rescales the photo. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit, and Add a space, plus the Documents space with its own calm empty state. Places is not a text query: the catalog has place names, but no grouped browse view, so its card explains that instead of searching for the word "Places".
 
 ## 2. Entry points
 | API | File |
 |---|---|
 | `SearchRoute`, `SearchQueryRoute(text)`, `DocumentsRoute`, `ThingsRoute`, `FindSimilarRoute(mediaId, l,t,r,b)`, `ExploreRoute` | `SearchNavigation.kt` |
-| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin, onOpenSettings)`, `DocumentsScreen(onOpenMedia, onBack, onImageQuery, onOpenSettings)`, `ThingsScreen`, `ExploreScreen(onOpenSpace, dock, onOpenSettings, onOpenSearch)` | `SearchNavigation.kt` |
-| `SearchViewModel`, `ExploreViewModel`, `ThingsViewModel` | `SearchViewModels.kt` |
-| `SearchController`, `SearchEntry`, `SearchMode` (testable state, no Android) | `state/SearchController.kt` |
+| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin, onOpenSettings, onOpenPerson)`, `DocumentsScreen(onOpenMedia, onBack, onImageQuery, onOpenSettings)`, `ThingsScreen`, `ExploreScreen(onOpenSpace, dock, onOpenSettings, onOpenSearch)` | `SearchNavigation.kt` |
+| `SearchViewModel` (adds `previews: PreviewLookup` for people covers and the region stage), `ExploreViewModel`, `ThingsViewModel` | `SearchViewModels.kt` |
+| `SearchController`, `SearchEntry`, `SearchMode` (`Idle/Searching/Results/NoResults/NotReady/PeopleHidden`, testable state, no Android) | `state/SearchController.kt` |
+| `PeopleInSearch`, `PersonMatch`, `matchingPeople`, `personQuery`, `overlayPerson`, `applyFaceScope`, `peopleInResults` (pure person composition and face policy) | `state/PeopleInSearch.kt` |
+| `RegionMath`, `RegionHandle`, `fit`, `move`, `resize`, `handleAt` (pure normalized region math) | `state/RegionMath.kt` |
+| `RegionSheet` (region editor over the current image query) | `ui/RegionSheet.kt` |
+| `PeopleStrip`, `PeopleHiddenPanel`, `ResultActions.onOpenPerson`, `ResultActions.previews` | `ui/ResultsGrid.kt`, `ui/SearchStates.kt` |
 | `CoverageLine`, `CoverageSpace`, `CoverageMeasure`, `coverageMeasure`, `CoverageRowState`, `coverageRows` | `state/Coverage.kt` |
 | `DocumentsEmptyState`, `documentsEmptyState` (pure, Visual-space readiness) | `state/DocumentsState.kt` |
 | `SearchOrigin` (dock circle bounds), `SearchSurface` (Search/Documents), `SearchContent` (stateless, for tests) | `ui/SearchContent.kt` |
@@ -29,7 +33,10 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
        | DocumentsEmptyPanel (Documents, no cards)
     · EvidenceSheet · FiltersSheet · CoverageSheet · PlacesSheet (Explore)
 ```
-- `SearchMode` is the one coarse value the screen switches on: Idle, Searching, Results, NoResults or NotReady. NotReady means the index is partial or unavailable, so the screen never claims there is no such photo.
+- **People in search.** `PeopleInSearch.matchingPeople` matches a user-typed name as a whole token sequence (case- and diacritic-insensitive) against the visible People directory. An exact name is already a filter-only query in `SearchEngine.plan`; a longer phrase ("Asha in a red shirt") keeps its value terms and runs one companion `SearchQuery(text = remainder, scope.people = {Asha})`. Primary and person streams run together inside the same query bound. `overlayPerson` keeps primary order and appends new person photos, adding `SearchEvidence.Person` so "Why this matched" and the face scope are honest. The strip also shows people whose face evidence appears in the delivered results, so an image or scene query can still carry a face shortcut. `peopleInResults` only projects real directory rows; an unknown person id is never invented.
+- **Hide people.** `applyFaceScope(hits, hide)` strips `SearchEvidence.Person` from every hit and drops the hits whose only evidence was a face. A mixed hit (person + visual/text) stays with its non-person evidence, so "what is this person wearing" keeps the semantic answer while the person-only matches disappear. The choice is kept in `faceScopeByQuery: Map<SearchQuery, Boolean>`; returning to the same query restores it. A query whose person-only hits were all hidden enters `SearchMode.PeopleHidden`, whose panel says what happened and offers **Show people**. The toggle is shown only when `hasPersonResults` is true, so it is never a dead control.
+- **Region search.** `FindSimilarRoute`/the viewer still hand off an `ImageQuery(mediaId, region?)`. The active image chip opens `RegionSheet` through the **Select part** filter chip. The stage is fitted once from the media item's displayed aspect; dragging maps pointers to normalized image space and edits a `NormBox`. `RegionMath.fit` pads the drag's bounding shape, enforces a usable minimum and snaps to `[0,1]`; `move`/`resize` clamp and preserve a minimum. The photo never zooms, scales or re-measures during a gesture; only the overlay draw invalidates. Releasing settles the band once on `LumaSprings.glide` (`from -> fitted`), skipped under reduced motion. Clear, Whole photo and Use this part are always visible; the region is applied through the existing `ImageQuery(mediaId, NormBox)` path and never rewrites encoding or ranking.
+- `SearchMode` is the one coarse value the screen switches on: Idle, Searching, Results, NoResults, NotReady or PeopleHidden. NotReady means the index is partial or unavailable, so the screen never claims there is no such photo.
 - `ResultMerge`: untouched results take the incoming order (one FLIP through `animateItem`). Once touched, shown hits keep their slots, new ones append, and the refined order waits behind "Show refined results".
 - `Reformulator` follows the [empty-edge-states.md](../design/empty-edge-states.md) `search_no_results` rules: widen the date or drop a person, drop the least informative term, add one synonym. Back restores the original query (`history`).
 - Explore: `ExploreRow.of(spaces)` makes People, Wardrobe and LiveCollection full-width rows and pairs the other spaces. Preview ids resolve to `PreviewRef` once each through `PreviewLookup`.
@@ -59,12 +66,23 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 | Each coverage row names its measure | `coverageMeasure` maps Visual → photos searchable, Text → photos with text, People → photos with faces. "Photos understood/searchable" stays reserved for the canonical Visual number; the People row names the face rows on the phone, never a scan history that can outlive the data | One shared "N of M" line that made People look like another understanding count |
 | Documents readiness is the Visual space | `media_documents` is written by the document classifier over committed image vectors; OCR rows are not the trigger. `documentsEmptyState` therefore reads consent, model presence, queue depth and committed vectors from Visual, and a typed query falls back to the ordinary no-result help | Reading Text coverage (a supported=false text space could wrongly say "no documents") or claiming a document total the catalog does not expose |
 | A changed revision invalidates text and objects in SQL | `media_analysis_revision` deletes both and clears `media_fts.ocr`, so a changed file never answers with its old contents while re-analysis runs | Waiting for the next result page to overwrite |
+| Person matches are composed as a second scoped query, not by rewriting the user's query | The primary query must keep every literal and semantic hit; the face stream is additive and can be hidden without changing ranking. Exact names already take the engine's filter-only path | Replacing "Asha red shirt" with a person filter, which loses non-person matches and makes the toggle unable to keep literal hits |
+| Hiding people filters evidence, not results by id | A photo that also matched visually or literally is not person-only; stripping its `Person` evidence gives the honest answer while a person-only hit disappears | Dropping every photo of the person, including one the query independently matched |
+| The face choice belongs to the query, not Settings | The same person can be the subject of one search and clothing of the next; Back/Recent restores the choice without a global mode | A persistent "people off" preference that silently changes every search |
+| The people strip is a grid header, not screen chrome | It scrolls away with results and cannot push the status line or filters; it reuses the real cover media and photo count | A fixed row that steals height and shifts every result |
+| Region editing never zooms the photo | The user's mental map of the photo stays stable; normalized points remain meaningful while handles move | A crop/zoom canvas whose coordinate system changes under the finger |
+| Region apply is explicit | Drawing is non-destructive and editable; Clear and Whole photo stay one tap away | Rerunning the query on every handle move |
+| A missing cover shows initials or the person glyph | Never generate or borrow a face; the placeholder is from the design system and is labelled | A stock avatar or a different person's crop |
 
 ## 5. Performance contracts
 - **Keystroke:** recomposes `QueryField` and, when suggestions change, `ScopeRow`. Never the screen, the grid or cells. Test: `SearchRecompositionTest`.
 - **Coverage tick:** recomposes the two coverage leaves (the line row and the open sheet) and the ring's fraction is read in draw. The line row is the smallest composable that carries the wrapping sentence; the screen, grid and cells must not recompose. Test: same file.
 - **Refined snapshot:** only cells whose id, uri or revision changed recompose. Placement animates through `animateItem` (draw and placement, no relayout of other items).
 - **Petals, hairline, glint and morph:** state is read only in draw or `graphicsLayer`. Paths and brushes are cached per size, and the frame loops allocate nothing.
+- **People strip:** appears only with a person match or face evidence. `PeopleInSearch` runs once per delivered phase or edit on the caller's dispatcher (short lists); the strip itself composes only when the match list changes. Cover media resolves lazily through `PreviewLookup` (bounded to four visible people) and draws in the existing thumbnail pipeline; a missing cover never triggers a generated image.
+- **Face scope:** a toggle re-applies `applyFaceScope` to the already-delivered list. It performs no query, no I/O and no DB work; the grid recomposes because its list changed, while cells still skip on unchanged primitives.
+- **Person companion query:** at most two named people turn into face-scoped searches per query, inside the same 4.5 s bound as the primary. A failing or slow face stream is logged and dropped; it can never hold the surface or hide primary results.
+- **Region editor:** the stage size and image scale are fixed for the whole edit. `RegionDraft` fields are snapshot floats read only in the Canvas draw lambda, so a pointer move invalidates draw and not composition or layout. `RegionMath` allocates one `NormBox` per pointer sample (not per frame); drawing allocates nothing per frame. The settle animation is one `animate` on a float, cancelled synchronously by the next gesture.
 - **Threading:** controller writes run on the main scope. Repositories are main-safe, and the touched merge runs on `cpu` (Default). There is no I/O or decoding in composition.
 - **Lazy lists:** keys are media id (grid), chip keys (scope row) or space id (Explore), with constant `contentType`s.
 - **Documents empty state:** `DocumentsEmptyPanel` reads `coverage` through `derivedStateOf` inside the panel, so a coverage tick recomposes that panel only. It is composed only when there are no hits; a typed query recomposes the panel that already shows the query. The grid and cells are not involved.
@@ -72,6 +90,9 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 - **Coverage sheet:** the three cards read their own row; the count format is resolved once per card composition and the number is read in the card's leaf text, so a tick never rebuilds the sheet. The sheet scrolls at large font scales instead of clipping.
 
 ## 6. How to extend
+- **A new person signal:** add it to `PeopleInSearch` as a pure function over the directory and delivered hits, then feed it through `SearchController.refreshPeople`. Keep the strip's input a `PersonMatch` list so nobody invents a cover or count.
+- **A new face scope:** extend `applyFaceScope` and its test first; the state machine (`SearchMode.PeopleHidden`) and the ScopeRow chip follow.
+- **A new region gesture:** add it to `RegionMath` (normalized, pure) with a test, then call it from `RegionSheet`'s pointer loop. Never add a second image transform while editing.
 - **A real Place scope (replacing the Places explanation):** add `place`/`city` to `SearchScope` (core model), a setter in `SearchController`, an `item(key=…)` in `ScopeRow`, a section in `FiltersSheet`, handling in `SearchController.merge`, and a `ScopeSql` clause over `media_metadata.place_name` (or a `place` table) in `:core:data`. For a browse view, add a place listing to `ExploreRepository` (name + count + previews), a `PlacesRoute`/`PlacesScreen`, and map `SpaceTap.ExplainPlaces` to that route in `:app`; keep the explanation as the setup state when the listing is empty. Do not restore `SearchQueryRoute("Places")`.
 - **An evidence kind:** add the `SearchEvidence` subtype (core model), a branch in `EvidenceRow` (`ui/EvidenceSheet.kt`) and a string.
 - **A new literal catalog path:** add a narrow DAO query next to `ObjectDao.hits`, a `SearchEngine` method that builds scope SQL with `ScopeSql.build`, and merge it into the `Coarse` phase in `CatalogSearchRepository.search` so it lands with the other catalog facts.
@@ -83,14 +104,23 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 ## 7. Wiring
 See [feature/search/WIRING.md](../../feature/search/WIRING.md): routes, the `onOpenSpace` mapping, the origin bounds for the morph, the viewer find-similar hand-off, and the stand-in DI bindings to delete when `:core:data` lands.
 
-Three callbacks are optional and default to null, so the feature builds and explains without them:
+Four callbacks are optional and default to null, so the feature builds and explains without them:
 `ExploreScreen(onOpenSearch = { backStack.add(SearchRoute) })` enables the Places sheet's "Search by
 place name" action; `DocumentsScreen(onOpenSettings = { … })` enables its consent/model action and
 the Coverage "Open Settings" action (the `:app` Documents entry passes it); and
 `SearchScreen(onOpenSettings = { … })` enables the same Coverage action on the plain Search surface
 (still unwired in `:app`, so Search shows the fixed copy without the action).
+`SearchScreen(onOpenPerson = { id -> backStack.add(PersonRoute(id.value)) })` is wired in all three
+`:app` Search entries, so a people-strip avatar opens the existing People page. `SearchViewModel`
+takes `PreviewLookup` (already bound as `SearchPreviewLookup`) for covers and the region stage; a
+null previews port leaves initials in the strip and shows the region editor's unavailable state.
 
 ## 8. Gotchas & TODOs
+- **People compose only when the face index has real rows.** A named query that exactly matches a person but returns no face evidence shows the ordinary state, never a People strip or a "Hide people" toggle. There is no fallback that fabricates faces or counts.
+- **The companion face query is a second repository search.** It is capped at two named people and shares the primary query's 4.5 s bound. If the runtime cannot answer it, the primary results still land; do not turn a failed face stream into a `NotReady` reason.
+- **`faceScopeByQuery` is session state.** It deliberately is not persisted to Settings. A configuration change keeps it because the controller survives via the ViewModel; a process death starts every query shown.
+- **The region editor uses the media item's displayed aspect.** If `PreviewRef.widthPx/heightPx` are missing it uses a portrait stage; the image is `FillBounds`, so a wrong aspect would stretch the preview while normalized selection remains proportional. The encoder receives the original normalized box, never screen pixels.
+- **The region stage does not zoom.** Do not add pinch/pan or a layout-changing crop there without re-deriving the pointer mapping and testing `RegionMath` against the drawn rect.
 - Stand-in bindings (`FakeSearchRepositoryBinding` and others) cause a duplicate-binding error once real ones exist, so delete them in the same change.
 - The fake library's URIs (`content://media/…/10000+`) don't exist on a device, so tiles show placeholders until the real repository lands.
 - `SearchQuery.isEmpty` ignores the scope. The repository must treat scope-only queries as metadata searches (TODO contract).
@@ -171,7 +201,9 @@ pass that skipped work because the model was absent is re-armed by the runtime
 |---|---|
 | `state/StateLogicTest` | `ResultMerge`, `Reformulator`, `CoverageLine` (learning/queued/done/unavailable, Visual-only top line), per-space `coverageRows`, `coverageMeasure` (Visual/Text/People never conflated), People consent/pack/queued/indexing/done states, date presets and labels, petal timing |
 | `state/DocumentsStateTest` | `documentsEmptyState`: loading, queued/partial still looking, complete none found, consent off, missing visual pack, and Text never driving Documents |
-| `state/SearchControllerTest` | supersession (≤1 active search), touched freeze, reformulations and Back, NotReady vs NoResults, scope-only, find similar, suggestions, live coverage |
+| `state/SearchControllerTest` | supersession (≤1 active search), touched freeze, reformulations and Back, NotReady vs NoResults, scope-only, find similar, suggestions, live coverage; person-name companion queries; hiding people removes face-only hits while keeping text/visual hits; per-query face choice; `PeopleHidden` |
+| `state/PeopleInSearchTest` | whole-token/diacritic name matching; remainder query composition; stable overlay order plus `Person` evidence; the face-scope contract (person-only removed, mixed keeps non-person evidence); real-directory-only result people |
+| `state/RegionMathTest` | padded/snapped fit, minimum size, bounded move, edge/corner resize, handle hit order, area and usability |
 | `explore/ExploreControllerTest` | row pairing, preview resolution, add, move and remove; Places explains instead of opening a literal query; adding Places does not open setup; Documents/Things add and open their own screen instead of Settings |
 | `ui/SearchRecompositionTest` | a coverage tick and a keystroke recompose no screen, grid or cell |
 | `ui/SearchEmptyStateTest` | the shared state material is copy-only (never `Frames`); a NotReady result renders the state panel and no results grid |
@@ -802,3 +834,15 @@ can never climb while the semantic engine holds the 614 MB budget. The owner cho
 faces get scheduled lane time while the drain runs. The lane-share floor and its contract live in
 [ml.md](ml.md) §4 ("The face-lane share"); implemented on `fix/face-timeshare`.
 
+
+## 21 November 2026 - people in search, a face scope, and region search
+
+Search now uses the on-device People groups it already had:
+
+- **People strip.** A query that names a person, or whose delivered hits carry face evidence, gets a quiet full-span strip above the results. Each cell is the person's real cover media (through `PreviewLookup` and the shared thumbnail pipeline), the user's name, and the catalog's photo count. A missing cover shows design-system initials or the person glyph; no face is generated or borrowed. Tapping opens the existing `PersonRoute` from all three `:app` Search entries.
+- **Person-aware composition.** An exact name still uses `SearchEngine.plan`'s filter-only path. A longer phrase runs the primary query plus at most two companion `SearchQuery(text = remainder, scope.people = {person})` streams in the same 4.5 s bound. `PeopleInSearch.overlayPerson` keeps primary order, appends new person photos and adds `SearchEvidence.Person`; each extra hit maps to its companion query so the viewer pages the list the user saw.
+- **Hide people.** The ScopeRow chip is shown only when delivered hits really carry face evidence. It filters the already-delivered list: person-only hits leave, mixed hits keep their visual/text evidence and lose the person line. The choice is stored per `SearchQuery` in controller state (not Settings). If every face-only result was hidden, `SearchMode.PeopleHidden` says so and offers **Show people**; it never says "no photos".
+- **Region search.** The image-query chip opens `RegionSheet`. The photo is fitted once and never zooms or re-measures while editing. Drag on empty space draws a region; `RegionMath.fit` pads the bounding shape, enforces an 8% minimum and snaps to the image. Drag inside moves; corners and edges resize; Clear and Whole photo are buttons. Release settles the band once on `LumaSprings.glide`, skipped under reduced motion. Apply feeds the existing `ImageQuery(mediaId, NormBox)` path; `SearchEngine`/`CoreMlGateway` image encoding was not changed.
+- **States.** Loading, unavailable reference, no region, selected region, hidden people and empty results are explicit; the region editor's stage carries a content description and selected/empty state for screen readers.
+
+Tests: `PeopleInSearchTest`, `RegionMathTest`, and the new `SearchControllerTest` cases (`:feature:search:testDebugUnitTest`: 94 tests, 0 failures). Device walk, screenshots and a real-library performance measurement remain for the main agent.

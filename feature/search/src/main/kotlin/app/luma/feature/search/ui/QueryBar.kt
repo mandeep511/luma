@@ -103,6 +103,12 @@ internal fun ScopeRow(controller: SearchController, modifier: Modifier = Modifie
     val documents = stringResource(R.string.search_scope_documents)
     val filter = stringResource(R.string.search_filter)
     val removeFormat = stringResource(R.string.search_remove_scope)
+    val hidePeople = controller.hidePeople
+    val showFaceScope = controller.showFaceScope
+    val selectPart = stringResource(R.string.search_region_select)
+    val regionSelected = stringResource(R.string.search_region_selected)
+    val hideFaces = stringResource(R.string.search_faces_hide)
+    val facesHidden = stringResource(R.string.search_faces_hidden)
     val aiLabel = scope.ai?.let { aiFilterLabel(it) }
     val sourcesLabel =
         when {
@@ -130,6 +136,25 @@ internal fun ScopeRow(controller: SearchController, modifier: Modifier = Modifie
                     onRemove = controller::clearImage,
                     leadingIcon = LumaIcons.ImageQuery,
                     removeContentDescription = removeFormat.format(similar),
+                )
+            }
+        if (image != null)
+            item(key = "region", contentType = FILTER) {
+                val label = if (image.region != null) regionSelected else selectPart
+                LumaFilterChip(
+                    label = label,
+                    selected = image.region != null,
+                    onSelectedChange = { controller.regionOpen = true },
+                    icon = LumaIcons.Frame,
+                )
+            }
+        if (showFaceScope)
+            item(key = "faces", contentType = FILTER) {
+                LumaFilterChip(
+                    label = if (hidePeople) facesHidden else hideFaces,
+                    selected = hidePeople,
+                    onSelectedChange = controller::setPeopleHidden,
+                    icon = LumaIcons.Person,
                 )
             }
         for (id in scope.people) {

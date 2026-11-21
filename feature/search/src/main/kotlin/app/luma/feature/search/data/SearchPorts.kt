@@ -46,6 +46,11 @@ data class PreviewRef(
     val uri: String,
     val revision: Long,
     val orientationDegrees: Int,
+    /**
+     * Displayed-pixel size for region-editor aspect fitting; 0 when the source did not report it.
+     */
+    val widthPx: Int = 0,
+    val heightPx: Int = 0,
 )
 
 /** Resolves preview ids to thumbnail refs. Main-safe (the repository moves to IO). */
@@ -56,5 +61,14 @@ fun interface PreviewLookup {
 /** Over the catalog's [MediaRepository] (already bound in :core:data). */
 class CatalogPreviewLookup(private val media: MediaRepository) : PreviewLookup {
     override suspend fun resolve(id: MediaId): PreviewRef? =
-        media.item(id)?.let { PreviewRef(it.id, it.uri, it.revision, it.orientationDegrees) }
+        media.item(id)?.let {
+            PreviewRef(
+                id = it.id,
+                uri = it.uri,
+                revision = it.revision,
+                orientationDegrees = it.orientationDegrees,
+                widthPx = it.widthPx,
+                heightPx = it.heightPx,
+            )
+        }
 }

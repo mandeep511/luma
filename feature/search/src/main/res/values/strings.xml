@@ -19,6 +19,35 @@
     <string name="search_scope_folders">%1$d folders</string>
     <string name="search_scope_more_like">More like %1$d</string>
 
+    <!-- People in search -->
+    <string name="search_people_title">People</string>
+    <string name="search_people_open">Open %1$s</string>
+    <string name="search_faces_hide">Hide people</string>
+    <string name="search_faces_hidden">People hidden</string>
+    <string name="search_faces_hidden_title">People are hidden</string>
+    <string name="search_faces_hidden_body">Only the literal and visual matches are shown. Show people to bring back photos matched by face.</string>
+    <string name="search_faces_show">Show people</string>
+    <plurals name="search_people_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+
+    <!-- Region search -->
+    <string name="search_region_select">Select part</string>
+    <string name="search_region_selected">This part</string>
+    <string name="search_region_title">Search inside this photo</string>
+    <string name="search_region_body">Drag over the part you mean. The photo stays still. Move or resize the band, or clear it.</string>
+    <string name="search_region_stage">Photo with a selected region</string>
+    <string name="search_region_none">No part selected</string>
+    <string name="search_region_clear">Clear</string>
+    <string name="search_region_whole">Whole photo</string>
+    <string name="search_region_use">Use this part</string>
+    <string name="search_region_use_whole">Use whole photo</string>
+    <string name="search_region_opening">Opening the photo</string>
+    <string name="search_region_unavailable_title">This photo can\'t be compared</string>
+    <string name="search_region_unavailable_body">It may have been moved, deleted or be on storage that\'s not connected. Pick another photo, or describe what you\'re looking for.</string>
+    <string name="search_region_close">Close</string>
+
     <!-- AI filters (ai-image-provenance.md §6.3). Copy never says "Not AI" or "Real". -->
     <string name="search_ai_any">AI-generated</string>
     <string name="search_ai_made">Made with AI</string>

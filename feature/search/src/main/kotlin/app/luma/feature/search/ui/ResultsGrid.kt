@@ -3,30 +3,44 @@ package app.luma.feature.search.ui
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -37,17 +51,25 @@ import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
+import app.luma.core.model.PersonId
 import app.luma.core.model.SearchQuery
+import app.luma.designsystem.component.LumaImage
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
 import app.luma.designsystem.component.LumaTileState
+import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.foundation.lumaClickable
+import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaSprings
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.search.R
+import app.luma.feature.search.data.PreviewLookup
+import app.luma.feature.search.data.PreviewRef
 import app.luma.feature.search.state.CoverageLine
+import app.luma.feature.search.state.PersonMatch
 import app.luma.feature.search.state.ResultsEnd
 import app.luma.feature.search.state.SearchController
 import app.luma.feature.search.state.resultsEnd
@@ -65,6 +87,10 @@ internal class ResultActions(
     val photoLabel: String,
     val videoLabel: String,
     val evidenceLabel: String,
+    /** Resolves a person's cover media for the people strip; null when the host cannot. */
+    val previews: PreviewLookup? = null,
+    /** Opens the existing People person page. */
+    val onOpenPerson: (PersonId) -> Unit = {},
 ) {
     fun open(id: Long) {
         controller.onOpenResult(id)
@@ -75,6 +101,8 @@ internal class ResultActions(
         val hit = controller.hitById(id) ?: return
         controller.showEvidence(hit)
     }
+
+    fun person(id: PersonId) = onOpenPerson(id)
 }
 
 /** Test probe: counts cell compositions (recomposition-scope tests). One null check otherwise. */
@@ -86,6 +114,8 @@ internal object SearchProbe {
 
 internal const val RESULTS_GRID_TAG = "search-results"
 private const val CELL = 0
+private const val END_NOTE = 1
+private const val PEOPLE = 2
 
 /**
  * The streaming results: a stable 3-column grid keyed by media id (spec screen 06). Coarse then
@@ -139,6 +169,11 @@ internal fun ResultsGrid(
         horizontalArrangement = Arrangement.spacedBy(grid.gutter),
         verticalArrangement = Arrangement.spacedBy(grid.gutter),
     ) {
+        val people = controller.peopleMatches
+        if (people.isNotEmpty() && !controller.hidePeople)
+            item(span = { GridItemSpan(maxLineSpan) }, key = "people", contentType = PEOPLE) {
+                PeopleStrip(people, actions)
+            }
         items(hits, key = { it.mediaId.value }, contentType = { CELL }) { hit ->
             ResultCell(
                 id = hit.mediaId.value,
@@ -166,8 +201,6 @@ internal fun ResultsGrid(
         }
     }
 }
-
-private const val END_NOTE = 1
 
 /**
  * One line under the last tile: "Strongest matches among 601 of 23,477 photos searchable" plus the
@@ -217,6 +250,125 @@ private class ItemSpecs(
     val placement: FiniteAnimationSpec<IntOffset>?,
     val fadeOut: FiniteAnimationSpec<Float>,
 )
+
+/**
+ * The people strip above the results: a face shortcut for the person the query is about. It is a
+ * quiet row, not a hero: circular cover media, the user's name, the real photo count. A person
+ * without a cover gets initials or the person glyph, never a generated face.
+ *
+ * The row lives inside the results grid as a full-span item, so it scrolls away with the results
+ * and cannot push the status line or filters around. Keys are person ids and the content type is
+ * constant.
+ */
+@Composable
+private fun PeopleStrip(people: List<PersonMatch>, actions: ResultActions) {
+    val unknown = stringResource(R.string.search_scope_person_unnamed)
+    Column(Modifier.fillMaxWidth()) {
+        LumaText(
+            stringResource(R.string.search_people_title),
+            style = LumaTheme.typography.caption,
+            color = LumaTheme.colors.contentSecondary,
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(people.size, key = { people[it].id.value }, contentType = { PEOPLE }) { i ->
+                PersonShortcut(people[i], unknown, actions)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun PersonShortcut(match: PersonMatch, unknown: String, actions: ResultActions) {
+    val density = LocalDensity.current
+    val size = 58.dp
+    val px = with(density) { size.roundToPx() }
+    val painter = remember(match.id) { ThumbnailPainter() }
+    var ref by remember(match.id, match.coverMediaId) { mutableStateOf<PreviewRef?>(null) }
+    LaunchedEffect(match.coverMediaId, actions.previews) {
+        ref =
+            match.coverMediaId?.let { id ->
+                actions.previews?.resolve(MediaId(id))
+            }
+    }
+    val name = match.name ?: unknown
+    val openLabel = stringResource(R.string.search_people_open, name)
+    val colors = LumaTheme.colors
+    Column(
+        Modifier.width(82.dp)
+            .lumaClickable(shape = LumaTheme.shapes.card, onClick = { actions.person(match.id) })
+            .semantics { contentDescription = openLabel },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(size).background(colors.surfaceTint, LumaTheme.shapes.circle),
+            contentAlignment = Alignment.Center,
+        ) {
+            val cover = ref
+            if (cover != null) {
+                LumaImage(
+                    painter = painter,
+                    modifier =
+                        Modifier.size(size)
+                            .thumbnail(
+                                pipeline = actions.pipeline,
+                                painter = painter,
+                                mediaId = cover.id.value,
+                                revision = cover.revision,
+                                // Same cache identity as the grid: the decoder applies EXIF.
+                                rotationDegrees = 0,
+                                uri = cover.uri,
+                                sizePx = px,
+                            ),
+                    shape = LumaTheme.shapes.circle,
+                )
+            } else {
+                val initials = initialsOf(match.name)
+                if (initials.isEmpty())
+                    LumaIcon(
+                        LumaIcons.Person,
+                        contentDescription = null,
+                        tint = colors.contentSecondary,
+                        size = 26.dp,
+                    )
+                else
+                    LumaText(
+                        initials,
+                        style = LumaTheme.typography.title,
+                        color = colors.contentSecondary,
+                        maxLines = 1,
+                    )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        LumaText(
+            name,
+            style = LumaTheme.typography.controlSmall,
+            color = colors.content,
+            maxLines = 1,
+        )
+        LumaText(
+            pluralStringResource(
+                R.plurals.search_people_photos,
+                match.photoCount,
+                match.photoCount,
+            ),
+            style = LumaTheme.typography.caption,
+            color = colors.contentSecondary,
+            maxLines = 1,
+        )
+    }
+}
+
+/** First letters of up to two name words; empty for an unnamed group. */
+private fun initialsOf(name: String?): String {
+    if (name.isNullOrBlank()) return ""
+    val words = name.trim().split(' ', '\t', '\n').filter { it.isNotEmpty() }.take(2)
+    return buildString(words.size) {
+        for (word in words) word.firstOrNull()?.let { append(it.uppercaseChar()) }
+    }
+}
 
 /**
  * One result tile. Primitives only, so it skips when a refinement changes a hit's score or

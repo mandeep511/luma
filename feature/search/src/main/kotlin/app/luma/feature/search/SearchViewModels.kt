@@ -30,6 +30,7 @@ class SearchViewModel(
     repository: SearchRepository,
     people: SearchPeopleDirectory,
     val thumbnails: ThumbnailPipeline,
+    val previews: PreviewLookup,
     @Dispatcher(LumaDispatcher.Default) cpu: CoroutineDispatcher,
 ) : ViewModel() {
     val controller = SearchController(repository, people, viewModelScope, cpu)

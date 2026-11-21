@@ -3,6 +3,25 @@
 ## What it does
 Face groups like Google Photos, but conservative: named and unnamed people in a 2-column cover grid, one-at-a-time review of ambiguous faces, and reversible corrections (merge, split, move, not this person, stranger, not a face, manual tag). Also hosts "This is me", which Wardrobe uses later. Product: `docs/spec.md` §07/§08, `docs/research/search-people.md`; states: `docs/design/empty-edge-states.md` (`faces_off`, `people_none`, `people_clustering`); layout: `docs/design/adaptive-layouts.md` §5.
 
+## People in Search (21 November 2026)
+
+Search is a read-only consumer of these groups; it never clusters, names or edits a person.
+
+| Concern | Contract |
+|---|---|
+| Directory | `SearchPeopleDirectory.observePeople()` -> `PersonLabel(id, name, photoCount, coverMediaId)`, visible people only, names only as the user typed them. |
+| Match | `PeopleInSearch.matchingPeople(text, people)` matches a name as a contiguous, whole-token sequence after case/diacritic normalization. "Asha" matches; "ashamed" does not. Unnamed groups cannot match text. |
+| Photos | An exact name is the engine's existing filter-only person query. A longer phrase adds one companion query per named person (max 2) with the remaining value text and `SearchScope.people = {id}`. Primary and companion streams share the query's 4.5 s bound. |
+| Evidence | Companion hits get `SearchEvidence.Person(id, null)`; the existing evidence sheet renders "Asha is in this photo". No similarity score is exposed. |
+| Strip | A people strip above the results shows real cover media (resolved through `PreviewLookup`), the name and the catalog's `photoCount`. If the cover is missing, the design system draws initials or the person glyph. An unknown person id in evidence is never rendered as a person. |
+| Tapping | `SearchScreen(onOpenPerson)` is wired to `PersonRoute(id)` in all three `:app` Search entries. The existing People person page opens; it is not a second detail surface. |
+| Face scope | "Hide people" is a per-query Search state, not a People setting. It strips `SearchEvidence.Person` and drops face-only hits; mixed hits keep literal/visual evidence. It never changes People membership, consent or hidden people. |
+| Honesty | If faces are not indexed, Search shows no strip and no face toggle for a name; it does not claim a person was found. If every face-only hit is hidden, Search says `People are hidden`, not "no matches". |
+
+Boundary: `:feature:search` depends only on core modules. It reuses `SearchRepository`, `PersonId`, `NormBox` and the shared cover thumbnail pipeline; it does not call cluster/rename/correct APIs and does not need a new `PeopleRepository` query. The one data-model addition is `PreviewRef.widthPx/heightPx` (default 0), used only to fit the region stage.
+
+Tests live in `:feature:search` (`PeopleInSearchTest`, `SearchControllerTest`, `RegionMathTest`) because the behaviour is Search's. The People contract is unchanged; no People test needed a new fixture.
+
 ## Entry points
 | What | Where |
 |---|---|
