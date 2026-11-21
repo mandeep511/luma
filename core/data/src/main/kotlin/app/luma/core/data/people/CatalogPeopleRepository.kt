@@ -117,7 +117,7 @@ class CatalogPeopleRepository(
     suspend fun rebuildAutomaticGroups(): Boolean =
         withContext(io) {
             ingestMutex.withLock {
-                val generationKey = "people.regroup.cohesion.v4"
+                val generationKey = "people.regroup.cohesion.v6"
                 val countKey = "$generationKey.faces"
                 if (!granted()) return@withLock false
                 val passedAt = kv.kv(countKey)?.toLongOrNull() ?: 0L
@@ -174,7 +174,11 @@ class CatalogPeopleRepository(
                                 if (key == null || key in owners) continue
                                 if (
                                     members
-                                        .filter { !it.ambiguous && it.embedding != null }
+                                        .filter {
+                                            !it.ambiguous &&
+                                                it.embedding != null &&
+                                                it.sizePx >= MIN_AUTOMATIC_FACE_PX
+                                        }
                                         .map { it.mediaId }
                                         .distinct()
                                         .size >= MIN_CLUSTER_FACES
@@ -1044,10 +1048,12 @@ class CatalogPeopleRepository(
         const val OWNER = "people"
         const val REVIEW_LIMIT = 50
         const val MIN_CLUSTER_FACES = 3
+        /** Tiny crops are often patterns/statues; they stay assigned but do not found a person. */
+        private const val MIN_AUTOMATIC_FACE_PX = 40
         /** New observations that make the exact cohesion pass worth repeating. */
-        private const val REGROUP_GROWTH = 200L
+        private const val REGROUP_GROWTH = 50L
         /** Above this, the all-pairs pass is replaced by the future bounded top-k refinement. */
-        private const val REGROUP_MAX_FACES = 4_000L
+        private const val REGROUP_MAX_FACES = 6_000L
         const val DUPLICATE_RECONCILE_MS = 30_000L
     }
 }

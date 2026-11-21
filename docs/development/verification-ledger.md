@@ -37,6 +37,33 @@ Private replay (21 Nov snapshot: 2,928 faces, 597 clusters): **13** witness merg
 faces attached; the confirmed media-1277 collage reaches one 516-face component with its fourth face
 attaching at .932 and three distinct-photo supporters. Snapshot aggregate, not accuracy.
 
+### Device v4 result and owner-verified samples
+
+Installed `124ab58d…` in place at **21:09:23**, on-device hash verified. The v4 pass ran on
+**4,093** faces and logged `regroup plan ... ms=119155` — too slow for a People visit. The
+media-1277 collage closed **3 of 4** panels; the fourth was a singleton cluster with an automatic
+person and was treated as promoted. (The named person `Harleen` already had 0 photos in the
+pre-pass snapshot; v4 did not cause that.)
+
+A fresh read-only snapshot (4,162 faces, 3,953 analyzable, 193 persons) confirmed the owner's
+report:
+
+- 603/698: same person, best .964, 179 strong edges, witness 3, centroid .836 — split by
+  **post-pass ingestion** (only 69 faces arrived after the 4,093 run).
+- 599/726: same person (consecutive frames), best .899, 382 strong edges, 143/29 photos, centroid
+  **.576** — blocked only by the .58 centroid gate.
+- 599/711: .940, centroid .518; 711/718 .844/centroid .931; 600/678 .772/centroid .661.
+- 42 automatic faces were at least .08 closer to another person; visual crops confirmed several
+  (136876 own .643 vs .964; 136291 own .631 vs .899; 136214 own .567 vs .813; 135876 own .462
+  vs .772).
+- Two 23 px “faces” were an embroidered pattern (137054/136987), i.e. detector false positives.
+
+v6 response: overwhelming-evidence centroid override, a .55-own-evidence move pass, 40 px minimum
+for founding/witnessing/promoting, 50-face growth re-run under 6k, and a 512-bit sign prefilter.
+`:core:data` **400/0** and `assembleDebug` pass after the change; APK SHA-256
+`73489969532d89f94a08bd239b44b6fc2173639041a99ddd2dc2b9b76b01a657`, **staged, not installed**
+(device removed). See the [sample audit](../development/people-audit-sample-2026-11-21.md).
+
 ## 21 November 2026 — installed follow-up and private audit
 
 The commit containing this entry adds the post-`7d270db` follow-up; the earlier same-day host-only

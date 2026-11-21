@@ -2,9 +2,10 @@
 
 Updated 21 November 2026. Proposed refinement design; current evidence is in the
 [private audit report](../research/people-indexing-audit-2026-11-21.md).
-The current clean regroup (v3) is shipped; the **v4 cohesion pass** now implements the first,
-conservative half of `§2.3–2.4` (three-photo witness merges and collage attachment) over stored
-vectors. Core construction, split/refinement, staging and the labelled calibration gates below
+The current clean regroup (v3) is shipped; the **cohesion pass** now implements the first,
+conservative half of `§2.3–2.4` (witness merges, collage attachment, an evidence override for
+diluted large groups, and a conservative misplaced-face move) over stored vectors. Core
+construction, full split/refinement, staging and the labelled calibration gates below
 remain unimplemented. Schema-11 producer/revision
 fields, compatible seed selection and calibration input isolation are now implemented.
 The owner supplies identity labels; product corrections use existing People actions. Authorized

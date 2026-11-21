@@ -50,6 +50,19 @@ internal object PeopleCohesion {
         val samePhotoSupport: Int = 2,
         /** "Strong" for the same-photo override. */
         val samePhotoCosine: Float = 0.66f,
+        /**
+         * Candidate filter for the exact cosine pass. Sign agreement is not a decision: a pair is
+         * skipped only when its 512-bit Hamming distance is this large (random pairs sit near 256;
+         * same-identity pairs measured around 130–160). Every surviving pair is still scored
+         * exactly, so this trades bounded recall risk for speed, never a different threshold.
+         */
+        val maxSignatureDistance: Int = 200,
+        /** Small crops are noisy detectors; they may attach but never found or witness a merge. */
+        val minSeedSizePx: Int = 40,
+        /** A face whose own group is this weak may be moved to a clearly better group. */
+        val moveFloor: Float = 0.55f,
+        val moveCosine: Float = 0.66f,
+        val moveMargin: Float = 0.15f,
         /** Distinct photos that make a component a displayed person. */
         val promotionPhotos: Int = 3,
         /** Above this many comparable faces the pass stands down (bounded maintenance work). */
@@ -62,10 +75,16 @@ internal object PeopleCohesion {
         val owners: Map<Long, Long>,
         val mergedGroups: Int,
         val attachedFaces: Int,
+        val movedFaces: Int,
         val comparableFaces: Int,
     )
 
-    private class Node(val face: FaceEntity, val vector: FloatArray, val group: Long?)
+    private class Node(
+        val face: FaceEntity,
+        val vector: FloatArray,
+        val group: Long?,
+        val signature: LongArray,
+    )
 
     private data class Edge(
         val a: Int,
@@ -84,7 +103,7 @@ internal object PeopleCohesion {
         previousOwner: Map<Long, Long> = emptyMap(),
         config: Config = Config(),
     ): Result {
-        if (faces.isEmpty()) return Result(faces, emptyMap(), 0, 0, 0)
+        if (faces.isEmpty()) return Result(faces, emptyMap(), 0, 0, 0, 0)
         val constrained =
             constraints
                 .filter {
@@ -105,12 +124,20 @@ internal object PeopleCohesion {
             val bytes = face.embedding ?: continue
             if (face.assignment !in 0..3) continue
             if (face.ambiguous || face.id in constrained) continue
+            if (face.sizePx < config.minSeedSizePx) continue
             val embedding = FaceEmbedding.ofInt8(bytes) ?: continue
             val vector = FloatArray(embedding.dimension) { embedding.component(it) }
-            nodes += Node(face, vector, face.clusterId)
+            val signature = LongArray((bytes.size + 63) / 64)
+            for (dimension in bytes.indices) {
+                if (bytes[dimension] > 0) {
+                    signature[dimension ushr 6] =
+                        signature[dimension ushr 6] or (1L shl (dimension and 63))
+                }
+            }
+            nodes += Node(face, vector, face.clusterId, signature)
         }
         if (nodes.size > config.maxFaces) {
-            return Result(faces, emptyMap(), 0, 0, nodes.size)
+            return Result(faces, emptyMap(), 0, 0, 0, nodes.size)
         }
 
         val groups = LinkedHashMap<Long, MutableList<Int>>()
@@ -130,7 +157,12 @@ internal object PeopleCohesion {
                     nodes[member].face.personId ?: previousOwner[nodes[member].face.id] ?: continue
                 val isAnchor = nodes[member].face.assignment >= 2
                 if (isAnchor) anchors[group] = person
-                if (owner == null || isAnchor) owner = person
+                val currentName = owner?.let { names[it] }
+                // A named person is user intent and must not disappear because an unnamed
+                // neighbour's face happened to be visited first in a mixed online cluster.
+                if (owner == null || isAnchor || (names[person] != null && currentName == null)) {
+                    owner = person
+                }
             }
             if (owner != null) owners[group] = owner
         }
@@ -226,15 +258,20 @@ internal object PeopleCohesion {
             for (j in i + 1 until nodes.size) {
                 val b = nodes[j]
                 if (a.face.mediaId == b.face.mediaId) continue
+                var hamming = 0
+                for (word in a.signature.indices) {
+                    hamming += java.lang.Long.bitCount(a.signature[word] xor b.signature[word])
+                }
+                if (hamming > config.maxSignatureDistance) continue
                 val cosine = dot(a.vector, b.vector)
                 if (cosine < config.attachFloor) continue
                 val groupA = a.group
                 val groupB = b.group
                 val edge = Edge(i, j, cosine, a.face.mediaId, b.face.mediaId)
-                if (groupA != groupB) {
-                    addFaceEdge(i, edge)
-                    addFaceEdge(j, edge)
-                }
+                // Same-group edges are not merge proposals, but the move pass needs each face's
+                // nearest member of its own component.
+                addFaceEdge(i, edge)
+                addFaceEdge(j, edge)
                 if (groupA != null && groupB != null && groupA != groupB) {
                     val key = minOf(groupA, groupB) to maxOf(groupA, groupB)
                     val list = pairEdges.getOrPut(key) { ArrayList() }
@@ -277,10 +314,23 @@ internal object PeopleCohesion {
             if (nameA != null && nameB != null && nameA != nameB) continue
             if (conflicts(cannot, membersOf(rootA), nodes, ownerB)) continue
             if (conflicts(cannot, membersOf(rootB), nodes, ownerA)) continue
-            if (!witnesses(edges, config)) continue
+            val stats = witnessStats(edges, config)
+            if (stats.matched < config.witnessPhotos || stats.photosA < 2 || stats.photosB < 2)
+                continue
             val centroidA = centroid(rootA) ?: continue
             val centroidB = centroid(rootB) ?: continue
-            if (dot(centroidA, centroidB) < config.centroidCosine) continue
+            val centroidScore = dot(centroidA, centroidB)
+            // The centroid is the normal bar. A large, diluted group (mixed members or a broad age
+            // range) must not freeze a fragment that has overwhelming independent evidence; accept
+            // only a high best score across many photos on both sides.
+            val overwhelming =
+                stats.best >= 0.88f &&
+                    stats.photosA >= 10 &&
+                    stats.photosB >= 5 &&
+                    stats.count >= 20
+            val strong =
+                stats.best >= 0.82f && stats.photosA >= 6 && stats.photosB >= 5 && stats.count >= 12
+            if (centroidScore < config.centroidCosine && !overwhelming && !strong) continue
             val merged = union(rootA, rootB)
             membersOf(merged).addAll(membersOf(if (merged == rootA) rootB else rootA))
             centroidCache.remove(rootA)
@@ -343,6 +393,7 @@ internal object PeopleCohesion {
         }
 
         var attached = 0
+        var moved = 0
         if (nodes.isNotEmpty()) {
             val componentOf = HashMap<Int, Long>()
             nodes.forEachIndexed { index, node ->
@@ -355,7 +406,9 @@ internal object PeopleCohesion {
             val promoted =
                 componentMembers
                     .filter { (root, members) ->
-                        owners[root] != null ||
+                        val owner = owners[root]
+                        anchors[root] != null ||
+                            (owner != null && names[owner] != null) ||
                             members.map { nodes[it].face.mediaId }.distinct().size >=
                                 config.promotionPhotos
                     }
@@ -417,10 +470,55 @@ internal object PeopleCohesion {
                     )
                 attached++
             }
+
+            // Move a face that the online pass attached to the wrong group. A face whose own
+            // component has only weak evidence (below the assignment floor) and a clearly stronger
+            // supported component belongs in the latter. Anchored/confirmed faces are never moved;
+            // a one-photo named group is left intact.
+            for (faceIndex in nodes.indices) {
+                val node = nodes[faceIndex]
+                val face = node.face
+                if (face.assignment !in 0..1) continue
+                val group = node.group ?: continue
+                val ownRoot = find(group)
+                if (ownRoot !in promoted) continue
+                val sourcePhotos =
+                    componentMembers[ownRoot].orEmpty().map { nodes[it].face.mediaId }.distinct()
+                if (sourcePhotos.size <= 1) continue
+                var ownBest = -1f
+                val bestByRoot = HashMap<Long, Float>()
+                val support = HashMap<Long, MutableSet<Long>>()
+                for (edge in faceEdges[faceIndex].orEmpty()) {
+                    val other = if (edge.a == faceIndex) edge.b else edge.a
+                    val otherMedia = if (edge.a == faceIndex) edge.mediaB else edge.mediaA
+                    val otherRoot = componentOf[other] ?: continue
+                    if (otherRoot == ownRoot) {
+                        if (edge.cosine > ownBest) ownBest = edge.cosine
+                        continue
+                    }
+                    if (otherRoot !in promoted) continue
+                    if (edge.cosine > (bestByRoot[otherRoot] ?: -1f)) {
+                        bestByRoot[otherRoot] = edge.cosine
+                    }
+                    if (edge.cosine >= config.moveCosine) {
+                        support.getOrPut(otherRoot) { HashSet() }.add(otherMedia)
+                    }
+                }
+                if (ownBest >= config.moveFloor) continue
+                val target = bestByRoot.entries.maxByOrNull { it.value } ?: continue
+                if (target.value < config.moveCosine || target.value - ownBest < config.moveMargin)
+                    continue
+                if (support[target.key].orEmpty().size < config.samePhotoSupport) continue
+                val owner = owners[target.key]
+                if (owner != null && cannot[face.id]?.contains(owner) == true) continue
+                val key = keyOfRoot[target.key] ?: continue
+                output[face.id] = face.copy(clusterId = key, ambiguous = false)
+                moved++
+            }
         }
 
-        if (mergedGroups == 0 && attached == 0 && relocated.isEmpty()) {
-            return Result(faces, emptyMap(), 0, 0, nodes.size)
+        if (mergedGroups == 0 && attached == 0 && moved == 0 && relocated.isEmpty()) {
+            return Result(faces, emptyMap(), 0, 0, 0, nodes.size)
         }
         val rows = faces.map { face ->
             output[face.id]
@@ -430,7 +528,7 @@ internal object PeopleCohesion {
                     else face
                 } else face
         }
-        return Result(rows, newOwners, mergedGroups, attached, nodes.size)
+        return Result(rows, newOwners, mergedGroups, attached, moved, nodes.size)
     }
 
     private fun conflicts(
@@ -447,25 +545,43 @@ internal object PeopleCohesion {
      * At least [Config.witnessPhotos] independent cross-photo edges: each edge consumes one photo
      * on each side, so a burst or a single bridge face cannot carry a merge.
      */
-    private fun witnesses(edges: List<Edge>, config: Config): Boolean {
+    private data class WitnessStats(
+        val matched: Int,
+        val photosA: Int,
+        val photosB: Int,
+        val best: Float,
+        val count: Int,
+    )
+
+    /**
+     * At least [Config.witnessPhotos] independent cross-photo edges: each edge consumes one photo
+     * on each side, so a burst or a single bridge face cannot carry a merge. The distinct-photo
+     * counts and the best score describe the whole strong set and give the centroid gate an
+     * evidence-based override.
+     */
+    private fun witnessStats(edges: List<Edge>, config: Config): WitnessStats {
         val usedLeft = HashSet<Long>()
         val usedRight = HashSet<Long>()
         var matched = 0
-        val facesLeft = HashSet<Int>()
-        val facesRight = HashSet<Int>()
+        val photosLeft = HashSet<Long>()
+        val photosRight = HashSet<Long>()
+        var best = -1f
+        var count = 0
         for (edge in edges) {
             if (edge.cosine < config.witnessCosine) break
+            count++
+            photosLeft += edge.mediaA
+            photosRight += edge.mediaB
+            if (edge.cosine > best) best = edge.cosine
+            if (matched >= config.witnessPhotos) continue
             // Both endpoints must be fresh: a one-sided rejection must not consume the other
             // photo, or the greedy pass starves itself after the first cross product.
             if (edge.mediaA in usedLeft || edge.mediaB in usedRight) continue
             usedLeft += edge.mediaA
             usedRight += edge.mediaB
-            facesLeft += edge.a
-            facesRight += edge.b
             matched++
-            if (matched >= config.witnessPhotos) break
         }
-        return matched >= config.witnessPhotos && facesLeft.size >= 2 && facesRight.size >= 2
+        return WitnessStats(matched, photosLeft.size, photosRight.size, best, count)
     }
 
     private fun dot(a: FloatArray, b: FloatArray): Float {

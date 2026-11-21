@@ -28,19 +28,25 @@ Two owner-reported defects, fixed from the same stored data:
   `Preparing`/`ReferenceUnavailable` honestly. Interactive `embedText`/`embedRegion` bound the
   client await at 8 s instead of hanging (the debug probe ANR'd at 60 s). Text search was
   verified healthy in the same build.
-- **People grouping** (`5312ef9`): the confirmed four-panel collage was split by grouping logic,
-  not embeddings. `PeopleCohesion` v4 merges existing groups only with a three-photo witness at
-  ≥.66 (two faces/side, centroid ≥.58), never with a same-photo edge, and attaches an unpromoted
-  face only with two cross-photo strong neighbours. Anchors, names, covers, constraints and
-  display ids are preserved. Marker `people.regroup.cohesion.v4`; a 200-face growth re-run below
-  4k. Offline replay: 13 merges, 11 attachments; the media-1277 collage reaches one 516-face
-  component. Snapshot aggregate, not accuracy.
+- **People grouping** (`5312ef9`, then the v6 hardening in this pass): the confirmed four-panel
+  collage was split by grouping logic, not embeddings. `PeopleCohesion` merges existing groups
+  only with a three-photo witness at ≥.66 (two faces/side), never with a same-photo edge, and
+  attaches an unpromoted face only with two cross-photo strong neighbours. The owner's live audit
+  then confirmed more cases: 603/698 at .964, 599/726 at .899 (blocked by the .58 centroid at
+  .576), 42 misplaced faces, and 23 px pattern false positives. v6 adds an overwhelming-evidence
+  override for a diluted centroid, a conservative move for faces below the .55 own-evidence floor,
+  a 40 px minimum for founding/witnessing/promoting a group, a 50-face growth re-run, and a
+  512-bit sign prefilter (the v4 pass took 119 s on 4,093 faces). Marker
+  `people.regroup.cohesion.v6`. Anchors, names, covers, constraints and display ids are preserved.
+  See [the sample audit](docs/development/people-audit-sample-2026-11-21.md).
 
 Gates: **1,082 tests / 0 failures** (scheduler174, ml251, data398, search76, people56, app127)
-plus `assembleDebug`. Final APK SHA-256
-`124ab58d5708514b9cbecee27c83732ceeaacfd084ea1efa983b8778fac7914b`, built from
-`164d0aa`+`5312ef9` with the uncommitted launcher assets. Install identity is recorded below
-once the in-place install is verified.
+plus `assembleDebug` for the v4 build; after the v6 changes, `:core:data` is **400/0** and
+`assembleDebug` passed. Current APK SHA-256
+`73489969532d89f94a08bd239b44b6fc2173639041a99ddd2dc2b9b76b01a657`, built from the current
+source with the uncommitted launcher assets. **Not installed**: the owner removed the device after
+the v4 install. The phone currently runs the earlier `124ab58d…` (v4) build, which already
+published the first cohesion generation.
 
 ## Authorization and device
 
@@ -52,22 +58,24 @@ Use serial **51031VDAQ0008S**, package **app.luma.gallery.debug**, UID10665. No 
 
 ## Delivered and installed
 
-The **current** build is `164d0aa`+`5312ef9` (catalog11/ML3/**wire12**), with the search and
-People cohesion work above. Its APK is staged at `dist/app-debug-main-search-people-2026-11-21.apk`
-(SHA-256 `124ab58d…`); the install identity is appended once the in-place install is verified.
-The built artifact includes the other lane's uncommitted launcher artwork; our commits exclude
-those files, so do not claim byte reproducibility from source alone.
+The **current** build is the v6 source (catalog11/ML3/**wire12**), with the search and People
+cohesion work above. Its APK is staged as `dist/app-debug-main-people-v6-2026-11-21.apk`
+(SHA-256 `73489969…`) and is **not installed**: the owner removed the device after the v4 install.
+The phone last ran `124ab58d…` (21:09:23, v4), which already published the first cohesion
+generation. The built artifact includes the other lane's uncommitted launcher artwork; our commits
+exclude those files, so do not claim byte reproducibility from source alone.
 
-The previous installed build was `7d270db`+follow-up (`dist/app-debug-indexing-final-2026-11-21.apk`,
-211,793,595 bytes, SHA-256 `338d81ec…`). It contains readiness/binding/notification-host fixes,
-one-photo face checkpoints, ONNX thread-pool cleanup, v3 regroup, wire11 ID paging and
-catalog-visible reconciliation, post-commit deletion notification, video skips and the Finish-now
-wake lease. Catalog schema **11**, ML schema **3**. No schema migration or semantic-space change.
+The previous installed build before that was `7d270db`+follow-up
+(`dist/app-debug-indexing-final-2026-11-21.apk`, 211,793,595 bytes, SHA-256 `338d81ec…`). It
+contains readiness/binding/notification-host fixes, one-photo face checkpoints, ONNX thread-pool
+cleanup, v3 regroup, wire11 ID paging and catalog-visible reconciliation, post-commit deletion
+notification, video skips and the Finish-now wake lease. Catalog schema **11**, ML schema **3**.
+No schema migration or semantic-space change.
 
-Gates for the current build: **1,082 tests / 0 failures** (scheduler174, data398, ML251,
-search76, people56, app127); APK assembly and scoped formatting passed. Python audit fixture1/1
-passes. No benchmark/lint or full physical UI qualification. See
-[ledger](docs/development/verification-ledger.md).
+Gates: the full six-module run was **1,082 tests / 0 failures** (scheduler174, data398, ML251,
+search76, people56, app127) for the v4 build. After the v6 changes, `:core:data` is **400/0** and
+`assembleDebug` passed; scoped formatting passed. Python audit fixture1/1 passes. No benchmark/lint
+or full physical UI qualification. See [ledger](docs/development/verification-ledger.md).
 
 ## Device evidence and remaining fault
 

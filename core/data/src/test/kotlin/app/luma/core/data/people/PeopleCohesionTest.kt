@@ -181,6 +181,43 @@ class PeopleCohesionTest {
         assertEquals(firstById, secondById)
     }
 
+    @Test
+    fun overwhelmingPhotoEvidenceMergesEvenWhenCentroidIsDiluted() {
+        val x = axis(127, 0)
+        val y = axis(0, 127)
+        val faces = ArrayList<FaceEntity>()
+        var id = 1L
+        var media = 100L
+        // Group A is mixed: 8 real X photos plus 20 unrelated Y faces dilute its centroid.
+        for (n in 0 until 8) faces += face(id++, media++, 10L, 1, x)
+        for (n in 0 until 20) faces += face(id++, media++, 10L, 1, y)
+        // Group B is pure X.
+        for (n in 0 until 5) faces += face(id++, media++, 11L, 1, x)
+        val result = PeopleCohesion.apply(faces, emptyList(), emptyList(), producer)
+        val aKey = result.rows.first { it.mediaId == 100L }.clusterId
+        val bFace = result.rows.last()
+        assertEquals("overwhelming cross-photo evidence merges the fragment", aKey, bFace.clusterId)
+        assertTrue(result.mergedGroups >= 1)
+    }
+
+    @Test
+    fun aFaceBelowTheAssignmentFloorMovesToItsClearlyBetterGroup() {
+        val x = axis(127, 0)
+        val y = axis(0, 127)
+        val faces = ArrayList<FaceEntity>()
+        var id = 1L
+        // A: three X photos plus one misplaced Y face.
+        for (media in 10L..12L) faces += face(id++, media, 10L, 1, x)
+        faces += face(99, 50, 10L, 1, y)
+        // B: three Y photos.
+        for (media in 20L..22L) faces += face(id++, media, 11L, 1, y)
+        val result = PeopleCohesion.apply(faces, emptyList(), emptyList(), producer)
+        val bKey = result.rows.first { it.mediaId == 20L }.clusterId
+        val misplaced = result.rows.first { it.id == 99L }
+        assertEquals("the misplaced face follows its evidence", bKey, misplaced.clusterId)
+        assertTrue(result.movedFaces >= 1)
+    }
+
     private fun face(
         id: Long,
         mediaId: Long,
