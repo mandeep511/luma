@@ -11,7 +11,8 @@ is reconsiderable. Private names, vectors, originals and per-face reports stay i
 The owner later removed the phone and requested continued **offline** experiments. The normal UI
 merge performed before that point is an owner correction, not algorithm evaluation. Experiments
 use the frozen snapshot from before it. The refreshed local export is under
-`validation/people-labelled-2026-11-22/latest/`; metadata dates its pre-merge associations.
+`validation/people-labelled-2026-11-22/latest/`; the final device pass below refreshed that pair
+to the installed v10.1 state. Original pre-merge inputs remain frozen in the parent directory.
 No original photo was changed or uploaded. No new GPU/NPU inference was required for clustering.
 
 ## Root causes measured or reproduced
@@ -161,3 +162,24 @@ Private local scripts/data: `baseline.py`, `experiments.py`, `density_post.py`, 
 `jvm/Replay.kt`, per-pass labels/logs, `owner-decisions.json`, and `latest/` under
 `validation/people-labelled-2026-11-22/`. They are optional evidence; implementation and contracts
 are in committed code/tests and this report. Re-export a fresh snapshot before future evaluation.
+
+## Reconnected-device finding and v10.1 repair
+
+The owner reconnected the Pixel9 and authorized installation/testing. The v10 APK hash was verified
+on-device; startup automatically completed the generation over6,976 rows (plan30,004ms). However,
+result delivery subsequently replayed500 existing observations, deleting/reinserting their automatic
+rows with old runtime cluster proposals. Counts stayed6,976, so the completed growth gate missed the
+replacement. This directly reproduced a same-count invalidation gap; an installed algorithm alone
+was insufficient.
+
+v10.1 compares current, producer/revision-qualified detection evidence before clustering/ingestion.
+An identical replay preserves catalog face IDs, assignments, user decisions, summaries and timestamps;
+runtime cluster proposals cannot overwrite a completed catalog refinement. A genuinely changed
+replacement marks the grouping generation dirty in its ingestion transaction, including equal-count
+changes. A generation bump repairs already-affected installs. Real Room regressions cover identical
+replay after rebuilding and a changed vector moving between identities without count growth.
+
+This fixes delivered-evidence replacement invalidation. Same-count visibility/revision transitions
+with no accepted delivery, and Undo across generations, remain separate qualification gaps. The
+[ledger](verification-ledger.md) records final build, installation and catalog checks; initial v10
+installation is an intermediate result, not the final device qualification.

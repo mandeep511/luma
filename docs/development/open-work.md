@@ -1,19 +1,19 @@
 # Open work — current queue, 22 November 2026
 
 Read [HANDOFF](../../HANDOFF.md) and the [measured vector investigation](people-vector-refinement-2026-11-22.md).
-The owner requested offline experiments after removing the phone. The laptop has a fresh raw/normalized
-vector export; private data never enters Git. v10 is a general automatic rebuild, not a manual-merge fix.
-Final gates/APK identity are in the ledger. Preserve other-lane launcher artwork.
+The owner reconnected the phone and authorized install/testing. Replay-safe v10.1 is installed and
+catalog-verified, including exact laptop parity and cold-restart stability. The laptop export is
+refreshed; private data never enters Git.1,027 integration tests passed. Preserve other-lane launcher artwork.
 
 1. **P0 quality evaluation:** label actual detected boxes, including positive/negative lookalikes,
    photo events, age/pose changes and non-faces. Confirm weak cores' purity and measure fragments,
    false merges and unresolved coverage. The reported examples are not a held-out accuracy set.
-2. **P0 physical qualification when attached:** install preserved normal v10 APK, read back hash,
-   verify automatic generation, mixed groups/Review, current counts/covers, corrections, source
-   changes and UI continuity. No model load should be needed to regroup stored vectors.
-3. **P1 same-count evidence invalidation:** visible count/growth triggers and revision fences are
-   present; edits or access swaps can replace evidence without changing counts. Add a dirty epoch
-   driven by actual producer/revision/decision changes, distinguishing idempotent replay.
+2. **P0 remaining physical qualification:** installed hash, automatic generation, catalog counts/covers,
+   mixed-example dismantling and cold-restart stability passed. Still inspect actual face crops, Review,
+   correction/Undo flows, source changes and UI continuity. No broad recognition-accuracy claim.
+3. **P1 lifecycle invalidation:** identical versioned replay is now idempotent; changed replacement
+   evidence invalidates grouping even without growth. Extend this to same-count revision/access
+   transitions without accepted deliveries. Keep replay/no-op work cheap.
 4. **P1 Undo generation safety:** old correction snapshots must not restore superseded automatic
    assignments or stale media. Add decision/evidence-generation checks and concrete Undo cases.
 5. **P1 scaling and quality:** exact proposal12k comparable cap, refinement8M-comparison budget;
@@ -22,7 +22,7 @@ Final gates/APK identity are in the ledger. Preserve other-lane launcher artwork
    provenance, not truth. Preserve explicit decisions; do not hard-code audit names or IDs.
 6. **Separate prior work:** measured GPU memory/admission churn, actual background screen-off
    progress, cutout feel and final image-search UI qualification. The device was scan-paused in
-   this audit; do not infer a new GPU stall from that. v10 changes no native accelerator selection.
+   this audit; do not infer a new GPU stall from that. v10.1 changes no native accelerator selection.
 
 The new bridge maintenance, constraint/witness repairs, review retention, name continuity after
 solving, producer namespace, visible counts and orphan-summary cleanup are implemented. Their

@@ -1,5 +1,16 @@
 # Gallery project state
 
+## 22 November 2026 — installed People v10.1, replay verified
+
+The owner reconnected the Pixel9 and authorized install/testing. Installed v10.1 hash starts
+`1ee3cc3c…`, read back on-device. Automatic generation completed; cold restart preserves all6,976
+face IDs/vectors/assignments. Exact laptop parity6,010/6,010 comparable cluster keys.0 stale counts,
+invalid visible covers or orphan summaries.459 unresolved faces remain; no broad accuracy claim.
+A startup replay bug found in the first install was fixed: identical versioned results preserve
+refined membership, actual same-count replacements invalidate grouping.1,027 tests and APK assembly
+passed. Native indexing remains paused. See [ledger](development/verification-ledger.md) and
+[handoff](../HANDOFF.md); the next section records the preceding offline milestone.
+
 ## 22 November 2026 — automatic People refinement from private-vector experiments
 
 The owner clarified that manual merging was only an example: mixed groups must be dismantled and
@@ -18,7 +29,7 @@ the mixed247-face example into11 multi-photo cores plus other supported associat
 unresolved;99/116 eligible duplicate faces join the primary automatically. Three large example
 identities stay intact. This is not proof of all core identities or library-wide precision/recall.
 The [ledger](development/verification-ledger.md) owns final gates/artifact identity. v10 is built for
-normal Gallery; the phone remains on the older v8 build until reattached/installed. Catalog11,
+normal Gallery; the installed-v10.1 entry above supersedes the former v8 phone state. Catalog11,
 ML3, wire12 and the recognizer/embedding GPU configuration are unchanged.
 
 

@@ -1,14 +1,14 @@
 # Local Gallery artifacts
 
-Latest offline candidate: `app-debug-main-people-v10-2026-11-22.apk`.
+Installed and verified: `app-debug-main-people-v10.1-2026-11-22.apk`.
 
-- SHA-256: `99b64003557ab940fdfe45e1e62d7ef8dca3da5863e642722cf5b36e543de7ee`
-- Size: 213,937,895 bytes.
-- Normal Gallery debug package: app.luma.gallery.debug, version0.1.0/code1.
-- Source: main2f5e16d plus the integration commit documented in the tracked verification ledger.
-- Includes separately owned uncommitted launcher resources. Binary hash is authoritative.
-- 1,025 affected integration tests passed, plus APK assembly and2 read-only Python tests.
-- NOT installed after the owner removed the phone. Installed v8 hash starts6dd775e1.
+- SHA-256: `1ee3cc3cf6105e919b969eaaf6c1fd9c6df86b87cf5bb75b463f0074fa89228d`; 213,940,511 bytes.
+- Normal Gallery debug: app.luma.gallery.debug, version0.1.0/code1.
+- Source: main132bec2 plus the replay repair documented in the tracked verification ledger.
+- Includes separately owned dirty launcher resources; binary hash is authoritative.
+- 1,027 affected integration tests passed plus APK assembly; signing verified.
+- Pixel9 installed22 November11:35:34 IST; on-device APK hash matches.
+- Automatic catalog generation complete; cold-restart stable; native scan Pause preserved.
 
 Current portable evidence: `../docs/development/verification-ledger.md` and `../HANDOFF.md`.
-Older APK filenames are historical artifacts, not evidence of the currently installed app.
+Intermediate v10 exposed a startup replay defect and is superseded. Other APKs are historical.

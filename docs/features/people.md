@@ -27,7 +27,7 @@ Faces require shared face consent. Without it, flows empty and mutations fail Ac
 The bridge rechecks consent/source revision/visibility when committing runtime results. Acknowledged
 Pause remains shared across scan queues; rebuilding stored vectors does not resume native indexing.
 
-## Automatic grouping generation v10
+## Automatic grouping generation v10.1
 
 Automatic prior person/cluster IDs are cleared in the working proposal. Explicit anchors,
 Not-this-person decisions and producer partitions remain. Old automatic membership is never truth.
@@ -68,6 +68,9 @@ Audit same-count revision/access invalidation and Undo across generations; see t
 Changing parameters/algorithm bumps PeopleRebuildPolicy.GENERATION so existing vectors are rebuilt
 automatically. No manual merge or re-embedding is needed to apply a grouping generation. Producer keys are
 namespaced exactly once; changed recognizers cannot silently reuse an old observation's cluster key.
+Versioned identical runtime replays preserve face IDs, assignments and summaries, ignoring old
+runtime cluster proposals. Actual replacement evidence marks the generation dirty even without count
+growth. Legacy unversioned proposals retain their compatibility behavior.
 Models/preprocessing changes require a new producer identity and their own qualification/re-embedding.
 
 ## Corrections and continuity

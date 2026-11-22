@@ -1,16 +1,16 @@
 # Start here: continue Gallery without chat
 
-**22 November: automatic People refinement is the current task.** Read
+**22 November: replay-safe People v10.1 is installed and catalog-verified.** Read
 [HANDOFF.md](../HANDOFF.md) and the [measured investigation](development/people-vector-refinement-2026-11-22.md).
-Work on main in `C:\Projects\android-stuff\gallery-app\app`; the desktop embedding-open checkout
-is stale. The owner removed the phone and requested continued offline vector/code experiments.
-The private laptop snapshot/export contains6,976 vectors; raw evidence remains ignored.
+Work on main in `C:\Projects\android-stuff\gallery-app\app`; embedding-open is stale.
+The owner reconnected the Pixel9 and authorized installation/testing. Automatic generation completed;
+all6,010 comparable cluster keys match the laptop replay, and cold restart preserves assignments.
+The laptop current snapshot/export contains6,976 vectors; frozen pre-merge experiments remain private.
 
-Generation v10 rebuilds from current vectors, dismantles weak mixed proposals, preserves review
-uncertainty and explicit corrections, and starts automatically through the results bridge. It is
-a general algorithm, not a name-specific or manual-merge fix. The verification ledger identifies
-the host-tested APK; it is not installed after device removal. Recognition purity/recall and physical
-performance remain qualification work. Preserve unrelated launcher artwork changes.
+v10.1 also fixes the startup replay overwrite found during device verification.1,027 integration
+tests passed. Native scanning remains paused; stored-vector regrouping does not resume inference.
+Recognition purity/recall, physical speed and unattended GPU indexing remain qualification work.
+Preserve separately owned launcher artwork. Exact artifact identity is in the verification ledger.
 
 ## First five minutes
 

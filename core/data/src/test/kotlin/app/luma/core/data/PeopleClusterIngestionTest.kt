@@ -247,6 +247,65 @@ class PeopleClusterIngestionTest {
         }
     }
 
+    @Test
+    fun identicalVersionedReplayPreservesRebuiltRowsAndSummaries() = runBlocking {
+        fixture { catalog, people ->
+            suspend fun versioned(id: Long): FaceAnalysis {
+                val source = vectorAnalysis(id, 0)
+                return FaceAnalysis(
+                    source.mediaId,
+                    source.faces,
+                    source.clusterKeys,
+                    source.ambiguous,
+                    catalog.db.mediaDao().byId(id)!!.revision,
+                    source.producer,
+                )
+            }
+            val batch = (1L..3L).map { versioned(it) }
+            people.ingest(batch)
+            assertTrue(people.rebuildAutomaticGroups())
+            val dao = catalog.db.peopleDao()
+            val before = dao.regroupFaces()
+            val peopleBefore = dao.regroupPersons()
+            val clustersBefore = dao.clustersOfIds(before.mapNotNull { it.clusterId }.distinct())
+            people.ingest(batch)
+            assertTrue(
+                app.luma.core.data.people.PeopleRegrouper.sameSnapshot(before, dao.regroupFaces())
+            )
+            assertEquals(peopleBefore, dao.regroupPersons())
+            assertEquals(
+                clustersBefore,
+                dao.clustersOfIds(before.mapNotNull { it.clusterId }.distinct()),
+            )
+            assertFalse(people.rebuildAutomaticGroups())
+        }
+    }
+
+    @Test
+    fun changedVersionedEvidenceTriggersRebuildWithoutCountGrowth() = runBlocking {
+        fixture { catalog, people ->
+            suspend fun versioned(id: Long, axis: Int): FaceAnalysis {
+                val source = vectorAnalysis(id, axis)
+                return FaceAnalysis(
+                    source.mediaId,
+                    source.faces,
+                    source.clusterKeys,
+                    source.ambiguous,
+                    catalog.db.mediaDao().byId(id)!!.revision,
+                    source.producer,
+                )
+            }
+            people.ingest((1L..6L).map { versioned(it, if (it <= 3) 0 else 1) })
+            assertTrue(people.rebuildAutomaticGroups())
+            people.ingest(listOf(versioned(3, 1)))
+            assertTrue(people.rebuildAutomaticGroups())
+            val rows = catalog.db.peopleDao().regroupFaces().associateBy { it.mediaId }
+            assertNotNull(rows.getValue(3).personId)
+            assertEquals(rows.getValue(4).personId, rows.getValue(3).personId)
+            assertFalse(people.rebuildAutomaticGroups())
+        }
+    }
+
     private suspend fun fixture(block: suspend (TestCatalog, CatalogPeopleRepository) -> Unit) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {

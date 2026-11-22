@@ -9,6 +9,58 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 22 November 2026 — installed v10.1, replay-safe catalog verified
+
+The owner reconnected the Pixel9 and explicitly authorized installation and testing. Source:
+main `132bec2` plus the replay repair in the commit containing this entry; unrelated launcher
+resources remain preserved/uncommitted and included in this binary. APK:
+`dist/app-debug-main-people-v10.1-2026-11-22.apk`, **213,940,511 bytes**, SHA-256
+**`1ee3cc3cf6105e919b969eaaf6c1fd9c6df86b87cf5bb75b463f0074fa89228d`**. Installed in place, with on-device base.apk hash read-back matching;
+package lastUpdateTime **22 November11:35:34 IST**. Normal debug Gallery package/version/signing,
+SDK/ABI identity and catalog11/ML3/wire12 remain as described below. Signature verifies.
+
+The first v10 install automatically completed, then cached result delivery deleted/reinserted500
+existing automatic observations. The full observation/vector/provenance multiset was unchanged,
+but old runtime proposals could overwrite refined memberships. A growth-only gate missed the
+same-count replacement. This was a real device failure; initial installation alone was not accepted.
+
+v10.1 skips identical producer/revision-qualified evidence replay before online clustering or
+writes. Genuine replacement evidence marks the grouping generation dirty within its transaction,
+including equal-count replacements. The generation bump automatically repairs affected catalogs.
+Two real Room regressions verify preserved IDs/assignments/summaries after replay and automatic
+regrouping of changed vectors without growth. Legacy unversioned proposal behavior remains covered.
+
+The same full affected integration command listed below passed again: **BUILD SUCCESSFUL2m37s;
+1,027 tests /0 failures /0 errors /0 skipped**: model29, data429, People56, search94, viewer292,
+app127. Scoped formatting passed. No additional lint/benchmark/whole-repository qualification.
+
+Actual device results:
+
+- Automatic `people.regroup.batch.v10.1=complete`, `.faces=6976`;6,010 comparable vectors.
+  Plan32,083ms while normal startup ran; this is debug diagnostic timing, not a benchmark.
+- Repaired publication retained all6,976 face IDs, vectors/provenance and explicit decisions;
+  14 stored constraints unchanged.9 weak proposals dismantled;459 unresolved observations.
+- Exact production laptop replay of the phone's pre-repair evidence agrees on **all6,010**
+  comparable cluster keys. No manual regroup broadcast or SQL catalog mutation was needed.
+- Cold process restart: **zero changed face IDs/vectors/assignments**,197 visible identities
+  before/after; no extra grouping pass.0 stale person photo counts,0 invalid visible covers,
+  0 orphan cluster summaries,0 cross-producer clusters. Person and cluster summary rows also remain
+  exactly unchanged from11:36:14 through11:40:03 IST, including the cold restart.
+- Original247-observation mixed sample matched current evidence exactly:11 supported identities
+  (largest25),162 unassigned. Original16-observation mixed sample: largest4, eight unassigned.
+  These differ from the earlier frozen pre-merge replay because the intermediate old ingestion
+  repeatedly changed observation IDs/inputs before repair; both results remain separately dated.
+  Supported cores are not independently verified identity labels.
+- Laptop `latest/catalog.snapshot.db` and `latest/replay-vectors.npz` refreshed to this installed
+  state. Frozen pre-merge inputs remain preserved. Private evidence is under
+  `validation/people-labelled-2026-11-22/device-v10/` and excluded from Git.
+
+Native `bulk_paused=true` was preserved throughout. Rebuilding stored groups is complete; it does
+not resume scanning new photos. Normal startup separately logged GPU query execution; this does
+not certify GPU indexing/recovery, cutouts, long background survival or face recognition accuracy.
+No new media was uploaded, no user media edited/deleted, no direct database repair used. Same-count
+visibility/revision changes without an accepted delivery and Undo across generations remain open.
+
 ## 22 November 2026 — automatic stored-vector People rebuild v10
 
 Source candidate: main `2f5e16d` plus the verified People/search/viewer integration in the commit

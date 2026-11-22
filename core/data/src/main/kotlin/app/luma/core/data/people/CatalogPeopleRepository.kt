@@ -613,7 +613,8 @@ class CatalogPeopleRepository(
             media != null &&
                 media.accessible == 1 &&
                 media.hidden == 0 &&
-                (analysis.revision == null || analysis.revision == media.revision)
+                (analysis.revision == null || analysis.revision == media.revision) &&
+                !isIdenticalReplay(analysis, dao.facesIn(media.id))
         }
         if (batch.isEmpty()) return
         val producer = batch.first().producer
@@ -656,6 +657,11 @@ class CatalogPeopleRepository(
                 )
                     continue
                 val existing = dao.facesIn(media.id)
+                // A changed delivery may replace the same number of rows. Count growth alone
+                // cannot invalidate the completed generation in that case.
+                if (existing.isNotEmpty()) {
+                    kv.putKv(KvEntity(PeopleRebuildPolicy.GENERATION, "dirty"))
+                }
                 existing.mapNotNullTo(touchedClusters) { it.clusterId }
                 analysis.clusterKeys.filterNotNullTo(touchedClusters)
                 val constraints =
@@ -755,6 +761,37 @@ class CatalogPeopleRepository(
             if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), now)
             reconcileDuplicatePeople(now)
         }
+    }
+
+    /**
+     * Runtime cluster keys are proposals, not evidence; an identical replay keeps catalog
+     * decisions.
+     */
+    private fun isIdenticalReplay(analysis: FaceAnalysis, existing: List<FaceEntity>): Boolean {
+        if (analysis.producer == null || analysis.revision == null) return false
+        val unmatched =
+            existing.filter { it.assignment != FaceAssignment.ManualTag.ordinal }.toMutableList()
+        if (unmatched.size != analysis.faces.size) return false
+        for (detection in analysis.faces) {
+            val index = unmatched.indexOfFirst { row ->
+                row.embeddingProducer == analysis.producer &&
+                    (row.embedding == null || row.embeddingRevision == analysis.revision) &&
+                    row.boxLeft == detection.box.left &&
+                    row.boxTop == detection.box.top &&
+                    row.boxRight == detection.box.right &&
+                    row.boxBottom == detection.box.bottom &&
+                    row.quality == detection.quality &&
+                    row.sizePx == detection.sizePx &&
+                    row.frontal == detection.frontal &&
+                    row.sharp == detection.sharp &&
+                    row.occluded == detection.occluded &&
+                    (row.embedding?.contentEquals(detection.embedding ?: byteArrayOf())
+                        ?: (detection.embedding == null))
+            }
+            if (index < 0) return false
+            unmatched.removeAt(index)
+        }
+        return true
     }
 
     private fun sameIdentity(previous: ByteArray?, current: ByteArray?): Boolean {
