@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.theme.LumaTheme
 import org.junit.Assert.assertEquals
@@ -69,6 +70,23 @@ class LumaBottomSheetScrollTest {
 
         rule.onNodeWithText("Row 11").assertIsNotDisplayed()
         rule.onNodeWithText("Row 11").performScrollTo().assertIsDisplayed()
+    }
+
+    /**
+     * Touch, not the semantics action: the sheet's no-op overscroll effect must forward the delta
+     * to `performScroll`. It used to return zero without scrolling, which made every sheet body
+     * dead to a finger while the programmatic path still worked.
+     */
+    @Test
+    fun aBodyScrollsUnderAFinger() {
+        show(rows = 12)
+        rule.onNodeWithText("Row 0").assertIsDisplayed()
+
+        rule.onNodeWithText("Row 0").performTouchInput { swipeUp() }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Row 0").assertIsNotDisplayed()
     }
 
     @Test

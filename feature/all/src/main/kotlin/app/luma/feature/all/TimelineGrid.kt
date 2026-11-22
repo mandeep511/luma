@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.LoadPriority
 import app.luma.core.imageloading.PrefetchHandle
@@ -43,6 +44,7 @@ import app.luma.designsystem.component.LumaIconButtonStyle
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
 import app.luma.designsystem.component.LumaTileSelection
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 
@@ -120,6 +122,16 @@ internal fun TimelineGrid(
     hiddenMediaId: State<Long?>? = null,
     /** Takes or drops the whole day under a header; null on picker tasks and previews. */
     onToggleDay: ((dayIndex: Int) -> Unit)? = null,
+    /**
+     * System chrome above an edge-to-edge viewport (status bar); 0 when the grid sits below a bar.
+     */
+    startInset: Dp = 0.dp,
+    /**
+     * False where the date rail already owns the trailing edge (the library, Locked and a held
+     * selection). The rail is the richer position indicator there; two vertical thumbs would be one
+     * owner too many. The photo picker has no rail and keeps the quiet thumb.
+     */
+    showScrollIndicator: Boolean = true,
 ) {
     actions.ghost = ghost
     val key = remember(layout) { timelineKey(layout) }
@@ -133,10 +145,20 @@ internal fun TimelineGrid(
                 if (layout.isHeader(index)) GridContentType.HEADER else GridContentType.MEDIA
             }
         }
+    val indicator =
+        if (showScrollIndicator)
+            Modifier.lumaScrollIndicator(
+                state = state,
+                // The grid runs edge-to-edge under the status bar and the floating dock; keep the
+                // thumb out of both.
+                insetStart = startInset + 12.dp,
+                insetEnd = contentPadding.calculateBottomPadding().coerceAtLeast(12.dp),
+            )
+        else Modifier
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = state,
-        modifier = modifier.testTag(ALL_GRID_TEST_TAG),
+        modifier = modifier.then(indicator).testTag(ALL_GRID_TEST_TAG),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(GUTTER),
         verticalArrangement = Arrangement.spacedBy(GUTTER),

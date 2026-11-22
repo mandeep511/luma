@@ -72,6 +72,7 @@ import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
 import app.luma.designsystem.component.LumaStatusLineDefaults
 import app.luma.designsystem.component.RootPaging
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -378,7 +379,14 @@ private fun FoldersGrid(
         LazyVerticalGrid(
             columns = GridCells.Fixed(spec.columns),
             state = lazy,
-            modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { gridWidth = it.width },
+            modifier =
+                Modifier.weight(1f)
+                    .fillMaxWidth()
+                    .lumaScrollIndicator(
+                        state = lazy,
+                        insetEnd = padding.calculateBottomPadding().coerceAtLeast(12.dp),
+                    )
+                    .onSizeChanged { gridWidth = it.width },
             contentPadding = padding,
             horizontalArrangement = Arrangement.spacedBy(spec.gutter),
             verticalArrangement = Arrangement.spacedBy(20.dp),

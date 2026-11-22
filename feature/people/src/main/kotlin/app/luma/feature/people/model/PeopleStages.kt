@@ -34,8 +34,12 @@ sealed interface PeopleStage {
     /** Nothing to report: no photos, no consent, or the runtime has not answered yet. */
     data object Nothing : PeopleStage
 
-    /** Stored face vectors are being regrouped without legacy automatic assignments. */
-    data object Regrouping : PeopleStage
+    /**
+     * Stored face vectors are being regrouped without legacy automatic assignments. [faces] is the
+     * catalog's real learned-face count, the vectors available to regroup; zero means the catalog
+     * has not reported one, and the copy then omits the number.
+     */
+    data class Regrouping(val faces: Int = 0) : PeopleStage
 
     /** Detection is still scanning photos. Counts are real, not estimates. */
     data class Scanning(
@@ -70,7 +74,7 @@ sealed interface PeopleStage {
  * another space waiting for a charger is not the People screen's business.
  */
 fun peopleStage(progress: FaceIndexProgress, faces: FaceLearning): PeopleStage {
-    if (faces.regrouping) return PeopleStage.Regrouping
+    if (faces.regrouping) return PeopleStage.Regrouping(faces.learned.coerceAtLeast(0))
     if (progress.total <= 0) return PeopleStage.Nothing
     // A paused pass outranks a wait: it is the reason nothing will move even if the charger
     // arrives. The runtime clears waitingFor when it pauses (see MlIndexing/IndexingStatus).

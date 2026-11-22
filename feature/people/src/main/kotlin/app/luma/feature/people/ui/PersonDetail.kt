@@ -60,6 +60,7 @@ import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTileSelection
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
@@ -458,14 +459,16 @@ private fun PhotoGrid(
             columns = GridCells.Fixed(spec.columns),
             state = grid,
             modifier =
-                Modifier.fillMaxSize().onSizeChanged { size ->
-                    val gutters =
-                        with(density) {
-                            (spec.outerInset * 2 + spec.gutter * (spec.columns - 1)).roundToPx()
-                        }
-                    val px = ((size.width - gutters) / spec.columns).coerceAtLeast(0)
-                    if (px != cellPx) cellPx = px
-                },
+                Modifier.fillMaxSize()
+                    .lumaScrollIndicator(state = grid, insetEnd = bottom + 96.dp)
+                    .onSizeChanged { size ->
+                        val gutters =
+                            with(density) {
+                                (spec.outerInset * 2 + spec.gutter * (spec.columns - 1)).roundToPx()
+                            }
+                        val px = ((size.width - gutters) / spec.columns).coerceAtLeast(0)
+                        if (px != cellPx) cellPx = px
+                    },
             contentPadding =
                 PaddingValues(
                     start = spec.outerInset,

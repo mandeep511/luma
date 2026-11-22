@@ -788,6 +788,21 @@ fun AllScreen(
                                     actions = actions,
                                     labels = labels,
                                     contentPadding = contentPadding,
+                                    // Only the plain library grid runs under the status bar; the
+                                    // picker, selection and Locked bars sit above this viewport.
+                                    startInset =
+                                        if (
+                                            picker != null ||
+                                                selection.active ||
+                                                surface == GridSurface.Locked
+                                        )
+                                            0.dp
+                                        else rootInsets.statusBar,
+                                    // The date rail is the library's position indicator. The
+                                    // picker, and a set too small for the rail, take the quiet
+                                    // thumb instead. One position owner per viewport.
+                                    showScrollIndicator =
+                                        picker != null || layout.itemCount < MIN_ITEMS_FOR_RAIL,
                                     modifier =
                                         gridModifier
                                             .then(

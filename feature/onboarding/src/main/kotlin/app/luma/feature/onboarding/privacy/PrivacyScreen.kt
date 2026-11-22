@@ -28,6 +28,7 @@ import androidx.navigation3.runtime.NavKey
 import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaIconWell
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -83,11 +84,13 @@ fun PrivacyScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     BackHandler(onBack = onBack)
     val colors = LumaTheme.colors
     val type = LumaTheme.typography
+    val scroll = rememberScrollState()
     Column(modifier.fillMaxSize()) {
         LumaTopAppBar(title = stringResource(R.string.onb_privacy_appbar), onBack = onBack)
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
+                .lumaScrollIndicator(scroll)
                 .padding(horizontal = LumaTheme.spacing.screenMargin)
         ) {
             Spacer(Modifier.height(8.dp))

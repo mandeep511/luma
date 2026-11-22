@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -49,6 +50,7 @@ import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.component.RootPaging
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
@@ -137,7 +139,13 @@ internal fun ExploreContent(
             }
         } else {
             LazyColumn(
-                Modifier.fillMaxSize().testTag(EXPLORE_LIST_TAG),
+                Modifier.fillMaxSize()
+                    .lumaScrollIndicator(
+                        state = list,
+                        insetStart = insets.statusBar + 12.dp,
+                        insetEnd = padding.calculateBottomPadding().coerceAtLeast(12.dp),
+                    )
+                    .testTag(EXPLORE_LIST_TAG),
                 state = list,
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -240,11 +248,17 @@ private fun SpaceCard(
                 }
             }
         }
+    val grouping = controller.peopleGrouping
     LumaSpaceCard(
         title = space.title,
         onClick = onClick,
         modifier = modifier,
-        caption = if (space.kind == ExploreSpaceKind.People) null else space.subtitle,
+        caption =
+            when {
+                space.kind != ExploreSpaceKind.People -> space.subtitle
+                grouping.regrouping -> peopleRegroupingCaption(grouping)
+                else -> null
+            },
         // "See all" implies a browse view; Places explains instead of pretending to open one.
         seeAllLabel =
             if (editing || space.kind == ExploreSpaceKind.Places) null
@@ -272,8 +286,10 @@ private fun PeoplePreview(
     val formatter = rememberCountFormat()
     val avatar = avatarSize()
     val sizePx = with(LocalDensity.current) { avatar.roundToPx() }
+    // A rebuild keeps the last groups visible; a quiet fade marks them as the earlier preview.
+    val previewAlpha = if (controller.peopleGrouping.regrouping) 0.68f else 1f
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp).graphicsLayer { alpha = previewAlpha },
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         for (id in space.previewPeople.take(3)) {
@@ -291,6 +307,22 @@ private fun PeoplePreview(
                 sizePx = sizePx,
             )
         }
+    }
+}
+
+/** One calm caption; the count is the real learned-face count, omitted when none is reported. */
+@Composable
+private fun peopleRegroupingCaption(grouping: ExplorePeopleGrouping): String {
+    val formatter = rememberCountFormat()
+    val faces = grouping.faces
+    return if (faces == null) {
+        stringResource(R.string.explore_people_regrouping_caption)
+    } else {
+        pluralStringResource(
+            R.plurals.explore_people_regrouping_faces,
+            faces,
+            formatter.format(faces),
+        )
     }
 }
 

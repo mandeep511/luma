@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
@@ -46,6 +47,7 @@ import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaImage
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
@@ -213,7 +215,16 @@ private fun ListPane(
     modifier: Modifier = Modifier,
 ) {
     val padding = remember(bottomInset) { PaddingValues(top = 8.dp, bottom = bottomInset) }
-    LazyColumn(modifier, contentPadding = padding, verticalArrangement = Arrangement.Top) {
+    val listState = rememberLazyListState()
+    LazyColumn(
+        modifier.lumaScrollIndicator(
+            state = listState,
+            insetEnd = padding.calculateBottomPadding().coerceAtLeast(12.dp),
+        ),
+        state = listState,
+        contentPadding = padding,
+        verticalArrangement = Arrangement.Top,
+    ) {
         if (!state.loaded) return@LazyColumn
         if (tab == 0) {
             if (state.visibleCount == 0) {

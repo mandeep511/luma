@@ -378,5 +378,5 @@ private fun stepMonth(layout: TimelineLayout, grid: LazyGridState, direction: In
     )
 }
 
-private const val MIN_ITEMS_FOR_RAIL = 60
+internal const val MIN_ITEMS_FOR_RAIL = 60
 private const val DEEP_JUMP_ITEMS = 120

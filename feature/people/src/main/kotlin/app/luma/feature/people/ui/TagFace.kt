@@ -55,6 +55,7 @@ import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTextField
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -156,9 +157,11 @@ internal fun TagFaceContent(
             )
             return@Column
         }
+        val scroll = rememberScrollState()
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
+                .lumaScrollIndicator(scroll)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = 16.dp)
         ) {

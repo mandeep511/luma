@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaStatusRow
 import app.luma.designsystem.component.LumaStatusTone
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -245,8 +247,13 @@ public fun SourcesScreen(
             )
             // Single column capped at 720dp (adaptive-layouts section 7).
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                val listState = rememberLazyListState()
                 LazyColumn(
-                    Modifier.widthIn(max = 720.dp).fillMaxSize().navigationBarsPadding(),
+                    Modifier.widthIn(max = 720.dp)
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .lumaScrollIndicator(listState),
+                    state = listState,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     item(key = "storage", contentType = 0) { StorageRow(vm.storage) }

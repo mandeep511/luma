@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.theme.LumaTheme
@@ -72,7 +74,12 @@ private fun PackList(c: CapsuleController, nav: WardrobeNavigator) {
     val images = LocalWardrobeImages.current
     val margin = LumaTheme.spacing.screenMargin
     val outfits = c.outfits.orEmpty()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    val list = rememberLazyListState()
+    LazyColumn(
+        Modifier.fillMaxSize().lumaScrollIndicator(list),
+        state = list,
+        contentPadding = PaddingValues(bottom = 24.dp),
+    ) {
         item(key = "outfits", contentType = "outfits") {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp),

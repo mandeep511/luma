@@ -177,6 +177,13 @@ class PeopleStagesTest {
     }
 
     @Test
+    fun regroupingOutranksTheOtherStagesAndCarriesTheLearnedCount() {
+        // Detection is still incomplete, yet a rebuild is the surface's real state.
+        val stage = peopleStage(scanning, FaceLearning(8_957, 5_703, regrouping = true))
+        assertEquals(PeopleStage.Regrouping(5_703), stage)
+    }
+
+    @Test
     fun aFaceWithoutAVectorDoesNotHoldTheScreenInLearningForever() {
         // A face skipped by a quality gate has no vector, but the runtime has no work left. The
         // status reports work, so it must not claim there is some.

@@ -54,6 +54,7 @@ import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaWardrobeItemCard
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
@@ -217,9 +218,10 @@ private fun ItemGrid(
     val spec = LumaTheme.layout.wardrobeGrid
     val images = LocalWardrobeImages.current
     val selection = c.selection
+    val grid = rememberLazyGridState()
     LazyVerticalGrid(
         columns = GridCells.Fixed(spec.columns),
-        state = rememberLazyGridState(),
+        state = grid,
         contentPadding =
             PaddingValues(
                 start = spec.outerInset,
@@ -229,7 +231,7 @@ private fun ItemGrid(
             ),
         horizontalArrangement = Arrangement.spacedBy(spec.gutter),
         verticalArrangement = Arrangement.spacedBy(spec.gutter),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().lumaScrollIndicator(grid),
     ) {
         items(items, key = { it.id.value }, contentType = { "item" }) { item ->
             val selected = selection != null && item.id in selection
@@ -279,8 +281,10 @@ private fun OutfitGrid(
 ) {
     val spec = LumaTheme.layout.coverGrid
     val selection = c.outfitSelection
+    val grid = rememberLazyGridState()
     LazyVerticalGrid(
         columns = GridCells.Fixed(spec.columns),
+        state = grid,
         contentPadding =
             PaddingValues(
                 start = spec.outerInset,
@@ -290,7 +294,7 @@ private fun OutfitGrid(
             ),
         horizontalArrangement = Arrangement.spacedBy(spec.gutter),
         verticalArrangement = Arrangement.spacedBy(spec.gutter),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().lumaScrollIndicator(grid),
     ) {
         items(outfits, key = { it.id.value }, contentType = { "outfit" }) { o ->
             val selected = selection != null && o.id in selection

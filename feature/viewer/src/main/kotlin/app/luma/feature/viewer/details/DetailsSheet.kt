@@ -82,6 +82,7 @@ import app.luma.core.model.MediaItem
 import app.luma.core.model.WatermarkService
 import app.luma.designsystem.component.LumaSkeletonLine
 import app.luma.designsystem.component.LumaSwitch
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
@@ -303,6 +304,7 @@ internal fun DetailsSheet(
                 // Inside the sheet's draw node: the paper covers the inset, the viewport ends above
                 // it.
                 .padding(bottom = bottomInset)
+                .lumaScrollIndicator(listState)
                 .semantics { customActions = a11yActions }
                 .testTag("details-list"),
         contentPadding = PaddingValues(top = if (pane) 16.dp else 0.dp, bottom = contentBottom),

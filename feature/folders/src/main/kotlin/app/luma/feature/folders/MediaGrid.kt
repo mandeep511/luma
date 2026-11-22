@@ -34,6 +34,7 @@ import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
 import app.luma.designsystem.component.LumaTileSelection
 import app.luma.designsystem.component.LumaTileState
+import app.luma.designsystem.component.lumaScrollIndicator
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Test tag for Macrobenchmark and UI tests (the folder detail grid). */
@@ -111,7 +112,13 @@ internal fun MediaGrid(
     LazyVerticalGrid(
         columns = GridCells.Fixed(geometry.columns),
         state = state,
-        modifier = modifier.testTag(FOLDER_GRID_TEST_TAG),
+        modifier =
+            modifier
+                .lumaScrollIndicator(
+                    state = state,
+                    insetEnd = contentPadding.calculateBottomPadding().coerceAtLeast(12.dp),
+                )
+                .testTag(FOLDER_GRID_TEST_TAG),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(geometry.gutter),
         verticalArrangement = Arrangement.spacedBy(geometry.gutter),

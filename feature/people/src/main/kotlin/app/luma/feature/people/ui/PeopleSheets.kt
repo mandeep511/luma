@@ -1,9 +1,12 @@
 package app.luma.feature.people.ui
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,11 +14,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,11 +30,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
@@ -185,30 +196,92 @@ internal fun PersonPickerSheet(
         var chosen by rememberSaveable(visible) { mutableLongStateOf(suggestedId ?: NONE) }
         var creating by rememberSaveable(visible) { mutableStateOf(false) }
         var newName by rememberSaveable(visible) { mutableStateOf("") }
-        Row(
-            Modifier.fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            for (p in candidates) {
-                PersonAvatar(
-                    p,
-                    images,
-                    selected = !creating && chosen == p.key,
-                    onClick = {
-                        creating = false
-                        chosen = p.key
-                    },
-                )
+        val row = rememberLazyListState()
+        // Open on the face this decision is about instead of an arbitrary first avatar. The row
+        // itself is the only horizontal scroller in the sheet, so a sideways drag never competes
+        // with the sheet's vertical dismiss gesture.
+        LaunchedEffect(visible, candidates) {
+            if (!visible || creating) return@LaunchedEffect
+            val at = candidates.indexOfFirst { it.key == chosen }
+            if (at > 0) row.scrollToItem(at)
+        }
+        val canBack by remember { derivedStateOf { row.canScrollBackward } }
+        val canForward by remember { derivedStateOf { row.canScrollForward } }
+        val backAlpha by
+            animateFloatAsState(
+                if (canBack) 1f else 0f,
+                tween(PICKER_EDGE_FADE_MS),
+                label = "pickerBack",
+            )
+        val forwardAlpha by
+            animateFloatAsState(
+                if (canForward) 1f else 0f,
+                tween(PICKER_EDGE_FADE_MS),
+                label = "pickerForward",
+            )
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val edge = LumaTheme.colors.surfaceOverlay
+        Box(
+            Modifier.fillMaxWidth().drawWithContent {
+                drawContent()
+                // The row runs under the sheet edge; a local fade says "there is more" without
+                // adding an arrow, a track or a second control.
+                val fade = PICKER_EDGE_FADE.toPx()
+                if (backAlpha > 0f) {
+                    drawRect(
+                        brush =
+                            Brush.horizontalGradient(
+                                colors =
+                                    if (rtl) listOf(edge.copy(alpha = 0f), edge)
+                                    else listOf(edge, edge.copy(alpha = 0f)),
+                                startX = if (rtl) size.width - fade else 0f,
+                                endX = if (rtl) size.width else fade,
+                            ),
+                        alpha = backAlpha,
+                    )
+                }
+                if (forwardAlpha > 0f) {
+                    drawRect(
+                        brush =
+                            Brush.horizontalGradient(
+                                colors =
+                                    if (rtl) listOf(edge, edge.copy(alpha = 0f))
+                                    else listOf(edge.copy(alpha = 0f), edge),
+                                startX = if (rtl) 0f else size.width - fade,
+                                endX = if (rtl) fade else size.width,
+                            ),
+                        alpha = forwardAlpha,
+                    )
+                }
             }
-            if (onCreate != null) {
-                CreatePersonAvatar(
-                    onClick = {
-                        creating = true
-                        chosen = NONE
+        ) {
+            LazyRow(
+                state = row,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag(PICKER_ROW_TAG),
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(candidates, key = { it.key }) { p ->
+                    PersonAvatar(
+                        p,
+                        images,
+                        selected = !creating && chosen == p.key,
+                        onClick = {
+                            creating = false
+                            chosen = p.key
+                        },
+                    )
+                }
+                if (onCreate != null) {
+                    item(key = "create") {
+                        CreatePersonAvatar(
+                            onClick = {
+                                creating = true
+                                chosen = NONE
+                            }
+                        )
                     }
-                )
+                }
             }
         }
         Column(
@@ -367,3 +440,12 @@ internal fun ReviewAnswersSheet(
 
 private const val NONE = Long.MIN_VALUE
 private const val MERGE_ROW = 0
+
+/** Edge fade width for the person row: enough to read as "more", narrow enough to keep faces. */
+private val PICKER_EDGE_FADE = 28.dp
+
+/** Matches the app's small state-change tempo; never a decorative entrance. */
+private const val PICKER_EDGE_FADE_MS = 160
+
+/** Test handle for the one horizontal scroller in the picker. */
+internal const val PICKER_ROW_TAG = "person-picker-row"

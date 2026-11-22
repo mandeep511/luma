@@ -34,6 +34,7 @@ import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -221,7 +222,7 @@ private fun MemoryList(
 ) {
     val list = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize().testTag(MEMORIES_LIST_TAG),
+        Modifier.fillMaxSize().lumaScrollIndicator(list).testTag(MEMORIES_LIST_TAG),
         state = list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),

@@ -59,6 +59,7 @@ import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTileSelection
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaHapticEvent
@@ -259,7 +260,13 @@ public fun RecentlyDeletedScreen(
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(geometry.columns),
                             state = grid,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier =
+                                Modifier.fillMaxSize()
+                                    .lumaScrollIndicator(
+                                        state = grid,
+                                        insetEnd =
+                                            padding.calculateBottomPadding().coerceAtLeast(12.dp),
+                                    ),
                             contentPadding = padding,
                             horizontalArrangement = Arrangement.spacedBy(geometry.gutter),
                             verticalArrangement = Arrangement.spacedBy(geometry.gutter),

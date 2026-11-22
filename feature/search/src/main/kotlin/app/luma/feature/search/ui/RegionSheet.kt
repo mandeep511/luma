@@ -51,6 +51,7 @@ import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaImage
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaSprings
@@ -171,7 +172,10 @@ private fun RegionEditor(
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(scroll).lumaScrollIndicator(scroll)
+        ) {
             LumaText(
                 stringResource(R.string.search_region_body),
                 style = LumaTheme.typography.body,

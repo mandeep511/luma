@@ -252,6 +252,11 @@
     <string name="explore_places_search">Search by place name</string>
     <string name="explore_places_none">Gallery doesn\'t have place names for your photos yet.</string>
     <string name="explore_person_unnamed">Add name</string>
+    <string name="explore_people_regrouping_caption">Rebuilding people · showing earlier groups</string>
+    <plurals name="explore_people_regrouping_faces">
+        <item quantity="one">Rebuilding people · %1$s learned face</item>
+        <item quantity="other">Rebuilding people · %1$s learned faces</item>
+    </plurals>
     <string name="explore_empty_title">Nothing pinned yet</string>
     <string name="explore_empty_body">Add the spaces you use most: people, documents, collections and more.</string>
 

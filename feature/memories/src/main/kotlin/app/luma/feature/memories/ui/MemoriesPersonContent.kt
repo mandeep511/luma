@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.theme.LumaTheme
@@ -84,8 +86,10 @@ internal fun MemoriesPersonContent(
                             .groupBy { LocalDate.ofEpochDay(it.day.toLong()).year }
                             .toSortedMap(compareByDescending { it })
                     }
+                val list = rememberLazyListState()
                 LazyColumn(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().lumaScrollIndicator(list),
+                    state = list,
                     contentPadding =
                         PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),

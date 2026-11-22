@@ -40,6 +40,7 @@ import app.luma.designsystem.component.LumaSegmentedControl
 import app.luma.designsystem.component.LumaSkeletonTile
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
@@ -165,7 +166,13 @@ private fun Body(c: SavedOutfitController, nav: WardrobeNavigator) {
             Modifier.generating(running, gen.progress, glint, LumaTheme.colors.accent),
         )
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    val scroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxWidth()
+            .verticalScroll(scroll)
+            .lumaScrollIndicator(scroll)
+            .padding(bottom = 24.dp)
+    ) {
         if (c.generationEnabled) {
             LumaSegmentedControl(
                 labels = Tabs,

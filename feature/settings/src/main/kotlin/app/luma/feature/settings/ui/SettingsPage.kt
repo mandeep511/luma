@@ -43,6 +43,7 @@ import app.luma.core.preferences.SettingsRegistry
 import app.luma.core.preferences.SettingsSection
 import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaScaffold
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
@@ -126,11 +127,13 @@ fun SettingsChildPage(c: SettingsController, dest: SettingsDestination, onLeave:
     val title =
         remember(dest) { CustomRows.pageTitle(page, dest.arg, c) }.collectAsState(page.title)
     LumaScaffold(
-        topBar = { SettingsAppBar(title = { title.value }, listState = listState, onBack = onLeave) },
+        topBar = {
+            SettingsAppBar(title = { title.value }, listState = listState, onBack = onLeave)
+        }
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().lumaScrollIndicator(listState),
             contentPadding = PaddingValues(bottom = 96.dp),
         ) {
             items(items.size, key = { items[it].key }, contentType = { items[it].contentType }) { i

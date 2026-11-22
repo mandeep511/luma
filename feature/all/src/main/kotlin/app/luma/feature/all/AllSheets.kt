@@ -1,5 +1,6 @@
 package app.luma.feature.all
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -18,7 +20,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import android.text.format.Formatter
 import app.luma.core.data.api.ShareFacts
 import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineDay
@@ -29,6 +30,7 @@ import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSegmentedControl
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaTheme
 import java.text.NumberFormat
@@ -173,11 +175,12 @@ internal fun ShareReceiptSheet(
     LumaBottomSheet(
         visible = visible,
         onDismissRequest = onDismiss,
-        title = pluralStringResource(
-            R.plurals.all_share_receipt_title,
-            count,
-            numbers.format(count),
-        ),
+        title =
+            pluralStringResource(
+                R.plurals.all_share_receipt_title,
+                count,
+                numbers.format(count),
+            ),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -254,7 +257,10 @@ internal fun DatePickerSheet(
         visible = visible,
         onDismissRequest = onDismiss,
         title = stringResource(R.string.all_choose_date),
+        // The month list is this sheet's one scroller; the title stays fixed above it.
+        scrollableBody = false,
     ) {
+        val listState = rememberLazyListState()
         val months =
             remember(layout) {
                 List(layout.monthCount) { m ->
@@ -267,7 +273,10 @@ internal fun DatePickerSheet(
                 }
             }
         val numbers = remember { NumberFormat.getIntegerInstance() }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 480.dp).lumaScrollIndicator(listState),
+            state = listState,
+        ) {
             items(months, key = { it.firstDayIndex }, contentType = { 0 }) { month ->
                 LumaListRow(
                     title = labels.monthYear(month.monthKey),

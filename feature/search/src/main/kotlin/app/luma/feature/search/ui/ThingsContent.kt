@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import app.luma.designsystem.component.LumaImage
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaTheme
@@ -39,8 +41,9 @@ import java.text.NumberFormat
 internal const val THINGS_GRID_TAG = "things-labels"
 
 /**
- * The Things space: one card per detected label, most common first, each showing the best photo with
- * that label and how many photos have it. Tapping a label opens its photos (a real object search).
+ * The Things space: one card per detected label, most common first, each showing the best photo
+ * with that label and how many photos have it. Tapping a label opens its photos (a real object
+ * search).
  */
 @Composable
 internal fun ThingsContent(
@@ -66,9 +69,14 @@ internal fun ThingsContent(
             )
         } else {
             val things = controller.things
+            val grid = rememberLazyGridState()
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize().testTag(THINGS_GRID_TAG),
+                state = grid,
+                modifier =
+                    Modifier.fillMaxSize()
+                        .lumaScrollIndicator(state = grid, insetEnd = 24.dp)
+                        .testTag(THINGS_GRID_TAG),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),

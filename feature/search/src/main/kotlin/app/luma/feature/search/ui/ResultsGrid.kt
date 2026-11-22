@@ -58,6 +58,7 @@ import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
 import app.luma.designsystem.component.LumaTileState
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
@@ -159,12 +160,18 @@ internal fun ResultsGrid(
         columns = GridCells.Fixed(grid.columns),
         state = state,
         modifier =
-            modifier.testTag(RESULTS_GRID_TAG).pointerInput(controller) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    controller.markTouched()
-                }
-            },
+            modifier
+                .lumaScrollIndicator(
+                    state = state,
+                    insetEnd = contentPadding.calculateBottomPadding().coerceAtLeast(12.dp),
+                )
+                .testTag(RESULTS_GRID_TAG)
+                .pointerInput(controller) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        controller.markTouched()
+                    }
+                },
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(grid.gutter),
         verticalArrangement = Arrangement.spacedBy(grid.gutter),

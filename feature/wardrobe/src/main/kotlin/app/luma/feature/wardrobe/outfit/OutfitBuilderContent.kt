@@ -46,6 +46,7 @@ import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTextField
 import app.luma.designsystem.component.LumaWardrobeItemCard
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -141,7 +142,13 @@ fun OutfitBuilderContent(
 private fun Body(c: BuilderController, nav: WardrobeNavigator, onReference: () -> Unit) {
     val margin = LumaTheme.spacing.screenMargin
     val gen = c.generation
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    val scroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxWidth()
+            .verticalScroll(scroll)
+            .lumaScrollIndicator(scroll)
+            .padding(bottom = 16.dp)
+    ) {
         Row(
             Modifier.padding(start = margin, end = margin - 8.dp),
             verticalAlignment = Alignment.CenterVertically,

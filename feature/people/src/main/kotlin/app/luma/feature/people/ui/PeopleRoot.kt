@@ -62,6 +62,7 @@ import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
 import app.luma.designsystem.component.LumaStatusLineDefaults
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaHapticEvent
@@ -69,12 +70,15 @@ import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.people.R
 import app.luma.feature.people.data.FaceImageLoader
 import app.luma.feature.people.data.FaceIndexProgress
+import app.luma.feature.people.model.PeopleGroupingMode
+import app.luma.feature.people.model.PeopleGroupingState
 import app.luma.feature.people.model.PeopleList
 import app.luma.feature.people.model.PeopleStage
 import app.luma.feature.people.model.PeopleWait
 import app.luma.feature.people.model.PersonCard
 import app.luma.feature.people.model.fraction
 import app.luma.feature.people.model.inProgress
+import app.luma.feature.people.model.peopleGroupingState
 import app.luma.feature.people.model.stablePeopleOrder
 import app.luma.feature.people.model.wait
 import java.text.NumberFormat
@@ -158,6 +162,12 @@ internal fun PeopleRootContent(
     }
 
     val clustering by remember(progress) { derivedStateOf { !progress.value.complete } }
+    // Structural equality means the root only reacts when regrouping starts or stops, never to a
+    // progress-stage tick that the leaf status line already handles.
+    val grouping by
+        remember(list.loaded, stages) {
+            derivedStateOf { peopleGroupingState(list.loaded, stages.value) }
+        }
     val source = if (showHidden) list.hidden else list.people
     val filtered: ImmutableList<PersonCard> =
         remember(source, query, searching) {
@@ -273,7 +283,9 @@ internal fun PeopleRootContent(
                             shown = shown,
                             showReview = !showHidden && !searching && reviewCount > 0,
                             reviewCount = reviewCount,
-                            showStatus = !showHidden && !searching,
+                            // A rebuild over an existing grid is an inline lead; an empty grid
+                            // gets the full panel below instead, so the two never repeat.
+                            showStatus = !showHidden && !searching && shown.isNotEmpty(),
                             progress = progress,
                             stages = stages,
                             images = images,
@@ -327,6 +339,8 @@ internal fun PeopleRootContent(
                                                 stringResource(R.string.people_hidden_empty_body),
                                             icon = LumaIcons.People,
                                         )
+                                    grouping.mode != PeopleGroupingMode.None ->
+                                        RegroupingPanel(grouping)
                                     clustering ->
                                         LumaStatePanel(
                                             kind = LumaStateKind.Partial,
@@ -367,18 +381,13 @@ internal fun PeopleRootContent(
                                 }
                             },
                         )
-                    } else if (stages.value is PeopleStage.Regrouping) {
+                    } else if (grouping.mode == PeopleGroupingMode.FullPage) {
                         // The first list has not arrived while the stored vectors are being
                         // regrouped: say so instead of drawing a blank surface.
-                        LumaStatePanel(
-                            kind = LumaStateKind.Partial,
-                            title = stringResource(R.string.people_stage_regrouping),
-                            body = stringResource(R.string.people_stage_regrouping_body),
-                            material = CoverFrames,
-                            placement = LumaStatePlacement.LowerStart,
-                            modifier =
-                                Modifier.fillMaxSize()
-                                    .padding(WindowInsets.navigationBars.asPaddingValues()),
+                        RegroupingPanel(
+                            grouping,
+                            Modifier.fillMaxSize()
+                                .padding(WindowInsets.navigationBars.asPaddingValues()),
                         )
                     }
                 else ->
@@ -569,13 +578,15 @@ private fun PeopleGrid(
             columns = GridCells.Fixed(spec.columns),
             state = grid,
             modifier =
-                Modifier.fillMaxSize().onSizeChanged { size ->
-                    val inner =
-                        size.width -
-                            with(density) { (spec.outerInset * 2 + spec.gutter).roundToPx() }
-                    val px = (inner / spec.columns).coerceAtLeast(0)
-                    if (px != coverPx) coverPx = px
-                },
+                Modifier.fillMaxSize()
+                    .lumaScrollIndicator(state = grid, insetEnd = bottom + 96.dp)
+                    .onSizeChanged { size ->
+                        val inner =
+                            size.width -
+                                with(density) { (spec.outerInset * 2 + spec.gutter).roundToPx() }
+                        val px = (inner / spec.columns).coerceAtLeast(0)
+                        if (px != coverPx) coverPx = px
+                    },
             contentPadding =
                 PaddingValues(
                     start = spec.outerInset,
@@ -646,6 +657,38 @@ private fun PeopleGrid(
 }
 
 /**
+ * The rebuild copy for both surfaces: one line of what is happening, one honest supporting line.
+ * The count is the catalog's real learned-face count and is omitted when it is not positive.
+ */
+@Composable
+private fun regroupingBody(grouping: PeopleGroupingState): String {
+    val format = remember { NumberFormat.getIntegerInstance() }
+    val faces = grouping.faces
+    return if (faces == null) {
+        stringResource(R.string.people_stage_regrouping_body)
+    } else {
+        pluralStringResource(
+            R.plurals.people_stage_regrouping_faces,
+            faces,
+            format.format(faces),
+        )
+    }
+}
+
+/** Full-page rebuild state: no list has arrived, so the message is the page. */
+@Composable
+private fun RegroupingPanel(grouping: PeopleGroupingState, modifier: Modifier = Modifier) {
+    LumaStatePanel(
+        kind = LumaStateKind.Partial,
+        title = stringResource(R.string.people_stage_regrouping),
+        body = regroupingBody(grouping),
+        material = CoverFrames,
+        placement = LumaStatePlacement.LowerStart,
+        modifier = modifier,
+    )
+}
+
+/**
  * `people_clustering`: the honest two-stage status. Detection (photos scanned) and learning
  * (identity vectors) are different stages, so they get different numbers and only the active one
  * gets the determinate ring. While detection runs, the second line states both real counts; while
@@ -672,13 +715,37 @@ internal fun PeopleStatusLine(
     val stage = stages.value
     if (stage == PeopleStage.Nothing) return
 
+    if (stage is PeopleStage.Regrouping) {
+        // A rebuild keeps the stale grid useful, so this is a lead above it, not a blank page.
+        // No fraction exists: the ring is indeterminate and only the real face count is shown.
+        val grouping =
+            PeopleGroupingState(
+                PeopleGroupingMode.AboveGrid,
+                stage.faces.takeIf { it > 0 },
+            )
+        val title =
+            remember(stage, resources) {
+                AnnotatedString(resources.getString(R.string.people_stage_regrouping))
+            }
+        val lead = remember { LumaStatusLead.Indeterminate(LumaProgressTone.Acquiring) }
+        Column(modifier.fillMaxWidth()) {
+            LumaStatusLine(text = title, lead = lead, modifier = Modifier.fillMaxWidth())
+            LumaText(
+                AnnotatedString(regroupingBody(grouping)),
+                style = LumaTheme.typography.bodyNumeric,
+                color = LumaTheme.colors.contentSecondary,
+                modifier = Modifier.padding(start = 28.dp, end = 16.dp, bottom = 4.dp),
+            )
+        }
+        return
+    }
+
     if (!stage.inProgress()) {
         val text =
             remember(stage, resources) {
                 AnnotatedString(
                     resources.getString(
                         when (stage) {
-                            PeopleStage.Regrouping -> R.string.people_stage_regrouping
                             is PeopleStage.ModelMissing -> R.string.people_stage_model_missing
                             else -> R.string.people_stage_up_to_date
                         }
@@ -688,7 +755,6 @@ internal fun PeopleStatusLine(
         val lead =
             remember(stage) {
                 if (stage is PeopleStage.ModelMissing) LumaStatusLead.ErrorGlyph(LumaIcons.Alert)
-                else if (stage == PeopleStage.Regrouping) LumaStatusLead.Glyph(LumaIcons.People)
                 else LumaStatusLead.Glyph(LumaIcons.Check)
             }
         LumaStatusLine(text = text, lead = lead, modifier = modifier.fillMaxWidth())

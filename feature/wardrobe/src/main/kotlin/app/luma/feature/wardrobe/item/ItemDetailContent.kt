@@ -51,6 +51,7 @@ import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTextField
 import app.luma.designsystem.component.LumaWardrobeItemCard
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
@@ -142,7 +143,13 @@ private fun Detail(
 ) {
     val margin = LumaTheme.spacing.screenMargin
     val images = LocalWardrobeImages.current
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    val scroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxWidth()
+            .verticalScroll(scroll)
+            .lumaScrollIndicator(scroll)
+            .padding(bottom = 24.dp)
+    ) {
         LumaSegmentedControl(
             segments = Representations,
             selectedIndex = c.representation.ordinal,

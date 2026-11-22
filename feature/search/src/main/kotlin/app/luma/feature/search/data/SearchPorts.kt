@@ -3,10 +3,12 @@ package app.luma.feature.search.data
 import androidx.compose.runtime.Immutable
 import app.luma.core.data.MediaRepository
 import app.luma.core.data.api.PeopleRepository
+import app.luma.core.model.FaceLearning
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** What Search and Explore show for a person: chip labels, Explore's People preview. */
@@ -28,6 +30,12 @@ interface SearchPeopleDirectory {
     fun observePeople(): Flow<List<PersonLabel>>
 
     /**
+     * The catalog's real face counts and the rebuild signal. The default keeps pre-binding fakes
+     * working; the real adapter below forwards it so Explore can say when groups are being rebuilt.
+     */
+    fun observeFaceLearning(): Flow<FaceLearning> = flowOf(FaceLearning(0, 0))
+
+    /**
      * People visible in these photos. Absent ids are omitted. An empty map means "no presence
      * data", never "nobody"; the strip is simply not shown.
      */
@@ -43,6 +51,8 @@ class PeopleRepositoryDirectory(private val people: PeopleRepository) : SearchPe
                 list.map { PersonLabel(it.id, it.name, it.photoCount, it.coverMediaId) }
             }
             .distinctUntilChanged()
+
+    override fun observeFaceLearning(): Flow<FaceLearning> = people.observeFaceLearning()
 
     override suspend fun peopleIn(mediaIds: List<MediaId>): Map<MediaId, List<PersonId>> =
         people.peopleIn(mediaIds)

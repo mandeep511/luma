@@ -48,6 +48,10 @@ object LumaDurations {
     const val DATE_PILL_IN = 120
     const val DATE_PILL_OUT = 220
     const val DATE_RAIL_IDLE_HIDE = 1500
+    /** Quiet scroll thumb: appear, then linger after the scroll stops, then leave. */
+    const val SCROLLBAR_FADE_IN = 120
+    const val SCROLLBAR_LINGER = 600
+    const val SCROLLBAR_FADE_OUT = 240
     const val SNACKBAR_IN = 200
     const val SNACKBAR_OUT = 160
     /** Undo window. Multiply by the platform's recommended a11y timeout where available. */

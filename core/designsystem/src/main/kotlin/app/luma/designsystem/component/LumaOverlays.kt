@@ -105,6 +105,11 @@ import kotlinx.coroutines.sync.withLock
  * bound, then on the sheet, so an inner list never fights the dismiss gesture. Nested overscroll is
  * off: the sheet's own drag is the only overscroll physics here.
  *
+ * The body carries the quiet vertical scroll indicator automatically
+ * ([Modifier.lumaScrollIndicator]). A short sheet shows nothing; a tall one shows the thumb only
+ * while it moves. A caller that owns an inner scroller sets [scrollableBody] false and applies the
+ * indicator to that scroller instead, so one viewport never draws two.
+ *
  * Place it last inside a full-screen Box.
  *
  * @param scrollableBody false only for a sheet that already owns a single inner scroll (and
@@ -296,9 +301,14 @@ fun LumaBottomSheet(
                                 .then(
                                     if (scrollableBody)
                                         Modifier.verticalScroll(
-                                            bodyScroll,
-                                            overscrollEffect = null,
-                                        )
+                                                bodyScroll,
+                                                overscrollEffect = null,
+                                            )
+                                            // The sheet owns this scroll, so the thumb comes with
+                                            // it. A caller that passes its own inner scroller sets
+                                            // scrollableBody = false and opts that scroller in, so
+                                            // one viewport never draws two thumbs.
+                                            .lumaScrollIndicator(bodyScroll)
                                     else Modifier
                                 )
                                 .padding(horizontal = 4.dp)
@@ -328,7 +338,7 @@ private object NoOverscrollEffect : OverscrollEffect {
         delta: Offset,
         source: NestedScrollSource,
         performScroll: (Offset) -> Offset,
-    ): Offset = Offset.Zero
+    ): Offset = performScroll(delta)
 
     override suspend fun applyToFling(
         velocity: Velocity,

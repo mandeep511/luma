@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaIconWell
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaTextField
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -166,7 +168,11 @@ internal fun ExcludedFoldersSheet(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
             )
         } else {
-            LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            val listState = rememberLazyListState()
+            LazyColumn(
+                Modifier.fillMaxWidth().navigationBarsPadding().lumaScrollIndicator(listState),
+                state = listState,
+            ) {
                 items(folders, key = { it.idValue }, contentType = { 0 }) { f ->
                     ExcludedRow(f, onShowAgain)
                     LumaDivider(inset = 24.dp)

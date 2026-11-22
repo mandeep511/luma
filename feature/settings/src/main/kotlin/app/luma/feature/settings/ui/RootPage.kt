@@ -7,15 +7,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,6 +45,7 @@ import app.luma.designsystem.component.LumaFilterChip
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaSearchField
 import app.luma.designsystem.component.LumaSwitch
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
@@ -98,8 +103,12 @@ fun RootPage(c: SettingsController, onLeave: () -> Unit) {
     val search = c.search
     val results by search.results.collectAsState()
     val searching = search.query.isNotBlank()
+    val listState = rememberLazyListState()
+    // This page is edge-to-edge; the title item pads itself, the viewport does not.
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().lumaScrollIndicator(listState, insetStart = statusTop + 12.dp),
+        state = listState,
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
         item(key = "title", contentType = "title") {

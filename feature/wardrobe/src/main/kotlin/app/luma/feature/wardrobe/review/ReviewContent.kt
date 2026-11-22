@@ -43,6 +43,7 @@ import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTextField
 import app.luma.designsystem.component.LumaWardrobeItemCard
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -108,7 +109,13 @@ fun ReviewContent(c: ReviewController, nav: WardrobeNavigator, modifier: Modifie
 private fun Candidate(obs: GarmentObservation, c: ReviewController, nav: WardrobeNavigator) {
     val images = LocalWardrobeImages.current
     val margin = LumaTheme.spacing.screenMargin
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    val scroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxWidth()
+            .verticalScroll(scroll)
+            .lumaScrollIndicator(scroll)
+            .padding(bottom = 16.dp)
+    ) {
         LumaImage(
             images.cutout(obs.cutout, null),
             Modifier.fillMaxWidth().aspectRatio(1.05f).padding(horizontal = margin),

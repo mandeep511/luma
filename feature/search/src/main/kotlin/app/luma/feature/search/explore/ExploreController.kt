@@ -175,6 +175,10 @@ class ExploreController(
     var peopleById: Map<PersonId, PersonLabel> by mutableStateOf(emptyMap())
         private set
 
+    /** Real regrouping state; the card keeps showing the last groups instead of blanking. */
+    var peopleGrouping: ExplorePeopleGrouping by mutableStateOf(ExplorePeopleGrouping())
+        private set
+
     private var started = false
 
     fun start() {
@@ -194,6 +198,9 @@ class ExploreController(
                 peopleById = list.associateBy { it.id }
                 resolve(list.mapNotNull { it.coverMediaId })
             }
+        }
+        scope.launch {
+            people.observeFaceLearning().collect { peopleGrouping = explorePeopleGrouping(it) }
         }
     }
 

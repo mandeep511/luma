@@ -34,6 +34,7 @@ import app.luma.designsystem.component.LumaIndexingCard
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaScopeChip
 import app.luma.designsystem.component.LumaSwitchRow
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -92,10 +93,12 @@ internal fun FiltersSheet(controller: SearchController) {
         Column(
             Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)
         ) {
+            val sheetScroll = rememberScrollState()
             Column(
                 Modifier.weight(1f, fill = false)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(sheetScroll)
+                    .lumaScrollIndicator(sheetScroll)
             ) {
                 SheetSection(stringResource(R.string.search_filters_people))
                 if (scope.people.isEmpty()) {

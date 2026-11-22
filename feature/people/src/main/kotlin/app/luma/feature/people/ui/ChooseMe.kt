@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,6 +36,7 @@ import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaElevationLevel
@@ -63,6 +65,7 @@ internal fun ChooseMeContent(
     var chosen by rememberSaveable(current) { mutableLongStateOf(current) }
     val spec = LumaTheme.layout.coverGrid
     val density = LocalDensity.current
+    val grid = rememberLazyGridState()
     var coverPx by remember { mutableIntStateOf(0) }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -101,15 +104,17 @@ internal fun ChooseMeContent(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(spec.columns),
                         modifier =
-                            Modifier.fillMaxSize().onSizeChanged { size ->
-                                val inner =
-                                    size.width -
-                                        with(density) {
-                                            (spec.outerInset * 2 + spec.gutter).roundToPx()
-                                        }
-                                val px = (inner / spec.columns).coerceAtLeast(0)
-                                if (px != coverPx) coverPx = px
-                            },
+                            Modifier.fillMaxSize()
+                                .lumaScrollIndicator(state = grid, insetEnd = 160.dp)
+                                .onSizeChanged { size ->
+                                    val inner =
+                                        size.width -
+                                            with(density) {
+                                                (spec.outerInset * 2 + spec.gutter).roundToPx()
+                                            }
+                                    val px = (inner / spec.columns).coerceAtLeast(0)
+                                    if (px != coverPx) coverPx = px
+                                },
                         contentPadding =
                             PaddingValues(
                                 start = spec.outerInset,

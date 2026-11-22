@@ -40,6 +40,7 @@ import app.luma.designsystem.component.LumaLabelChip
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaProgressRing
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
@@ -97,8 +98,12 @@ fun ReferencePickerContent(
             )
         },
     ) {
+        val scroll = rememberScrollState()
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
+            Modifier.fillMaxWidth()
+                .verticalScroll(scroll)
+                .lumaScrollIndicator(scroll)
+                .padding(bottom = 16.dp)
         ) {
             LumaText(
                 "Used only when you choose to see an outfit on you.",
