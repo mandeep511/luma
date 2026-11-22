@@ -6,6 +6,17 @@ Size 215,878,598 bytes. Installed 22 November 2026 at 14:54:41 IST.
 The on-device hash matches. v12 catalog publication completed at 14:57:14 IST.
 See the [verification ledger](../docs/development/verification-ledger.md) for replay and quality limits.
 
+# Built v13, not installed
+
+`app-debug-main-people-v13-2026-11-22.apk` from main `ffa5966` + `fbc3bf4`.
+
+- SHA-256 `c5a9fdda85e5979c82a58bc5edbc791810d019ddc727f9d05ba1803a265844fd`; 212,143,414 bytes.
+- Gate: designsystem 117, data 443, people 64, search 97 = 721 tests, 0 failures; assembly passed.
+- Evidence: 718->599 recovery 78/116 (was 23), 0 identity conflicts, mixed cohorts unchanged,
+  deterministic replay. Surface fixes: review-reachable two-photo clusters, honest one-photo
+  ungrouping, empty unnamed person prune, anchored clusters detached.
+- Not installed: the phone dropped off USB during install. Do not treat as device evidence.
+
 # Historical v11 artifact
 
 Previously installed: `app-debug-main-people-v11-2026-11-22.apk`.

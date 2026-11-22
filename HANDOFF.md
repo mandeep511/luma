@@ -1,21 +1,51 @@
-# Continue Gallery — installed face-admission People v11, 22 November 2026
+# Continue Gallery - People v13 built, v12 installed, 22 November 2026
 
 Work on **main** in `C:\Projects\android-stuff\gallery-app\app`; embedding-open is stale.
 Read [start here](docs/start-here.md), [quality](docs/quality-standard.md),
 [workflow](docs/development/workflow.md), [People](docs/features/people.md), and the
 [current measured investigation](docs/development/people-vector-refinement-2026-11-22.md).
-Base People/search integration is132bec2; replay repair is cde7f6d. The commit containing this
-handoff adds v11 face admission and durable startup maintenance. Preserve unrelated dirty launcher artwork.
+The v13 source gate is commits `ffa5966` (evidence + catalog surfaces) and `fbc3bf4` (UI, scroll,
+sheet gesture fix). Preserve unrelated dirty launcher artwork.
 
-## Installed v12 and accuracy blocker
+## Current state: v13 built and tested, not installed
 
-v12 adds mutual fragment consolidation and same-photo attachment arbitration. The saved phone
-catalog replay produces the same assignments as installed v11 for all 6,976 observations.
-The historical pre-merge duplicate recovers only 23 of 116 eligible faces in both v11 and v12.
-Earlier v10 recovered 99 in that replay, before the stricter gate used to suppress object groups.
-This tradeoff is an open quality regression. The Pixel now runs the verified v12 APK. Its catalog finished the rebuild with the same
-assignments as v11. The native scan Pause setting was off throughout this device check.
-See the [verification ledger](docs/development/verification-ledger.md) for the tested APK.
+The phone dropped off USB during the v13 install and had not returned. **v12 remains installed**;
+do not describe v13 as device-verified. Local artifact:
+`dist/app-debug-main-people-v13-2026-11-22.apk`, 212,143,414 bytes, SHA-256
+`c5a9fdda85e5979c82a58bc5edbc791810d019ddc727f9d05ba1803a265844fd`.
+
+Measured on the frozen pre-manual-merge snapshot: weak below-seed faces may attach at `.42` with
+three distinct host photos (the `.85` seed floor and `.68/.62` strong path are untouched). The
+owner-confirmed 718->599 duplicate recovers **78/116**, up from 23; **0** identity conflicts; the
+labelled mixed/object cohorts are unchanged; replay is deterministic. 38/116 remain outside the
+primary core and are documented, not hidden.
+
+Catalog hygiene from the independent v12 audit: two-photo unowned clusters are Review-reachable
+(164 faces on the snapshot), one-photo clusters are honestly ungrouped, empty unnamed persons are
+pruned (named rows survive), and confirmed anchors carry no cluster id.
+
+UI: People page and Explore's People card show a real regrouping state with the real learned-face
+count; a quiet vertical scroll thumb covers the long surfaces; the Review person picker is a
+`LazyRow` that opens on the suggestion. The sheet's no-op overscroll effect was swallowing every
+touch scroll delta and is fixed.
+
+## Next device pass (when the cable returns)
+
+1. `adb -s 51031VDAQ0008S install -r app\build\outputs\apk\debug\app-debug.apk`, verify the
+   `base.apk` hash, then broadcast `app.luma.debug.REGROUP_PEOPLE`.
+2. Wait for `LumaPeople: clean regroup completed changed=...`; plan time is ~135 s at 7k faces.
+3. Pull the catalog read-only and audit: invisible unowned clusters, review-reachable pairs, empty
+   unnamed persons, anchored clusters, visible people, unresolved count. Compare with the v12
+   audit in `docs/development/people-v12-db-verification.md`.
+4. Only then record v13 as installed in the ledger and `dist/README.md`.
+
+## Previous installed build and accuracy context
+
+v12 added mutual fragment consolidation and same-photo attachment arbitration; its saved-catalog
+replay matched v11 on all 6,976 observations. The historical pre-merge duplicate recovered only
+23 of 116 there, versus 99 in v10 before the stricter gate that suppressed object groups. That
+tradeoff drove the v13 corroboration rule. See the
+[verification ledger](docs/development/verification-ledger.md).
 
 ## Latest owner intent and device boundary
 

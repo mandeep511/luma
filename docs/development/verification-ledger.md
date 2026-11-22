@@ -9,7 +9,54 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
-## 22 November 2026 — v12 fragment and attachment safeguards
+## 22 November 2026 - v13 weak-evidence recovery and surface fixes (source gate)
+
+Two commits carry this pass: `ffa5966` (People evidence + catalog surfaces) and `fbc3bf4` (UI:
+rebuild states, scroll indicator, sheet scrolling, picker). **v12 remains the installed build**; the
+phone dropped off USB during the v13 install and had not returned, so no device claim is made here.
+
+Algorithm (generation `people.regroup.batch.v13`): the `.85` automatic seed floor and the strong
+`.68/.62` attachment path are unchanged. Weak, below-seed observations remain attach-only and may
+now attach at best `.42` when supported by **three distinct host photos** at `.42`, with the `.10`
+ambiguity margin, anchors, cannot-link, same-photo and producer rules untouched. On the frozen
+pre-manual-merge snapshot this recovers the owner-confirmed 718->599 duplicate at **78/116**, up
+from 23/116, with **0** confirmed-identity conflicts, 322 attachments (v12: 145), 614 clusters,
+and **no** weak-only cluster of three or more. The labelled object/mixed cohorts are unchanged:
+1708 stays 245 unassigned plus two one-face entries; 1735 stays 16/16 unassigned. Global seed
+floors `.83`/`.80` recovered only 15/18 and `.80` reintroduced a three-observation mixed cluster, so
+the corroboration rule, not a lower seed, is the admission evidence. Replay is deterministic under
+reversed and repeated input (6,975/6,975 exact, including keys); laptop JVM time ~8 s.
+
+Catalog surfaces, from the independent v12 audit:
+
+- faces in an unowned cluster with two or more visible photos are now Review-reachable instead of
+  invisible (164 faces / 81 clusters on the snapshot; 1,542 -> 1,706 eligible);
+- one-photo clusters are honestly ungrouped (`assignment = None`, no cluster/person), never
+  promoted into singleton persons;
+- empty unnamed person shells are pruned on publication (504 of 1,370 on the snapshot); named rows
+  (`Harleen` 541, `Rouge 1/2` 1708/1735) are owner data and survive;
+- confirmed anchors no longer carry a cluster id (14 -> 0), with person ids unchanged.
+
+UI: the People page and Explore's People card show a real indeterminate rebuild state from
+`FaceLearning.regrouping` and the real learned-face count (full panel before the first list, inline
+lead above a stale grid; no percent or ETA). `LumaScrollIndicator` adds one quiet 3dp thumb to the
+long vertical surfaces, auto-hidden when content fits, RTL-mirrored, reduced-motion aware. The
+sheet fix is separate and important: `LumaBottomSheet`'s `NoOverscrollEffect.applyToScroll` returned
+`Offset.Zero` **without performing the scroll**, so every touch scroll inside a sheet body was dead
+in both axes while semantic scrolling passed. It now forwards `performScroll`. The Review picker
+uses a `LazyRow` that opens on the suggested face and fades its edges only where more exists.
+
+Gate: `:core:designsystem` 117, `:core:data` 443, `:feature:people` 64, `:feature:search` 97 -
+**721 tests, 0 failures** - plus `:app:assembleDebug` successful. Local artifact
+`dist/app-debug-main-people-v13-2026-11-22.apk`, 212,143,414 bytes, SHA-256
+`c5a9fdda85e5979c82a58bc5edbc791810d019ddc727f9d05ba1803a265844fd`. Pending: install in place,
+one v13 publication on the 7,128-row device catalog, and a fresh read-only audit of the four
+surface metrics (invisible clusters, review-reachable pairs, empty unnamed persons, anchored
+clusters). Residual quality: 38/116 duplicate faces still sit outside the primary core; the weak
+path verifies host-photo evidence, not the candidate's own cross-photo consistency; only two mixed
+cohorts are labelled. No library-wide precision/recall claim.
+
+## 22 November 2026 - v12 fragment and attachment safeguards
 
 The owner requested completion of People recognition. This slice addresses two algorithm defects.
 Refinement could split a broad group into separate cores but had no final merge stage to reunite
@@ -45,7 +92,46 @@ invalid covers or orphan clusters. Both previously reported mixed entries still 
 photos. Native scan Pause was already off at the first post-install read and remained off through
 publication. The laptop snapshot was refreshed.
 
-## 22 November 2026 — v11 face admission; reported object groups withdrawn
+## 22 November 2026 - independent v12 catalog audit (read-only)
+
+A second audit pulled the installed catalog without touching the device and reconciled the v12
+claims. Device identity matched: Pixel 9/API 37, `app.luma.gallery.debug` 0.1.0/1, last update
+14:54:41, installed `base.apk` SHA-256
+`44f64f66a5a7156ee86fae580878159e4a164c1b080f1879e2131cd15824e553`, and the marker literal
+`people.regroup.batch.v12` present once.
+
+On the saved 14:58 snapshot every headline number reproduced exactly: **6,976 face rows**,
+**158 persons with photo_count > 0**, **1,717 unresolved** (visible, assignment 0/1, ambiguous),
+**6,010 comparable**. v11 vs v12 shared all 6,976 ids with **0** assignment/person/cluster/ambiguous
+changes, **0** vector changes and all 14 constraints identical. Structural checks were clean:
+integrity `ok`, all embeddings 512-D int8, 0 zero-norm, 0 revision mismatches, 0 orphan clusters,
+0 bad covers, 0 cross-producer clusters.
+
+The live catalog had already moved by 15:32: **7,128 faces, 162 visible people, 1,735 unresolved,
+6,155 comparable**. 152 faces arrived at 15:28:36-39 on 30 older photos and a second v12 generation
+published at 15:29:14; among the original 6,976, four faces gained a person id and nothing else
+changed. The 6,976/158/1,717 state is therefore a **snapshot**, not the current phone state; this
+ledger now names it that way.
+
+Measured defects left by v12 (not visible to the replay gate):
+
+- **535 faces invisible to People and Review.** 451 clusters carried `person_id = NULL`; every
+  member was Suggested, `ambiguous = 0`, quality >= .85. People needs `photo_count > 0` and Review
+  needs `ambiguous = 1`, so neither showed them. Composition: 369 singletons, 81 pairs, one
+  4-face/2-photo cluster. v11 already had 454 such clusters / 537 faces.
+- **1,260 empty person rows** (88.6% of 1,425): zero faces, constraints and photos, including named
+  `Harleen` (541) and `Rouge 1/2` (1708/1735). v11 had 1,258.
+- **14 confirmed anchors** across 7 persons still carried a cluster id, contrary to the rule that an
+  explicit decision detaches the face from an automatic cluster. Cluster persons agreed, so no
+  visible mislabel.
+- Three stale cluster face counts existed in the 15:28:39 pre-pass state and were repaired by the
+  15:29 publication; "no stale counts" holds only after a completed batch.
+
+These are tracked for the v13 pass. Vector/DB evidence:
+[people-v12-db-verification.md](people-v12-db-verification.md); raw pulls and queries in
+`validation/people-v12-verify-2026-11-22/`. Observations are read-only; no device state changed.
+
+## 22 November 2026 - v11 face admission; reported object groups withdrawn
 
 The owner rejected v10.1 recognition quality despite successful rebuild/parity: mixed groups and
 non-face images remained. Internal catalog/vector and detector-crop inspection (no UI navigation)
