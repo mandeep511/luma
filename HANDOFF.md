@@ -7,6 +7,15 @@ Read [start here](docs/start-here.md), [quality](docs/quality-standard.md),
 Base People/search integration is132bec2; replay repair is cde7f6d. The commit containing this
 handoff adds v11 face admission and durable startup maintenance. Preserve unrelated dirty launcher artwork.
 
+## v12 candidate and accuracy blocker
+
+v12 adds mutual fragment consolidation and same-photo attachment arbitration. The saved phone
+catalog replay produces the same assignments as installed v11 for all 6,976 observations.
+The historical pre-merge duplicate recovers only 23 of 116 eligible faces in both v11 and v12.
+Earlier v10 recovered 99 in that replay, before the stricter gate used to suppress object groups.
+This tradeoff is an open quality regression. The Pixel was disconnected during v12 verification.
+See the [verification ledger](docs/development/verification-ledger.md) for the tested APK.
+
 ## Latest owner intent and device boundary
 
 The owner says manual merging was only an example: the **algorithm must automatically regroup**

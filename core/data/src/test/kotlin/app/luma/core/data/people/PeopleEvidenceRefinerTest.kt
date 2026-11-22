@@ -80,6 +80,47 @@ class PeopleEvidenceRefinerTest {
         assertTrue(result.rows.first { it.id == 4L }.ambiguous)
     }
 
+    @Test
+    fun mutuallySupportedFragmentsJoinAfterRefinement() {
+        val left = (1L..3L).map { face(it, 0.0) }
+        val right = (4L..6L).map { face(it, 35.0).copy(clusterId = 2) }
+        val plan = PeopleEvidenceRefiner.refine(left + right, emptyList())
+        assertNotNull(plan.rows.first().clusterId)
+        assertEquals(1, plan.rows.map { it.clusterId }.distinct().size)
+    }
+
+    @Test
+    fun competingFragmentsAndDifferentConfirmedOwnersStaySeparate() {
+        val left = (1L..3L).map { face(it, 0.0) }
+        val right = (4L..6L).map { face(it, 35.0).copy(clusterId = 2) }
+        val other = (7L..9L).map { face(it, -35.0).copy(clusterId = 3) }
+        val plan = PeopleEvidenceRefiner.refine(left + right + other, emptyList())
+        assertEquals(3, plan.rows.map { it.clusterId }.distinct().size)
+        val anchored =
+            left.map { it.copy(personId = 7, assignment = 2) } +
+                right.map { it.copy(personId = 8, assignment = 2) }
+        assertEquals(
+            2,
+            PeopleEvidenceRefiner.refine(anchored, emptyList())
+                .rows
+                .map { it.clusterId }
+                .distinct()
+                .size,
+        )
+    }
+
+    @Test
+    fun conflictingTentativeFacesInOnePhotoRemainUnassigned() {
+        val host = (1L..3L).map { face(it, 0.0) }
+        val pending =
+            listOf(
+                face(4, -40.0).copy(mediaId = 10, clusterId = null),
+                face(5, 40.0).copy(mediaId = 10, clusterId = null),
+            )
+        val plan = PeopleEvidenceRefiner.refine(host + pending, emptyList())
+        assertTrue(plan.rows.takeLast(2).all { it.ambiguous && it.clusterId == null })
+    }
+
     private fun face(id: Long, degrees: Double) =
         FaceEntity(
             id,

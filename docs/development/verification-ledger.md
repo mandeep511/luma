@@ -9,6 +9,35 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 22 November 2026 — v12 fragment and attachment safeguards
+
+The owner requested completion of People recognition. This slice addresses two algorithm defects.
+Refinement could split a broad group into separate cores but had no final merge stage to reunite
+strongly supported fragments. The new comparison requires a cross-core mean of .42, a best
+cross-photo cosine of .72, and bilateral support at .62 across at least three photos per side
+covering at least 75% of the smaller photo count. Mutual best partners require a .06 lead over a
+competing eligible match. Owner, rejection and same-photo contradictions veto merging. Tentative
+same-photo attachments to the same group are compared with one another before publication.
+
+The production replay on the saved phone catalog gave **identical assignments on all 6,976 rows**
+between v11 and v12 and under reversed input and repeated rebuilding. This establishes that no
+extra merges occurred on that snapshot. Three targeted tests cover fragment recovery, ambiguity
+and owner rejection, and conflicting tentative attachments. The affected Gradle gate passed
+**622 tests** (data 439, People 56, app 127) with APK assembly.
+
+On the frozen, historical pre-manual-merge catalog, both v11 and v12 recover **23 of 116** eligible
+faces in the owner-confirmed duplicate group. The earlier v10 replay recovered 99 of 116. Of the
+82 now unassigned, all fall below the .85 seed-confidence cutoff. Against the primary core, only
+8 have six distinct supporters even at cosine .52. Lowering one global threshold does not establish
+a safe identity assignment. Exact offline trials at seed floors .83 and .80 recovered only 15 and
+18 of 116 respectively. At .80, a three-observation cluster also returned in the original mixed
+sample. The shipped candidate retains .85. This is a measured recall regression. Face validation and recognition
+evidence need separate evaluation against confirmed hard positives and negatives.
+
+Local artifact `dist/app-debug-main-people-v12-2026-11-22.apk`, 215,878,598 bytes,
+SHA-256 `44f64f66a5a7156ee86fae580878159e4a164c1b080f1879e2131cd15824e553`.
+The Pixel was disconnected. Last verified installed version remains v11.
+
 ## 22 November 2026 — v11 face admission; reported object groups withdrawn
 
 The owner rejected v10.1 recognition quality despite successful rebuild/parity: mixed groups and

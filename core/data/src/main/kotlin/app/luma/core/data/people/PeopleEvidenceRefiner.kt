@@ -40,6 +40,10 @@ internal object PeopleEvidenceRefiner {
 
     private class Core(val indices: List<Int>, val owner: Long?)
 
+    private data class Match(val left: Int, val right: Int, val strength: Float)
+
+    private data class Attachment(val index: Int, val score: Float, val margin: Float)
+
     fun refine(
         rows: List<FaceEntity>,
         constraints: List<FaceConstraintEntity>,
@@ -208,12 +212,108 @@ internal object PeopleEvidenceRefiner {
                 else pending.addAll(members)
             }
         }
+        // Recheck fragments created by refinement. Compare frozen cores, then take only mutual
+        // clear winners. A chain of plausible pairs cannot merge three identities in one pass.
+        val candidates =
+            cores.indices.filter { core ->
+                cores[core].indices.map { nodes[it].row.mediaId }.distinct().size >=
+                    config.minimumPhotos
+            }
+        val means = cores.map { core ->
+            val mean = FloatArray(nodes[core.indices.first()].vector.size)
+            for (index in core.indices) {
+                val vector = nodes[index].vector
+                for (d in mean.indices) mean[d] += vector[d]
+            }
+            for (d in mean.indices) mean[d] /= core.indices.size
+            mean
+        }
+        val bestMatches = arrayOfNulls<Match>(cores.size)
+        val runnersUp = FloatArray(cores.size) { -1f }
+        fun offer(core: Int, match: Match) {
+            val previous = bestMatches[core]
+            if (previous == null || match.strength > previous.strength) {
+                runnersUp[core] = previous?.strength ?: -1f
+                bestMatches[core] = match
+            } else if (match.strength > runnersUp[core]) runnersUp[core] = match.strength
+        }
+        var mergeSearchComplete = true
+        search@ for ((position, leftId) in candidates.withIndex()) {
+            checkpoint()
+            val left = cores[leftId]
+            for (rightPosition in position + 1 until candidates.size) {
+                val rightId = candidates[rightPosition]
+                val right = cores[rightId]
+                if (left.owner != null && right.owner != null && left.owner != right.owner) continue
+                if (left.owner != null && right.indices.any { left.owner in nodes[it].forbidden })
+                    continue
+                if (right.owner != null && left.indices.any { right.owner in nodes[it].forbidden })
+                    continue
+                val a = means[leftId]
+                val b = means[rightId]
+                if (a.size != b.size) continue
+                var mean = 0f
+                for (d in a.indices) mean += a[d] * b[d]
+                if (mean < .42f) continue
+                if (
+                    left.indices.size.toLong() * right.indices.size >
+                        config.maxComparisons - comparisons
+                ) {
+                    capped = true
+                    mergeSearchComplete = false
+                    break@search
+                }
+                val leftPhotos = HashSet<Long>()
+                val rightPhotos = HashSet<Long>()
+                var best = -1f
+                var conflict = false
+                pairs@ for (i in left.indices) for (j in right.indices) {
+                    val cosine = dot(i, j)
+                    if (nodes[i].row.mediaId == nodes[j].row.mediaId) {
+                        if (cosine < .50f) {
+                            conflict = true
+                            break@pairs
+                        }
+                        continue
+                    }
+                    if (cosine >= .62f) {
+                        leftPhotos += nodes[i].row.mediaId
+                        rightPhotos += nodes[j].row.mediaId
+                    }
+                    best = maxOf(best, cosine)
+                }
+                if (conflict || best < .72f || minOf(leftPhotos.size, rightPhotos.size) < 3)
+                    continue
+                val smaller =
+                    minOf(
+                        left.indices.map { nodes[it].row.mediaId }.distinct().size,
+                        right.indices.map { nodes[it].row.mediaId }.distinct().size,
+                    )
+                if (minOf(leftPhotos.size, rightPhotos.size) * 4 < smaller * 3) continue
+                val match = Match(leftId, rightId, mean)
+                offer(leftId, match)
+                offer(rightId, match)
+            }
+        }
+        if (mergeSearchComplete) {
+            for (leftId in candidates) {
+                val match = bestMatches[leftId] ?: continue
+                if (match.left != leftId || bestMatches[match.right] != match) continue
+                if (match.strength - maxOf(runnersUp[leftId], runnersUp[match.right]) < .06f)
+                    continue
+                val left = cores[leftId]
+                val right = cores[match.right]
+                cores[leftId] = Core(left.indices + right.indices, left.owner ?: right.owner)
+                cores[match.right] = Core(emptyList(), null)
+            }
+        }
+        cores.removeAll { it.indices.isEmpty() }
         // Freeze supporters before reattachment. Tentative faces never become evidence for the next
         // face.
         val hosts = cores.filter { core ->
             core.indices.map { nodes[it].row.mediaId }.distinct().size >= config.minimumPhotos
         }
-        val attachments = HashMap<Int, MutableList<Int>>()
+        val attachments = HashMap<Int, MutableList<Attachment>>()
         for (index in pending) {
             checkpoint()
             var best = -1f
@@ -266,13 +366,32 @@ internal object PeopleEvidenceRefiner {
                     config.weakAmbiguityMargin
                 else config.ambiguityMargin
             if (completeComparison && target >= 0 && best - second >= margin)
-                attachments.getOrPut(target) { ArrayList() }.add(index)
+                attachments.getOrPut(target) { ArrayList() }.add(Attachment(index, best, margin))
         }
         val replacements = HashMap<Long, FaceEntity>()
         val attached = HashSet<Int>()
         for (core in cores) {
             val hostId = hosts.indexOf(core)
-            val extra = attachments[hostId].orEmpty()
+            val extra = ArrayList<Int>()
+            for (samePhoto in
+                attachments[hostId].orEmpty().groupBy { nodes[it.index].row.mediaId }.values) {
+                if (samePhoto.size == 1) {
+                    extra += samePhoto.single().index
+                    continue
+                }
+                val ordered = samePhoto.sortedByDescending { it.score }
+                val eligible = ordered.filter { candidate ->
+                    ordered.none { peer ->
+                        if (peer == candidate || candidate.score - peer.score >= candidate.margin)
+                            false
+                        else if (comparisons >= config.maxComparisons) {
+                            capped = true
+                            true
+                        } else dot(candidate.index, peer.index) < .50f
+                    }
+                }
+                extra.addAll(eligible.map { it.index })
+            }
             attached.addAll(extra)
             val members = core.indices + extra
             val first = members.minOf { nodes[it].row.id }

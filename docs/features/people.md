@@ -53,6 +53,12 @@ Parameters are inspectable starting values, not calibrated probabilities. The al
 special-case person IDs, names, audit groups or paths. Small foreign series inside a coherent large
 identity and low-quality/non-face inputs remain quality risks requiring labelled evaluation.
 
+The v12 build adds a final fragment comparison after weak proposals are split. Each merger needs
+support from both groups across distinct photos, a clear lead over other eligible matches, and
+compatible ownership, rejection and same-photo evidence. Only mutual best matches merge.
+Tentative attachments to the same group are also compared with each other when they come from one
+photo. Incompatible candidates without a clear winner stay in Review.
+
 ## Scheduling, publication and lifecycle
 
 A unique WorkManager startup fallback in app/people owns durable catalog maintenance across Activity
