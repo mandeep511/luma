@@ -1,14 +1,14 @@
 # Open work — current queue, 22 November 2026
 
 Read [HANDOFF](../../HANDOFF.md) and the [measured vector investigation](people-vector-refinement-2026-11-22.md).
-The owner reconnected the phone and authorized install/testing. Replay-safe v10.1 is installed and
-catalog-verified, including exact laptop parity and cold-restart stability. The laptop export is
-refreshed; private data never enters Git.1,027 integration tests passed. Preserve other-lane launcher artwork.
+v11 is installed and published after internal crop inspection found coherent non-face detections.
+The reported contaminated entries have0 photos/no cover; other duplicates/weak faces remain open.
+1,034 scoped tests pass. Preserve other-lane launcher artwork; private evidence never enters Git.
 
 1. **P0 quality evaluation:** label actual detected boxes, including positive/negative lookalikes,
    photo events, age/pose changes and non-faces. Confirm weak cores' purity and measure fragments,
    false merges and unresolved coverage. The reported examples are not a held-out accuracy set.
-2. **P0 remaining physical qualification:** installed hash, automatic generation, catalog counts/covers,
+2. **P0 remaining physical qualification:** installed v11 hash, generation, reported-group withdrawal, catalog counts/covers,
    mixed-example dismantling and cold-restart stability passed. Still inspect actual face crops, Review,
    correction/Undo flows, source changes and UI continuity. No broad recognition-accuracy claim.
 3. **P1 lifecycle invalidation:** identical versioned replay is now idempotent; changed replacement
@@ -22,11 +22,48 @@ refreshed; private data never enters Git.1,027 integration tests passed. Preserv
    provenance, not truth. Preserve explicit decisions; do not hard-code audit names or IDs.
 6. **Separate prior work:** measured GPU memory/admission churn, actual background screen-off
    progress, cutout feel and final image-search UI qualification. The device was scan-paused in
-   this audit; do not infer a new GPU stall from that. v10.1 changes no native accelerator selection.
+   this audit; do not infer a new GPU stall from that. v11 changes no native accelerator selection.
 
 The new bridge maintenance, constraint/witness repairs, review retention, name continuity after
 solving, producer namespace, visible counts and orphan-summary cleanup are implemented. Their
 scope is recorded in the ledger. Physical speed and universal accuracy are not host-test results.
+
+## Runtime/performance follow-ups from the v11 quality audit
+
+Give this bounded task to the smaller runtime agent after coordinating source ownership:
+
+- **P0 cached process killed before vector maintenance commits.** Pixel exit-info22 November
+  12:16:26 IST: main process reason9 EXCESSIVE RESOURCE USAGE, subreason7, importance400,
+  description `excessive binder traffic during cached`. v11 APK had installed successfully but no
+  v11 generation marker was committed. Trace hidden-state binder polling in CoreMlGateway/MlClient,
+  cancel/coarsen it while cached, while retaining the new WorkManager startup fallback. That fallback now coalesces with direct
+  maintenance and kept the v11 publication alive; extend durable event scheduling if required. No fake indexing notification, arbitrary
+  battery setting, native Pause override or silent foreground service. Qualify home/screen-off,
+  process death/retry, identical replay, and one atomic generation publication. Preserve the owner's
+  native Pause and user correction/source-revision fences.
+- **P1 Review batch traversal/real quality.** Unassigned ambiguity is now returned by the Review
+  query. Its50-item window still means skipping a whole batch can leave later candidates unreachable
+  until decisions change the window. Add cursor/session traversal with stable IDs, truthful batch vs
+  total counts, source revocation, Undo and bounded prefetch. Replace confidence/placeholder flags
+  with a calibrated face-presence/pose/blur assessment; high-confidence false detections remain
+  possible. Do not treat group names as per-face identity labels.
+- **P1 exact CPU grouping cost.** Actual background debug plan128,305ms (coarse91,760ms),
+  publication~12s,4,987,544 refinement comparisons. Qualify benchmark on Pixel9 before speed claims;
+  investigate native/SIMD exact scoring, safe bounds and bounded candidate indexing. Preserve exact
+  ranking/competitor margins; do not trade silent false merges for approximate shortcuts. Never load
+  an embedding/cutout model merely to regroup stored vectors.
+- **P0 native cutout compilation exception kills :ml.** Existing crash buffer records repeated
+  11:54–12:08 failures before the v11 installation: LiteRtException `Failed to compile model`,
+  OrmbgMatte.open → LiteRtRunner → FileSlot.stepUp → MlRuntime residency/acquire coroutine.
+  Contain per-slot compile failures, close partial native state, surface typed cutout unavailability,
+  and bound retries so foreground cutout requests cannot create a crash/rebind storm. Reproduce with
+  a failing backend stub plus an actual unsupported device configuration; preserve semantic-space
+  fences and distinguish compile failure from thermal/admission refusal. Do not claim GPU recovery
+  from host tests. The crash buffer predates the v11 installation; this lane fired no cutout probes. The trigger
+  identity is not established.
+
+The owner requested internal-data checks, not app navigation. These observations require no UI
+walk. Raw exit-info/logs are private/disposable; this queue preserves the actionable mechanism.
 
 ## Historical queue context — superseded where inconsistent above
 

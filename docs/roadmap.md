@@ -1,13 +1,14 @@
 # Gallery implementation roadmap
 
-Current priority (22 November): qualify the automatic v10.1 People rebuild using the private laptop
-instance and owner-confirmed face-level holdouts. Its mixed-proposal reconstruction, uncertainty,
-automatic scheduling and publication are implemented. The replay-safe build is installed; catalog
-parity and cold-restart checks passed. Labelled crop quality and remaining physical flows need qualification. See [HANDOFF](../HANDOFF.md) and the
-[measured investigation](development/people-vector-refinement-2026-11-22.md). No forced grouping,
-name-based special cases or zero-error claim. Delivered replacement invalidation is fixed; continue other lifecycle invalidation,
-Undo generation safety, larger bounded refinement and model/quality evaluation. Prior GPU/admission
-and unattended indexing qualification remain separate. Historical ordering below is superseded.
+Current priority (22 November): v11 face admission is installed. Internal-data inspection found
+object detections inside coherent groups; qualified seeds/weak-candidate support now withdraw the
+two reported contaminated entries from People. Other same-person splits, true weak-face coverage,
+real quality assessment and labelled held-out accuracy remain unfinished. Fewer groups or exact
+replay parity do not prove identity correctness. Background startup ownership is now durable, but
+cached binder polling/native cutout compile failures and the128s debug plan need follow-up. See
+[HANDOFF](../HANDOFF.md), [queue](development/open-work.md) and
+[report](development/people-vector-refinement-2026-11-22.md). Preserve explicit corrections and
+source/producer fences. Historical ordering below is superseded.
 
 On 18 November 2026, `main` integrated the schema-10 wave and the People grouping and media
 lifecycle repairs. The People quality gate is a labelled real-photo replay measuring identity

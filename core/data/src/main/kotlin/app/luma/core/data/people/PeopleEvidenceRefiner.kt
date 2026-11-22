@@ -15,6 +15,10 @@ internal object PeopleEvidenceRefiner {
         val supportEdge: Float = .62f,
         val ambiguityMargin: Float = .06f,
         val minimumPhotos: Int = 3,
+        val weakAttachEdge: Float = .62f,
+        val weakSupportEdge: Float = .58f,
+        val weakSupportPhotos: Int = 3,
+        val weakAmbiguityMargin: Float = .10f,
         val maxComparisons: Long = 8_000_000,
     )
 
@@ -52,10 +56,7 @@ internal object PeopleEvidenceRefiner {
         val nodes =
             rows
                 .filter {
-                    it.clusterId != null &&
-                        !it.ambiguous &&
-                        it.assignment in 0..3 &&
-                        it.sizePx >= 40
+                    it.assignment in 0..3 && it.sizePx >= 40
                 }
                 .mapNotNull { face ->
                     val embedding =
@@ -84,8 +85,9 @@ internal object PeopleEvidenceRefiner {
             return sum
         }
         fun cohesion(indices: List<Int>): Float {
-            // Sum identities: ordered cross-photo pair sum = |sum(v)|² - sum_photo |sum(v_photo)|².
-            // This is the exact mean cosine in O(n*d), without an n² similarity matrix.
+            // Sum identities: ordered cross-photo pair sum = |sum(v)|Ã‚Â² - sum_photo
+            // |sum(v_photo)|Ã‚Â².
+            // This is the exact mean cosine in O(n*d), without an nÃ‚Â² similarity matrix.
             val dimension = nodes[indices.first()].vector.size
             val total = DoubleArray(dimension)
             val photos = HashMap<Long, DoubleArray>()
@@ -107,9 +109,15 @@ internal object PeopleEvidenceRefiner {
         }
         val cores = ArrayList<Core>()
         val pending = ArrayList<Int>()
+        pending.addAll(
+            nodes.indices.filter { nodes[it].row.clusterId == null || nodes[it].row.ambiguous }
+        )
         var dismantled = 0
         for (indices in
-            nodes.indices.groupBy { nodes[it].row.clusterId to nodes[it].vector.size }.values) {
+            nodes.indices
+                .filter { nodes[it].row.clusterId != null && !nodes[it].row.ambiguous }
+                .groupBy { nodes[it].row.clusterId to nodes[it].vector.size }
+                .values) {
             checkpoint()
             if (indices.size < config.minimumPhotos || cohesion(indices) >= config.weakCohesion) {
                 cores += Core(indices, indices.firstNotNullOfOrNull { nodes[it].owner })
@@ -214,11 +222,20 @@ internal object PeopleEvidenceRefiner {
             var completeComparison = true
             for ((hostId, host) in hosts.withIndex()) {
                 if (host.owner != null && host.owner in nodes[index].forbidden) continue
+                if (nodes[index].owner != null && nodes[index].owner != host.owner) continue
                 if (comparisons + host.indices.size > config.maxComparisons) {
                     capped = true
                     completeComparison = false
                     break
                 }
+                val weakCandidate =
+                    !PeopleFaceAdmission.canSeed(
+                        nodes[index].row.embeddingProducer,
+                        nodes[index].row.quality,
+                    )
+                val supportEdge = if (weakCandidate) config.weakSupportEdge else config.supportEdge
+                val attachEdge = if (weakCandidate) config.weakAttachEdge else config.attachEdge
+                val minimumSupportPhotos = if (weakCandidate) config.weakSupportPhotos else 2
                 var score = -1f
                 val photos = HashSet<Long>()
                 var samePhotoConflict = false
@@ -229,9 +246,9 @@ internal object PeopleEvidenceRefiner {
                         continue
                     }
                     score = maxOf(score, cosine)
-                    if (cosine >= config.supportEdge) photos += nodes[other].row.mediaId
+                    if (cosine >= supportEdge) photos += nodes[other].row.mediaId
                 }
-                if (photos.size < 2 || score < config.attachEdge) continue
+                if (photos.size < minimumSupportPhotos || score < attachEdge) continue
                 if (samePhotoConflict && (photos.size < 6 || score < .80f)) continue
                 if (score > best) {
                     second = best
@@ -239,7 +256,16 @@ internal object PeopleEvidenceRefiner {
                     target = hostId
                 } else if (score > second) second = score
             }
-            if (completeComparison && target >= 0 && best - second >= config.ambiguityMargin)
+            val margin =
+                if (
+                    !PeopleFaceAdmission.canSeed(
+                        nodes[index].row.embeddingProducer,
+                        nodes[index].row.quality,
+                    )
+                )
+                    config.weakAmbiguityMargin
+                else config.ambiguityMargin
+            if (completeComparison && target >= 0 && best - second >= margin)
                 attachments.getOrPut(target) { ArrayList() }.add(index)
         }
         val replacements = HashMap<Long, FaceEntity>()

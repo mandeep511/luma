@@ -1,19 +1,19 @@
-# Continue Gallery — installed replay-safe People v10.1, 22 November 2026
+# Continue Gallery — installed face-admission People v11, 22 November 2026
 
 Work on **main** in `C:\Projects\android-stuff\gallery-app\app`; embedding-open is stale.
 Read [start here](docs/start-here.md), [quality](docs/quality-standard.md),
 [workflow](docs/development/workflow.md), [People](docs/features/people.md), and the
 [current measured investigation](docs/development/people-vector-refinement-2026-11-22.md).
-The commit containing this handoff adopts the smaller agent's verified People/search integration
-and adds general automatic refinement. Preserve unrelated dirty launcher artwork.
+Base People/search integration is132bec2; replay repair is cde7f6d. The commit containing this
+handoff adds v11 face admission and durable startup maintenance. Preserve unrelated dirty launcher artwork.
 
 ## Latest owner intent and device boundary
 
 The owner says manual merging was only an example: the **algorithm must automatically regroup**
 all existing data, dismantle mixed groups, and apply changed grouping settings. Names may be lost.
 The owner removed the phone for offline experiments, then reconnected it and authorized install/testing.
-The verified v10.1 APK is now installed in the normal Gallery debug package. Startup automatically
-committed the new generation; a cold restart preserved every face ID/vector/assignment. Native scan
+The verified v11 APK is now installed in the normal Gallery debug package. The normal repository
+committed v11 under durable background ownership; cold-restart evidence is in the ledger. Native scan
 Pause remains enabled. Do not confuse vector regrouping with resuming new face inference.
 
 The earlier normal UI merge combined the confirmed duplicate into the primary group (1,374
@@ -22,8 +22,11 @@ pre-merge data; names/person IDs are never special-cased in the solver.
 
 ## Delivered algorithm
 
-Generation **people.regroup.batch.v10.1**:
+Generation **people.regroup.batch.v11**:
 
+- admits qualified YuNet detections as automatic seeds (confidence>=.85); weaker candidates need
+  three independent-photo supporters and a competing-core margin, and cannot recruit/prototype;
+  Stranger/Not-a-face observations cannot prototype. Explicit corrections remain authoritative;
 - clears historical automatic identity/cluster IDs in the working proposal; preserves explicit
   corrections and producer isolation;
 - dismantles weak proposals into reciprocal-neighbour, multi-photo cores; uncertain faces enter
@@ -48,18 +51,28 @@ bound12k comparable vectors; refinement budget8M comparisons. Larger sets need b
 ## Evidence and artifact
 
 The [verification ledger](docs/development/verification-ledger.md) records exact gates and device checks.
-Installed artifact: `dist/app-debug-main-people-v10.1-2026-11-22.apk`, normal Gallery debug package.
-APK SHA-256 `1ee3cc3cf6105e919b969eaaf6c1fd9c6df86b87cf5bb75b463f0074fa89228d` (213,940,511 bytes), installed hash verified,
-22 November11:35:34 IST. Includes separately owned dirty launcher assets.
-Final affected gate:1,027 tests/0 failures and APK assembly passed (2m37s).
+Installed: `dist/app-debug-main-people-v11-2026-11-22.apk`, normal Gallery debug package.
+SHA-256 `d9f4ee622f9fca7e6b08fe99cbde6582621848d7a2e0a93ac0d310abb8136b65` (215,878,598 bytes), on-device verified,
+22 November12:40:47 IST. Includes separately owned dirty launcher assets.1,034 scoped tests passed.
 
-The first v10 install exposed a startup replay bug:500 automatic rows were replaced by identical
-cached evidence after regrouping. Fixed in v10.1 with real-catalog regressions. Installed catalog:
-6,976 rows,6,010 comparable; full laptop cluster-key parity6,010/6,010. Cold restart:0 assignment/ID
-changes,0 stale counts/invalid covers/orphan clusters.197 visible identities;459 unresolved faces.
-Actual debug plan32,083ms; no physical benchmark, broad recognition accuracy or GPU recovery claim.
+The owner rejected v10.1 recognition quality. Internal crop inspection exposed non-face detections
+inside coherent groups; geometric consistency was not enough. v11's catalog committed12:27:16:
+both reported mixed-label entries now have0 visible photos and no cover, through ordinary publication.
+No names/IDs are special-cased.158 visible identities,1,717 unresolved observations. Some real weak
+faces remain unresolved, and other same-person splits are not solved. Do not equate fewer groups,
+rebuild completion, exact parity or test counts with recognition accuracy.
 
-Private pre-merge snapshot:6,976 vectors;6,010 eligible for current geometry. Final real-code replay:
+First v11 startup was killed while cached (`excessive binder traffic during cached`). Final startup
+WorkManager fallback held job ownership during a headless rebuild without Activity navigation. Plan
+128,305ms in background debug; coarse91,760ms. This is not a speed improvement/benchmark. Native
+Pause remains enabled. The final full gate passed1,034 tests in2m29s. Unassigned ambiguity is now
+reachable through Review (bounded50-item window); it was previously hidden by a Suggested-only query. Unresolved binder polling and prior native cutout compile crashes have
+copy-ready bounded instructions in [open work](docs/development/open-work.md).
+
+Final real-code laptop replay matches all6,010 comparable phone cluster keys.6,976 observation rows
+are order-independent and idempotent. IDs/vectors/constraints retained;0 stale counts/covers/orphans.
+
+Historical v10 pre-merge experiment (not current v11 quality acceptance):6,976 vectors;6,010 eligible for current geometry. Final real-code replay:
 99/116 eligible duplicate faces join the primary automatically;17 remain unresolved/small.
 The247-face mixed example becomes11 multi-photo cores (largest25), two other supported associations
 and160 unresolved faces. The smaller mixed example also breaks apart. Three large example identities
@@ -70,7 +83,7 @@ structural evidence, not a labelled purity/precision/recall result. No special a
 ## Laptop instance and reproducibility
 
 Ignored directory: `validation/people-labelled-2026-11-22/`.
-- `latest/catalog.snapshot.db`: current installed v10.1 catalog, integrity checked.
+- `latest/catalog.snapshot.db`: current installed v11 catalog, integrity checked.
 - `latest/replay-vectors.npz` and `.metadata.json`: raw/normalized vectors, eligibility, labels,
   constraints and revisions from the current installed state. Historical metadata/alternate exports
   are labelled by `latest/CURRENT.txt`; use the current replay-vectors pair.
@@ -96,10 +109,11 @@ Raw inputs and outputs never enter Git or leave the laptop.
 4. Extend dirty-evidence invalidation to revision/access changes without delivered results; audit Undo across
    grouping generations. Startup/growth/decreasing visible counts and orphan publication are covered;
    every edit/restore path is not yet certified. See the investigation's follow-ups.
-5. v10.1 is installed and cold-restart verified. Continue labelled crop/purity evaluation; no manual
+5. v11 is installed and published. Continue labelled crop/purity evaluation; no manual
    merge or SQL override is needed to apply this algorithm. Preserve explicit constraints and native
-   Pause unless the owner asks to resume new indexing. Do not reinstall the intermediate v10 APK.
-6. GPU memory/admission churn, full screen-off indexing and cutout feel remain separate unfinished
+   Pause unless the owner asks to resume new indexing. Do not reinstall intermediate v10/v10.1 or the first v11 binary.
+6. Repair cached binder polling and native cutout compile crashes using open-work instructions.
+   GPU memory/admission churn, full screen-off indexing and cutout feel remain separate unfinished
    qualification. The vector solver does not fix them or use an accelerator lease.
 
 A stable origin-person column can preserve provenance; it cannot make a historically wrong

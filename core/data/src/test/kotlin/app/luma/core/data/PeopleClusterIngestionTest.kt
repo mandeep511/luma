@@ -306,6 +306,59 @@ class PeopleClusterIngestionTest {
         }
     }
 
+    @Test
+    fun rebuildingWeakLegacyDetectionsWithdrawsTheirNamedPeopleEntry() = runBlocking {
+        fixture { catalog, people ->
+            suspend fun native(id: Long, axis: Int, cluster: Long): FaceAnalysis {
+                val source = vectorAnalysis(id, axis)
+                return FaceAnalysis(
+                    source.mediaId,
+                    source.faces.map { d ->
+                        FaceDetection(
+                            d.box,
+                            .95f,
+                            d.sizePx,
+                            d.frontal,
+                            d.sharp,
+                            d.occluded,
+                            d.embedding,
+                        )
+                    },
+                    listOf(cluster),
+                    listOf(false),
+                    catalog.db.mediaDao().byId(id)!!.revision,
+                    "faces.yunet-arcface_r50@test",
+                )
+            }
+            people.ingest((1L..3L).map { native(it, 0, CLUSTER) })
+            val dao = catalog.db.peopleDao()
+            val contaminated = dao.peopleWithPhotos().single()
+            people.rename(PersonId(contaminated.id), "synthetic contaminated")
+            // Reproduce the old app's accepted weak detections without relying on new admission.
+            dao.upsertFaces((1L..3L).map { dao.facesIn(it).single().copy(quality = .7f) })
+            people.ingest((4L..6L).map { native(it, 1, CLUSTER + 1) })
+            val before = dao.regroupFaces().associateBy { it.id }
+            assertTrue(people.rebuildAutomaticGroups())
+            assertEquals(0, dao.person(contaminated.id)!!.photoCount)
+            assertNull(dao.person(contaminated.id)!!.coverFaceId)
+            assertTrue(dao.peopleWithPhotos().none { it.id == contaminated.id })
+            assertTrue(
+                (1L..3L).all {
+                    dao.facesIn(it).single().let { f -> f.ambiguous && f.personId == null }
+                }
+            )
+            assertEquals(
+                (1L..3L).map { dao.facesIn(it).single().id }.toSet(),
+                people.observeReviewQueue(null).first().map { it.face.id.value }.toSet(),
+            )
+            val after = dao.regroupFaces()
+            assertEquals(before.keys, after.map { it.id }.toSet())
+            assertTrue(
+                after.all { it.embedding!!.contentEquals(before.getValue(it.id).embedding!!) }
+            )
+        }
+    }
+
     private suspend fun fixture(block: suspend (TestCatalog, CatalogPeopleRepository) -> Unit) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {

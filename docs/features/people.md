@@ -27,10 +27,14 @@ Faces require shared face consent. Without it, flows empty and mutations fail Ac
 The bridge rechecks consent/source revision/visibility when committing runtime results. Acknowledged
 Pause remains shared across scan queues; rebuilding stored vectors does not resume native indexing.
 
-## Automatic grouping generation v10.1
+## Automatic grouping generation v11
 
 Automatic prior person/cluster IDs are cleared in the working proposal. Explicit anchors,
 Not-this-person decisions and producer partitions remain. Old automatic membership is never truth.
+YuNet/ArcFace automatic seeds require detector confidence>=.85 (not a probability of identity).
+Weak detections remain candidates but cannot establish groups or act as prototypes. Explicit positive
+corrections remain authoritative. `quality` currently stores detector confidence; pose/blur/occlusion
+flags are placeholders, not a real assessor. Other producers need their own admission calibration.
 The coarse ladder proposes components; density validation then dismantles weak mixed proposals:
 
 - Weakness uses exact mean cross-photo cosine (starting floor.40), computed in O(n*d) by vector sums.
@@ -39,6 +43,8 @@ The coarse ladder proposes components; density validation then dismantles weak m
   conservative; explicit positive decisions remain authoritative.
 - Unsupported observations go to Review. Reattachment needs best≥.68, two photo supporters≥.62 and
   a.06 competing-core margin. Supporters are frozen, so tentative assignments cannot self-reinforce.
+- Weak YuNet candidates attach only with best>=.62, three independent-photo supporters>=.58 and
+  a.10 lead over another supported core. Frozen supporters prevent weak-candidate chaining.
 - Future passes reconsider current ambiguous vectors. Review is uncertainty, not permanent rejection.
 - Final display IDs are matched one-to-one by overlap, after solving. Names/covers can survive on
   the largest compatible descendant; they cannot force a geometric merge or override a rejection.
@@ -49,6 +55,9 @@ identity and low-quality/non-face inputs remain quality risks requiring labelled
 
 ## Scheduling, publication and lifecycle
 
+A unique WorkManager startup fallback in app/people owns durable catalog maintenance across Activity
+backgrounding/process restart. It calls the same mutex-serialized repository, checks loaded consent,
+and retries bounded failures without inference, foreground notification or native Pause changes.
 An application-scoped conflated consumer in MlResultsBridge requests maintenance at startup,
 consent/count changes and face deliveries. Fifty new observations coalesce growth work; decreases
 are eligible for repair. The current exact proposal bound is12k comparable vectors; refinement has
@@ -71,6 +80,7 @@ namespaced exactly once; changed recognizers cannot silently reuse an old observ
 Versioned identical runtime replays preserve face IDs, assignments and summaries, ignoring old
 runtime cluster proposals. Actual replacement evidence marks the generation dirty even without count
 growth. Legacy unversioned proposals retain their compatibility behavior.
+Stranger/Not-a-face and weak automatic observations cannot be online cluster prototypes.
 Models/preprocessing changes require a new producer identity and their own qualification/re-embedding.
 
 ## Corrections and continuity
@@ -79,7 +89,9 @@ Confirm/Move create positive ownership; Not this person creates a directed rejec
 identities eligible. Stranger is unknown; Not a face excludes detector feedback from recognition.
 Merge/Split/Tag/Hide/Set cover/This is me keep their existing transaction and Undo behavior.
 A manual group merge is an owner correction and must not be counted as an automatic accuracy result.
-Naming alone changes no recognition labels. Automatic ambiguity keeps a usable Review route.
+Naming alone changes no recognition labels. Review includes ambiguous None/Suggested rows,
+including unassigned candidates without a proposed person. Its bounded50-item window is not the
+full unresolved count; explicit Stranger/Not-a-face rows are excluded.
 
 ## Performance and wiring
 

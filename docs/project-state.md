@@ -1,5 +1,20 @@
 # Gallery project state
 
+## 22 November 2026 — v11 face admission installed; mixed-label entries withdrawn
+
+The owner rejected v10.1 grouping quality. Internal detector crops exposed non-faces in coherent
+clusters. v11 now qualifies automatic face seeds and allows weak candidates only with independent
+support; excluded/weak observations cannot prototype. Both reported contaminated entries now have
+0 visible photos/no cover in the actual phone catalog.158 visible people,1,717 unresolved observations;
+other duplicate identities still need quality work. No universal accuracy claim.
+
+Installed hash starts`d9f4ee62…`, verified on-device.1,034 scoped tests passed. Headless background
+publication succeeded with a durable WorkManager startup fallback after a cached-process kill.
+Background debug plan128,305ms is a performance concern, not a benchmark. Native Pause preserved;
+weights/schema/GPU unchanged. See [ledger](development/verification-ledger.md),
+[report](development/people-vector-refinement-2026-11-22.md) and [handoff](../HANDOFF.md).
+The following entries are preceding milestones, not current quality acceptance.
+
 ## 22 November 2026 — installed People v10.1, replay verified
 
 The owner reconnected the Pixel9 and authorized install/testing. Installed v10.1 hash starts

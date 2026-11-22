@@ -183,3 +183,84 @@ This fixes delivered-evidence replacement invalidation. Same-count visibility/re
 with no accepted delivery, and Undo across generations, remain separate qualification gaps. The
 [ledger](verification-ledger.md) records final build, installation and catalog checks; initial v10
 installation is an intermediate result, not the final device qualification.
+
+## Owner rejection of v10.1 quality; internal-data audit and v11
+
+The owner reported that labelled mixed groups still contained multiple people and non-face images,
+and requested inspection of internal data rather than UI operation. The prior successful rebuild,
+replay parity and count consistency were **not recognition-quality acceptance**. Retaining a name
+on a split descendant also made a contaminated label remain visible; this was insufficient.
+
+A fresh current-catalog audit found29 comparable observations in one retained mixed label and four
+in the other. Locally inspecting33 detector crops (no identity matching, no uploads) exposed palm
+trees, a screen icon, food, fabric and other non-face regions. Real/partial face detections were mixed
+with those regions. All comparable observations in those two retained groups had detector confidence
+below.83. Their maximum cosine against confidence>=.90 observations was only.21. Repeated object
+patterns can produce high mutual ArcFace cosine; a coherent component is not proof of a human face.
+
+Code evidence: Geometry.decodeYuNet accepts score>=.60. BulkExecutors copies detector confidence
+into `quality` and hard-codes frontal=true/sharp=true/occluded=false. These are not calibrated pose,
+blur or occlusion assessments. [OpenCV's YuNet reference](https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/demo.py)
+uses a.90 detection default. The app keeps weak observations for recall, but should not let them
+establish automatic identities or become prototypes. v11 does not claim a new quality assessor or
+change recognizer/preprocessing/GPU selection.
+
+Whole-catalog experiments:
+
+-6,010 comparable observations; confidence>=.90 retains3,381 seed candidates and loses too much
+  current cohort coverage. It was not adopted as a blanket filter.
+-A two-tier YuNet-specific policy at.85 permits4,946 seeds. Below-threshold candidates may attach
+  only against frozen independent cores: best>=.62, support from3 different photos>=.58, and a.10
+  margin over another supported core. They cannot found groups or recruit subsequent candidates.
+  Other producers retain their own score contract; no generic detector calibration is inferred.
+-Strong candidates keep the prior.68/.62/two-photo/.06 attachment rules. Explicit confirmations,
+  manual tags and positive decisions bypass automatic seed confidence; rejections remain hard.
+-Online ingestion and prototype building use the same admission policy. Stranger/Not-a-face rows
+  are explicitly excluded as prototypes; previously the online seed filter only excluded negative
+  assignments and ambiguity, so an excluded row retaining a vector/key could attract observations.
+-Weak observations remain stored/reviewable; no photo or vector is deleted. Unsupported names/counts
+  disappear from the ordinary People surface through normal transactional publication, not special
+  label handling or SQL overrides.
+
+On current inputs, private v11 replay:4,946 comparable seeds,6 weak proposals dismantled,145
+reattachments,1,717 unresolved observations across all stored rows;4,987,544 comparisons, uncapped.
+Both reported retained mixed cohorts have no automatically promoted identity. The large current
+cohorts retain1,318/1,450,650/674,434/442 in their largest components; the fourth retains496/561 in
+its largest component with several smaller pieces. These are membership-retention counts, **not
+identity accuracy**. Some genuine difficult faces are still unresolved; reduced group count alone
+is not success. The stricter experiment and its coverage cost are preserved privately.
+
+Cross-core analysis initially found39 candidate pairs. Many strongest links were repeated object
+regions, so blindly adding a merge pass would have amplified the defect. After admission there are
+only six cross-core candidates at mean>=.30 and best>=.58; the strongest also has same-photo
+contradictions. No blanket cross-core merge was introduced. Remaining duplicate identities require
+better face evidence/quality evaluation rather than merging these scores indiscriminately.
+
+Regression scope: producer-specific confidence bounds, coherent weak-object series, corroborated
+weak-face attachment, low-confidence explicit decisions, cannot-links, and invalid/weak online
+prototypes. Final gates, installed artifact and catalog results are recorded in the ledger.
+
+### Durable startup ownership
+
+The first v11 install had no generation commit before Android killed the cached main process:
+exit-info reason9/subreason7, `excessive binder traffic during cached`,22 November12:16:26 IST.
+A standalone application coroutine was insufficient for this installation path. A unique ordinary
+WorkManager startup fallback now holds durable job ownership while calling the same serialized,
+transactional repository method. The direct bridge and job coalesce through the repository mutex;
+there is no extra inference, Pause override or foreground-service notification. Cancellation leaves
+an uncommitted generation for WorkManager retry; explicit failures use bounded exponential retry.
+
+The worker build was started through an explicit debug broadcast, without opening an Activity.
+WorkerWrapper confirmed PeopleMaintenanceWorker started while the launcher remained foreground.
+Phone-side final commit/results, exact timing and artifact identity are in the ledger. Cached binder
+polling itself and the separately observed native cutout crash remain in the open-work queue.
+
+### Unassigned Review reachability
+
+The final audit also found that `observeReview` required assignment=Suggested while unresolved
+rows with no cluster are stored as assignment=None plus ambiguous=true. Those candidates were
+retained but hidden from Review. The query now accepts None/Suggested ambiguity, with the same
+consent/visibility and optional-person filters. The real Room legacy-name withdrawal regression
+also verifies those candidates are returned through the public Review API. Existing Review models
+already support null suggestions; no new UI navigation or forced identity is required. The queue
+retains its bounded50-item window; pagination/skip-through beyond that batch remains a follow-up.

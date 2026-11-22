@@ -812,7 +812,15 @@ object FaceClusterKeys {
                     // Ambiguous rows are quarantined prototypes: they may be shown with a
                     // suggestion
                     // but must not seed (attract) a cluster until the user resolves them.
-                    if (face.assignment < 0 || face.ambiguous) return@mapNotNull null
+                    if (face.assignment !in 0..3 || face.ambiguous) return@mapNotNull null
+                    if (
+                        face.assignment < 2 &&
+                            !PeopleFaceAdmission.canSeed(face.embeddingProducer, face.quality) &&
+                            constraints.none {
+                                it.faceId == face.id && it.kind == FaceConstraintEntity.MUST_LINK
+                            }
+                    )
+                        return@mapNotNull null
                     val key = face.clusterId ?: return@mapNotNull null
                     val embedding =
                         face.embedding?.let { FaceEmbedding.ofInt8(it) } ?: return@mapNotNull null
@@ -833,7 +841,12 @@ object FaceClusterKeys {
                 FaceObservation(
                     mediaId = analysis.mediaId.value,
                     box = detection.box.toFaceBox(),
-                    embedding = detection.embedding?.let { FaceEmbedding.ofInt8(it) },
+                    embedding =
+                        detection.embedding
+                            ?.takeIf {
+                                PeopleFaceAdmission.canSeed(analysis.producer, detection.quality)
+                            }
+                            ?.let { FaceEmbedding.ofInt8(it) },
                     quality = detection.quality,
                     faceId = sameMedia.bestOverlap(detection.box)?.id,
                 )
@@ -875,7 +888,15 @@ object FaceClusterKeys {
                 .distinctBy { it.id }
                 .mapNotNull { face ->
                     // Same quarantine as forAnalysis: an unresolved face is not a prototype.
-                    if (face.assignment < 0 || face.ambiguous) return@mapNotNull null
+                    if (face.assignment !in 0..3 || face.ambiguous) return@mapNotNull null
+                    if (
+                        face.assignment < 2 &&
+                            !PeopleFaceAdmission.canSeed(face.embeddingProducer, face.quality) &&
+                            constraints.none {
+                                it.faceId == face.id && it.kind == FaceConstraintEntity.MUST_LINK
+                            }
+                    )
+                        return@mapNotNull null
                     val key = face.clusterId ?: return@mapNotNull null
                     val embedding =
                         face.embedding?.let { FaceEmbedding.ofInt8(it) } ?: return@mapNotNull null
@@ -899,7 +920,15 @@ object FaceClusterKeys {
                     FaceObservation(
                         mediaId = analysis.mediaId.value,
                         box = detection.box.toFaceBox(),
-                        embedding = detection.embedding?.let { FaceEmbedding.ofInt8(it) },
+                        embedding =
+                            detection.embedding
+                                ?.takeIf {
+                                    PeopleFaceAdmission.canSeed(
+                                        analysis.producer,
+                                        detection.quality,
+                                    )
+                                }
+                                ?.let { FaceEmbedding.ofInt8(it) },
                         quality = detection.quality,
                         faceId = sameMedia.bestOverlap(detection.box)?.id,
                     )

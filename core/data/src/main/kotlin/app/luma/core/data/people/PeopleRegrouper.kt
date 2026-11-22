@@ -63,6 +63,10 @@ internal object PeopleRegrouper {
         // The batch builder owns the whole clean-rebuild grouping. It never moves anchors,
         // confirmed rows, constrained faces or crops below 40 px, and it keys each cluster by the
         // smallest face id so a replay is stable.
+        val positive =
+            constraints
+                .filter { it.kind == FaceConstraintEntity.MUST_LINK }
+                .mapTo(HashSet()) { it.faceId }
         val batch =
             PeopleBatch.apply(
                 faces =
@@ -72,7 +76,12 @@ internal object PeopleRegrouper {
                                 personId = null,
                                 clusterId = null,
                                 ambiguous =
-                                    face.ambiguous && (face.sizePx < 40 || face.embedding == null),
+                                    (face.ambiguous &&
+                                        (face.sizePx < 40 || face.embedding == null)) ||
+                                        (!PeopleFaceAdmission.canSeed(
+                                            face.embeddingProducer,
+                                            face.quality,
+                                        ) && face.id !in positive),
                             )
                         else face
                     },

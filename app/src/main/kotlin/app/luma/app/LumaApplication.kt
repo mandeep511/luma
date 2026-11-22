@@ -136,6 +136,9 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
         // Evidence delivery belongs to the process, independent of which gallery surface opened.
         // The bridge owns consent checks and visibility-gated runtime polling, and start is
         // idempotent.
+        // Jobs remain owned when the Activity disappears; the repository mutex coalesces this
+        // fallback with direct evidence-driven maintenance. No model inference or Pause change.
+        app.luma.app.people.PeopleMaintenanceScheduler.schedule(this)
         graph.mlResultsBridge.start()
         // A face purge recorded before this build left the runtime claiming face results the
         // catalog no longer holds; nothing the owner taps can restart that state. Settle it once

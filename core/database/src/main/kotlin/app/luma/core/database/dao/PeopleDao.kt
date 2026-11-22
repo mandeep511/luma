@@ -205,7 +205,7 @@ interface PeopleDao {
                f.cluster_id, f.assignment, m.uri, m.revision
         FROM faces f JOIN media m ON m.id = f.media_id
         LEFT JOIN face_clusters c ON c.id = f.cluster_id
-        WHERE f.assignment = 1 AND f.ambiguous = 1
+        WHERE f.assignment IN (0, 1) AND f.ambiguous = 1
           AND (:personId IS NULL OR COALESCE(f.person_id, c.person_id) = :personId)
           AND m.accessible = 1 AND m.hidden = 0
         ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT :limit

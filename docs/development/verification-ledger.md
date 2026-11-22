@@ -9,6 +9,76 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 22 November 2026 — v11 face admission; reported object groups withdrawn
+
+The owner rejected v10.1 recognition quality despite successful rebuild/parity: mixed groups and
+non-face images remained. Internal catalog/vector and detector-crop inspection (no UI navigation)
+found false detections including trees, icons, food and fabric. Detector confidence was copied into
+`quality`, and pose/blur/occlusion flags were placeholders. Coherent object vectors could pass the
+old geometric screen. Name continuity also retained the old mixed label on a descendant.
+
+Source: main `cde7f6d` plus the face-admission/worker changes in the commit containing this entry.
+No schema/weights/preprocessing/accelerator changes. Known YuNet producers require.85 confidence
+to found/prototype automatic identities; weak observations may attach with independent support,
+remain reviewable otherwise, and cannot recruit more observations. Explicit decisions survive.
+Stranger/Not-a-face prototypes are excluded. [Criteria/tradeoffs](people-vector-refinement-2026-11-22.md).
+
+Sequential frozen gates (the final full rerun below supersedes the intermediate binary):
+
+- Full affected command (same six-module tasks and assembly as below): **1,033 tests/0 failures**,
+  BUILD SUCCESSFUL2m25s, scoped formatting first.
+- Added real Room legacy-name withdrawal regression: :core:data:testDebugUnitTest **436/0**,
+  BUILD SUCCESSFUL1m18s. Confirms zero photo count/cover for a weak legacy named group while IDs
+  and vectors remain stored.
+- Durable startup worker and Application wiring: :app:testDebugUnitTest :app:assembleDebug,
+  **127/0**, BUILD SUCCESSFUL45s; scoped formatting first.
+- Final distinct tests across these affected suites: **1,034/0 failures/0 errors/0 skipped**
+  (model29,data436,People56,search94,viewer292,app127). No lint/benchmark/whole-repository claim.
+- Final full six-module gate plus assembly after the Review query repair: **1,034/0**, BUILD
+  SUCCESSFUL2m29s. The Room regression checks that unassigned ambiguous detections are returned
+  through the public Review API, not merely flagged in storage. Updated Review SQL is present in
+  the delivered APK DEX and its on-device hash matches.
+
+Installed artifact `dist/app-debug-main-people-v11-2026-11-22.apk`, **215,878,598 bytes**,
+SHA-256 **`d9f4ee622f9fca7e6b08fe99cbde6582621848d7a2e0a93ac0d310abb8136b65`**; on-device base.apk hash matches. Debug Gallery,
+version0.1.0/code1,minSDK29,targetSDK37, same verified debug certificate and packaged ABI set as below.
+Package lastUpdateTime **22 November12:40:47 IST**. Separately owned dirty launcher assets remain
+included/preserved; binary hash identifies the candidate rather than a clean-source reproducibility claim.
+
+The first v11 binary (`2483f0f2…`) installed but its cached process was killed before a generation
+commit (reason9/subreason7, excessive binder traffic during cached). The final build adds a unique
+ordinary WorkManager startup fallback. A headless explicit debug broadcast starts Application and
+uses the same normal repository; no direct SQL repair, Activity navigation, native Pause override,
+inference request or foreground notification was used. WorkerWrapper started PeopleMaintenanceWorker
+at12:24:48; it held job ownership while the direct repository call computed. The launcher remained
+foreground. Plan128,305ms (coarse91,760ms), publication completed12:27:16; worker succeeded with
+changed=false because the serialized direct call had just published. This is slow background debug
+diagnostic timing, not a benchmark or a speed improvement claim. Cached polling still needs repair.
+
+Actual phone catalog after publication:
+
+- `people.regroup.batch.v11=complete`, counter6,976;4,946 qualified seeds,6,010 comparable vectors.
+- Both reported mixed-label person rows have **photo_count0 and cover_face_idNULL**; therefore
+  neither is eligible for the ordinary People list. They were not merely renamed or manually merged.
+-158 visible people,1,717 unresolved observations;145 attachments;6 weak proposals dismantled;
+  4,987,544 exact comparisons, budget not capped. A smaller People list is not accuracy evidence.
+- All6,976 IDs/vectors and explicit decisions retained;14 stored constraints unchanged.
+  0 stale photo counts,0 invalid visible covers,0 orphan clusters,0 cross-producer clusters.
+- Exact final production laptop replay agrees on all6,010 comparable cluster keys. All6,976 replay
+  rows agree under reversed input and a second complete generation.
+
+Cold headless restart and final Review-query APK update retained every ID/vector/assignment and
+all person/cluster summary rows; no old contaminated group reappeared. The actual Review predicate
+now accepts None/Suggested ambiguity:1,717 eligible observations, exposed in the existing50-item
+window. The previous predicate hid unassigned ambiguity entirely. Native Pause remains true. Laptop
+current catalog/vector export was refreshed. Background timing above was measured with identical
+worker/grouping code before the final query-only repair; final installation did not repeat the heavy pass.
+
+Unresolved observations include real difficult faces as well as false detections. Other same-person
+splits remain a quality limitation. No universal purity/recall or Google-equivalent claim. Remaining
+cached binder polling, native cutout compile crashes and bounded-performance work are in
+[open work](open-work.md). Private snapshots/crops/replays stay ignored on the laptop.
+
 ## 22 November 2026 — installed v10.1, replay-safe catalog verified
 
 The owner reconnected the Pixel9 and explicitly authorized installation and testing. Source:

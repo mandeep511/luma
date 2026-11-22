@@ -717,8 +717,9 @@ class CatalogPeopleRepository(
                         )
                         return@forEachIndexed
                     }
-                    val clusterKey = analysis.clusterKeys.getOrNull(i)
-                    val ambiguous = analysis.ambiguous.getOrNull(i) == true
+                    val admitted = PeopleFaceAdmission.canSeed(analysis.producer, d.quality)
+                    val clusterKey = analysis.clusterKeys.getOrNull(i).takeIf { admitted }
+                    val ambiguous = analysis.ambiguous.getOrNull(i) == true || !admitted
                     var personId: Long? = null
                     if (clusterKey != null) {
                         val cluster = ensureCluster(clusterKey, now)

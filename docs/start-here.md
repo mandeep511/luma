@@ -1,16 +1,17 @@
 # Start here: continue Gallery without chat
 
-**22 November: replay-safe People v10.1 is installed and catalog-verified.** Read
-[HANDOFF.md](../HANDOFF.md) and the [measured investigation](development/people-vector-refinement-2026-11-22.md).
+**22 November: face-admission People v11 is installed and published.** Read
+[HANDOFF.md](../HANDOFF.md), [open work](development/open-work.md) and the
+[measured investigation](development/people-vector-refinement-2026-11-22.md).
 Work on main in `C:\Projects\android-stuff\gallery-app\app`; embedding-open is stale.
-The owner reconnected the Pixel9 and authorized installation/testing. Automatic generation completed;
-all6,010 comparable cluster keys match the laptop replay, and cold restart preserves assignments.
-The laptop current snapshot/export contains6,976 vectors; frozen pre-merge experiments remain private.
 
-v10.1 also fixes the startup replay overwrite found during device verification.1,027 integration
-tests passed. Native scanning remains paused; stored-vector regrouping does not resume inference.
-Recognition purity/recall, physical speed and unattended GPU indexing remain qualification work.
-Preserve separately owned launcher artwork. Exact artifact identity is in the verification ledger.
+The owner rejected v10.1 quality; internal crop inspection found coherent non-face detections.
+Qualified automatic seeds, supported weak candidates and prototype exclusions address that path.
+Both reported mixed-label entries now have0 visible photos/no cover. Other same-person splits and
+real weak-face coverage remain unfinished; test/parity success is not recognition accuracy.
+1,034 scoped tests pass. Startup maintenance has durable WorkManager ownership; background debug
+plan128s is slow. Native scanning stays paused. Preserve separately owned launcher artwork.
+Exact artifact, device checks and remaining runtime defects are in the verification ledger/queue.
 
 ## First five minutes
 
