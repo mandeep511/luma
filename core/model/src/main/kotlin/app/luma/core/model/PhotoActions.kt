@@ -23,6 +23,7 @@ enum class PhotoSurface {
 enum class PhotoAction {
     Share,
     Edit,
+    FindSimilar,
     AddToCollection,
     SelectText,
     MoveToLocked,
@@ -102,6 +103,9 @@ object PhotoActions {
         val safe = buildList {
             add(PhotoActionOffer(PhotoAction.Share, PhotoConsequence.None))
             add(PhotoActionOffer(PhotoAction.Edit, PhotoConsequence.None))
+            if (isStill) {
+                add(PhotoActionOffer(PhotoAction.FindSimilar, PhotoConsequence.None))
+            }
             add(PhotoActionOffer(PhotoAction.AddToCollection, PhotoConsequence.None))
             if (isStill && hasSelectableText) {
                 add(PhotoActionOffer(PhotoAction.SelectText, PhotoConsequence.None))

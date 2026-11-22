@@ -1,5 +1,27 @@
 # Gallery project state
 
+## 22 November 2026 — automatic People refinement from private-vector experiments
+
+The owner clarified that manual merging was only an example: mixed groups must be dismantled and
+existing vectors regrouped automatically. The owner then removed the phone for continued offline
+work. Read [current handoff](../HANDOFF.md), [People feature](features/people.md), and the
+[measured report](development/people-vector-refinement-2026-11-22.md).
+
+Generation v10 removes automatic identity priors, validates weak proposals with reciprocal-neighbour
+cores, uses frozen multi-photo supporters for reattachment, and preserves unresolved Review evidence.
+Explicit corrections/producers remain isolated; producer keys are salted once. Names/display IDs
+are continuity after solving. Startup/evidence-driven maintenance runs without opening People or
+new inference. Visible counts and orphan-summary publication are synchronized transactionally.
+
+The raw snapshot has6,976 vectors (6,010 currently eligible). Pre-manual-correction replay rebuilds
+the mixed247-face example into11 multi-photo cores plus other supported associations, with160
+unresolved;99/116 eligible duplicate faces join the primary automatically. Three large example
+identities stay intact. This is not proof of all core identities or library-wide precision/recall.
+The [ledger](development/verification-ledger.md) owns final gates/artifact identity. v10 is built for
+normal Gallery; the phone remains on the older v8 build until reattached/installed. Catalog11,
+ML3, wire12 and the recognizer/embedding GPU configuration are unchanged.
+
+
 ## 21 November 2026 — installed queue repair; documentation pause
 
 The owner requested handoff before credits run out. [HANDOFF](../HANDOFF.md) is the current

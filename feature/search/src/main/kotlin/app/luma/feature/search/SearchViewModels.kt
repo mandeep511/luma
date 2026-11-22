@@ -31,9 +31,10 @@ class SearchViewModel(
     people: SearchPeopleDirectory,
     val thumbnails: ThumbnailPipeline,
     val previews: PreviewLookup,
+    doctor: app.luma.core.data.search.SearchDoctor,
     @Dispatcher(LumaDispatcher.Default) cpu: CoroutineDispatcher,
 ) : ViewModel() {
-    val controller = SearchController(repository, people, viewModelScope, cpu)
+    val controller = SearchController(repository, people, viewModelScope, cpu, doctor)
 }
 
 /** Explore root state: spaces, edit mode and resolved previews. */

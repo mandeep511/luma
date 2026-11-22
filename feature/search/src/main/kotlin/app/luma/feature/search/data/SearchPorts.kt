@@ -23,9 +23,15 @@ data class PersonLabel(
  * The narrow slice of People that Search needs (scope chip names, Explore preview). A port so the
  * feature compiles and runs before `PeopleRepository` has a binding; see WIRING.md.
  */
-fun interface SearchPeopleDirectory {
+interface SearchPeopleDirectory {
     /** Visible (non-hidden) people; cold, distinct, main-safe. */
     fun observePeople(): Flow<List<PersonLabel>>
+
+    /**
+     * People visible in these photos. Absent ids are omitted. An empty map means "no presence
+     * data", never "nobody"; the strip is simply not shown.
+     */
+    suspend fun peopleIn(mediaIds: List<MediaId>): Map<MediaId, List<PersonId>> = emptyMap()
 }
 
 /** The real adapter. Bind it (and delete the fake binding) once `PeopleRepository` is bound. */
@@ -37,6 +43,9 @@ class PeopleRepositoryDirectory(private val people: PeopleRepository) : SearchPe
                 list.map { PersonLabel(it.id, it.name, it.photoCount, it.coverMediaId) }
             }
             .distinctUntilChanged()
+
+    override suspend fun peopleIn(mediaIds: List<MediaId>): Map<MediaId, List<PersonId>> =
+        people.peopleIn(mediaIds)
 }
 
 /** Enough to bind a thumbnail for an id that came without a URI (Explore previews, covers). */

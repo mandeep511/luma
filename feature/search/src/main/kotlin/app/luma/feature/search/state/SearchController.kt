@@ -112,13 +112,17 @@ internal constructor(
     private val coroutineScope: CoroutineScope,
     private val cpu: CoroutineContext,
     private val reformulator: Reformulator,
+    private val doctor: app.luma.core.data.search.SearchDoctor =
+        app.luma.core.data.search.SearchDoctor.None,
 ) {
     constructor(
         repository: SearchRepository,
         people: SearchPeopleDirectory,
         coroutineScope: CoroutineScope,
         cpu: CoroutineContext,
-    ) : this(repository, people, coroutineScope, cpu, Reformulator())
+        doctor: app.luma.core.data.search.SearchDoctor =
+            app.luma.core.data.search.SearchDoctor.None,
+    ) : this(repository, people, coroutineScope, cpu, Reformulator(), doctor)
 
     // Query parts (edited by the field, chips and sheets).
     var text: String by mutableStateOf("")
@@ -235,7 +239,9 @@ internal constructor(
         private set
 
     /** True when the face scope can change this result set, so the calm toggle is worth showing. */
-    val showFaceScope: Boolean by derivedStateOf { hasPersonResults }
+    val showFaceScope: Boolean by derivedStateOf {
+        hasPersonResults || peopleMatches.isNotEmpty()
+    }
 
     val mode: SearchMode by derivedStateOf {
         val blank = text.isBlank() && image == null && scope == SearchScope()
@@ -285,6 +291,14 @@ internal constructor(
 
     /** Extra-only hit -> the query that produced it, so the viewer pages the list the user saw. */
     private val personQueries = HashMap<Long, SearchQuery>()
+
+    /**
+     * People visible in the delivered result photos, filled in after the list lands. This is
+     * presence, not a matching reason; it makes the people strip (and Hide people) work for image
+     * and visual queries, not only for a name or a face-scoped query.
+     */
+    private var presenceByMedia: Map<MediaId, List<PersonId>> = emptyMap()
+    private var presenceJob: kotlinx.coroutines.Job? = null
 
     private var pendingHits: List<SearchHit>? = null
     /** The query that produced the hits currently shown (the live field may already be ahead). */
@@ -348,6 +362,21 @@ internal constructor(
     fun onTextChange(value: String) {
         if (value == text) return
         text = value
+        // The engine gives an image example priority over the text vector, so a stale image would
+        // silently turn a typed search into "more like that photo". Typing a new query replaces
+        // the example; the image chip's own X is for clearing without typing.
+        if (
+            value.isNotBlank() && (image != null || moreLike.isNotEmpty() || lessLike.isNotEmpty())
+        ) {
+            doctor.record(
+                "text-clears image=${image?.mediaId?.value ?: "-"} " +
+                    "more=${moreLike.size} less=${lessLike.size}"
+            )
+            image = null
+            moreLike = emptyList()
+            lessLike = emptyList()
+            regionOpen = false
+        }
         publish()
     }
 
@@ -597,9 +626,44 @@ internal constructor(
         for ((id, list) in personOverlay) {
             merged = PeopleInSearch.overlayPerson(merged, list, id)
         }
+        if (presenceByMedia.isNotEmpty()) {
+            merged = merged.map { hit ->
+                PeopleInSearch.withPeopleInPhoto(
+                    hit,
+                    presenceByMedia[hit.mediaId].orEmpty(),
+                )
+            }
+        }
         rawHits = merged
         hits = PeopleInSearch.applyFaceScope(merged, hidePeople)
         refreshPeople()
+    }
+
+    /**
+     * Reads the visible people in the first screen of results. Bounded, off the render path, and
+     * never a second search: it only annotates the list the engine already ranked.
+     */
+    private fun loadPresence() {
+        val ids =
+            primaryShown.asSequence().map { it.mediaId }.distinct().take(PRESENCE_ROWS).toList()
+        if (ids.isEmpty()) {
+            presenceByMedia = emptyMap()
+            recomposeRawHits()
+            return
+        }
+        presenceJob?.cancel()
+        presenceJob = coroutineScope.launch {
+            val found =
+                withTimeoutOrNull(PRESENCE_BOUND_MS) {
+                    runCatching { people.peopleIn(ids) }.getOrNull()
+                } ?: return@launch
+            val visible = directory.mapTo(HashSet()) { it.id }
+            val filtered = found.mapValues { (_, persons) ->
+                persons.filter { it in visible }.distinct().take(PeopleInSearch.MAX_PEOPLE)
+            }
+            presenceByMedia = filtered
+            recomposeRawHits()
+        }
     }
 
     /**
@@ -621,6 +685,7 @@ internal constructor(
             } catch (t: Throwable) {
                 // A bug in one query must not disable search for the rest of the session.
                 Log.e("LumaSearch", "search collector failed; resubscribing", t)
+                doctor.record("ui-collector-error ${t::class.simpleName}: ${t.message}")
                 finishQuietly(SearchUnavailable.TimedOut, "collector")
                 delay(RESUBSCRIBE_DELAY_MS)
             }
@@ -641,6 +706,7 @@ internal constructor(
                 if (unavailable != SearchUnavailable.Preparing) return@collect
                 if (retriedFor == q) return@collect
                 retriedFor = q
+                doctor.record("ui-encoder-ready retry text=\"${q.text}\"")
                 Log.i("LumaSearch", "encoder ready; retrying q=\"${q.text}\"")
                 reruns.value++
             }
@@ -660,7 +726,10 @@ internal constructor(
         primaryShown = emptyList()
         personOverlay.clear()
         personQueries.clear()
+        presenceJob?.cancel()
+        presenceByMedia = emptyMap()
         if (q.isBlank()) {
+            doctor.record("ui-blank text=${q.text} image=${q.image?.mediaId?.value ?: "-"}")
             shownQuery = q
             rawHits = emptyList()
             hits = emptyList()
@@ -672,6 +741,11 @@ internal constructor(
             refreshPeople()
             return
         }
+        doctor.record(
+            "ui-start text=\"${q.text}\" image=${q.image?.mediaId?.value ?: "-"} " +
+                "region=${q.image?.region != null} people=${q.scope.people.size} " +
+                "mode=${q.scope.kinds.size}/${q.scope.favoritesOnly}/${q.scope.hasText}"
+        )
         if (q != shownQuery) retriedFor = null
         phase = null
         running = true
@@ -779,7 +853,16 @@ internal constructor(
             publishPhase()
             finishWithResults(q)
         }
+        if (hits.isNotEmpty()) loadPresence()
         running = false
+        if (hits.isEmpty()) {
+            doctor.record(
+                "ui-empty text=\"${q.text}\" image=${q.image?.mediaId?.value ?: "-"} " +
+                    "raw=${rawHits.size} phase=$phase unavailable=$unavailable " +
+                    "running=$running partial=$partial encoderReady=$encoderReady " +
+                    "ms=${(System.nanoTime() - startedAt) / 1_000_000}"
+            )
+        }
         Log.i(
             "LumaSearch",
             "ui query done q=\"${q.text}\" hits=${hits.size} people=${peopleMatches.size} " +
@@ -823,6 +906,10 @@ internal constructor(
         pendingHits = outcome.pending
         refinedPending = outcome.pending != null
         recomposeRawHits()
+        doctor.record(
+            "ui-phase=${r.phase} hits=${r.hits.size} shown=${primaryShown.size} " +
+                "partial=${r.partial} unavailable=${r.unavailableReason}"
+        )
         Log.i(
             "LumaSearch",
             "ui phase=${r.phase} hits=${r.hits.size} shown=${primaryShown.size} " +
@@ -837,6 +924,10 @@ internal constructor(
         phase = SearchPhase.Final
         if (unavailable == null) unavailable = reason
         running = false
+        doctor.record(
+            "ui-terminal why=$why reason=$reason hits=${hits.size} raw=${rawHits.size} " +
+                "encoderReady=$encoderReady"
+        )
         Log.i(
             "LumaSearch",
             "ui terminal=$why hits=${hits.size} reason=$unavailable",
@@ -902,6 +993,12 @@ internal constructor(
 
         /** How long the query collector waits before resubscribing after a failed query. */
         private const val RESUBSCRIBE_DELAY_MS = 250L
+
+        /** Result rows whose visible people are resolved for the strip (bounded work). */
+        private const val PRESENCE_ROWS = 24
+
+        /** Presence is annotation, never a blocker: it gives up silently. */
+        private const val PRESENCE_BOUND_MS = 900L
 
         /** Suggestions add to the scope rather than replacing it (chips stay editable). */
         internal fun merge(current: SearchScope, add: SearchScope): SearchScope =

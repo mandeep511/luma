@@ -88,4 +88,10 @@ interface PeopleRepository {
 
     /** "Understand this photo now": enqueue face analysis for one item at visible priority. */
     suspend fun analyzeNow(mediaId: MediaId): Outcome<Unit>
+
+    /**
+     * Visible people present in these photos, for search presence ("People in these results"). Only
+     * real catalog assignments are returned; nothing is inferred. Absent ids are omitted.
+     */
+    suspend fun peopleIn(mediaIds: List<MediaId>): Map<MediaId, List<PersonId>> = emptyMap()
 }

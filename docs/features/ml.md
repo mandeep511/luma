@@ -59,6 +59,15 @@ Tests: scheduler ConductorSimulationTest, data RuntimeCatalogReconcilerTest/Sour
 ML IndexingWakeLeaseTest. Device pause/lease transitions and cleanup are proven. Memory admission
 churn still blocks durable work; no sustained GPU or screen-off success is claimed.
 
+## Stored-vector People maintenance
+
+MlResultsBridge now coalesces startup/consent/face-count/delivery requests into one People maintenance
+consumer. It validates current stored vectors in the app process; it does not acquire an inference
+slot, load models, alter the active semantic space or clear scan Pause. Actual inference/resource
+sharing remains owned by the native scheduler. See [People](people.md) and the
+[22 November report](../development/people-vector-refinement-2026-11-22.md). Physical CPU/memory/latency
+impact still needs measurement; this pass does not qualify GPU/NPU execution or recovery.
+
 ## Catalog revisions and result delivery
 
 Source sync submits inserted, revised and newly accessible items after the catalog

@@ -93,6 +93,8 @@ fun ViewerScreen(
     onOpenAiSetup: () -> Unit = {},
     /** Cutouts failed because their pack never arrived: open Settings › Models over the photo. */
     onOpenModels: () -> Unit = {},
+    /** Search by the photo on screen (image-to-image). */
+    onFindSimilar: (MediaId) -> Unit = {},
     viewModel: ViewerViewModel = metroViewModel(),
     origin: ViewerOrigin = ViewerOrigin.All(),
     /** Opened from the grid's expand affordance: show the Select / Deselect control. */
@@ -236,6 +238,7 @@ fun ViewerScreen(
                     onShare = shareItem,
                     onDelete = viewModel::delete,
                     onMoveOutOfLocked = viewModel::moveOutOfLocked,
+                    onFindSimilar = onFindSimilar,
                     onMoveToLocked = { id ->
                         val move = { viewModel.moveToLocked(id) }
                         beforeVaultMove?.invoke(move) ?: move()

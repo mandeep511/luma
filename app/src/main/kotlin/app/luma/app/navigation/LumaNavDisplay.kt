@@ -560,6 +560,14 @@ fun LumaNavDisplay(
     val openImageQuery: () -> Unit =
         remember(photoPicker, backStack, scope) {
             {
+                // The picker takes a few seconds; warming now is what makes the picked photo
+                // answer with results instead of a cold "Preparing".
+                runCatching {
+                    (context.applicationContext as LumaApplication)
+                        .graph
+                        .mlGateway
+                        .hintSearchLikely()
+                }
                 scope.launch {
                     photoPicker.pickPhotos()?.singleOrNull()?.let { chosen ->
                         backStack.add(FindSimilarRoute(chosen.value))
@@ -977,6 +985,7 @@ fun LumaNavDisplay(
                                 onMediaGone = { gone -> selection.set(gone.value, false) },
                                 onOpenAiSetup = { backStack.openViewerAiSetup() },
                                 onOpenModels = { backStack.openViewerModels() },
+                                onFindSimilar = { id -> backStack.add(FindSimilarRoute(id.value)) },
                                 beforeVaultMove = requestVaultMove,
                                 // The settled id is recorded per swipe (cheap); the grid is moved
                                 // only when the close starts, under the viewer's fade.

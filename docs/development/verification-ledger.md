@@ -3,11 +3,63 @@
 Portable reconciliation. Historical results apply to frozen source and are not whole-app
 coverage; the device is named in each row — a **Pixel 11 Pro (API 37, 13,779 photos)** for the 11
 November AI wave, and the owner's **Pixel 9 (API 37, 23,516 photos, serial `51031VDAQ0008S`)** for
-everything since. Earlier rows describe their frozen snapshot; the **21 November section is
+everything since. Earlier rows describe their frozen snapshot; the **22 November section is
 the current integration evidence**. Under U36 stale logs/checkpoints may be removed after
 consolidation; the original transfer ZIP is preserved. Exact commands/limits are in the
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
+
+## 22 November 2026 — automatic stored-vector People rebuild v10
+
+Source candidate: main `2f5e16d` plus the verified People/search/viewer integration in the commit
+containing this entry. Other source/build lanes stood down before final verification. Separately
+owned dirty launcher resources were preserved and included in this binary; they are excluded from
+the source integration commit. No claim of a clean-source byte-reproducible APK is made.
+
+Final serialized gate (Windows, Studio JBR, local Android SDK/Gradle home):
+
+```powershell
+.\gradlew.bat :core:model:test :core:data:testDebugUnitTest `
+  :feature:people:testDebugUnitTest :feature:search:testDebugUnitTest `
+  :feature:viewer:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug `
+  --continue --no-daemon --max-workers=2 --console=plain
+```
+
+**BUILD SUCCESSFUL, 2m4s. 1,025 tests / 0 failures / 0 errors / 0 skipped:** model29,
+data427, People56, search94, viewer292, app127. Scoped Spotless succeeded before the gate.
+Read-only Python vector tools:2 tests passed. Real Room tests prove startup rebuild without a
+People subscription/native backend, orphan-summary cleanup, hidden explicit-reference retention,
+unchanged-pass stability, and changed-face publication preserving an unrelated identity/cluster.
+Producer-key regression, constraint repair, frozen attachment, uncertainty reconsideration and
+identity continuity are covered. Previous candidate failures were repaired before this final run.
+This is the affected integration gate, not whole-repository tests/lint/benchmarks.
+
+Artifact: `dist/app-debug-main-people-v10-2026-11-22.apk`, **213,937,895 bytes**,
+SHA-256 **`99b64003557ab940fdfe45e1e62d7ef8dca3da5863e642722cf5b36e543de7ee`**. Package `app.luma.gallery.debug`, debug,
+version `0.1.0`/code1, minSDK29; packaged native directories: arm64-v8a, armeabi-v7a, x86, x86_64.
+APK signature verifies; certificate SHA-256
+`b6f8621aa138cca63071f7a76bd3100272abfd18e3de1328f6fda56e8ab4ea23`.
+Catalog11 / ML3 / wire12 unchanged. Recognizer, preprocessing and GPU/NPU selection unchanged.
+
+The owner removed the phone and requested offline work. **This APK is not installed.** The last
+read-back installed binary was the smaller lane's v8 `6dd775e14828ab63b521cc3e8251cd7d87c4090af15e6ecbcdd8c601b936ffa8`
+(22 November03:48:15). Native scanning was persistently paused during the audit; v10's vector-only
+maintenance does not clear Pause. Before removal, the owner-confirmed duplicate was manually merged
+through the normal reversible UI into1,374 distinct photos. That correction is not algorithm evidence.
+
+Offline evaluation uses pre-manual-merge associations:6,976 exported vectors,6,010 eligible,
+6,975 observations replayed in actual production Kotlin. **99/116** eligible duplicate faces join
+its primary anchor automatically;17 remain unresolved/small. The247-face mixed example becomes11
+multi-photo cores (largest25), two other supported associations and160 unresolved observations.
+All tested face/owner assignments agree under reversed input and a second full generation.
+Nine weak proposals dismantled;474 Review flags;25 reattachments;1,761,117 comparisons; budget not
+capped. Laptop JVM~7.8s is not an Android benchmark or recognition-accuracy measure.
+
+[Investigation and criteria](people-vector-refinement-2026-11-22.md),
+[feature contract](../features/people.md), [continuation](../../HANDOFF.md).
+Still unqualified: core purity/library-wide precision/recall, same-count revision/access invalidation,
+Undo across generations, full screen-off indexing, accelerator recovery and physical speed.
+Private snapshots/images/labels and raw logs remain ignored on the laptop; no private input is in Git.
 
 ## 21 November 2026 — image search + People cohesion + bounded encode
 

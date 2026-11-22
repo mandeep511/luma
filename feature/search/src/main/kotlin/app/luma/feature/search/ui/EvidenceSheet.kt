@@ -174,6 +174,13 @@ private fun EvidenceRow(evidence: SearchEvidence, controller: SearchController) 
                 LumaIcons.Person to
                     AnnotatedString(stringResource(R.string.search_evidence_person, name))
             }
+            is SearchEvidence.PersonInPhoto -> {
+                val name =
+                    controller.personNames[evidence.personId]
+                        ?: stringResource(R.string.search_scope_person_unnamed)
+                LumaIcons.Person to
+                    AnnotatedString(stringResource(R.string.search_evidence_person_in_photo, name))
+            }
             is SearchEvidence.Thing ->
                 LumaIcons.Frame to
                     AnnotatedString(stringResource(R.string.search_evidence_thing, evidence.label))

@@ -169,6 +169,7 @@
     <string name="search_evidence_visual_weak">Weak visual match</string>
     <string name="search_evidence_text">Text in photo</string>
     <string name="search_evidence_person">%1$s is in this photo</string>
+    <string name="search_evidence_person_in_photo">Also in this photo: %1$s</string>
     <string name="search_evidence_thing">Shows %1$s</string>
     <string name="search_evidence_place">Taken in %1$s</string>
     <string name="search_evidence_date">Taken %1$s</string>

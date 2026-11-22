@@ -99,7 +99,7 @@ class StatusPeopleIndexing(
 
     override suspend fun pause(): Outcome<Unit> = control.pause()
 
-    override suspend fun resume(): Outcome<Unit> = control.finishNow()
+    override suspend fun resume(): Outcome<Unit> = control.resume()
 }
 
 /**

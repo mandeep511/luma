@@ -16,6 +16,7 @@ internal object PeopleRegrouper {
         faces: List<FaceEntity>,
         constraints: List<FaceConstraintEntity>,
         persons: List<app.luma.core.database.model.PersonEntity> = emptyList(),
+        checkpoint: () -> Unit = {},
     ): Plan {
         val compatible =
             faces.filter { it.embeddingProducer != null }.groupBy { it.embeddingProducer!! }
@@ -24,11 +25,13 @@ internal object PeopleRegrouper {
         val reserved = HashSet<Long>()
         val summaries = ArrayList<String>(1)
         for ((producer, rows) in compatible.toSortedMap()) {
-            val partition = planProducer(rows, constraints, persons)
+            val partition = planProducer(rows, constraints, persons, checkpoint)
             if (partition.batchSummary.isNotEmpty()) summaries += partition.batchSummary
             val keys = HashMap<Long, Long>()
             for (key in partition.rows.mapNotNull { it.clusterId }.distinct().sorted()) {
-                var namespaced = faceProducerKey(key, producer)
+                // The partition solver already namespaces its keys. Applying the XOR salt twice
+                // would cancel it and reuse old cluster identities after a producer change.
+                var namespaced = key
                 while (!reserved.add(namespaced)) namespaced =
                     if (namespaced == Long.MAX_VALUE) 1 else namespaced + 1
                 keys[key] = namespaced
@@ -55,30 +58,46 @@ internal object PeopleRegrouper {
         faces: List<FaceEntity>,
         constraints: List<FaceConstraintEntity>,
         persons: List<app.luma.core.database.model.PersonEntity>,
+        checkpoint: () -> Unit,
     ): Plan {
         // The batch builder owns the whole clean-rebuild grouping. It never moves anchors,
         // confirmed rows, constrained faces or crops below 40 px, and it keys each cluster by the
         // smallest face id so a replay is stable.
         val batch =
             PeopleBatch.apply(
-                faces = faces,
+                faces =
+                    faces.map { face ->
+                        if (face.assignment in 0..1)
+                            face.copy(
+                                personId = null,
+                                clusterId = null,
+                                ambiguous =
+                                    face.ambiguous && (face.sizePx < 40 || face.embedding == null),
+                            )
+                        else face
+                    },
                 constraints = constraints,
                 persons = persons,
                 producer = faces.firstOrNull()?.embeddingProducer,
+                checkpoint = checkpoint,
             )
+        val refined = PeopleEvidenceRefiner.refine(batch.rows, constraints, checkpoint = checkpoint)
         val owners = LinkedHashMap<Long, Long>()
-        for (row in batch.rows) {
+        for (row in refined.rows) {
             if (row.assignment >= 2 && row.personId != null && row.clusterId != null) {
                 owners[row.clusterId!!] = row.personId!!
             }
         }
         return Plan(
-            batch.rows,
+            refined.rows,
             owners,
             "comparable=${batch.comparableFaces} clusters=${batch.clusters} " +
                 "separated=${batch.separated} protected=${batch.protectedPeople} " +
-                "mixed=${batch.mixedSplits} fragments=${batch.fragmentsMerged} " +
-                "ms=${batch.elapsedMillis}",
+                "mixed=${batch.mixedSplits} repaired=${batch.mixedRepaired} " +
+                "fragments=${batch.fragmentsMerged} attachments=${batch.singletonsAttached} " +
+                "ms=${batch.elapsedMillis} dismantled=${refined.dismantled} " +
+                "review=${refined.review} reattached=${refined.attached} " +
+                "comparisons=${refined.comparisons} capped=${refined.capped}",
         )
     }
 

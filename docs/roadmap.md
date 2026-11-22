@@ -1,13 +1,13 @@
 # Gallery implementation roadmap
 
-Current priority (21 November documentation pause): resume from [HANDOFF](../HANDOFF.md) only
-when requested. The repair APK is installed; queue cleanup and wake ownership are proven. Next
-fix native residency/admission churn with durable inference evidence, qualify unattended operation,
-then implement contextual co-occurrence and multi-mode People refinement against real owner labels.
-Read the [audit](research/people-indexing-audit-2026-11-21.md) and
-[convergence design](architecture/people-convergence.md). Later explicit device/private-audit
-permission superseded the old no-device restriction. Historical ordering below does not override
-this handoff or the current pause.
+Current priority (22 November): qualify the automatic v10 People rebuild using the private laptop
+instance and owner-confirmed face-level holdouts. Its mixed-proposal reconstruction, uncertainty,
+automatic scheduling and publication are implemented; physical installation/behavior remains to
+verify after the owner reattaches the phone. See [HANDOFF](../HANDOFF.md) and the
+[measured investigation](development/people-vector-refinement-2026-11-22.md). No forced grouping,
+name-based special cases or zero-error claim. Continue same-count dirty-evidence invalidation,
+Undo generation safety, larger bounded refinement and model/quality evaluation. Prior GPU/admission
+and unattended indexing qualification remain separate. Historical ordering below is superseded.
 
 On 18 November 2026, `main` integrated the schema-10 wave and the People grouping and media
 lifecycle repairs. The People quality gate is a labelled real-photo replay measuring identity

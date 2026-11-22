@@ -19,6 +19,8 @@ import dev.zacsweers.metro.SingleIn
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -157,9 +159,34 @@ class MlResultsBridge(
     }
 
     private val started = AtomicBoolean(false)
+    private val peopleMaintenance = Channel<Unit>(Channel.CONFLATED)
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        scope.launch(io) {
+            settings.awaitLoaded()
+            for (request in peopleMaintenance) {
+                kotlinx.coroutines.delay(750)
+                try {
+                    people.rebuildAutomaticGroups()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    android.util.Log.w(
+                        "LumaPeople",
+                        "automatic regroup failed; next evidence change retries",
+                        failure,
+                    )
+                }
+            }
+        }
+        scope.launch(io) {
+            db.peopleDao().observeRegroupFaceCount().distinctUntilChanged().collect {
+                peopleMaintenance.trySend(Unit)
+            }
+        }
+        scope.launch(io) { people.consent.collect { peopleMaintenance.trySend(Unit) } }
+
         scope.launch(io) { documents.backfill(clock.now()) }
         scope.launch(io) {
             db.invalidationTracker.createFlow("media").collect {
@@ -236,6 +263,7 @@ class MlResultsBridge(
                 while (true) {
                     try {
                         people.ingest(batch)
+                        peopleMaintenance.trySend(Unit)
                         break
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled

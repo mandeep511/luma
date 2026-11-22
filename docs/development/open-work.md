@@ -1,32 +1,32 @@
-# Open work — current queue
+# Open work — current queue, 22 November 2026
 
-**21 November: owner requested documentation pause.** Resume from [HANDOFF](../../HANDOFF.md)
-when asked. Current source is main, catalog11/ML3/wire12. The normal Gallery repair APK is installed
-and hash-verified. 871 host tests and assembly pass; private audit fixture1/1 passes.
-See [audit](../research/people-indexing-audit-2026-11-21.md) for evidence and exact scope.
+Read [HANDOFF](../../HANDOFF.md) and the [measured vector investigation](people-vector-refinement-2026-11-22.md).
+The owner requested offline experiments after removing the phone. The laptop has a fresh raw/normalized
+vector export; private data never enters Git. v10 is a general automatic rebuild, not a manual-merge fix.
+Final gates/APK identity are in the ledger. Preserve other-lane launcher artwork.
 
-1. **P0 admission stall:** declared87–235MB vs private1.7–2.4GB, repeated model reloads and budgets
-   below semantic/ArcFace requirements. Durable Done did not advance in the final interval.
-   Measure construction/release and reservation lifetime; do not raise limits blindly.
-2. **P0 People quality:** v4 cohesion pass implemented over stored vectors (three-photo witness,
-   no same-photo merge edges, collage attachment via two cross-photo neighbours; anchors, names and
-   constraints preserved). Device qualification pending: the next People visit publishes the pass;
-   verify the confirmed collage closes and ordinary group photos do not. Full split/refinement and
-   labelled accuracy remain unimplemented.
-3. **P1 unattended qualification:** CPU wake lease is proven through Pause/Resume, but the screen
-   woke before the end read. Prove successful durable detector/learner movement on a wall charger
-   without host interaction. GPU opens are not sustained performance or vector-backend parity.
-4. **P1 lifecycle completeness:** startup removed1894 stale/hidden IDs; normal deletion callbacks
-   now notify after commit. Verify alternate hide/delete-source, access-loss and reconnect paths,
-   late outcomes, and image-only progress denominators. Current semantic total includes videos.
-5. **P1 control polish:** cold readiness/background FGS failures still share generic error copy;
-   verify rapid actual UI Pause/Resume and error rollback across People and Sources.
-6. Continue existing cutout feel/interactive-preemption and relevance qualification after admission
-   stabilizes. No overlapping inference bake-offs. Preserve the other lane's launcher changes.
+1. **P0 quality evaluation:** label actual detected boxes, including positive/negative lookalikes,
+   photo events, age/pose changes and non-faces. Confirm weak cores' purity and measure fragments,
+   false merges and unresolved coverage. The reported examples are not a held-out accuracy set.
+2. **P0 physical qualification when attached:** install preserved normal v10 APK, read back hash,
+   verify automatic generation, mixed groups/Review, current counts/covers, corrections, source
+   changes and UI continuity. No model load should be needed to regroup stored vectors.
+3. **P1 same-count evidence invalidation:** visible count/growth triggers and revision fences are
+   present; edits or access swaps can replace evidence without changing counts. Add a dirty epoch
+   driven by actual producer/revision/decision changes, distinguishing idempotent replay.
+4. **P1 Undo generation safety:** old correction snapshots must not restore superseded automatic
+   assignments or stale media. Add decision/evidence-generation checks and concrete Undo cases.
+5. **P1 scaling and quality:** exact proposal12k comparable cap, refinement8M-comparison budget;
+   add bounded candidate refinement above it. Small foreign series hidden inside coherent large
+   groups and detector false positives need evaluation/model or quality policy. An origin ID is
+   provenance, not truth. Preserve explicit decisions; do not hard-code audit names or IDs.
+6. **Separate prior work:** measured GPU memory/admission churn, actual background screen-off
+   progress, cutout feel and final image-search UI qualification. The device was scan-paused in
+   this audit; do not infer a new GPU stall from that. v10 changes no native accelerator selection.
 
-Full refinement is unimplemented. Recognition quality needs labels, not lower group counts.
-Private inputs/outputs stay ignored; no uploads or original-media deletion. Agent device testing
-was subsequently authorized; older no-device text below is historical. One Gradle invocation.
+The new bridge maintenance, constraint/witness repairs, review retention, name continuity after
+solving, producer namespace, visible counts and orphan-summary cleanup are implemented. Their
+scope is recorded in the ledger. Physical speed and universal accuracy are not host-test results.
 
 ## Historical queue context — superseded where inconsistent above
 

@@ -34,7 +34,25 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
     · EvidenceSheet · FiltersSheet · CoverageSheet · PlacesSheet (Explore)
 ```
 - **People in search.** `PeopleInSearch.matchingPeople` matches a user-typed name as a whole token sequence (case- and diacritic-insensitive) against the visible People directory. An exact name is already a filter-only query in `SearchEngine.plan`; a longer phrase ("Asha in a red shirt") keeps its value terms and runs one companion `SearchQuery(text = remainder, scope.people = {Asha})`. Primary and person streams run together inside the same query bound. `overlayPerson` keeps primary order and appends new person photos, adding `SearchEvidence.Person` so "Why this matched" and the face scope are honest. The strip also shows people whose face evidence appears in the delivered results, so an image or scene query can still carry a face shortcut. `peopleInResults` only projects real directory rows; an unknown person id is never invented.
-- **Hide people.** `applyFaceScope(hits, hide)` strips `SearchEvidence.Person` from every hit and drops the hits whose only evidence was a face. A mixed hit (person + visual/text) stays with its non-person evidence, so "what is this person wearing" keeps the semantic answer while the person-only matches disappear. The choice is kept in `faceScopeByQuery: Map<SearchQuery, Boolean>`; returning to the same query restores it. A query whose person-only hits were all hidden enters `SearchMode.PeopleHidden`, whose panel says what happened and offers **Show people**. The toggle is shown only when `hasPersonResults` is true, so it is never a dead control.
+- **Hide people.** `applyFaceScope(hits, hide)` strips `SearchEvidence.Person` and
+  `SearchEvidence.PersonInPhoto` from every hit and drops the hits whose only evidence was a
+  face. A mixed hit (person + visual/text) stays with its non-person evidence, so "what is this
+  person wearing" keeps the semantic answer while the person-only matches disappear. The choice
+  is kept in `faceScopeByQuery: Map<SearchQuery, Boolean>`; returning to the same query restores
+  it. A query whose person-only hits were all hidden enters `SearchMode.PeopleHidden`, whose
+  panel says what happened and offers **Show people**. The toggle is shown when either a
+  face-matched result or a people strip exists, so it is never a dead control.
+- **People in the results (presence).** After the visible list lands, `SearchController` asks
+  `SearchPeopleDirectory.peopleIn(top 24 media)` once, bounded at 900 ms, and attaches
+  `SearchEvidence.PersonInPhoto` to those rows. This is information about a photo, never a
+  reason it matched: it is what makes the people strip work for an **image query** and for any
+  visual result ("this is the person in the photos that look like this"). Hiding people removes
+  the annotation and leaves the photo. The lookup is one catalog query over the faces table; it
+  never scans vectors and never triggers a second search.
+- **Find similar in the viewer.** `PhotoAction.FindSimilar` ("Find similar") is offered for a
+  still in the library. It pushes `FindSimilarRoute(mediaId)`, warms the encoder before the
+  picker (so the picked photo is not answered with a cold `Preparing`), and reuses the same
+  `ImageQuery` path. Nothing about encoding or ranking is duplicated.
 - **Region search.** `FindSimilarRoute`/the viewer still hand off an `ImageQuery(mediaId, region?)`. The active image chip opens `RegionSheet` through the **Select part** filter chip. The stage is fitted once from the media item's displayed aspect; dragging maps pointers to normalized image space and edits a `NormBox`. `RegionMath.fit` pads the drag's bounding shape, enforces a usable minimum and snaps to `[0,1]`; `move`/`resize` clamp and preserve a minimum. The photo never zooms, scales or re-measures during a gesture; only the overlay draw invalidates. Releasing settles the band once on `LumaSprings.glide` (`from -> fitted`), skipped under reduced motion. Clear, Whole photo and Use this part are always visible; the region is applied through the existing `ImageQuery(mediaId, NormBox)` path and never rewrites encoding or ranking.
 - `SearchMode` is the one coarse value the screen switches on: Idle, Searching, Results, NoResults, NotReady or PeopleHidden. NotReady means the index is partial or unavailable, so the screen never claims there is no such photo.
 - `ResultMerge`: untouched results take the incoming order (one FLIP through `animateItem`). Once touched, shown hits keep their slots, new ones append, and the refined order waits behind "Show refined results".

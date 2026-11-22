@@ -15,6 +15,21 @@ The owner supplies identity labels; product corrections use existing People acti
 private local audit copies are permitted; production processing remains on-device and no evidence
 is uploaded. Never infer a person's name from a model.
 
+## 22 November implemented subset
+
+The [current investigation](../development/people-vector-refinement-2026-11-22.md) supersedes the
+older implementation-status paragraphs below. v10 clears automatic priors in the proposal,
+validates weak components with reciprocal-neighbour cores, keeps uncertainty in Review and
+reconsiders it when evidence changes. Publication keeps IDs/names by overlap after solving,
+checks constraints/current snapshot, and prunes unreferenced summaries. Bridge maintenance makes
+the update automatic. Producer keys are namespaced once. Source is covered by focused and
+integration tests; the ledger identifies the artifact and physical limits.
+
+This is a bounded implemented subset of the architecture below. It does not provide full learned
+edge confidence, event-held-out calibration, persistent staging, an unbounded ANN candidate graph,
+or a universal split/merge guarantee. Mean-based screening can miss small foreign modes in a
+coherent large identity. Historical origin-person IDs must not become identity truth.
+
 ## Problem and current evidence
 
 The clean regroup removes inherited automatic seeds and same-photo collisions, but it

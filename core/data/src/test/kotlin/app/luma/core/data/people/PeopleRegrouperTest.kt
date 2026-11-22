@@ -6,6 +6,30 @@ import org.junit.Test
 
 class PeopleRegrouperTest {
     @Test
+    fun aProducerChangeNamespacesTheSameObservationInSeparateGenerations() {
+        val observation = face(1, 1, 0)
+        val first = PeopleRegrouper.plan(listOf(observation), emptyList()).rows.single()
+        val second =
+            PeopleRegrouper.plan(
+                    listOf(observation.copy(embeddingProducer = "second-model")),
+                    emptyList(),
+                )
+                .rows
+                .single()
+        assertNotNull(first.clusterId)
+        assertNotNull(second.clusterId)
+        assertNotEquals(first.clusterId, second.clusterId)
+    }
+
+    @Test
+    fun previouslyUncertainAutomaticEvidenceCanJoinWhenNewSupportArrives() {
+        val rows = listOf(face(1, 1, 0).copy(ambiguous = true), face(2, 2, 0), face(3, 3, 0))
+        val result = PeopleRegrouper.plan(rows, emptyList()).rows
+        assertTrue(result.all { !it.ambiguous })
+        assertEquals(1, result.map { it.clusterId }.distinct().size)
+    }
+
+    @Test
     fun rejectingOnePersonDoesNotExcludeTheFaceFromAllOtherGroups() {
         val anchor = face(1, 1, 0).copy(assignment = 2, personId = 7)
         val other = face(2, 2, 1).copy(assignment = 2, personId = 8)

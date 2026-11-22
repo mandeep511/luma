@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -415,6 +416,59 @@ class DebugIndexReceiver : BroadcastReceiver() {
                         )
                     } catch (t: Throwable) {
                         Log.e("LumaSearch", "image probe failed", t)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            "app.luma.debug.IMAGE_SEARCH_PROBE" -> {
+                // The exact repository the Search surface collects: coarse -> final phases,
+                // delivered hits, and the reason a phase was unavailable. Headless, so image
+                // search can be qualified without the picker or the UI.
+                val id = intent.getLongExtra("mediaId", -1L)
+                if (id <= 0) return
+                val pending = goAsync()
+                app.onboardingScope.launch {
+                    try {
+                        app.graph.mlGateway.hintSearchLikely()
+                        val query = SearchQuery(image = ImageQuery(MediaId(id)))
+                        val out = StringBuilder(32 * 1024)
+                        out.appendLine("mediaId=$id")
+                        out.appendLine("query=$query")
+                        out.appendLine("indexSize=${app.graph.searchIndex.size}")
+                        out.appendLine("storedVector=${app.graph.searchIndex.vectorOf(id) != null}")
+                        out.appendLine("encoder=${app.graph.mlGateway.textEncoderState()}")
+                        val started = android.os.SystemClock.elapsedRealtime()
+                        val completed =
+                            withTimeoutOrNull(20_000) {
+                                app.graph.searchRepository.search(query).collect { r ->
+                                    val ms = android.os.SystemClock.elapsedRealtime() - started
+                                    out.appendLine(
+                                        "phase=${r.phase} hits=${r.hits.size} " +
+                                            "partial=${r.partial} unavailable=${r.unavailableReason} ms=$ms"
+                                    )
+                                    for (h in r.hits.take(40)) {
+                                        out.appendLine(
+                                            "  hit=${h.mediaId.value},${h.score},${h.evidence}"
+                                        )
+                                    }
+                                    Log.i(
+                                        "LumaSearchProbe",
+                                        "image phase=${r.phase} hits=${r.hits.size} " +
+                                            "unavailable=${r.unavailableReason} ms=$ms",
+                                    )
+                                }
+                            }
+                        if (completed == null) out.appendLine("timeout after 20s")
+                        out.appendLine(
+                            "totalMs=${android.os.SystemClock.elapsedRealtime() - started}"
+                        )
+                        val dir = File(context.filesDir, "search-probe").apply { mkdirs() }
+                        val file = File(dir, "ui-image-${System.currentTimeMillis()}.txt")
+                        file.writeText(out.toString())
+                        Log.i("LumaSearchProbe", "written ${file.absolutePath}")
+                    } catch (t: Throwable) {
+                        Log.e("LumaSearchProbe", "image search probe failed", t)
                     } finally {
                         pending.finish()
                     }

@@ -45,6 +45,8 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -112,23 +114,23 @@ class CatalogPeopleRepository(
     /**
      * One clean grouping generation from stored vectors. Old automatic identities never seed it.
      * Publication is atomic, and a concurrent correction or media change retries the snapshot. An
-     * interrupted computation leaves the old generation and retries on the next People visit.
+     * interrupted computation leaves the old generation for the next maintenance request.
      */
     suspend fun rebuildAutomaticGroups(): Boolean =
         withContext(io) {
             ingestMutex.withLock {
-                val generationKey = "people.regroup.batch.v7.4"
+                val generationKey = PeopleRebuildPolicy.GENERATION
                 val countKey = "$generationKey.faces"
                 if (!granted()) return@withLock false
                 val passedAt = kv.kv(countKey)?.toLongOrNull() ?: 0L
-                val currentFaces = dao.faceCount()
-                // A one-shot pass would go stale as indexing adds faces. Re-run when at least
-                // [REGROUP_GROWTH] new observations arrived, but only while the exact pass is
-                // cheap enough; larger libraries wait for the bounded top-k refinement.
+                val currentFaces = dao.regroupFaceCount()
                 val due =
-                    kv.kv(generationKey) != "complete" ||
-                        (currentFaces - passedAt >= REGROUP_GROWTH &&
-                            currentFaces <= REGROUP_MAX_FACES)
+                    PeopleRebuildPolicy.shouldRun(
+                        completed = kv.kv(generationKey) == "complete",
+                        previousCount = passedAt,
+                        currentCount = currentFaces,
+                        comparableCount = dao.regroupComparableCount(),
+                    )
                 if (!due) return@withLock false
                 regrouping.value = true
                 try {
@@ -146,7 +148,13 @@ class CatalogPeopleRepository(
                         val planStarted = android.os.SystemClock.elapsedRealtime()
                         val plan =
                             withContext(Dispatchers.Default) {
-                                PeopleRegrouper.plan(faces, constraints, people)
+                                val context = currentCoroutineContext()
+                                PeopleRegrouper.plan(
+                                    faces,
+                                    constraints,
+                                    people,
+                                    checkpoint = { context.ensureActive() },
+                                )
                             }
                         android.util.Log.i(
                             "LumaPeople",
@@ -169,8 +177,16 @@ class CatalogPeopleRepository(
                             // evidence
                             // for visible observations, then refresh every summary in this
                             // generation.
-                            val owners = HashMap<Long, Long>()
-                            for ((key, person) in plan.anchoredPeople) owners[key] = person
+                            val owners =
+                                HashMap(
+                                    PeopleIdentityContinuity.owners(
+                                        faces,
+                                        plan.rows,
+                                        plan.anchoredPeople,
+                                        people,
+                                        constraints,
+                                    )
+                                )
                             for ((key, members) in plan.rows.groupBy { it.clusterId }) {
                                 if (key == null || key in owners) continue
                                 if (
@@ -201,12 +217,45 @@ class CatalogPeopleRepository(
                                                 else FaceAssignment.None.ordinal,
                                         )
                                 }
+                            val previousById = faces.associateBy { it.id }
+                            val changedRows = updated.filter { row ->
+                                val old = previousById[row.id]
+                                old == null ||
+                                    old.personId != row.personId ||
+                                    old.clusterId != row.clusterId ||
+                                    old.assignment != row.assignment ||
+                                    old.ambiguous != row.ambiguous
+                            }
+                            val visibleNow = dao.regroupFaceCount()
+                            val fullPublish =
+                                kv.kv(generationKey) != "complete" || visibleNow < passedAt
                             dao.detachInvisibleAutomaticFaces()
-                            if (updated.isNotEmpty()) dao.upsertFaces(updated)
+                            if (!fullPublish && changedRows.isEmpty()) {
+                                dao.pruneUnreferencedClusters()
+                                kv.putKv(KvEntity(countKey, visibleNow.toString()))
+                                return@withWriteTransaction true
+                            }
+                            val touchedClusters =
+                                changedRows
+                                    .flatMap { row ->
+                                        listOfNotNull(
+                                            previousById[row.id]?.clusterId,
+                                            row.clusterId,
+                                        )
+                                    }
+                                    .toSet()
+                            val touchedPeople =
+                                changedRows
+                                    .flatMap { row ->
+                                        listOfNotNull(previousById[row.id]?.personId, row.personId)
+                                    }
+                                    .toSet()
+                            if (changedRows.isNotEmpty()) dao.upsertFaces(changedRows)
                             for ((key, members) in
                                 updated
                                     .filter { it.clusterId != null }
                                     .groupBy { it.clusterId!! }) {
+                                if (!fullPublish && key !in touchedClusters) continue
                                 dao.upsertClusters(
                                     listOf(
                                         FaceClusterEntity(
@@ -223,10 +272,13 @@ class CatalogPeopleRepository(
                                     )
                                 )
                             }
-                            val allPeople = dao.regroupPersons().map { it.id }
-                            for (chunk in allPeople.chunked(256)) dao.refreshPersons(chunk, now)
+                            dao.pruneUnreferencedClusters()
+                            val refreshPeople =
+                                if (fullPublish) dao.regroupPersons().map { it.id }
+                                else touchedPeople.toList()
+                            for (chunk in refreshPeople.chunked(256)) dao.refreshPersons(chunk, now)
                             kv.putKv(KvEntity(generationKey, "complete"))
-                            kv.putKv(KvEntity(countKey, dao.faceCount().toString()))
+                            kv.putKv(KvEntity(countKey, dao.regroupFaceCount().toString()))
                             true
                         }
                         if (committed) return@withLock true
@@ -335,6 +387,14 @@ class CatalogPeopleRepository(
                 dao.observeFacesIn(mediaId.value).map { rows -> rows.map { it.toModel() } }
             }
             .flowOn(io)
+
+    override suspend fun peopleIn(mediaIds: List<MediaId>): Map<MediaId, List<PersonId>> =
+        withContext(io) {
+            if (!granted() || mediaIds.isEmpty()) return@withContext emptyMap()
+            dao.peopleByMedia(mediaIds.map { it.value })
+                .groupBy { MediaId(it.mediaId) }
+                .mapValues { (_, rows) -> rows.map { PersonId(it.personId) }.distinct() }
+        }
 
     override fun observeClusters(person: PersonId): Flow<List<FaceCluster>> =
         gated(emptyList<FaceCluster>()) {
@@ -1051,10 +1111,6 @@ class CatalogPeopleRepository(
         const val MIN_CLUSTER_FACES = 3
         /** Tiny crops are often patterns/statues; they stay assigned but do not found a person. */
         private const val MIN_AUTOMATIC_FACE_PX = 40
-        /** New observations that make the exact cohesion pass worth repeating. */
-        private const val REGROUP_GROWTH = 50L
-        /** Above this, the all-pairs pass is replaced by the future bounded top-k refinement. */
-        private const val REGROUP_MAX_FACES = 6_000L
         const val DUPLICATE_RECONCILE_MS = 30_000L
     }
 }

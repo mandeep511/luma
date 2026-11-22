@@ -24,6 +24,7 @@ fun photoActionLabelRes(action: PhotoAction, space: PhotoSpace): Int =
     when (action) {
         PhotoAction.Share -> R.string.photo_action_share
         PhotoAction.Edit -> R.string.photo_action_edit
+        PhotoAction.FindSimilar -> R.string.photo_action_find_similar
         PhotoAction.AddToCollection -> R.string.photo_action_add_to_collection
         PhotoAction.SelectText -> R.string.photo_action_select_text
         PhotoAction.MoveToLocked -> R.string.photo_action_move_to_locked
@@ -39,6 +40,7 @@ fun photoActionIcon(action: PhotoAction, space: PhotoSpace): ImageVector =
     when (action) {
         PhotoAction.Share -> LumaIcons.Share
         PhotoAction.Edit -> LumaIcons.Adjust
+        PhotoAction.FindSimilar -> LumaIcons.ImageQuery
         PhotoAction.AddToCollection -> LumaIcons.Collection
         PhotoAction.SelectText -> LumaIcons.TextSelect
         PhotoAction.MoveToLocked -> LumaIcons.Lock

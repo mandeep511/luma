@@ -60,6 +60,7 @@ class PhotoActionsTest {
             listOf(
                 PhotoAction.Share,
                 PhotoAction.Edit,
+                PhotoAction.FindSimilar,
                 PhotoAction.AddToCollection,
                 PhotoAction.MoveToLocked,
                 PhotoAction.Delete,
@@ -104,6 +105,7 @@ class PhotoActionsTest {
     fun aClipCannotMoveToLockedButStillHasTheOtherViewerActions() {
         val offers = actions(PhotoSurface.Viewer, PhotoSpace.Library, MediaKind.Video)
         assertFalse(PhotoAction.MoveToLocked in offers)
+        assertFalse(PhotoAction.FindSimilar in offers)
         assertTrue(PhotoAction.Edit in offers)
         assertTrue(PhotoAction.Delete in offers)
     }

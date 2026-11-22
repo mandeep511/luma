@@ -168,6 +168,7 @@ class FaceCoverageTruthTest {
                 settings,
                 FixedSync(),
                 clock,
+                SearchDoctor.None,
                 scope,
                 Dispatchers.IO,
             )

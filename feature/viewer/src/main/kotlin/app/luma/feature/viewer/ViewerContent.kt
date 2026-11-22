@@ -266,6 +266,8 @@ fun ViewerContent(
     onMoveToLocked: (MediaId) -> Unit = {},
     /** The photo was confirmed for Move out of Locked. */
     onMoveOutOfLocked: (MediaId) -> Unit = {},
+    /** Search by this photo (image-to-image) from the viewer. */
+    onFindSimilar: (MediaId) -> Unit = {},
     /**
      * Share the photo on screen. Null keeps the viewer's plain original-file share; the host
      * supplies it to route a Locked photo through the private share copy.
@@ -492,6 +494,7 @@ fun ViewerContent(
                     else -> onNavigate(ViewerDestination.Editor(item.id))
                 }
             PhotoAction.AddToCollection -> collectionOpen = true
+            PhotoAction.FindSimilar -> onFindSimilar(item.id)
             PhotoAction.SelectText -> detailsActions.selectText(item.id)
             PhotoAction.MoveToLocked -> onMoveToLocked(item.id)
             PhotoAction.MoveOutOfLocked -> pendingConfirm = PhotoAction.MoveOutOfLocked

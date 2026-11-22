@@ -14,6 +14,12 @@ import app.luma.core.database.model.FaceEntity
 import app.luma.core.database.model.PersonEntity
 import kotlinx.coroutines.flow.Flow
 
+/** One face row's photo→person pair, for search presence. */
+data class MediaPersonRow(
+    @ColumnInfo(name = "media_id") val mediaId: Long,
+    @ColumnInfo(name = "person_id") val personId: Long,
+)
+
 /** A person with the cover face's photo resolved (one query for the People grid). */
 data class PersonRow(
     val id: Long,
@@ -163,6 +169,12 @@ interface PeopleDao {
 
     @Query("SELECT * FROM faces WHERE media_id = :mediaId")
     suspend fun facesIn(mediaId: Long): List<FaceEntity>
+
+    @Query(
+        "SELECT DISTINCT media_id, person_id FROM faces " +
+            "WHERE media_id IN (:mediaIds) AND person_id IS NOT NULL AND assignment IN (1, 2, 3)"
+    )
+    suspend fun peopleByMedia(mediaIds: List<Long>): List<MediaPersonRow>
 
     @Query("SELECT * FROM faces WHERE id = :id") suspend fun face(id: Long): FaceEntity?
 
@@ -341,14 +353,32 @@ interface PeopleDao {
     )
     suspend fun regroupFaces(): List<FaceEntity>
 
+    @Query(
+        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0"
+    )
+    fun observeRegroupFaceCount(): Flow<Long>
+
+    @Query(
+        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0"
+    )
+    suspend fun regroupFaceCount(): Long
+
+    @Query(
+        "DELETE FROM face_clusters WHERE NOT EXISTS (SELECT 1 FROM faces f WHERE f.cluster_id = face_clusters.id)"
+    )
+    suspend fun pruneUnreferencedClusters()
+
+    @Query(
+        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND f.assignment IN (0,1,2,3) AND f.size_px >= 40 AND f.embedding IS NOT NULL AND f.embedding_producer IS NOT NULL"
+    )
+    suspend fun regroupComparableCount(): Long
+
     @Query("SELECT * FROM face_constraints ORDER BY id")
     suspend fun regroupConstraints(): List<FaceConstraintEntity>
 
     @Query("SELECT * FROM persons ORDER BY id") suspend fun regroupPersons(): List<PersonEntity>
 
-    @Query(
-        "DELETE FROM kv_state WHERE key IN ('people.regroup.clean.v1', 'people.regroup.clean.v2', 'people.regroup.clean.v3', 'people.regroup.cohesion.v4', 'people.regroup.cohesion.v5', 'people.regroup.cohesion.v6', 'people.regroup.batch.v7', 'people.regroup.batch.v7.1', 'people.regroup.batch.v7.2', 'people.regroup.batch.v7.3', 'people.regroup.batch.v7.4')"
-    )
+    @Query("DELETE FROM kv_state WHERE key LIKE 'people.regroup.%'")
     suspend fun resetRegroupGeneration()
 
     // ---- purge (consent withdrawn with purge) ----

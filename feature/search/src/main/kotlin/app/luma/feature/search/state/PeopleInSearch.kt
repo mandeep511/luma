@@ -115,7 +115,10 @@ object PeopleInSearch {
         if (!hidePeople) return hits
         val out = ArrayList<SearchHit>(hits.size)
         for (hit in hits) {
-            val kept = hit.evidence.filterNot { it is SearchEvidence.Person }
+            val kept =
+                hit.evidence.filterNot {
+                    it is SearchEvidence.Person || it is SearchEvidence.PersonInPhoto
+                }
             if (kept.isEmpty()) continue
             out += if (kept.size == hit.evidence.size) hit else hit.copy(evidence = kept)
         }
@@ -138,7 +141,11 @@ object PeopleInSearch {
         val byId = HashMap<Long, PersonLabel>(people.size * 2)
         for (p in people) byId[p.id.value] = p
         val ids = LinkedHashSet<PersonId>()
-        for (hit in hits) for (e in hit.evidence) if (e is SearchEvidence.Person) ids += e.personId
+        for (hit in hits) for (e in hit.evidence) when (e) {
+            is SearchEvidence.Person -> ids += e.personId
+            is SearchEvidence.PersonInPhoto -> ids += e.personId
+            else -> Unit
+        }
         if (ids.isEmpty()) return emptyList()
         val out = ArrayList<PersonMatch>(ids.size)
         for (id in ids) byId[id.value]?.let { out += it.toMatch(named = false) }
@@ -167,6 +174,21 @@ object PeopleInSearch {
     private fun withPerson(hit: SearchHit, personId: PersonId): SearchHit {
         if (hit.evidence.any { it is SearchEvidence.Person && it.personId == personId }) return hit
         return hit.copy(evidence = hit.evidence + SearchEvidence.Person(personId, null))
+    }
+
+    /**
+     * Adds "this person is in the photo" evidence to a hit without claiming it matched by face.
+     * Idempotent and bounded by the caller's [ids] (the top rows of the result list).
+     */
+    fun withPeopleInPhoto(hit: SearchHit, ids: List<PersonId>): SearchHit {
+        if (ids.isEmpty()) return hit
+        val existing =
+            hit.evidence.filterIsInstance<SearchEvidence.PersonInPhoto>().mapTo(HashSet()) {
+                it.personId
+            }
+        val add = ids.filter { it !in existing }
+        if (add.isEmpty()) return hit
+        return hit.copy(evidence = hit.evidence + add.map { SearchEvidence.PersonInPhoto(it) })
     }
 
     /** True when [name]'s tokens occur contiguously in [words]. */

@@ -30,8 +30,16 @@ class PeopleConsentIntegrationTest {
         TestCatalog().use { catalog ->
             val dao = catalog.db.searchDao()
             dao.putKv(app.luma.core.database.model.KvEntity("people.regroup.clean.v3", "complete"))
+            dao.putKv(app.luma.core.database.model.KvEntity("people.regroup.batch.v9", "complete"))
+            dao.putKv(
+                app.luma.core.database.model.KvEntity("people.regroup.batch.v9.faces", "6976")
+            )
+            dao.putKv(app.luma.core.database.model.KvEntity("unrelated.preference", "keep"))
             catalog.db.peopleDao().resetRegroupGeneration()
             org.junit.Assert.assertNull(dao.kv("people.regroup.clean.v3"))
+            org.junit.Assert.assertNull(dao.kv("people.regroup.batch.v9"))
+            org.junit.Assert.assertNull(dao.kv("people.regroup.batch.v9.faces"))
+            org.junit.Assert.assertEquals("keep", dao.kv("unrelated.preference"))
         }
     }
 

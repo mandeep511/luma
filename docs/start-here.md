@@ -1,16 +1,16 @@
 # Start here: continue Gallery without chat
 
-**Documentation pause, 21 November.** The owner requested a complete handoff before credits run
-out. Read [HANDOFF.md](../HANDOFF.md) for installed state, current authorization, exact continuation
-and remaining failures. Work on main in `C:\Projects\android-stuff\gallery-app\app`;
-the desktop embedding-open checkout is stale. Device testing/private local inspection were
-explicitly authorized and performed; the older no-device instruction is superseded. Do not start
-new implementation during this requested pause.
+**22 November: automatic People refinement is the current task.** Read
+[HANDOFF.md](../HANDOFF.md) and the [measured investigation](development/people-vector-refinement-2026-11-22.md).
+Work on main in `C:\Projects\android-stuff\gallery-app\app`; the desktop embedding-open checkout
+is stale. The owner removed the phone and requested continued offline vector/code experiments.
+The private laptop snapshot/export contains6,976 vectors; raw evidence remains ignored.
 
-The [audit](research/people-indexing-audit-2026-11-21.md) records 871 passing host tests, the installed
-APK hash, successful stale-queue cleanup and the remaining admission stall. Full People refinement
-is still unimplemented; the owner confirmed a collage identity regression. No fast-GPU or
-uninterrupted screen-off success is claimed. Preserve unrelated launcher artwork changes.
+Generation v10 rebuilds from current vectors, dismantles weak mixed proposals, preserves review
+uncertainty and explicit corrections, and starts automatically through the results bridge. It is
+a general algorithm, not a name-specific or manual-merge fix. The verification ledger identifies
+the host-tested APK; it is not installed after device removal. Recognition purity/recall and physical
+performance remain qualification work. Preserve unrelated launcher artwork changes.
 
 ## First five minutes
 

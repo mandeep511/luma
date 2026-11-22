@@ -68,6 +68,12 @@ public sealed interface SearchEvidence {
 
     public data class Person(val personId: PersonId, val faceBox: NormBox?) : SearchEvidence
 
+    /**
+     * A person is visible in this photo. This is information about the photo, not a reason it
+     * matched: "Hide people" removes it and the photo stays if it matched by text or visuals.
+     */
+    public data class PersonInPhoto(val personId: PersonId) : SearchEvidence
+
     /** A detected object; [box] lets the viewer outline it. */
     public data class Thing(val label: String, val box: NormBox?) : SearchEvidence
 

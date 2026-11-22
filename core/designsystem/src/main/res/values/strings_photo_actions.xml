@@ -8,6 +8,7 @@
 <resources>
     <string name="photo_action_share">Share</string>
     <string name="photo_action_edit">Edit</string>
+    <string name="photo_action_find_similar">Find similar</string>
     <string name="photo_action_add_to_collection">Add to collection</string>
     <string name="photo_action_select_text">Select text</string>
     <string name="photo_action_move_to_locked">Move to Locked</string>

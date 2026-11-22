@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -71,6 +72,7 @@ class CatalogSearchRepository(
     private val settings: SettingsStore,
     private val sync: LibrarySync,
     private val clock: Clock,
+    private val doctor: SearchDoctor,
     @ApplicationScope private val scope: CoroutineScope,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
 ) : SearchRepository {
@@ -100,6 +102,7 @@ class CatalogSearchRepository(
     override fun search(query: SearchQuery): Flow<SearchResult> = flow {
         if (query.isEmpty && query.scope == SearchScope()) {
             lastFinal = null
+            doctor.record("blank-return")
             emit(
                 SearchResult(
                     query,
@@ -121,12 +124,28 @@ class CatalogSearchRepository(
             withTimeoutOrNull(COVERAGE_BOUND_MS) { coverageNow() } ?: SearchCoverage.Empty
         val partial = coverage.visualIndexed < coverage.total
         val plan = engine.plan(query)
+        val scope = query.scope
+        doctor.record(
+            "start text=${quote(query.text)} image=${query.image?.mediaId?.value ?: "-"} " +
+                "people=${scope.people.size} kinds=${scope.kinds.size} " +
+                "sources=${scope.sources.size} folders=${scope.folders.size} " +
+                "time=${scope.time != null} favorites=${scope.favoritesOnly} " +
+                "ai=${scope.ai} hasText=${scope.hasText} more=${query.moreLike.size} " +
+                "less=${query.lessLike.size} index=${index.size} " +
+                "encoder=${ml.textEncoderState()} fts=${quote(plan.fts)} " +
+                "semantic=${quote(plan.semanticText)} filterOnly=${plan.filterOnly}"
+        )
         // Every catalog fact is a ranked source: file name, OCR, metadata (objects/places/filter)
         // and path. They are fused with RRF, never with raw incomparable scores. Bounded too: a
         // stopped database is a terminal state, not a spinner.
         var coarseFailure: SearchUnavailable? = null
+        var lexicalError: String? = null
         val lexical =
-            withTimeoutOrNull(COARSE_BOUND_MS) { engine.lexicalHits(plan) }
+            withTimeoutOrNull(COARSE_BOUND_MS) {
+                runCatching { engine.lexicalHits(plan) }
+                    .onFailure { lexicalError = "${it::class.simpleName}: ${it.message}" }
+                    .getOrDefault(emptyList())
+            }
                 ?: run {
                     Log.w(
                         "LumaSearch",
@@ -140,6 +159,11 @@ class CatalogSearchRepository(
                 engine.semanticHits(plan, coarse = true).first
             else emptyList()
         val coarse = HybridRanker.fuse(lexical, coarseVisual, RESULT_LIMIT)
+        doctor.record(
+            "coarse lexical=${lexical.size} visual=${coarseVisual.size} " +
+                "fused=${coarse.size} failure=${coarseFailure} error=${lexicalError} " +
+                "ms=${(System.nanoTime() - started) / 1_000_000}"
+        )
         Log.i(
             "LumaSearch",
             "exact q=\"${query.text}\" fts=${plan.fts} sources=${lexical.size} " +
@@ -150,6 +174,7 @@ class CatalogSearchRepository(
         if (plan.filterOnly) {
             pace(coarseAt)
             lastFinal = LastFinal(query, sync.version.value.lastMutation, coarse)
+            doctor.record("filterOnly final hits=${coarse.size} failure=${coarseFailure}")
             emit(SearchResult(query, SearchPhase.Final, coarse, coverage, partial, coarseFailure))
             return@flow
         }
@@ -158,30 +183,40 @@ class CatalogSearchRepository(
         // A cold query refines its own stream: the first emission is `Preparing` while the detached
         // load runs, then the same query answers without another keystroke. A busy/failed runtime
         // emits its terminal reason and the loop ends.
-        engine.semanticUpdates(plan).collect { (semantic, unavailable) ->
-            val preparing = unavailable == SearchUnavailable.Preparing
-            Log.i(
-                "LumaSearch",
-                "semantic hits=${semantic.size} unavailable=$unavailable " +
-                    "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
-            )
-            val refined = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
-            pace(emittedAt)
-            if (!preparing) {
-                lastFinal = LastFinal(query, sync.version.value.lastMutation, refined)
+        engine
+            .semanticUpdates(plan)
+            .catch { failure ->
+                doctor.record("semantic-error ${failure::class.simpleName}: ${failure.message}")
+                emit(emptyList<SearchHit>() to (coarseFailure ?: SearchUnavailable.TimedOut))
             }
-            emit(
-                SearchResult(
-                    query,
-                    if (preparing) SearchPhase.Refined else SearchPhase.Final,
-                    refined,
-                    coverage,
-                    partial,
-                    coarseFailure ?: unavailable,
+            .collect { (semantic, unavailable) ->
+                val preparing = unavailable == SearchUnavailable.Preparing
+                doctor.record(
+                    "semantic hits=${semantic.size} unavailable=$unavailable " +
+                        "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}"
                 )
-            )
-            emittedAt = clock.now()
-        }
+                Log.i(
+                    "LumaSearch",
+                    "semantic hits=${semantic.size} unavailable=$unavailable " +
+                        "ms=${(System.nanoTime() - semanticStarted) / 1_000_000}",
+                )
+                val refined = HybridRanker.fuse(lexical, semantic, RESULT_LIMIT)
+                pace(emittedAt)
+                if (!preparing) {
+                    lastFinal = LastFinal(query, sync.version.value.lastMutation, refined)
+                }
+                emit(
+                    SearchResult(
+                        query,
+                        if (preparing) SearchPhase.Refined else SearchPhase.Final,
+                        refined,
+                        coverage,
+                        partial,
+                        coarseFailure ?: unavailable,
+                    )
+                )
+                emittedAt = clock.now()
+            }
     }
         .flowOn(io)
 
@@ -190,6 +225,9 @@ class CatalogSearchRepository(
         val wait = MIN_PHASE_GAP_MS - (clock.now() - since)
         if (wait > 0) delay(wait)
     }
+
+    private fun quote(value: String?): String =
+        if (value.isNullOrBlank()) "-" else "\"" + value.take(80).replace('"', '\'') + "\""
 
     private suspend fun coverageNow(): SearchCoverage =
         withContext(io) {

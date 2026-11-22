@@ -367,6 +367,19 @@ internal fun PeopleRootContent(
                                 }
                             },
                         )
+                    } else if (stages.value is PeopleStage.Regrouping) {
+                        // The first list has not arrived while the stored vectors are being
+                        // regrouped: say so instead of drawing a blank surface.
+                        LumaStatePanel(
+                            kind = LumaStateKind.Partial,
+                            title = stringResource(R.string.people_stage_regrouping),
+                            body = stringResource(R.string.people_stage_regrouping_body),
+                            material = CoverFrames,
+                            placement = LumaStatePlacement.LowerStart,
+                            modifier =
+                                Modifier.fillMaxSize()
+                                    .padding(WindowInsets.navigationBars.asPaddingValues()),
+                        )
                     }
                 else ->
                     // faces_off: NotAsked or Declined. Nothing runs until the user says yes.

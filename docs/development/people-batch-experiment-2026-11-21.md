@@ -80,6 +80,52 @@ toddler) has best .411 and centroid .431; only centroid linkage joins it — no 
 exists, so an evidence-only pass would split her. This is a model-capability limit, not a grouping
 bug, and is left to the owner's merge action.
 
+## v8: mixed groups, non-faces and the limit of the embedder (22 November 2026)
+
+Judging the v7.4 groups by eye exposed a class the aggregate metrics missed: groups that mix
+unrelated people and objects, and one identity split into several groups.
+
+### Measured on the live v7.4 catalog (5,206 faces, 4,452 comparable)
+
+- **Different-person distribution.** 2,126 same-photo face pairs whose clusters differ (two
+  people in one photo) have p50 **.071**, p95 **.277**, p99 **.638**, max .912. Only **15**
+  pairs reach .66. This is the false-merge budget.
+- **Same-person distribution.** 13,472 cross-photo pairs at >= .80 inside one cluster.
+- **Same-photo contradictions.** 149 pairs below .50 sit inside one cluster, across **11**
+  clusters. The largest contributors are AI-generated grids (`file_*.png`): a 16-panel grid of
+  one woman (media 3024) has panels as far apart as .33 while still being the same person, and
+  a festival display (media 1492) has two idol faces and real people in one cluster.
+- **A junk attractor.** In the replica of v7.4, one 224-face cluster held a sink drain, a coffee
+  card, an ear, a back of a head, a swimmer and a real man's beanie photos. The centroid ladder
+  at .34 merged these because their vectors sit near the mean face; a single face pair at .38 is
+  almost no evidence.
+- **599 / 718 (the owner-confirmed beige-cap person).** Per face, only **5 of 113** of 718's
+  faces have two supported photos at .66 in 599; the median best is **.54**. The same man in a
+  beanie/white turban is beyond this embedder's pairwise range. Merging at .5–.6 globally would
+  import lookalikes; the honest answer is a merge suggestion or the owner's one-tap merge.
+
+### What v8 changes
+
+1. **Tighten the non-face series split** (.68 internal, .46 cross mean, best < .72). The v7.4
+   values (.62/.52/.78) split a real look change (the 718 beanie series) as if it were junk.
+2. **Repair a mixed group locally.** For a non-collage same-photo pair below .50, detach the
+   face(s) that also fail to match the rest of the cluster at .60. This removes an intruder from
+   a real group and drains a junk cluster without bisecting a coherent identity.
+3. **Merge evidenced fragments** (>= 2 supported photos at .58, or best >= .72 with four) and
+   **attach a lone face only with two independent photo supporters at .62**.
+4. **Never trust one pair for a merge.** The centroid link floor is still .38, but a fragment or
+   singleton needs proportional photo support.
+
+### What this still cannot do
+
+- It cannot turn an idol, a dog or a drain into "not a person": they form internally coherent
+  clusters. The owner's "Not a face" correction is the honest gate; a detector/quality gate is
+  the real fix.
+- It cannot link the beanie/turban photos of 599. The per-face evidence above is the measured
+  limit, not a tuning choice.
+- It cannot guarantee zero duplicates on an unlabelled library. The report states the residuals
+  instead of lowering a threshold until the numbers look clean.
+
 ## Device result (Pixel 9, 22 November 2026)
 
 The catalog kept indexing while this work ran, so the device snapshot grew from 4,162 to **5,206

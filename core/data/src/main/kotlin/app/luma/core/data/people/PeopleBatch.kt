@@ -66,7 +66,7 @@ internal object PeopleBatch {
         /** At and above this level the centroid sign filter is safe; below it scores all pairs. */
         val filteredAbove: Float = 0.42f,
         /** Above this many comparable faces the batch stands down (bounded rebuild work). */
-        val maxFaces: Int = 12_000,
+        val maxFaces: Int = PeopleRebuildPolicy.MAX_FACES,
         // Separation of a tight series inside a larger group.
         val seedEdge: Float = 0.70f,
         val seedMinFaces: Int = 4,
@@ -74,9 +74,13 @@ internal object PeopleBatch {
         val seedMinPhotos: Int = 3,
         val seedHostMinFaces: Int = 44,
         val seedRestMinFaces: Int = 40,
-        val seedInternalMin: Float = 0.62f,
-        val seedCrossMax: Float = 0.52f,
-        val seedBestMax: Float = 0.78f,
+        val seedInternalMin: Float = 0.68f,
+        /**
+         * A real look change (a hat, a beard, a new age) usually still has a best cross edge well
+         * above this. A non-face series (a back of a head) does not.
+         */
+        val seedCrossMax: Float = 0.46f,
+        val seedBestMax: Float = 0.72f,
         val seedMajorityShare: Float = 0.60f,
         // Protection of a small identity split by the ladder.
         val protectMinFaces: Int = 3,
@@ -110,6 +114,38 @@ internal object PeopleBatch {
         val fragmentSmallMax: Int = 40,
         val mediumBestMin: Float = 0.76f,
         val mediumPhotoShareMin: Float = 0.50f,
+        /*
+         * A photo cannot contain the same person twice (a collage is the exception). Two faces in
+         * one photo with a low similarity are therefore different people; a cluster that holds
+         * both is mixed. Only a face that also fails to match the rest of its own cluster is
+         * removed, so a collage panel (which does match the person's other photos) is kept.
+         */
+        val contradictionEdge: Float = 0.50f,
+        /** A face that matches another photo of its cluster at this level is not an intruder. */
+        val contradictionFitEdge: Float = 0.60f,
+        /*
+         * Rejoin pieces of one identity when the photo support is far above the measured chance
+         * rate. A look change (a hat/beard) has several supported photos; a lookalike has none.
+         */
+        val evidenceBestMin: Float = 0.58f,
+        val evidenceSupportEdge: Float = 0.58f,
+        val evidenceMinPhotos: Int = 2,
+        val evidencePhotoShare: Float = 0.20f,
+        /** A very strong pair may rejoin with fewer supporters. */
+        val evidenceStrongBest: Float = 0.72f,
+        val evidenceStrongPhotos: Int = 4,
+        /** A single face rejoins only with independent photo support. */
+        val attachBestMin: Float = 0.68f,
+        val attachSupportPhotos: Int = 2,
+        val attachSupportEdge: Float = 0.62f,
+        // A cluster whose own geometry clearly separates into two identities. It fires only when
+        // the cross-mean sits well below both halves' internal coherence.
+        val divergentMinFaces: Int = 8,
+        val divergentMinSide: Int = 3,
+        val divergentMinPhotos: Int = 3,
+        val divergentMinCohesion: Float = 0.35f,
+        val divergentMargin: Float = 0.08f,
+        val divergentCrossMax: Float = 0.33f,
     )
 
     data class Result(
@@ -120,6 +156,9 @@ internal object PeopleBatch {
         val protectedPeople: Int,
         val mixedSplits: Int,
         val fragmentsMerged: Int,
+        val mixedRepaired: Int,
+        val evidenceMerged: Int,
+        val singletonsAttached: Int,
         val elapsedMillis: Long,
     )
 
@@ -141,8 +180,10 @@ internal object PeopleBatch {
         persons: List<PersonEntity> = emptyList(),
         producer: String?,
         config: Config = Config(),
+        checkpoint: () -> Unit = {},
     ): Result {
-        if (faces.isEmpty()) return Result(faces, 0, 0, 0, 0, 0, 0, 0)
+        if (faces.isEmpty()) return Result(faces, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        checkpoint()
         val started = System.nanoTime()
         val mustLink = HashMap<Long, Long>()
         val cannotLink = HashMap<Long, MutableSet<Long>>()
@@ -187,20 +228,26 @@ internal object PeopleBatch {
                     forbidden = forbidden,
                 )
         }
-        if (nodes.size < 2 || nodes.size > config.maxFaces) {
-            return Result(faces, nodes.size, 0, 0, 0, 0, 0, 0)
+        if (nodes.isEmpty() || nodes.size > config.maxFaces) {
+            return Result(faces, nodes.size, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         }
 
         var labels = mergeOwned(nodes)
-        labels = ladder(nodes, labels, config)
+        labels = ladder(nodes, labels, config, checkpoint)
+        val divergent = splitDivergent(nodes, labels, config)
+        labels = divergent.first
         val separation = separateSeries(nodes, labels, config)
         labels = separation.first
         val protection = protectSplitPeople(nodes, labels, config)
         labels = protection.first
         val unrelated = splitUnrelated(nodes, labels, config)
         labels = unrelated.first
-        val fragments = mergeFragments(nodes, labels, config)
-        labels = fragments.first
+        val repair = repairMixed(nodes, labels, config)
+        labels = repair.first
+        val evidenced = mergeEvidenced(nodes, labels, config)
+        labels = evidenced.first
+        val attached = attachSingletons(nodes, labels, config)
+        labels = attached.first
 
         val members = HashMap<Int, MutableList<Int>>()
         for (index in labels.indices) members.getOrPut(labels[index]) { ArrayList() }.add(index)
@@ -230,6 +277,7 @@ internal object PeopleBatch {
                     )
                 }
                 face.assignment >= 2 -> face.copy(clusterId = null, ambiguous = false)
+                face.ambiguous -> face.copy(personId = null, clusterId = null, ambiguous = true)
                 else ->
                     face.copy(
                         personId = null,
@@ -245,7 +293,10 @@ internal object PeopleBatch {
             separated = separation.second,
             protectedPeople = protection.second,
             mixedSplits = unrelated.second,
-            fragmentsMerged = fragments.second,
+            fragmentsMerged = evidenced.second,
+            mixedRepaired = repair.second,
+            evidenceMerged = evidenced.second,
+            singletonsAttached = attached.second,
             elapsedMillis = (System.nanoTime() - started) / 1_000_000,
         )
     }
@@ -266,11 +317,17 @@ internal object PeopleBatch {
         return compact(labels)
     }
 
-    private fun ladder(nodes: List<Node>, start: IntArray, config: Config): IntArray {
+    private fun ladder(
+        nodes: List<Node>,
+        start: IntArray,
+        config: Config,
+        checkpoint: () -> Unit,
+    ): IntArray {
         var labels = compact(start)
         val dim = nodes[0].vector.size
         var level = config.maxLevel
         while (level >= config.minLevel - 1e-4f) {
+            checkpoint()
             var pass = 0
             while (pass < config.passesPerLevel) {
                 pass++
@@ -306,6 +363,7 @@ internal object PeopleBatch {
                 var merges = 0
                 val filtered = level >= config.filteredAbove - 1e-4f
                 for (a in 0 until k - 1) {
+                    if (a % 16 == 0) checkpoint()
                     for (b in a + 1 until k) {
                         if (filtered) {
                             var hamming = 0
@@ -403,7 +461,156 @@ internal object PeopleBatch {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 2. Separate a tight series that belongs to a different prior person
+    // 2. Split a cluster whose own geometry says it is two identities
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * A centroid-ladder chain can join two different people who look alike even though no photo
+     * contains both. The cluster's own similarity matrix still separates them: a two-way split
+     * whose cross-mean is clearly below both halves' internal coherence, over disjoint photos, is
+     * two identities. This never fires on one identity's long tail (599, 600, 620): there the
+     * cross-mean is as high as the internal coherence.
+     */
+    private fun splitDivergent(
+        nodes: List<Node>,
+        start: IntArray,
+        config: Config,
+    ): Pair<IntArray, Int> {
+        var labels = start.copyOf()
+        var total = 0
+        var next = (labels.maxOrNull() ?: 0) + 1
+        val queue = ArrayDeque<IntArray>()
+        for (label in labels.distinct().sorted()) {
+            queue.addLast(labels.indices.filter { labels[it] == label }.toIntArray())
+        }
+        var depth = 0
+        while (queue.isNotEmpty() && depth < 4) {
+            val level = queue.size
+            repeat(level) {
+                val idx = queue.removeFirst()
+                if (idx.size < config.divergentMinFaces) return@repeat
+                val halves = twoWaySplit(nodes, idx) ?: return@repeat
+                val (a, b) = halves
+                if (a.size < config.divergentMinSide || b.size < config.divergentMinSide) {
+                    return@repeat
+                }
+                val ownersA = a.asSequence().mapNotNull { nodes[it].ownerPerson }.toHashSet()
+                if (b.any { nodes[it].ownerPerson in ownersA }) return@repeat
+                val photosA = a.mapTo(HashSet()) { nodes[it].mediaId }
+                val photosB = b.mapTo(HashSet()) { nodes[it].mediaId }
+                if (
+                    photosA.size < config.divergentMinPhotos ||
+                        photosB.size < config.divergentMinPhotos
+                )
+                    return@repeat
+                if (photosA.any { it in photosB }) return@repeat
+                val cohA = cohesion(nodes, a.asList())
+                val cohB = cohesion(nodes, b.asList())
+                if (cohA < config.divergentMinCohesion || cohB < config.divergentMinCohesion)
+                    return@repeat
+                var crossSum = 0.0
+                var crossCount = 0
+                for (i in a) {
+                    for (j in b) {
+                        if (nodes[i].mediaId == nodes[j].mediaId) continue
+                        crossSum += dot(nodes[i].vector, nodes[j].vector)
+                        crossCount++
+                    }
+                }
+                if (crossCount == 0) return@repeat
+                val crossMean = (crossSum / crossCount).toFloat()
+                if (
+                    crossMean > config.divergentCrossMax ||
+                        crossMean > minOf(cohA, cohB) - config.divergentMargin
+                )
+                    return@repeat
+                for (index in a) labels[index] = next
+                next++
+                total++
+                queue.addLast(a)
+                queue.addLast(b)
+            }
+            depth++
+        }
+        return compact(labels) to total
+    }
+
+    /** Deterministic two-means over one cluster; null when it collapses to one side. */
+    private fun twoWaySplit(nodes: List<Node>, indices: IntArray): Pair<IntArray, IntArray>? {
+        val dim = nodes[0].vector.size
+        // Farthest-point seeds: the face most unlike the rest, then its least similar peer.
+        var first = 0
+        var lowest = Float.MAX_VALUE
+        for (i in indices) {
+            var sum = 0f
+            for (j in indices) {
+                if (i == j) continue
+                sum += dot(nodes[i].vector, nodes[j].vector)
+            }
+            if (sum < lowest) {
+                lowest = sum
+                first = i
+            }
+        }
+        var second = -1
+        var worst = Float.MAX_VALUE
+        for (j in indices) {
+            if (j == first) continue
+            val cosine = dot(nodes[first].vector, nodes[j].vector)
+            if (cosine < worst) {
+                worst = cosine
+                second = j
+            }
+        }
+        if (second < 0) return null
+        val sideA = BooleanArray(indices.size)
+        val seedA = nodes[first].vector
+        val seedB = nodes[second].vector
+        for (k in indices.indices) {
+            sideA[k] = dot(nodes[indices[k]].vector, seedA) >= dot(nodes[indices[k]].vector, seedB)
+        }
+        for (round in 0 until 24) {
+            val meanA = FloatArray(dim)
+            val meanB = FloatArray(dim)
+            var countA = 0
+            var countB = 0
+            for (k in indices.indices) {
+                val node = nodes[indices[k]]
+                if (sideA[k]) {
+                    for (d in meanA.indices) meanA[d] += node.vector[d]
+                    countA++
+                } else {
+                    for (d in meanB.indices) meanB[d] += node.vector[d]
+                    countB++
+                }
+            }
+            if (countA == 0 || countB == 0) return null
+            for (d in meanA.indices) {
+                meanA[d] /= countA.toFloat()
+                meanB[d] /= countB.toFloat()
+            }
+            var changed = false
+            for (k in indices.indices) {
+                val vector = nodes[indices[k]].vector
+                val toA = dot(vector, meanA)
+                val toB = dot(vector, meanB)
+                val assignA = toA >= toB
+                if (assignA != sideA[k]) {
+                    sideA[k] = assignA
+                    changed = true
+                }
+            }
+            if (!changed) break
+        }
+        val a = ArrayList<Int>(indices.size)
+        val b = ArrayList<Int>(indices.size)
+        for (k in indices.indices) if (sideA[k]) a += indices[k] else b += indices[k]
+        if (a.isEmpty() || b.isEmpty()) return null
+        return a.toIntArray() to b.toIntArray()
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 3. Separate a tight series that belongs to a different prior person
     // ---------------------------------------------------------------------------------------------
 
     private fun separateSeries(
@@ -507,9 +714,13 @@ internal object PeopleBatch {
             val list = byPerson.getValue(person).filter { nodes[it].ownerPerson == null }
             if (list.size !in config.protectMinFaces..config.protectMaxFaces) continue
             val personClusters = list.map { labels[it] }.distinct()
-            if (personClusters.size < 2) continue
             if (cohesion(nodes, list) < config.protectMinCohesion) continue
             val host = personClusters.maxByOrNull { clusterSizes[it] ?: 0 } ?: continue
+            val hostSize = clusterSizes[host] ?: 0
+            // Only a genuinely small identity inside a much larger one is rescued. Two halves of
+            // an age-gap identity (20 vs 10) are a merge, not an absorption.
+            if (hostSize < list.size * 4) continue
+            val wholeInHost = personClusters.size == 1
             val hostMembers =
                 labels.indices.filter {
                     labels[it] == host &&
@@ -534,6 +745,9 @@ internal object PeopleBatch {
             if (photos.isEmpty()) continue
             val photoShare = supportedPhotos.size.toFloat() / photos.size
             if (best >= config.protectBestMax || photoShare >= config.protectPhotoShareMax) continue
+            // A fully absorbed look variant with some real support belongs to its host; a
+            // different person (665, 619) has almost none.
+            if (wholeInHost && best >= 0.68f && photoShare >= 0.25f) continue
             for (index in list) labels[index] = next
             next++
             count++
@@ -657,15 +871,324 @@ internal object PeopleBatch {
                 }
             }
             if (target == null) continue
-            parent[find(label)] = find(target)
+            if (!mergeConstrained(nodes, parent, members, label, target)) continue
             count++
         }
         return IntArray(labels.size) { find(labels[it]) } to count
     }
 
     // ---------------------------------------------------------------------------------------------
+    // 6. Repair a cluster that holds two different people from one photo
+    // ---------------------------------------------------------------------------------------------
+
+    private fun repairMixed(
+        nodes: List<Node>,
+        start: IntArray,
+        config: Config,
+    ): Pair<IntArray, Int> {
+        val labels = start.copyOf()
+        val members = HashMap<Int, MutableList<Int>>()
+        for (index in labels.indices) members.getOrPut(labels[index]) { ArrayList() }.add(index)
+        val detach = HashSet<Int>()
+        for ((_, list) in members) {
+            if (list.size < 2) continue
+            val byMedia = HashMap<Long, MutableList<Int>>()
+            for (index in list) byMedia.getOrPut(nodes[index].mediaId) { ArrayList() }.add(index)
+            for ((photo, group) in byMedia) {
+                if (group.size < 2) continue
+                val others = list.filter { nodes[it].mediaId != photo }
+                if (others.isEmpty()) continue
+                for (x in 0 until group.size - 1) {
+                    for (y in x + 1 until group.size) {
+                        val i = group[x]
+                        val j = group[y]
+                        if (dot(nodes[i].vector, nodes[j].vector) >= config.contradictionEdge)
+                            continue
+                        // A collage panel matches its own identity's other photos; an intruder
+                        // (a back of a head, an idol, a drain) does not.
+                        val fits =
+                            maxOf(
+                                bestTo(nodes, i, others, config.contradictionFitEdge),
+                                bestTo(nodes, j, others, config.contradictionFitEdge),
+                            )
+                        if (fits >= config.contradictionFitEdge) continue
+                        detach += i
+                        detach += j
+                    }
+                }
+            }
+        }
+        if (detach.isEmpty()) return labels to 0
+        var next = (labels.maxOrNull() ?: 0) + 1
+        for (index in detach.sortedBy { nodes[it].face.id }) {
+            if (nodes[index].ownerPerson == null) labels[index] = next++
+        }
+        return labels to detach.size
+    }
+
+    private fun bestTo(nodes: List<Node>, index: Int, others: List<Int>, floor: Float): Float {
+        val vector = nodes[index].vector
+        var best = -1f
+        for (other in others) {
+            val cosine = dot(vector, nodes[other].vector)
+            if (cosine > best) best = cosine
+            if (best >= floor) return best
+        }
+        return best
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 7. Rejoin one identity's pieces when photo support is far above chance
+    // ---------------------------------------------------------------------------------------------
+
+    private fun mergeEvidenced(
+        nodes: List<Node>,
+        start: IntArray,
+        config: Config,
+    ): Pair<IntArray, Int> {
+        var labels = start.copyOf()
+        var total = 0
+        repeat(2) {
+            val members = HashMap<Int, MutableList<Int>>()
+            for (index in labels.indices) members.getOrPut(labels[index]) { ArrayList() }.add(index)
+            val labelsSorted = members.keys.sorted()
+            val centroids = HashMap<Int, FloatArray>(members.size)
+            val clusterPhotos = HashMap<Int, Set<Long>>(members.size)
+            for (label in labelsSorted) {
+                val list = members.getValue(label)
+                centroids[label] = centroid(nodes, list)
+                clusterPhotos[label] = list.mapTo(HashSet()) { nodes[it].mediaId }
+            }
+            val parent = HashMap<Int, Int>()
+            for (label in labelsSorted) parent[label] = label
+            var merged = 0
+            for (label in labelsSorted) {
+                val fragment = members.getValue(label)
+                if (fragment.size !in 2..config.fragmentMaxFaces) continue
+                if (fragment.any { nodes[it].ownerPerson != null }) continue
+                val photos = fragment.mapTo(HashSet()) { nodes[it].mediaId }
+                if (photos.size < config.evidenceMinPhotos) continue
+                val fragmentCentroid = centroids.getValue(label)
+                val candidates =
+                    labelsSorted
+                        .asSequence()
+                        .filter { it != label && members.getValue(it).isNotEmpty() }
+                        .map { other ->
+                            other to dot(fragmentCentroid, centroids.getValue(other))
+                        }
+                        .filter { it.second >= 0.42f }
+                        .sortedWith(
+                            compareByDescending<Pair<Int, Float>> { it.second }.thenBy { it.first }
+                        )
+                        .take(8)
+                        .toList()
+                for ((other, _) in candidates) {
+                    if (find(parent, label) == find(parent, other)) continue
+                    val host = members.getValue(other)
+                    // The evidence pass must never undo a user decision: a cannot-link row on the
+                    // fragment forbids the host's person, and two anchored identities stay apart.
+                    val fragOwner = fragment.firstNotNullOfOrNull { nodes[it].ownerPerson }
+                    val hostOwner = host.firstNotNullOfOrNull { nodes[it].ownerPerson }
+                    if (fragOwner != null && hostOwner != null && fragOwner != hostOwner) continue
+                    if (hostOwner != null && fragment.any { hostOwner in nodes[it].forbidden })
+                        continue
+                    if (fragOwner != null && host.any { fragOwner in nodes[it].forbidden }) continue
+                    var best = -1f
+                    val supported = HashSet<Long>()
+                    for (i in fragment) {
+                        var ownBest = -1f
+                        for (j in host) {
+                            if (nodes[i].mediaId == nodes[j].mediaId) continue
+                            if (
+                                !candidate(
+                                    nodes[i].signature,
+                                    nodes[j].signature,
+                                    config.linkSignatureDistance,
+                                )
+                            )
+                                continue
+                            val cosine = dot(nodes[i].vector, nodes[j].vector)
+                            if (cosine > ownBest) ownBest = cosine
+                            if (ownBest >= maxOf(config.evidenceStrongBest, 0.72f)) break
+                        }
+                        if (ownBest > best) best = ownBest
+                        if (ownBest >= config.evidenceSupportEdge) supported += nodes[i].mediaId
+                    }
+                    if (best < config.evidenceBestMin) continue
+                    val need =
+                        maxOf(
+                            config.evidenceMinPhotos,
+                            (photos.size * config.evidencePhotoShare).toInt() + 1,
+                        )
+                    val proven =
+                        supported.size >= need ||
+                            (best >= config.evidenceStrongBest &&
+                                supported.size >= config.evidenceStrongPhotos)
+                    if (!proven) continue
+                    // A strong, multi-photo match is a collage/look change, not two people who
+                    // happen to share a frame; only a weak merge is vetoed by a same-photo pair.
+                    val strongEnough = best >= 0.72f && supported.size >= 6
+                    if (!strongEnough && !samePhotoCompatible(nodes, fragment, host, config))
+                        continue
+                    if (!mergeConstrained(nodes, parent, members, label, other)) continue
+                    merged++
+                    break
+                }
+            }
+            if (merged == 0) return labels to total
+            val next = IntArray(labels.size) { find(parent, labels[it]) }
+            labels = compact(next)
+            total += merged
+        }
+        return labels to total
+    }
+
+    /** Two clusters may share a photo only when the same-photo pair is itself same-identity. */
+    private fun samePhotoCompatible(
+        nodes: List<Node>,
+        a: List<Int>,
+        b: List<Int>,
+        config: Config,
+    ): Boolean {
+        val byMedia = HashMap<Long, MutableList<Int>>()
+        for (index in b) byMedia.getOrPut(nodes[index].mediaId) { ArrayList() }.add(index)
+        for (i in a) {
+            val peers = byMedia[nodes[i].mediaId] ?: continue
+            for (j in peers) {
+                if (dot(nodes[i].vector, nodes[j].vector) < config.contradictionEdge) return false
+            }
+        }
+        return true
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 8. Attach a single face only with independent photo support
+    // ---------------------------------------------------------------------------------------------
+
+    private fun attachSingletons(
+        nodes: List<Node>,
+        start: IntArray,
+        config: Config,
+    ): Pair<IntArray, Int> {
+        val labels = start.copyOf()
+        val members = HashMap<Int, MutableList<Int>>()
+        for (index in labels.indices) members.getOrPut(labels[index]) { ArrayList() }.add(index)
+        val hosts = members.entries.filter { it.value.size >= 2 && it.value.size <= 3000 }
+        if (hosts.isEmpty()) return labels to 0
+        val centroids = hosts.associate { it.key to centroid(nodes, it.value) }
+        val parent = HashMap<Int, Int>()
+        for ((label, _) in members) parent[label] = label
+        var attached = 0
+        for ((label, list) in members.entries.sortedBy { it.value.first() }) {
+            if (list.size != 1) continue
+            val index = list[0]
+            if (nodes[index].ownerPerson != null) continue
+            val own = nodes[index].vector
+            val ranked =
+                hosts
+                    .asSequence()
+                    .filter { it.key != label }
+                    .map { it.key to dot(own, centroids.getValue(it.key)) }
+                    .filter { it.second >= config.evidenceBestMin }
+                    .sortedWith(
+                        compareByDescending<Pair<Int, Float>> { it.second }.thenBy { it.first }
+                    )
+                    .take(4)
+                    .toList()
+            for ((host, _) in ranked) {
+                if (find(parent, label) == find(parent, host)) continue
+                val hostMembers = members.getValue(host)
+                // A rejection is absolute: this face must not join that person, even by a strong
+                // pair.
+                val hostOwner = hostMembers.firstNotNullOfOrNull { nodes[it].ownerPerson }
+                if (hostOwner != null && hostOwner in nodes[index].forbidden) continue
+                if (!samePhotoCompatible(nodes, list, hostMembers, config)) continue
+                var best = -1f
+                val photos = HashSet<Long>()
+                for (other in hostMembers) {
+                    if (nodes[other].mediaId == nodes[index].mediaId) continue
+                    if (
+                        !candidate(
+                            nodes[index].signature,
+                            nodes[other].signature,
+                            config.linkSignatureDistance,
+                        )
+                    )
+                        continue
+                    val cosine = dot(own, nodes[other].vector)
+                    if (cosine > best) best = cosine
+                    if (cosine >= config.attachSupportEdge) photos += nodes[other].mediaId
+                }
+                if (best < config.attachBestMin) continue
+                if (photos.size < config.attachSupportPhotos) continue
+                if (!mergeConstrained(nodes, parent, members, label, host)) continue
+                attached++
+                break
+            }
+        }
+        if (attached == 0) return labels to 0
+        return compact(IntArray(labels.size) { find(parent, labels[it]) }) to attached
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // helpers
     // ---------------------------------------------------------------------------------------------
+
+    /** All repair passes obey owner decisions on the full components as they exist now. */
+    private fun mergeConstrained(
+        nodes: List<Node>,
+        parent: HashMap<Int, Int>,
+        members: HashMap<Int, MutableList<Int>>,
+        from: Int,
+        into: Int,
+    ): Boolean {
+        val a = find(parent, from)
+        val b = find(parent, into)
+        if (a == b) return false
+        val left = members.getValue(a)
+        val right = members.getValue(b)
+        var owner: Long? = null
+        for (index in left.asSequence() + right.asSequence()) {
+            val candidate = nodes[index].ownerPerson ?: continue
+            if (owner != null && owner != candidate) return false
+            owner = candidate
+        }
+        if (
+            owner != null &&
+                (left.asSequence() + right.asSequence()).any {
+                    owner in nodes[it].forbidden
+                }
+        )
+            return false
+        parent[a] = b
+        right.addAll(left)
+        left.clear()
+        return true
+    }
+
+    private fun centroid(nodes: List<Node>, indices: List<Int>): FloatArray {
+        val sum = FloatArray(nodes[indices[0]].vector.size)
+        for (index in indices) {
+            val vector = nodes[index].vector
+            for (d in sum.indices) sum[d] += vector[d]
+        }
+        var norm = 0.0
+        for (value in sum) norm += value.toDouble() * value
+        if (norm > 0.0) {
+            val inverse = (1.0 / kotlin.math.sqrt(norm)).toFloat()
+            for (d in sum.indices) sum[d] *= inverse
+        }
+        return sum
+    }
+
+    private fun find(parent: HashMap<Int, Int>, value: Int): Int {
+        var current = value
+        while (true) {
+            val next = parent.getValue(current)
+            if (next == current) return current
+            current = next
+        }
+    }
 
     /** Mean cross-photo cosine among a person's faces; a mixed prior person fails this floor. */
     private fun cohesion(nodes: List<Node>, indices: List<Int>): Float {

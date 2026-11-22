@@ -41,6 +41,12 @@ interface AppGraph : ViewModelGraph {
     val searchEngine: app.luma.core.data.search.SearchEngine
     val searchIndex: app.luma.core.data.search.FlatVectorIndex
 
+    /**
+     * The one repository the Search surface collects. Exposed for the debug-only image-search probe
+     * so it can replay the exact delivered phases (coarse, final, unavailable) headlessly.
+     */
+    val searchRepository: app.luma.core.data.api.SearchRepository
+
     val wardrobeImages: RepositoryWardrobeImages
 
     val generationWorkerFactory: GenerationWorkerFactory
