@@ -15,8 +15,15 @@ internal object PeopleEvidenceRefiner {
         val supportEdge: Float = .62f,
         val ambiguityMargin: Float = .06f,
         val minimumPhotos: Int = 3,
-        val weakAttachEdge: Float = .62f,
-        val weakSupportEdge: Float = .58f,
+        /**
+         * Weak (below-seed) observations may only attach; they never found a core. The labelled
+         * object/mixed cohort had no host photo above .42 and at most two supporters at .40, while
+         * confirmed weak faces of the duplicate identity reached three or more photos. The
+         * three-photo corroboration, not a higher global seed floor, is therefore the admission
+         * evidence for a weak attachment.
+         */
+        val weakAttachEdge: Float = .42f,
+        val weakSupportEdge: Float = .42f,
         val weakSupportPhotos: Int = 3,
         val weakAmbiguityMargin: Float = .10f,
         val maxComparisons: Long = 8_000_000,

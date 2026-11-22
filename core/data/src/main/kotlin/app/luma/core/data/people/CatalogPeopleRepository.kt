@@ -187,9 +187,10 @@ class CatalogPeopleRepository(
                                         constraints,
                                     )
                                 )
-                            for ((key, members) in plan.rows.groupBy { it.clusterId }) {
-                                if (key == null || key in owners) continue
-                                if (
+                            val plannedClusters = plan.rows.groupBy { it.clusterId }
+                            val automaticPhotos = plannedClusters.mapValues { (key, members) ->
+                                if (key == null) 0
+                                else
                                     members
                                         .filter {
                                             !it.ambiguous &&
@@ -198,24 +199,42 @@ class CatalogPeopleRepository(
                                         }
                                         .map { it.mediaId }
                                         .distinct()
-                                        .size >= MIN_CLUSTER_FACES
-                                ) {
+                                        .size
+                            }
+                            for ((key, _) in plannedClusters) {
+                                if (key == null || key in owners) continue
+                                if ((automaticPhotos[key] ?: 0) >= MIN_CLUSTER_FACES) {
                                     owners[key] = dao.insertPerson(newPerson(null, now))
                                 }
                             }
                             val updated =
                                 plan.rows.map { row ->
-                                    if (row.assignment >= FaceAssignment.Confirmed.ordinal) row
-                                    else
+                                    if (row.assignment >= FaceAssignment.Confirmed.ordinal) {
+                                        // An explicit decision is not an automatic cluster member.
+                                        // Keep the person; drop only the machine grouping.
+                                        row.copy(clusterId = null)
+                                    } else {
+                                        val key = row.clusterId
+                                        // A one-photo automatic cluster is not an identity. Leave
+                                        // the
+                                        // observation honestly ungrouped instead of publishing a
+                                        // Suggested group with no surface. Two-photo unowned
+                                        // clusters
+                                        // remain Suggested and become reviewable.
+                                        val unownedSingleton =
+                                            key != null &&
+                                                owners[key] == null &&
+                                                (automaticPhotos[key] ?: 0) < 2
                                         row.copy(
                                             personId =
-                                                if (row.ambiguous) null
-                                                else row.clusterId?.let(owners::get),
+                                                if (row.ambiguous) null else key?.let(owners::get),
+                                            clusterId = if (unownedSingleton) null else key,
                                             assignment =
-                                                if (row.clusterId != null)
+                                                if (key != null && !unownedSingleton)
                                                     FaceAssignment.Suggested.ordinal
                                                 else FaceAssignment.None.ordinal,
                                         )
+                                    }
                                 }
                             val previousById = faces.associateBy { it.id }
                             val changedRows = updated.filter { row ->
@@ -232,6 +251,7 @@ class CatalogPeopleRepository(
                             dao.detachInvisibleAutomaticFaces()
                             if (!fullPublish && changedRows.isEmpty()) {
                                 dao.pruneUnreferencedClusters()
+                                dao.pruneEmptyUnnamedPersons()
                                 kv.putKv(KvEntity(countKey, visibleNow.toString()))
                                 return@withWriteTransaction true
                             }
@@ -277,6 +297,7 @@ class CatalogPeopleRepository(
                                 if (fullPublish) dao.regroupPersons().map { it.id }
                                 else touchedPeople.toList()
                             for (chunk in refreshPeople.chunked(256)) dao.refreshPersons(chunk, now)
+                            dao.pruneEmptyUnnamedPersons()
                             kv.putKv(KvEntity(generationKey, "complete"))
                             kv.putKv(KvEntity(countKey, dao.regroupFaceCount().toString()))
                             true

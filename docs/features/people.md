@@ -43,8 +43,15 @@ The coarse ladder proposes components; density validation then dismantles weak m
   conservative; explicit positive decisions remain authoritative.
 - Unsupported observations go to Review. Reattachment needs best≥.68, two photo supporters≥.62 and
   a.06 competing-core margin. Supporters are frozen, so tentative assignments cannot self-reinforce.
-- Weak YuNet candidates attach only with best>=.62, three independent-photo supporters>=.58 and
-  a.10 lead over another supported core. Frozen supporters prevent weak-candidate chaining.
+- An unowned automatic cluster with two or more photos is reviewable even though it has no person
+  row; a one-photo cluster is published as an honestly ungrouped observation (`None`, no cluster,
+  no person) rather than a Suggested identity. This keeps single observations out of the bounded
+  Review queue.
+- Weak YuNet candidates attach only with best>=.42, three independent-photo supporters>=.42 and
+  a.10 lead over another supported core. Frozen supporters prevent weak-candidate chaining. v13
+  lowered only this attach-only band from .62/.58: the labelled mixed/object cohort reached at most
+  one host photo at .42, while weak faces of the confirmed duplicate identity reached three or more.
+  The .85 seed floor, the strong .68/.62 path and the fragment rules are unchanged.
 - Future passes reconsider current ambiguous vectors. Review is uncertainty, not permanent rejection.
 - Final display IDs are matched one-to-one by overlap, after solving. Names/covers can survive on
   the largest compatible descendant; they cannot force a geometric merge or override a rejection.
@@ -95,14 +102,21 @@ Confirm/Move create positive ownership; Not this person creates a directed rejec
 identities eligible. Stranger is unknown; Not a face excludes detector feedback from recognition.
 Merge/Split/Tag/Hide/Set cover/This is me keep their existing transaction and Undo behavior.
 A manual group merge is an owner correction and must not be counted as an automatic accuracy result.
-Naming alone changes no recognition labels. Review includes ambiguous None/Suggested rows,
-including unassigned candidates without a proposed person. Its bounded50-item window is not the
-full unresolved count; explicit Stranger/Not-a-face rows are excluded.
+Naming alone changes no recognition labels. Publishing detaches confirmed anchors from automatic
+clusters while keeping their person id; an explicit decision is not a machine cluster member.
+Unnamed empty automatic person shells are pruned after summary refresh. Named rows and any row with
+a face, constraint or cluster reference are retained. Review includes ambiguous None/Suggested rows,
+unassigned candidates without a proposed person, and faces in unowned clusters with at least two
+visible photos; explicit Stranger/Not-a-face rows are excluded. Its bounded50-item window is not the
+full unresolved count.
 
 ## Performance and wiring
 
 Progress and learning counts remain leaf flows. Finding faces measures detector coverage; learned
-faces are catalog evidence. Stable keys/content types and leaf state preserve selection/scroll.
+faces are catalog evidence. A stored-vector rebuild is its own state: with a list already loaded it
+is a quiet indeterminate lead above the usable grid; before the first list it is the full state
+panel. Both say "Rebuilding people" and use only the real learned-face count (omitted when absent).
+Stable keys/content types and leaf state preserve selection/scroll.
 No DB/vector work belongs in composition, gestures or frame callbacks. UI instant Pause/Resume,
 ordered ACKs and error rollback follow [ML](ml.md). The native model scheduler still owns inference,
 thermal policy and interactive GPU preemption; grouping uses stored data in the app process.

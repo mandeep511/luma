@@ -121,6 +121,30 @@ class PeopleEvidenceRefinerTest {
         assertTrue(plan.rows.takeLast(2).all { it.ambiguous && it.clusterId == null })
     }
 
+    @Test
+    fun aWeakFaceNeedsThreeDistinctHostPhotosAtTheWeakBand() {
+        // Host photos at 0/15/30 deg are coherent. A weak face at 50 deg is supported at >= .42 by
+        // all three photos and attaches; one at 72 deg is supported by only two and stays in
+        // Review.
+        val host =
+            listOf(0.0, 15.0, 30.0).mapIndexed { index, angle ->
+                face(index + 1L, angle).copy(clusterId = 1)
+            }
+        val supported =
+            face(4, 50.0).copy(quality = .7f, embeddingProducer = WEAK_PRODUCER, clusterId = null)
+        val unsupported =
+            face(5, 72.0).copy(quality = .7f, embeddingProducer = WEAK_PRODUCER, clusterId = null)
+        val result = PeopleEvidenceRefiner.refine(host + supported + unsupported, emptyList())
+        val attached = result.rows.first { it.id == 4L }
+        val unproven = result.rows.first { it.id == 5L }
+        val hostCluster = result.rows.first { it.id == 1L }.clusterId
+        assertNotNull(hostCluster)
+        assertEquals(hostCluster, attached.clusterId)
+        assertFalse(attached.ambiguous)
+        assertNull(unproven.clusterId)
+        assertTrue(unproven.ambiguous)
+    }
+
     private fun face(id: Long, degrees: Double) =
         FaceEntity(
             id,
@@ -148,4 +172,8 @@ class PeopleEvidenceRefinerTest {
             "test.evidence",
             1,
         )
+
+    private companion object {
+        const val WEAK_PRODUCER = "faces.yunet-arcface_r50@test"
+    }
 }

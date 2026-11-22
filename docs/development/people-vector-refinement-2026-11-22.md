@@ -264,3 +264,178 @@ consent/visibility and optional-person filters. The real Room legacy-name withdr
 also verifies those candidates are returned through the public Review API. Existing Review models
 already support null suggestions; no new UI navigation or forced identity is required. The queue
 retains its bounded50-item window; pagination/skip-through beyond that batch remains a follow-up.
+
+## v13 candidate — weak-attachment corroboration (22 November 2026)
+
+**Status:** source candidate, offline replay only. No APK was built, installed or verified on a
+device in this pass. The generation key is `people.regroup.batch.v13`, so an installation would
+recompute stored vectors automatically. This section is **MEASURED** unless marked **INFERRED**.
+
+### What changed
+
+- Seed admission is unchanged: a qualified YuNet/ArcFace observation still needs detector
+  confidence>=.85 to found or prototype an automatic identity. Weak observations stay stored and
+  reviewable and still cannot seed or recruit another observation.
+- Only the attach-only band changed. A below-seed observation may join a **frozen, seed-qualified
+  core** when at least three different host photos support it at cosine>=.42 and its best host
+  cosine is>=.42, keeping the existing .10 lead over a competing supported core. The previous band
+  was .62 best / .58 support / three photos.
+- The strong path (.68 best, two photos>=.62, .06 lead), explicit anchors, cannot-link, same-photo,
+  producer and fragment rules are unchanged. No name, person ID or audit label enters the solver.
+- Calibration came from the frozen snapshot, not intuition. The owner-labelled mixed cohorts (1708:
+  247 eligible rows, 1735: 16) reached at most **one** host photo at .42 (two at .40; one face
+  reached three only at .38). The duplicate identity's weak faces reached three or more host photos
+  at .42 in 56 of the 82 rows v12 left unassigned. The three-photo rule therefore carries the
+  separation, so the global seed floor did not need to move.
+
+### Replay result on the frozen pre-merge snapshot
+
+All rows are replayed through the production `PeopleBatch`/`PeopleEvidenceRefiner` on the JVM.
+"Recovered" is the strict primary-core definition: eligible person-718 rows sharing the largest
+person-599 cluster.
+
+| Candidate | Recovered /116 | Confirmed conflicts | 1708 / 1735 composition | Weak-only* clusters | Attachments | Review |
+|---|---|---|---|---|---|---|
+| v12 shipped (.62/.58, 3 photos) | 23 | 0 | 245 unassigned + two 1-face clusters / 16 unassigned | 0 | 145 | 1,719 |
+| global seed floor .83 | 15 | 0 | unchanged | 0 | — | — |
+| global seed floor .80 | 18 | 0 | one 3-observation cluster in 1708 | 3 | — | — |
+| attach .56 / support .50 | 40 | 0 | unchanged | 0 | 224 | 1,640 |
+| attach .52 / support .48 | 53 | 0 | unchanged | 0 | 249 | 1,615 |
+| attach .50 / support .46 | 57 | 0 | unchanged | 0 | 266 | 1,598 |
+| attach .46 / support .42 | 71 | 0 | unchanged | 0 | 306 | 1,558 |
+| attach .44 / support .40 | 80 | 0 | unchanged | 0 | 328 | 1,536 |
+| attach .42 / support .40 | 82 | 0 | unchanged | 0 | 331 | 1,533 |
+| attach .40 / support .38 | 83 | 0 | **one 1708 row joined the 599 core** | 0 | 347 | 1,517 |
+| **v13 shipped .42/.42, 3 photos** | **78** | **0** | **245 + two 1-face / 16** | **0** | **322** | **1,542** |
+| v10 reference (not shipped) | 103† | 0 | ten weak-only clusters of 3–27 rows | 10 | — | — |
+
+\* A cluster of >=3 rows with no detector-confidence>=.85 member and no explicit anchor.
+† The earlier v10 acceptance run recorded 99/116 using a slightly different eligible set; this
+export's strict label definition gives 103/116. Either way v10 also published the weak mixed
+clusters that v11 removed.
+
+Further MEASURED details for the shipped candidate:
+
+- 6,975/6,975 rows agree exactly under reversed input and under a second full generation, including
+  cluster keys. Same 4,946 comparable vectors, 607 batch clusters, 614 published clusters.
+- 4,986,464 exact comparisons, budget not capped; ~8.0 s on the laptop JVM debug replay (not an
+  Android benchmark; v12 was ~8.4 s on the same machine).
+- The 599 core grows from 1,304 to 1,395 members; +55 of the added rows are person-718
+  observations. The two 1708 singleton clusters keep their single seed members; 1735 still has no
+  published component. No new junk cluster appears.
+- 180 rows move from Review into a cluster (review count falls 1,719→1,542; three rows move the
+  other way). Of those moves, 56 are the owner-confirmed 718 series, 34 were v10 person-599 rows,
+  9 had no prior person, and the rest rejoin their own prior identity's core.
+
+### Why .42 rather than the lower recall frontier
+
+The labelled junk cohort is the binding constraint, not a global threshold. At support .42 every
+1708/1735 row has at most one supporting host photo; at .40 two junk rows reach two photos; at .38
+one reaches three and attaches to the main person. The shipped .42/.42 leaves two photos of margin
+above every labelled object row while still recovering 55 more duplicate faces than v12. The .40
+and .38 trials are recorded but not shipped.
+
+### Residual risks (honest limits)
+
+- **38/116 are still outside the primary core** (INFERRED from geometry, MEASURED counts): 26 stay
+  unassigned with insufficient multi-photo evidence; 10 form a strong 718-only fragment (best .714
+  to the main core, cross-mean .330, group-photo same-photo conflicts); 2 form a two-photo strong
+  cluster. Recovering the fragment would need a lower fragment-merge mean, a lower photo share or
+  removal of the same-photo veto. The same snapshot contains a 620↔706 candidate (mean .398, best
+  .774) that such a relaxation could wrongly merge, so it was not shipped.
+- The weak path verifies a candidate against **host** photos, not the candidate's own consistency
+  across its own photos. An unlabelled object with three host matches at .42 could still attach.
+  The measured labelled junk did not; that is a sample, not a guarantee.
+- Nine non-duplicate attachments crossed prior automatic identities (5 at 706→620, 2 at 1715→1709,
+  1 at 1892→1886, 1 at 1910→599). Prior automatic IDs are not truth and these rows passed the same
+  three-photo bar, so they may be fragment rejoins rather than errors. No ground truth settles it.
+- Only two mixed groups have owner labels and there are no per-face negatives for other identities.
+  This is not a purity, library-wide precision/recall or Google-equivalent claim. The 599 group's own
+  group-photo membership (several faces per photo) remains a known quality limitation.
+- Runtime is a laptop diagnostic. Device performance and publication behavior were not re-measured.
+
+### Catalog surface repairs (independent v12 audit follow-up)
+
+The independent catalog audit (`people-v12-db-verification.md`) found three defects that a plan-only
+replay cannot see. They are fixed in this lane; the generation stays `people.regroup.batch.v13`
+because v13 has not been installed and this is the same unpublished generation.
+
+1. **Invisible Suggested faces.** Publication used to give every solved face a cluster and clear
+   `ambiguous`, but created a person only for clusters with >=3 distinct photos. One- and two-photo
+   clusters were therefore `Suggested` with `cluster_id` set and `person_id` NULL: invisible to
+   People (which needs `photo_count > 0`) and to Review (which needed `ambiguous = 1`).
+   - `PeopleDao.observeReview` now also returns faces in an unowned cluster with at least two
+     visible, non-ambiguous photos. The new `cluster_photos` CTE counts distinct photos once per
+     query. On the frozen snapshot this is **81 clusters / 164 faces** (one cluster holds four faces
+     over two photos).
+   - The v13 weak-attach band did not absorb these small components: the snapshot still produced
+     **455 unowned <3-photo clusters / 538 faces** (374 one-photo, 81 two-photo), close to the
+     device audit's 451 / 535. They are a publication/query gap, not a clustering-threshold gap.
+   - A one-photo unowned cluster is now published honestly ungrouped: `assignment = None`,
+     `cluster_id = NULL`, `person_id = NULL`. It is not a person and not a Review candidate, so the
+     bounded queue is not flooded with single observations. A later generation can propose it again.
+   - `PeopleBatch` still produces those small components as evidence; only the publish mapping and
+     the Review query changed.
+2. **Empty person shells.** `PeopleDao.pruneEmptyUnnamedPersons` deletes rows that are unnamed, not
+   hidden/"me", and have no face, constraint or cluster reference. It runs after summary refresh on
+   a full publication and on the no-change publication path. Named rows are owner data and are
+   never deleted: the device audit names `Harleen` (541) and `Rouge 1/2` (1708/1735); the frozen
+   snapshot's only empty named row is `Harleen` 541; after v13 the named `Rouge 1/2` rows
+   (1708/1735) also become empty because their mixed faces stay unresolved, and both are retained by
+   name. On the frozen snapshot **504 of 1,370** persons were pruneable before publication; the
+   device audit measured 1,257 unnamed of 1,260 empty rows.
+3. **Confirmed anchors inside automatic clusters.** The publish mapping now clears `clusterId` for
+   every `assignment >= Confirmed` row while leaving `personId` and the assignment untouched. The
+   cluster summary is recomputed from the remaining members and an anchor-only cluster is pruned.
+   On the frozen snapshot **14** confirmed anchors carried a cluster (14 of the 15 confirmed rows;
+   one was already detached), and all 14 are detached now.
+
+Measured on the frozen pre-merge snapshot (MEASURED; the device will differ by its 152 later rows):
+
+| Measure | Before | After |
+|---|---|---|
+| Faces in unowned <3-photo clusters with no surface | 538 (374 one-photo + 164 two-photo) | 0 invisible Suggested identities |
+| Two-photo unowned faces reachable | 0 | 164 in Review |
+| One-photo unowned clusters | 374 clusters / 374 faces, Suggested | 374 ungrouped observations (documented) |
+| Review-eligible rows (ambiguous + unowned pairs) | 1,542 | 1,706 |
+| Review window | 50 | 50 (unchanged) |
+| Confirmed anchors carrying `clusterId` | 14 | 0 |
+| Pruneable empty unnamed persons | 504 of 1,370 | 0 |
+| Duplicate 718->599 recovered | 78/116 | 78/116 |
+| Confirmed-identity conflicts | 0 | 0 |
+| Reversed / second-generation rows | exact | 6,975/6,975 exact |
+
+The queue remains bounded at 50 items. Ordering is unchanged (quality first), and on the frozen
+snapshot the first window would hold **37 two-photo candidates and 13 ambiguous rows** (lowest shown
+quality .916); the eligible pool is 1,706, so this does not claim the window shows everything. The
+374 single-photo observations are intentionally not reviewable: surfacing them would add a
+one-photo flood that the audit explicitly warned against, and a single observation is not a stable
+identity. If the owner prefers ambiguous rows to outrank two-photo candidates, that is an ordering
+change for the UI owner, not a solver change.
+
+Regression coverage is in `PeopleCatalogSurfaceTest` (real Room catalog): one-photo ungrouping and
+two-photo Review reachability, named/evidenced person survival against the prune, and confirmed
+anchor detachment with unchanged person ids. The People package gate is **84 tests, 0 failures**;
+the broader `People*` publication/ingestion classes also pass **18 tests** (not the whole module).
+
+Residual limits: the snapshot counts are pre-device-publication and the 152 later device rows were
+not replayed; the prune runs only when a generation publishes, so an install must complete one
+pass; and a two-photo unowned cluster is surfaced for review without being promoted to a person.
+
+### Reproduce
+
+```powershell
+pwsh -File validation/people-labelled-2026-11-22/v13-exp/run.ps1 -Prefix v13-prod
+python validation/people-labelled-2026-11-22/eval_labels.py v13-prod
+python validation/people-labelled-2026-11-22/audit_snapshot.py v13-prod
+```
+
+`run.ps1` compiles the current production `core/data/.../people` sources plus the validation-only
+`Entities.kt`, `Embedding.kt` and `Replay.kt` shims and runs against
+`validation/people-labelled-2026-11-22/v12-replay/premerge` (the frozen pre-manual-merge input).
+The replay label file carries `id, cluster, person, assignment, ambiguous`, so the audit script can
+model the publication mapping. Use `-Prefix v13-prod-reverse` and `-Prefix v13-prod-repeat` for
+order and idempotence checks. `eval_labels.py` prints recovered/116, confirmed conflicts and
+mixed-cluster composition; `audit_snapshot.py` prints invisible/unowned counts, ungrouped
+singletons and the review-eligible total. Private snapshots, labels and scripts stay ignored; no
+photo, vector or name is committed.

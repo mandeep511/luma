@@ -127,6 +127,22 @@ interface PeopleDao {
 
     @Query("DELETE FROM persons WHERE id IN (:ids)") suspend fun deletePersons(ids: List<Long>)
 
+    /**
+     * Removes unnamed automatic person shells left by earlier generations: no face rows, no
+     * constraints, no cluster reference, and not the owner's "me" or hidden state. Named rows and
+     * any row with evidence are retained.
+     */
+    @Query(
+        """
+        DELETE FROM persons
+        WHERE name IS NULL AND is_me = 0 AND hidden = 0
+          AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.person_id = persons.id)
+          AND NOT EXISTS (SELECT 1 FROM face_constraints c WHERE c.person_id = persons.id)
+          AND NOT EXISTS (SELECT 1 FROM face_clusters fc WHERE fc.person_id = persons.id)
+        """
+    )
+    suspend fun pruneEmptyUnnamedPersons()
+
     @Query("UPDATE persons SET is_me = 0 WHERE is_me = 1") suspend fun clearMe()
 
     /**
@@ -198,14 +214,35 @@ interface PeopleDao {
 
     @Query("DELETE FROM faces WHERE id IN (:ids)") suspend fun deleteFaces(ids: List<Long>)
 
+    /**
+     * Review candidates. Besides unresolved ambiguous observations, this includes faces in an
+     * unowned automatic cluster that has at least two visible non-ambiguous photos: those clusters
+     * are real multi-photo suggestions but have no person row, so the People grid cannot show them.
+     * One-photo clusters are ungrouped at publication and deliberately excluded so the bounded
+     * queue is not flooded with single observations.
+     */
     @Query(
         """
+        WITH cluster_photos AS (
+          SELECT f.cluster_id AS cluster_id, COUNT(DISTINCT f.media_id) AS photos
+          FROM faces f JOIN media m ON m.id = f.media_id
+          WHERE f.cluster_id IS NOT NULL AND f.assignment IN (0, 1, 2, 3)
+            AND f.ambiguous = 0 AND m.accessible = 1 AND m.hidden = 0
+          GROUP BY f.cluster_id
+        )
         SELECT f.id, f.media_id, f.box_l, f.box_t, f.box_r, f.box_b, f.quality, f.size_px,
                f.frontal, f.sharp, f.occluded, COALESCE(f.person_id, c.person_id) AS person_id,
                f.cluster_id, f.assignment, m.uri, m.revision
         FROM faces f JOIN media m ON m.id = f.media_id
         LEFT JOIN face_clusters c ON c.id = f.cluster_id
-        WHERE f.assignment IN (0, 1) AND f.ambiguous = 1
+        LEFT JOIN cluster_photos cp ON cp.cluster_id = f.cluster_id
+        WHERE (
+            (f.assignment IN (0, 1) AND f.ambiguous = 1)
+            OR (
+              f.cluster_id IS NOT NULL AND f.person_id IS NULL AND c.person_id IS NULL
+              AND f.ambiguous = 0 AND COALESCE(cp.photos, 0) >= 2
+            )
+          )
           AND (:personId IS NULL OR COALESCE(f.person_id, c.person_id) = :personId)
           AND m.accessible = 1 AND m.hidden = 0
         ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT :limit
