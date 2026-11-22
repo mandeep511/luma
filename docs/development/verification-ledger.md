@@ -36,7 +36,14 @@ evidence need separate evaluation against confirmed hard positives and negatives
 
 Local artifact `dist/app-debug-main-people-v12-2026-11-22.apk`, 215,878,598 bytes,
 SHA-256 `44f64f66a5a7156ee86fae580878159e4a164c1b080f1879e2131cd15824e553`.
-The Pixel was disconnected. Last verified installed version remains v11.
+Installed in place on Pixel 9 at 14:54:41 IST on 22 November. The on-device APK hash matches.
+The normal repository, started by a headless debug request, committed v12 at 14:57:14 IST.
+Plan time was 135,168 ms in background debug. The verified catalog has 6,976 face rows, 158 visible
+people and 1,717 unresolved observations. Comparison with the saved v11 catalog shows zero changed
+assignments or vectors, no changes to explicit decisions or constraints, and no stale counts,
+invalid covers or orphan clusters. Both previously reported mixed entries still have zero visible
+photos. Native scan Pause was already off at the first post-install read and remained off through
+publication. The laptop snapshot was refreshed.
 
 ## 22 November 2026 — v11 face admission; reported object groups withdrawn
 

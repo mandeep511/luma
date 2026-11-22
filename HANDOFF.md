@@ -7,13 +7,14 @@ Read [start here](docs/start-here.md), [quality](docs/quality-standard.md),
 Base People/search integration is132bec2; replay repair is cde7f6d. The commit containing this
 handoff adds v11 face admission and durable startup maintenance. Preserve unrelated dirty launcher artwork.
 
-## v12 candidate and accuracy blocker
+## Installed v12 and accuracy blocker
 
 v12 adds mutual fragment consolidation and same-photo attachment arbitration. The saved phone
 catalog replay produces the same assignments as installed v11 for all 6,976 observations.
 The historical pre-merge duplicate recovers only 23 of 116 eligible faces in both v11 and v12.
 Earlier v10 recovered 99 in that replay, before the stricter gate used to suppress object groups.
-This tradeoff is an open quality regression. The Pixel was disconnected during v12 verification.
+This tradeoff is an open quality regression. The Pixel now runs the verified v12 APK. Its catalog finished the rebuild with the same
+assignments as v11. The native scan Pause setting was off throughout this device check.
 See the [verification ledger](docs/development/verification-ledger.md) for the tested APK.
 
 ## Latest owner intent and device boundary
@@ -21,7 +22,7 @@ See the [verification ledger](docs/development/verification-ledger.md) for the t
 The owner says manual merging was only an example: the **algorithm must automatically regroup**
 all existing data, dismantle mixed groups, and apply changed grouping settings. Names may be lost.
 The owner removed the phone for offline experiments, then reconnected it and authorized install/testing.
-The verified v11 APK is now installed in the normal Gallery debug package. The normal repository
+The earlier v11 APK was installed in the normal Gallery debug package. The normal repository
 committed v11 under durable background ownership; cold-restart evidence is in the ledger. Native scan
 Pause remains enabled. Do not confuse vector regrouping with resuming new face inference.
 
@@ -92,7 +93,7 @@ structural evidence, not a labelled purity/precision/recall result. No special a
 ## Laptop instance and reproducibility
 
 Ignored directory: `validation/people-labelled-2026-11-22/`.
-- `latest/catalog.snapshot.db`: current installed v11 catalog, integrity checked.
+- `latest/catalog.snapshot.db`: current installed v12 catalog, integrity checked.
 - `latest/replay-vectors.npz` and `.metadata.json`: raw/normalized vectors, eligibility, labels,
   constraints and revisions from the current installed state. Historical metadata/alternate exports
   are labelled by `latest/CURRENT.txt`; use the current replay-vectors pair.
