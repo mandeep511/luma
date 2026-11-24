@@ -134,6 +134,11 @@ interface MlGateway {
      * Background/ScreenOff; without these signals every 45 ms C3 quantum is vetoed by the 30 ms
      * Still cap. Safe to call from the main thread; implementers forward to `MlControl.signal`.
      */
+    suspend fun readPhotoText(
+        mediaId: MediaId,
+        revision: Long,
+    ): app.luma.core.model.CommittedText? = null
+
     fun setAppVisible(visible: Boolean) {}
 
     /** Screen interactive state; Background and ScreenOff have different bulk caps. */

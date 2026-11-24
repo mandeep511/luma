@@ -1,5 +1,6 @@
 package app.luma.core.data.analysis
 
+import app.luma.core.ml.work.IndexResultAccess
 import app.luma.core.model.AnalysisCursor
 import app.luma.core.model.FaceBox
 import app.luma.core.model.FaceRecord
@@ -10,9 +11,9 @@ import app.luma.core.model.ObjectPage
 import app.luma.core.model.ObjectRecord
 import app.luma.core.model.OcrPage
 import app.luma.core.model.OcrRecord
-import app.luma.core.model.AppVisibility
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,7 +25,41 @@ class AnalysisPagingTest {
     /** Collectors sleep while the app is hidden; tests run as a visible app. */
     @Before
     fun visible() {
-        AppVisibility.visible = true
+        IndexResultAccess.visible = true
+    }
+
+    @Test
+    fun hiddenCollectorWaitsForAWorker() = runBlocking {
+        IndexResultAccess.visible = false
+        val called =
+            kotlinx.coroutines.channels.Channel<AnalysisCursor>(
+                kotlinx.coroutines.channels.Channel.UNLIMITED
+            )
+        val job = launch {
+            AnalysisPaging.ocr { cursor ->
+                    called.trySend(cursor)
+                    OcrPage(
+                        AnalysisCursor(5, 10),
+                        listOf(OcrRecord(1, 4, "hello", emptyList(), "ocr.test@1")),
+                    )
+                }
+                .take(1)
+                .toList()
+        }
+        try {
+            assertNull(kotlinx.coroutines.withTimeoutOrNull(150) { called.receive() })
+            IndexResultAccess.openIndexResultWindow().use {
+                assertEquals(
+                    AnalysisCursor.Start,
+                    kotlinx.coroutines.withTimeout(3_000) { called.receive() },
+                )
+                kotlinx.coroutines.withTimeout(3_000) { job.join() }
+            }
+            org.junit.Assert.assertFalse(IndexResultAccess.canReadIndexResults)
+        } finally {
+            job.cancel()
+            IndexResultAccess.visible = true
+        }
     }
 
     @Test
@@ -94,7 +129,10 @@ class AnalysisPagingTest {
         assertEquals(9L, normalized.revision)
 
         val empty = record.copy(labels = listOf(record.labels.first { it.label == "unicorn" }))
-        assertNull("A page with no valid labels is not a detection result", AnalysisPaging.objectRecord(empty))
+        assertNull(
+            "A page with no valid labels is not a detection result",
+            AnalysisPaging.objectRecord(empty),
+        )
     }
 
     @Test

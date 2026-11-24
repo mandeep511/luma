@@ -16,10 +16,19 @@ import kotlinx.coroutines.flow.Flow
 fun interface ViewerTextSource {
     /** One indexed read per revision; null when no read is stored. Never runs OCR. */
     fun observe(item: MediaItem): Flow<CommittedText?>
+
+    /** Explicit gesture fallback for a photo whose OCR has not been delivered. */
+    suspend fun readNow(item: MediaItem): CommittedText? = null
 }
 
 @Inject
 @ContributesBinding(AppScope::class)
-class RepositoryViewerTextSource(private val details: MediaDetailsRepository) : ViewerTextSource {
+class RepositoryViewerTextSource(
+    private val details: MediaDetailsRepository,
+    private val ml: app.luma.core.data.ml.MlGateway,
+) : ViewerTextSource {
+    override suspend fun readNow(item: MediaItem): CommittedText? =
+        ml.readPhotoText(item.id, item.revision)
+
     override fun observe(item: MediaItem): Flow<CommittedText?> = details.observeText(item.id)
 }

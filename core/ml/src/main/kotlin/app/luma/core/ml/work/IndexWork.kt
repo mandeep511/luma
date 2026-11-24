@@ -357,6 +357,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             return Result.retry()
         }
         val startedAt = SystemClock.elapsedRealtime()
+        val resultWindow = IndexResultAccess.openIndexResultWindow()
         try {
             return coroutineScope {
                 val progress = launch { postProgressWhileAway(client) }
@@ -446,6 +447,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 }
             }
         } finally {
+            resultWindow.close()
             // Leaving the drain must close the window even when WorkManager cancelled us
             // (constraints lost, unique work replaced); a stranded open window would keep letting
             // bulk run outside its policy.

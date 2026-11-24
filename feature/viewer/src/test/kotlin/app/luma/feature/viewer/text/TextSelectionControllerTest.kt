@@ -115,6 +115,42 @@ class TextSelectionControllerTest {
     }
 
     @Test
+    fun lateCatalogTextBecomesSelectableWithoutReopeningViewer() = runTest {
+        val committed = kotlinx.coroutines.flow.MutableStateFlow<CommittedText?>(null)
+        val controller = TextSelectionController(backgroundScope)
+        controller.follow(item, ViewerTextSource { committed })
+        runCurrent()
+        assertFalse(controller.beginAt(item, NormPoint(.2f, .13f)))
+
+        committed.value =
+            CommittedText(lines.first().text, "ocr.test@1", listOf(ocrLine(lines.first())))
+        runCurrent()
+
+        assertTrue(controller.beginAt(item, NormPoint(.2f, .13f)))
+        assertEquals("BLR", controller.copyText())
+    }
+
+    @Test
+    fun unreadPhotoLongPressCanSelectTextWithoutRequestingCutout() = runTest {
+        val controller = TextSelectionController(backgroundScope)
+        val source =
+            object : ViewerTextSource {
+                override fun observe(item: MediaItem) = flowOf<CommittedText?>(null)
+
+                override suspend fun readNow(item: MediaItem) =
+                    CommittedText(lines.first().text, null, listOf(ocrLine(lines.first())))
+            }
+        controller.follow(item, source)
+        runCurrent()
+        var cutoutRequested = false
+        controller.resolveLongPress(item, NormPoint(.2f, .13f), source) { cutoutRequested = true }
+        runCurrent()
+
+        assertFalse(cutoutRequested)
+        assertEquals("BLR", controller.copyText())
+    }
+
+    @Test
     fun presenceIsReadyOnlyWhenWordOrLineBoxesExist() = runTest {
         val ready = TextSelectionController(backgroundScope)
         followed(ready)

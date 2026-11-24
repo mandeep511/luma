@@ -5,6 +5,36 @@ v11 is installed and published after internal crop inspection found coherent non
 The reported contaminated entries have0 photos/no cover; other duplicates/weak faces remain open.
 1,034 scoped tests pass. Preserve other-lane launcher artwork; private evidence never enters Git.
 
+## 25 November — indexing and viewer recovery
+
+The owner reported stale indexing while away from the debugger, stalled Objects and OCR, and
+broken long press on both text and subjects. Two read-only captures of installed v12 with YouTube
+in front show 81 new completed image jobs (9,153 to 9,234) and seven new completed face-embedding
+jobs (4,573 to 4,580). The catalog held at 8,818 image vectors and 7,938 face rows. Object detection
+stayed at 5,384 completed jobs and OCR at 727. These are separate failures to track.
+
+1. **Background publication.** Publish revision-checked results during a worker-owned indexing
+   window. Suspend page requests between windows without polling. Keep existing cursors across
+   visibility changes and bound the hidden delivery rate. Verify both the runtime ledger and
+   searchable catalog advance with Gallery hidden. Repeat on a wall charger with USB disconnected
+   and a screen-off interval. Keep the first full index and power policy honest.
+2. **OCR and Objects inference admission.** The live logs show short periods of model loading
+   followed by lane-sharing and thermal pacing. Trace end-to-end batches and which model holds
+   residency. Give lower-priority queues a bounded opportunity to commit while preserving the
+   existing face-majority and image shares. Verify durable Done deltas for both queues and prove
+   that lower-priority retries do not unload the GPU engine on a loop.
+3. **Long-press text.** Follow OCR changes for the current photo, even when its first catalog
+   emission is empty. Read that photo on demand for an explicit gesture when its OCR is missing.
+   Verify bounds, cancellation, text selection/copy and the normal subject fallback on non-text.
+4. **Long-press subject.** Contain speculative LiteRT load errors and try the alternate point
+   segmentation slot after a failed preferred-slot load. Verify a real mask, then Copy and Save
+   through the viewer. Check the failure message, repeated holds, and cancellation on swipe.
+5. **Performance and status.** Check that delivery does not start fresh document-probe inference
+   while hidden, and that the last catalog page lands after runtime completion. Report durable
+   image/OCR/object/face progress and named waits separately from displayed catalog coverage.
+
+The following queue records preceding People and runtime work.
+
 1. **P0 quality evaluation:** label actual detected boxes, including positive/negative lookalikes,
    photo events, age/pose changes and non-faces. Confirm weak cores' purity and measure fragments,
    false merges and unresolved coverage. The reported examples are not a held-out accuracy set.

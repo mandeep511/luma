@@ -3,6 +3,7 @@ package app.luma.core.data.analysis
 import app.luma.core.data.ml.FaceAnalysis
 import app.luma.core.data.ml.FaceDetection
 import app.luma.core.data.ml.OcrUpdate
+import app.luma.core.ml.work.IndexResultAccess
 import app.luma.core.model.AnalysisCursor
 import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.FacePage
@@ -45,9 +46,6 @@ internal object AnalysisPaging {
      */
     const val MAX_IDLE_MS: Long = 15_000L
 
-    /** While Gallery is hidden the collectors sleep; ingestion resumes on return. */
-    const val HIDDEN_POLL_MS: Long = 15_000L
-
     /** Pages handled per cycle before yielding, so a backlog cannot monopolise the collector. */
     const val MAX_PAGES_PER_CYCLE: Int = 8
 
@@ -55,13 +53,14 @@ internal object AnalysisPaging {
         var cursor = AnalysisCursor.Start
         var idleMs = POLL_MS
         while (currentCoroutineContext().isActive) {
-            if (!app.luma.core.model.AppVisibility.visible) {
-                delay(HIDDEN_POLL_MS)
-                continue
-            }
+            IndexResultAccess.awaitReadable()
             var pages = 0
             var progressed = false
-            while (pages < MAX_PAGES_PER_CYCLE && currentCoroutineContext().isActive) {
+            while (
+                pages < MAX_PAGES_PER_CYCLE &&
+                    currentCoroutineContext().isActive &&
+                    IndexResultAccess.canReadIndexResults
+            ) {
                 val page = ask { source(cursor) } ?: break
                 val records = page.records.mapNotNull(::ocrUpdate)
                 if (records.isNotEmpty()) {
@@ -71,10 +70,11 @@ internal object AnalysisPaging {
                 if (!page.cursor.isAfter(cursor)) break
                 cursor = page.cursor
                 pages++
+                if (!IndexResultAccess.visible) break
                 yield()
             }
             idleMs = if (progressed) POLL_MS else (idleMs * 2).coerceAtMost(MAX_IDLE_MS)
-            delay(idleMs)
+            delay(if (IndexResultAccess.visible) idleMs else maxOf(2_000L, idleMs))
         }
     }
         .flowOn(Dispatchers.IO)
@@ -84,13 +84,14 @@ internal object AnalysisPaging {
         var cursor = AnalysisCursor.Start
         var idleMs = POLL_MS
         while (currentCoroutineContext().isActive) {
-            if (!app.luma.core.model.AppVisibility.visible) {
-                delay(HIDDEN_POLL_MS)
-                continue
-            }
+            IndexResultAccess.awaitReadable()
             var pages = 0
             var progressed = false
-            while (pages < MAX_PAGES_PER_CYCLE && currentCoroutineContext().isActive) {
+            while (
+                pages < MAX_PAGES_PER_CYCLE &&
+                    currentCoroutineContext().isActive &&
+                    IndexResultAccess.canReadIndexResults
+            ) {
                 val page = ask { source(cursor) } ?: break
                 val records = page.records.mapNotNull(::objectRecord)
                 if (records.isNotEmpty()) {
@@ -100,10 +101,11 @@ internal object AnalysisPaging {
                 if (!page.cursor.isAfter(cursor)) break
                 cursor = page.cursor
                 pages++
+                if (!IndexResultAccess.visible) break
                 yield()
             }
             idleMs = if (progressed) POLL_MS else (idleMs * 2).coerceAtMost(MAX_IDLE_MS)
-            delay(idleMs)
+            delay(if (IndexResultAccess.visible) idleMs else maxOf(2_000L, idleMs))
         }
     }
         .flowOn(Dispatchers.IO)
@@ -113,13 +115,14 @@ internal object AnalysisPaging {
         var cursor = AnalysisCursor.Start
         var idleMs = POLL_MS
         while (currentCoroutineContext().isActive) {
-            if (!app.luma.core.model.AppVisibility.visible) {
-                delay(HIDDEN_POLL_MS)
-                continue
-            }
+            IndexResultAccess.awaitReadable()
             var pages = 0
             var progressed = false
-            while (pages < MAX_PAGES_PER_CYCLE && currentCoroutineContext().isActive) {
+            while (
+                pages < MAX_PAGES_PER_CYCLE &&
+                    currentCoroutineContext().isActive &&
+                    IndexResultAccess.canReadIndexResults
+            ) {
                 val page = ask { source(cursor) } ?: break
                 val records =
                     page.records.mapNotNull { record ->
@@ -140,10 +143,11 @@ internal object AnalysisPaging {
                 if (!page.cursor.isAfter(cursor)) break
                 cursor = page.cursor
                 pages++
+                if (!IndexResultAccess.visible) break
                 yield()
             }
             idleMs = if (progressed) POLL_MS else (idleMs * 2).coerceAtMost(MAX_IDLE_MS)
-            delay(idleMs)
+            delay(if (IndexResultAccess.visible) idleMs else maxOf(2_000L, idleMs))
         }
     }
         .flowOn(Dispatchers.IO)

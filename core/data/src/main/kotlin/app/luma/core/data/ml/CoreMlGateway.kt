@@ -497,6 +497,36 @@ open class CoreMlGateway(
             ModelPackManager(File(context.filesDir, "models")).isVerified(ModelCatalog.SearchPack)
         }
 
+    override suspend fun readPhotoText(
+        mediaId: MediaId,
+        revision: Long,
+    ): app.luma.core.model.CommittedText? =
+        withContext(Dispatchers.IO) {
+            settings.awaitLoaded()
+            fun allowed() =
+                settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value &&
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiReadText).value
+            suspend fun current(): Boolean =
+                dao.byId(mediaId.value)?.let {
+                    it.accessible == 1 && it.hidden == 0 && it.kind == 0 && it.revision == revision
+                } == true
+            if (!allowed() || !current()) return@withContext null
+            val result =
+                ml.run(
+                    MlTask.Ocr(AssetId(mediaId.value), emptySet()),
+                    priority = Priority.Interactive,
+                    deadline = 3.seconds,
+                    supersede = SupersessionKey("viewer.ocr"),
+                )
+            if (result !is MlResult.Ok || !result.value.complete || !allowed() || !current())
+                return@withContext null
+            val lines =
+                result.value.blocks.map {
+                    app.luma.core.model.OcrLine(it.text, it.box, it.confidence)
+                }
+            app.luma.core.model.CommittedText(lines.joinToString("\n") { it.text }, null, lines)
+        }
+
     override fun setAppVisible(visible: Boolean) {
         control.signal(app.luma.core.ml.api.UiSignal.AppVisible(visible))
     }
@@ -803,14 +833,8 @@ open class CoreMlGateway(
             .flow {
                 settings.awaitLoaded()
                 emitAll(
-                    combine(
-                            settings.observe(
-                                app.luma.core.preferences.SettingKeys.AiUnderstandEnabled
-                            ),
-                            dao.observeVisibleCount(),
-                        ) { enabled, _ ->
-                            enabled
-                        }
+                    settings
+                        .observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled)
                         .flatMapLatest { enabled ->
                             if (!enabled) kotlinx.coroutines.flow.emptyFlow()
                             else
@@ -825,17 +849,9 @@ open class CoreMlGateway(
                                     // page still yields briefly so the service is never hammered.
                                     var idleMs = 1_000L
                                     while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                                        // While hidden, ingestion is catch-up only: the runtime
-                                        // ledger is
-                                        // durable and the worker's notification reads runtime
-                                        // coverage, not
-                                        // the catalog. Touching binder from a cached process gets
-                                        // both
-                                        // processes killed on Android 16.
-                                        if (!app.luma.core.model.AppVisibility.visible) {
-                                            kotlinx.coroutines.delay(15_000L)
-                                            continue
-                                        }
+                                        // A WorkManager window permits quiet background delivery.
+                                        // Between windows a cached process must leave Binder alone.
+                                        app.luma.core.ml.work.IndexResultAccess.awaitReadable()
                                         val page = ml.imageVectorPage(cursor)
                                         if (page == null || page.cursor == cursor) {
                                             kotlinx.coroutines.delay(idleMs)
@@ -884,7 +900,12 @@ open class CoreMlGateway(
                                         // burst is what Android called "excessive binder traffic
                                         // during cached".
                                         kotlinx.coroutines.delay(
-                                            if (page.records.isEmpty()) 500L else 150L
+                                            when {
+                                                !app.luma.core.ml.work.IndexResultAccess.visible ->
+                                                    1_000L
+                                                page.records.isEmpty() -> 500L
+                                                else -> 150L
+                                            }
                                         )
                                     }
                                 }

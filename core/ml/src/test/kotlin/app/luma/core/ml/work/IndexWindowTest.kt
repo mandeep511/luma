@@ -66,6 +66,20 @@ class IndexWindowTest {
     }
 
     @Test
+    fun deviceUseAndContradictoryRunningZeroInvalidateEarlierSamples() {
+        for (interruption in
+            listOf(state(BulkPhase.Running), state(wait = WaitReason.DeviceInUse))) {
+            val watch = BulkWindowWatch()
+            assertNull(watch.observe(20_000, state(BulkPhase.Complete)))
+            assertNull(watch.observe(25_000, state(BulkPhase.Complete)))
+            assertNull(watch.observe(27_000, interruption))
+            assertNull(watch.observe(30_000, state(BulkPhase.Complete)))
+            assertNull(watch.observe(35_000, state(BulkPhase.Complete)))
+            assertNotNull(watch.observe(40_000, state(BulkPhase.Complete)))
+        }
+    }
+
+    @Test
     fun samplesCloserThanFiveSecondsDoNotCount() {
         val watch = BulkWindowWatch()
         assertNull(watch.observe(20_000, state(BulkPhase.Complete)))

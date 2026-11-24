@@ -5,6 +5,11 @@ Current status: [project state](../project-state.md), [verification ledger](../d
 ## 1. What it does
 Full-screen photo/video viewer ([spec 09](../spec.md)). It pages through the opening All/folder/manual-collection order and supports zoom, pan and fling, tiled decoding for huge images, a single shared video decoder, the lens open/close and drag-to-dismiss. Details is the "Story" sheet on phones and a side pane in larger windows, with people corrections, edits and AI info ([viewer-details.md](../design/viewer-details.md)).
 
+Text selection follows committed OCR for the current photo. A long press without a current read
+can request a bounded, consent-gated OCR read for that photo before trying subject segmentation.
+Existing geometry remains the immediate path. A failed speculative model load is contained in the
+runtime, and point segmentation can try the other installed model if loading the preferred one fails.
+
 ## 2. Entry points
 | API | File |
 |---|---|

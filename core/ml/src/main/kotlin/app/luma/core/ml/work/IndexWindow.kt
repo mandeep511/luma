@@ -216,7 +216,10 @@ internal class BulkWindowWatch(
         }
         // The app is being used. Interactive work has the phone; keep the window and let the
         // governor lift this as soon as the app rests, rather than churning successors.
-        if (state.waitingFor == WaitReason.DeviceInUse) return null
+        if (state.waitingFor == WaitReason.DeviceInUse) {
+            reset()
+            return null
+        }
         if (state.waitingFor == WaitReason.Consent) {
             return WindowEnd.Stopped(StopReason.ConsentOff, state.bulkRemaining)
         }
@@ -230,7 +233,10 @@ internal class BulkWindowWatch(
         }
         // A zero count is only a completion claim if the runtime can also tell us there is an
         // enabled space; `Running` with a zero count is a contradiction, not a finished drain.
-        if (state.bulkPhase != BulkPhase.Complete && state.bulkPhase != BulkPhase.Idle) return null
+        if (state.bulkPhase != BulkPhase.Complete && state.bulkPhase != BulkPhase.Idle) {
+            reset()
+            return null
+        }
         if (elapsedMillis < graceMillis) return null
         if (lastSampleAt != Long.MIN_VALUE && elapsedMillis - lastSampleAt < sampleGapMillis) {
             return null

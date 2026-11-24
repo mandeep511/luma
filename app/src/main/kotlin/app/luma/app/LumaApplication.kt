@@ -168,9 +168,8 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             .addObserver(
                 object : DefaultLifecycleObserver {
                     override fun onStart(owner: LifecycleOwner) {
-                        // Result ingestion pauses while hidden: polling the `:ml` service from a
-                        // cached process got both processes killed for excessive binder traffic.
-                        app.luma.core.model.AppVisibility.visible = true
+                        // Wake catalog delivery immediately when the user returns.
+                        app.luma.core.ml.work.IndexResultAccess.visible = true
                         graph.mlGateway.setAppVisible(true)
                         // Gallery is visible again: its own surfaces carry progress.
                         app.luma.core.ml.service.IndexingForegroundService.stop(
@@ -179,7 +178,7 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
                     }
 
                     override fun onStop(owner: LifecycleOwner) {
-                        app.luma.core.model.AppVisibility.visible = false
+                        app.luma.core.ml.work.IndexResultAccess.visible = false
                         // The Locked door is closed by the process's own lifecycle, not only by a
                         // composed screen: a viewer over Locked can never outlive backgrounding.
                         graph.vaultSession.lock()

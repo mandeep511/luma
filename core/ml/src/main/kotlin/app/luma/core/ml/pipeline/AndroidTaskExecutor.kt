@@ -784,8 +784,22 @@ internal constructor(
                 slot<Segmenter>(SlotIds.SegEncoder)?.let { SlotIds.SegEncoder to it },
                 slot<Segmenter>(SlotIds.SegLowEnd)?.let { SlotIds.SegLowEnd to it },
             )
+        var loadFailed = false
         for ((id, seg) in candidates) {
-            val lease = scope.acquire(id) ?: continue
+            val lease =
+                try {
+                    scope.acquire(id)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    loadFailed = true
+                    android.util.Log.w(
+                        "LumaCutout",
+                        "segmenter load failed model=${id.value}",
+                        failure,
+                    )
+                    null
+                } ?: continue
             try {
                 val size = seg.inputSize
                 val input = FloatArray(3 * size * size)
@@ -826,7 +840,14 @@ internal constructor(
                 lease.close()
             }
         }
-        return MlResult.Unavailable(UnavailableReason.ModelAbsent)
+        return if (loadFailed)
+            MlResult.Failed(
+                app.luma.core.ml.api.MlError(
+                    app.luma.core.ml.api.MlError.Code.Backend,
+                    "Unable to load a cutout model",
+                )
+            )
+        else MlResult.Unavailable(UnavailableReason.ModelAbsent)
     }
 
     private suspend fun segmentPoint(

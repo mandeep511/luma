@@ -12,6 +12,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -117,6 +119,7 @@ class TextSelectionController(private val scope: CoroutineScope) {
 
     private var loaded: Loaded? = null
     private var loadJob: Job? = null
+    private var gestureJob: Job? = null
     private var loadKey: Pair<Long, Long>? = null
 
     /** Follows the settled photo: presence only, no overlay. */
@@ -139,7 +142,32 @@ class TextSelectionController(private val scope: CoroutineScope) {
         }
         val key = item.id.value to item.revision
         if (loadKey == key && loadJob?.isActive == true) return
-        start(item, source, open = false)
+        gestureJob?.cancel()
+        loadJob?.cancel()
+        loadKey = key
+        loaded = null
+        presenceFlow.value = TextPresence.Unknown
+        loadJob = scope.launch {
+            source
+                .observe(item)
+                .catch { emit(null) }
+                .collect { facts ->
+                    if (loadKey != key) return@collect
+                    when (
+                        val result =
+                            facts?.let { decode(item, it) } ?: Read.Unavailable(TextFailure.NotRead)
+                    ) {
+                        is Read.Ready -> {
+                            loaded = result.loaded
+                            publish(result.loaded)
+                        }
+                        is Read.Unavailable -> {
+                            loaded = null
+                            presenceFlow.value = TextPresence.Unavailable(result.reason)
+                        }
+                    }
+                }
+        }
     }
 
     /** Details › Text › Select text or More › Select text: everything found, at line level. */
@@ -182,6 +210,50 @@ class TextSelectionController(private val scope: CoroutineScope) {
             )
         onSelect?.invoke()
         return true
+    }
+
+    /** Resolve an unread photo on demand, then hand a non-text press to cutout. */
+    fun resolveLongPress(
+        item: MediaItem,
+        point: NormPoint,
+        source: ViewerTextSource?,
+        onSubject: () -> Unit,
+    ) {
+        gestureJob?.cancel()
+        if (beginAt(item, point)) return
+        if (isActive()) {
+            close()
+            return
+        }
+        if (
+            source == null ||
+                item.kind == MediaKind.Video ||
+                loadedFor(item) != null ||
+                presenceFlow.value == TextPresence.Unavailable(TextFailure.NoText)
+        ) {
+            onSubject()
+            return
+        }
+        val key = item.id.value to item.revision
+        gestureJob = scope.launch {
+            val facts =
+                try {
+                    withTimeoutOrNull(3_000) { source.readNow(item) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            if (loadKey != key) return@launch
+            val result = facts?.let { decode(item, it) }
+            if (result is Read.Ready && loadedFor(item) == null) {
+                loaded = result.loaded
+                publish(result.loaded)
+            } else if (result == Read.Unavailable(TextFailure.NoText) && loadedFor(item) == null) {
+                presenceFlow.value = TextPresence.Unavailable(TextFailure.NoText)
+            }
+            if (!beginAt(item, point)) onSubject()
+        }
     }
 
     /**
@@ -301,11 +373,13 @@ class TextSelectionController(private val scope: CoroutineScope) {
     }
 
     fun close() {
+        gestureJob?.cancel()
         mutable.value = TextUi.Idle
     }
 
     /** The viewer entry is gone: drop the read and its geometry. */
     fun release() {
+        gestureJob?.cancel()
         loadJob?.cancel()
         loadJob = null
         loadKey = null
@@ -366,6 +440,10 @@ class TextSelectionController(private val scope: CoroutineScope) {
                 ?: return Read.Unavailable(
                     if (outcome == null) TextFailure.Failed else TextFailure.NotRead
                 )
+        return decode(item, facts)
+    }
+
+    private fun decode(item: MediaItem, facts: app.luma.core.model.CommittedText): Read {
         val text = facts.text
         val lines =
             facts.lines

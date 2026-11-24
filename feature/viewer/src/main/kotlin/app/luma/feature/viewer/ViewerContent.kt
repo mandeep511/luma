@@ -878,12 +878,7 @@ fun ViewerContent(
                                     motion.phase == ViewerPhase.Open
                             ) {
                                 hint?.pressInside(point)
-                                if (textController.beginAt(item, point)) {
-                                    // selected; the controller fired the tick
-                                } else if (textController.isActive()) {
-                                    // a long press away from the words ends the selection
-                                    textController.close()
-                                } else {
+                                textController.resolveLongPress(item, point, textSource) {
                                     cutout?.request(item, point)
                                 }
                             }

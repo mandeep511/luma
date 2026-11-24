@@ -9,6 +9,35 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 25 November 2026 — background delivery and viewer candidate
+
+Main based on `ed9c6fb`, including the v13 People changes. The installed candidate is
+`dist/app-debug-main-indexing-viewer-2026-11-25.apk`, 212,147,294 bytes, SHA-256
+`b40f7d3655e0bb9920152b3b6ff6fe7e1ab99d07626f310077c3309f81196420`.
+Pixel 9 install and base APK hash read-back verified at 00:47:22 IST. The installed catalog
+committed the v13 generation over 7,938 face rows. This check does not measure People accuracy.
+
+- Two pre-install hidden snapshots saw image jobs Done rise 9,153 to 9,234 and face embedding
+  4,573 to 4,580 while catalog counts stayed flat. OCR and object jobs did not commit.
+- The candidate adds a worker-owned gate for bounded background result publication and fixes
+  transient window completion. In the initial combined-build trial, image Done rose 9,234 to
+  9,251 and face embedding Done rose 4,580 to 4,610. At 00:52:18 the catalog still had 8,818
+  image vectors, 596 OCR rows, 7,574 object rows and 7,938 face rows. This trial has not passed
+  the catalog-advancement criterion. OCR Done stayed at 727 and object detection at 5,384.
+- Logs show model residency waits, thermal pacing and an admission budget briefly below 50 MB
+  with about 2.2 GB private memory in the ML process. These observations do not establish which
+  native allocation retains the memory. The next experiment needs paired runtime and catalog
+  samples through a full window, charging without USB, and an uninterrupted screen-off trial.
+- The viewer now follows late OCR, can run explicit bounded one-photo OCR for a long press,
+  and keeps speculative cutout load exceptions inside the runtime. A native point cutout returned
+  a mask covering 21.05% of the fixture in 30.37 seconds. Copy and Save, OCR hardware selection
+  and gesture latency are still unqualified. The native smoke did not navigate the viewer.
+- Scoped formatting, 1,289 affected tests and APK assembly passed. Two additional focused
+  controller regressions passed for a late OCR emission and on-demand text selection.
+
+The [work inventory](open-work.md#25-november--indexing-and-viewer-recovery) lists the remaining
+work and acceptance checks. Private inputs and raw logs remain in ignored validation.
+
 ## 22 November 2026 - v13 weak-evidence recovery and surface fixes (source gate)
 
 Two commits carry this pass: `ffa5966` (People evidence + catalog surfaces) and `fbc3bf4` (UI:

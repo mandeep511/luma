@@ -1,4 +1,18 @@
-# Continue Gallery - People v13 built, v12 installed, 22 November 2026
+# Continue Gallery — indexing and viewer work, 25 November 2026
+
+The combined background-delivery and viewer build is installed and hash verified on Pixel 9.
+Read the [current scope and remaining work](docs/development/open-work.md#25-november--indexing-and-viewer-recovery)
+and [device evidence](docs/development/verification-ledger.md). Main includes People v13, and
+the phone's v13 generation committed over 7,938 face rows. The older install notes below are
+historical.
+
+The unresolved P0 is background publication and admission. During the combined trial, the
+runtime committed 17 new image jobs and 30 face jobs, but the catalog counts stayed flat. OCR
+and Objects also stayed flat in the runtime ledger. Compare both stores per window. Check cold
+replay cost and document probes before changing GPU or thermal policy. Verify off USB and screen
+off through an entire window. Native point cutout passed one probe; Copy/Save and hardware OCR
+selection still need a viewer check.
+
 
 Work on **main** in `C:\Projects\android-stuff\gallery-app\app`; embedding-open is stale.
 Read [start here](docs/start-here.md), [quality](docs/quality-standard.md),

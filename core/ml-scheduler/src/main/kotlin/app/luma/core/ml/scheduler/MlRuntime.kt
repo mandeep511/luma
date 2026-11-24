@@ -1592,7 +1592,15 @@ public class MlRuntime(
                 jobs +=
                     scope.launch(control) {
                         val job = newJob(plan.warmClass, Long.MAX_VALUE, null, null, hinted = true)
-                        ScopeImpl(job).acquire(model, level)?.close()
+                        try {
+                            ScopeImpl(job).acquire(model, level)?.close()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            MlLog.info(
+                                "hint load failed model=${model.value} cause=${failure.javaClass.simpleName}"
+                            )
+                        }
                     }
             }
             if (speculated.enabled(type)) {

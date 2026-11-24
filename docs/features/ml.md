@@ -2,6 +2,14 @@
 
 Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections cited as §). Contracts: [architecture/contracts.md](../architecture/contracts.md). Models: [research/model-research.md](../research/model-research.md), [segmentation.md](../research/segmentation.md). Historical wiring checklist: [core/ml/WIRING.md](../../core/ml/WIRING.md). Runtime modules are integrated and inference has run on device; full-corpus quality and physical performance remain unqualified. Every performance number is a target or a prior.
 
+## Background result publication
+
+Active WorkManager indexing windows permit bounded delivery of image vectors, text, objects and
+faces to the catalog while Gallery is hidden. The process-local gate suspends the collectors
+between windows and wakes them when a new window opens or Gallery returns. Hidden result delivery
+limits pages per cycle. A visible media count change does not reset the image paging cursor.
+Completion samples restart after an incompatible running state or a device-in-use interruption.
+
 ## Unattended indexing corrections (21 November 2026)
 
 The owner reports Finding faces with a stationary photo counter; opening People refreshes the
