@@ -266,6 +266,16 @@ public fun RecentlyDeletedScreen(
                                         state = grid,
                                         insetEnd =
                                             padding.calculateBottomPadding().coerceAtLeast(12.dp),
+                                        // The row is the photo; its name is the only per-item fact
+                                        // this screen has. Header rows stay quiet.
+                                        labelAt = { index ->
+                                            // Called in draw: no takeIf/ifBlank lambda per frame.
+                                            val name =
+                                                (state.rows.getOrNull(index) as? TrashRow.Entry)
+                                                    ?.item
+                                                    ?.displayName
+                                            if (name.isNullOrBlank()) null else name
+                                        },
                                     ),
                             contentPadding = padding,
                             horizontalArrangement = Arrangement.spacedBy(geometry.gutter),

@@ -34,6 +34,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -504,12 +506,15 @@ private fun Modifier.lumaScrollIndicator(
     val contactEdgePx = with(density) { ScrollIndicatorDefaults.ContactEdge.toPx() }
     val grabSlopPx = with(density) { ScrollIndicatorDefaults.GrabSlop.toPx() }
     val bubbleStyle = LumaTheme.typography.dateBubble
-    val captionStyle = LumaTheme.typography.caption.copy(color = colors.contentSecondary)
+    // The scroll label is a small raised pill, the same grammar as the All rail's year landmarks.
+    // On a photo, bare caption text had no ground; the pill gives it one without a full scrim.
+    val captionStyle = LumaTheme.typography.caption.copy(color = colors.content)
     val fill = colors.content
     val fillAlpha = if (colors.isDark) THUMB_ALPHA_DARK else THUMB_ALPHA_LIGHT
 
     // One cache per draw node: a name changes only when the finger crosses an item boundary.
     var measuredLabel: String? = null
+    var measuredLabelWidth: Float = -1f
     var labelLayout: TextLayoutResult? = null
     var measuredBubble: String? = null
     var bubbleLayout: TextLayoutResult? = null
@@ -610,24 +615,42 @@ private fun Modifier.lumaScrollIndicator(
             val currentLabel =
                 labelAt?.invoke(if (scrubbing) scrubIndex else reader.currentIndex)
             if (currentLabel != null && !scrubbing) {
-                if (currentLabel != measuredLabel) {
+                val maxLabelWidth = (size.width - 120.dp.toPx()).coerceAtLeast(96.dp.toPx())
+                if (currentLabel != measuredLabel || maxLabelWidth != measuredLabelWidth) {
                     measuredLabel = currentLabel
-                    labelLayout = measurer?.measure(currentLabel, captionStyle)
+                    measuredLabelWidth = maxLabelWidth
+                    labelLayout =
+                        measurer?.measure(
+                            text = currentLabel,
+                            style = captionStyle,
+                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 1,
+                            constraints = Constraints(maxWidth = maxLabelWidth.roundToInt()),
+                        )
                 }
                 labelLayout?.let { layout ->
+                    val padH = 6.dp.toPx()
+                    val padV = 3.dp.toPx()
+                    val wLabel = layout.size.width + padH * 2
+                    val hLabel = layout.size.height + padV * 2
                     val x =
                         if (rtl) cx + w / 2f + 8.dp.toPx()
-                        else cx - w / 2f - 8.dp.toPx() - layout.size.width
+                        else cx - w / 2f - 8.dp.toPx() - wLabel
+                    val y =
+                        (cy - hLabel / 2f).coerceIn(
+                            4.dp.toPx(),
+                            size.height - hLabel - 4.dp.toPx(),
+                        )
+                    drawRoundRect(
+                        color = colors.surfaceRaised,
+                        topLeft = Offset(x, y),
+                        size = Size(wLabel, hLabel),
+                        cornerRadius = CornerRadius(hLabel / 2f),
+                        alpha = alpha * 0.92f,
+                    )
                     drawText(
                         layout,
-                        topLeft =
-                            Offset(
-                                x,
-                                (cy - layout.size.height / 2f).coerceIn(
-                                    4.dp.toPx(),
-                                    size.height - layout.size.height - 4.dp.toPx(),
-                                ),
-                            ),
+                        topLeft = Offset(x + padH, y + padV),
                         alpha = alpha,
                     )
                 }

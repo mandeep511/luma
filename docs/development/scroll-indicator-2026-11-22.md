@@ -102,6 +102,19 @@ means the thumb never degenerates to a dot in a large library.
 never invents a thumb when the content fits. `ScrollState.maxValue` is the authority for plain
 scrollers.
 
+## The label pill (25 November 2026)
+
+The scroll label used to be bare caption text. On an arbitrary photo it had no ground, so it was
+either invisible or competing with the image. It is now a small `surfaceRaised` pill (6dp × 3dp
+padding, 12sp caption) that appears beside the thumb while the list moves; the sand bubble while
+scrubbing is unchanged. That is the same split Google's `DateScrubberView` uses: a quiet section
+label while moving, a louder scale label under the finger.
+
+Only the All date rail shows a mark at idle. List thumbs stay transient: time is the one axis a
+library must never hide, but a permanent thumb on Settings, a sheet or a picker is chrome with no
+job. The label remains page-owned (`labelAt`); pages with no honest section name stay quiet and use
+the position only while scrubbing.
+
 ## Files
 
 | File | Role |

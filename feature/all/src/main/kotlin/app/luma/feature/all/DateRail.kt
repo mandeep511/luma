@@ -38,6 +38,7 @@ import app.luma.core.model.TimelineDay
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaDateScrubber
 import app.luma.designsystem.component.LumaDetentWarp
+import app.luma.designsystem.component.LumaRailAnnotation
 import app.luma.designsystem.component.LumaRailTicks
 import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaHapticEvent
@@ -159,6 +160,24 @@ internal fun DateRail(
         remember(monthFractions, yearStarts) {
             LumaRailTicks(monthFractions, majorEvery = Int.MAX_VALUE, major = yearStarts)
         }
+    // Year landmarks, like Google Photos' collision-culled section labels. The rail drops month
+    // ticks when they would become a comb; the years remain legible without a tick every month.
+    val annotations =
+        remember(layout, labels, monthFractions, yearStarts) {
+            val years = yearStarts.count { it }
+            val stride = if (years <= 12) 1 else (years + 11) / 12
+            val out = ArrayList<LumaRailAnnotation>((years / stride) + 1)
+            var seen = 0
+            for (m in yearStarts.indices) {
+                if (!yearStarts[m]) continue
+                if (seen % stride == 0) {
+                    val key = TimelineDay.monthKey(layout.day(layout.monthStart(m)))
+                    out += LumaRailAnnotation(monthFractions[m], labels.year(key))
+                }
+                seen++
+            }
+            out
+        }
 
     LaunchedEffect(rail, motion, held) {
         if (held) {
@@ -218,6 +237,7 @@ internal fun DateRail(
             monthLabel = monthLabel,
             ticks = ticks,
             heldSpans = heldSpans,
+            annotations = annotations,
             restMark = { if (held) 0f else 1f - rail.visibility.value },
             // The drawing layer is full-screen by design; it carries no semantics, so TalkBack
             // focus never becomes a grid-sized control.

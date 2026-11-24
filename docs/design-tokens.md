@@ -220,7 +220,7 @@ Android/Compose mapping (INFERRED): use tonal `surface` plus custom warm shadow.
 | Behaviour | Contract | Tag | Starting params |
 |---|---|---|---|
 | Ordinary scroll/fling | Continuous, native. **No snapping**, no gravity during drag | SPEC (contract avoid "Hard snap during normal fling") | Platform fling |
-| Date rail visibility | Transient, narrow, right edge; a quiet mark at rest, the full rail while scrolling or lingering; must not steal a grid column; hit area much wider than visual, present only while the rail is up | SPEC + BOARD 03/mock 02 + 25 Nov implementation | Visual 3dp rail / 6–8 × 28dp thumb / 2 × 22dp rest mark; hit 48dp wide (INFERRED) |
+| Date rail visibility | Transient, narrow, right edge; a quiet mark at rest, the full rail while scrolling or lingering; must not steal a grid column; hit area much wider than visual, present only while the rail is up | SPEC + BOARD 03/mock 02 + 25 Nov implementation | Visual 3dp rail / 6–8 × 28dp thumb / 2 × 22dp rest mark; sparse year labels, collision-culled; month ticks only at ≥24dp; hit 48dp wide (INFERRED) |
 | Date bubble | Finger-clear (offset from thumb, toward content), full date "24 Aug 2026"; tap opens date picker | SPEC | Offset INFERRED ≥ 48dp left of finger |
 | Rail scrub mapping | Monotonic to actual library; matches active sort/filter; empty years compressed | SPEC | Photo-count scale preferred (research) |
 | Precision mode | Pull inward from rail reduces gain (month→week→day) | SPEC "experimental" | Gain curve undefined |

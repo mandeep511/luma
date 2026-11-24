@@ -69,6 +69,31 @@ explicitly limited.
 | Return chip | 120dp bottom margin (`…returnchip_compose_view_bottom_margin`) | dock clearance + 8dp | Already clears the dock |
 | Memories | 28dp squircle radius, 24dp pager peek | feature/memories owns this | Out of scope |
 
+### How Google actually draws the fast scroll
+
+The first device look showed our month ticks reading as a comb. The artifact explains the
+difference. `com.google.android.apps.photos.list.fastscroll.DateScrubberView` does **not** draw a
+tick per month. Its `draw()` has three parts:
+
+1. A **thumb drawable** (`0x7f080793`) with its own bounds and a 5dp shadow. Dimensions:
+   `photos_list_fastscroll_thumb_width = 40dp`, `thumb_height = 69dp`,
+   `thumb_bottom_height = 14dp`, `thumb_shadow_height = 5dp`.
+2. A **section-label manager** (`Lamcv`) that positions date labels and culls the ones that would
+   overlap. The culling is a `TreeMap` of occupied intervals: it removes the entries that collide
+   (`TreeMap.subMap(...).clear()`) and draws a rounded rect plus text for each survivor
+   (`Lamcw`: text, text paint, background paint, RectF, padding, major/minor flags).
+3. A **scale label** near the thumb (`Lamco`) that follows the finger.
+
+Label dimensions: `fastscroll_label_offset = 18dp`,
+`photos_list_fastscroll_new_scrubber_scale_label_text_size = 12sp`,
+`…label_text_size = 14sp`, `…scale_label_radius = 24dp`,
+`…label_right_left_padding = 16dp`, hard-stop minimum **4dp**, distance threshold **15dp**.
+
+The lesson is not "copy the 40×69dp handle". It is: **the rail is a labeled index, not a ruler.**
+A sparse set of labels that do not collide is more intuitive than a mark for every month. Our
+adaptation keeps the quiet 3dp rail and thumb but replaces the comb with year labels that are
+culled exactly the same way; month ticks survive only when they have at least 24dp between them.
+
 ### Motion values (read from the artifact, not measured)
 
 | Asset | Value | Use |
@@ -210,6 +235,21 @@ choice.
 
 ---
 
+## Amendment after the first device look (25 November)
+
+The first installed build drew a month tick whenever it had 16dp. On the 21,890-photo library the
+right edge read as a comb: technically a ruler, practically noise. The artifact then showed how
+Google avoids exactly that (sparse labels, collision culling; see above). The follow-up build:
+
+- raises the minor tick spacing to **24dp**, so the dense library shows year majors only;
+- adds **year labels** as small surface pills, collision-culled like `DateScrubberView`'s labels;
+- gives the generic list thumbs the same **label pill** during scroll, instead of bare caption text.
+  Only People and Person detail currently pass a `labelAt`; pages without a section name stay quiet
+  and use the honest position only while scrubbing.
+
+This also makes the two (All rail, generic thumb) one visual grammar without making the generic
+thumb permanent chrome.
+
 ## What we refused
 
 | Pattern | Evidence | Why it would hurt us | What we do instead |
@@ -234,7 +274,9 @@ choice.
 | `feature/all/.../AllNavigation.kt` | Date-pill visibility, pinch preview columns, density tick, cold day-header entry, call-site wiring. |
 | `feature/all/.../TimelineGrid.kt`, `SelectionState.kt` | Long-press day header, the `begin()` cold selection mode, the shared hold path. |
 | `feature/all/.../DateLabels.kt` | Cached localized year label. |
-| `core/designsystem/.../LumaDateScrubber.kt` | `restMark` drawing, layer-alpha fade, adaptive tick density, header long-click. |
+| `core/designsystem/.../LumaDateScrubber.kt` | `restMark` drawing, layer-alpha fade, year annotation labels with collision culling, adaptive tick density, header long-click. |
+| `core/designsystem/.../LumaScrollIndicator.kt` | Scroll label is a surface pill; width-capped and ellipsized so a long name cannot run off screen. |
+| `feature/folders/.../FoldersScreen.kt`, `RecentlyDeleted.kt` | Page-owned scroll labels: folder label and trashed item name. |
 | `core/designsystem/.../LumaMotion.kt` | Label thresholds and smoothing token. |
 | `feature/all/src/main/res/values/strings.xml` | `all_density_readout`. |
 | `feature/all/src/test/.../DateRailMathTest.kt` | 8 pure tests. |
@@ -298,6 +340,7 @@ density readout does not scale. Direct manipulation is never slowed.
 | `:feature:all:compileDebugKotlin` | pass |
 | `:core:designsystem:testDebugUnitTest` | pass |
 | `:feature:all:testDebugUnitTest` | 35 tests, 0 failures, 1 pre-existing skip |
+| `:feature:folders:testDebugUnitTest` | pass |
 | `:app:assembleDebug` | pass |
 | `DateRailMathTest` | 8 tests, 0 failures |
 | `SelectionStateTest.beginOpensTheModeBeforeItsFirstPhotoIsKnown` | pass |

@@ -70,8 +70,10 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
   - On release the layer eases back to 1.
   - The committed count is written to `appearance.grid_columns`, the same key Settings → Appearance edits; `AllViewModel.columns` adopts a change made there. The grid waits for the store to load (`densityLoaded`) so it never lays out at the default and reflows.
 - **Rail.** The scale is photo count: fraction = grid index / last index.
-  - Month ticks are header fractions; year starts are major. A month tick closer than 16dp to the
-    previous tick is omitted rather than smeared into a second rail.
+  - Month ticks are header fractions; year starts are major. A month tick closer than 24dp to the
+    previous tick is omitted rather than smeared into a comb. Year landmarks are drawn as small
+    surface pills with collision culling (the Google `DateScrubberView` grammar), so the rail reads
+    as a labeled index instead of a ruler. The stride grows if a library has more years than fit.
   - **At rest it is a mark.** A 2dp pill with a 1dp canvas edge sits at the current place in the
     library, using the same two-tone grammar as the list scroll thumb. It is ink, not a control:
     the 48dp finger strip exists only while the rail is really up, so it never eats a photo's tap.

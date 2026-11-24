@@ -251,6 +251,17 @@ class LumaRailTicks(
 }
 
 /**
+ * A sparse landmark on the rail. Google Photos' `DateScrubberView` draws section labels rather than
+ * a tick for every month, culls the ones that would overlap, and keeps the thumb separate. This is
+ * the same idea reduced to what a local timeline can say: a whole year at a fraction of the rail.
+ *
+ * The label is measured once per layout/text change and drawn only while the rail is up, so it adds
+ * context without becoming permanent chrome or a per-frame text measure.
+ */
+@Immutable
+class LumaRailAnnotation(val fraction: Float, val text: String)
+
+/**
  * The transient date rail plus finger-clear bubble (spec, mock 02). Visual only: the host owns the
  * gesture and maps the rail with [LumaDetentWarp].
  *
@@ -280,6 +291,8 @@ fun LumaDateScrubber(
     monthLabel: () -> String? = { null },
     ticks: LumaRailTicks? = null,
     heldSpans: List<ClosedFloatingPointRange<Float>> = emptyList(),
+    /** Sparse date landmarks (years), collision-culled. See [LumaRailAnnotation]. */
+    annotations: List<LumaRailAnnotation> = emptyList(),
     /**
      * The quiet mark that lets the rail exist before a scroll. Drawn at the current thumb position
      * as a 2dp pill with a 1dp canvas edge (the same grammar as the list scroll thumb), at
@@ -297,6 +310,19 @@ fun LumaDateScrubber(
         remember(caption, colors.contentSecondary) {
             caption.copy(color = colors.contentSecondary, fontFeatureSettings = "tnum")
         }
+    val annotationStyle =
+        remember(caption, colors.content) {
+            caption.copy(color = colors.content, fontFeatureSettings = "tnum")
+        }
+    // Measured once per annotation set, not per frame. A page with no annotations pays nothing.
+    val annotationLayouts =
+        remember(annotations, annotationStyle, measurer) {
+            annotations.map { annotation -> measurer?.measure(annotation.text, annotationStyle) }
+        }
+    // Reused by the draw phase for collision culling; one instance per rail, no per-frame list.
+    val annotationSlots = remember(annotations.size) {
+        FloatArray((annotations.size * 2).coerceAtLeast(2))
+    }
     Layout(
         modifier = modifier.fillMaxHeight().semantics { contentDescription = bubbleText() },
         content = {
@@ -315,8 +341,8 @@ fun LumaDateScrubber(
                     val thumbStroke = Stroke(1.dp.toPx())
                     // Adaptive landmark density: a month tick is only legible while it has room.
                     // Years are always drawn; crowded month ticks disappear instead of smearing
-                    // into a second rail.
-                    val minTickGap = 16.dp.toPx()
+                    // into a comb. The year labels carry the context in a dense library.
+                    val minTickGap = 24.dp.toPx()
                     val restW = 2.dp.toPx()
                     val restH = 22.dp.toPx()
                     val restEdge = Stroke(1.dp.toPx())
@@ -374,6 +400,58 @@ fun LumaDateScrubber(
                             drawLayer(railLayer)
                             val f = thumbFraction().coerceIn(0f, 1f)
                             val y = top + (bottom - top) * f
+                            // Sparse landmarks, not a tick comb (Google Photos' DateScrubberView
+                            // draws section labels and culls overlaps). A label near the thumb is
+                            // skipped because the thumb's own month label already names it.
+                            if (annotations.isNotEmpty() && annotationLayouts.isNotEmpty()) {
+                                val padH = 6.dp.toPx()
+                                val padV = 3.dp.toPx()
+                                val gap = 10.dp.toPx()
+                                val thumbClear = 34.dp.toPx()
+                                var placed = 0
+                                for (i in annotations.indices) {
+                                    val layout = annotationLayouts.getOrNull(i) ?: continue
+                                    val cyA =
+                                        top +
+                                            (bottom - top) *
+                                                annotations[i].fraction.coerceIn(0f, 1f)
+                                    if (abs(cyA - y) < thumbClear) continue
+                                    val wA = layout.size.width + padH * 2
+                                    val hA = layout.size.height + padV * 2
+                                    val yTop =
+                                        (cyA - hA / 2f).coerceIn(
+                                            4.dp.toPx(),
+                                            size.height - hA - 4.dp.toPx(),
+                                        )
+                                    var overlaps = false
+                                    for (s in 0 until placed) {
+                                        if (
+                                            yTop < annotationSlots[s * 2 + 1] &&
+                                                yTop + hA > annotationSlots[s * 2]
+                                        ) {
+                                            overlaps = true
+                                            break
+                                        }
+                                    }
+                                    if (overlaps || placed * 2 + 1 >= annotationSlots.size) continue
+                                    annotationSlots[placed * 2] = yTop
+                                    annotationSlots[placed * 2 + 1] = yTop + hA
+                                    placed++
+                                    val xA = size.width - edge - gap - wA
+                                    drawRoundRect(
+                                        colors.surfaceRaised,
+                                        topLeft = Offset(xA, yTop),
+                                        size = Size(wA, hA),
+                                        cornerRadius = CornerRadius(hA / 2f),
+                                        alpha = full * 0.92f,
+                                    )
+                                    drawText(
+                                        layout,
+                                        topLeft = Offset(xA + padH, yTop + padV),
+                                        color = colors.content.copy(alpha = full),
+                                    )
+                                }
+                            }
                             val w = if (active()) thumbWActive else thumbW
                             val thumbTopLeft = Offset(cx - w / 2f, y - thumbH / 2f)
                             val thumbSize = Size(w, thumbH)
@@ -488,6 +566,7 @@ fun LumaDateScrubber(
     monthLabel: String? = null,
     ticks: LumaRailTicks? = null,
     heldSpans: List<ClosedFloatingPointRange<Float>> = emptyList(),
+    annotations: List<LumaRailAnnotation> = emptyList(),
     restMark: () -> Float = { 0f },
 ) =
     LumaDateScrubber(
@@ -500,6 +579,7 @@ fun LumaDateScrubber(
         monthLabel = { monthLabel },
         ticks = ticks,
         heldSpans = heldSpans,
+        annotations = annotations,
         restMark = restMark,
     )
 

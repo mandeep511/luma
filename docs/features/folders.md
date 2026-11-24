@@ -240,6 +240,16 @@ without moving the list, and list-detail suppresses the root swipe because it ha
 scaffold also hosts the All/Folders/Explore swipe (`paging?.swipe(…)`) with the shared
 `RootPageGesture` gate. See [interaction polish](../development/interaction-polish-2026-11-14.md).
 
+### Scroll labels (25 November 2026)
+
+The shared thumb now names what is under it while the list moves. Folders passes the folder's
+display label; Recently deleted passes the trashed item's name. Both use the design system's small
+`surfaceRaised` label pill (the scrub bubble remains sand), and long names ellipsize instead of
+running off screen. Full-span notices and section titles carry no label, so the thumb stays quiet
+over them. `folderScrollLabels` mirrors `foldersTab`'s item order exactly; a new item in that DSL
+needs the sibling list updated. Collections keep the quiet thumb because a collection card's name is
+the card itself, not a section.
+
 ### Indexing controls
 
 Sources resumes the shared background queues with an immediate optimistic phase change.

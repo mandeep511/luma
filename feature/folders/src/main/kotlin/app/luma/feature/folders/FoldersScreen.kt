@@ -367,6 +367,13 @@ private fun FoldersGrid(
         }
     // One scroll state per tab, hoisted by FoldersScreen so reselect can animate the visible one.
     val lazy = if (tab == 0) foldersGrid else collectionsGrid
+    // The scroll label names the folder under the thumb. The list mirrors foldersTab's item order,
+    // including its full-span notices; nulls are those items. Collections keep the quiet thumb
+    // because a collection card's name is the card itself, not a section.
+    val scrollLabels =
+        remember(tab, state, library.access) {
+            if (tab == 0) folderScrollLabels(state, library) else emptyList()
+        }
     Column(modifier) {
         FoldersHeader(
             visibleCount = state.visibleCount,
@@ -385,6 +392,7 @@ private fun FoldersGrid(
                     .lumaScrollIndicator(
                         state = lazy,
                         insetEnd = padding.calculateBottomPadding().coerceAtLeast(12.dp),
+                        labelAt = { index -> scrollLabels.getOrNull(index) },
                     )
                     .onSizeChanged { gridWidth = it.width },
             contentPadding = padding,
@@ -472,6 +480,32 @@ internal fun ScopeSwitch(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Mo
 }
 
 // Folders tab ---------------------------------------------------------------------------------
+
+/**
+ * The scroll label list for the Folders grid: one entry per lazy item in exactly the order
+ * [foldersTab] composes them. Full-span notices and section titles carry null; folder cards carry
+ * the name the card shows. Kept beside the DSL so a new item in one must be mirrored in the other.
+ */
+private fun folderScrollLabels(
+    state: FoldersUiState,
+    library: LibraryStatus,
+): List<String?> {
+    if (!state.loaded || state.visibleCount == 0) return emptyList()
+    val detached = maxOf(library.unavailableSources, if (state.unavailableCount > 0) 1 else 0)
+    val out = ArrayList<String?>(state.visibleCount + 5)
+    if (detached > 0) out += null
+    if (state.pinned.isNotEmpty()) {
+        out += null
+        state.pinned.forEach { out += it.scrollLabel() }
+        if (state.folders.isNotEmpty()) out += null
+    }
+    state.folders.forEach { out += it.scrollLabel() }
+    if (library.access == MediaAccessLevel.Partial) out += null
+    return out
+}
+
+private fun FolderSummary.scrollLabel(): String =
+    customLabel?.takeIf { it.isNotBlank() } ?: folder.displayName
 
 private fun LazyGridScope.foldersTab(
     state: FoldersUiState,
