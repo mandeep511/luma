@@ -1,32 +1,44 @@
-# Quiet vertical scroll indicator — 22 November 2026
+# Vertical scroll skim - 22 November 2026
 
 ## Brief
 
 **WHO:** the owner scrolling a 23k-photo library one-handed at night, in a hurry.
-**FEELING:** "it's moving exactly as far as I flicked." Orientation and position, nothing else.
-**ACTION:** keep scrolling, or stop when the thumbnail they want is under the thumb.
+**FEELING:** "it's moving exactly as far as I flicked, and I can grab where I want to be."
+**ACTION:** grab the thumb to skim, or stop when the thumbnail they want is under the thumb.
 
-Dials: **VARIANCE 2 · MOTION 2 · DENSITY 7.** The photos are the loudest element; this is chrome.
-Killed directions: a Material track-and-thumb (a permanent lane competing with images), a fade-in
-rail with date labels (a second navigation system), and a scroll-position bubble (wrong question for
-a grid this dense).
+Dials: **VARIANCE 2 · MOTION 2 · DENSITY 7.** The photos are the loudest element; this is chrome
+that works. Killed directions: a persistent Material track-and-thumb lane, a second full-height
+transparent control that steals photo taps, and a thumb that only paints. The first two compete
+with the grid; the third is decoration.
 
 ## What it is
 
-One 3dp pill with a fully rounded end, drawn after the scroller's content. No track, no arrows, no
-touch target and no permanent presence. Content that fits draws nothing. The thumb appears while a
-drag or fling is moving, lingers 600ms after motion stops, then fades.
+One 3dp pill, drawn after the scroller's content, that becomes a **direct-manipulation instrument**
+while visible. The trailing 40dp strip is the grab target: put a finger on it and the list follows
+index-for-index, with a pill naming the place being passed. That is the All timeline's date-rail
+grammar, reduced to what any list can honestly say.
+
+- Content shorter than **two viewports** draws nothing: a thumb on a short page is noise.
+- The strip is inert while the thumb is hidden, so it never steals a photo tap.
+- It appears while a drag or fling moves, lingers **1200ms** after motion stops, then fades.
+- `labelAt` is optional and page-owned. People names the person; Person detail names the date;
+  Search and Folders fall back to an honest `412 / 2,000`. With no label the scrubbing pill states
+  the same position instead of inventing a section.
+- The component is still a `drawWithContent` modifier on the scroller: no wrapper Box, no layout
+  shift. Gesture handling lives in one `pointerInput` that consumes only a down inside the strip.
 
 ### Exact dimensions
 
 | Property | Value | Why |
 |---|---|---|
-| Thumb width | `3.dp` | A hairline that still reads at a glance on a photo grid. |
-| Minimum length | `44.dp` | One-handed reach; in a 23k library the true share is under a pixel, so the floor is the whole signal. |
+| Thumb width | `3.dp` (active `5.dp`) | A hairline at rest; a little firmer under the finger, with no layout change. |
+| Minimum length | `44.dp` (`50.6.dp` active) | One-handed reach; in a 23k library the true share is under a pixel, so the floor is the whole signal. |
+| Grab strip | `40.dp` from the trailing edge | Comfortable thumb target without a permanent visible control. |
 | Horizontal inset | `2.dp` from the trailing edge | Clear of the screen edge / gesture area; RTL mirrors to the leading edge. |
-| Vertical inset | `12.dp` each end | Keeps clear of top bars and bottom chrome by default. Edge-to-edge roots add the status-bar height at the top (the All photo picker, Explore, Settings root); root grids pass their own bottom clearance (dock, action bar) through `insetEnd`. |
-| Contact edge | `1.dp` | A local edge, not a glow or a scrim band. Defined below. |
+| Vertical inset | `12.dp` each end | Keeps clear of top bars and bottom chrome by default. Edge-to-edge roots add the status-bar height at the top; root grids pass their own bottom clearance through `insetEnd`. |
+| Contact edge | `1.dp` | A local edge, not a glow or a scrim band. |
 | Track | none | A track would be a permanent lane across the photos. |
+| Minimum content | 2 viewports | Short pages get no thumb at all. |
 
 ### Colour and the photo problem
 
@@ -44,7 +56,7 @@ no halo, no shadow and no full-width scrim. The edge is local to the thumb and 1
 | Event | Value | Easing |
 |---|---|---|
 | Appear | `120ms` | `LumaEasing.Decelerate` |
-| Linger after motion stops | `600ms` | — |
+| Linger after motion stops | `1200ms` | - |
 | Fade out | `240ms` | `LumaEasing.Accelerate` |
 
 The values live in `LumaDurations.SCROLLBAR_FADE_IN`, `SCROLLBAR_LINGER` and `SCROLLBAR_FADE_OUT`
@@ -54,17 +66,24 @@ recomposes and no layout moves.
 
 ### Reduced motion
 
-`LumaTheme.motion.reduced` swaps both fades for `snap()` but keeps the 600ms linger. The thumb is
+`LumaTheme.motion.reduced` swaps both fades for `snap()` but keeps the 1200ms linger. The thumb is
 shown and hidden instantly; it still does not flash on a stationary list, and it still leaves after
 the same pause. No travel, scale or fade is added by this component, so the reduced path is the same
 information with the ramp removed.
 
 ### Interaction and layout
 
-The component is a `drawWithContent` modifier on the scroller itself. It adds no node, no `Box`
-wrapper, no `pointerInput` and no semantics. It cannot steal a touch from a tile or a drag, and it
-cannot shift content when it appears. The optional width growth while dragging was **not** added:
-at MOTION 2 it is a second signal for the same fact, and the restraint is the design.
+The component is a `drawWithContent` modifier plus one strip-scoped `pointerInput` on the scroller
+itself. It adds no node and no `Box` wrapper, and it cannot shift content when it appears. The
+pointer handler inspects the down position: only a touch inside the visible 40dp trailing strip is
+consumed and becomes a scrub; every other touch goes to the tile or the scroll exactly as before.
+While hidden the strip is inert.
+
+A grab maps the finger monotonically to the item index and calls the state's
+`requestScrollToItem` once per frame (coalesced). The pill appears beside the thumb with the
+page-owned label, or the honest `412 / 2,000`. Haptics fire on grab and when the label changes, not
+on every index, so a fast skim does not buzz continuously. The optional width growth is limited to
+the finger-down state: one signal for "you are holding it", not a second decoration.
 
 ### Font scale
 
@@ -166,10 +185,11 @@ deliberately left alone (outfit builder, wardrobe review).
 - `core/designsystem/src/test/kotlin/app/luma/designsystem/ScrollIndicatorGeometryTest.kt` — pure
   geometry: zero range hides, insets clamp, 44dp floor at a 23k-item size, linear offset, RTL
   mirroring, visibility requires both range and reveal.
-- `core/designsystem/src/test/kotlin/app/luma/designsystem/component/LumaScrollIndicatorTest.kt` —
+- `core/designsystem/src/test/kotlin/app/luma/designsystem/component/LumaScrollIndicatorTest.kt` -
   Robolectric native-graphics capture: a 100-row list draws a non-canvas pixel in the trailing strip
-  while it animates and none after linger+fade; a 3-row list draws none. The thumb is draw-only, so
-  pixels are the honest assertion.
+  while it animates and none after linger+fade; a 3-row list draws none. A second test puts a real
+  finger down on the visible thumb and asserts the list jumps to that position. The thumb is drawn,
+  not composed, so pixels and the real state index are the honest assertions.
 
 ## Build result and the sheet-scroll bug (22 November, later)
 

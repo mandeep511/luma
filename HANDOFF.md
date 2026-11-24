@@ -19,12 +19,18 @@ Read [start here](docs/start-here.md), [quality](docs/quality-standard.md),
 The v13 source gate is commits `ffa5966` (evidence + catalog surfaces) and `fbc3bf4` (UI, scroll,
 sheet gesture fix). Preserve unrelated dirty launcher artwork.
 
-## 22 November standalone v13 install attempt
+## Current state: v13 installed and audited
 
-The phone dropped off USB during the v13 install and had not returned. **v12 remains installed**;
-do not describe v13 as device-verified. Local artifact:
-`dist/app-debug-main-people-v13-2026-11-22.apk`, 212,143,414 bytes, SHA-256
-`c5a9fdda85e5979c82a58bc5edbc791810d019ddc727f9d05ba1803a265844fd`.
+Installed 25 November 01:23:43 IST, in place: `base.apk` SHA-256
+`e39924e3468594a0b9c2d061a9bd456d3fbc68f235355fea139a055ccf55fd04`, 213,633,678 bytes. The
+device hash matches; the v13 marker is `complete` on **8,912** face rows. The build also includes
+the background publication/immediate-details commits that landed before assembly. Local artifact:
+`dist/app-debug-main-people-v13-2026-11-22.apk`.
+
+Read-only post-publication audit: 175 persons (172 visible), integrity `ok`, **0** anchored faces
+with a cluster id, **0** empty unnamed persons, 0 orphan clusters, 178 two-photo faces
+Review-reachable, 1,777 ambiguous. Named empties (Harleen 541, Rouge 1/2) are retained. 599
+Mandeep has 2,031 faces / 1,953 photos; 718 is absent.
 
 Measured on the frozen pre-manual-merge snapshot: weak below-seed faces may attach at `.42` with
 three distinct host photos (the `.85` seed floor and `.68/.62` strong path are untouched). The
@@ -32,24 +38,25 @@ owner-confirmed 718->599 duplicate recovers **78/116**, up from 23; **0** identi
 labelled mixed/object cohorts are unchanged; replay is deterministic. 38/116 remain outside the
 primary core and are documented, not hidden.
 
-Catalog hygiene from the independent v12 audit: two-photo unowned clusters are Review-reachable
-(164 faces on the snapshot), one-photo clusters are honestly ungrouped, empty unnamed persons are
-pruned (named rows survive), and confirmed anchors carry no cluster id.
+UI: the People page and Explore show real rebuild/first-load states; the vertical scroll thumb is
+now a grab target with a live name/position pill and does nothing under two viewports; the sheet's
+no-op overscroll effect was swallowing every touch scroll delta and is fixed. The debug receiver now
+lists `app.luma.debug.REGROUP_PEOPLE` in its intent filter, so the regroup can be triggered without
+UI navigation.
 
-UI: People page and Explore's People card show a real regrouping state with the real learned-face
-count; a quiet vertical scroll thumb covers the long surfaces; the Review person picker is a
-`LazyRow` that opens on the suggestion. The sheet's no-op overscroll effect was swallowing every
-touch scroll delta and is fixed.
+## Next (owner taste pass)
 
-## Original v13 device-pass checklist
+1. On the installed build: grab the thumb on Folders, Search and a person's grid; check the pill's
+   name/position, the 1.2 s linger and the two-viewport cutoff.
+2. Open Explore cold and on an empty library: the "Opening Explore" state and the honest
+   "spaces appear as Gallery indexes" empty state.
+3. Open People during a stored-vector regroup: full panel before the first list, inline lead above a
+   stale grid, real face count and one indeterminate line.
+4. Reopen Review → No → "Move to a different person": the row must swipe and open on the suggested
+   face. This was the sheet touch-scroll bug.
 
-1. `adb -s 51031VDAQ0008S install -r app\build\outputs\apk\debug\app-debug.apk`, verify the
-   `base.apk` hash, then broadcast `app.luma.debug.REGROUP_PEOPLE`.
-2. Wait for `LumaPeople: clean regroup completed changed=...`; plan time is ~135 s at 7k faces.
-3. Pull the catalog read-only and audit: invisible unowned clusters, review-reachable pairs, empty
-   unnamed persons, anchored clusters, visible people, unresolved count. Compare with the v12
-   audit in `docs/development/people-v12-db-verification.md`.
-4. Only then record v13 as installed in the ledger and `dist/README.md`.
+Do not claim library-wide People precision from the two labelled cohorts. The remaining 38/116
+duplicate faces need labels or a safe fragment-merge rule, not a lower global threshold.
 
 ## Previous installed build and accuracy context
 

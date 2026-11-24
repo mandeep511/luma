@@ -115,7 +115,10 @@ full unresolved count.
 Progress and learning counts remain leaf flows. Finding faces measures detector coverage; learned
 faces are catalog evidence. A stored-vector rebuild is its own state: with a list already loaded it
 is a quiet indeterminate lead above the usable grid; before the first list it is the full state
-panel. Both say "Rebuilding people" and use only the real learned-face count (omitted when absent).
+panel. Both say "Refreshing people" and use only the real learned-face count (omitted when absent).
+The body names what is safe in plain words - names and corrections stay exactly as they are - and
+says the owner can keep using Gallery. The full panel also carries one indeterminate status line,
+because there is a real wait with no honest percentage; it is not a fake bar.
 Stable keys/content types and leaf state preserve selection/scroll.
 No DB/vector work belongs in composition, gestures or frame callbacks. UI instant Pause/Resume,
 ordered ACKs and error rollback follow [ML](ml.md). The native model scheduler still owns inference,

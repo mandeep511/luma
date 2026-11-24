@@ -29,6 +29,7 @@
                 <action android:name="app.luma.debug.CALIBRATE_FACES" />
                 <action android:name="app.luma.debug.SPACE_STATE" />
                 <action android:name="app.luma.debug.SPACE_DROP_OLD" />
+                <action android:name="app.luma.debug.REGROUP_PEOPLE" />
             </intent-filter>
         </receiver>
     </application>

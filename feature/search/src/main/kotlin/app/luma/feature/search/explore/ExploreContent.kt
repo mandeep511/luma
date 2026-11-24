@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.ThumbnailPipeline
@@ -48,6 +49,8 @@ import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSpaceCard
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaStatusLead
+import app.luma.designsystem.component.LumaStatusLine
 import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.lumaScrollIndicator
@@ -117,7 +120,31 @@ internal fun ExploreContent(
     ) { insets ->
         // Bottom inset lets the final row scroll above the dock (spec screen 05).
         val padding = remember(insets) { PaddingValues(bottom = insets.contentBottom + 8.dp) }
-        if (controller.loaded && rows.isEmpty() && memoriesCard == null) {
+        if (!controller.loaded) {
+            // The first catalog answer can take a beat on a cold start. Say what is happening
+            // instead of drawing a header over an empty surface; no fake cards, no spinner-only
+            // screen.
+            Column(Modifier.fillMaxSize()) {
+                ExploreHeader(controller, editing = false, onOpenSettings)
+                LumaStatePanel(
+                    kind = LumaStateKind.Partial,
+                    title = stringResource(R.string.explore_loading_title),
+                    body = stringResource(R.string.explore_loading_body),
+                    modifier = Modifier.weight(1f).padding(padding),
+                    material = SEARCH_STATE_MATERIAL,
+                    placement = LumaStatePlacement.LowerStart,
+                    action = {
+                        LumaStatusLine(
+                            text =
+                                AnnotatedString(
+                                    stringResource(R.string.explore_loading_working)
+                                ),
+                            lead = LumaStatusLead.Indeterminate(),
+                        )
+                    },
+                )
+            }
+        } else if (rows.isEmpty() && memoriesCard == null) {
             Column(Modifier.fillMaxSize()) {
                 ExploreHeader(controller, editing, onOpenSettings)
                 LumaStatePanel(

@@ -223,12 +223,13 @@
     <string name="people_msg_undo_failed">Couldn\'t undo that</string>
     <string name="people_msg_failed">That didn\'t work. Try again.</string>
     <string name="people_msg_needs_consent">Turn on face groups first</string>
-    <string name="people_stage_regrouping">Rebuilding people</string>
+    <string name="people_stage_regrouping">Refreshing people</string>
     <plurals name="people_stage_regrouping_faces">
-        <item quantity="one">Grouping %1$s learned face. This can take a while; photos, names and corrections stay untouched.</item>
-        <item quantity="other">Grouping %1$s learned faces. This can take a while; photos, names and corrections stay untouched.</item>
+        <item quantity="one">Grouping %1$s face already learned on this phone. Names and corrections stay exactly as they are. You can keep using Gallery.</item>
+        <item quantity="other">Grouping %1$s faces already learned on this phone. Names and corrections stay exactly as they are. You can keep using Gallery.</item>
     </plurals>
-    <string name="people_stage_regrouping_body">Grouping the faces learned on this phone. This can take a while; photos, names and corrections stay untouched.</string>
+    <string name="people_stage_regrouping_body">Grouping the faces already learned on this phone. Names and corrections stay exactly as they are. You can keep using Gallery.</string>
+    <string name="people_stage_regrouping_working">Working through the faces on this phone</string>
     <string name="people_msg_indexing_failed">Couldn\'t change indexing. Try again.</string>
     <string name="people_msg_indexing_resumed">Indexing resumed</string>
 </resources>

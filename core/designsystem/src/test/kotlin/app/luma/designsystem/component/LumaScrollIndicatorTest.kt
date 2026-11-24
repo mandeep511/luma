@@ -16,11 +16,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.theme.LumaTheme
 import kotlinx.coroutines.CoroutineScope
@@ -106,6 +108,33 @@ class LumaScrollIndicatorTest {
         rule.mainClock.advanceTimeBy(500)
 
         assertFalse("content that fits has no thumb", scrolledThumbPixels())
+    }
+
+    /**
+     * The thumb is an instrument, not paint: a drag on the visible trailing strip jumps the list to
+     * the finger. This is the behaviour a page like Folders or Search relies on.
+     */
+    @Test
+    fun grabbingTheThumbMovesTheList() {
+        show(rows = 200)
+        rule.runOnIdle {
+            scope.launch { listState.animateScrollBy(600f, tween(durationMillis = 300)) }
+        }
+        rule.mainClock.advanceTimeBy(400)
+        val before = listState.firstVisibleItemIndex
+
+        rule.onNodeWithTag(HOST).performTouchInput {
+            down(Offset(width - 10f, 40f))
+            moveTo(Offset(width - 10f, 200f))
+            up()
+        }
+        rule.mainClock.advanceTimeBy(200)
+        rule.waitForIdle()
+
+        assertTrue(
+            "a grab must move the list (before=$before, after=${listState.firstVisibleItemIndex})",
+            listState.firstVisibleItemIndex > before,
+        )
     }
 
     private companion object {

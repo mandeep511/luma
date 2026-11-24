@@ -62,11 +62,14 @@ committed the v13 generation over 7,938 face rows. This check does not measure P
 The [work inventory](open-work.md#25-november--indexing-and-viewer-recovery) lists the remaining
 work and acceptance checks. Private inputs and raw logs remain in ignored validation.
 
-## 22 November 2026 - v13 weak-evidence recovery and surface fixes (source gate)
+## 22 November 2026 - v13 weak-evidence recovery and surface fixes (installed 25 November)
 
-Two commits carry this pass: `ffa5966` (People evidence + catalog surfaces) and `fbc3bf4` (UI:
-rebuild states, scroll indicator, sheet scrolling, picker). **v12 remains the installed build**; the
-phone dropped off USB during the v13 install and had not returned, so no device claim is made here.
+Two source commits carry this pass: `ffa5966` (People evidence + catalog surfaces) and `fbc3bf4`
+(UI: rebuild states, scroll indicator, sheet scrolling, picker); the final UI skim pass and the
+debug-regroup filter are in the follow-up commit. **v13 is installed** on the Pixel 9: `base.apk`
+SHA-256 `e39924e3468594a0b9c2d061a9bd456d3fbc68f235355fea139a055ccf55fd04`, 213,633,678 bytes,
+`lastUpdateTime` 25 November 2026 01:23:43 IST, device hash read back and matched. The earlier
+attempt dropped off USB; this pass completed in place with no data reset.
 
 Algorithm (generation `people.regroup.batch.v13`): the `.85` automatic seed floor and the strong
 `.68/.62` attachment path are unchanged. Weak, below-seed observations remain attach-only and may
@@ -90,22 +93,44 @@ Catalog surfaces, from the independent v12 audit:
   (`Harleen` 541, `Rouge 1/2` 1708/1735) are owner data and survive;
 - confirmed anchors no longer carry a cluster id (14 -> 0), with person ids unchanged.
 
+Device pass (25 November, read-only audit after the app's own v13 publication):
+
+| Measure | Measured |
+|---|---|
+| v13 marker | `complete`, `v13.faces = 8,912` |
+| Face rows / persons | 8,912 / 175 (172 with at least one visible photo) |
+| Integrity | `ok`; 0 orphan clusters; 0 visible persons without a face |
+| Suggested with a person | 6,438 |
+| Ambiguous (Review) | 1,777 |
+| Honestly ungrouped one-photo observations | 682 (`assignment = None`, no cluster) |
+| Unowned clusters | 88 clusters / 178 faces, all two-photo and Review-reachable |
+| Anchored faces with a cluster id | **0** |
+| Empty persons | 3, all named (Harleen 541, Rouge 1/2); **0** unnamed |
+| Mandeep 599 | 2,031 faces / 1,953 photos; 718 absent; 1708/1735 empty |
+
+The 8,912 rows are a real growth from the 7,128-row v12 audit (+1,784) because face indexing
+continued on the phone; only the **no-anchor-cluster**, **no-unnamed-empty-person** and
+**no-invisible-Suggested-pair** results are v13 claims. 599's photo growth is not attributed to the
+weak-evidence change alone.
+
 UI: the People page and Explore's People card show a real indeterminate rebuild state from
 `FaceLearning.regrouping` and the real learned-face count (full panel before the first list, inline
-lead above a stale grid; no percent or ETA). `LumaScrollIndicator` adds one quiet 3dp thumb to the
-long vertical surfaces, auto-hidden when content fits, RTL-mirrored, reduced-motion aware. The
-sheet fix is separate and important: `LumaBottomSheet`'s `NoOverscrollEffect.applyToScroll` returned
+lead above a stale grid; no percent or ETA). The scroll thumb is now a grab target with a live
+position/name pill, not paint; content under two viewports draws nothing. Explore has a real
+first-load state and an honest "spaces appear as Gallery indexes" empty state. The sheet fix is
+separate and important: `LumaBottomSheet`'s `NoOverscrollEffect.applyToScroll` returned
 `Offset.Zero` **without performing the scroll**, so every touch scroll inside a sheet body was dead
 in both axes while semantic scrolling passed. It now forwards `performScroll`. The Review picker
 uses a `LazyRow` that opens on the suggested face and fades its edges only where more exists.
 
 Gate: `:core:designsystem` 117, `:core:data` 443, `:feature:people` 64, `:feature:search` 97 -
-**721 tests, 0 failures** - plus `:app:assembleDebug` successful. Local artifact
-`dist/app-debug-main-people-v13-2026-11-22.apk`, 212,143,414 bytes, SHA-256
-`c5a9fdda85e5979c82a58bc5edbc791810d019ddc727f9d05ba1803a265844fd`. Pending: install in place,
-one v13 publication on the 7,128-row device catalog, and a fresh read-only audit of the four
-surface metrics (invisible clusters, review-reachable pairs, empty unnamed persons, anchored
-clusters). Residual quality: 38/116 duplicate faces still sit outside the primary core; the weak
+**:core:designsystem** **118**, `:core:data` **444**, `:feature:people` **64**, `:feature:search`
+**97** - **723 tests, 0 failures** - plus `:app:assembleDebug` successful. Local artifact
+`dist/app-debug-main-people-v13-2026-11-22.apk`, 213,633,678 bytes, SHA-256
+`e39924e3468594a0b9c2d061a9bd456d3fbc68f235355fea139a055ccf55fd04`; installed in place on
+25 November 2026 at 01:23:43 IST and hash-verified. Pending: a human taste pass over the installed
+scroll skim, Explore first-load/empty state, People refresh state and the Review picker on device.
+Residual quality: 38/116 duplicate faces still sit outside the primary core; the weak
 path verifies host-photo evidence, not the candidate's own cross-photo consistency; only two mixed
 cohorts are labelled. No library-wide precision/recall claim.
 

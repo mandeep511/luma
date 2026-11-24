@@ -573,13 +573,25 @@ private fun PeopleGrid(
     var coverPx by remember { mutableIntStateOf(0) }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val selectionMode = selection.isNotEmpty()
+    val unnamed = stringResource(R.string.people_unnamed)
+    // The grid puts the status and review banners before the covers; labels must line up with
+    // those rows, not with the cover list.
+    val headerCount =
+        (if (showStatus && stages.value != PeopleStage.Nothing) 1 else 0) +
+            (if (showReview) 1 else 0)
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(spec.columns),
             state = grid,
             modifier =
                 Modifier.fillMaxSize()
-                    .lumaScrollIndicator(state = grid, insetEnd = bottom + 96.dp)
+                    .lumaScrollIndicator(
+                        state = grid,
+                        insetEnd = bottom + 96.dp,
+                        labelAt = { index ->
+                            shown.getOrNull(index - headerCount)?.let { it.name ?: unnamed }
+                        },
+                    )
                     .onSizeChanged { size ->
                         val inner =
                             size.width -
@@ -685,6 +697,14 @@ private fun RegroupingPanel(grouping: PeopleGroupingState, modifier: Modifier = 
         material = CoverFrames,
         placement = LumaStatePlacement.LowerStart,
         modifier = modifier,
+        // A real wait with no known percentage: one indeterminate line, not a fake bar. It also
+        // tells the eye that the page is alive while the grid stays useful.
+        action = {
+            LumaStatusLine(
+                text = AnnotatedString(stringResource(R.string.people_stage_regrouping_working)),
+                lead = LumaStatusLead.Indeterminate(),
+            )
+        },
     )
 }
 

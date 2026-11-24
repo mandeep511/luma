@@ -72,6 +72,9 @@ import app.luma.feature.people.model.PersonCard
 import app.luma.feature.people.model.PersonDetailModel
 import app.luma.feature.people.model.PersonHeader
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentListOf
@@ -455,12 +458,28 @@ private fun PhotoGrid(
             .collect { loadMore() }
     }
     Box(Modifier.fillMaxSize()) {
+        val dateFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+        val headerCount =
+            (if (!card.named) 1 else 0) +
+                suggestions.size +
+                (if (card.pendingReview > 0) 1 else 0)
         LazyVerticalGrid(
             columns = GridCells.Fixed(spec.columns),
             state = grid,
             modifier =
                 Modifier.fillMaxSize()
-                    .lumaScrollIndicator(state = grid, insetEnd = bottom + 96.dp)
+                    .lumaScrollIndicator(
+                        state = grid,
+                        insetEnd = bottom + 96.dp,
+                        labelAt = { index ->
+                            photos.getOrNull(index - headerCount)?.let { item ->
+                                runCatching {
+                                        LocalDate.ofEpochDay(item.day.toLong()).format(dateFormat)
+                                    }
+                                    .getOrNull()
+                            }
+                        },
+                    )
                     .onSizeChanged { size ->
                         val gutters =
                             with(density) {

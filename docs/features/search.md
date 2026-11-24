@@ -3,6 +3,8 @@
 ## 1. What it does
 AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, evidence shows on long press, filters include "AI-generated", and coverage is honest. When the query is about a person, a quiet people strip sits above the results: real cover media, the user's name, and the catalog's photo count, tapping through to that person's existing People page. A calm, per-query "Hide people" toggle removes face-matched photos while keeping literal and semantic hits, so "what is this person wearing" works; hiding every face result is its own named state, not "no results". Image search can be narrowed to a region with a non-destructive editor (draw, move, resize, clear) that never zooms or rescales the photo. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit, and Add a space, plus the Documents space with its own calm empty state. Places is not a text query: the catalog has place names, but no grouped browse view, so its card explains that instead of searching for the word "Places".
 
+Explore has two honest non-content states. Before the first catalog answer it says “Opening Explore” with one real indeterminate line, never a header over a blank surface and never fake cards. When the list is genuinely empty it says spaces appear as Gallery indexes photos and offers “Add a space” immediately, so a first run does not look broken.
+
 ## 2. Entry points
 | API | File |
 |---|---|
