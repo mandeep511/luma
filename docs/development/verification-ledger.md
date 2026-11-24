@@ -9,6 +9,35 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 25 November 2026 - People v15 strong attachments and the split regression
+
+The v14 build still reached the 8M comparison cap. A live audit found **81 ambiguous faces with
+best >= .68 and two supporting photos**; 76 had no face of the host on their photo, so they were
+true cap misses. A marked-photo check confirmed two: 187624 is the young man in 1825 and 186612 is
+the turbaned man in 1709, both in group photos. Generation `people.regroup.batch.v15` adds
+`PeopleStrongAttachments`, a bounded post-refinement pass over ambiguous assignment-0 rows. Hosts
+are automatic clusters with at least three photos; eight representatives shortlist six clusters;
+exact rules are best >= .68, two photos at .62, a .06 lead, no host face on the photo, and the
+stronger same-photo corroboration. It has its own 4M budget, respects must/cannot-link, and freezes
+hosts so new attachments cannot recruit each other.
+
+Device result on the **11,290-face** catalog (installed `66a220412093c90a09ca500ece58299e102b2cbddc5996c83352a3356d0652b1`):
+`strong=99 strongCapped=false`, while the main plan still reports `capped=true` at 8,000,000
+comparisons. The post-publication reconciliation merged three more duplicates (2080->1802 .741,
+2079->1801 .688). Totals after v15: **237 people / 233 visible, 2,436 ambiguous, 13 Not-a-face,
+0 anchored, 0 orphan**, with 599 at 2,221 faces / 2,140 photos and 620 at 586 / 545.
+
+The same run exposed a real correction bug. The manual 1852/2022 split only protected moved faces
+against the old person, not the remaining faces against the new person. v15 reabsorbed the older
+woman's three faces into 2022 and left **1852 empty**; the catalog audit shows one empty unnamed
+person. The fix is in the working source and the clean-worktree APK: `Split` now adds CANNOT_LINK in
+both directions, and a debug `MOVE_FACE` action restores a reviewed face. The pending APK is
+`bcd1574886df8db7cb794c00087a17c3337147954f76ed0bd76d752ec4f5f09a`, 208,889,356 bytes; the
+worktree gate is **core:data 459 tests, 0 failures** plus assembly. The phone disconnected before
+this build could be installed, so the current device still has 1852 empty and 2022 at six faces.
+An offline copy with the intended MoveFace transaction gives **1852 3/3 and 2022 3/3**, with
+cannot-link in both directions. This is the outstanding device step.
+
 ## 25 November 2026 - People v14 fragment recovery and over-merge audit
 
 Installed in place on the Pixel 9 at 03:49:09 IST: `base.apk` SHA-256

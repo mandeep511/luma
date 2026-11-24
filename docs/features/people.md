@@ -16,6 +16,18 @@ Current measured scope: [22 November investigation](../development/people-vector
 - MlResultsBridge starts result delivery and automatic maintenance independently of visiting People.
 - PeopleRegrouper → PeopleBatch → PeopleEvidenceRefiner produce a pure stored-vector proposal.
 
+## Feedback and keyboard
+
+Corrections and indexing outcomes use the design system's stacked feedback host. Up to three cards
+are readable at once, each with its own window and its own Undo or close action; a visible Dismiss
+and a horizontal swipe end a single card. A fourth message retires the oldest (the same rule Sonner
+uses), so a burst of actions can never grow an unseen queue or a wall of cards. Control outcomes are
+in-app cards, not system toasts, so they can be dismissed and read together.
+
+Sheets own the IME inset as well as the navigation inset: a name field rides above the keyboard
+instead of behind it, and opening a sheet clears focus from the field behind it. Feedback hosts use
+the union of the IME and navigation insets, so a toast never hides behind a keyboard either.
+
 ## Evidence and consent
 
 Catalog11 stores vector producer and media revision. Unknown/incompatible legacy vectors do not
@@ -98,6 +110,48 @@ occasions, into two people. The shipped refiner keeps only the same-photo contra
 Residual lookalike pairs (different centroid/evidence trade-offs) stay separate and are left for
 Review or a manual Merge; they are not auto-merged.
 
+### v15 strong leftovers
+
+The 8M main-plan cap can leave observations with overwhelming evidence unassigned. A bounded
+`PeopleStrongAttachments` pass runs after refinement, only on ambiguous assignment-0 rows. Hosts are
+automatic clusters with at least three distinct photos; eight representatives shortlist six clusters;
+the exact rules are best >= .68, two supporting photos at .62, a .06 lead, no host face on the
+photo, and the stronger same-photo corroboration. It has its own 4M budget, freezes the hosts,
+respects must/cannot-link, and permits one face per (photo, host). On the live 11,290-face catalog
+the main plan capped while this pass attached **99** faces with `strongCapped=false`.
+
+A manual Split is symmetric: moved faces get CANNOT_LINK to the old person, and faces that stayed
+get CANNOT_LINK to the new person. Without the second direction, v15 reabsorbed the older woman from
+the 1852/2022 split into 2022. The fix plus a debug `MOVE_FACE` action is in source and the pending
+worktree APK; the device correction is the remaining step.
+
+## Nearby photos (off by default)
+
+A person album can include photos where that person's face is turned away, covered or too small.
+The preference is a display-only switch in the People overflow (and Settings > AI & search >
+People & faces); it is **off by default** and writes no face, person or cluster rows. Turning it off
+restores the exact face-only album.
+
+The pass is conservative. It requires at least two strong anchors (visible still, assigned face,
+not ambiguous, face >=64 px and detector quality >=.85; manual/confirmed assignments are exempt
+from the detector-quality filter), a candidate within 30 minutes of an anchor, and current
+whole-image vector cosine >=.97 against one of the eight nearest anchors in time. Adjacent time
+windows are merged; the person's own photos are excluded in SQL; classified documents are filtered
+out. A photo with another person's face is not rejected automatically, because group photos are
+legitimate; the visual evidence has to carry it.
+
+The nearby list is computed once per person-page model from stored vectors, in 512-id pages through
+the same identity fence as search. It is merged with the existing keyset face pages by
+`(sortKey, mediaId)` using a two-stream cursor, so paging stays one face query per page and the grid
+still keys by media id. Inferred cells carry a quiet clock badge and a TalkBack description; the
+person header states how many nearby photos are included.
+
+"Not {name}" on an inferred photo stores a durable per-person media dismissal, because there is no
+face row to constrain. The dismissal is one reversible token; a consent purge clears the nearby
+state with the face evidence. Calibration, holdout numbers and the visual audit are in
+[the 25 November investigation](../research/people-nearby-2026-11-25.md). Coverage is limited to
+photos with current image vectors, and no library-wide precision claim is made.
+
 ## Scheduling, publication and lifecycle
 
 A unique WorkManager startup fallback in app/people owns durable catalog maintenance across Activity
@@ -174,3 +228,30 @@ Use the read-only [vector export tool](../../tools/people/export_vectors.py) for
 Keep outputs ignored; evaluate held-out photo events and report false merges, fragments and coverage
 separately. Preserve ordinary group photos, collages/reflections, aging, lookalikes, cancellation,
 source changes and repeated publication in future algorithm checks.
+
+## You first (25 November 2026)
+
+`persons.is_me` is the only source of "You". `PeopleDao.observePeople` orders `is_me DESC` before
+names and counts, and `stablePeopleOrder` hoists the current "You" explicitly so a change of identity
+takes effect immediately rather than waiting for a rename or count tick. A zero-photo "You" stays in
+the list and says `0 photos`; the person page keeps existing with its honest empty state instead of
+reporting a merged/deleted person. The cover cell keeps the quiet `You` badge; the scroll rail and
+unnamed person title also say "You". Design and edge cases:
+[AI folder scope and You first](../design/index-scope.md).
+
+## AI folder scope
+
+The People overflow now owns **Indexed folders**. The sheet lists available, non-excluded folders
+with photos, their real trigger-maintained counts and one switch each. Default is on for every
+folder, including new folders, so an upgrade never removes results. `FoldersRepository.setIndexed`
+writes `folder_prefs.ai_indexed`, refreshes affected person counts/covers and prunes an unnamed shell
+only when it has no evidence left. It deletes no face, name, correction, vector or OCR row; turning a
+folder back on refreshes the counts and queues only media without vectors.
+
+All People queries that produce user-visible evidence (list counts, person pages, review, cluster
+seeds/representatives, regrouping input, search presence, face-learning counts) carry the scope
+predicate. `CatalogTriggers.refreshPeople` and the new `media_people_folder` trigger keep counts and
+covers correct for media deletions and folder moves in the same transaction. `IndexScopeTest` covers
+default-on, off/on with evidence retained, the move and delete triggers, You ordering, and the
+repository path; `IndexScopeSqlTest` pins the search fragment. Known limit: folder preferences are
+keyed by folder row, so an on-disk rename that creates a new folder row starts that folder included.

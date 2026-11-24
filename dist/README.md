@@ -1,26 +1,26 @@
 # Current installed Gallery artifact
 
-Pixel 9 runs `app-debug-not-a-face-2026-11-25.apk` in the normal Gallery debug package. This is the
-integrated build: People v14 fragment recovery and over-merge split, the Not-a-face cleanup, the
-scroll skim and Explore/People states, the sheet touch-scroll fix, and the background publication /
-immediate-details commits. SHA-256
-`99af96b9cb45fc618fec00783d19a6207b1cf558c53883ff79ec5dfc64ec4bc7`. Size 215,940,730 bytes.
-Installed in place 25 November 2026 at 03:49:09 IST; the on-device hash matches. No data reset.
-The catalog marker is `people.regroup.batch.v14 = complete` on **10,310** face rows. Read-only audit
-after the Not-a-face correction: **205 persons (202 visible)**, integrity `ok`, **13 Not-a-face
-rows** (1715's four artwork faces and 1716's nine idol faces), 0 anchored faces with a cluster id,
-0 empty unnamed persons, 0 orphan clusters, 106 two-photo clusters / 214 faces Review-reachable,
-0 one-photo unowned clusters, 2,229 ambiguous. A second reconciliation after the correction returned
-`merged=0`, so no geometric duplicate remains. 599 has 2,179 faces / 2,097 photos; 600 983 / 973;
-602 650 / 630; 620 586 / 545; 1709 708 / 677; 1852 and 2022 have 3 faces each and are held apart by
-cannot-link.
-The v14 pass folded seven duplicate people (706, 1957, 705, 703, 1960, 1959, 1958) into 620 with
-strongest cross-photo scores .774 to .573, and split the two women in 1852 into 1852 and 2022. A
-complete-linkage .72 split was tested and rejected because it cut person 1806 (one man, two
-occasions) into two. 1785/1930 best pair is .530 (not a merge), 1785/1983 is .653 but visually
-different; both stay separate.
-Gate: designsystem 118, data 453, people 64, search 97 = 732 tests, 0 failures; assembly passed.
-See the [verification ledger](../docs/development/verification-ledger.md) for coverage and limits.
+Pixel 9 runs the v15 People strong-attachment build in the normal Gallery debug package. SHA-256
+`66a220412093c90a09ca500ece58299e102b2cbddc5996c83352a3356d0652b1`, 206,888,957 bytes, installed
+before the v15 plan at 04:43 IST and hash-verified. The v15 marker is complete on **11,290** faces.
+The strong pass attached **99** faces while the main plan remained capped at 8M; the post-pass
+reconciliation merged three duplicates. Totals: **237 people / 233 visible, 2,436 ambiguous, 13
+Not-a-face, 0 anchored, 0 orphan**, and **one empty unnamed person**.
+
+That empty person is a **known regression**: the manual 1852/2022 split only protected moved faces
+against the old person, so v15 reabsorbed the older woman into 2022 and left 1852 empty. The source
+now writes CANNOT_LINK in both directions and has a debug `MOVE_FACE` action. The fix is built as
+`bcd1574886df8db7cb794c00087a17c3337147954f76ed0bd76d752ec4f5f09a`, 208,889,356 bytes, with
+core:data 459 tests and assembly green, but the phone disconnected before install. The pending
+device step is: install that APK, move faces 179686,179696,179702 to person 1852, then re-audit
+(expected 1852 3/3 and 2022 3/3, cannot-link both ways).
+
+# Historical Not-a-face build (superseded)
+
+Pixel 9 ran `app-debug-not-a-face-2026-11-25.apk`, SHA-256
+`99af96b9cb45fc618fec00783d19a6207b1cf558c53883ff79ec5dfc64ec4bc7`, 215,940,730 bytes, installed
+at 03:49:09 and superseded by v15. It removed 1715's four artwork faces and 1716's nine idol faces:
+205 people / 202 visible, 13 Not-a-face, 0 anchored, 0 empty unnamed, 0 orphan.
 
 # Historical v14 grouping build (superseded)
 

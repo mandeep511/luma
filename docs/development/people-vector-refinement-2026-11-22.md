@@ -146,6 +146,23 @@ the highlighted observation, including which boxes are not faces. Current group 
 diagnostics but do not establish a per-face held-out accuracy set.
 No Google-equivalent or zero-error recognition claim is made.
 
+### 25 November v15: strong leftovers and the split symmetry bug
+
+The live ambiguity report broke the 2,229 unresolved faces into: 957 below the 40 px evidence floor,
+121 high-confidence eligible, and **81 with best >= .68 and two supporting photos**. 76 had no face
+of the host on the photo; two marked-photo checks (187624 -> 1825, 186612 -> 1709) confirmed real cap
+misses. `PeopleStrongAttachments` runs after the refiner with its own 4M budget, eight
+representatives, a six-cluster shortlist, and the refiner's `.68/.62/2/.06` rules. On the
+11,290-face device catalog it attached **99** faces while the main plan remained capped at 8M.
+
+That run also proved the manual Split was asymmetric: the 1852/2022 split protected moved faces from
+returning to 1852, but did not protect the older woman's remaining faces from joining 2022. v15
+reabsorbed them, leaving 1852 empty. Split now writes CANNOT_LINK in both directions, and a debug
+MOVE_FACE action restores a reviewed face. The pending APK
+`bcd1574886df8db7cb794c00087a17c3337147954f76ed0bd76d752ec4f5f09a` includes both and builds with
+459 data tests; the phone disconnected before install. The modeled corrected catalog is 1852 3/3 and
+2022 3/3 with cannot-link both ways.
+
 ## Reproduce
 
 `tools/people/export_vectors.py SNAPSHOT --output validation/people/faces.npz` exports raw signed and
