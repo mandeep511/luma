@@ -457,15 +457,15 @@ powder but their best face pair is only **.530**, below the .55 fragment floor; 
 children at .623 with one supporting photo each. None is auto-merged, and no further merge is
 justified by the evidence. No library-wide precision or recall is claimed.
 
-Detector false positives remain a separate problem: 1715 is four generated artwork images and 1716
-is nine idol faces. The Not-a-face correction and a debug entry point are implemented and covered by
-a real Room test; applying the same transaction to a copy of the final catalog yields 205 people /
-202 visible, 13 Not-a-face rows, 0 empty unnamed and 0 orphan clusters. The phone left USB before
-the build could be installed, so this is source/test evidence, not device evidence.
+Detector false positives were removed on the device: 1715 was four generated artwork images and
+1716 nine idol faces. The Not-a-face correction clears person and cluster, the real Room test covers
+it, and the device applied all 13 marks. The catalog is now 205 people / 202 visible with 13
+Not-a-face rows, 0 empty unnamed and 0 orphan clusters; people 1715/1716 are gone.
 
-Device result: 207 people / 204 visible, 10,310 faces, 2,229 ambiguous, 106 unowned two-photo
-clusters / 214 Review-reachable faces, 0 anchored cluster ids, 0 empty unnamed people, 0 orphan
-clusters. Generation `people.regroup.batch.v14` is complete; the plan reached the 8M comparison cap
+Device result after the correction: 205 people / 202 visible, 10,310 faces, 2,229 ambiguous, 106
+unowned two-photo clusters / 214 Review-reachable faces, 13 Not-a-face rows, 0 anchored cluster
+ids, 0 empty unnamed people, 0 orphan clusters, and a second reconciliation returned `merged=0`.
+Generation `people.regroup.batch.v14` is complete; the plan reached the 8M comparison cap
 at 273 s, so unproven faces remain Review evidence.
 
 

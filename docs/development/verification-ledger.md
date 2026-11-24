@@ -11,8 +11,8 @@ transcripts. Do not rerun Gradle merely to update docs.
 
 ## 25 November 2026 - People v14 fragment recovery and over-merge audit
 
-Installed in place on the Pixel 9 at 03:20:52 IST: `base.apk` SHA-256
-`81369d70b145a3ad418263bf04f2516a3c79f8cada00d9fd1ca638478c49d7da`, 215,940,730 bytes. The
+Installed in place on the Pixel 9 at 03:49:09 IST: `base.apk` SHA-256
+`99af96b9cb45fc618fec00783d19a6207b1cf558c53883ff79ec5dfc64ec4bc7`, 215,940,730 bytes. The
 device hash was read back and matches. The catalog is intact (`pragma integrity_check = ok`) and
 generation `people.regroup.batch.v14` is `complete` on **10,310** face rows. No data was reset.
 
@@ -76,11 +76,12 @@ cross-photo .674) and was split into 1852 (3 faces / 3 photos) and 2022 (3 / 3).
 re-merge them; the three confirmed anchors were then detached from the automatic cluster. This is
 a reviewed correction, not a threshold change.
 
-Catalog after the pass: **207 people, 204 visible; 10,310 faces, 2,229 ambiguous; 106 unowned
-two-photo clusters / 214 faces Review-reachable; 0 one-photo unowned clusters; 0 anchored faces
-with a cluster id; 0 empty unnamed people; 0 orphan clusters.** The v14 plan ran 273 s and reached
-the 8,000,000-comparison cap (`capped=true`), so this is not a claim that every possible pair was
-scored; unproven faces remain Review evidence.
+Catalog after the pass and the Not-a-face correction: **205 people, 202 visible; 10,310 faces,
+2,229 ambiguous; 13 Not-a-face rows; 106 unowned two-photo clusters / 214 faces Review-reachable;
+0 one-photo unowned clusters; 0 anchored faces with a cluster id; 0 empty unnamed people; 0 orphan
+clusters.** A second reconciliation after the correction returned `merged=0`, so no geometric
+duplicate remains. The v14 plan ran 273 s and reached the 8,000,000-comparison cap (`capped=true`),
+so this is not a claim that every possible pair was scored; unproven faces remain Review evidence.
 
 Residual ambiguity is recorded rather than hidden. 1785 / 1983 have centroid .70 and best .65, but
 the exact high-resolution comparison shows different women: 1983 has a longer face and sharper nose,
@@ -91,15 +92,13 @@ complete-linkage split at the .72 floor was implemented, tested against the devi
 it separated 1852 correctly but also cut person 1806, who is one man across two occasions. That
 negative case is why the shipped refiner keeps only the same-photo split.
 
-Two detector-false-positive people remain visible: 1715 is four generated Sikh artwork images and
-1716 is nine idol/statue faces. They are not real people and should be marked Not a face. The
-Not-a-face path and a debug entry point are implemented in the working source and covered by a real
-Room test (`PeopleCatalogSurfaceTest`): the test marks four faces, asserts every row loses person and
-cluster, and asserts the empty person and cluster are pruned. Applying the same transaction to a
-copy of the final catalog yields **205 people / 202 visible, 13 Not-a-face rows, 0 empty unnamed,
-0 orphan clusters**. The phone disconnected from USB before the build could be installed, so this
-one correction is **source/test evidence, not device evidence**. The owner can also mark those faces
-in People/Review now. This is a recognition/admission gap, not a clustering threshold.
+Two detector-false-positive people were removed on the device: 1715 was four generated Sikh artwork
+images and 1716 was nine idol/statue faces. The Not-a-face correction now clears person and cluster,
+and a debug entry point applies it and prunes the shells. The real Room test
+(`PeopleCatalogSurfaceTest`) and the device both agree: **13 Not-a-face rows, 205 people / 202
+visible, 0 empty unnamed, 0 orphan clusters**, and people 1715/1716 are gone. This is a
+recognition/admission gap, not a clustering threshold; the pattern is likely to recur with more
+generated or idol imagery.
 
 Gate: `:core:designsystem` **118**, `:core:data` **453**, `:feature:people` **64**,
 `:feature:search` **97** - **732 tests, 0 failures** - plus `:app:assembleDebug`. The audit tools

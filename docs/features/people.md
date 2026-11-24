@@ -132,6 +132,9 @@ Models/preprocessing changes require a new producer identity and their own quali
 
 Confirm/Move create positive ownership; Not this person creates a directed rejection, leaving other
 identities eligible. Stranger is unknown; Not a face excludes detector feedback from recognition.
+Both also clear the automatic cluster id; a person or cluster left empty is pruned, so a corrected
+false positive cannot remain a People row. The device pass removed 1715 (generated artwork) and 1716
+(idols) this way: 13 Not-a-face rows, 205 people / 202 visible, 0 empty unnamed, 0 orphan clusters.
 Merge/Split/Tag/Hide/Set cover/This is me keep their existing transaction and Undo behavior.
 A manual group merge is an owner correction and must not be counted as an automatic accuracy result.
 Naming alone changes no recognition labels. Publishing detaches confirmed anchors from automatic
