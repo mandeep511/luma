@@ -336,7 +336,11 @@ class FlatVectorIndex(
      * normalized against each vector's cached decoded norm, so they match [vectorOf] and example
      * search; equal scores keep ascending media-ID order for a deterministic list.
      */
-    private fun cosineScanLocked(visible: BitSet, allowed: BitSet?, requested: Int): List<ScoredId> {
+    private fun cosineScanLocked(
+        visible: BitSet,
+        allowed: BitSet?,
+        requested: Int,
+    ): List<ScoredId> {
         val k = minOf(requested, count)
         if (rankedScores.size < k) {
             rankedScores = FloatArray(k)
@@ -362,8 +366,8 @@ class FlatVectorIndex(
                     swapRanked(child, parent)
                     child = parent
                 }
-            } else if (score > rankedScores[0] ||
-                (score == rankedScores[0] && id < ids[rankedSlots[0]])
+            } else if (
+                score > rankedScores[0] || (score == rankedScores[0] && id < ids[rankedSlots[0]])
             ) {
                 rankedScores[0] = score
                 rankedSlots[0] = slot
@@ -437,19 +441,19 @@ class FlatVectorIndex(
      * of a new model fixes the space's scales (corpus max |x| / 127, with headroom); later values
      * beyond the range clamp.
      *
-     * [activate] is the publication flag: during a space migration the target's rows are written but
-     * stay inactive, and the old space remains the searchable corpus. Rows of other models are never
-     * deleted here — they are the rollback corpus, tagged by `model` and excluded by the active-store
-     * filter. [deleteInactive] is the separate, explicit cleanup.
+     * [activate] is the publication flag: during a space migration the target's rows are written
+     * but stay inactive, and the old space remains the searchable corpus. Rows of other models are
+     * never deleted here — they are the rollback corpus, tagged by `model` and excluded by the
+     * active-store filter. [deleteInactive] is the separate, explicit cleanup.
      */
     suspend fun put(
         model: String,
         updates: List<Pair<Long, FloatArray>>,
         replaceIdentities: Set<Long> = emptySet(),
         activate: Boolean = true,
-    ) {
-        if (updates.isEmpty()) return
-        withContext(io) {
+    ): List<Long> {
+        if (updates.isEmpty()) return emptyList()
+        return withContext(io) {
             db.withWriteTransaction {
                 val current = dao.activeSpace(SPACE)
                 val existing = dao.spaceRow(SPACE, model)
@@ -459,8 +463,8 @@ class FlatVectorIndex(
                             val s = FloatArray(DIMS)
                             for ((_, v) in updates) for (d in 0 until minOf(DIMS, v.size)) s[d] =
                                 maxOf(s[d], abs(v[d]))
-                            for (d in 0 until DIMS)
-                                s[d] = maxOf(s[d] * SCALE_HEADROOM, 1e-4f) / 127f
+                            for (d in 0 until DIMS) s[d] =
+                                maxOf(s[d] * SCALE_HEADROOM, 1e-4f) / 127f
                             VectorSpaceEntity(SPACE, model, DIMS, encodeScales(s), active = false)
                         }
                 // A space becomes searchable at publication. The first space ever written is
@@ -474,45 +478,46 @@ class FlatVectorIndex(
                     } else {
                         base
                     }
-                dao.upsertSpace(row)
+                if (row != existing) dao.upsertSpace(row)
                 val sc = decodeScales(row.scales)
                 // Rows can cascade-delete to zero; MAX alone loses the resident index high water.
                 // This global counter is retained independently of per-media identity cleanup.
                 var seq = maxOf(dao.maxSeq(), dao.kv(SEQUENCE_KEY)?.toLongOrNull() ?: 0L)
                 val now = clock.now()
-                dao.upsertVectors(
-                    updates.mapNotNull { (mediaId, v) ->
-                        val norm = normalized(v)
-                        val q = ByteArray(DIMS)
-                        val b = ByteBuffer.allocate(WORDS * 8).order(ByteOrder.LITTLE_ENDIAN)
-                        val words = LongArray(WORDS)
-                        for (d in 0 until DIMS) {
-                            q[d] = (norm[d] / sc[d]).roundToInt().coerceIn(-127, 127).toByte()
-                            if (norm[d] > 0f)
-                                words[d ushr 6] = words[d ushr 6] or (1L shl (d and 63))
-                        }
-                        for (w in words) b.putLong(w)
-                        val old = dao.vectorOf(mediaId, model)
-                        if (
-                            mediaId !in replaceIdentities &&
-                                old != null &&
-                                old.bits.contentEquals(b.array()) &&
-                                old.quant.contentEquals(q)
-                        )
-                            return@mapNotNull null
-                        check(seq < Long.MAX_VALUE) { "Image vector sequence exhausted" }
-                        MediaVectorEntity(mediaId, SPACE, model, ++seq, b.array(), q, now)
+                val changed = updates.mapNotNull { (mediaId, v) ->
+                    val norm = normalized(v)
+                    val q = ByteArray(DIMS)
+                    val b = ByteBuffer.allocate(WORDS * 8).order(ByteOrder.LITTLE_ENDIAN)
+                    val words = LongArray(WORDS)
+                    for (d in 0 until DIMS) {
+                        q[d] = (norm[d] / sc[d]).roundToInt().coerceIn(-127, 127).toByte()
+                        if (norm[d] > 0f) words[d ushr 6] = words[d ushr 6] or (1L shl (d and 63))
                     }
-                )
-                dao.putKv(KvEntity(SEQUENCE_KEY, seq.toString()))
+                    for (w in words) b.putLong(w)
+                    val old = dao.vectorOf(mediaId, model)
+                    if (
+                        mediaId !in replaceIdentities &&
+                            old != null &&
+                            old.bits.contentEquals(b.array()) &&
+                            old.quant.contentEquals(q)
+                    )
+                        return@mapNotNull null
+                    check(seq < Long.MAX_VALUE) { "Image vector sequence exhausted" }
+                    MediaVectorEntity(mediaId, SPACE, model, ++seq, b.array(), q, now)
+                }
+                if (changed.isNotEmpty()) {
+                    dao.upsertVectors(changed)
+                    dao.putKv(KvEntity(SEQUENCE_KEY, seq.toString()))
+                }
+                changed.map { it.mediaId }
             }
         }
     }
 
     /**
      * Publication boundary for a completed migration: the store becomes the searched corpus, every
-     * other model's rows stay on disk (inactive), and the per-asset identity marker moves to the new
-     * store in the same transaction. A no-op when [model] has no rows.
+     * other model's rows stay on disk (inactive), and the per-asset identity marker moves to the
+     * new store in the same transaction. A no-op when [model] has no rows.
      *
      * Moving the marker here (and not while draining) is what keeps rollback real: during a rebuild
      * every old row still answers, because its identity was never re-pointed.
@@ -535,15 +540,16 @@ class FlatVectorIndex(
      * only path that drops the old space's vectors, and it is never a side effect of writing or
      * publishing — the owner runs it once the new space is validated.
      */
-    suspend fun deleteInactive(): Int = withContext(io) {
-        var deleted = 0
-        db.withWriteTransaction<Unit> {
-            val active = dao.activeSpace(SPACE) ?: return@withWriteTransaction
-            deleted = dao.deleteOtherModelVectors(SPACE, active.model)
-            dao.deleteOtherModelSpaces(SPACE, active.model)
+    suspend fun deleteInactive(): Int =
+        withContext(io) {
+            var deleted = 0
+            db.withWriteTransaction<Unit> {
+                val active = dao.activeSpace(SPACE) ?: return@withWriteTransaction
+                deleted = dao.deleteOtherModelVectors(SPACE, active.model)
+                dao.deleteOtherModelSpaces(SPACE, active.model)
+            }
+            deleted
         }
-        deleted
-    }
 
     companion object {
         const val SPACE = "image"

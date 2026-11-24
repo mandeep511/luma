@@ -1,19 +1,21 @@
 package app.luma.core.ml.work
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 
 /** The main process may request catalog pages only when visible or hosting a bulk window. */
 object IndexResultAccess {
     private val readable = MutableStateFlow(false)
     private var windows = 0
-    @Volatile private var appVisible = false
+    private val appVisible = MutableStateFlow(false)
+    val visibility = appVisible.asStateFlow()
 
     var visible: Boolean
-        get() = appVisible
+        get() = appVisible.value
         @Synchronized
         set(value) {
-            appVisible = value
+            appVisible.value = value
             readable.value = value || windows > 0
         }
 
@@ -34,7 +36,7 @@ object IndexResultAccess {
                 if (!closed) {
                     closed = true
                     windows--
-                    readable.value = appVisible || windows > 0
+                    readable.value = appVisible.value || windows > 0
                 }
             }
         }

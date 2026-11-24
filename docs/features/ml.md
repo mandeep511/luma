@@ -10,6 +10,16 @@ between windows and wakes them when a new window opens or Gallery returns. Hidde
 limits pages per cycle. A visible media count change does not reset the image paging cursor.
 Completion samples restart after an incompatible running state or a device-in-use interruption.
 
+Image replay skips writes when the vectors and active space are unchanged. Document scoring
+receives a bounded, coalesced request after the vector transaction commits. It runs while the
+app is visible and understanding consent remains granted. A large pending set or an interrupted
+pass uses the existing catch-up scan. Hidden publication can complete without opening a text
+query model for Document scoring.
+
+Lower-priority OCR and Objects accrue a lane wait independently when a deep intermediate lane
+would otherwise block them. After the wait floor they can take a short slice. Manually opened
+viewer operations and the existing People majority and image floor keep their scheduler roles.
+
 ## Unattended indexing corrections (21 November 2026)
 
 The owner reports Finding faces with a stationary photo counter; opening People refreshes the

@@ -734,6 +734,29 @@ class ResidencyManagerTest {
     }
 
     @Test
+    fun lowerPriorityDemandGetsAShortTurnEvenWithDeepPeopleDemand() {
+        val m = rankedManager(15 * SEC, drainFloorNanos = 3 * SEC, majoritySliceNanos = 7 * SEC)
+        val engine = ModelId("engine")
+        val objects = ModelId("objects")
+        m.setBulkInterest(ModelId("people"), 500)
+        m.setBulkInterest(objects, 500)
+        fun reserveObjects() =
+            m.reserve(
+                objects,
+                ResidencyLevel.Prepared,
+                now,
+                interactive = false,
+                hintOnly = false,
+            )
+        assertEquals("drain-priority(engine)", (reserveObjects() as Reservation.NoRoom).reason)
+        now += 14 * SEC
+        assertEquals("drain-priority(engine)", (reserveObjects() as Reservation.NoRoom).reason)
+        now += SEC
+        assertEquals(Reservation.Granted, reserveObjects())
+        assertEquals(SEC, m.laneLeaseRemainingNanos(engine, now))
+    }
+
+    @Test
     fun aShallowLaneKeepsTheStarvationFloorNotTheMajority() {
         val m = rankedManager(SEC, drainFloorNanos = 3 * SEC, majoritySliceNanos = 7 * SEC)
         m.setBulkInterest(ModelId("people"), 99) // below the 100-row majority threshold

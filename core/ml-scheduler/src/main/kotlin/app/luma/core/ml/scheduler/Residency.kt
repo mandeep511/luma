@@ -259,6 +259,7 @@ public class ResidencyManager(
      * slice ends. Demand-driven by design — nothing accrues while no climb waits.
      */
     private val laneHeldSince = HashMap<ModelId, Long>()
+    private val lowerLaneWaitSince = HashMap<ModelId, Long>()
 
     private val laneLeaseUntil = HashMap<ModelId, Long>()
     private val laneLeaseOwner = HashMap<ModelId, ModelId>()
@@ -359,7 +360,10 @@ public class ResidencyManager(
         bulkInterest[model] = queued
         // The drain finished: no queued work, so no lane to hold. A floor that outlived the
         // protection it measured would grant a stale slice to the very first later climb.
-        if (queued == 0) laneHeldSince.remove(model)
+        if (queued == 0) {
+            laneHeldSince.remove(model)
+            lowerLaneWaitSince.remove(model)
+        }
     }
 
     /** Remaining nanos of the lane slice leased off [model] (0 = its lane is its own again). */
@@ -568,21 +572,24 @@ public class ResidencyManager(
     private fun yieldLane(holder: ModelId, climber: ModelId, now: Long): Boolean {
         val d = descriptors[climber] ?: return false
         val holderPriority = descriptors[holder]?.priority ?: return false
-        if (
-            descriptors.any { (id, other) ->
-                id != climber &&
-                    id != holder &&
-                    other.priority > d.priority &&
-                    other.priority < holderPriority &&
-                    sharingDemand(id) >= majorityPendingRows
-            }
-        )
-            return false
-        val majority = majorityWorthy(holder, d)
+        val higherDemand = descriptors.any { (id, other) ->
+            id != climber &&
+                id != holder &&
+                other.priority > d.priority &&
+                other.priority < holderPriority &&
+                sharingDemand(id) >= majorityPendingRows
+        }
+        val majority = !higherDemand && majorityWorthy(holder, d)
         val interval = if (majority) drainFloorNanos else laneShareIntervalNanos
-        if (now - (laneHeldSince[holder] ?: now) < interval) return false
+        // A face majority slice resets the holder's clock, but must not reset a lower queue's
+        // wait. Give that queue a short turn after its own starvation floor has elapsed.
+        val since =
+            if (higherDemand) lowerLaneWaitSince.getOrPut(climber) { now }
+            else laneHeldSince[holder] ?: now
+        if (now - since < interval) return false
         val slice = if (majority) majoritySliceNanos else laneSliceNanos
-        val heldMs = (now - (laneHeldSince[holder] ?: now)) / MS
+        val heldMs = (now - since) / MS
+        lowerLaneWaitSince.remove(climber)
         laneLeaseUntil[holder] = now + slice
         laneLeaseOwner[holder] = climber
         for ((id, descriptor) in descriptors) {

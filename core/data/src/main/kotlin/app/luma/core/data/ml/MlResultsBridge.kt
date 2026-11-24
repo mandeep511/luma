@@ -11,6 +11,7 @@ import app.luma.core.data.util.Clock
 import app.luma.core.database.LumaDatabase
 import app.luma.core.database.model.MediaObjectEntity
 import app.luma.core.database.model.MediaTextEntity
+import app.luma.core.ml.work.IndexResultAccess
 import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.ObjectRecord
 import dev.zacsweers.metro.AppScope
@@ -20,6 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -47,66 +50,107 @@ class MlResultsBridge(
     private val settings: app.luma.core.preferences.SettingsStore,
 ) {
     private val documents = DocumentClassifier(db, ml, index)
+    // Vector publication is independent of query-model warmup and document scoring.
+    private val documentWake = Channel<Unit>(Channel.CONFLATED)
+    private val pendingDocuments = LinkedHashSet<Long>()
+    private var documentBackfill = true
+
+    private fun requestDocuments(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        synchronized(pendingDocuments) {
+            if (!documentBackfill) {
+                pendingDocuments.addAll(ids)
+                if (pendingDocuments.size > 4_096) {
+                    pendingDocuments.clear()
+                    documentBackfill = true
+                }
+            }
+        }
+        documentWake.trySend(Unit)
+    }
+
+    private suspend fun classifyPendingDocuments() {
+        val (backfill, ids) =
+            synchronized(pendingDocuments) {
+                (documentBackfill to pendingDocuments.toList()).also {
+                    documentBackfill = false
+                    pendingDocuments.clear()
+                }
+            }
+        var finished = false
+        try {
+            if (backfill) documents.backfill(clock.now())
+            else for (page in ids.chunked(128)) documents.label(page, clock.now())
+            finished = true
+        } finally {
+            if (!finished) {
+                synchronized(pendingDocuments) { documentBackfill = true }
+                documentWake.trySend(Unit)
+            }
+        }
+    }
 
     internal suspend fun writeImages(batch: List<VectorUpdate>) {
         settings.awaitLoaded()
         if (!understandingEnabled()) return
         for (page in batch.chunked(app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS)) {
-            try {
-                db.withWriteTransaction<Unit> {
-                    if (!understandingEnabled()) throw ConsentRevoked()
-                    val rows =
-                        db.mediaDao().visibleRows(page.map { it.mediaId.value }).associateBy {
-                            it.id
-                        }
-                    val accepted =
-                        page
-                            .filter { update ->
-                                val row = rows[update.mediaId.value]
-                                row != null &&
-                                    row.kind == 0 &&
-                                    update.revision == row.revision &&
-                                    app.luma.core.ml.api.ImageVectorPage.isSupportedStoreId(
-                                        update.model
-                                    ) &&
-                                    update.vector.size == FlatVectorIndex.DIMS &&
-                                    update.vector.all { it.isFinite() } &&
-                                    update.vector.any { it != 0f }
+            val changedIds: List<Long> =
+                try {
+                    db.withWriteTransaction<List<Long>> {
+                        if (!understandingEnabled()) throw ConsentRevoked()
+                        val rows =
+                            db.mediaDao().visibleRows(page.map { it.mediaId.value }).associateBy {
+                                it.id
                             }
-                            .distinctBy { it.mediaId.value }
-                    // One page belongs to one space. A mixed page is a producer bug: refuse it
-                    // rather than tag half a batch with the wrong corpus identity.
-                    val storeId = accepted.map { it.model }.distinct().singleOrNull()
-                    if (accepted.isNotEmpty() && storeId == null) return@withWriteTransaction
-                    val publishedNow = storeId != null && isPublished(storeId)
-                    val dao = db.searchDao()
-                    val changed = HashSet<Long>()
-                    for (update in accepted) {
-                        // The identity marker moves only at publication (FlatVectorIndex.publish):
-                        // re-pointing it while draining would hide the old corpus from rollback.
-                        if (!publishedNow) break
-                        val identity = "${update.model}:${update.revision}"
-                        val key = identityKey(update.mediaId.value)
-                        if (dao.kv(key) != identity) {
-                            changed += update.mediaId.value
-                            dao.putKv(app.luma.core.database.model.KvEntity(key, identity))
+                        val accepted =
+                            page
+                                .filter { update ->
+                                    val row = rows[update.mediaId.value]
+                                    row != null &&
+                                        row.kind == 0 &&
+                                        update.revision == row.revision &&
+                                        app.luma.core.ml.api.ImageVectorPage.isSupportedStoreId(
+                                            update.model
+                                        ) &&
+                                        update.vector.size == FlatVectorIndex.DIMS &&
+                                        update.vector.all { it.isFinite() } &&
+                                        update.vector.any { it != 0f }
+                                }
+                                .distinctBy { it.mediaId.value }
+                        // One page belongs to one space. A mixed page is a producer bug: refuse it
+                        // rather than tag half a batch with the wrong corpus identity.
+                        val storeId = accepted.map { it.model }.distinct().singleOrNull()
+                        if (storeId == null) return@withWriteTransaction emptyList<Long>()
+                        val publishedNow = isPublished(storeId)
+                        val dao = db.searchDao()
+                        val changed = HashSet<Long>()
+                        for (update in accepted) {
+                            // The identity marker moves only at publication
+                            // (FlatVectorIndex.publish):
+                            // re-pointing it while draining would hide the old corpus from
+                            // rollback.
+                            if (!publishedNow) break
+                            val identity = "${update.model}:${update.revision}"
+                            val key = identityKey(update.mediaId.value)
+                            if (dao.kv(key) != identity) {
+                                changed += update.mediaId.value
+                                dao.putKv(app.luma.core.database.model.KvEntity(key, identity))
+                            }
                         }
+                        val written =
+                            index.put(
+                                storeId,
+                                accepted.map { it.mediaId.value to it.vector },
+                                changed,
+                                activate = publishedNow,
+                            )
+                        if (!understandingEnabled()) throw ConsentRevoked()
+                        if (publishedNow) written else emptyList()
                     }
-                    if (storeId != null && accepted.isNotEmpty())
-                        index.put(
-                            storeId,
-                            accepted.map { it.mediaId.value to it.vector },
-                            changed,
-                            activate = publishedNow,
-                        )
-                    if (!understandingEnabled()) throw ConsentRevoked()
+                } catch (_: ConsentRevoked) {
+                    return
                 }
-            } catch (_: ConsentRevoked) {
-                return
-            }
-            // Outside the vector transaction: three text probes are computed once, then only cheap
-            // dot products are needed per photo. No extra image decode or inference.
-            documents.label(page.map { it.mediaId.value }, clock.now())
+            requestDocuments(changedIds)
         }
     }
 
@@ -187,7 +231,36 @@ class MlResultsBridge(
         }
         scope.launch(io) { people.consent.collect { peopleMaintenance.trySend(Unit) } }
 
-        scope.launch(io) { documents.backfill(clock.now()) }
+        scope.launch(io) {
+            settings.awaitLoaded()
+            combine(
+                    IndexResultAccess.visibility,
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled),
+                ) { visible, enabled ->
+                    visible && enabled
+                }
+                .distinctUntilChanged()
+                .collectLatest { allowed ->
+                    if (allowed) {
+                        documentWake.trySend(Unit)
+                        for (request in documentWake) {
+                            if (!understandingEnabled()) break
+                            try {
+                                classifyPendingDocuments()
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                android.util.Log.w(
+                                    "LumaIndex",
+                                    "Document classification will retry",
+                                    failure,
+                                )
+                                kotlinx.coroutines.delay(10_000)
+                            }
+                        }
+                    }
+                }
+        }
         scope.launch(io) {
             db.invalidationTracker.createFlow("media").collect {
                 pruneImageIdentities()
@@ -215,7 +288,11 @@ class MlResultsBridge(
             ml.semanticSpaceUpdates().collect { space ->
                 val storeId = space.storeId
                 if (space.state == SemanticSpaceState.Active && storeId != null) {
-                    runCatching { index.publish(storeId) }
+                    runCatching {
+                        index.publish(storeId)
+                        synchronized(pendingDocuments) { documentBackfill = true }
+                        documentWake.trySend(Unit)
+                    }
                         .onFailure {
                             android.util.Log.w("LumaSpace", "publish $storeId failed", it)
                         }
